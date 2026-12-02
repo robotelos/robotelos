@@ -57,13 +57,13 @@ test("the sidebar button of the bar folds and unfolds the sidebar", async ({ pag
   await useStubApi(page, testInfo);
   await page.goto(NEW);
 
-  const fold = page.getByRole("button", { name: "Collapse Sidebar" });
+  const fold = page.getByRole("button", { name: "Close the sidebar" });
   await hydrated(fold);
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await fold.click();
 
-  const unfold = page.getByRole("button", { name: "Expand Sidebar" });
+  const unfold = page.getByRole("button", { name: "Open the sidebar" });
   await expect(unfold).toHaveAttribute("aria-expanded", "false");
   await unfold.click();
-  await expect(page.getByRole("button", { name: "Collapse Sidebar" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "Close the sidebar" })).toHaveAttribute("aria-expanded", "true");
 });

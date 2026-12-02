@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { useStubApi } from "../../support/stub";
 
 // A stubbed Accounts service of the Control API (accounts.proto, as the gateway renders it): the signed-in person, their
 // accounts, the members and invitations of one project, and the invitation behind a token. Writes change the stub's state, so
@@ -31,6 +32,8 @@ export type Stub = {
 const me = { userId: "u-alex", email: "alex@example.test", displayName: "Alex Example", activeAccountId: ACCOUNT };
 
 export async function stub(page: Page, s: Stub = {}) {
+  // The workspace frame loads the accounts on the server: the stand-in Control API answers those calls for this spec.
+  await useStubApi(page, test.info());
   const role = s.role ?? "owner";
   const accounts = [
     { id: PERSONAL, name: "Alex Example", slug: "", isPersonalAccount: true, accountRole: "owner", pictureUrl: "" },

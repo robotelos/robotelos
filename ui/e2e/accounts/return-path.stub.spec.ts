@@ -23,7 +23,7 @@ const refused: { name: string; next: string }[] = [
 for (const { name, next } of refused) {
   test(`a return path with ${name} is not offered to the sign-in`, async ({ page }) => {
     await page.goto(`/auth/sign-in?next=${encodeURIComponent(next)}`);
-    const link = page.getByRole("link", { name: /Continue with your identity provider/ });
+    const link = page.getByRole("link", { name: /Go on with your identity provider/ });
     // The link goes to the plain login: no return path, and nothing that leaves the site.
     await expect(link).toHaveAttribute("href", login());
     const resolved = await link.evaluate((a) => (a as HTMLAnchorElement).href);
@@ -34,7 +34,7 @@ for (const { name, next } of refused) {
 
 test("a path of the application is kept for the sign-in", async ({ page }) => {
   await page.goto("/auth/sign-in?next=/workspace/x/agents");
-  const link = page.getByRole("link", { name: /Continue with your identity provider/ });
+  const link = page.getByRole("link", { name: /Go on with your identity provider/ });
   await expect(link).toHaveAttribute("href", login("/workspace/x/agents"));
   const resolved = new URL(await link.evaluate((a) => (a as HTMLAnchorElement).href));
   expect(resolved.origin).toBe(new URL(page.url()).origin);
@@ -43,7 +43,7 @@ test("a path of the application is kept for the sign-in", async ({ page }) => {
 
 test("a path with a query and a fragment is kept whole", async ({ page }) => {
   await page.goto(`/auth/sign-in?next=${encodeURIComponent("/workspace/x/agents?page=2&scope=team")}`);
-  await expect(page.getByRole("link", { name: /Continue with your identity provider/ })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: /Go on with your identity provider/ })).toHaveAttribute(
     "href",
     login("/workspace/x/agents?page=2&scope=team"),
   );

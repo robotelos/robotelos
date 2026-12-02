@@ -24,7 +24,7 @@ test("the members table shows who is in the project, with their roles", async ({
   // A member without a display name is shown by the part of the email before the @.
   await expect(page.getByRole("row", { name: /dee@example.test/ })).toContainText("dee");
 
-  await page.getByPlaceholder("Search members").fill("maint");
+  await page.getByPlaceholder("Find a member").fill("maint");
   await expect(page.getByRole("row", { name: /Sam Maintainer/ })).toBeVisible();
   await expect(page.getByRole("table").getByText("Alex Example")).toHaveCount(0);
 });
@@ -89,7 +89,7 @@ test("an invitation is revoked after a confirmation", async ({ page }) => {
   await page.getByRole("row", { name: /pat@example.test/ }).getByRole("button").click();
   await page.getByRole("menuitem", { name: "Remove Invitation" }).click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("You are about to delete the invitation");
+  await expect(dialog).toContainText("This removes the invitation");
   await dialog.getByRole("button", { name: "Delete Invitation" }).click();
 
   await expect(page.getByRole("row", { name: /pat@example.test/ })).toHaveCount(0);
@@ -125,7 +125,7 @@ test("a project the person is not a member of says so", async ({ page }) => {
   // Registered after the stub, so it answers first.
   await page.route("**/api/v1/accounts/*/members", (route) => route.fulfill({ status: 404, json: { code: 5, message: "account not found" } }));
   await page.goto(`/workspace/${ACCOUNT}/members`);
-  await expect(page.getByText("This project does not exist, or you are not a member of it.")).toBeVisible();
+  await expect(page.getByText("There is no such project, or you are not one of its members.")).toBeVisible();
 });
 
 test("in German the page speaks German", async ({ page, context, baseURL }) => {
@@ -134,8 +134,7 @@ test("in German the page speaks German", async ({ page, context, baseURL }) => {
   await page.goto(`/workspace/${ACCOUNT}/members`);
 
   await expect(page.getByRole("heading", { name: "Mitglieder", level: 1 })).toBeVisible();
-  await expect(page.getByText("Projektmitglieder")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mitglieder einladen" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Personen einladen" })).toBeVisible();
   await expect(page.getByRole("row", { name: /pat@example.test/ })).toContainText("Aktiv");
   await expect(page.getByRole("row", { name: /old@example.test/ })).toContainText("Abgelaufen");
 });

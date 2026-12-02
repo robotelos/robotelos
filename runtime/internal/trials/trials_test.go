@@ -41,11 +41,11 @@ func TestARunnerKilledDuringAnAttemptLeavesItUnknownAndResumeDoesNotRepeatIt(t *
 	tg := startTarget(t)
 	f := newFeed(t)
 	var atFirstContact []string
-	f.onRequest = func(n int32) {
+	f.setOnRequest(func(n int32) {
 		if n == 1 {
 			atFirstContact = unfinished(t, dir)
 		}
-	}
+	})
 	killedAt(t, dir, specsDir, tg, f, 1)
 
 	// Intent first: when the first request reached the provider, the attempt's intent was on disk.
@@ -56,7 +56,7 @@ func TestARunnerKilledDuringAnAttemptLeavesItUnknownAndResumeDoesNotRepeatIt(t *
 		t.Error("the runner was killed before it started a conversation")
 	}
 	finished := snapshot(t, trialDir(t, dir, "a-ok"))
-	f.onRequest = nil
+	f.setOnRequest(nil)
 	reqs := f.reqs.Load()
 
 	// A sandbox target, but the old deadline has not passed: still UNKNOWN, no new attempt.
@@ -261,11 +261,11 @@ func TestTheIntentIsOnDiskBeforeTheFirstRequestReachesTheTarget(t *testing.T) {
 	tg := startTarget(t)
 	f := newFeed(t)
 	var seen []string
-	f.onRequest = func(n int32) {
+	f.setOnRequest(func(n int32) {
 		if n == 1 {
 			seen = unfinished(t, dir)
 		}
-	}
+	})
 	rep, err := trials.Start(t.Context(), config(dir, specs, tg, f, 1, "sandbox"))
 	if err != nil || rep.Metrics.Passed != 1 {
 		t.Fatalf("%v %+v", err, rep.Metrics)

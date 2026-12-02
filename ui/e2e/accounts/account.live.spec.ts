@@ -47,7 +47,7 @@ test.describe("signed out", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     await expect(page.getByRole("heading", { name: "Log in to your account" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Continue with your identity provider/ })).toHaveAttribute("href", "/auth/login");
+    await expect(page.getByRole("link", { name: /Go on with your identity provider/ })).toHaveAttribute("href", "/auth/login");
     await expect(page.getByRole("link", { name: /conversation demo/i })).toHaveCount(0);
   });
 
@@ -199,7 +199,7 @@ test.describe("signed in", () => {
     try {
       const memberPage = await member.newPage();
       await memberPage.goto(invitationURL);
-      await memberPage.getByRole("link", { name: /Continue with your identity provider/ }).click();
+      await memberPage.getByRole("link", { name: /Go on with your identity provider/ }).click();
       await signInToLocalKeycloak(memberPage, "sam@example.test", process.env.PLAYWRIGHT_SAM_PASSWORD ?? "RobotelosLocal-Sam1!");
       await expect(memberPage.getByRole("heading", { name: `Join ${name}` })).toBeVisible();
       await memberPage.getByRole("button", { name: "Continue as sam@example.test" }).click();

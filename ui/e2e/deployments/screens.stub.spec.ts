@@ -134,10 +134,10 @@ test("every state has a sentence: no agents, a failing control plane, an unknown
   await expect(page.getByRole("heading", { name: "Agent not found" })).toBeVisible();
 });
 
-test("the project navigation has a Deployments entry that is current on the board", async ({ page }) => {
+test("the project navigation has a Distribution entry that is current on the board", async ({ page }) => {
   await stub(page, { rollouts: fleetBoard });
   await page.goto(`/workspace/${ACCOUNT}/deployments`);
-  const link = page.locator("[data-sidebar=menu-button]", { hasText: "Deployments" });
+  const link = page.locator("[data-sidebar=menu-button]", { hasText: "Distribution" });
   await expect(link).toHaveAttribute("data-active", "true");
   await expect(page.locator("[data-sidebar=menu-button]", { hasText: "Agents" })).toHaveAttribute("data-active", "false");
 });

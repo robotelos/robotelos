@@ -22,13 +22,13 @@ func TestAJobCountsTheTrialsItRunsInParallelForTheJudge(t *testing.T) {
 	f := newFeed(t)
 	var empty atomic.Int32
 	empty.Store(2) // the reads before the conversations
-	f.onRequest = func(n int32) {
+	f.setOnRequest(func(n int32) {
 		if n > empty.Load() {
 			f.setBody(`[{"capability":"c","idempotency_key":"k","input":{}}]`)
 		} else {
 			f.setBody(`[]`)
 		}
-	}
+	})
 	c := config(dir, loadSpecs(t, writeSpecs(t, judgeSpec)), startTarget(t), f, 2, "sandbox")
 	c.Job.JudgeModel, c.Job.JudgeURL = "qwen", "http://127.0.0.1:11999"
 	c.Options.Judge = &e2e.Judge{Model: passes{}, Name: "qwen"}

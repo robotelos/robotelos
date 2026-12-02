@@ -113,7 +113,7 @@ test.describe('Admin account onboarding', () => {
     try {
       const memberPage = await member.newPage();
       await memberPage.goto(invitationURL);
-      await memberPage.getByRole('link', { name: /Continue with your identity provider/ }).click();
+      await memberPage.getByRole('link', { name: /Go on with your identity provider/ }).click();
       await memberPage.locator('#username').fill('sam@example.test');
       await memberPage.locator('#password').fill(process.env.PLAYWRIGHT_SAM_PASSWORD ?? 'RobotelosLocal-Sam1!');
       await memberPage.locator('#kc-login').click();

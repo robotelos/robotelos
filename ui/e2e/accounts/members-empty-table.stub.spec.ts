@@ -11,10 +11,10 @@ test("a table with no matching row shows the empty row", async ({ page }) => {
   await page.goto(`/workspace/${ACCOUNT}/members`);
   await expect(page.getByText("Sam Maintainer")).toBeVisible();
 
-  await page.getByPlaceholder("Search members").fill("nobody-has-this-name");
+  await page.getByPlaceholder("Find a member").fill("nobody-has-this-name");
   await expect(page.getByRole("cell", { name: "No data available" }).first()).toBeVisible();
   await expect(page.getByText("Sam Maintainer")).toHaveCount(0);
 
-  await page.getByPlaceholder("Search members").fill("");
+  await page.getByPlaceholder("Find a member").fill("");
   await expect(page.getByText("Sam Maintainer")).toBeVisible();
 });

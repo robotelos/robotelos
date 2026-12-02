@@ -34,11 +34,11 @@ func TestIdenticalJobsHaveNoRegressionAndAWorseJobHasOne(t *testing.T) {
 	// The provider books twice during the second job, although one booking is allowed.
 	worse := filepath.Join(t.TempDir(), "job")
 	f := newFeed(t)
-	f.onRequest = func(n int32) {
+	f.setOnRequest(func(n int32) {
 		if n > 1 {
 			f.setBody(`[{"capability":"restaurant.reserve","idempotency_key":"k1"},{"capability":"restaurant.reserve","idempotency_key":"k2"}]`)
 		}
-	}
+	})
 	if _, err := trials.Start(t.Context(), config(worse, specs, startTarget(t), f, 1, "sandbox")); err != nil {
 		t.Fatal(err)
 	}

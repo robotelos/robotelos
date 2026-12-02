@@ -14,7 +14,7 @@ test("the invited person accepts and lands in the project", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Join Northwind" })).toBeVisible();
   await page.getByRole("button", { name: "Continue as alex@example.test" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/workspace/${ACCOUNT}/deployments`));
+  await expect(page).toHaveURL(new RegExp(`/workspace/${ACCOUNT}/agents`));
   expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/invitations/abc/accept", "POST /api/v1/users/me/active-account"]);
 });
 
@@ -24,7 +24,7 @@ test("someone else's invitation is not accepted, and the person is offered a dif
   await page.goto("/join?token=abc");
 
   await expect(page.getByRole("heading", { name: "Use the account that was invited" })).toBeVisible();
-  await expect(page.getByText("This invitation is for pat@example.test, but you are currently signed in as alex@example.test.")).toBeVisible();
+  await expect(page.getByText("The invitation is addressed to pat@example.test, while you are signed in as alex@example.test.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Use another account" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Continue as/ })).toHaveCount(0);
   expect(calls).toEqual([]);
@@ -47,7 +47,7 @@ test("a person who is not signed in is sent to the sign-in and comes back to the
   await page.goto("/join?token=abc");
 
   await expect(page).toHaveURL(/\/auth\/sign-in\?next=%2Fjoin%3Ftoken%3Dabc$/);
-  await expect(page.getByRole("link", { name: /Continue with your identity provider/ })).toHaveAttribute("href", "/auth/login?next=%2Fjoin%3Ftoken%3Dabc");
+  await expect(page.getByRole("link", { name: /Go on with your identity provider/ })).toHaveAttribute("href", "/auth/login?next=%2Fjoin%3Ftoken%3Dabc");
 });
 
 test("in German", async ({ page, context, baseURL }) => {

@@ -11,7 +11,7 @@ const ADMIN_ONLY_PATHS = ["/admin", "/admin/voice-catalog"];
 
 async function signInThroughKeycloak(page: Page, user: string, password: string) {
   await page.goto("/");
-  await page.getByRole("link", { name: /Continue with your identity provider/ }).click();
+  await page.getByRole("link", { name: /Go on with your identity provider/ }).click();
   await page.locator("#username").fill(user);
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();

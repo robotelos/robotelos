@@ -23,7 +23,7 @@ export default async function globalSetup() {
     const context = await browser.newContext({ baseURL });
     const page = await context.newPage();
     await page.goto("/");
-    await page.getByRole("link", { name: /Continue with your identity provider/ }).click();
+    await page.getByRole("link", { name: /Go on with your identity provider/ }).click();
     await page.locator("#username").fill("alex@example.test");
     await page.locator("#password").fill(password);
     await page.locator("#kc-login").click();
