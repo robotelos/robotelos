@@ -160,8 +160,22 @@ func (w *world) mcpMock() mcpWorld {
 	return w.mcpMockServing(handler, count)
 }
 
+// mcpOption changes how mcpMockServing sets up the world. It sees the limits of the client before the
+// provider is built and the test server, which the world has already started.
+type mcpOption func(limits *mcpclient.Limits, server *httptest.Server)
+
+// withMCPLimits lets a scenario set the limits of the MCP client.
+func withMCPLimits(set func(*mcpclient.Limits)) mcpOption {
+	return func(limits *mcpclient.Limits, _ *httptest.Server) { set(limits) }
+}
+
+// withMCPServer hands the test server to the scenario, for example to close it.
+func withMCPServer(into **httptest.Server) mcpOption {
+	return func(_ *mcpclient.Limits, server *httptest.Server) { *into = server }
+}
+
 // mcpMockServing is mcpMock for a handler of the test's own, with the count of its calls.
-func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int) mcpWorld {
+func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int, options ...mcpOption) mcpWorld {
 	w.t.Helper()
 	server := httptest.NewServer(handler)
 	w.t.Cleanup(server.Close)
@@ -170,6 +184,9 @@ func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int
 		w.t.Fatal(err)
 	}
 	limits := mcpclient.Limits{Connect: 2 * time.Second, Operation: 5 * time.Second, Call: 5 * time.Second, MaxBytes: 1 << 20, MaxTools: 100}
+	for _, option := range options {
+		option(&limits, server)
+	}
 	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID}
 	connections := mcpconn.Static{key: {URL: server.URL + "/mcp", Transport: mcpclient.TransportStreamableHTTP}}
 	p, err := mcptools.NewProvider(mcpconn.NewRunner(connections, mcpclient.New(policy, limits)), "test", w.telemetry)

@@ -6,9 +6,13 @@
 package scenarios
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,8 +21,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/react"
 )
 
 // These tests pin what a crash does to a tool call: at most one call per operation key. No
@@ -472,6 +478,160 @@ func TestAPausedRunWithAToolIntentIsNotResumedByARestart(t *testing.T) {
 	}
 	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "AUTHORIZED" {
 		t.Errorf("the tool call is %s, want AUTHORIZED and unsent", got)
+	}
+	checkEngine(t, w.admin)
+}
+
+// hijackingEcho serves the mock server, except that the request of tools/call for echo is counted and
+// then answered by closing the connection with no response. Other requests (initialize and the rest)
+// reach the real handler, so the failure happens after the call was sent and not before.
+func hijackingEcho(inner http.Handler) (handler http.Handler, calls func(tool string) int) {
+	var mu sync.Mutex
+	var seen int
+	handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err == nil {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		var rpc struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		if r.Method == http.MethodPost && json.Unmarshal(body, &rpc) == nil && rpc.Method == "tools/call" && rpc.Params.Name == "echo" {
+			mu.Lock()
+			seen++
+			mu.Unlock()
+			if conn, _, err := rw.(http.Hijacker).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		inner.ServeHTTP(rw, r)
+	})
+	return handler, func(tool string) int {
+		if tool != "echo" {
+			return 0
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	}
+}
+
+// A transport failure of a tool call is UNKNOWN and pauses the run, whatever the cause. Nothing here
+// claims what the server did with a call it received.
+func TestATransportFailureIsUnknownAndPausesTheRun(t *testing.T) {
+	requirePausedUnknown := func(t *testing.T, w *world, runID, convID string) {
+		t.Helper()
+		w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+		if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "UNKNOWN" {
+			t.Errorf("the tool call is %s, want UNKNOWN", got)
+		}
+		if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2 AND result IS NULL`, runID, toolOpKey); n != 1 {
+			t.Errorf("the tool call holds a result, want none")
+		}
+		if got := w.str(`SELECT pause_reason FROM robotelos_engine_runs WHERE run_id = $1`, runID); !strings.Contains(got, "cannot safely be repeated") {
+			t.Errorf("pause reason %q, want it to say the call cannot safely be repeated", got)
+		}
+		if n := w.messagesWith(convID, "never posted"); n != 0 {
+			t.Errorf("%d answers were posted, want none", n)
+		}
+	}
+	// stays polls for about a second (several leases) and asserts that no call is sent again.
+	stays := func(t *testing.T, w *world, runID string, mock mcpWorld, want int) {
+		t.Helper()
+		for range 40 {
+			if n := mock.calls("echo"); n != want {
+				t.Fatalf("echo reached the server %d times, want %d", n, want)
+			}
+			if got := w.runStatus(runID); got != "PAUSED" {
+				t.Fatalf("the run is %s, want it to stay PAUSED", got)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+
+	t.Run("hijack", func(t *testing.T) {
+		w := newWorld(t)
+		handler, calls := hijackingEcho(mcpmock.Handler())
+		mock := w.mcpMockServing(handler, calls)
+		writing := echoTool
+		writing.ReadOnly = false
+		w.agents = &fakeAgents{agent: reactAgent(writing)}
+		w.start(w.reactEngine("engine-A", engine.Hooks{}, echoThenAnswer("never posted"), mock.withTools))
+
+		runID, convID := w.submitReact("Echo pong-42.")
+		requirePausedUnknown(t, w, runID, convID)
+		if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "UNKNOWN/1" {
+			t.Errorf("the tool call is %s, want UNKNOWN/1", got)
+		}
+		stays(t, w, runID, mock, 1)
+		checkEngine(t, w.admin)
+	})
+
+	// Pins the behaviour before task 10 (owner decision 2026-12-01): until task 10 every tool failure is
+	// UNKNOWN, also a call that was refused before anything was sent. Task 10 maps such a call to FAILED
+	// with the reason refused, and this case then changes. The error text is not asserted: on Windows a
+	// refused localhost dial can take up to the connect limit and surface as a timeout.
+	t.Run("closed_server", func(t *testing.T) {
+		w := newWorld(t)
+		var server *httptest.Server
+		handler, calls := mcpmock.CountingHandler()
+		mock := w.mcpMockServing(handler, calls, withMCPServer(&server), withMCPLimits(func(l *mcpclient.Limits) {
+			l.Connect = time.Second
+		}))
+		server.Close()
+		writing := echoTool
+		writing.ReadOnly = false
+		w.agents = &fakeAgents{agent: reactAgent(writing)}
+		w.start(w.reactEngine("engine-A", engine.Hooks{}, echoThenAnswer("never posted"), mock.withTools))
+
+		runID, convID := w.submitReact("Echo pong-42.")
+		requirePausedUnknown(t, w, runID, convID)
+		stays(t, w, runID, mock, 0)
+		checkEngine(t, w.admin)
+	})
+}
+
+// A tool that answers with an error is a result, not a failure: the call is SUCCEEDED, the stored output
+// says is_error, the run goes on and the model is told. It is neither UNKNOWN nor a pause.
+func TestAToolErrorResultIsRecordedSucceededAndTold(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000}
+	w.agents = &fakeAgents{agent: reactAgent(fail)}
+	const answer = "The tool failed."
+	sm := toolThenAnswer("fail", `{}`, answer)
+	w.start(w.reactEngine("engine-A", engine.Hooks{}, sm, mock.withTools))
+
+	runID, convID := w.submitReact("Fail please.")
+	w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+	if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "SUCCEEDED/1" {
+		t.Errorf("the tool call is %s, want SUCCEEDED/1", got)
+	}
+	var stored struct {
+		IsError bool   `json:"is_error"`
+		Text    string `json:"text"`
+	}
+	raw := w.str(`SELECT result::text FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey)
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		t.Fatalf("the stored result %q: %v", raw, err)
+	}
+	if !stored.IsError || !strings.Contains(stored.Text, "failed on purpose") {
+		t.Errorf("the stored output is %+v, want is_error and the text of the tool", stored)
+	}
+	requests := sm.Requests()
+	if len(requests) != 2 {
+		t.Fatalf("the model was asked %d times, want 2", len(requests))
+	}
+	results := requests[1].ToolResults
+	if len(results) != 1 || results[0].CallID != "c1" || results[0].Name != "fail" || !results[0].IsError || !strings.Contains(results[0].Text, "failed on purpose") {
+		t.Errorf("the next step was told %+v, want the error result of c1", results)
+	}
+	if n := w.messagesWith(convID, answer); n != 1 {
+		t.Errorf("the answer was posted %d times, want once", n)
 	}
 	checkEngine(t, w.admin)
 }
