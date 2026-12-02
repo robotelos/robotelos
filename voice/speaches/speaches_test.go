@@ -55,10 +55,13 @@ func newFake(tb testing.TB, script ...string) *fake {
 		for i := 0; i < n; i += 2 {
 			binary.LittleEndian.PutUint16(all[i:], uint16(int16(i/2+1)))
 		}
+		// A pause after each flush keeps a slow reader on a loaded runner from receiving the chunks as one read.
 		_, _ = w.Write(all[:1600])
 		w.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
 		_, _ = w.Write(all[1600:3201])
 		w.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
 		_, _ = w.Write(all[3201:])
 	})
 	mux.HandleFunc("/v1/audio/transcriptions", func(w http.ResponseWriter, r *http.Request) {

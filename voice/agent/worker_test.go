@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/voice/agent/agenttest"
 )
 
-const waitFor = 3 * time.Second
+const waitFor = 10 * time.Second // a ceiling, not a delay: a loaded CI runner under -race needs more than 3s
 
 func fast() agent.Timing {
 	return agent.Timing{
