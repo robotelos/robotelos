@@ -199,7 +199,7 @@ const resolutionPlanChanged = "the plan was changed"
 // something else than what the step is now, or by a change of the work. The step is then asked again, in a row of its own, so that
 // a yes given for this one counts for nothing. A no and a lapse stay final.
 func (a approvalRow) absent(current string) bool {
-	if a.Status != "CANCELLED" && a.Status != "SUPERSEDED" {
+	if a.Status != waitCancelled && a.Status != waitSuperseded {
 		return false
 	}
 	return a.Fingerprint != current || a.Resolution == resolutionPlanChanged
@@ -211,7 +211,7 @@ type approvalCmd struct{ ID, Kind, Subject string }
 // state is the approval's state in the words of the lifecycle: the table keeps a closed approval as
 // RESOLVED with what it was resolved to.
 func (a approvalRow) state() string {
-	if a.Status == "RESOLVED" {
+	if a.Status == waitResolved {
 		switch a.Resolution {
 		case "APPROVED":
 			return taskplanner.ApprovalApproved
@@ -221,8 +221,8 @@ func (a approvalRow) state() string {
 		return taskplanner.ApprovalCancelled
 	}
 	return map[string]string{
-		"OPEN": taskplanner.ApprovalOpen, "EXPIRED": taskplanner.ApprovalExpired,
-		"CANCELLED": taskplanner.ApprovalCancelled, "SUPERSEDED": taskplanner.ApprovalSuperseded,
+		waitOpen: taskplanner.ApprovalOpen, waitExpired: taskplanner.ApprovalExpired,
+		waitCancelled: taskplanner.ApprovalCancelled, waitSuperseded: taskplanner.ApprovalSuperseded,
 	}[a.Status]
 }
 
@@ -347,9 +347,9 @@ func (e *Engine) applyApprovalCommand(ctx context.Context, st *runState, cmd app
 	switch {
 	case row == nil:
 	case row.state() == taskplanner.ApprovalOpen && !row.ExpiresAt.After(time.Now()):
-		newStatus, outcome = "EXPIRED", "EXPIRED"
+		newStatus, outcome = waitExpired, "EXPIRED"
 	case row.state() == taskplanner.ApprovalOpen && decision == taskplanner.ApprovalApprove && row.Fingerprint != expectedFingerprint(st, row.NodeKey):
-		newStatus, outcome = "SUPERSEDED", "SUPERSEDED"
+		newStatus, outcome = waitSuperseded, "SUPERSEDED"
 	default:
 		to, ok := taskplanner.NextApprovalState(row.state(), decision)
 		switch {
@@ -358,7 +358,7 @@ func (e *Engine) applyApprovalCommand(ctx context.Context, st *runState, cmd app
 		case row.state() == to:
 			status, outcome = "APPLIED", to // the same decision again
 		default:
-			newStatus, resolution, status, outcome = "RESOLVED", to, "APPLIED", to
+			newStatus, resolution, status, outcome = waitResolved, to, "APPLIED", to
 		}
 	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
@@ -384,10 +384,10 @@ func (e *Engine) applyApprovalCommand(ctx context.Context, st *runState, cmd app
 		}
 		e.tel.command(ctx, kind, result)
 		event(ctx, "robotelos.command.applied", obs.KeyKind.String(kind), obs.KeyOutcome.String(status))
-		if newStatus == "RESOLVED" {
+		if newStatus == waitResolved {
 			e.tel.wait(ctx, "approval", "resolved")
 		} else if newStatus != "" {
-			e.tel.wait(ctx, "approval", map[string]string{"EXPIRED": "expired", "SUPERSEDED": "superseded"}[newStatus])
+			e.tel.wait(ctx, "approval", map[string]string{waitExpired: "expired", waitSuperseded: "superseded"}[newStatus])
 		}
 	}
 	return err
@@ -402,9 +402,9 @@ func (e *Engine) settleApprovals(ctx context.Context, st *runState) (bool, error
 		var to, why string
 		switch {
 		case a.state() == taskplanner.ApprovalOpen && !a.ExpiresAt.After(now):
-			to, why = "EXPIRED", "expired"
+			to, why = waitExpired, "expired"
 		case a.state() == taskplanner.ApprovalApproved && a.Fingerprint != expectedFingerprint(st, a.NodeKey):
-			to, why = "SUPERSEDED", "superseded"
+			to, why = waitSuperseded, "superseded"
 		default:
 			continue
 		}

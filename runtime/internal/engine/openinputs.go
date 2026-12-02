@@ -114,7 +114,7 @@ func (e *Engine) loadOpenInputs(ctx context.Context, st *runState) error {
 		if err := rows.Scan(&step, &status, &until); err != nil {
 			return fmt.Errorf("engine: scan an open question: %w", err)
 		}
-		if status == "EXPIRED" {
+		if status == waitExpired {
 			st.LapsedInputs++
 			continue
 		}

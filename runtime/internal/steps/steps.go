@@ -34,6 +34,7 @@ const (
 	StateUnknown     = "UNKNOWN"
 	StateSucceeded   = "SUCCEEDED"
 	StateFailed      = "FAILED"
+	StateCancelled   = "CANCELLED"
 )
 
 // Codes of a settled call and of a stop.

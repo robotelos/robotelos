@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // interpretOutcome maps provider evidence into the operation states already
@@ -17,35 +19,35 @@ func interpretOutcome(outcome ProviderOutcome, transportErr error) (json.RawMess
 	switch outcome.Status {
 	case OutcomeApplied:
 		if strings.TrimSpace(outcome.EvidenceReference) == "" || !json.Valid(outcome.Result) {
-			return nil, "UNKNOWN", "provider APPLIED outcome lacks a valid result or evidence reference"
+			return nil, steps.StateUnknown, "provider APPLIED outcome lacks a valid result or evidence reference"
 		}
 		// A valid receipt/read-back is authoritative even if the transport also
 		// reports an error (for example, the connection closed after the reply).
-		return outcome.Result, "SUCCEEDED", ""
+		return outcome.Result, steps.StateSucceeded, ""
 	case OutcomeNotApplied:
 		reason := strings.TrimSpace(outcome.Reason)
 		if reason == "" {
-			return nil, "UNKNOWN", "provider NOT_APPLIED outcome has no reason"
+			return nil, steps.StateUnknown, "provider NOT_APPLIED outcome has no reason"
 		}
-		return nil, "FAILED", reason
+		return nil, steps.StateFailed, reason
 	case OutcomeUnknown:
 		if transportErr != nil {
-			return nil, "UNKNOWN", transportErr.Error()
+			return nil, steps.StateUnknown, transportErr.Error()
 		}
 		if reason := strings.TrimSpace(outcome.Reason); reason != "" {
-			return nil, "UNKNOWN", reason
+			return nil, steps.StateUnknown, reason
 		}
-		return nil, "UNKNOWN", "provider could not determine whether the effect was applied"
+		return nil, steps.StateUnknown, "provider could not determine whether the effect was applied"
 	default:
-		return nil, "UNKNOWN", fmt.Sprintf("provider returned unsupported outcome %q", outcome.Status)
+		return nil, steps.StateUnknown, fmt.Sprintf("provider returned unsupported outcome %q", outcome.Status)
 	}
 }
 
 func typedOutcomeError(state, reason string) (refused bool, err error) {
 	switch state {
-	case "SUCCEEDED":
+	case steps.StateSucceeded:
 		return false, nil
-	case "FAILED":
+	case steps.StateFailed:
 		return true, fmt.Errorf("%s: %w", reason, ErrRefused)
 	default:
 		if strings.TrimSpace(reason) == "" {

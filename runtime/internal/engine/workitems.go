@@ -89,7 +89,7 @@ func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]Work
 			w.Objective = objectiveOf([]byte(request))
 		}
 		switch {
-		case runStatus == "PAUSED":
+		case runStatus == runPaused:
 			w.Status = "PAUSED"
 		case goalStatus == "":
 			w.Status = "PLANNING"
