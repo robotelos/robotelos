@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 
@@ -22,6 +23,41 @@ func newReactSteps(m metric.Meter) metric.Int64Histogram {
 		metric.WithUnit("{step}"),
 		metric.WithExplicitBucketBoundaries(0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50))
 	return h
+}
+
+// newReactToolCalls creates robotelos.react.tool.calls.
+func newReactToolCalls(m metric.Meter) metric.Int64Counter {
+	c, _ := m.Int64Counter("robotelos.react.tool.calls",
+		metric.WithDescription("Tool calls of ReAct runs by kind and outcome (ok, error_result, unknown, refused); a call that is unknown and later succeeds counts twice, a cancelled call is not counted"),
+		metric.WithUnit("{call}"))
+	return c
+}
+
+// toolCall counts the outcome a tool call of a ReAct run reached. The outcomes are the closed set of
+// the plan: SUCCEEDED is ok, or error_result when the tool answered with an error; UNKNOWN is
+// unknown; FAILED is refused. Most failed calls were never sent, but not all: a call that is UNKNOWN or
+// DISPATCHING and has no provider left to ask is set to FAILED, and counts refused after unknown. Any other
+// state, and any other capability, counts nothing. Never a tool name, an argument or a result text.
+func (t *telemetry) toolCall(ctx context.Context, capability string, state steps.OpState, result json.RawMessage) {
+	if capability != steps.ToolKindMCP {
+		return
+	}
+	var outcome string
+	switch state {
+	case steps.StateSucceeded:
+		outcome = "ok"
+		var out steps.ToolOutput
+		if json.Unmarshal(result, &out) == nil && out.IsError {
+			outcome = "error_result"
+		}
+	case steps.StateUnknown:
+		outcome = "unknown"
+	case steps.StateFailed:
+		outcome = "refused"
+	default:
+		return
+	}
+	t.toolCalls.Add(ctx, 1, attrs(obs.KeyToolKind.String(steps.ToolKindMCP), obs.KeyOutcome.String(outcome)))
 }
 
 // runEnded records the end of a run, after the commit that ended it. For a ReAct run it also records

@@ -243,6 +243,10 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	})
 
 	requireSteps(t, o, map[string]string{})
+	// The capability mcp exists only on the react path: a goal run cannot inflate the tool counter.
+	if _, ok := o.Metric("robotelos.react.tool.calls"); ok {
+		t.Error("a goal run recorded robotelos.react.tool.calls")
+	}
 }
 
 // A paused run that goes on and stops for the same reason makes no new report: the new decision is

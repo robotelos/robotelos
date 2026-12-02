@@ -815,6 +815,7 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.O
 	})
 	if err == nil && (state == steps.StateFailed || state == steps.StateUnknown || state == steps.StateCancelled) {
 		e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
+		e.tel.toolCall(ctx, o.Capability, state, nil)
 	}
 	return err
 }
@@ -990,6 +991,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		return fmt.Errorf("engine: commit record: %w", err)
 	}
 	e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
+	e.tel.toolCall(ctx, o.Capability, state, result)
 	if abandoned {
 		e.tel.lateResult(ctx, o.Capability)
 	}

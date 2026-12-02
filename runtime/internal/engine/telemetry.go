@@ -35,6 +35,8 @@ type telemetry struct {
 	fallbacks metric.Int64Counter     // robotelos.engine.fallbacks by capability: a branch took over after a refusal
 	// reactSteps is robotelos.react.steps by outcome, recorded when a ReAct run ends.
 	reactSteps metric.Int64Histogram
+	// toolCalls is robotelos.react.tool.calls by tool kind and outcome.
+	toolCalls metric.Int64Counter
 }
 
 func newTelemetry(p obs.Providers) *telemetry {
@@ -46,6 +48,7 @@ func newTelemetry(p obs.Providers) *telemetry {
 	d, _ := m.Float64Histogram("robotelos.engine.run.duration", metric.WithDescription("Time from the request to the end of a run"), metric.WithUnit("s"))
 	return &telemetry{
 		reactSteps: newReactSteps(m),
+		toolCalls:  newReactToolCalls(m),
 		tracer:     p.TracerOf(obs.ScopeEngine),
 		duration:   d,
 		runs:       counter("robotelos.engine.runs", "Runs that ended, by outcome (completed, cancelled, paused)", "{run}"),

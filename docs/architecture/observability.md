@@ -117,6 +117,7 @@ change: the tests above are how it is checked.
 | `robotelos.engine.runs` | counter `{run}` | `robotelos.outcome`: completed, cancelled, paused | Are runs ending, and how? |
 | `robotelos.engine.run.duration` | histogram `s` | `robotelos.outcome` | How long does a request take to its end? |
 | `robotelos.react.steps` | histogram `{step}` | `robotelos.outcome`: completed, paused, cancelled | How many model steps does a `react` run take? Recorded once per end of a `react` run; a resumed run records again, with the cumulative number. Buckets 0 … 50. |
+| `robotelos.react.tool.calls` | counter `{call}` | `robotelos.tool.kind` (mcp), `robotelos.outcome`: ok, error_result, unknown, refused | How do the tool calls of `react` runs end? Counts outcomes reached, not calls: a call that is unknown and later succeeds counts twice, and an unknown call that is then failed for lack of a provider counts `refused` after `unknown`. A cancelled call is not counted. Never a tool name, an argument or a result text. |
 | `robotelos.engine.operations` | counter `{operation}` | `robotelos.capability` (the catalog), `robotelos.state`: succeeded, failed, unknown, cancelled | Which capability fails? |
 | `robotelos.engine.operations.unknown` | counter | `robotelos.capability` | An effect whose outcome nobody knows. Any increase is something a person must resolve; it must never be missing. |
 | `robotelos.engine.late_results` | counter | `robotelos.capability` | Results that came after the person had stopped the run. |
