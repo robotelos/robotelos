@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-grafana-provisioning
+  labels: {app.kubernetes.io/part-of: robotelos}
+data:
+  dashboards.yaml: {{ .Files.Get "files/dashboards.yaml" | quote }}
+  alert-rules.yaml: {{ .Files.Get "files/alert-rules.yaml" | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-grafana-dashboards
+  labels: {app.kubernetes.io/part-of: robotelos}
+data:
+{{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
+  {{ base $path }}: {{ $.Files.Get $path | quote }}
+{{- end }}
+{{- /* Profiles arrive only from profileSenders: without any, there is nothing to show. */}}
+{{- if .Values.profileSenders }}
+  profiles.json: {{ .Files.Get "files/profiling/profiles.json" | quote }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-grafana
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  replicas: 1
+  # One pod holds the data: the old one stops before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: robotelos-grafana}
+  template:
+    metadata:
+      labels: {app: robotelos-grafana}
+      annotations:
+        # A file mounted by subPath does not change in a running pod.
+        checksum/files: {{ printf "%s%s%s%s" (.Files.Get "files/dashboards.yaml") (.Files.Get "files/alert-rules.yaml") (.Files.Glob "files/dashboards/*.json").AsConfig (ternary (.Files.Get "files/profiling/profiles.json") "" (not (empty .Values.profileSenders))) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: otel-lgtm
+          image: {{ .Values.image }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          env:
+            # The image's default lets anyone act as administrator.
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: admin-password}}
+            # The pod has no way out (networkpolicy.yaml): nothing to download or report.
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+          ports:
+            - {name: grafana, containerPort: 3000}
+            - {name: otlp-grpc, containerPort: 4317}
+            - {name: otlp-http, containerPort: 4318}
+            - {name: pyroscope, containerPort: 4040}
+          # The image writes this file when every component is up.
+          readinessProbe:
+            exec: {command: [test, -f, /tmp/ready]}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: dashboards, mountPath: /otel-lgtm/robotelos-dashboards, readOnly: true}
+            # Single files: the provisioning that the image brings stays as it is.
+            - {name: provisioning, mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/robotelos.yaml, subPath: dashboards.yaml, readOnly: true}
+            - {name: provisioning, mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/robotelos.yaml, subPath: alert-rules.yaml, readOnly: true}
+      volumes:
+        - {name: dashboards, configMap: {name: robotelos-grafana-dashboards}}
+        - {name: provisioning, configMap: {name: robotelos-grafana-provisioning}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-grafana
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  type: NodePort
+  # Keeps the source address, by which the network policy tells pods from people outside the cluster.
+  externalTrafficPolicy: Local
+  selector: {app: robotelos-grafana}
+  ports:
+    - {name: grafana, port: 3000, targetPort: grafana, nodePort: {{ .Values.nodePort }}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-otlp
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  selector: {app: robotelos-grafana}
+  ports:
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc}
+    - {name: otlp-http, port: 4318, targetPort: otlp-http}
+---
+# Pyroscope, which the image runs beside Grafana. It has no authentication: inside the cluster only, and the network
+# policy says for whom.
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-pyroscope
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  selector: {app: robotelos-grafana}
+  ports:
+    - {name: pyroscope, port: 4040, targetPort: pyroscope}

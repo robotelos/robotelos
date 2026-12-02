@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: robotelos-data
+description: What a Robotelos fleet runs in its own cluster, for the data plane namespace - the runtime pool operator and the fleet agent.
+type: application
+version: 0.1.0
+appVersion: "dev"

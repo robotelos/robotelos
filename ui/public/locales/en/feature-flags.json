@@ -1,0 +1,53 @@
+{
+  "pageTitle": "Feature Flags",
+  "pageDescription": "Manage and test Flagsmith feature flags for routing.",
+  "adminRequiredTitle": "Admin API Key Required",
+  "adminRequiredDescription": "Set FLAGSMITH_ADMIN_API_KEY to enable create and update operations.",
+  "configuredUrl": "Configured URL:",
+  "refresh": "Refresh",
+  "loadFailedTitle": "Feature flags could not be loaded",
+  "loadFailedDescription": "Flagsmith could not be read. The lists below are empty because loading failed, not because there are no flags. Reload the page to try again.",
+  "connection": {
+    "title": "Connection",
+    "project": "Project",
+    "environment": "Environment"
+  },
+  "create": {
+    "title": "Create Feature Flag",
+    "name": "Flag key (e.g. agent-release-routing)",
+    "description": "Description (optional)",
+    "defaultEnabled": "Default Enabled",
+    "button": "Create Flag",
+    "success": "Feature flag created",
+    "error": "Failed to create feature flag"
+  },
+  "features": {
+    "title": "Feature Flags",
+    "description": "Update environment-specific state and value for each flag.",
+    "name": "Name",
+    "enabled": "Enabled",
+    "value": "Value",
+    "stateId": "State ID",
+    "actions": "Actions",
+    "save": "Save",
+    "empty": "No feature flags found.",
+    "loadFailed": "Feature flags could not be loaded."
+  },
+  "update": {
+    "success": "Feature state updated",
+    "error": "Failed to update feature state"
+  },
+  "test": {
+    "title": "Test Flag Evaluation",
+    "description": "Evaluate flags for a thread identifier using the selected environment key.",
+    "threadId": "Thread ID",
+    "flagKey": "Flag key",
+    "button": "Run Test",
+    "empty": "No test result yet.",
+    "error": "Failed to test feature flag",
+    "environmentMissing": "No environment selected"
+  },
+  "errors": {
+    "reload": "Failed to reload feature flags"
+  }
+}

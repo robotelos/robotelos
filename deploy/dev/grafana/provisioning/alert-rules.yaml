@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Grafana-managed alert rules for the live view of a load or soak run. They compare with fixed
+# thresholds and notify nobody (no contact point is provisioned). They are not the verdict of a
+# run. The thresholds are starting values, not measured objectives.
+#
+# Each rule asks Prometheus (A) and fires when A is above the threshold (B). A counter that did
+# not exist before its first increment is not seen by increase() until its second sample.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: robotelos-soak
+    folder: Robotelos alerts
+    interval: 30s
+    rules:
+      - uid: robotelos-request-errors
+        title: Request errors above 5 percent
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: More than 5 percent of the requests end in an error.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(rate(robotelos_request_duration_seconds_count{robotelos_result="error"}[5m])) / sum(rate(robotelos_request_duration_seconds_count[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.05]}}]}
+
+      - uid: robotelos-delivery-lag
+        title: Delivery lag p99 above 1 s
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Events reach their followers late.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: histogram_quantile(0.99, sum by (le) (rate(robotelos_stream_delivery_lag_seconds_bucket[5m])))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [1]}}]}
+
+      - uid: robotelos-turn-queue-age
+        title: Oldest queued turn waits more than 30 s
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: The turn queue does not drain.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max(robotelos_turn_queue_oldest_age_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [30]}}]}
+
+      - uid: robotelos-turn-dead-lettered
+        title: A turn was dead-lettered
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A turn ended as failed after all attempts.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_turn_dead_lettered_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-store-errors
+        title: The store reports errors
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Database operations fail (see the kind on the store dashboard).
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(rate(robotelos_store_errors_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-pool-wait
+        title: Waiting for database connections
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: More than half a second of every second is spent waiting for a connection.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(rate(db_client_connection_wait_time_seconds_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.5]}}]}
+
+      - uid: robotelos-model-errors
+        title: Model calls fail above 10 percent
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A language model is failing.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(rate(robotelos_model_calls_total{robotelos_result="error"}[5m])) / sum(rate(robotelos_model_calls_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.1]}}]}

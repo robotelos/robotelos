@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# For development only: one pod that keeps traces, metrics and logs itself, and loses them with it.
+
+# The same image as deploy/dev/docker-compose.yaml and dashboards.Image (runtime/internal/dashboards); a test requires it.
+image: grafana/otel-lgtm:0.41.0@sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6
+pullPolicy: IfNotPresent
+
+# A secret you create in this namespace before installing (the chart holds none), key: admin-password.
+adminSecret: robotelos-grafana-admin
+
+# Grafana's port on the node.
+nodePort: 30330
+
+# The cluster's pod network. Addresses in it cannot reach Grafana. Required:
+#   kubectl -n kube-system get cm kubeadm-config -o yaml | grep podSubnet
+podCIDR: ""
+
+# Who may send telemetry (OTLP, ports 4317 and 4318): these pods and no others.
+senders:
+  - {namespace: robotelos-control, app: robotelos-controlplane}
+  - {namespace: robotelos-data, app: robotelos-gateway}
+
+# Who may send profiles to Pyroscope (port 4040), which has no authentication and also answers queries there.
+profileSenders:
+  - {namespace: robotelos-data, app: robotelos-gateway}
+  - {namespace: robotelos-control, app: robotelos-controlplane}
+  - {namespace: robotelos-data, app: robotelos-fleet-agent}
+  - {namespace: robotelos-data, app: robotelos-engine}

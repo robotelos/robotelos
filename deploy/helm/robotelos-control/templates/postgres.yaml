@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.database.dev }}
+# PostgreSQL for development and tests. Not for production: one replica, no backups.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: robotelos-postgres
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  serviceName: robotelos-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-postgres}
+  template:
+    metadata:
+      labels: {app: robotelos-postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: POSTGRES_DB, value: robotelos}
+            - {name: POSTGRES_USER, value: robotelos}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, robotelos, -d, robotelos]}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-postgres
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  selector: {app: robotelos-postgres}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}
+{{- end }}

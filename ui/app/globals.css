@@ -1,0 +1,166 @@
+:root{--ink:#1c2533;--muted:#8490a0;--line:#e8ebef;--purple:#6957d5;--green:#2dad7c}.public-shell,.public-shell *{box-sizing:border-box}.public-shell{margin:0;min-height:100vh;background:#fff;color:var(--ink);font-family:Arial,system-ui,sans-serif}.shell{display:flex;min-height:100vh}.rail{width:72px;border-right:1px solid var(--line);display:flex;align-items:center;flex-direction:column;padding:20px 0;gap:22px;background:#fff}.brandMark{width:34px;height:34px;background:#232d41;color:#fff;border-radius:11px;display:grid;place-items:center;font-weight:800;font-size:19px;margin-bottom:22px}.railIcon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#99a1ae;font-size:18px}.railIcon.active{background:#f0edff;color:var(--purple)}.avatar{margin-top:auto;width:34px;height:34px;border-radius:50%;background:#eee8de;color:#7a5749;display:grid;place-items:center;font-weight:700}.workspace{flex:1;min-width:0}.topbar{height:82px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 48px}.eyebrow{font-size:10px;letter-spacing:1.15px;color:#939cab;font-weight:700}.topbar h1{font-weight:700;font-size:17px;margin:4px 0 0}.profile{font-size:12px;color:#596373;display:flex;align-items:center;gap:9px}.onlineDot,.statusDot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block}.chevron{font-size:17px;color:#9aa1ad;margin-left:5px}.content{max-width:940px;margin:0 auto;padding:48px 40px 28px;min-height:calc(100vh - 82px);display:flex;flex-direction:column}.conversationHead{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 0 28px}.slash{color:#c5cad1;margin:0 6px}.conversationHead h2{font-weight:700;font-size:25px;letter-spacing:-.7px;margin:15px 0 5px}.conversationHead p{font-size:13px;color:var(--muted);margin:0}.agentBadge{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:9px 13px 9px 9px}.agentOrb,.emptyOrb{background:#eeeaff;color:var(--purple);display:grid;place-items:center;border-radius:50%}.agentOrb{width:34px;height:34px;font-size:18px}.agentBadge b{font-size:11px;display:block}.agentBadge small{font-size:10px;color:var(--muted);display:block;margin-top:3px}.agentBadge i{width:6px;height:6px;background:var(--green);border-radius:50%;margin-left:6px}.thread{flex:1;min-height:350px;padding:16px 6px;display:flex;flex-direction:column;gap:22px}.emptyState{margin:auto;text-align:center;max-width:380px;padding:30px}.emptyOrb{width:46px;height:46px;font-size:23px;margin:0 auto 16px}.emptyState h3{font-weight:700;font-size:15px;margin:0 0 8px}.emptyState p{font-size:12px;color:var(--muted);line-height:1.7;margin:0}.message{display:flex;gap:11px;max-width:78%}.message.mine{align-self:flex-end;flex-direction:row-reverse}.messageAvatar{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:#eee8de;color:#7a5749}.theirs .messageAvatar{background:#eeeaff;color:var(--purple)}.messageBody{min-width:0}.messageMeta{font-size:11px;font-weight:700;margin:1px 0 7px}.messageMeta span{font-weight:400;color:#a1a8b2;margin-left:9px}.mine .messageMeta{text-align:right}.bubble{background:#f5f6f8;padding:11px 14px;border-radius:4px 14px 14px 14px;font-size:13px;line-height:1.55;white-space:pre-wrap}.mine .bubble{background:#f0edff;border-radius:14px 4px 14px 14px}.composer{border:1px solid #dfe3e9;border-radius:14px;padding:13px 14px 10px;box-shadow:0 7px 24px #1d2a3c0a}.composer textarea{width:100%;resize:vertical;min-height:44px;border:0;outline:0;font:13px Arial,system-ui,sans-serif;color:var(--ink)}.composer textarea::placeholder{color:#a5acb7}.composerFooter{display:flex;align-items:center;justify-content:space-between;color:#a0a7b1;font-size:10px}.composerFooter kbd{font:inherit;background:#f3f4f6;border:1px solid #e8eaee;border-radius:4px;padding:2px 4px}.muted{padding:0 4px;color:#c5cad1}.composer button{border:0;border-radius:8px;background:var(--purple);color:#fff;padding:9px 12px;font:600 11px Arial,system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;gap:13px}.composer button:disabled{opacity:.45;cursor:not-allowed}.composer button span{font-size:15px}.statusLine{font-size:10px;color:#9ba3af;margin-top:13px;min-height:14px}.statusDot{width:6px;height:6px;margin-right:5px}@media(max-width:700px){.rail{width:54px}.topbar{padding:0 18px}.content{padding:30px 18px 22px}.conversationHead{align-items:flex-start;gap:16px;flex-direction:column}.thread{min-height:300px}.message{max-width:95%}.profile{font-size:0}.profile .onlineDot{margin-right:0}}
+
+.authPage{min-height:100vh;background:#f8f9fb;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;color:var(--ink)}.authCard{width:min(100%,440px);background:#fff;border:1px solid var(--line);border-radius:18px;padding:34px;box-shadow:0 18px 60px #1722350c}.authBrand{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:1.3px;font-weight:800;margin-bottom:42px}.authBrand .brandMark{margin:0}.authCard .eyebrow{margin:0 0 10px}.authCard h1{font-size:25px;letter-spacing:-.7px;margin:0 0 12px}.authCard>p:not(.eyebrow){font-size:13px;color:#687487;line-height:1.7;margin:0 0 24px}.authButton{display:flex;align-items:center;justify-content:space-between;width:100%;padding:13px 15px;border-radius:9px;background:#263348;color:#fff;text-decoration:none;font-size:12px;font-weight:700;border:0;cursor:pointer}.authButton span{font-size:16px}.authPage footer{max-width:440px;margin-top:18px;color:#9aa3af;font-size:10px;text-align:center;line-height:1.6}.identityCard{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid var(--line);border-radius:10px;margin:20px 0}.identityCard .avatar{margin:0;flex:none}.identityCard b,.identityCard small{display:block;font-size:12px}.identityCard small{color:var(--muted);margin-top:5px;font-size:10px}.authNext{padding:12px;background:#f5f3ff;border-radius:8px;color:#6555be!important;font-size:11px!important}.authLink{border:0;background:none;color:#6c59cf;text-decoration:underline;cursor:pointer;padding:5px 0;font-size:12px}
+.projectList{border:1px solid var(--line);border-radius:10px;padding:13px;margin:18px 0}.projectListHeader{display:flex;align-items:center;justify-content:space-between;font-size:12px;margin-bottom:10px}.projectListHeader>span{color:var(--muted);font-size:10px}.projectRow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #f1f2f4}.projectGlyph{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#f0edff;color:var(--purple);font-size:11px;font-weight:700}.projectRow b,.projectRow small{display:block;font-size:11px}.projectRow small{font-size:10px;color:var(--muted);margin-top:3px}.projectForm{margin:0 0 14px}.projectForm label{display:block;font-size:12px;font-weight:700;margin-bottom:8px}.projectForm>div{display:flex;gap:8px}.projectForm input{flex:1;min-width:0;border:1px solid #dfe3e9;border-radius:8px;padding:10px 11px;font:12px Arial,system-ui,sans-serif}.projectForm button{border:0;border-radius:8px;background:var(--purple);color:white;font:600 11px Arial,system-ui,sans-serif;padding:0 14px;cursor:pointer}.projectForm button:disabled{opacity:.5;cursor:wait}.projectForm p{margin:8px 0 0;color:#b33e48;font-size:11px}
+.projectEntry+.projectEntry{border-top:1px solid #f1f2f4}
+.projectSummary{flex:1;min-width:0}
+.inviteToggle,.authLink{font-family:inherit}
+.inviteToggle{border:1px solid var(--line);border-radius:7px;background:#fff;color:#5e50bd;padding:7px 9px;font-size:10px;font-weight:700;cursor:pointer}
+.inviteForm{padding:12px 0 4px 38px}
+.inviteForm label{display:block;font-size:11px;font-weight:700;margin-bottom:7px}
+.inviteControls{display:flex;gap:6px}
+.inviteControls input,.inviteControls select,.inviteLink input{min-width:0;border:1px solid #dfe3e9;border-radius:7px;padding:8px;font:11px Arial,system-ui,sans-serif}
+.inviteControls input{flex:1}
+.inviteControls select{max-width:120px;background:#fff}
+.inviteControls button,.inviteLink button{border:0;border-radius:7px;background:#263348;color:white;padding:0 10px;font:600 10px Arial,system-ui,sans-serif;cursor:pointer}
+.inviteControls button:disabled{opacity:.5;cursor:wait}
+.inviteForm>p,.inviteLink p,.inviteError{font-size:10px;line-height:1.5;color:#b33e48;margin:7px 0}
+.inviteLink{margin-top:10px;padding:10px;background:#f8f9fb;border:1px solid var(--line);border-radius:8px}
+.inviteLink p{color:#687487;margin:0 0 7px}
+.inviteLink>div{display:flex;gap:6px}
+.inviteLink input{flex:1;background:white}
+.inviteLink button{background:var(--purple)}
+.robotelosLogo{display:inline-flex;align-items:center;gap:12px}
+.robotelosLogo svg{width:40px;height:40px;flex:none}
+.robotelosLogo>span{color:#5144b8;font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:lowercase}
+.accountHome{min-height:100vh;background:#f8f9fb;color:var(--ink);padding:28px clamp(18px,5vw,72px)}
+.projectHome{max-width:1120px;margin:0 auto}
+.projectHome .authBrand{margin:0 0 35px}
+.accountHomeHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;border-bottom:1px solid var(--line);padding-bottom:24px;margin-bottom:24px}
+.accountHomeHeader h1{font-size:28px;letter-spacing:-.8px;margin:5px 0}
+.accountHomeHeader p:not(.eyebrow){font-size:13px;color:#687487;margin:0}
+.accountHomeHeader form{display:flex;align-items:center;gap:18px}
+.accountActions{display:flex;align-items:center;gap:10px}
+.accountSelectorLabel{font-size:10px;color:var(--muted)}
+.accountActions select{max-width:220px;border:1px solid #dfe3e9;border-radius:8px;padding:9px 30px 9px 10px;background:#fff;color:var(--ink);font:12px Arial,system-ui,sans-serif}
+.accountError{font-size:12px;color:#b42318}
+.accountUser{display:flex;align-items:center;gap:9px;font-size:11px;color:#596373}
+.accountUser .avatar{margin:0;flex:none}
+.accountUser small{display:block;font-size:10px;color:var(--muted);margin-top:3px}
+.accountHome .projectList{background:white;padding:17px;margin:0 0 18px}
+.accountHome .projectListHeader{font-size:14px}
+.accountHome .projectRow{padding:12px 0}
+.accountHome .projectRow b{font-size:12px}
+.accountHome .projectForm{background:white;border:1px solid var(--line);border-radius:10px;padding:16px}
+.accountHome .projectForm label{font-size:13px}
+.accountHome footer{margin:30px auto 0;color:#9aa3af;font-size:10px;text-align:center}
+.inviteToggle{white-space:nowrap}
+.inviteForm{padding-left:38px}
+.inviteControls input,.inviteControls select{font-size:12px}
+.inviteControls button{white-space:nowrap}
+@media(max-width:650px){.accountHomeHeader{align-items:flex-start;flex-direction:column}.accountActions{width:100%;flex-wrap:wrap}.accountActions form{width:100%;justify-content:space-between}.accountActions select{flex:1}.inviteControls{flex-wrap:wrap}.inviteControls input{flex:1 1 100%}.inviteControls select{flex:1}.inviteControls button{min-height:34px}.projectHome .authBrand{margin-bottom:24px}}
+.membersPageHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;border-bottom:1px solid var(--line);padding:0 0 24px;margin-bottom:22px}
+.membersPageHeader h1{font-size:26px;letter-spacing:-.7px;margin:6px 0}
+.membersPageHeader p:not(.eyebrow){font-size:13px;color:#687487;margin:0}
+.membersPageHeader .eyebrow a{color:#6c59cf;text-decoration:none}
+.membersPageHeader form{display:flex;align-items:center;gap:18px}
+.membersCard{background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:18px;box-shadow:0 4px 18px #17223505}
+.membersCard>header{display:flex;align-items:center;justify-content:space-between;padding:20px 22px;border-bottom:1px solid #f1f2f4}
+.membersCard h2{font-size:15px;margin:0 0 5px}
+.membersCard>header p{font-size:11px;color:var(--muted);margin:0}
+.countBadge{display:grid;place-items:center;min-width:26px;height:26px;padding:0 8px;border-radius:14px;background:#f0edff;color:var(--purple);font-size:10px;font-weight:700}
+.membersTableWrap{overflow-x:auto}
+.membersTable{width:100%;border-collapse:collapse;text-align:left;font-size:11px}
+.membersTable th{padding:11px 22px;color:#8993a1;font-size:9px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;background:#fbfbfc}
+.membersTable td{padding:13px 22px;border-top:1px solid #f1f2f4;color:#4e5969;white-space:nowrap}
+.membersTable td:first-child b,.membersTable td:first-child small{display:block}
+.membersTable td:first-child b{font-size:11px;color:#273346}
+.membersTable td:first-child small{font-size:10px;color:var(--muted);margin-top:4px}
+.ownerBadge{padding:4px 7px;border-radius:5px;background:#eef9f5;color:#2b8a69;font-size:9px;font-weight:700}
+.memberInviteForm{padding:18px 22px;border-bottom:1px solid #f1f2f4}
+.memberInviteForm>div:first-child label,.memberInviteForm>div:first-child small{display:block}
+.memberInviteForm>div:first-child label{font-size:12px;font-weight:700}
+.memberInviteForm>div:first-child small{margin-top:4px;font-size:10px;color:var(--muted)}
+.memberInviteControls{display:flex;gap:8px;margin-top:12px}
+.memberInviteControls input,.memberInviteControls select{border:1px solid #dfe3e9;border-radius:8px;padding:10px 11px;background:white;font:12px Arial,system-ui,sans-serif}
+.memberInviteControls input{flex:1;min-width:0}
+.memberInviteControls select{min-width:132px}
+.memberInviteControls button{border:0;border-radius:8px;background:var(--purple);color:white;padding:0 14px;font:600 11px Arial,system-ui,sans-serif;cursor:pointer}
+.memberInviteControls button:disabled{opacity:.5;cursor:wait}
+.membersError{color:#b33e48;font-size:11px;margin:10px 0 0}
+.revokeButton{border:1px solid #e9d4d4;border-radius:6px;background:white;color:#a44949;padding:5px 8px;font:600 10px Arial,system-ui,sans-serif;cursor:pointer}
+.revokeButton:disabled{opacity:.5;cursor:wait}
+.backToProjects{display:inline-block;color:#6957d5;text-decoration:none;font-size:11px;margin:2px 0 30px}
+.workspaceBreadcrumb{color:#6957d5;text-decoration:none}
+.conversationLink{color:#6957d5;text-decoration:none}
+.composerButton{border:0;border-radius:8px;background:var(--purple);color:#fff;padding:10px 14px;font:600 12px Arial,system-ui,sans-serif;cursor:pointer}
+.composerButton:disabled{opacity:.5;cursor:wait}
+.emptyState .composerButton{margin-top:16px}
+@media(max-width:650px){.membersPageHeader{align-items:flex-start;flex-direction:column}.membersPageHeader form{width:100%;justify-content:space-between}.membersCard>header{padding:16px}.membersTable th,.membersTable td{padding:11px 14px}.memberInviteForm{padding:16px}.memberInviteControls{flex-wrap:wrap}.memberInviteControls input{flex:1 1 100%}.memberInviteControls select{flex:1}.memberInviteControls button{min-height:36px}}
+
+/* Robotelos workspace shell and page patterns. */
+.workspaceLayout{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr);background:#f8fafc;color:#111827}
+.workspaceSidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:18px 12px 12px;background:#fff;border-right:1px solid #e5e7eb}
+.sidebarBrand{height:48px;display:flex;align-items:center;padding:0 10px;text-decoration:none}
+.sidebarBrand .robotelosLogo svg{width:34px;height:34px}
+.sidebarBrand .robotelosLogo>span{font-size:13px}
+.workspaceSwitcher{margin:18px 4px 24px;padding:0 8px}
+.sidebarLabel{display:block;margin:0 0 8px;color:#6b7280;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.workspaceSelectWrap{position:relative;display:flex;align-items:center;gap:9px;min-width:0;height:42px;padding:0 9px;border:1px solid #e5e7eb;border-radius:7px;background:#fff}
+.workspaceAvatar{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:6px;background:#f3f4f6;color:#374151;font-size:11px;font-weight:600}
+.workspaceSelectWrap select{width:100%;min-width:0;appearance:none;border:0;outline:0;background:transparent;color:#111827;font:500 12px Arial,system-ui,sans-serif}
+.workspaceSelectWrap select:disabled{opacity:1}
+.workspaceChevron{position:absolute;right:9px;color:#6b7280;font-size:16px;pointer-events:none}
+.workspaceNavigation{display:flex;flex-direction:column;gap:3px;padding:0 4px}
+.projectNavLabel{margin-top:24px}
+.workspaceNavItem{height:38px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:6px;color:#374151;text-decoration:none;font-size:13px}
+.workspaceNavItem:hover{background:#f9fafb;color:#111827}
+.workspaceNavItem.selected{background:#f3f4f6;color:#111827;font-weight:600}
+.navGlyph{width:16px;color:#6b7280;font-size:16px;text-align:center}
+.workspaceNavItem.selected .navGlyph{color:#111827}
+.sidebarProfile{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 8px 4px;border-top:1px solid #f0f1f3}
+.profileAvatar{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:50%;background:#eee8de;color:#725547;font-size:12px;font-weight:600}
+.sidebarProfileName{min-width:0;flex:1;overflow:hidden;color:#1f2937;font-size:12px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.sidebarProfileName small{display:block;margin-top:3px;overflow:hidden;color:#6b7280;font-size:10px;font-weight:400;text-overflow:ellipsis}
+.sidebarProfile form{margin:0}
+.sidebarSignOut{width:28px;height:28px;border:0;border-radius:5px;background:transparent;color:#6b7280;font-size:15px;cursor:pointer}
+.sidebarSignOut:hover{background:#f3f4f6;color:#111827}
+.workspaceMain{min-width:0}
+.mobileWorkspaceBrand{display:none}
+.workspacePage{width:min(100%,1280px);margin:0 auto;padding:34px 40px 64px}
+.workspacePageHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px;padding:0 0 22px;border-bottom:1px solid #e5e7eb}
+.pageBreadcrumbs{display:flex;align-items:center;gap:8px;margin-bottom:13px;color:#6b7280;font-size:12px}
+.pageBreadcrumbs b{color:#c4c9d1;font-weight:400}
+.workspacePageHeader h1{margin:0;color:#111827;font-size:25px;font-weight:600;letter-spacing:-.35px;line-height:1.25}
+.workspacePageHeader p{margin:7px 0 0;color:#6b7280;font-size:13px;line-height:1.5}
+.pageHeaderAction{flex:none}
+.entityCard{margin-bottom:20px;overflow:hidden;border:1px solid #e5e7eb;border-radius:8px;background:#fff;box-shadow:0 1px 2px #11182708}
+.entityCardHeader{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:19px 22px;border-bottom:1px solid #e5e7eb}
+.entityCardHeader h2{margin:0;color:#111827;font-size:14px;font-weight:600;line-height:1.4}
+.entityCardHeader p{margin:4px 0 0;color:#6b7280;font-size:12px;line-height:1.45}
+.membersTable{font-size:12px}
+.membersTable th{padding:11px 18px;background:#f9fafb;color:#6b7280;font-size:10px;letter-spacing:.045em}
+.membersTable td{padding:13px 18px;border-top:1px solid #f0f1f3;color:#374151}
+.membersTable tbody tr:hover{background:#fcfcfd}
+.membersTable td:first-child b{color:#111827;font-size:12px;font-weight:500}
+.membersTable td:first-child small{color:#6b7280;font-size:11px}
+.projectsTable td:first-child{width:52%}
+.projectCell{display:flex;align-items:center;gap:10px}
+.projectCell>span:last-child{min-width:0}
+.projectGlyph{width:30px;height:30px;border:1px solid #e5e7eb;border-radius:7px;background:#fff;color:#374151;font-size:12px}
+.roleBadge{display:inline-flex;align-items:center;min-height:22px;padding:3px 8px;border:1px solid #e5e7eb;border-radius:5px;background:#fff;color:#374151;font-size:11px;text-transform:capitalize}
+.projectActionsHeading{text-align:right}
+.projectRowActions{display:flex;justify-content:flex-end;gap:8px}
+.projectRowActions a{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;color:#374151;text-decoration:none;font-size:11px;font-weight:500;white-space:nowrap}
+.projectRowActions a:hover{background:#f9fafb;border-color:#d1d5db;color:#111827}
+.emptyTableCell{text-align:center!important;color:#6b7280!important;padding:24px!important}
+.createProjectCard .projectForm{margin:0;padding:18px 22px 22px}
+.createProjectCard .projectForm label{margin-bottom:8px;color:#374151;font-size:12px;font-weight:500}
+.createProjectCard .projectForm input{height:38px;border-color:#d1d5db;border-radius:6px;font-size:12px}
+.createProjectCard .projectForm button,.memberInviteControls button{height:38px;border-radius:6px;background:#111827;font-size:12px;font-weight:500}
+.createProjectCard .projectForm button:hover,.memberInviteControls button:hover{background:#374151}
+.membersCard{margin-bottom:20px;border-radius:8px;box-shadow:0 1px 2px #11182708}
+.membersCard>header.entityCardHeader{padding:19px 22px}
+.membersCard .memberInviteForm{padding:18px 22px;border-bottom:1px solid #e5e7eb}
+.memberInviteControls{margin-top:12px}
+.memberInviteControls input,.memberInviteControls select{height:38px;border-color:#d1d5db;border-radius:6px;font-size:12px}
+.ownerBadge{border-radius:5px;font-size:10px;font-weight:500}
+.revokeButton{border-radius:5px;font-weight:500}
+.conversationArea{overflow:hidden;border:1px solid #e5e7eb;border-radius:8px;background:#fff;box-shadow:0 1px 2px #11182708}
+.conversationArea .conversationHead{padding:22px 24px}
+.conversationArea .conversationHead h2{margin:0 0 6px;font-size:19px;letter-spacing:-.25px}
+.conversationArea .thread{min-height:390px;padding:22px 24px}
+.conversationArea .composer{margin:0 24px 16px;box-shadow:none}
+.conversationArea .statusLine{margin:0 24px 18px}
+@media(max-width:850px){.workspaceLayout{grid-template-columns:208px minmax(0,1fr)}.workspacePage{padding:28px 24px 48px}}
+@media(max-width:650px){.workspaceLayout{display:block}.workspaceSidebar{position:static;width:100%;height:auto;display:flex;flex-direction:row;align-items:center;gap:12px;padding:9px 14px;border-right:0;border-bottom:1px solid #e5e7eb}.sidebarBrand{height:38px;padding:0}.sidebarBrand .robotelosLogo>span{display:none}.workspaceSwitcher{flex:1;min-width:0;margin:0}.workspaceSwitcher>.sidebarLabel{display:none}.workspaceSelectWrap{height:36px}.workspaceNavigation{flex-direction:row;gap:2px;padding:0}.workspaceNavigation>.sidebarLabel{display:none}.workspaceNavItem{width:38px;height:36px;justify-content:center;padding:0;font-size:0}.workspaceNavItem span:last-child{display:none}.workspaceNavItem .navGlyph{font-size:17px}.projectNavLabel{display:none!important}.sidebarProfile{display:none}.workspacePage{padding:24px 16px 40px}.workspacePageHeader{align-items:flex-start;flex-direction:column;gap:14px;margin-bottom:20px;padding-bottom:18px}.projectsTable td:first-child{width:auto}.projectRowActions{flex-direction:column;align-items:flex-end}.projectRowActions a{min-height:28px}.membersTable th,.membersTable td{padding:10px 12px}.entityCardHeader{padding:16px}.createProjectCard .projectForm{padding:16px}.memberInviteControls{flex-wrap:wrap}.memberInviteControls input{flex:1 1 100%}.memberInviteControls select{flex:1}.memberInviteControls button{min-height:36px}}

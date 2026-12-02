@@ -1,0 +1,17 @@
+{
+  "id": "choose-race",
+  "version": 1,
+  "use_case": "the customer speaks and taps at once; the first valid answer wins",
+  "goal": "exactly one answer is recorded",
+  "persona": {"name": "Alice"},
+  "start": {"say": "pick tea,coffee,water", "intent": "work"},
+  "branches": [
+    {"id": "race", "when": {"agent_raised": "choice"},
+     "then": {"intent": "answer", "race": [{"say": "the second one"}, {"tap": {"position": 2}, "after_ms": 300}]}}
+  ],
+  "success_criteria": [
+    {"kind": "answers_recorded", "n": 1},
+    {"kind": "obligation_answered", "value": "coffee"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 60}
+}

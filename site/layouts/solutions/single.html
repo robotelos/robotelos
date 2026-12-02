@@ -1,0 +1,80 @@
+{{ define "main" -}}
+{{- $p := .Params -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium robotelos-solution">
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $p.tag "heroTitle" $p.headline "heroLead" .Description "mascot" $p.mascot) }}
+
+  <section class="band band--paper" id="problem">
+    <div class="band__inner feature-row">
+      <div class="feature-row__copy">
+        <p class="section-kicker section-kicker--ink">The problem</p>
+        <h2 class="h2--ink">{{ $p.problem.title }}</h2>
+        {{- range $p.problem.paragraphs }}
+        <p class="band__lead band__lead--ink">{{ . }}</p>
+        {{- end }}
+      </div>
+      <figure class="feature-row__media dd-frame">
+        {{ partial "design-system/illustration.html" (dict "name" $p.illustration "variant" "dark" "class" "ds-illustration ds-illustration--story" "alt" $p.alt) }}
+      </figure>
+    </div>
+  </section>
+
+  <section class="band" id="scenario">
+    <div class="band__inner">
+      <p class="section-kicker">Scenario</p>
+      <h2>{{ $p.scenario.title }}</h2>
+      <ol class="solution-steps">
+        {{- range $p.scenario.steps }}
+        <li class="solution-steps__item">
+          <span class="solution-steps__who">{{ .who }}</span>
+          <p>{{ .text }}</p>
+        </li>
+        {{- end }}
+      </ol>
+    </div>
+  </section>
+
+  <section class="band band--alt" id="how">
+    <div class="band__inner">
+      <p class="section-kicker">How Robotelos makes it work</p>
+      <h2>The capabilities behind the scenario</h2>
+      <div class="solution-caps">
+        {{- range $p.capabilities }}
+        <article class="solution-caps__item">
+          <h3>{{ .name }} {{ partial "marketing/maturity.html" .maturity }}</h3>
+          <p>{{ .text }}</p>
+        </article>
+        {{- end }}
+      </div>
+      <div class="solution-arch">
+        <h3>Architecture</h3>
+        <p>{{ $p.architecture.text }}</p>
+        <p class="solution-arch__links">
+          {{- range $i, $l := $p.architecture.links -}}
+          {{- if $i }} · {{ end -}}<a href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+          {{- end -}}
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band--closing" id="next">
+    <div class="band__inner band__inner--narrow">
+      <h2>Next step</h2>
+      <p class="band__lead band__lead--center">{{ $p.next.text }}</p>
+      <div class="hero__cta hero__cta--center">
+        <a class="btn btn--primary" href="{{ $p.next.url | relURL }}">{{ $p.next.label }}</a>
+        <a class="btn" href="{{ "solutions/" | relURL }}">All solutions</a>
+      </div>
+      {{- with $p.related }}
+      <p class="solution-related">Related:
+        {{- range $i, $slug := . -}}
+        {{- with site.GetPage (printf "/solutions/%s" $slug) -}}
+        {{- if $i }} ·{{ end }} <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+        {{- end -}}
+        {{- end -}}
+      </p>
+      {{- end }}
+    </div>
+  </section>
+</div>
+{{- end }}

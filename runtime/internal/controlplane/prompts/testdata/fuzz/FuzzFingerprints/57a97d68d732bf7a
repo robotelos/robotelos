@@ -1,0 +1,8 @@
+go test fuzz v1
+string("0")
+string("")
+string("\r")
+string("\r")
+string("")
+string("0")
+string("0")

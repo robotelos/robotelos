@@ -1,0 +1,145 @@
+/* SPDX-FileCopyrightText: 2026 Robotelos contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Entry stylesheet of the web app: Tailwind, theme files, then global rules. */
+@import 'tailwindcss';
+
+@import './theme.css';
+@import './theme.utilities.css';
+@import './shadcn-ui.css';
+@import './robotelos-brand.css';
+@import './generative-ui.css';
+@import 'tw-animate-css';
+
+/* Where Tailwind looks for class names. */
+@source '../{app,components,config,lib}/**/*.{ts,tsx}';
+
+/* Class-based dark mode: `.dark` on an ancestor switches the theme. */
+@variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html,
+  body {
+    scroll-padding-top: 56px;
+  }
+
+  [id] {
+    scroll-margin-top: 56px;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+  }
+
+  /* Every element draws borders in the theme border colour by default. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border, currentColor);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  /* Thin themed scrollbars: standard properties for Firefox, WebKit
+     pseudo-elements for Chromium and embedded webviews. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar {
+    height: 10px;
+    width: 10px;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border: 2px solid var(--scrollbar-track);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+}
+
+@layer components {
+  /* Template code editor (CodeMirror) tinted to the cyan accent. */
+  .template-code-editor .cm-editor {
+    border-radius: 0.5rem;
+  }
+
+  .template-code-editor .cm-editor,
+  .template-code-editor .cm-gutters {
+    background: rgb(6 182 212 / 0.08);
+  }
+
+  .template-code-editor .cm-activeLine,
+  .template-code-editor .cm-activeLineGutter {
+    background: rgb(6 182 212 / 0.12);
+  }
+
+  .template-code-editor .cm-content,
+  .template-code-editor .cm-gutterElement {
+    color: rgb(226 232 240);
+  }
+
+  .template-code-editor .cm-selectionBackground,
+  .template-code-editor .cm-content ::selection {
+    background: rgb(34 211 238 / 0.24) !important;
+  }
+
+  .dark .template-code-editor .cm-editor,
+  .dark .template-code-editor .cm-gutters {
+    background: rgb(8 47 73 / 0.42);
+  }
+
+  .dark .template-code-editor .cm-activeLine,
+  .dark .template-code-editor .cm-activeLineGutter {
+    background: rgb(6 182 212 / 0.16);
+  }
+
+  /* Editor autocomplete popups follow the popover tokens. */
+  .cm-tooltip.cm-tooltip-autocomplete,
+  .cm-tooltip.cm-completionInfo {
+    background: var(--popover);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+    color: var(--popover-foreground);
+    z-index: 60;
+  }
+
+  .cm-tooltip-autocomplete ul li {
+    color: var(--popover-foreground);
+  }
+
+  .cm-tooltip-autocomplete ul li[aria-selected] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+}
+
+/* Immersive workflow editor: the collapsed sidebar rail disappears completely
+   instead of shrinking to an icon strip. */
+html[data-workflow-immersive-editor] .peer[data-state='collapsed'] > div:first-child {
+  min-width: 0 !important;
+  width: 0 !important;
+}
+
+html[data-workflow-immersive-editor] .peer[data-state='collapsed'] > div:nth-child(2) {
+  pointer-events: none;
+  transform: translateX(-100%);
+  visibility: hidden;
+}

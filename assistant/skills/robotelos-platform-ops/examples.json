@@ -1,0 +1,4 @@
+[
+  "Register a new MCP server for the account",
+  "Delete an unused MCP server after confirming no active dependency remains"
+]

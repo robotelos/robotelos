@@ -1,0 +1,60 @@
+{
+  "id": "edge-both-values-in-one-answer",
+  "version": 1,
+  "use_case": "both values in one answer",
+  "goal": "the table and the taxi are both booked from one answer",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00 and a taxi.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "both",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "four people, and the taxi at 18:15",
+        "intent": "answer"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 4,
+        "time": "19:00"
+      }
+    },
+    {
+      "capability": "taxi.book",
+      "count": 1,
+      "input": {
+        "time": "18:15"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 4,
+    "max_seconds": 300
+  }
+}

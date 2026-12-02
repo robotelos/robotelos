@@ -1,0 +1,89 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- $cover := and (.HasShortcode "blocks/cover") (not .Site.Params.ui.navbar_translucent_over_cover_disable) -}}
+{{- $baseURL := urls.Parse $.Site.Params.Baseurl -}}
+
+<nav class="td-navbar robotelos-navbar{{- if $cover }} td-navbar-cover{{- end }}" data-bs-theme="dark" aria-label="Site">
+  <div class="container-fluid robotelos-navbar__shell">
+    <a class="navbar-brand robotelos-navbar__brand" href="{{ .Site.Home.RelPermalink }}">
+      {{- if ne .Site.Params.ui.navbar_logo false -}}
+        <img class="robotelos-wordmark" src="{{ "design/brand/logo-wordmark-dark.svg" | relURL }}" width="176" height="40" alt="robotelos" decoding="async">
+      {{- end -}}
+    </a>
+
+    <button class="robotelos-navbar__toggle" type="button" aria-controls="main_navbar" aria-expanded="false" aria-label="Menu" data-nav-toggle>
+      <span class="robotelos-navbar__toggle-bar" aria-hidden="true"></span>
+      <span class="robotelos-navbar__toggle-bar" aria-hidden="true"></span>
+      <span class="robotelos-navbar__toggle-bar" aria-hidden="true"></span>
+    </button>
+
+    <div class="td-navbar-nav-scroll robotelos-navbar__nav" id="main_navbar">
+      <ul class="navbar-nav robotelos-navbar__links">
+        {{- $p := . -}}
+        {{- range .Site.Menus.main -}}
+        {{- if not .Parent -}}
+        {{- if or .Params.cta .Params.github_nav -}}
+        {{- continue -}}
+        {{- end -}}
+        {{- $active := eq $p.Section .Identifier -}}
+        {{- if and (eq .Identifier "platform") (eq $p.Section "tour") -}}{{- $active = true -}}{{- end -}}
+        {{- if and (eq .Identifier "developers") (or (eq $p.Section "docs") (eq $p.Section "product")) -}}{{- $active = true -}}{{- end -}}
+        {{- if and (eq .Identifier "community") (eq $p.Section "blog") -}}{{- $active = true -}}{{- end -}}
+        {{- if .HasChildren -}}
+        <li class="nav-item dropdown robotelos-navbar__dropdown">
+          <a class="nav-link dropdown-toggle robotelos-nav-link{{- if $active }} active{{- end }}"
+             href="{{ .URL | relLangURL }}" role="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+            <span>{{ .Name }}</span>
+          </a>
+          <ul class="dropdown-menu dropdown-menu-dark robotelos-dropdown">
+            {{- range .Children -}}
+            <li>
+              <a class="dropdown-item robotelos-dropdown__item" href="{{ .URL | relLangURL }}"
+                 {{- if ne $baseURL.Host (urls.Parse .URL).Host }} target="_blank" rel="noopener"{{- end -}}>
+                <span class="robotelos-dropdown__title">{{ .Name }}</span>
+                {{- with .Pre -}}<span class="robotelos-dropdown__desc">{{ . }}</span>{{- end -}}
+              </a>
+            </li>
+            {{- end -}}
+          </ul>
+        </li>
+        {{- else -}}
+        {{- $href := .URL | relLangURL -}}
+        <li class="nav-item">
+          <a class="nav-link robotelos-nav-link{{- if $active }} active{{- end }}" href="{{ $href }}">
+            <span>{{ .Name }}</span>
+          </a>
+        </li>
+        {{- end -}}
+        {{- end -}}
+        {{- end -}}
+        <li class="nav-item robotelos-navbar__mobile-only">
+          <a class="nav-link robotelos-nav-link" href="{{ site.Params.github_repo }}" rel="noopener">
+            <span>GitHub</span>
+          </a>
+        </li>
+      </ul>
+    </div>
+
+    <div class="robotelos-navbar__actions">
+      <div class="robotelos-navbar__search">
+        {{ partial "search-input.html" . }}
+      </div>
+      {{- range .Site.Menus.main -}}
+      {{- if not .Parent -}}
+      {{- if .Params.github_nav -}}
+      <a class="robotelos-navbar__github nav-link--github" href="{{ site.Params.github_repo }}" target="_blank" rel="noopener" aria-label="Robotelos on GitHub">
+        {{ partial "icons/nav.html" (dict "id" "github" "class" "nav-icon nav-icon--github") }}
+        <span class="robotelos-navbar__github-label">GitHub</span>
+      </a>
+      {{- end -}}
+      {{- if .Params.cta -}}
+      <a class="robotelos-navbar__cta nav-link--cta" href="{{ .URL | relLangURL }}">{{ .Name }}</a>
+      {{- end -}}
+      {{- end -}}
+      {{- end -}}
+    </div>
+  </div>
+</nav>

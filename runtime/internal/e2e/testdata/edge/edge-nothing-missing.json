@@ -1,0 +1,52 @@
+{
+  "id": "edge-nothing-missing",
+  "version": 1,
+  "use_case": "nothing is missing and nobody is asked",
+  "goal": "one table for four at 19:00 is booked and nobody is asked a question",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for four people tonight at 19:00.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "waits_input_open",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "waits_input_resolved",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "waits_input_cancelled",
+      "value": "0"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 4,
+        "time": "19:00"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 3,
+    "max_seconds": 300
+  }
+}

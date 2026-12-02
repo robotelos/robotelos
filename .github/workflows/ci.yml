@@ -1,0 +1,227 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-e2e:
+    name: web account-flow browser tests
+    # ubuntu-latest moved to 26.04, which Playwright 1.58 does not support for browser installs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # corepack must provide pnpm before setup-node reads its cache directory.
+      - name: Enable pnpm
+        run: corepack enable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20.19"
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      # The UI imports the TypeScript client of the Control API, whose dist/ is not committed; build it before the
+      # UI install, which copies it into ui/node_modules.
+      - name: Build the Control API client
+        working-directory: sdk/control-api-ts
+        run: pnpm install --frozen-lockfile --config.strict-dep-builds=false && pnpm build
+      - name: Install UI dependencies
+        working-directory: ui
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        working-directory: ui
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Typecheck UI
+        working-directory: ui
+        run: pnpm typecheck
+      - name: Build UI
+        working-directory: ui
+        run: pnpm build
+      - name: Run account-flow browser tests
+        working-directory: ui
+        run: pnpm test:e2e
+
+  generate:
+    name: protobuf generation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: "1.75.0"
+          setup_only: true
+      - name: Install Go protobuf plugins
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          # Both grpc-gateway plugins are pinned to the grpc-gateway version in go.mod.
+          go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.34.0
+          go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@v2.34.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20.17"
+      - name: Lint and verify generated code
+        run: |
+          cd api/proto
+          buf lint
+          buf generate
+          buf generate --template buf.gen.openapi.yaml
+          cd ../openapi
+          npm ci --ignore-scripts
+          node convert.mjs
+          cd ../..
+          git diff --exit-code -- api/robotelos api/openapi
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Check formatting
+        run: test -z "$(gofmt -s -l .)" || { gofmt -s -l .; exit 1; }
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags devtools ./...
+      - name: Lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint run ./...
+      - name: Test with race detector
+        run: |
+          go test -race -count=1 ./...
+          go test -race -count=1 -tags devtools ./runtime/internal/devstack ./runtime/app/cli
+      - name: Verify go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+  coverage:
+    name: coverage floors
+    runs-on: ubuntu-latest
+    # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
+    # the time (about 8 minutes on a laptop, plus 2 for the floors).
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
+      - name: Unit and integration tests with coverage, checked against .testcoverage.yml
+        run: make coverage
+
+  integration:
+    name: integration (PostgreSQL via Testcontainers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      # The GitHub-hosted runner has Docker, which Testcontainers uses.
+      - name: Integration tests
+        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
+
+  # The LiveKit media packages need native libraries (libopus, libsoxr).
+  voice:
+    name: voice gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Install native libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libopus-dev libopusfile-dev libsoxr-dev
+      - name: Vet
+        run: go vet -tags=voice_native ./voice/...
+      - name: Test with race detector
+        run: go test -tags=voice_native -race -count=1 ./voice/...
+
+  # The voice chain: a real LiveKit server in a container, the mock Robotelos server, fake speech
+  # services, the gateway and the caller, and the end to end runner over text and over voice
+  # (docs/architecture/voice-quality-test-plan.md, tier T3). It also runs the worker and room
+  # tests against a LiveKit server started by testcontainers.
+  voice-chain:
+    name: voice chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Worker and room tests against a LiveKit server
+        run: go -C voice test -tags=integration -count=1 ./agent
+      - name: Chain over text and over voice
+        run: voice/scripts/chain-e2e.sh all
+
+  vulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Scan
+        run: govulncheck ./...
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      # Build from source so the linter understands the module Go version.
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          install-mode: goinstall
+          # Pinned to the version that runs clean on this module with Go 1.27.
+          version: v2.15.0
+          args: --timeout=10m

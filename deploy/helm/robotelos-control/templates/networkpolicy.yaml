@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# The control plane namespace takes traffic from itself, from the UI's and the fleets' entry points,
+# and nothing else. It is the only namespace that holds the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-control-ingress
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+{{- if .Values.ui.protocolURL }}
+    # The gateway of the data plane fetches the public key that verifies conversation tokens.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.gatewayNamespace }}}}
+          podSelector: {matchLabels: {app: robotelos-gateway}}
+      ports:
+        - {port: 8090, protocol: TCP}
+{{- end }}
+    - ports:
+        - {port: 8443, protocol: TCP}
+        - {port: 3000, protocol: TCP}
+{{- if .Values.controlAPI.enabled }}
+        - {port: 8444, protocol: TCP}
+{{- end }}
+{{- if .Values.mcp.enabled }}
+        - {port: 8791, protocol: TCP}
+{{- end }}
+{{- if .Values.webAPI.nodePortEnabled }}
+        - {port: 8090, protocol: TCP}
+{{- end }}
+{{- if .Values.keycloak.dev }}
+        - {port: 8080, protocol: TCP}
+{{- end }}

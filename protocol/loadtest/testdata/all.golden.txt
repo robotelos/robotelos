@@ -1,0 +1,1 @@
+BenchmarkStress/cp-load-rest/latency/op=ListAgents/accounts=2/workers=24 1 1e+06 p50-ns 2e+06 p90-ns 3e+06 p95-ns 4e+06 p99-ns 5e+06 p999-ns 6e+06 max-ns 20 calls/s 0 failures

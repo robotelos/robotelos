@@ -1,0 +1,37 @@
+{
+  "name": "@robotelos/control-api",
+  "version": "0.1.0",
+  "description": "A typed TypeScript client for the Robotelos Control API (REST gateway), generated from the proto definition.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "packageManager": "pnpm@10.19.0",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "generate": "openapi-typescript ../../api/openapi/controlplane.v1.json -o src/generated/schema.ts",
+    "generate:check": "node scripts/generate-check.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "contract": "vitest run --config vitest.contract.config.ts --reporter=verbose",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

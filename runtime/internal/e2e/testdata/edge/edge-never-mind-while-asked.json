@@ -1,0 +1,49 @@
+{
+  "id": "edge-never-mind-while-asked",
+  "version": 1,
+  "use_case": "never mind while a question is open",
+  "goal": "the question is closed and nothing is booked",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "cancel",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "never mind, forget it",
+        "intent": "cancel"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "waits_input_open",
+      "value": "0"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 0
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 4,
+    "max_seconds": 300
+  }
+}

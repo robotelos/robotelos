@@ -1,0 +1,8 @@
+# PostgreSQL with the pgTAP extension, for the database unit tests in this directory.
+# Built by the tests through Testcontainers; the base version follows the one the
+# other integration tests use.
+FROM postgres:17.6
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-17-pgtap \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,30 @@
+# Pose names remain tied to the page content. Related pages share an illustration only
+# when the visual role is the same.
+default: base
+approve: multi-device
+architect: presenter
+blocks: connector
+boxes: product
+briefcase: enterprise
+captain: fleet
+celebrate: welcome
+checklist: fleet
+conductor: planner
+console: terminal
+gears: planner
+guide: guide
+headset: support
+juggle: multi-device
+laptop: developer
+lost: lost
+mail: connector
+plug: connector
+present: presenter
+reading: guide
+restart: recovery
+search: guide
+shield: enterprise
+terminal: terminal
+tools: connector
+voice: connector
+wave: welcome

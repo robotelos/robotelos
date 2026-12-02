@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package engine is the durable core of ADR 0002: it owns the progress of a run.
+//
+// A claim takes a fence epoch and a lease. Every decision (create an Operation,
+// admit a plan, achieve a Goal, finish the run) commits only if the run's epoch,
+// progress version and fact sequence are the ones the decision was computed from; a
+// fact, such as an Operation's result, is recorded whatever the epoch and bumps the
+// fact sequence, so a decision never commits on superseded facts. An Operation is
+// committed in state AUTHORIZED before anything is sent, so the intent survives a
+// crash; a new epoch never sends again an Operation that was already being
+// dispatched: its outcome becomes UNKNOWN and is resolved by evidence from the
+// provider.
+//
+// This is the small core the first scenario needs. Timers, waits, interactions,
+// several concurrent Operations and a Harness stream come with the scenarios that
+// need them.
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/react"
+)
+
+// Model is the language model behind planning. Its answer is untrusted.
+type Model interface {
+	Complete(ctx context.Context, req ModelRequest) (json.RawMessage, error)
+}
+
+// ModelRequest is what the engine asks of the model: the frozen input of the Operation, as
+// recorded when it was created. A restart asks the same question.
+type ModelRequest struct {
+	Kind  string // "plan"
+	Input json.RawMessage
+	// Agent is the release of the agent the run acts for, when the engine has an AgentAdmitter and the run names an
+	// agent: its instructions and model, as the conversation's pinned release has them. It is read when the call is
+	// made, not frozen with Input: the conversation's pin decides, and a restart reads the same pin.
+	Agent *Agent
+}
+
+// Agent is the agent a run acts for, read from the compiled release its conversation is pinned to.
+type Agent struct {
+	// Digest names the release, and Variant says whether it is the stable release or a candidate.
+	Digest, Variant string
+	Provider, Model string
+	Parameters      map[string]any
+	SecretRef       string
+	Instructions    string
+	Personality     string
+	// Strategy is how the release runs, and React what a ReAct release pins; both are empty for a goal and a plan.
+	Strategy string
+	React    *react.Spec
+}
+
+// Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes
+// from the client: the channel is the transport, the caller class says whether the user came through a gateway, and the
+// labels are the configured claims of the user's verified token. They only steer which release of the agent serves it.
+type Origin struct {
+	Channel     string
+	CallerClass string
+	Labels      map[string]string
+	// Subject is the principal that sent the message which triggered the run. The admission of an agent that only
+	// its owner may run checks it; empty when no principal sent it.
+	Subject string
+}
+
+// AgentAdmitter admits a conversation to the release of an agent. origin says how the conversation arrived (see
+// Origin); a rollout's match is evaluated over it when the conversation is first admitted. The first admission of a conversation chooses and
+// pins its release and every later one returns the same, so a run and the runs after it in one conversation
+// act for the same release however the rollout moves. It reads the data database only.
+type AgentAdmitter interface {
+	Admit(ctx context.Context, accountID, agentID, conversationID string, origin Origin) (Agent, error)
+}
+
+// Call is one attempt to run a capability. IdempotencyKey is the same on every
+// attempt of one Operation, so a provider that honours it cannot repeat the effect.
+type Call struct {
+	RunID string
+	// ConversationID is the conversation the run belongs to. A provider that records what it did can say which conversation caused it.
+	ConversationID string
+	AccountID      string // the account the run works for; a capability acts for it
+	OpKey          string
+	Capability     string
+	Input          json.RawMessage
+	IdempotencyKey string
+	Attempt        int
+	// Subject is the principal the run acts for: the sender of the message that started it (Origin.Subject). A
+	// provider that must act for that person at another service reads it here; it is empty when no principal sent it.
+	Subject string
+}
+
+// Provider runs capabilities. Lookup is the evidence used to resolve an UNKNOWN
+// outcome: has an earlier attempt with this idempotency key taken effect, and with
+// what result?
+type Provider interface {
+	Invoke(ctx context.Context, c Call) (json.RawMessage, error)
+	Lookup(ctx context.Context, c Call) (result json.RawMessage, found bool, err error)
+}
+
+// OutcomeStatus is the provider's qualified conclusion about one admitted call.
+// It is separate from transport success: a transport error can accompany proof
+// that an effect was applied.
+type OutcomeStatus string
+
+const (
+	OutcomeApplied    OutcomeStatus = "APPLIED"
+	OutcomeNotApplied OutcomeStatus = "NOT_APPLIED"
+	OutcomeUnknown    OutcomeStatus = "UNKNOWN"
+)
+
+// ProviderOutcome carries the result and its provider evidence. Result is the
+// capability output consumed by the plan; EvidenceReference binds it to a
+// provider receipt or read-back. Reason is required for NOT_APPLIED and may
+// explain UNKNOWN.
+type ProviderOutcome struct {
+	Status            OutcomeStatus
+	Result            json.RawMessage
+	EvidenceReference string
+	Reason            string
+}
+
+// OutcomeProvider is the typed provider boundary. The legacy Provider methods
+// remain supported while adapters migrate; the engine trusts only a validated
+// APPLIED outcome to publish facts.
+type OutcomeProvider interface {
+	InvokeOutcome(ctx context.Context, c Call) (ProviderOutcome, error)
+	LookupOutcome(ctx context.Context, c Call) (outcome ProviderOutcome, found bool, err error)
+}
+
+// ErrRefused is what a provider returns, wrapped in its own error, to say that it refused the
+// call and that nothing was done: a table that is not free, a payment that was declined before
+// it was made. The Operation is then FAILED, and the next branch of a set of alternatives may
+// start. It is a promise by the provider: only a refusal before any effect may carry it. A
+// timeout, a broken connection or an answer that cannot be understood is not a refusal, because
+// it does not say whether the effect happened; that outcome is UNKNOWN, and it never hands over
+// to another branch.
+var ErrRefused = errors.New("engine: the provider refused the call; nothing was done")
+
+// Hooks let a test stop the engine at a chosen point, as a crash would. A hook that
+// returns ErrCrash makes the engine return at once without releasing its lease.
+// Production code leaves them nil.
+type Hooks struct {
+	AfterIntent   func(opKey string) error // the Operation is committed, nothing is sent yet
+	AfterDispatch func(opKey string) error // the provider was called, the result is not recorded
+}
+
+// ErrCrash is returned by a hook to simulate the process dying.
+var ErrCrash = errors.New("engine: simulated crash")
+
+// Errors of a commit.
+var (
+	errFenced = errors.New("engine: another process owns the run now")
+	errStale  = errors.New("engine: the run changed since this decision was computed")
+)
+
+// ProgressPolicy says which milestones of a run are reported to a listening client.
+// Progress is best effort and live (see goalagent.ProgressEmitter): it is never a fact.
+type ProgressPolicy struct {
+	Off bool
+	// MinSteps is how many plan steps a run needs before it reports progress; zero selects 2.
+	// A run of one step is over before a status line would be read.
+	MinSteps int
+	// Max is the most progress lines of one run; zero selects 3.
+	Max int
+}
+
+// Config assembles an Engine.
+type Config struct {
+	DB    *sql.DB // connects as robotelos_engine
+	Owner string  // identifies this process in the run row
+	Lease time.Duration
+	Poll  time.Duration
+	// ModelTimeout bounds one model call of a run; zero selects DefaultModelTimeout. A call that
+	// outlives it has failed: its outcome is unknown, and it is asked again up to the usual limit.
+	ModelTimeout time.Duration
+	// AbandonPoll is how often a person's stop is looked for while a call is in flight; zero selects 500 ms.
+	AbandonPoll time.Duration
+	Model       Model
+	Catalog     taskplanner.Catalog // what a plan may call
+	Policy      taskplanner.Policy
+	Providers   map[string]Provider // by capability id
+	Hooks       Hooks
+	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
+	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
+	Agents AgentAdmitter
+	// StepModel answers the model steps of a ReAct run; without it such a run stops and sends nothing.
+	StepModel StepModel
+	// Progress selects the progress lines. Without a provider for ProgressCapability none are made.
+	Progress ProgressPolicy
+	// MaxAsks is how often a person is asked for values about one request before the run is
+	// blocked; zero selects taskplanner.DefaultMaxAsks. InputTTL is how long a question waits
+	// for its answer; zero selects DefaultInputTTL.
+	MaxAsks  int
+	InputTTL time.Duration
+	// ApprovalTTL is how long an approval waits for the person's yes or no; zero selects DefaultApprovalTTL.
+	ApprovalTTL time.Duration
+	// Telemetry is where the engine records spans and metrics; the zero value selects the
+	// process-wide providers, which do nothing without an SDK.
+	Telemetry obs.Providers
+	// Now is the clock; zero selects time.Now. Zone is the IANA time zone in which people
+	// are asked and answered about times; zero selects UTC.
+	Now    func() time.Time
+	Zone   string
+	Logger *slog.Logger
+}

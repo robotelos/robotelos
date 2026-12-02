@@ -1,0 +1,268 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.fleet.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/fleet/v1;fleetv1";
+
+// FleetSync is the protocol between a fleet agent and the control plane's fleet coordinator.
+// The agent always dials out; the control plane never connects to a fleet. Every call carries the
+// fleet's enrollment credential as a bearer token, and the coordinator derives the fleet from it:
+// no request names the fleet it is for.
+//
+// A fleet reads one consistent snapshot of what it must serve and reports what it observed.
+// Nothing here writes desired state. Delivery and readiness are different facts: the phases an
+// agent reports say how far a release really got (Distributed, Applied, Ready, Degraded, Blocked).
+service FleetSync {
+  // WaitRevision returns when the fleet's desired-state revision exceeds after, or after
+  // max_wait_ms with the current revision. A change is only a hint to fetch the snapshot.
+  rpc WaitRevision(WaitRevisionRequest) returns (WaitRevisionResponse) {
+    option (google.api.http) = {post: "/v1/fleet/revision:wait" body: "*"};
+  }
+  // GetSnapshot returns the complete desired state of the fleet, at one revision, with a digest.
+  rpc GetSnapshot(GetSnapshotRequest) returns (Snapshot) {
+    option (google.api.http) = {get: "/v1/fleet/snapshot"};
+  }
+  rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse) {
+    option (google.api.http) = {post: "/v1/fleet/status" body: "*"};
+  }
+  rpc ReportPools(ReportPoolsRequest) returns (ReportPoolsResponse) {
+    option (google.api.http) = {post: "/v1/fleet/pools" body: "*"};
+  }
+}
+
+message WaitRevisionRequest {
+  int64 after = 1;
+  int32 max_wait_ms = 2;
+}
+message WaitRevisionResponse {
+  int64 revision = 1;
+}
+message GetSnapshotRequest {}
+
+// Item is one compiled release a fleet must serve, or stop serving (state REVOKED).
+message Item {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int64 generation = 4;
+  string state = 5;
+  string release_id = 6;
+  string digest = 7;
+  int32 schema_version = 8;
+  // artifact is the exact canonical text the digest covers.
+  string artifact = 9;
+  // candidate, when set, is a second release served next to the stable one to a share of the
+  // conversations that match.
+  Candidate candidate = 10;
+  // connections are the MCP servers the release calls, each with the binding version pinned for this environment
+  // when the deployment was made. They are part of the digest of the snapshot; the release artifact has none of them.
+  repeated Connection connections = 11;
+  // allowed_subject is the only subject the engine admits a call from: the owner of a personal agent, empty for a team
+  // agent. It is part of the digest of the snapshot.
+  string allowed_subject = 12;
+}
+
+// Connection is one MCP server of a release as this environment reaches it: the address and how it authenticates.
+// The credential is a reference into the fleet's secret store, never a value.
+message Connection {
+  // server_id and server_name identify the server; tools name it by server_name.
+  string server_id = 1;
+  string server_name = 2;
+  // server_version_id is the contract the release pins (transport, authentication type, forwarding).
+  string server_version_id = 3;
+  // binding_version_id is the connection version of this environment that was pinned.
+  string binding_version_id = 4;
+  string transport_type = 5;
+  string auth_type = 6;
+  string url = 7;
+  string secret_ref = 8;
+  // slot is "stable" or "candidate": which of the two releases of the item this server belongs to.
+  string slot = 9;
+}
+
+// Candidate is the release a canary or a blue/green serves next to the stable one, at the split
+// the rollout is at now.
+message Candidate {
+  string release_id = 1;
+  string digest = 2;
+  int32 schema_version = 3;
+  // artifact is the exact canonical text the digest covers.
+  string artifact = 4;
+  // percent is the share of matching conversations that get the candidate, 0 to 100.
+  int32 percent = 5;
+  // match is a label selector over what the server knows about a conversation; empty matches all.
+  string match = 6;
+  // connections of the candidate release (see Item.connections).
+  repeated Connection connections = 7;
+}
+
+// Pool is the desired shared runtime infrastructure of the fleet.
+message Pool {
+  string id = 1;
+  string name = 2;
+  int64 generation = 3;
+  string digest = 4;
+  string state = 5;
+  int32 replicas_min = 6;
+  int32 replicas_max = 7;
+  // profile_json and placement_json are JSON objects, kept as bytes so that the digest of the
+  // snapshot is computed over exactly what the control plane stored.
+  bytes profile_json = 8;
+  bytes placement_json = 9;
+}
+
+message Snapshot {
+  string fleet_id = 1;
+  int64 revision = 2;
+  // digest covers the items and pools, not the revision.
+  string digest = 3;
+  repeated Item items = 4;
+  repeated Pool pools = 5;
+  // control_epoch is the incarnation of the control plane's desired state. Revisions and generations
+  // are comparable only within one epoch; a new epoch is accepted whatever its numbers.
+  string control_epoch = 6;
+}
+
+message StatusReport {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int64 generation = 4;
+  string phase = 5;
+  string digest = 6;
+  string message = 7;
+  // candidate_digest and candidate_percent are the split the fleet applied: the candidate it serves
+  // and its share. Both are empty when it serves no candidate.
+  string candidate_digest = 8;
+  int32 candidate_percent = 9;
+}
+message ReportStatusRequest {
+  // reports is the whole set of releases the fleet observes.
+  repeated StatusReport reports = 1;
+  // epoch and seq order the reports of one run of the agent, as the observation stream does: a report whose seq is
+  // not newer than the last applied in the same epoch is ignored, and a release that is no longer in the set is
+  // removed from the fleet's observation. Without an epoch the report is applied as it is, in the order it arrives.
+  string epoch = 2;
+  int64 seq = 3;
+}
+message ReportStatusResponse {
+  // acked_seq is the newest sequence applied in the epoch; 0 when the request carried none.
+  int64 acked_seq = 1;
+}
+
+message PoolStatus {
+  string pool_id = 1;
+  int64 observed_generation = 2;
+  string source_digest = 3;
+  int32 ready_replicas = 4;
+  bytes conditions_json = 5;
+}
+message ReportPoolsRequest {
+  // reports is the whole set of pools the fleet observes.
+  repeated PoolStatus reports = 1;
+  // epoch and seq: see ReportStatusRequest.
+  string epoch = 2;
+  int64 seq = 3;
+}
+message ReportPoolsResponse {
+  int64 acked_seq = 1;
+}
+
+// FleetWatch announces changes of the fleet's desired state as they happen (ADR 0015). It replaces
+// the long poll of WaitRevision for a client that can hold a stream; WaitRevision remains for the
+// transports that cannot (WebSocket and HTTP+SSE carry the long poll).
+service FleetWatch {
+  // Watch streams the fleet's revision. The first event is the current revision when it is above
+  // after; every later event is a change. When nothing changed for a while the server sends a
+  // bookmark with the current revision, so that an idle stream is not closed by a proxy and the
+  // client knows the stream is alive. A change is only a hint to fetch the snapshot.
+  rpc Watch(WatchRequest) returns (stream WatchEvent) {
+    option (google.api.http) = {get: "/v1/fleet/watch"};
+  }
+}
+
+message WatchRequest {
+  // after is the last revision the client has: only a higher one is announced.
+  int64 after = 1;
+}
+
+message WatchEvent {
+  int64 revision = 1;
+  // bookmark is true when nothing changed and the event only says the stream is alive.
+  bool bookmark = 2;
+}
+
+// FleetObserve is the stream on which a fleet says what it observes (ADR 0015). The agent opens it
+// and sends first a hello with an epoch, then the complete state of the world, then every change
+// with a sequence number. The control plane keeps the latest state of each object, not their
+// history, accepts a change only when its sequence is newer in the same epoch, and replaces the
+// fleet's whole set when a new epoch begins, so that an object that vanished while the agent was
+// away vanishes. What the stream carries is what ReportStatus and ReportPools carry, so the rest of
+// the control plane reads it as before; the stream adds order, freshness and one connection.
+service FleetObserve {
+  rpc Observe(stream ObserveRequest) returns (stream ObserveResponse);
+}
+
+message ObserveRequest {
+  oneof message {
+    ObserveHello hello = 1;
+    ObserveState state_of_world = 2;
+    ObserveUpsert upsert = 3;
+    ObserveDelete delete = 4;
+    // heartbeat says the agent is alive while nothing changed; it keeps last_seen_at fresh.
+    ObserveHeartbeat heartbeat = 5;
+  }
+}
+
+message ObserveHello {
+  // epoch names this run of the stream; a new one makes the control plane replace the fleet's set.
+  string epoch = 1;
+  string agent_version = 2;
+}
+
+// ObserveState is everything the fleet observes now. It replaces the set of the fleet.
+message ObserveState {
+  int64 seq = 1;
+  repeated ObservedObject objects = 2;
+}
+
+message ObserveUpsert {
+  int64 seq = 1;
+  ObservedObject object = 2;
+}
+
+message ObserveDelete {
+  int64 seq = 1;
+  string kind = 2;
+  string name = 3;
+}
+
+message ObserveHeartbeat {}
+
+// ObservedObject is the observed state of one thing. Kind "release": name is
+// "<account>/<agent>/<environment>", and generation, phase, digest and message are what a status
+// report carries. Kind "pool": name is the pool id, generation is the observed generation, digest
+// the source digest.
+message ObservedObject {
+  string kind = 1;
+  string name = 2;
+  int64 generation = 3;
+  string phase = 4;
+  string digest = 5;
+  string message = 6;
+  int32 ready_replicas = 7;
+  bytes conditions_json = 8;
+  // candidate_digest and candidate_percent: for a release, the split the fleet applied.
+  string candidate_digest = 9;
+  int32 candidate_percent = 10;
+}
+
+message ObserveResponse {
+  // acked_seq is the newest sequence the control plane has applied in this epoch.
+  int64 acked_seq = 1;
+}

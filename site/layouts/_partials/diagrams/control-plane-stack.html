@@ -1,0 +1,25 @@
+{{- /* Diagram-design layer stack */ -}}
+<svg class="dd dg dg-stack" viewBox="0 0 720 340" role="img" aria-labelledby="dd-stack-t">
+  <title id="dd-stack-t">Robotelos layer stack</title>
+  {{ partial "diagrams/dd-styles.inc.html" (dict "id" "ddstack") }}
+  <text x="36" y="300" fill="#71717a" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.14em">abstraction ↑</text>
+
+  {{- $layers := slice
+    (dict "tag" "L4" "name" "Surfaces" "note" "Console · CLI · MCP · SDK · MCoP" "focal" false)
+    (dict "tag" "L3" "name" "Control API" "note" "accounts · agents · releases" "focal" false)
+    (dict "tag" "L2" "name" "Gateway + engine" "note" "conversations · progression · evidence" "focal" true)
+    (dict "tag" "L1" "name" "PostgreSQL" "note" "RLS · journal · operations ledger" "focal" false)
+  -}}
+  {{- range $i, $L := $layers -}}
+  {{- $y := add 48 (mul $i 64) -}}
+  <rect x="80" y="{{ $y }}" width="560" height="56" rx="6"
+        fill="{{ if $L.focal }}rgba(6,182,212,0.10){{ else }}#1f1f1f{{ end }}"
+        stroke="{{ if $L.focal }}#22d3ee{{ else }}rgba(250,250,250,0.14){{ end }}" stroke-width="{{ if $L.focal }}1.2{{ else }}1{{ end }}"/>
+  <text x="96" y="{{ add $y 32 }}" fill="#71717a" font-size="8" font-family="ui-monospace, monospace" letter-spacing="0.12em">{{ $L.tag }}</text>
+  <text x="168" y="{{ add $y 34 }}" fill="#fafafa" font-size="14" font-weight="600" font-family="system-ui, sans-serif">{{ $L.name }}</text>
+  <text x="600" y="{{ add $y 34 }}" fill="#a1a1aa" font-size="9" font-family="ui-monospace, monospace" text-anchor="end">{{ $L.note }}</text>
+  {{- if lt $i 3 -}}
+  <line x1="80" y1="{{ add $y 56 }}" x2="640" y2="{{ add $y 56 }}" stroke="rgba(250,250,250,0.12)" stroke-width="1"/>
+  {{- end -}}
+  {{- end -}}
+</svg>

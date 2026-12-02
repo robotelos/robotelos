@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package voice
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
+)
+
+// The speaking of a session with barge-in (docs/architecture/design-voice-barge-in.md, 3.1 and 3.4): each message is synthesized into the
+// playout without waiting for its playback, and can be interrupted until it is played out.
+//
+// Session.mu makes an interrupt one step against the taking over of a message. Locks are taken in the order Session.mu, then playout.out or
+// bargeTrigger.mu, then playout.mu; nothing in the playout or the trigger takes Session.mu, and the trigger does not take playout.out.
+
+// speakQueue bounds the messages that wait to be synthesized, and those synthesized whose playback is not yet recorded.
+const speakQueue = 32
+
+// spoken is an agent message that waits to be spoken.
+type spoken struct {
+	text  string
+	turn  int    // the turn of the person that this message answers first, or 0
+	epoch uint64 // the interrupts before it was queued; a later one drops it
+}
+
+// awaited is a synthesized message whose playback is to be recorded.
+type awaited struct {
+	message *playoutMessage
+	turn    int
+}
+
+// ownMessage is a message of the person, with the interrupts before it was read.
+type ownMessage struct {
+	id    string
+	epoch uint64
+}
+
+const (
+	// ownLimit bounds the own messages a session remembers. A reply to an older one is spoken.
+	ownLimit = 256
+	// staleWait is how long a message that would not be spoken waits for the obligation that would make it a choice question.
+	staleWait = 500 * time.Millisecond
+	// noExpiry is how far ahead a choice that does not expire is taken to be open; the next message reads the choices again.
+	noExpiry = 100 * 365 * 24 * time.Hour
+)
+
+// admit does what barge-in needs with a message of the conversation before it is shown: it reads the open choices, lets typed text
+// interrupt, and decides whether a message of the agent is spoken (say). A reply to a message the person had sent before an interrupt is
+// not, unless a choice is open or catching up timed out. Without barge-in t and choices are nil and every message of the agent is spoken.
+// It is called from the goroutine that reads the conversation.
+func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceReporter, m client.Message, log *slog.Logger) (next spoken, say bool, err error) {
+	agent := !m.Mine && m.Type == protocol.TypeMessage && m.Text != ""
+	for {
+		stale := agent && s.isStale(m.ReplyTo)
+		late, choiceOpen := false, false
+		if choices != nil {
+			var wait time.Duration
+			if stale {
+				wait = staleWait
+			}
+			if err := choices.CatchUp(ctx, wait); errors.Is(err, robotelos.ErrNotCaughtUp) {
+				late = true
+			} else if err != nil {
+				return spoken{}, false, err
+			}
+			choiceOpen = s.setChoices(choices.OpenChoices())
+		}
+		if m.Mine && t != nil {
+			// Typed text interrupts, before it is remembered: its own reply is spoken.
+			if m.Modality != protocol.ModalityVoice && t.speaking() && s.interrupt() {
+				log.Info("voice: the person interrupted the agent by typing")
+			}
+			s.remember(m.EventID)
+		}
+		if !agent {
+			return spoken{}, false, nil
+		}
+		// While a choice is open nothing is dropped. A message that may be a question, because not everything has arrived, is spoken.
+		keep := stale && (late || choiceOpen)
+		next, nowStale := s.stampEpoch(spoken{text: m.Text}, m.ReplyTo, keep)
+		switch {
+		case !nowStale || keep:
+			return next, true, nil
+		case stale || choices == nil:
+			return spoken{}, false, nil
+		}
+		// An interrupt came after CatchUp was asked without a wait: ask again, with one.
+	}
+}
+
+func (s *Session) remember(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.own) == ownLimit {
+		s.own = slices.Delete(s.own, 0, 1)
+	}
+	s.own = append(s.own, ownMessage{id: id, epoch: s.epoch})
+}
+
+// isStale reports whether replyTo is a message of the person that an interrupt has passed.
+func (s *Session) isStale(replyTo string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.staleLocked(replyTo)
+}
+
+func (s *Session) staleLocked(replyTo string) bool {
+	for _, m := range slices.Backward(s.own) {
+		if m.id == replyTo {
+			return m.epoch < s.epoch
+		}
+	}
+	return false
+}
+
+// setChoices tells the trigger until when a choice is open and reports whether one is open now. Under mu, so that an interrupt is either
+// done before or sees it.
+func (s *Session) setChoices(open []robotelos.OpenChoice) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	var until time.Time
+	for _, c := range open {
+		expires := c.ExpiresAt
+		if expires.IsZero() {
+			expires = now.Add(noExpiry)
+		}
+		if expires.After(until) {
+			until = expires
+		}
+	}
+	s.trigger.choice(now, until)
+	return now.Before(until)
+}
+
+// stampEpoch marks a message that is about to be queued. stale reports that it answers a message an interrupt has passed; such a message
+// is queued only with keep. Both are one step against an interrupt.
+func (s *Session) stampEpoch(m spoken, replyTo string, keep bool) (_ spoken, stale bool) {
+	s.mu.Lock()
+	stale = s.staleLocked(replyTo)
+	if stale && !keep {
+		s.mu.Unlock()
+		return spoken{}, true
+	}
+	m.epoch = s.epoch
+	if s.trigger != nil {
+		s.trigger.queued(time.Now(), m.epoch) // under mu: an interrupt sees the message counted, or the message sees the interrupt
+	}
+	s.mu.Unlock()
+	if s.afterStamp != nil {
+		s.afterStamp()
+	}
+	return m, stale
+}
+
+// interrupt stops the agent's speech: the synthesis that runs, the messages that wait and the audio not yet played. It reports whether it
+// did: without barge-in, and while a choice is open, it does nothing.
+func (s *Session) interrupt() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.po == nil || s.trigger.choiceOpen(time.Now()) {
+		return false
+	}
+	s.epoch++
+	if s.cancelSpeech != nil {
+		s.cancelSpeech()
+	}
+drain:
+	for {
+		select {
+		case m := <-s.queued:
+			s.Timeline.playedOut(m.turn, 0, true)
+		default:
+			break drain
+		}
+	}
+	s.po.discard()
+	// discard ends a pause. The person may still be talking, and no message can be taken over before mu is released.
+	s.trigger.interrupted(time.Now(), s.epoch)
+	return true
+}
+
+// takeOver registers a queued message for speaking; ok is false when it is not to be spoken any more.
+func (s *Session) takeOver(ctx context.Context, next spoken) (msgCtx context.Context, cancel context.CancelFunc, m *playoutMessage, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if next.epoch != s.epoch {
+		s.Timeline.playedOut(next.turn, 0, true)
+		return nil, nil, nil, false
+	}
+	m, err := s.po.begin()
+	if err != nil { // errPlayoutStopped: the session is ending
+		return nil, nil, nil, false
+	}
+	m.setTurn(next.turn)
+	msgCtx, cancel = context.WithCancel(ctx)
+	s.cancelSpeech = cancel
+	return msgCtx, cancel, m, true
+}
+
+// speakBuffered synthesizes one message into the playout.
+func (s *Session) speakBuffered(ctx context.Context, next spoken, played chan<- awaited, log *slog.Logger) {
+	msgCtx, cancel, m, ok := s.takeOver(ctx, next)
+	if !ok {
+		return
+	}
+	defer cancel()
+	started := time.Now()
+	log.Info("voice: speaking", "chars", len(next.text))
+	s.Timeline.SpeakStarted(next.turn)
+	err := s.TTS.Synthesize(msgCtx, next.text, s.TTSOptions, func(pcm []int16) error {
+		s.Timeline.FirstAudio(next.turn)
+		return m.append(pcm)
+	})
+	m.end()
+
+	s.mu.Lock()
+	// The error of a cancelled synthesis can be anything, so it is not what tells an interrupt apart.
+	interrupted := msgCtx.Err() != nil && s.epoch != next.epoch
+	s.cancelSpeech = nil
+	s.mu.Unlock()
+	switch {
+	case interrupted || ctx.Err() != nil:
+	case errors.Is(err, errPlayoutDropped): // the playback failed; recordPlayback reports why
+	case err != nil:
+		log.Warn("voice: the agent's message could not be spoken", "error", err)
+	default:
+		s.Timeline.Spoken(next.turn)
+		log.Info("voice: spoke", "took", time.Since(started).Round(time.Millisecond).String())
+	}
+	select {
+	case played <- awaited{message: m, turn: next.turn}:
+	case <-ctx.Done():
+	}
+}
+
+// watchSpeech gives the trigger its ticks, each with whether the recognizer still owes a transcript.
+func watchSpeech(ctx context.Context, t *bargeTrigger, stt STTStream) {
+	reporter, _ := stt.(BusyReporter)
+	tick := time.NewTicker(triggerTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			busy := reporter != nil && reporter.Busy() // outside the trigger's mutex
+			t.tick(time.Now(), busy)
+		}
+	}
+}
+
+// recordPlayback waits for each message to be played out, or not, and records what became of it.
+func (s *Session) recordPlayback(ctx context.Context, played <-chan awaited, log *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case a := <-played:
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.message.done:
+			}
+			res := a.message.result()
+			s.Timeline.playedOut(a.turn, res.played, res.outcome == playoutDiscarded)
+			if res.outcome == playoutFailed {
+				log.Warn("voice: the agent's message could not be played", "error", res.err)
+			}
+		}
+	}
+}

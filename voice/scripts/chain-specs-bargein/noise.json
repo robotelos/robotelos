@@ -1,0 +1,18 @@
+{
+  "id": "noise",
+  "version": 1,
+  "use_case": "a noise without words sounds over a long answer",
+  "goal": "the agent pauses and goes on with the answer to its end",
+  "persona": {"name": "Alice"},
+  "start": {"say": "Please tell me everything about the evening menu of the restaurant including the starters the soups the salads the main courses with meat the main courses with fish the vegetarian dishes the side orders the desserts the cheese board the wines by the glass the wines by the bottle the beers the soft drinks the coffee and the tea and also say which dishes contain nuts or milk or gluten and which of them the kitchen can prepare without these for a guest", "intent": "chat"},
+  "branches": [
+    {"id": "noise", "required": true, "when": {"after_agent_message": 1}, "then": {"noise_ms": 500, "over": {"after_ms": 3000}}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "You said: Please tell me everything about the evening menu"},
+    {"kind": "agent_paused_and_resumed", "n": 700},
+    {"kind": "agent_spoke_at_least_ms", "n": 9800},
+    {"kind": "agent_messages_at_most", "n": 1}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 90, "quiet_ms": 5000}
+}

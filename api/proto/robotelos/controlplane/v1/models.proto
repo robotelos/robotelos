@@ -1,0 +1,235 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Models manages the AI models an account can use. Every operation is scoped to one account. A member
+// reads (list, get); a role that holds models.manage changes (the rest), and the database enforces the
+// same permission.
+//
+// A model has no secret value anywhere in this API. It has a secret_ref, the logical name of its
+// credential in the secret store, and has_credential, whether the credential intake holds a value for
+// it. The value is written at the intake (PUT /api/v1/accounts/{account_id}/credentials/{secret_ref}, or
+// the one-time link of CreateModelCredentialLink), never through these messages, so it never reaches a
+// log, an audit event or a language model's context.
+service Models {
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/models" };
+  }
+
+  rpc GetModel(GetModelRequest) returns (Model) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/models/{model_id}" };
+  }
+
+  rpc CreateModel(CreateModelRequest) returns (Model) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/models"
+      body: "*"
+    };
+  }
+
+  // UpdateModel changes a model if it is still at expected_version, the version it was built on. A change
+  // of what a version pins (provider, model, auth, limits, capabilities) is stored as the next version,
+  // so the number moves; a rename or new labels are not, and neither is a rotation of the credential.
+  // A stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT, the current version in the
+  // metadata) unless force is set.
+  rpc UpdateModel(UpdateModelRequest) returns (Model) {
+    option (google.api.http) = {
+      put: "/api/v1/accounts/{account_id}/models/{model_id}"
+      body: "*"
+    };
+  }
+
+  rpc ArchiveModel(ArchiveModelRequest) returns (Model) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/models/{model_id}:archive" };
+  }
+
+  rpc UnarchiveModel(UnarchiveModelRequest) returns (Model) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/models/{model_id}:unarchive" };
+  }
+
+  // DeleteModel removes a model with its versions and its credential. It is refused with
+  // FAILED_PRECONDITION while an agent release pins one of its versions: archive the model instead.
+  rpc DeleteModel(DeleteModelRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/models/{model_id}" };
+  }
+
+  // CreateModelCredentialLink issues a one-time link at which a person types the credential. The link
+  // is short-lived, works once, and is bound to this account and this model's secret_ref. Use it where
+  // the value must not pass through the caller (an MCP client, a script): the caller gets the link, never
+  // the value.
+  rpc CreateModelCredentialLink(CreateModelCredentialLinkRequest) returns (ModelCredentialLink) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/models/{model_id}:credential-link" };
+  }
+}
+
+// ModelSpec is what a caller states about a model. Create and update take the same shape, so a client
+// edits what it read. It carries no credential.
+message ModelSpec {
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^\\S(.*\\S)?$"}];
+  // chat, embedding or image. Empty means chat, or the stored type on an update.
+  string model_type = 2 [(buf.validate.field).string = {in: ["", "chat", "embedding", "image"]}];
+  // openai, azure, anthropic, google, aws, huggingface or cohere.
+  string provider = 3 [(buf.validate.field).string = {in: ["openai", "azure", "anthropic", "google", "aws", "huggingface", "cohere"]}];
+  // The provider's own identifier of the model, for example gpt-4.1.
+  string provider_model_id = 4 [(buf.validate.field).string = {min_len: 1, max_len: 256, pattern: "^\\S(.*\\S)?$"}];
+  // api_key, iam, service_account or oauth.
+  string auth_strategy = 5 [(buf.validate.field).string = {in: ["api_key", "iam", "service_account", "oauth"]}];
+  // Non-secret settings such as a base URL or a deployment name.
+  google.protobuf.Struct auth_config = 6;
+  map<string, string> labels = 7 [(buf.validate.field).map = {
+    max_pairs: 64
+    keys: {string: {min_len: 1, max_len: 64}}
+    values: {string: {max_len: 256}}
+  }];
+  optional int32 context_window = 8 [(buf.validate.field).int32.gt = 0];
+  optional int32 max_output_tokens = 9 [(buf.validate.field).int32.gt = 0];
+  repeated string capabilities = 10 [(buf.validate.field).repeated = {
+    max_items: 16
+    unique: true
+    items: {
+      string: {in: ["vision", "image_generation", "function_calling", "streaming", "reasoning", "caching", "structured_output", "schema", "tool_choice", "computer_use", "assistant_prefill", "pdf"]}
+    }
+  }];
+  // 11 was credential. A value is never part of a model: see the service comment.
+  reserved 11;
+  reserved "credential";
+}
+
+message Model {
+  string id = 1;
+  string name = 2;
+  string model_type = 3;
+  string provider = 4;
+  string provider_model_id = 5;
+  string auth_strategy = 6;
+  google.protobuf.Struct auth_config = 7;
+  map<string, string> labels = 8;
+  bool is_active = 9;
+  optional int32 context_window = 10;
+  optional int32 max_output_tokens = 11;
+  repeated string capabilities = 12;
+  // Whether the credential intake holds a value for secret_ref. The value itself is never returned.
+  bool has_credential = 13;
+  // The number of the current version, starting at 1. It is the number a change names as expected_version.
+  int32 version = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+  // The id of the current version, which an agent release pins.
+  string version_id = 17;
+  // The logical name of the credential in the secret store (secret://models/<model id>). It stays the same
+  // for every version and every rotation, so a release that carries it does not change when a credential
+  // is rotated.
+  string secret_ref = 18;
+}
+
+message ListModelsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  bool include_archived = 2;
+  // Matches the name, the provider or the provider's model id, ignoring case.
+  string query = 3 [(buf.validate.field).string.max_len = 200];
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 4 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 5 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc, such as "updated_at desc,name". The fields are name, provider, updated_at and created_at.
+  // Default: name, then the id. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 6 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many models the filters match, over all pages.
+  int32 total_size = 3;
+}
+
+message GetModelRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message CreateModelRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  ModelSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message UpdateModelRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  ModelSpec spec = 3 [(buf.validate.field).required = true];
+  // expected_version is the version of the model the change was built on (Model.version). Either it or
+  // force is required; a stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT).
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // force stores the change on top of the model as it is now.
+  bool force = 5;
+}
+
+message ArchiveModelRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the model the change was built on (Model.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message UnarchiveModelRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the model the change was built on (Model.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message DeleteModelRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the model the delete was decided on (Model.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message CreateModelCredentialLinkRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string model_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+// ModelCredentialLink is the one-time address at which a person types a model's credential. The url is a
+// secret until it is used or has expired: hand it to the person who holds the credential, not to a log.
+message ModelCredentialLink {
+  string secret_ref = 1;
+  string url = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}

@@ -1,0 +1,18 @@
+{
+  "id": "chitchat",
+  "version": 1,
+  "use_case": "small talk creates no work",
+  "goal": "a friendly answer and nothing durable",
+  "persona": {"name": "Carol", "traits": ["chatty"]},
+  "start": {"say": "How is your day going?", "intent": "chat"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_messages_at_most", "n": 1},
+    {"kind": "agent_never_said", "value": "Done:"},
+    {"kind": "state_equals", "key": "runs", "value": "0"},
+    {"kind": "state_equals", "key": "goals", "value": "0"},
+    {"kind": "state_equals", "key": "operations", "value": "0"},
+    {"kind": "state_equals", "key": "reservations", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 20}
+}

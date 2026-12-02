@@ -1,0 +1,24 @@
+{
+  "id": "create-billing-agent-en",
+  "version": 1,
+  "use_case": "create a draft agent in the workspace, asking for the model the person has not named",
+  "goal": "the assistant asks which model, the person answers, and exactly one draft named billing-support exists in the account, read back through the public API",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please create a draft of a billing support agent for me.", "intent": "work"},
+  "branches": [
+    {"id": "model-choice", "required": true, "when": {"agent_said_contains": "?"}, "then": {"say": "Use the standard model.", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 3},
+    {"kind": "agent_said", "value": "?"},
+    {"kind": "state_equals", "key": "goals", "value": "1"},
+    {"kind": "state_equals", "key": "operations_agent_create_draft_succeeded", "value": "1"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "goal_"},
+    {"kind": "agent_never_said", "value": "model_version_id"}
+  ],
+  "expected_agent_drafts": [
+    {"account_id": "SET-BY-THE-TEST", "name": "billing-support", "count": 1, "status": "draft"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 120}
+}

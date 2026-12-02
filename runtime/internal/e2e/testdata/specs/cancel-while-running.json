@@ -1,0 +1,25 @@
+{
+  "id": "cancel-while-running",
+  "version": 1,
+  "use_case": "a person who changes their mind while the work is running",
+  "goal": "the work is stopped, the reminder that was planned after the wait is never made, and the person is told",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please wait 20 seconds and then remind me tomorrow at 9 to call mom", "intent": "work"},
+  "branches": [
+    {"id": "stop", "when": {"after_agent_message": 1}, "then": {"say": "Forget it", "intent": "cancel"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 2},
+    {"kind": "agent_said", "value": "Stopped", "profile": "scripted"},
+    {"kind": "state_equals", "key": "runs_cancelled", "value": "1", "profile": "scripted"},
+    {"kind": "state_equals", "key": "runs_completed", "value": "0"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "0"},
+    {"kind": "state_equals", "key": "reminders", "value": "0"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "cmd_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 120, "quiet_ms": 3000}
+}

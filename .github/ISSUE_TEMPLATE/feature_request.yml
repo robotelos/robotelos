@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Feature request
+description: Propose one small, useful change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write the value first, then one thin slice. If the title needs "and", or the text runs past a page, it is two issues. For a question or an early idea, start a discussion instead.
+  - type: textarea
+    id: plain-words
+    attributes:
+      label: In plain words
+      description: What can someone do afterwards, or what stops going wrong? Why does it matter, and what is the idea? No identifiers or file paths. About 200 words.
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: Detail
+      description: For the builder. What exists today and what is missing, decisions already taken, and what is out of scope. Describe a mechanism only when it is a constraint.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: Given / When / Then, each step runnable by someone who did not write it, with the exact command where there is one. Include at least one negative case, marked "(negative)".
+      placeholder: |
+        - Given ..., when I run `...`, then ...
+        - (negative) Given ..., when ..., then ...
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: If you cannot call it small or medium, split it first.
+      options:
+        - Small (a few hours)
+        - Medium (a few days)
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues and risks
+      description: Related issues with their current state (open or closed), and any risk to security, data or migrations, one line each.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this request.
+          required: true

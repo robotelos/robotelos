@@ -1,0 +1,503 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// McpServers manages the MCP servers of an account, their bindings to the environments and their tools, and lets a
+// caller discover the tools of a server, check its health and run a tool as a test. Every operation is scoped to one
+// account. A member reads (list, get); a role that holds mcp.manage changes (the rest), and the database enforces the
+// same permission.
+//
+// A server is the contract (transport, kind of authentication, forwarding) and the catalog of its tools. A version of
+// it is stored only when one of them changes, and an agent release pins one. It has no address and no credential: those
+// belong to its bindings. A binding is for one environment (dev, stg or prod) or is the DEFAULT binding ("all"), which
+// applies to every environment that has no binding of its own and has ONE credential for all of them. Which binding
+// applies to an environment: the binding of that environment, otherwise the default binding, otherwise none (a call
+// then fails with FAILED_PRECONDITION naming the environment). Every change of an address is a new binding version that
+// a deployment pins, so an address moves environment by environment with the rollout of the agents.
+//
+// No secret value is anywhere in this API. A binding has a secret_ref, the logical name of its credential in the secret
+// store, and has_credential, whether the credential intake holds a value for it. The value is written at the intake
+// (PUT /api/v1/accounts/{account_id}/credentials/{secret_ref}, or the one-time link of CreateMcpBindingCredentialLink),
+// never through these messages, so it never reaches a log, an audit event or a language model's context.
+service McpServers {
+  rpc ListMcpServers(ListMcpServersRequest) returns (ListMcpServersResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-servers" };
+  }
+
+  rpc GetMcpServer(GetMcpServerRequest) returns (McpServer) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}" };
+  }
+
+  // CreateMcpServer stores a server with its first version and its first binding, which is required: the environment it
+  // is for (dev, stg or prod) or "all", the default binding that applies to every environment without a binding of its
+  // own. The server has no tools until they are synced through a binding.
+  rpc CreateMcpServer(CreateMcpServerRequest) returns (McpServer) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/mcp-servers"
+      body: "*"
+    };
+  }
+
+  // UpdateMcpServer stores what the spec states, if the server is still at expected_version, the version the spec was
+  // built on. A change of what a version holds (transport, authentication, forwarding) is stored as the next version, so
+  // the number moves; a new name, title or description is not. The address and the credential are the binding's. A stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT, the current version in the
+  // metadata) unless force is set.
+  rpc UpdateMcpServer(UpdateMcpServerRequest) returns (McpServer) {
+    option (google.api.http) = {
+      put: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}"
+      body: "*"
+    };
+  }
+
+  // ArchiveMcpServer retires a server: it is hidden from the list and not called. Versions, tools and links stay.
+  rpc ArchiveMcpServer(ArchiveMcpServerRequest) returns (McpServer) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}:archive" };
+  }
+
+  rpc UnarchiveMcpServer(UnarchiveMcpServerRequest) returns (McpServer) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}:unarchive" };
+  }
+
+  // DeleteMcpServer removes the server with its versions, bindings, tools, health checks, test calls and the credentials
+  // of its bindings. It is refused with FAILED_PRECONDITION while a skill version allows or an agent release pins one of
+  // its tools, or a deployment pins a binding: archive the server instead.
+  rpc DeleteMcpServer(DeleteMcpServerRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}" };
+  }
+
+  // SyncMcpServerTools asks the server, through its binding in the environment, for its tools and stores them. A tool
+  // version is stored only when the definition changed, and the server gets a new version only when its catalog did.
+  rpc SyncMcpServerTools(SyncMcpServerToolsRequest) returns (ListMcpToolsResponse) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}:syncTools" };
+  }
+
+  // CheckMcpServerHealth asks the server, through its binding in the environment, whether it answers, records the check
+  // and returns the binding with its status.
+  rpc CheckMcpServerHealth(CheckMcpServerHealthRequest) returns (McpBinding) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}:checkHealth" };
+  }
+
+  rpc ListMcpTools(ListMcpToolsRequest) returns (ListMcpToolsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/tools" };
+  }
+
+  // GetMcpTool returns a tool, also one its server no longer offers: a skill or an agent release may still use it.
+  rpc GetMcpTool(GetMcpToolRequest) returns (McpTool) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-tools/{tool_id}" };
+  }
+
+  // CallMcpTool runs a tool once as a test, through the binding of its server in the environment. The attempt is stored before the server is called. Its status is
+  // SUCCEEDED, FAILED, or UNKNOWN when a timeout or a broken connection leaves the outcome open: the tool may
+  // have run. A tool that needs approval is not run unless confirm is set.
+  rpc CallMcpTool(CallMcpToolRequest) returns (McpToolCallAttempt) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/mcp-tools/{tool_id}:call"
+      body: "*"
+    };
+  }
+
+  rpc ListMcpBindings(ListMcpBindingsRequest) returns (ListMcpBindingsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings" };
+  }
+
+  rpc GetMcpBinding(GetMcpBindingRequest) returns (McpBinding) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings/{environment}" };
+  }
+
+  // CreateMcpBinding binds a server in an environment it is not bound in. The credential is set at the intake.
+  rpc CreateMcpBinding(CreateMcpBindingRequest) returns (McpBinding) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings"
+      body: "*"
+    };
+  }
+
+  // UpdateMcpBinding stores the address of a binding, if the binding is still at expected_version. A new address is the
+  // next binding version; a deployment keeps the version it pinned until it is rolled out again. A stale version is
+  // refused with ABORTED (ErrorInfo VERSION_CONFLICT) unless force is set.
+  rpc UpdateMcpBinding(UpdateMcpBindingRequest) returns (McpBinding) {
+    option (google.api.http) = {
+      put: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings/{environment}"
+      body: "*"
+    };
+  }
+
+  // DeleteMcpBinding removes a binding with its versions and its credential. It is refused with FAILED_PRECONDITION
+  // while a deployment pins one of its versions.
+  rpc DeleteMcpBinding(DeleteMcpBindingRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings/{environment}" };
+  }
+
+  // CreateMcpBindingCredentialLink issues a one-time link at which a person types the credential of a binding of a
+  // server that authenticates. The link is short-lived, works once, and is bound to this account and this binding's
+  // secret_ref. Use it where the value must not pass through the caller (an MCP client, a script): the caller gets the
+  // link, never the value.
+  rpc CreateMcpBindingCredentialLink(CreateMcpBindingCredentialLinkRequest) returns (McpBindingCredentialLink) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mcp-servers/{server_id}/bindings/{environment}:credential-link" };
+  }
+}
+
+// McpServerSpec is what a caller states about a server. Create and update take the same shape, so a client edits what
+// it read. It carries no credential.
+message McpServerSpec {
+  // Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit.
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$"}];
+  string title = 2 [(buf.validate.field).string.max_len = 200];
+  string description = 3 [(buf.validate.field).string.max_len = 2000];
+  // 4 was url. The address of a server is the binding's, one per environment.
+  reserved 4;
+  reserved "url";
+  // streamable_http or sse. Empty is sse.
+  string transport = 5 [(buf.validate.field).string = {in: ["", "streamable_http", "sse"]}];
+  // none, api_key or basic_auth. Empty is none.
+  string auth_type = 6 [(buf.validate.field).string = {in: ["", "none", "api_key", "basic_auth"]}];
+  // The part of the authentication that is not secret: "header" (api_key), "username" (basic_auth).
+  map<string, string> auth_config = 7 [(buf.validate.field).map = {
+    max_pairs: 10
+    keys: {string: {min_len: 1, max_len: 64}}
+    values: {string: {max_len: 512}}
+  }];
+  // 8 was secret. A value is never part of a server: see the service comment.
+  reserved 8;
+  reserved "secret";
+  // Forward the token of the calling user to the server.
+  bool forward_user_token = 9;
+}
+
+message McpServer {
+  string id = 1;
+  string name = 2;
+  string title = 3;
+  string description = 4;
+  // 5 was url, 9 has_credential, 11 status, 12 health_percentage and 14 secret_ref: they belong to the binding.
+  reserved 5, 9, 11, 12, 14;
+  reserved "url", "has_credential", "status", "health_percentage", "secret_ref";
+  string transport = 6;
+  string auth_type = 7;
+  map<string, string> auth_config = 8;
+  bool forward_user_token = 10;
+  // The number of the current version, starting at 1. It is the number a change names as expected_version, and it
+  // moves only when what a version holds changes: the contract or the catalog of tools.
+  int32 version = 13;
+  int32 tool_count = 15;
+  // Set when the server is archived.
+  google.protobuf.Timestamp archived_at = 16;
+  google.protobuf.Timestamp last_synced_at = 17;
+  google.protobuf.Timestamp created_at = 18;
+  google.protobuf.Timestamp updated_at = 19;
+  // The id of the current version, which an agent release pins.
+  string version_id = 20;
+  // The environments the server has a binding for; "all" is the default binding.
+  repeated string environments = 21;
+}
+
+// McpBindingSpec is what a caller states about the connection of a server in one environment. It carries no credential.
+message McpBindingSpec {
+  // dev, stg or prod, or "all" for the default binding: it applies to every environment without a binding of its own,
+  // and its one credential is shared by all of them. Required.
+  string environment = 1 [(buf.validate.field).string = {min_len: 1, in: ["dev", "stg", "prod", "all"]}];
+  // The address of the server in this environment. It must be https unless the operator allows http, and it must not
+  // resolve to a private address unless the operator allows it; both are checked when the server is called.
+  string url = 2 [(buf.validate.field).string = {min_len: 1, max_len: 2048, uri: true}];
+}
+
+// McpBinding is how a server is reached in one environment.
+message McpBinding {
+  string id = 1;
+  string server_id = 2;
+  // dev, stg or prod, or "all" for the default binding.
+  string environment = 3;
+  string url = 4;
+  // The logical name of the credential in the secret store (secret://mcp-bindings/<binding id>). It stays the same for
+  // every version and every rotation. The credential of the default binding is one credential for all the environments
+  // that use it.
+  string secret_ref = 5;
+  // Whether the credential intake holds a value for secret_ref. The value itself is never returned.
+  bool has_credential = 6;
+  // unknown, healthy, degraded or unhealthy.
+  string status = 7;
+  // The share of the last ten health checks that passed; unset before the first check.
+  optional int32 health_percentage = 8;
+  // The number of the current version, starting at 1: the number a change names as expected_version. It moves with every
+  // new address.
+  int32 version = 9;
+  // The id of the current version, which a deployment pins.
+  string version_id = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message McpTool {
+  string id = 1;
+  string server_id = 2;
+  string name = 3;
+  string title = 4;
+  string description = 5;
+  google.protobuf.Struct input_schema = 6;
+  google.protobuf.Struct output_schema = 7;
+  google.protobuf.Struct annotations = 8;
+  // Derived at sync: true unless the tool reports readOnlyHint. The MCP standard has no approval field.
+  bool needs_approval = 9;
+  bool needs_auth = 10;
+  int32 version = 11;
+  // The id of the current version, which an agent release pins.
+  string version_id = 12;
+  // The name of the server of the tool.
+  string server_name = 13;
+  // Set when the server no longer offers the tool. It stays, so what uses it stays valid.
+  google.protobuf.Timestamp removed_at = 14;
+}
+
+// McpToolCallAttempt is one test call of a tool. A status of UNKNOWN means the outcome is not known.
+message McpToolCallAttempt {
+  string id = 1;
+  string tool_id = 2;
+  // PENDING, SUCCEEDED, FAILED or UNKNOWN.
+  string status = 3;
+  // The environment the tool was called in, and the server version and binding version it was called against.
+  string environment = 10;
+  string server_version_id = 11;
+  string binding_version_id = 12;
+  bool approved = 4;
+  google.protobuf.Struct arguments = 5;
+  google.protobuf.Struct result = 6;
+  string error = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp finished_at = 9;
+}
+
+message ListMcpServersRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  bool include_archived = 2;
+  // Matches the name or the description, ignoring case.
+  string query = 3 [(buf.validate.field).string.max_len = 200];
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 4 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 5 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc, such as "updated_at desc,name". The fields are name, updated_at and created_at.
+  // Default: name, then the id. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 6 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListMcpServersResponse {
+  repeated McpServer servers = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many servers the filters match, over all pages.
+  int32 total_size = 3;
+}
+
+message GetMcpServerRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message CreateMcpServerRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  McpServerSpec spec = 2 [(buf.validate.field).required = true];
+  // The first binding, required: an environment, or "all" for the default binding.
+  McpBindingSpec initial_binding = 3 [(buf.validate.field).required = true];
+}
+
+message UpdateMcpServerRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  McpServerSpec spec = 3 [(buf.validate.field).required = true];
+  // expected_version is the version of the server the spec was built on (McpServer.version). Either it or force is
+  // required; a stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT).
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // force stores the change on top of the server as it is now.
+  bool force = 5;
+}
+
+message ArchiveMcpServerRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the server the change was built on (McpServer.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message UnarchiveMcpServerRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the server the change was built on (McpServer.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message DeleteMcpServerRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_version is the version of the server the delete was decided on (McpServer.version).
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+
+message SyncMcpServerToolsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The binding to ask through. Empty is dev.
+  string environment = 3 [(buf.validate.field).string = {in: ["", "dev", "stg", "prod"]}];
+}
+
+message CheckMcpServerHealthRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The binding to check. Empty is dev.
+  string environment = 3 [(buf.validate.field).string = {in: ["", "dev", "stg", "prod"]}];
+}
+
+message ListMcpToolsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Matches the name or the description, ignoring case.
+  string query = 3 [(buf.validate.field).string.max_len = 200];
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 4 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 5 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc, such as "name desc". The only field is name.
+  // Default: name, then the id. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 6 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListMcpToolsResponse {
+  repeated McpTool tools = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many tools the filters match, over all pages.
+  int32 total_size = 3;
+}
+
+message GetMcpToolRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string tool_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message CallMcpToolRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string tool_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  google.protobuf.Struct arguments = 3;
+  // Confirm a tool that needs approval. Without it such a tool is not run.
+  bool confirm = 4;
+  // The binding to call through. Empty is dev.
+  string environment = 5 [(buf.validate.field).string = {in: ["", "dev", "stg", "prod"]}];
+}
+
+message ListMcpBindingsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message ListMcpBindingsResponse {
+  repeated McpBinding bindings = 1;
+  // For each environment, the binding that applies to it: its own, otherwise the default one, otherwise none.
+  repeated McpEnvironmentBinding resolutions = 2;
+}
+
+// McpEnvironmentBinding says which binding applies to an environment, by the one rule of resolution.
+message McpEnvironmentBinding {
+  string environment = 1;
+  // The binding that applies; empty when none does.
+  string binding_id = 2;
+  // The number and the id of its current version.
+  int32 binding_version = 3;
+  string binding_version_id = 4;
+  // specific (the binding of the environment), default (the default binding) or none.
+  string via = 5;
+}
+
+message GetMcpBindingRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // dev, stg or prod, or "all" for the default binding.
+  string environment = 3 [(buf.validate.field).string = {in: ["dev", "stg", "prod", "all"]}];
+}
+
+message CreateMcpBindingRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  McpBindingSpec binding = 3 [(buf.validate.field).required = true];
+}
+
+message UpdateMcpBindingRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string environment = 3 [(buf.validate.field).string = {in: ["dev", "stg", "prod", "all"]}];
+  // The new address of the server in this environment.
+  string url = 4 [(buf.validate.field).string = {min_len: 1, max_len: 2048, uri: true}];
+  // expected_version is the version of the binding the change was built on (McpBinding.version).
+  optional int32 expected_version = 5 [(buf.validate.field).int32.gte = 1];
+  bool force = 6;
+}
+
+message DeleteMcpBindingRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string environment = 3 [(buf.validate.field).string = {in: ["dev", "stg", "prod", "all"]}];
+  // expected_version is the version of the binding the delete was decided on (McpBinding.version).
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  bool force = 5;
+}
+
+message CreateMcpBindingCredentialLinkRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string environment = 3 [(buf.validate.field).string = {in: ["dev", "stg", "prod", "all"]}];
+}
+
+// McpBindingCredentialLink is the one-time address at which a person types a binding's credential. The url is a secret
+// until it is used or has expired: hand it to the person who holds the credential, not to a log.
+message McpBindingCredentialLink {
+  string secret_ref = 1;
+  string url = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  // What the credential is for, in words: for the default binding it says that one credential is shared by every
+  // environment that has no binding of its own.
+  string scope = 4;
+}

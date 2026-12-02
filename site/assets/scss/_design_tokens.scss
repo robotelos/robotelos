@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+// Aligned with design/robotelos-design-system/tokens/robotelos.css (canonical).
+
+$robotelos-midnight: #0b1020;
+$robotelos-violet: #6558d3;
+$robotelos-violet-soft: rgba(101, 88, 211, 0.14);
+$robotelos-periwinkle: #a5b4fc;
+$robotelos-teal: #14b8a6;
+$robotelos-teal-soft: rgba(20, 184, 166, 0.14);
+$robotelos-paper: #f4f5f9;
+$robotelos-ink: #0f172a;
+$robotelos-ink-muted: #475569;
+
+:root {
+  --robotelos-midnight: #{$robotelos-midnight};
+  --robotelos-violet: #{$robotelos-violet};
+  --robotelos-periwinkle: #{$robotelos-periwinkle};
+  --robotelos-teal: #{$robotelos-teal};
+  --robotelos-paper: #{$robotelos-paper};
+  --robotelos-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --robotelos-font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+.robotelos-home--premium {
+  font-family: var(--robotelos-font-sans);
+}

@@ -1,0 +1,20 @@
+{
+  "environments": {
+    "local": {
+      "stage_p95_ms": {"recognition_ms": 10000, "tts_first_audio_ms": 6000, "first_audio_ms": 16000},
+      "reply_p95_ms": 15000,
+      "min_pass_rate": 0.7,
+      "max_mean_wer": 0.10,
+      "stage_p95_pct": 50,
+      "reply_p95_pct": 50
+    },
+    "stg": {
+      "stage_p95_ms": {"recognition_ms": 800, "first_audio_ms": 1500},
+      "reply_p95_ms": 3000,
+      "min_pass_rate": 1,
+      "max_mean_wer": 0.05,
+      "stage_p95_pct": 20,
+      "reply_p95_pct": 20
+    }
+  }
+}

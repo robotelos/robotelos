@@ -1,0 +1,63 @@
+{
+  "pageTitle": "Robotelos Assistant",
+  "pageDescription": "Ask about your agents, build new ones, and find out what happened.",
+  "navLabel": "Robotelos Assistant",
+  "greeting": "What should we look at?",
+  "greetingHint": "Describe what you want to build, change or understand.",
+  "conversations": "Conversations",
+  "newConversation": "New conversation",
+  "searchConversations": "Search conversations…",
+  "noConversations": "No conversations yet",
+  "noMatchingConversations": "No conversation matches your search",
+  "untitled": "Untitled conversation",
+  "groups": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "earlier": "Earlier"
+  },
+  "suggestions": {
+    "createFirstAgent": "Create my first agent",
+    "whatCanRobotelosDo": "What can Robotelos do?",
+    "connectTools": "Connect a tool server to my workspace",
+    "whyDidAgentFail": "Why did {{agent}} fail yesterday?",
+    "improveAgent": "How can I improve {{agent}}?",
+    "createAnotherAgent": "Create another agent",
+    "attached": {
+      "test_run": {
+        "whyFailed": "Why did this test run fail?",
+        "whatToChange": "What should I change in the agent?",
+        "summarise": "Summarise this test run"
+      },
+      "automation_run": {
+        "whyFailed": "Why did this run fail?",
+        "whatToChange": "What should I change so it succeeds?",
+        "summarise": "Summarise this run"
+      },
+      "agent": {
+        "whyFailed": "What went wrong in this agent's recent conversations?",
+        "whatToChange": "What should I change in this agent?",
+        "summarise": "Summarise what this agent does"
+      }
+    }
+  },
+  "homeSetting": {
+    "title": "Robotelos Assistant as home",
+    "description": "Open this workspace on the Robotelos Assistant instead of the dashboard. The dashboard stays one click away.",
+    "label": "Open on the Robotelos Assistant",
+    "saved": "Saved",
+    "failed": "Could not save. Try again.",
+    "ownerOnly": "Only the workspace’s primary owner can change this."
+  },
+  "ask": {
+    "ask": "Ask the Robotelos Assistant",
+    "addToCurrent": "Add to current conversation",
+    "attached": "Attached to this conversation",
+    "remove": "Remove",
+    "testRunLabel": "Test run {{id}}",
+    "automationRunLabel": "Automation run {{id}}",
+    "agentLabel": "Agent {{id}}"
+  },
+  "loadingConversations": "Loading conversations…",
+  "loadConversationsFailed": "Your conversations could not be loaded.",
+  "retry": "Try again"
+}

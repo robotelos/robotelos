@@ -1,0 +1,8 @@
+{{ range where .Site.RegularPages "Type" "docs" -}}
+# {{ .Title }}
+
+Source: {{ .Permalink }}
+
+{{ .RawContent }}
+
+{{ end -}}

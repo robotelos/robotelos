@@ -1,0 +1,10 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- $navLayout := resources.Get "js/nav-layout.js" | minify | fingerprint -}}
+{{- $navDropdownHover := resources.Get "js/nav-dropdown-hover.js" | minify | fingerprint -}}
+{{- $jump := resources.Get "js/home-jumpnav.js" | minify | fingerprint -}}
+<script src="{{ $navLayout.RelPermalink }}" defer></script>
+<script src="{{ $navDropdownHover.RelPermalink }}" defer></script>
+<script src="{{ $jump.RelPermalink }}" defer></script>

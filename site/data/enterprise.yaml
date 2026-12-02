@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Enterprise page copy. Presentation: layouts/partials/marketing/enterprise-page.html.
+# Do not state pricing, SLAs, certifications or commercial availability here
+# until they exist.
+
+hero:
+  eyebrow: "Enterprise"
+  title: "Your agents. Your infrastructure. Your control."
+  lead: "Adopt open agent infrastructure that fits your architecture, your deployment requirements and the way your organization works."
+  primary: { label: "Become a design partner", url: "#partnership" }
+  secondary: { label: "Explore the platform", url: "platform/" }
+
+why:
+  title: "Why open infrastructure"
+  lead: "Agent platforms are becoming part of every product. The infrastructure underneath them should not decide your vendor, your cloud or where your data lives."
+  points:
+    - { title: "Less fragmentation", text: "One foundation for execution, interaction and operations instead of a new stack per team." }
+    - { title: "Technology ownership", text: "Apache-2.0 source you can read, run, extend and keep." }
+    - { title: "Vendor independence", text: "Models, tools, hosts and transports are replaceable at the edge." }
+    - { title: "Operational control", text: "Declarative resources, versioned releases and evidence for every external action." }
+
+sections:
+  - id: deployment
+    kicker: "Distributed deployment"
+    title: "Run where your requirements say"
+    lead: "Robotelos runs on infrastructure you operate, from a laptop to fleets in several environments."
+    points:
+      - "Self-hosted: the control plane and every data plane run in your network, on PostgreSQL you operate."
+      - "Distributed: each environment runs its own data plane and Fleet Agent; management traffic is separate from live interaction."
+      - "Portable: one binary per plane, container images, and Kubernetes when you want it."
+      - "Your data stays yours: conversations and execution live in your data-plane database."
+    maturity: [durable-conversations, fleet-sync, runtime-pools]
+    illustration: "distributed-fleets"
+    alt: "Fleets in several environments connected to one control plane"
+  - id: governance
+    kicker: "Governance and security"
+    title: "Control who can act, and see what happened"
+    lead: "Consequential work needs permission, isolation and a record a reviewer can follow."
+    points:
+      - "Tenant isolation enforced in the database with row-level security."
+      - "Approvals bound to the exact action and terms, answered only by the right person."
+      - "Every external action recorded before it is sent, with its outcome and evidence."
+      - "Control-plane changes recorded with who made them; traces and metrics through OpenTelemetry."
+    maturity: [tenant-isolation, approvals, audit, opentelemetry, identity-oidc, execution-policy]
+    illustration: "fleet-reconciliation"
+    alt: "Desired state in the control plane compared with observed state in each fleet"
+  - id: fleet-operations
+    kicker: "Fleet operations"
+    title: "Ship agents like software"
+    lead: "Agents move from draft to production through the same review your services already get."
+    points:
+      - "Immutable, content-addressed versions; fleets verify the digest before they apply a release."
+      - "Rollouts per environment with immediate, canary and blue/green strategies."
+      - "Promotions gated on recorded evaluations."
+      - "Everything as files in Git, applied from CI."
+    maturity: [declarative-resources, fleet-sync, serve-releases]
+    illustration: "platform-architecture"
+    alt: "Control plane, Fleet Agents and runtime workers"
+
+editions:
+  title: "Community and Enterprise"
+  lead: "Community is the open-source platform. Enterprise adds what large organizations need around it."
+  community:
+    name: "Robotelos Community"
+    status: "Apache-2.0"
+    text: "The open-source platform. Free to use, change and run wherever you like."
+    points:
+      - "Durable execution, orchestration and real-time interaction"
+      - "Control plane, CLI, SDKs and MCP server"
+      - "Fleet Agents and Kubernetes runtime pools"
+      - "Approvals, tenant isolation and OpenTelemetry"
+    cta: { label: "Get Started", url: "docs/getting-started/quickstart/" }
+  enterprise:
+    name: "Robotelos Enterprise"
+    status: "In development"
+    text: "For organizations running agents across many teams and environments, built with our design partners."
+    points:
+      - "Advanced fleet operations across regions and clusters"
+      - "Identity, policy and audit integration with your existing systems"
+      - "Commercial support"
+      - "Influence on the roadmap as a design partner"
+    cta: { label: "Become a design partner", url: "#partnership" }
+
+partnership:
+  title: "Shape Robotelos Enterprise with us"
+  lead: "We are looking for a small number of teams that run, or plan to run, agents in production and want infrastructure they control."
+  points:
+    - "Early access to enterprise capabilities as they are built"
+    - "Direct work with the maintainers on your architecture"
+    - "Your requirements in the roadmap"

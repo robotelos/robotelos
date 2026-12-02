@@ -1,0 +1,6 @@
+{
+  "title": "Super Admin",
+  "accounts": "Accounts",
+  "createUser": "Create User",
+  "accountTitle": "Admin | {{name}}"
+}

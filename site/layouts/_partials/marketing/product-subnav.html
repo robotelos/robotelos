@@ -1,0 +1,15 @@
+{{- /* Horizontal product switcher (OpenHands /product sub-nav). */ -}}
+<nav class="product-subnav" aria-label="Products">
+  <div class="product-subnav__inner">
+    {{- $here := .RelPermalink -}}
+    {{- range .Site.Menus.products -}}
+    {{- $href := .URL | relLangURL -}}
+    <a class="product-subnav__link{{- if eq $here $href }} is-active{{- end -}}"
+       href="{{ $href }}"
+       {{- if .Pre }} title="{{ .Pre }}"{{- end -}}>
+      <span class="product-subnav__name">{{ .Name }}</span>
+      {{- with .Post -}}<span class="product-subnav__tag">{{ . }}</span>{{- end -}}
+    </a>
+    {{- end -}}
+  </div>
+</nav>

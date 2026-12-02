@@ -1,0 +1,91 @@
+{{/* Company home: short bands, minimal diagrams—detail lives in /docs and /product. */}}
+
+<section class="band">
+  <div class="band__inner">
+    <p class="section-kicker">Why Robotelos</p>
+    <h2>Agents that act need a control plane—not another chat box</h2>
+    <p class="band__lead band__lead--center">We handle goals, approvals, and a durable record of what agents did—so your product team ships faster without rebuilding access and safety every quarter.</p>
+    <div class="pillars pillars--three pillars--customer">
+      <div class="pillar pillar--static">
+        <h3>Durable by default</h3>
+        <p>Work is saved in your database. Teams reconnect and pick up where they left off.</p>
+      </div>
+      <div class="pillar pillar--static">
+        <h3>Pinned &amp; isolated</h3>
+        <p>Each customer’s data stays separate. Agent versions are fixed before anything runs in production.</p>
+      </div>
+      <div class="pillar pillar--static">
+        <h3>Evidence, not vibes</h3>
+        <p>Approvals match what was requested. Uncertain outcomes stay visible until they are confirmed.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band band--alt band--tour-cta">
+  <div class="band__inner tour-cta tour-cta--company">
+    <div>
+      <p class="section-kicker">For evaluators</p>
+      <h2>Your stack. Your rules.</h2>
+      <p class="band__lead">Walk the platform in minutes—then send security and platform leads to the same tour instead of a slide deck.</p>
+      <a class="btn btn--primary" href="{{ "tour/" | relURL }}">Take a tour</a>
+      <a class="btn" href="{{ "enterprise/" | relURL }}">Production overview</a>
+    </div>
+    <div class="tour-cta__visual">
+      {{ partial "diagrams/control-plane-stack.html" . }}
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="band__inner">
+    <h2>Integrate where your teams already work</h2>
+    <p class="band__lead band__lead--center">Console for operators, CLI for pipelines, MCP for IDEs, SDKs for portals, MCoP for agents.</p>
+    <div class="integrate-grid">
+      <a class="integrate-card" href="{{ "product/console/" | relURL }}"><strong>Console</strong><span>Operator workspace</span></a>
+      <a class="integrate-card" href="{{ "product/cli/" | relURL }}"><strong>CLI</strong><span>CI &amp; runbooks</span></a>
+      <a class="integrate-card" href="{{ "product/mcp/" | relURL }}"><strong>MCP</strong><span>IDE tools</span></a>
+      <a class="integrate-card" href="{{ "product/gateway/" | relURL }}"><strong>Gateway</strong><span>Protocol clients</span></a>
+    </div>
+    <p class="band__more band__more--center"><a href="{{ "product/" | relURL }}">Compare all products →</a></p>
+  </div>
+</section>
+
+<section class="band band--alt">
+  <div class="band__inner code-layout code-layout--compact">
+    <div>
+      <p class="section-kicker">Developers</p>
+      <h2>Ship clients without guessing state</h2>
+      <p class="band__lead">Ordered frames, explicit approvals, stable identities—documented SDKs and a conformance-minded protocol.</p>
+      <a class="btn" href="{{ "docs/build/examples/client-sdk/" | relURL }}">Client SDK example</a>
+    </div>
+    <div class="code-panel code-panel--short" aria-hidden="true">
+      <div class="code-panel__bar"><i></i><i></i><i></i><span>connect</span></div>
+<pre><span class="tok-f">dial.Client</span>(ctx, dial.Options{
+    URL:   <span class="tok-s">"ws://…/v1/ws"</span>,
+    Token: <span class="tok-s">"…"</span>,
+})
+<span class="tok-c">// subscribe → approve → act with evidence</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="band__inner">
+    <h2>FAQs</h2>
+    <dl class="faq-list faq-list--tight">
+      <div class="faq-item">
+        <dt>Is this only documentation?</dt>
+        <dd>No—this site markets the product; <a href="{{ "docs/" | relURL }}">docs</a> are the reference library. Start on the home page, drill into <a href="{{ "product/" | relURL }}">products</a> or <a href="{{ "tour/" | relURL }}">tour</a>.</dd>
+      </div>
+      <div class="faq-item">
+        <dt>Where is the hosted cloud?</dt>
+        <dd>Self-host is the supported path today. <a href="{{ "enterprise/" | relURL }}">Production overview</a> explains governance; hosted tiers are discussed openly in <a href="{{ "community/" | relURL }}">community</a>.</dd>
+      </div>
+      <div class="faq-item">
+        <dt>How is Robotelos different from coding-agent tools?</dt>
+        <dd>We optimize for durable goals, tenancy, and effects across surfaces—not a single IDE session.</dd>
+      </div>
+    </dl>
+  </div>
+</section>

@@ -1,0 +1,250 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Prompts manages the prompts of an account and their versions. Every operation is scoped to one account and, for a
+// change, needs the prompts.manage permission (docs/architecture/prompts-slice.md). A personal prompt, with its
+// versions, is seen and changed by its owner only. A save that changes something stores a new version; a save that
+// changes nothing stores none. Prompt.version is the number of the current version and is the lock: a change names
+// the version it was built on or sets force.
+service Prompts {
+  rpc ListPrompts(ListPromptsRequest) returns (ListPromptsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/prompts" };
+  }
+
+  // GetPrompt returns the prompt with its current version, or with the version asked for.
+  rpc GetPrompt(GetPromptRequest) returns (Prompt) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/prompts/{prompt_id}" };
+  }
+
+  rpc ListPromptVersions(ListPromptVersionsRequest) returns (ListPromptVersionsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/prompts/{prompt_id}/versions" };
+  }
+
+  // CreatePrompt stores the prompt with its first version. A broken output contract is refused with the
+  // nodes named; an advisory contract with parts that cannot be built is saved, with warnings.
+  rpc CreatePrompt(CreatePromptRequest) returns (SavedPrompt) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/prompts"
+      body: "*"
+    };
+  }
+
+  // UpdatePrompt stores what the spec states. The update names the version it was built on; when the prompt
+  // has moved on it is refused with ABORTED (ErrorInfo VERSION_CONFLICT, the current version in the metadata)
+  // unless force is set. A spec that states what is stored already stores no new version.
+  rpc UpdatePrompt(UpdatePromptRequest) returns (SavedPrompt) {
+    option (google.api.http) = {
+      put: "/api/v1/accounts/{account_id}/prompts/{prompt_id}"
+      body: "*"
+    };
+  }
+
+  // DuplicatePrompt copies the current version, whole, under the next free name.
+  rpc DuplicatePrompt(DuplicatePromptRequest) returns (Prompt) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/prompts/{prompt_id}:duplicate" };
+  }
+
+  // DeletePrompt removes the prompt and its versions, if it is still at expected_version or force is set. It is
+  // refused with FAILED_PRECONDITION while an agent release pins one of its versions.
+  rpc DeletePrompt(DeletePromptRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/prompts/{prompt_id}" };
+  }
+}
+
+// PromptSpec is what a caller states about a prompt. Create and update take the same shape.
+message PromptSpec {
+  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen.
+  string name = 1 [
+    (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
+    (buf.validate.field).cel = {
+      id: "name.no_double_hyphen"
+      message: "must not contain two hyphens in a row"
+      expression: "!this.contains('--')"
+    }
+  ];
+  string description = 2 [(buf.validate.field).string.max_len = 2000];
+  // chat, completion or personality. Empty is completion on create and the stored type on an update.
+  string prompt_type = 3 [(buf.validate.field).string = {in: ["", "chat", "completion", "personality"]}];
+  // team or personal. Empty is team on create and the stored scope on an update.
+  string scope = 4 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  // A Handlebars template.
+  string content = 5 [(buf.validate.field).string = {min_len: 1, max_len: 200000}];
+  // Arguments the template uses: name, description, required.
+  repeated google.protobuf.Struct args = 6 [(buf.validate.field).repeated.max_items = 64];
+  // Structured messages (role and content parts); absent when the content is one system message.
+  google.protobuf.ListValue messages = 7;
+  google.protobuf.Struct features = 8;
+  // text, object, array or enum. Empty is text.
+  string output_mode = 9 [(buf.validate.field).string = {in: ["", "text", "object", "array", "enum"]}];
+  // The JSON Schema of the answer, for object and array mode.
+  google.protobuf.Struct output_schema = 10;
+  repeated string output_enum_values = 11 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {string: {min_len: 1, max_len: 200}}
+  }];
+  google.protobuf.ListValue output_examples = 12;
+  // Whether answers are held to the schema. Absent is strict.
+  optional bool output_strict = 13;
+}
+
+message Prompt {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string prompt_type = 4;
+  string scope = 5;
+  // The owner of a personal prompt.
+  string owner_user_id = 6;
+  google.protobuf.Struct features = 7;
+  // The number of the version shown, and its id; version_count counts all of them.
+  int32 version = 8;
+  string version_id = 9;
+  int32 version_count = 10;
+  string content = 11;
+  repeated google.protobuf.Struct args = 12;
+  google.protobuf.ListValue messages = 13;
+  string output_mode = 14;
+  google.protobuf.Struct output_schema = 15;
+  repeated string output_enum_values = 16;
+  google.protobuf.ListValue output_examples = 17;
+  bool output_strict = 18;
+  google.protobuf.Timestamp created_at = 19;
+  google.protobuf.Timestamp updated_at = 20;
+}
+
+message PromptVersion {
+  string id = 1;
+  string prompt_id = 2;
+  int32 version = 3;
+  bool is_current = 4;
+  string content = 5;
+  repeated google.protobuf.Struct args = 6;
+  google.protobuf.ListValue messages = 7;
+  string output_mode = 8;
+  google.protobuf.Timestamp created_at = 9;
+  string created_by = 10;
+  // The rest of the output contract of the version.
+  google.protobuf.Struct output_schema = 11;
+  repeated string output_enum_values = 12;
+  google.protobuf.ListValue output_examples = 13;
+  bool output_strict = 14;
+}
+
+// ContractProblem is one thing wrong with an output contract: where (a JSON pointer, empty for the root)
+// and what.
+message ContractProblem {
+  string pointer = 1;
+  string message = 2;
+}
+
+message SavedPrompt {
+  Prompt prompt = 1;
+  // What is worth knowing about a contract that was saved: parts that check nothing, dead alternatives.
+  repeated ContractProblem warnings = 2;
+}
+
+message ListPromptsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Matches the name or the description, ignoring case.
+  string query = 2 [(buf.validate.field).string.max_len = 200];
+  string scope = 3 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  string prompt_type = 4 [(buf.validate.field).string = {in: ["", "chat", "completion", "personality"]}];
+  reserved 5; // page, replaced by page_token
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 6 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 7 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc, such as "updated_at desc,name". The fields are name, updated_at, created_at, prompt_type and scope.
+  // Default: name, then the id. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 8 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListPromptsResponse {
+  repeated Prompt prompts = 1;
+  reserved 2, 3, 4, 5; // total, page, page_size, page_count, replaced by next_page_token and total_size
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 6;
+  // How many prompts the filters match, over all pages.
+  int32 total_size = 7;
+}
+
+message GetPromptRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string prompt_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // 0 is the current version.
+  int32 version = 3 [(buf.validate.field).int32.gte = 0];
+}
+
+message ListPromptVersionsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string prompt_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 3 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 4 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc. The only field is version; the default is
+  // "version desc", the newest first. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 5 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListPromptVersionsResponse {
+  repeated PromptVersion versions = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many versions the filters match, over all pages.
+  int32 total_size = 3;
+}
+
+message CreatePromptRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  PromptSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message UpdatePromptRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string prompt_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  PromptSpec spec = 3 [(buf.validate.field).required = true];
+  // The version the spec was built on (Prompt.version). Either it or force is required.
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // Store on top of the current version although the prompt has moved on.
+  bool force = 5;
+}
+
+message DuplicatePromptRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string prompt_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message DeletePromptRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string prompt_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The version of the prompt the delete was decided on (Prompt.version). Either it or force is required.
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  // Delete although the prompt has moved on.
+  bool force = 4;
+}

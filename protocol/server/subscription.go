@@ -1,0 +1,303 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/telemetry"
+)
+
+// subscription delivers the events of one conversation to one connection, in order, each once.
+// One goroutine does the sending. It is in one of two modes:
+//
+//   - pull: it reads the journal itself, as the delivery loop always did, until it has sent
+//     everything up to the position of the conversation's feed. Then it joins the feed.
+//   - live: the feed offers it each batch of events, and the goroutine sends what has been queued.
+//     When the queue overflows, or an event is missing, it goes back to pull mode from the last
+//     sequence it sent. It is never disconnected for it.
+type subscription struct {
+	se          *session
+	convID      string
+	participant string
+	f           *feed // nil when no feed could be had: the subscription then only pulls
+
+	// Owned by the sending goroutine.
+	sent         uint64 // the sequence of the last event handed to the connection
+	sentUpToDate bool   // the connection has been told that it is at the head of what it has
+	pullFailures int
+
+	mu         sync.Mutex // protects what follows; taken after the feed's lock, never before
+	live       bool
+	removed    bool
+	queue      []store.StoredEvent
+	queueBytes int
+	qtail      uint64 // the last sequence sent or queued, while live
+	atHead     bool   // the last batch offered reached the head of the journal
+	signal     chan struct{}
+}
+
+func newSubscription(se *session, convID string, next uint64, upToDate bool) *subscription {
+	return &subscription{
+		se: se, convID: convID, participant: se.p.ID,
+		sent: next, sentUpToDate: upToDate, signal: make(chan struct{}, 1),
+	}
+}
+
+// eventSize is what an event counts for in the queue and in the size of a push.
+func eventSize(st store.StoredEvent) int { return len(st.Event.Content) + 256 }
+
+func (sub *subscription) wake() {
+	select {
+	case sub.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (sub *subscription) isLive() bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return sub.live
+}
+
+// offer queues the events of a batch that the subscription does not hold yet. It reports whether
+// the subscription is still live: a missing event or a full queue sends it back to pulling.
+// Called with the feed's lock held.
+func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if !sub.live {
+		return false
+	}
+	for _, st := range batch {
+		if st.Seq <= sub.qtail {
+			continue // held already: the subscription read ahead of the feed
+		}
+		if st.Seq != sub.qtail+1 {
+			sub.leaveLocked("gap")
+			return false
+		}
+		n := eventSize(st)
+		if len(sub.queue) > 0 && (len(sub.queue) >= feedMaxQueuedEvents || sub.queueBytes+n > sub.se.s.feedQueue) {
+			sub.leaveLocked("overflow")
+			return false
+		}
+		sub.queue = append(sub.queue, st)
+		sub.queueBytes += n
+		sub.qtail = st.Seq
+	}
+	sub.atHead = reachedHead
+	sub.wake()
+	return true
+}
+
+// remove ends the subscription because its participant is no longer a member.
+func (sub *subscription) remove() {
+	sub.mu.Lock()
+	sub.removed, sub.live, sub.queue, sub.queueBytes = true, false, nil, 0
+	sub.mu.Unlock()
+	sub.wake()
+}
+
+// leaveLive sends a live subscription back to pulling.
+func (sub *subscription) leaveLive(reason string) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.live {
+		sub.leaveLocked(reason)
+	}
+}
+
+func (sub *subscription) leaveLocked(reason string) {
+	sub.live, sub.queue, sub.queueBytes = false, nil, 0
+	sub.se.s.metrics.Count(context.Background(), sub.se.s.metrics.FeedFallbacks, 1, attr(telemetry.KeyReason, reason))
+	sub.wake()
+}
+
+// run is the sending goroutine.
+func (sub *subscription) run(ctx context.Context) {
+	s := sub.se.s
+	if f, err := s.acquireFeed(sub.convID); err == nil {
+		sub.f = f
+		defer func() {
+			f.leave(sub)
+			s.releaseFeed(f)
+		}()
+	} // otherwise the subscription pulls for as long as it lives, as it did before the feed
+	for ctx.Err() == nil {
+		if !sub.isLive() && !sub.pull(ctx) {
+			return
+		}
+		if sub.isLive() && !sub.drain(ctx) {
+			return
+		}
+	}
+}
+
+// pull reads the journal from sub.sent, sends what it finds, and joins the feed when it is at the
+// head and has told the connection so. It reports true when it has joined, false when the
+// subscription is over.
+func (sub *subscription) pull(ctx context.Context) bool {
+	s := sub.se.s
+	for {
+		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
+			return true
+		}
+		var batch []store.StoredEvent
+		removed := false
+		err := s.store.View(ctx, sub.convID, func(r store.Reader) error {
+			if sub.se.requireMember(r) != nil {
+				removed = true // left or removed: nothing more is delivered
+				return nil
+			}
+			batch = r.Range(sub.sent, feedFetch)
+			return nil
+		})
+		if err != nil {
+			if !sub.retry(ctx, err) {
+				return false
+			}
+			continue
+		}
+		sub.pullFailures = 0
+		if removed {
+			sub.resnapshot(ctx)
+			return false
+		}
+		if len(batch) > 0 {
+			reachedHead := len(batch) < feedFetch
+			if !sub.sendBatch(ctx, batch, reachedHead) {
+				return false
+			}
+			sub.sentUpToDate = reachedHead
+			continue // look again: events may have arrived, or the feed can take over
+		}
+		if !sub.sentUpToDate {
+			if !sub.sendBatch(ctx, nil, true) {
+				return false
+			}
+			sub.sentUpToDate = true
+			continue
+		}
+		// At the head, told so, and the feed did not take the subscription (there is none, it is
+		// behind, or it has stopped): wait for news from the store.
+		if err := s.store.Wait(ctx, sub.convID, sub.sent); err != nil && !sub.retry(ctx, err) {
+			return false
+		}
+	}
+}
+
+// retry decides what a store error means for a pulling subscription: the end of it (the context
+// ended, or the conversation is gone), or a failure to wait out and try again.
+func (sub *subscription) retry(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	s := sub.se.s
+	sub.pullFailures++
+	s.log.Warn("subscription: store failure; retrying", "conversation", sub.convID, "failures", sub.pullFailures, "error", err)
+	return sleepCtx(ctx, s.backoff(sub.pullFailures))
+}
+
+// drain sends what the feed has queued until the subscription leaves live mode, which it reports
+// as true so that the caller pulls, or until the subscription is over, which it reports as false.
+func (sub *subscription) drain(ctx context.Context) bool {
+	for {
+		sub.mu.Lock()
+		switch {
+		case sub.removed:
+			sub.mu.Unlock()
+			sub.resnapshot(ctx)
+			return false
+		case !sub.live:
+			sub.mu.Unlock()
+			return true
+		case len(sub.queue) == 0:
+			sub.mu.Unlock()
+			select {
+			case <-sub.signal:
+			case <-ctx.Done():
+				return false
+			}
+			continue
+		}
+		batch, atHead := sub.queue, sub.atHead
+		sub.queue, sub.queueBytes = nil, 0
+		sub.mu.Unlock()
+		if !sub.sendBatch(ctx, batch, atHead) {
+			return false
+		}
+		sub.sentUpToDate = atHead
+	}
+}
+
+// sendBatch sends the events as pushes of frames, each within a share of the message limit, and
+// marks the last push up to date when asked. An empty batch with upToDate sends the marker alone.
+// It reports whether the connection took everything.
+func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEvent, upToDate bool) bool {
+	se, s := sub.se, sub.se.s
+	budget := s.limits.MaxMessageBytes / 4
+	var frames []protocol.Frame
+	size := 0
+	var last uint64
+	flush := func(marker bool) bool {
+		if len(frames) == 0 && !marker {
+			return true
+		}
+		body, err := json.Marshal(protocol.FramesPush{ConversationID: sub.convID, Frames: frames, UpToDate: marker})
+		if err != nil {
+			return false
+		}
+		sent := frames
+		frames, size = nil, 0
+		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+			return false
+		}
+		if len(sent) > 0 {
+			sub.sent = last
+		}
+		s.metrics.Count(ctx, s.metrics.StreamFrames, int64(len(sent)), attr(telemetry.KeyTransport, se.transport))
+		for _, f := range sent {
+			if created, err := time.Parse(time.RFC3339Nano, f.Event.CreatedAt); err == nil {
+				s.metrics.Seconds(ctx, s.metrics.DeliveryLag, time.Since(created), attr(telemetry.KeyTransport, se.transport))
+			}
+		}
+		return true
+	}
+	if len(batch) == 0 {
+		return flush(upToDate)
+	}
+	for i, st := range batch {
+		f := protocol.Frame{Type: "frame", Cursor: cursorAt(sub.convID, st.Seq), Event: se.deliver(st)}
+		n := eventSize(st)
+		if len(frames) > 0 && size+n > budget {
+			if !flush(false) {
+				return false
+			}
+		}
+		frames = append(frames, f)
+		size += n
+		last = st.Seq
+		if i == len(batch)-1 {
+			return flush(upToDate)
+		}
+	}
+	return true
+}
+
+// resnapshot tells the client that it must start over: its participant is no longer a member.
+func (sub *subscription) resnapshot(ctx context.Context) {
+	se := sub.se
+	se.s.metrics.Count(ctx, se.s.metrics.Resnapshots, 1, attr(telemetry.KeyReason, "removed"))
+	body, _ := json.Marshal(struct {
+		ConversationID string `json:"conversation_id"`
+	}{sub.convID})
+	_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+}

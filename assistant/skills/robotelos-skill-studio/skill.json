@@ -1,0 +1,7 @@
+{
+  "name": "robotelos-skill-studio",
+  "description": "Fetch when defining or changing reusable skills (tool bundles and skill behavior). Skip when you only need to list skills or ids—fetch robotelos-discovery first.",
+  "channels": ["app", "web", "ivr"],
+  "modality": "both",
+  "tools": ["list_skills", "get_skill", "create_skill", "update_skill", "delete_skill", "list_mcp_tools", "list_mcp_servers", "create_mcp_server", "delete_mcp_server"]
+}

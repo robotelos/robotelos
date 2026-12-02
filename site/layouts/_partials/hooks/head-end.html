@@ -1,0 +1,34 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* The site is dark by design. Set the color mode before the first paint so
+     the page never flashes white. Docsy's own dark-mode script keeps the same value. */ -}}
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ "design/robotelos.css" | relURL }}">
+<link rel="icon" href="{{ "favicon.ico" | relURL }}" sizes="any">
+<link rel="icon" type="image/svg+xml" href="{{ "favicon.svg" | relURL }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ "images/robotelos-icon-32.png" | relURL }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ "images/robotelos-icon-180.png" | relURL }}">
+<script>
+  (function () {
+    try {
+      localStorage.setItem('td-color-theme', 'dark');
+    } catch (e) {}
+    document.documentElement.setAttribute("data-bs-theme", "dark");
+    document.documentElement.setAttribute("data-theme", "dark");
+    var w = window.innerWidth || 1024;
+    // Conservative fallbacks until nav-layout.js measures the real header (avoid jump under nav).
+    document.documentElement.style.setProperty("--robotelos-header-height", w < 992 ? "124px" : "72px");
+    document.documentElement.style.setProperty("--robotelos-jump-height", "52px");
+    // Cmd+K (macOS) or Ctrl+K (elsewhere) moves the cursor to the site search.
+    document.addEventListener("keydown", function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        var input = document.querySelector(".td-navbar .td-search__input") || document.querySelector(".td-search__input");
+        if (input) { e.preventDefault(); input.focus(); }
+      }
+    });
+  })();
+</script>

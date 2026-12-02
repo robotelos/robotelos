@@ -1,0 +1,19 @@
+{
+  "id": "choice",
+  "version": 1,
+  "use_case": "the person talks over a long answer while a choice is open",
+  "goal": "the agent goes on speaking and answers what was said",
+  "persona": {"name": "Alice"},
+  "start": {"say": "pick tea,coffee", "intent": "chat"},
+  "branches": [
+    {"id": "long", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Please tell me everything about the evening menu of the restaurant including the starters the soups the salads the main courses with meat the main courses with fish the vegetarian dishes the side orders the desserts the cheese board the wines by the glass the wines by the bottle the beers the soft drinks the juices and the digestifs and also say which dishes contain nuts or milk or gluten and which of them the kitchen can prepare without these for a guest", "intent": "chat"}},
+    {"id": "stop", "required": true, "when": {"after_agent_message": 2}, "then": {"say": "stop right now", "intent": "chat", "over": {"after_ms": 3000}}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "You said: stop right now"},
+    {"kind": "agent_not_paused", "n": 5000},
+    {"kind": "agent_spoke_at_least_ms", "n": 9400},
+    {"kind": "obligation_open", "value": "choice", "n": 1}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 90, "quiet_ms": 1000}
+}

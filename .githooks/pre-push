@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Before a push: build, vet and lint the root module, the checks that are quick and that a
+# push should never break. The full gate (make check: protobuf generation, coverage floors,
+# the PostgreSQL integration tests, the voice chain) runs in CI, not here.
+# Install with: sh scripts/install-hooks.sh
+# Skip once, knowing the risk: git push --no-verify
+
+set -u
+
+# Deleting a remote branch sends no commits; there is nothing to check.
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    exit 0
+  fi
+done
+
+echo "pre-push: go build ./..."
+go build ./... || { echo "pre-push: the build failed." >&2; exit 1; }
+go build -tags devtools ./... || { echo "pre-push: the build with -tags devtools failed." >&2; exit 1; }
+
+echo "pre-push: go vet ./..."
+go vet ./... || { echo "pre-push: go vet failed." >&2; exit 1; }
+go vet -tags devtools ./... || { echo "pre-push: go vet -tags devtools failed." >&2; exit 1; }
+
+if command -v golangci-lint >/dev/null 2>&1; then
+  echo "pre-push: golangci-lint run ./..."
+  golangci-lint run ./... || { echo "pre-push: lint failed." >&2; exit 1; }
+else
+  echo "pre-push: golangci-lint not found, lint is skipped (CI still runs it)." >&2
+fi

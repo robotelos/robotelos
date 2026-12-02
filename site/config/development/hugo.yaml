@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Local `hugo server` (development environment). Links use site root so CSS and
+# assets load at http://localhost:1313/ — not under a repository subpath (that path is for
+# Production canonical domain is https://robotelos.dev/ (see site/hugo.yaml).
+baseURL: "http://localhost:1313/"

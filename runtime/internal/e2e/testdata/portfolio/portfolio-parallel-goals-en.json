@@ -1,0 +1,20 @@
+{
+  "id": "portfolio-parallel-goals-en",
+  "version": 1,
+  "use_case": "S9: two requests in one conversation progress independently",
+  "goal": "a table request waits for the party size, a taxi request made meanwhile is booked at once, then the answer finishes the table: both goals are achieved, one table and one taxi",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please book a table for tonight at 19:00.", "intent": "work"},
+  "branches": [
+    {"id": "taxi", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Also book a taxi for 18:15 tonight.", "intent": "work"}, "required": true},
+    {"id": "answer", "when": {"state": {"key": "operations_taxi_book_succeeded", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "state_equals", "key": "goals_achieved", "value": "2"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 1, "input": {"party_size": 4, "time": "19:00"}},
+    {"capability": "taxi.book", "count": 1, "input": {"time": "18:15"}}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 300}
+}

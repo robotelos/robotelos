@@ -1,0 +1,20 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Community" "heroTitle" .Title "heroLead" .Description "mascot" "reading") }}
+  <section class="band">
+    <div class="band__inner band__inner--mid">
+      <ul class="essay-list">
+        {{- range .Pages.ByDate.Reverse }}
+        <li>
+          <a class="essay-list__item" href="{{ .RelPermalink }}">
+            <span class="essay-list__meta">{{ .Date.Format "2 January 2006" }}{{ with .Params.author }} · {{ . }}{{ end }}</span>
+            <span class="essay-list__title">{{ .Title }}</span>
+            <span class="essay-list__desc">{{ .Description }}</span>
+          </a>
+        </li>
+        {{- end }}
+      </ul>
+    </div>
+  </section>
+</div>
+{{- end }}

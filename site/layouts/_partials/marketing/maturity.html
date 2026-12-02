@@ -1,0 +1,10 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Maturity badge for one entry of data/maturity.yaml. Pass the key as a string.
+*/ -}}
+{{- $item := index site.Data.maturity.items . -}}
+{{- if not $item -}}{{- errorf "marketing/maturity: unknown key %q" . -}}{{- end -}}
+{{- $level := index site.Data.maturity.levels $item.level -}}
+<span class="badge {{ $level.class }}" title="{{ $item.note }}">{{ $level.label }}</span>

@@ -1,0 +1,32 @@
+---
+title: "Changelog"
+description: "A summary of what MCoP version 1 includes, and how changes are versioned."
+weight: 13
+---
+
+## What version 1 includes
+
+| Area | Contents |
+|---|---|
+| Messages | Requests, responses and pushes; six operations: `initialize`, `command`, `subscribe`, `read_after`, `get_receipt`, `unsubscribe` |
+| Transports | HTTP with Server-Sent Events, WebSocket and gRPC, with the same messages on each; discovery at `/.well-known/robotelos` |
+| Commands | Create a conversation, send a message, manage participants, answer an approval |
+| Receipts | `ACCEPTED`, `REJECTED`, `CONFLICT` and `STALE`, stored with the events |
+| Conversations | Direct and group conversations; owner, member, guest and observer roles |
+| Delivery | Snapshots, ordered frames, cursors, `read_after`, and resnapshot when a cursor cannot be served |
+| Approvals | Obligations bound to an operation digest, answered once, with A2UI surfaces and a plain-text fallback |
+| Storage | In memory for development; PostgreSQL with row level security for the gateway |
+| Tests | An automated suite that every transport and store must pass |
+
+## How changes are versioned
+
+Changes that add optional fields or event types, and that older clients can ignore, stay within version 1. Changes that remove or rename a field, or change the meaning of an existing one, start a new version. The rules are in [Versioning](/docs/specification/versioning/).
+
+## Additions within version 1
+
+- The discovery document may carry two optional fields, `environment` (`local`, `dev`, `stg` or `prod`) and `effects_mode` (`sandbox` or `real`). A server that does not set them leaves them out, which means it does not state them.
+
+## Next steps
+
+- [Versioning](/docs/specification/versioning/)
+- [Conformance](/docs/specification/conformance/)

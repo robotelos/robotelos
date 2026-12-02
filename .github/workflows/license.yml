@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: license
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: license-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headers:
+    name: source headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check SPDX headers on Go and proto files
+        shell: pwsh
+        run: ./scripts/license-headers.ps1
+
+  reuse:
+    name: reuse lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install reuse==6.3.0
+      - run: reuse lint
+
+  dependencies:
+    name: dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Install go-licenses
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - name: Install desktop and audio build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libopus-dev libopusfile-dev libsoxr-dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Build the embedded console frontend
+        working-directory: apps/console/frontend
+        run: npm ci && npm run build
+      - name: Check the licenses of the Go dependencies
+        shell: pwsh
+        run: ./scripts/dependency-licenses.ps1 -IncludeNative

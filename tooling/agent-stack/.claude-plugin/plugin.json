@@ -1,0 +1,5 @@
+{
+  "name": "agent-stack",
+  "version": "0.1.0",
+  "description": "Sub-agents, plan and acceptance checks, and a live panel for the robotelos development flow"
+}

@@ -1,0 +1,47 @@
+{
+  "id": "reserve-table-asks-model-en",
+  "version": 1,
+  "use_case": "reserve a restaurant table when the model-played user has to be asked for party size and time",
+  "goal": "one table for two at River Café on June 15, 2030 at 7 p.m. is confirmed",
+  "persona": {
+    "name": "Alice",
+    "spoken_language": "en"
+  },
+  "start": {
+    "say": "Please reserve a table at River Café on June 15, 2030.",
+    "intent": "work",
+    "entities": ["River Café", "June 15, 2030"]
+  },
+  "user": {
+    "mode": "model",
+    "goal": "Have one table booked as your facts say. You need no taxi and nothing else.",
+    "facts": [
+      {"id": "restaurant", "about": "the restaurant", "value": "River Café"},
+      {"id": "party", "about": "how many people the table is for", "value": "two", "say": ["2"]},
+      {"id": "date", "about": "the day of the booking", "value": "June 15, 2030"},
+      {"id": "time", "about": "the time of the booking", "value": "7 p.m.", "say": ["7 pm", "19:00"]}
+    ]
+  },
+  "success_criteria": [
+    {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "state_equals", "key": "waits_input_resolved", "value": "1"},
+    {"kind": "state_equals", "key": "waits_input_open", "value": "0"}
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "restaurant_name": "River Café",
+        "party_size": 2,
+        "date": "2030-06-15",
+        "time": "19:00"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 10,
+    "max_seconds": 600
+  }
+}

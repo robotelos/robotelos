@@ -1,0 +1,7 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Usage: {{< gopher pose="celebrate" >}}
+     A small decorative Robotelos Gopher beside the following text. */ -}}
+{{ partial "marketing/robotelos-gopher.html" (dict "pose" (.Get "pose") "class" "gopher--doc" "alt" "") }}

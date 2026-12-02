@@ -1,0 +1,985 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// The agent lifecycle API: a draft is edited freely, a release is created from it and is
+// immutable, a deployment assigns a release to an environment, and a promotion moves
+// the same release between environments with its evidence. Every resource is named under an
+// account; the caller's membership and role in that account decide what they may do.
+
+// Agents manages agents, their working draft and their immutable releases.
+service Agents {
+  rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents" body: "*" };
+  }
+  rpc GetAgent(GetAgentRequest) returns (Agent) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}" };
+  }
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents" };
+  }
+  rpc GetAgentDraft(GetAgentDraftRequest) returns (AgentDraft) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/draft" };
+  }
+  // UpdateAgentDraft replaces the draft's content if it is still at expected_revision. Sending
+  // the content the draft already has changes nothing. A draft that has moved on is refused with
+  // ABORTED (ErrorInfo VERSION_CONFLICT, the current revision in the metadata) unless force is set.
+  rpc UpdateAgentDraft(UpdateAgentDraftRequest) returns (AgentDraft) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/agents/{agent_id}/draft" body: "*" };
+  }
+  // CreateAgentRelease freezes the draft into the next numbered release and compiles it. While
+  // the draft is unchanged since the latest release, it returns that release.
+  rpc CreateAgentRelease(CreateAgentReleaseRequest) returns (AgentRelease) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/releases" body: "*" };
+  }
+  rpc ListAgentReleases(ListAgentReleasesRequest) returns (ListAgentReleasesResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/releases" };
+  }
+  // GetAgentRelease returns the release of a number, with its compiled artifact.
+  rpc GetAgentRelease(GetAgentReleaseRequest) returns (AgentRelease) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/releases/{version}" };
+  }
+  // UpdateAgent changes the name, the description and the category of an agent: what its record holds besides its draft
+  // and its versions. The values replace the stored ones, and what is already stored changes nothing. The change names
+  // the version of the agent it was built on; an agent that has moved on is refused with ABORTED (ErrorInfo
+  // VERSION_CONFLICT, the current version in the metadata) unless force is set. A rename is not a new release and does not
+  // move that number: two members who rename an agent at the same moment do not conflict.
+  rpc UpdateAgent(UpdateAgentRequest) returns (Agent) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/agents/{agent_id}" body: "*" };
+  }
+  // DuplicateAgent copies the working draft of an agent, whole, with its pins, under the next free name. The copy has a
+  // draft and no release. It is a team agent, or a personal agent of the caller when personal is set.
+  rpc DuplicateAgent(DuplicateAgentRequest) returns (CreateAgentResponse) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}:duplicate" body: "*" };
+  }
+  // DeleteAgent removes an agent with its draft and its releases. It is refused with FAILED_PRECONDITION
+  // while a rollout, a deployment or a promotion refers to one of its releases, or another agent uses one as a sub-agent,
+  // and with ABORTED (VERSION_CONFLICT) when the agent has moved on since the version the caller names, unless force is set.
+  rpc DeleteAgent(DeleteAgentRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/agents/{agent_id}" };
+  }
+}
+
+// Deployments assigns releases to environments and reports how they converged.
+service Deployments {
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/environments" };
+  }
+  // SetEnvironmentEnabled turns the optional staging environment on or off.
+  // SetPromotionPolicy changes what it takes to move a version into stg or prod. It needs environments.manage. Saving the
+  // stored policy again (the approver roles in any order) creates no version and no audit entry.
+  rpc SetPromotionPolicy(SetPromotionPolicyRequest) returns (Environment) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/environments/{environment}/promotion-policy" body: "*" };
+  }
+  rpc SetEnvironmentEnabled(SetEnvironmentEnabledRequest) returns (Environment) {
+    option (google.api.http) = { patch: "/api/v1/accounts/{account_id}/environments/{environment}" body: "*" };
+  }
+  // DeployAgentRelease assigns a release to development or staging. Production is reached by promotion.
+  rpc DeployAgentRelease(DeployAgentReleaseRequest) returns (Deployment) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/deployments" body: "*" };
+  }
+  rpc RollbackDeployment(RollbackDeploymentRequest) returns (Deployment) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:rollback" body: "*" };
+  }
+  rpc RevokeDeployment(RevokeDeploymentRequest) returns (Deployment) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:revoke" body: "*" };
+  }
+  rpc GetDeploymentStatus(GetDeploymentStatusRequest) returns (DeploymentStatus) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/status" };
+  }
+  rpc ListDeployments(ListDeploymentsRequest) returns (ListDeploymentsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/deployments" };
+  }
+  rpc RecordEvaluation(RecordEvaluationRequest) returns (Evaluation) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/evaluations" body: "*" };
+  }
+}
+
+// Permissions tells a caller what they may do in an account, so a client can ask before it tries.
+service Permissions {
+  rpc ListPermissions(ListPermissionsRequest) returns (ListPermissionsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/permissions" };
+  }
+}
+
+// Audit is the account's trail of who changed what, and when. It is append-only and needs the
+// audit.read permission.
+service Audit {
+  // ListAuditEvents lists entries newest first. agent_id narrows to one agent: its own entries and the
+  // promotions that name it. action is a prefix, such as "promotion.".
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/audit-events" };
+  }
+}
+
+// FleetEvents is what the fleets that serve the account reported about its releases, as events: a release applied,
+// ready or degraded, a split applied or not. It is not the audit trail (who decided what, kept long): these are made by
+// machines and are pruned after a few weeks. It needs deployments.read.
+service FleetEvents {
+  // ListFleetEvents lists events newest first. agent_id and environment narrow it.
+  rpc ListFleetEvents(ListFleetEventsRequest) returns (ListFleetEventsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/fleet-events" };
+  }
+}
+
+// AccountFleets is the fleets that serve the account: the ones the platform granted to it, with whether each is
+// connected and what it reports. It is read-only and needs deployments.read, as FleetEvents does. A fleet's
+// credentials, its other accounts and what it reports about them are not part of it; the platform's administrators see
+// every fleet through Fleets.
+service AccountFleets {
+  // ListAccountFleets lists the fleets granted to the account, by name.
+  rpc ListAccountFleets(ListAccountFleetsRequest) returns (ListAccountFleetsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/fleets" };
+  }
+}
+
+// AgentRollouts is the desired state of one agent in one environment (ADR 0018). Apply it to
+// change what the environment serves; read it for the version, the generation and how far the
+// fleets have got. Production is reached through a promotion, not by applying a rollout.
+service AgentRollouts {
+  // ApplyAgentRollout makes the spec the desired state. Applying what is already desired changes
+  // nothing. expected_generation, when set, must still be current or the call is aborted.
+  rpc ApplyAgentRollout(ApplyAgentRolloutRequest) returns (AgentRollout) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout" body: "*" };
+  }
+  rpc GetAgentRollout(GetAgentRolloutRequest) returns (AgentRollout) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout" };
+  }
+  // AdvanceAgentRollout moves a canary on by one step now, whether or not the step's pause has run,
+  // or makes the candidate the stable version when it is on its last step. It is how a person
+  // releases a step that has no pause.
+  rpc AdvanceAgentRollout(AdvanceAgentRolloutRequest) returns (AgentRollout) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:advance" body: "*" };
+  }
+  // ListAgentRolloutRevisions lists the generations of a rollout, newest first.
+  rpc ListAgentRolloutRevisions(ListAgentRolloutRevisionsRequest) returns (ListAgentRolloutRevisionsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout/revisions" };
+  }
+}
+
+// Promotions moves a release that runs in one environment to the next, with gates and approval.
+service Promotions {
+  rpc RequestPromotion(RequestPromotionRequest) returns (Promotion) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/promotions" body: "*" };
+  }
+  rpc GetPromotion(GetPromotionRequest) returns (Promotion) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/promotions/{promotion_id}" };
+  }
+  rpc ListPromotions(ListPromotionsRequest) returns (ListPromotionsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/promotions" };
+  }
+  rpc ApprovePromotion(DecidePromotionRequest) returns (Promotion) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/promotions/{promotion_id}:approve" body: "*" };
+  }
+  rpc RejectPromotion(DecidePromotionRequest) returns (Promotion) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/promotions/{promotion_id}:reject" body: "*" };
+  }
+  rpc CancelPromotion(CancelPromotionRequest) returns (Promotion) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/promotions/{promotion_id}:cancel" body: "*" };
+  }
+}
+
+// Fleets is the platform administration of fleets and their shared runtime pools. Only platform
+// administrators may call it; it is not scoped to an account.
+service Fleets {
+  rpc CreateFleet(CreateFleetRequest) returns (CreateFleetResponse) {
+    option (google.api.http) = { post: "/api/v1/fleets" body: "*" };
+  }
+  rpc ListFleets(ListFleetsRequest) returns (ListFleetsResponse) {
+    option (google.api.http) = { get: "/api/v1/fleets" };
+  }
+  // ListFleetEventsOfFleet lists what one fleet reported, newest first, including events about the fleet itself.
+  rpc ListFleetEventsOfFleet(ListFleetEventsOfFleetRequest) returns (ListFleetEventsResponse) {
+    option (google.api.http) = { get: "/api/v1/fleets/{fleet_id}/events" };
+  }
+  rpc RotateFleetCredential(RotateFleetCredentialRequest) returns (RotateFleetCredentialResponse) {
+    option (google.api.http) = { post: "/api/v1/fleets/{fleet_id}:rotate-credential" body: "*" };
+  }
+  rpc GrantFleetAccount(FleetAccountRequest) returns (FleetAccountResponse) {
+    option (google.api.http) = { put: "/api/v1/fleets/{fleet_id}/accounts/{account_id}" };
+  }
+  rpc RevokeFleetAccount(FleetAccountRequest) returns (FleetAccountResponse) {
+    option (google.api.http) = { delete: "/api/v1/fleets/{fleet_id}/accounts/{account_id}" };
+  }
+  rpc PutRuntimePool(PutRuntimePoolRequest) returns (RuntimePool) {
+    option (google.api.http) = { put: "/api/v1/fleets/{fleet_id}/runtime-pools/{name}" body: "*" };
+  }
+  rpc GetRuntimePool(RuntimePoolRequest) returns (RuntimePool) {
+    option (google.api.http) = { get: "/api/v1/fleets/{fleet_id}/runtime-pools/{name}" };
+  }
+  rpc ListRuntimePools(ListRuntimePoolsRequest) returns (ListRuntimePoolsResponse) {
+    option (google.api.http) = { get: "/api/v1/fleets/{fleet_id}/runtime-pools" };
+  }
+  rpc DeleteRuntimePool(RuntimePoolRequest) returns (RuntimePoolDeleted) {
+    option (google.api.http) = { delete: "/api/v1/fleets/{fleet_id}/runtime-pools/{name}" };
+  }
+}
+
+// ---- agents ------------------------------------------------------------------------------
+
+// AgentStrategy selects the native strategy an agent release uses. UNSPECIFIED is not a valid explicit choice;
+// an omitted strategy defaults to GOAL_TASK for a new or updated draft.
+enum AgentStrategy {
+  AGENT_STRATEGY_UNSPECIFIED = 0;
+  AGENT_STRATEGY_GOAL_TASK = 1;
+  AGENT_STRATEGY_REACT = 2;
+}
+
+// AgentSpec is the editable content of an agent: what a draft holds and a release freezes.
+message AgentSpec {
+  string model_version_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The prompt version to pin. Empty means none. A team agent pins a team prompt; a personal agent pins a team prompt or
+  // one of its owner's own.
+  string prompt_version_id = 2 [(buf.validate.field).string.max_len = 128];
+  // A prompt version of the type personality, or empty for none.
+  string personality_version_id = 3 [(buf.validate.field).string.max_len = 128];
+  // 0 to 2. Unset is 0.7.
+  optional double temperature = 4 [(buf.validate.field).double = {gte: 0, lte: 2}];
+  // 1 to 50. Unset is 20.
+  optional int32 max_steps = 5 [(buf.validate.field).int32 = {gte: 1, lte: 50}];
+  optional int32 max_output_tokens = 6 [(buf.validate.field).int32.gte = 1];
+  // execution_type is "standard" (the default) or "state_machine".
+  string execution_type = 7 [(buf.validate.field).string = {in: ["", "standard", "state_machine"]}];
+  google.protobuf.Struct interrupt_on = 8;
+  google.protobuf.Struct runtime_behavior = 9;
+  google.protobuf.Struct voice_settings = 10;
+  repeated google.protobuf.Value guardrails_input = 11 [(buf.validate.field).repeated.max_items = 100];
+  repeated google.protobuf.Value guardrails_output = 12 [(buf.validate.field).repeated.max_items = 100];
+  repeated string skill_version_ids = 13 [(buf.validate.field).repeated = {
+    max_items: 100
+    unique: true
+    items: {string: {min_len: 1, max_len: 128}}
+  }];
+  // tool_version_ids was how an agent pinned tools, by the version of each tool. It pins MCP servers now (mcp_servers).
+  reserved 14;
+  reserved "tool_version_ids";
+  // sub_agent_release_ids pin created releases of other agents; a working draft cannot be linked.
+  repeated string sub_agent_release_ids = 15 [(buf.validate.field).repeated = {
+    max_items: 100
+    unique: true
+    items: {string: {min_len: 1, max_len: 128}}
+  }];
+  // The MCP servers the agent uses, one pin each. A server that a pinned skill allows tools of is pinned too.
+  repeated McpServerPin mcp_servers = 16 [(buf.validate.field).repeated.max_items = 50];
+  // Native strategy. When omitted, the authoring API stores GOAL_TASK. The selected strategy is pinned into a
+  // schema-versioned immutable release; readers that do not support it must refuse the release.
+  optional AgentStrategy strategy = 17;
+}
+
+// McpServerPin is the version of one MCP server that an agent release pins, and the tools it uses from the catalog of that
+// version. A server version is the immutable contract and tool catalog of the server, so what a tool is cannot move under
+// a released agent. Where the server is reached (its address and credential) is a binding per environment, pinned by the
+// deployment and not by the agent.
+message McpServerPin {
+  string server_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Empty on input: the version the draft already pins for the server, else its current version. A draft read back always
+  // names it.
+  string server_version_id = 2 [(buf.validate.field).string.max_len = 128];
+  // The names of the tools used, from the catalog of that version.
+  repeated string tools = 3 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {string: {min_len: 1, max_len: 128}}
+  }];
+  // Read back for display, ignored on input.
+  string server_name = 4;
+  int32 server_version = 5;
+}
+
+message Agent {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  // current_release_id is the latest created release; empty until the first one exists.
+  string current_release_id = 4;
+  // version is the number a change of the agent (UpdateAgent, DeleteAgent) is built on. It moves with every change of
+  // what the draft holds and with every release created, and not with a rename. It is not a release number.
+  int32 version = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+  // A label the UI groups by; empty means none.
+  string category = 8;
+  // team or personal. A personal agent is seen by its owner only, and is never deployed.
+  string scope = 9;
+  // The owner of a personal agent.
+  string owner_user_id = 10;
+}
+
+message AgentDraft {
+  string agent_id = 1;
+  // revision counts every change to the draft and what it links. Pass it back when updating
+  // or creating a release, so a change made meanwhile is refused and not overwritten.
+  int64 revision = 2;
+  // changed_since_version is true when the draft holds changes no release has taken.
+  bool changed_since_version = 3;
+  AgentSpec spec = 4;
+}
+
+// AgentRelease is a numbered, immutable release of an agent: what a deployment serves and a promotion moves.
+message AgentRelease {
+  // id is the one every other resource names the release by.
+  string id = 1;
+  string agent_id = 2;
+  int32 number = 3;
+  // status is published, preview or retired.
+  string status = 4;
+  // digest is "sha256:" and 64 hex digits: the content address of the compiled artifact.
+  string digest = 5;
+  google.protobuf.Timestamp publish_time = 6;
+  // artifact is the exact canonical JSON text the digest covers. It holds secret references only. Only GetAgentRelease
+  // fills it.
+  string artifact = 7;
+}
+
+message CreateAgentRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over
+  // the team's agents and the personal agents of the account.
+  string name = 2 [
+    (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
+    (buf.validate.field).cel = {
+      id: "name.no_double_hyphen"
+      message: "must not contain two hyphens in a row"
+      expression: "!this.contains('--')"
+    }
+  ];
+  string description = 3 [(buf.validate.field).string.max_len = 2000];
+  AgentSpec spec = 4 [(buf.validate.field).required = true];
+  string category = 5 [(buf.validate.field).string.max_len = 64];
+  // team or personal. Empty is team.
+  string scope = 6 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  // Stable UUID supplied by command producers that need retry-safe creation. Omitted for direct
+  // human creates that do not need command replay.
+  string command_id = 7 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE, (buf.validate.field).string.uuid = true];
+}
+message CreateAgentResponse {
+  // When a command receipt exists, the Agent and Draft are its current readable resource projection.
+  // They are absent if the agent was deleted after the command committed; the receipt remains proof
+  // of the original create and does not recreate the deleted resource.
+  Agent agent = 1;
+  AgentDraft draft = 2;
+  CreateAgentReceipt receipt = 3;
+}
+message CreateAgentReceipt {
+  string command_id = 1;
+  string payload_digest = 2;
+  string agent_id = 3;
+}
+message GetAgentRequest {
+  string account_id = 1;
+  string agent_id = 2;
+}
+message ListAgentsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The most agents of a page: 0 is 50, more than 100 is 100 (it was a size outside 1 to 200 that fell back to 50 before the
+  // lists of the control plane followed AIP-158), less than 0 is refused.
+  int32 page_size = 2 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 3 [(buf.validate.field).string.max_len = 1024];
+  // Matches the name or the description, ignoring case.
+  string query = 4 [(buf.validate.field).string.max_len = 200];
+  string scope = 5 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  string category = 6 [(buf.validate.field).string.max_len = 64];
+  // The order: comma separated fields, each with an optional asc or desc, such as "updated_at desc,name". The fields are
+  // name, updated_at, created_at, category and scope. Default: name, then the id (AIP-132).
+  string order_by = 7 [(buf.validate.field).string.max_len = 200];
+}
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many agents the filters match, over all pages.
+  int32 total_size = 3;
+}
+message GetAgentDraftRequest {
+  string account_id = 1;
+  string agent_id = 2;
+}
+message UpdateAgentDraftRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string agent_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // expected_revision is the revision of the draft the change was built on. A new draft is at revision 0, so 0 is a
+  // value like any other: a draft that has moved on is refused, which is the lock; force overrides it.
+  int64 expected_revision = 3 [(buf.validate.field).int64.gte = 0];
+  AgentSpec spec = 4 [(buf.validate.field).required = true];
+  // force stores the content on top of the draft as it is now, whatever revision it was built on.
+  bool force = 5;
+}
+message UpdateAgentRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version is required unless force is set"
+    expression: "this.force || has(this.expected_version)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string agent_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string name = 3 [
+    (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
+    (buf.validate.field).cel = {
+      id: "name.no_double_hyphen"
+      message: "must not contain two hyphens in a row"
+      expression: "!this.contains('--')"
+    }
+  ];
+  string description = 4 [(buf.validate.field).string.max_len = 2000];
+  string category = 5 [(buf.validate.field).string.max_len = 64];
+  // The version of the agent the change was built on (Agent.version): 1 or more.
+  optional int32 expected_version = 6 [(buf.validate.field).int32.gte = 1];
+  // Store on top of the agent as it is now although it has moved on.
+  bool force = 7;
+}
+message DuplicateAgentRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string agent_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Make the copy a personal agent of the caller. Otherwise it is a team agent: that is how a personal agent is shared with
+  // the team, when it pins team prompts and skills only.
+  bool personal = 3;
+}
+message DeleteAgentRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version is required unless force is set"
+    expression: "this.force || has(this.expected_version)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string agent_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The version of the agent the delete was decided on (Agent.version): 1 or more.
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}
+message CreateAgentReleaseRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  int64 expected_revision = 3;
+  // preview builds the draft as a test release: it runs in dev only, is never promoted and never becomes the
+  // agent's current release. Publishing is the default.
+  bool preview = 4;
+}
+message ListAgentReleasesRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  // The most releases of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 3 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first.
+  string page_token = 4 [(buf.validate.field).string.max_len = 1024];
+  // The only field is number. Default: number, the oldest first, as the list has always been (AIP-132).
+  string order_by = 5 [(buf.validate.field).string.max_len = 200];
+}
+message ListAgentReleasesResponse {
+  repeated AgentRelease releases = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many releases the agent has (the working draft is not one).
+  int32 total_size = 3;
+}
+message GetAgentReleaseRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+}
+
+// ---- deployments ----------------------------------------------------------------------------
+
+message Environment {
+  string id = 1;
+  string name = 2;
+  string type = 3;
+  string label = 4;
+  bool enabled = 5;
+  // The promotion policy: what it takes to move a version into this environment.
+  bool promotion_requires_evaluation = 6;
+  bool promotion_requires_approval = 7;
+  repeated string promotion_approver_roles = 8;
+  int32 promotion_min_approvals = 9;
+  // progress_deadline_seconds is how long a deployment may stay Degraded before it fails; 0 fails at once.
+  int32 progress_deadline_seconds = 10;
+  // version is the lock of the environment: a change names the version it was built on.
+  int32 version = 11;
+}
+message PromotionPolicy {
+  // require_evaluation needs a passing evaluation of the release in the previous environment.
+  bool require_evaluation = 1;
+  // require_approval makes a promotion wait for people to approve it.
+  bool require_approval = 2;
+  // approver_roles are the roles whose members may approve or reject (they must also hold promotions.review).
+  repeated string approver_roles = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 5, unique: true}];
+  // min_approvals is how many different people must approve, 1 to 5.
+  int32 min_approvals = 4 [(buf.validate.field).int32 = {gte: 1, lte: 5}];
+  // progress_deadline_seconds is how long a deployment may stay Degraded before it fails, 0 to 86400; 0 fails at once.
+  int32 progress_deadline_seconds = 5 [(buf.validate.field).int32 = {gte: 0, lte: 86400}];
+}
+message SetPromotionPolicyRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string environment = 2 [(buf.validate.field).string = {in: ["dev", "stg", "prod"]}];
+  PromotionPolicy policy = 3 [(buf.validate.field).required = true];
+  // expected_version is the version of the environment the change was built on (Environment.version). Either it or
+  // force is required; a stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT).
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // force stores the change on top of the environment as it is now.
+  bool force = 5;
+}
+message ListEnvironmentsRequest {
+  string account_id = 1;
+}
+message ListEnvironmentsResponse {
+  repeated Environment environments = 1;
+}
+message SetEnvironmentEnabledRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string environment = 2 [(buf.validate.field).string = {in: ["dev", "stg", "prod"]}];
+  bool enabled = 3;
+  // expected_version is the version of the environment the change was built on (Environment.version). Either it or
+  // force is required; a stale version is refused with ABORTED (ErrorInfo VERSION_CONFLICT).
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // force stores the change on top of the environment as it is now.
+  bool force = 5;
+}
+
+message Deployment {
+  string id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  // kind is deploy, promotion, rollback or revoke.
+  string kind = 4;
+  // status is applying, completed, failed, cancelled; completed means the fleets observed it Ready.
+  string status = 5;
+  int32 version = 6;
+  // release_id is the id of the agent release (AgentRelease.id).
+  string release_id = 7;
+  string digest = 8;
+  // generation is the desired-state counter this deployment produced.
+  int64 generation = 9;
+  string promotion_id = 10;
+  google.protobuf.Timestamp start_time = 11;
+}
+message DeployAgentReleaseRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int32 version = 4;
+  // expected_generation is the generation the caller saw; 0 when nothing is deployed.
+  int64 expected_generation = 5;
+}
+message RollbackDeploymentRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int64 expected_generation = 4;
+}
+message RevokeDeploymentRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int64 expected_generation = 4;
+}
+message ListDeploymentsRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int32 page_size = 4;
+}
+message ListDeploymentsResponse {
+  repeated Deployment deployments = 1;
+}
+message GetDeploymentStatusRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+}
+message FleetObservation {
+  string fleet_id = 1;
+  int64 generation = 2;
+  string phase = 3;
+  string digest = 4;
+  string message = 5;
+  // candidate_digest and candidate_percent are the split this fleet applied (empty when it serves
+  // no candidate). A fleet whose split differs from the desired one is reported Degraded.
+  string candidate_digest = 6;
+  int32 candidate_percent = 7;
+}
+message DeploymentStatus {
+  string agent_id = 1;
+  string environment = 2;
+  int32 version = 3;
+  string digest = 4;
+  int64 desired_generation = 5;
+  // desired_state is ACTIVE or REVOKED.
+  string desired_state = 6;
+  // phase is Accepted, Progressing, Distributed, Applied, Ready or Degraded. Distributed is not
+  // Applied, and Applied is not Ready: readiness is never inferred from delivery.
+  string phase = 7;
+  string message = 8;
+  repeated FleetObservation observations = 9;
+}
+message RecordEvaluationRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int32 version = 4;
+  string name = 5;
+  bool passed = 6;
+  google.protobuf.Struct evidence = 7;
+}
+message Evaluation {
+  string id = 1;
+}
+
+// ---- permissions ----------------------------------------------------------------------------------
+
+message ListPermissionsRequest {
+  string account_id = 1;
+}
+message ListPermissionsResponse {
+  // role is the caller's role in the account.
+  string role = 1;
+  // permissions are the names the role holds, sorted: for example agents.read or promotions.review.
+  repeated string permissions = 2;
+}
+
+// ---- audit ----------------------------------------------------------------------------------------
+
+message AuditEvent {
+  int64 id = 1;
+  string actor_user_id = 2;
+  // action is for example agent.create, agent.version.create, deployment.deploy, promotion.request,
+  // promotion.approve or environment.promotion_policy.
+  string action = 3;
+  string resource_type = 4;
+  string resource_id = 5;
+  google.protobuf.Struct detail = 6;
+  // trace_id is the trace of the request that caused the change, when it was part of one.
+  string trace_id = 7;
+  google.protobuf.Timestamp create_time = 8;
+}
+message ListAuditEventsRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string resource_type = 3;
+  string resource_id = 4;
+  string action = 5;
+  string actor_user_id = 6;
+  int32 page_size = 7;
+  string page_token = 8;
+}
+message ListAuditEventsResponse {
+  repeated AuditEvent events = 1;
+  string next_page_token = 2;
+}
+
+message FleetEvent {
+  int64 id = 1;
+  string fleet_id = 2;
+  // kind is release.phase for an event about one of the account's releases.
+  string kind = 3;
+  string agent_id = 4;
+  string environment = 5;
+  int64 generation = 6;
+  string phase = 7;
+  string digest = 8;
+  string candidate_digest = 9;
+  int32 candidate_percent = 10;
+  string message = 11;
+  google.protobuf.Timestamp create_time = 12;
+}
+message ListFleetEventsRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+message ListFleetEventsResponse {
+  repeated FleetEvent events = 1;
+  string next_page_token = 2;
+}
+// ListFleetEventsOfFleetRequest asks for everything one fleet reported, including what concerns the fleet itself (its
+// pools and its connection). It is for the platform's administrators.
+message ListFleetEventsOfFleetRequest {
+  string fleet_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+// ---- agent rollouts ---------------------------------------------------------------------------
+
+message AgentRolloutSpec {
+  // version is the published version to serve. Unset stops the environment serving the agent.
+  // While a canary or blue/green runs it is the candidate; applying the stable version again ends
+  // the candidate, and applying the candidate with no strategy makes it the stable version.
+  optional int32 version = 1;
+  // strategy says how the version reaches an environment that serves another. Unset is immediate.
+  RolloutStrategy strategy = 2;
+  // paused holds a canary or blue/green where it is.
+  bool paused = 3;
+}
+// RolloutStrategy is immediate (the default), canary or blueGreen.
+message RolloutStrategy {
+  // type is "immediate", "canary" or "blueGreen"; empty means immediate.
+  string type = 1;
+  // steps are the steps of a canary: 1 to 20, with strictly rising percentages.
+  repeated CanaryStep steps = 2;
+  // match is the label selector of a blue/green; it is required there.
+  string match = 3;
+  // auto_promote lets a blue/green become the stable version once it is ready.
+  bool auto_promote = 4;
+}
+message CanaryStep {
+  // percent is the share, 1 to 100, of the matching conversations the candidate serves.
+  int32 percent = 1;
+  // pause is how long to wait before the next step, such as "10m"; empty waits until a person releases it.
+  string pause = 2;
+  // match is an optional label selector restricting the step to some conversations.
+  string match = 3;
+}
+// Split is the share of conversations the candidate should serve now, and which of them.
+message Split {
+  int32 percent = 1;
+  string match = 2;
+}
+message AgentRolloutStatus {
+  // state is ACTIVE or REVOKED.
+  string state = 1;
+  string digest = 2;
+  int32 current_version = 3;
+  // previous_version is the latest earlier version that differed from the current one; 0 if none.
+  int32 previous_version = 4;
+  // observed_generation is the lowest generation a reporting fleet confirmed; 0 while none has.
+  int64 observed_generation = 5;
+  // phase is Accepted, Progressing, Distributed, Applied, Ready or Degraded. Distributed is not
+  // Applied, and Applied is not Ready: readiness is never inferred from delivery.
+  string phase = 6;
+  string message = 7;
+  repeated FleetObservation observations = 8;
+  // pending_promotion is the promotion that waits for approval to change this rollout; empty if none.
+  // Applying a rollout to a gated environment creates it and leaves generation unchanged.
+  string pending_promotion = 9;
+  // candidate_version is the version served next to the stable one; 0 when there is none.
+  int32 candidate_version = 10;
+  // current_step is the step of a canary (counted from 0).
+  int32 current_step = 11;
+  bool paused = 12;
+  // split is what is wanted now: the share the candidate should serve. That a fleet applies it is
+  // reported by the fleet's observation, not by this field.
+  Split split = 13;
+  // next_step_at is when the current step of a canary is due to advance by itself; unset when it
+  // waits for a person (no pause, or paused).
+  google.protobuf.Timestamp next_step_at = 14;
+}
+message AgentRollout {
+  string agent_id = 1;
+  string environment = 2;
+  // generation counts every change to the spec.
+  int64 generation = 3;
+  AgentRolloutSpec spec = 4;
+  AgentRolloutStatus status = 5;
+}
+message ApplyAgentRolloutRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  AgentRolloutSpec spec = 4;
+  // expected_generation is the generation the change is based on (0 when nothing is deployed).
+  // Unset applies to whatever is current.
+  optional int64 expected_generation = 5;
+}
+message AdvanceAgentRolloutRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  // expected_generation, when set, must still be current or the call is aborted.
+  optional int64 expected_generation = 4;
+}
+message GetAgentRolloutRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+}
+message ListAgentRolloutRevisionsRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  int32 page_size = 4;
+}
+message ListAgentRolloutRevisionsResponse {
+  repeated Deployment revisions = 1;
+}
+
+// ---- promotions -------------------------------------------------------------------------------
+
+message Promotion {
+  string id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+  // release_id is the id of the agent release (AgentRelease.id).
+  string release_id = 4;
+  string digest = 5;
+  string from_environment = 6;
+  string to_environment = 7;
+  int64 expected_target_generation = 8;
+  // state is requested, awaiting_approval, approved, applying, succeeded, failed, rejected or cancelled.
+  // Approved is not succeeded: a promotion succeeds when the fleets observe the release Ready.
+  string state = 9;
+  bool requires_approval = 10;
+  string requested_by = 11;
+  string failure_reason = 12;
+  string deployment_id = 13;
+  google.protobuf.Timestamp create_time = 14;
+  // approvals is how many people approved so far; approvals_needed how many the environment asks for now (0 if none).
+  int32 approvals = 15;
+  int32 approvals_needed = 16;
+  // strategy and paused say how the version reaches the target once approved; unset is immediate.
+  RolloutStrategy strategy = 17;
+  bool paused = 18;
+}
+message RequestPromotionRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  int32 version = 3;
+  string from_environment = 4;
+  string to_environment = 5;
+  int64 expected_target_generation = 6;
+}
+message GetPromotionRequest {
+  string account_id = 1;
+  string promotion_id = 2;
+}
+message ListPromotionsRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  int32 page_size = 3;
+}
+message ListPromotionsResponse {
+  repeated Promotion promotions = 1;
+}
+message DecidePromotionRequest {
+  string account_id = 1;
+  string promotion_id = 2;
+  string comment = 3;
+}
+message CancelPromotionRequest {
+  string account_id = 1;
+  string promotion_id = 2;
+}
+
+// ---- fleets --------------------------------------------------------------------------------------
+
+message Fleet {
+  string id = 1;
+  string name = 2;
+  // fleet_class is nonprod (serves dev and stg) or prod.
+  string fleet_class = 3;
+  // status is the platform's state of the fleet: active or disabled. What the fleet reports is in observation.
+  string status = 4;
+  // observation is the connection and what the fleet reports. It is always set, and says connected=false for a fleet
+  // that never connected.
+  FleetStatus observation = 5;
+}
+// FleetStatus is what the control plane knows about the connection of a fleet and what the fleet reports.
+message FleetStatus {
+  // connected is derived, not reported: true while last_seen_time is less than 30 seconds old (three of the
+  // agent's 10-second heartbeats). The control plane records no disconnect, so a fleet that stopped is shown as
+  // connected for up to that long.
+  bool connected = 1;
+  // first_seen_time is when the current connection session began; last_seen_time is the last sign of life. Both are
+  // unset while the fleet has never connected.
+  google.protobuf.Timestamp first_seen_time = 2;
+  google.protobuf.Timestamp last_seen_time = 3;
+  string agent_version = 4;
+  // releases_by_phase counts the releases the fleet reports by phase (Applied, Ready, Degraded, ...). An account sees
+  // only its own releases; a platform administrator sees all of the fleet.
+  map<string, int32> releases_by_phase = 5;
+  // pools is the number of runtime pools the fleet reports, pools_ready those with at least one ready replica, and
+  // ready_replicas the ready replicas of all of them.
+  int32 pools = 6;
+  int32 pools_ready = 7;
+  int32 ready_replicas = 8;
+}
+message ListAccountFleetsRequest {
+  string account_id = 1;
+}
+message ListAccountFleetsResponse {
+  repeated Fleet fleets = 1;
+}
+message CreateFleetRequest {
+  string name = 1;
+  string fleet_class = 2;
+}
+message CreateFleetResponse {
+  Fleet fleet = 1;
+  // credential is the fleet agent's enrollment credential. It is returned once and never stored.
+  string credential = 2;
+}
+message ListFleetsRequest {}
+message ListFleetsResponse {
+  repeated Fleet fleets = 1;
+}
+message RotateFleetCredentialRequest {
+  string fleet_id = 1;
+}
+message RotateFleetCredentialResponse {
+  string credential = 1;
+}
+message FleetAccountRequest {
+  string fleet_id = 1;
+  string account_id = 2;
+}
+message FleetAccountResponse {}
+
+message RuntimePool {
+  string id = 1;
+  string fleet_id = 2;
+  string name = 3;
+  int64 generation = 4;
+  string digest = 5;
+  // state is ACTIVE or DELETING.
+  string state = 6;
+  int32 replicas_min = 7;
+  int32 replicas_max = 8;
+  google.protobuf.Struct profile = 9;
+  google.protobuf.Struct placement = 10;
+  // observed_generation is what the fleet last reported; in_sync is true when it is the desired one.
+  int64 observed_generation = 11;
+  int32 ready_replicas = 12;
+  bool in_sync = 13;
+}
+message PutRuntimePoolRequest {
+  string fleet_id = 1;
+  string name = 2;
+  google.protobuf.Struct profile = 3;
+  int32 replicas_min = 4;
+  int32 replicas_max = 5;
+  google.protobuf.Struct placement = 6;
+}
+message RuntimePoolRequest {
+  string fleet_id = 1;
+  string name = 2;
+}
+message ListRuntimePoolsRequest {
+  string fleet_id = 1;
+}
+message ListRuntimePoolsResponse {
+  repeated RuntimePool pools = 1;
+}
+message RuntimePoolDeleted {}

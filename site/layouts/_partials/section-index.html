@@ -1,0 +1,28 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Child pages of a section as a card grid, ordered by weight. Replaces Docsy's plain list.
+A section opts out with no_list: true (its own body already lists the children), and a
+page hides itself from the list with hide_summary: true.
+*/ -}}
+{{- $page := .Page -}}
+{{- $pages := (where .Site.Pages "Section" .Section).ByWeight -}}
+{{- $pages = where $pages "Type" "!=" "search" -}}
+{{- $pages = where $pages ".Params.hide_summary" "!=" true -}}
+{{- $pages = where $pages ".Parent" "!=" nil -}}
+{{- $pages = where $pages ".Parent.File" "!=" nil -}}
+{{- if $page.File -}}{{- $pages = where $pages "Parent.File.UniqueID" "==" $page.File.UniqueID -}}{{- end -}}
+{{- if not (or $page.Params.no_list (eq (len $pages) 0)) }}
+<ul class="section-cards">
+  {{- range $pages }}
+  <li class="section-cards__item">
+    <a class="section-cards__link" href="{{ .RelPermalink }}">
+      <span class="section-cards__title">{{ .Title }}</span>
+      {{- with .Description }}<span class="section-cards__text">{{ . | markdownify }}</span>{{ end }}
+      {{- if .IsSection }}<span class="section-cards__meta">{{ len .Pages }} {{ if eq (len .Pages) 1 }}page{{ else }}pages{{ end }}</span>{{ end }}
+    </a>
+  </li>
+  {{- end }}
+</ul>
+{{- end }}

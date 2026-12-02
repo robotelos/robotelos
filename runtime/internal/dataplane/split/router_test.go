@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package split_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/robotelos/robotelos/releasestore"
+	"github.com/robotelos/robotelos/runtime/internal/dataplane/split"
+)
+
+// memPins is a pin store in memory: insert once, the first writer wins, as the database's.
+type memPins struct {
+	mu   sync.Mutex
+	pins map[string]split.Choice
+	puts int
+	// before, when set, runs inside Put before the insert: another node getting there first.
+	before func()
+}
+
+func (m *memPins) key(a, g uuid.UUID, env, conv string) string {
+	return a.String() + "/" + g.String() + "/" + env + "/" + conv
+}
+
+func (m *memPins) Get(_ context.Context, a, g uuid.UUID, env, conv string) (split.Choice, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.pins[m.key(a, g, env, conv)]
+	return c, ok, nil
+}
+
+func (m *memPins) Put(_ context.Context, a, g uuid.UUID, env, conv string, c split.Choice, _ int64) (split.Choice, error) {
+	if m.before != nil {
+		m.before()
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.puts++
+	if m.pins == nil {
+		m.pins = map[string]split.Choice{}
+	}
+	k := m.key(a, g, env, conv)
+	if won, ok := m.pins[k]; ok {
+		return won, nil
+	}
+	m.pins[k] = c
+	return c, nil
+}
+
+type fixedPointer struct {
+	active releasestore.Active
+	err    error
+	reads  int
+}
+
+func (f *fixedPointer) AdmitSplit(context.Context, string, string, string) (releasestore.Active, error) {
+	f.reads++
+	return f.active, f.err
+}
+
+var (
+	acct  = uuid.NewString()
+	agent = uuid.NewString()
+)
+
+func router(t *testing.T, p *fixedPointer, pins split.Pins, log *slog.Logger) *split.Router {
+	t.Helper()
+	r, err := split.NewRouterWithPins(p, pins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Logger = log
+	return r
+}
+
+func TestARouterIsBuiltFromAReaderAndAPinStore(t *testing.T) {
+	if _, err := split.NewRouterWithPins(nil, &memPins{}); err == nil {
+		t.Error("a router without a reader was built")
+	}
+	if _, err := split.NewRouterWithPins(&fixedPointer{}, nil); err == nil {
+		t.Error("a router without a pin store was built")
+	}
+	if _, err := split.NewRouter(nil, nil); err == nil {
+		t.Error("a router over nothing was built")
+	}
+}
+
+func TestANewConversationIsChosenOnceAndPinnedAndALaterOneReadsThePin(t *testing.T) {
+	pointer := &fixedPointer{active: active(100, "")}
+	pins := &memPins{}
+	r := router(t, pointer, pins, nil)
+	first, err := r.Route(context.Background(), acct, agent, "dev", conv("c1"))
+	if err != nil || first.Variant != split.Candidate || pins.puts != 1 {
+		t.Fatalf("first = %+v, %v, puts %d", first, err, pins.puts)
+	}
+	// The pointer moves; the conversation keeps its release, and the pointer is not even read.
+	pointer.active = active(-1, "")
+	reads := pointer.reads
+	again, err := r.Route(context.Background(), acct, agent, "dev", conv("c1"))
+	if err != nil || again.Variant != split.Candidate || again.Release.ReleaseID != "cand" || pointer.reads != reads {
+		t.Fatalf("again = %+v, %v, reads %d -> %d", again, err, reads, pointer.reads)
+	}
+}
+
+func TestWhenAnotherNodeStartsTheSameConversationFirstItsPinWins(t *testing.T) {
+	pointer := &fixedPointer{active: active(100, "")}
+	pins := &memPins{}
+	pins.before = func() { // the other node pinned the stable release a moment earlier
+		pins.pins = map[string]split.Choice{pins.key(uuid.MustParse(acct), uuid.MustParse(agent), "dev", "c1"): {Variant: split.Stable, Release: releasestore.Release{ReleaseID: "stable"}}}
+	}
+	got, err := router(t, pointer, pins, nil).Route(context.Background(), acct, agent, "dev", conv("c1"))
+	if err != nil || got.Variant != split.Stable || got.Release.ReleaseID != "stable" {
+		t.Fatalf("got %+v, %v, want the pin of the node that was first", got, err)
+	}
+}
+
+func TestAnAgentThatIsNotActiveAndBadInputsPinNothing(t *testing.T) {
+	pins := &memPins{}
+	pointer := &fixedPointer{err: releasestore.ErrNotActive}
+	r := router(t, pointer, pins, nil)
+	if _, err := r.Route(context.Background(), acct, agent, "dev", conv("c1")); !errors.Is(err, releasestore.ErrNotActive) {
+		t.Fatalf("err = %v, want ErrNotActive", err)
+	}
+	for name, call := range map[string]func() error{
+		"no conversation id": func() error { _, err := r.Route(context.Background(), acct, agent, "dev", conv("")); return err },
+		"a bad account":      func() error { _, err := r.Route(context.Background(), "x", agent, "dev", conv("c")); return err },
+		"a bad agent":        func() error { _, err := r.Route(context.Background(), acct, "x", "dev", conv("c")); return err },
+		"no environment":     func() error { _, err := r.Route(context.Background(), acct, agent, "", conv("c")); return err },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s was routed", name)
+		}
+	}
+	if pins.puts != 0 {
+		t.Fatalf("%d pins were written for conversations that could not be routed", pins.puts)
+	}
+}
+
+func TestACandidateThatCannotBeUsedServesTheStableReleaseAndIsLogged(t *testing.T) {
+	for name, active := range map[string]releasestore.Active{
+		"a match that cannot be read": active(100, "((("),
+		"a candidate that does not verify": func() releasestore.Active {
+			a := active(-1, "")
+			a.CandidateError = releasestore.ErrDigestMismatch
+			return a
+		}(),
+	} {
+		var logged bytes.Buffer
+		r := router(t, &fixedPointer{active: active}, &memPins{}, slog.New(slog.NewTextHandler(&logged, nil)))
+		got, err := r.Route(context.Background(), acct, agent, "dev", conv("c1"))
+		if err != nil || got.Variant != split.Stable {
+			t.Errorf("%s: got %+v, %v, want the stable release", name, got, err)
+		}
+		if !strings.Contains(logged.String(), "serving the stable release") {
+			t.Errorf("%s: nothing was logged: %q", name, logged.String())
+		}
+	}
+}

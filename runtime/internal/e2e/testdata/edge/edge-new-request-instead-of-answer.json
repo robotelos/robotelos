@@ -1,0 +1,53 @@
+{
+  "id": "edge-new-request-instead-of-answer",
+  "version": 1,
+  "use_case": "a new request instead of an answer",
+  "goal": "the open question is closed and the table of the new request is booked",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "new",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Actually, please book a table for six people at 21:00 instead.",
+        "intent": "work"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 6,
+        "time": "21:00"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 4,
+    "max_seconds": 300
+  }
+}

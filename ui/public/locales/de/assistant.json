@@ -1,0 +1,63 @@
+{
+  "pageTitle": "Robotelos Assistant",
+  "pageDescription": "Fragen Sie zu Ihren Agenten, bauen Sie neue und finden Sie heraus, was passiert ist.",
+  "navLabel": "Robotelos Assistant",
+  "greeting": "Was sollen wir uns ansehen?",
+  "greetingHint": "Beschreiben Sie, was Sie bauen, ändern oder verstehen möchten.",
+  "conversations": "Gespräche",
+  "newConversation": "Neues Gespräch",
+  "searchConversations": "Gespräche suchen …",
+  "noConversations": "Noch keine Gespräche",
+  "noMatchingConversations": "Kein Gespräch passt zu Ihrer Suche",
+  "untitled": "Gespräch ohne Titel",
+  "groups": {
+    "today": "Heute",
+    "yesterday": "Gestern",
+    "earlier": "Früher"
+  },
+  "suggestions": {
+    "createFirstAgent": "Meinen ersten Agenten anlegen",
+    "whatCanRobotelosDo": "Was kann Robotelos?",
+    "connectTools": "Einen Tool-Server mit meinem Workspace verbinden",
+    "whyDidAgentFail": "Warum ist {{agent}} gestern fehlgeschlagen?",
+    "improveAgent": "Wie kann ich {{agent}} verbessern?",
+    "createAnotherAgent": "Einen weiteren Agenten anlegen",
+    "attached": {
+      "test_run": {
+        "whyFailed": "Warum ist dieser Testlauf fehlgeschlagen?",
+        "whatToChange": "Was sollte ich am Agenten ändern?",
+        "summarise": "Diesen Testlauf zusammenfassen"
+      },
+      "automation_run": {
+        "whyFailed": "Warum ist dieser Lauf fehlgeschlagen?",
+        "whatToChange": "Was muss ich ändern, damit er gelingt?",
+        "summarise": "Diesen Lauf zusammenfassen"
+      },
+      "agent": {
+        "whyFailed": "Was lief in den letzten Gesprächen dieses Agenten schief?",
+        "whatToChange": "Was sollte ich an diesem Agenten ändern?",
+        "summarise": "Zusammenfassen, was dieser Agent tut"
+      }
+    }
+  },
+  "homeSetting": {
+    "title": "Robotelos Assistant als Startseite",
+    "description": "Diesen Workspace mit dem Robotelos Assistant statt mit dem Dashboard öffnen. Das Dashboard bleibt einen Klick entfernt.",
+    "label": "Mit dem Robotelos Assistant öffnen",
+    "saved": "Gespeichert",
+    "failed": "Speichern fehlgeschlagen. Bitte erneut versuchen.",
+    "ownerOnly": "Nur der Hauptinhaber des Workspaces kann das ändern."
+  },
+  "ask": {
+    "ask": "Robotelos Assistant fragen",
+    "addToCurrent": "Zum aktuellen Gespräch hinzufügen",
+    "attached": "An dieses Gespräch angehängt",
+    "remove": "Entfernen",
+    "testRunLabel": "Testlauf {{id}}",
+    "automationRunLabel": "Automation-Lauf {{id}}",
+    "agentLabel": "Agent {{id}}"
+  },
+  "loadingConversations": "Gespräche werden geladen …",
+  "loadConversationsFailed": "Ihre Gespräche konnten nicht geladen werden.",
+  "retry": "Erneut versuchen"
+}

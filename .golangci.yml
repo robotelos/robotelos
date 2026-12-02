@@ -1,0 +1,234 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# golangci-lint configuration (v2 format). Run with `make lint`.
+#
+# The default set is golangci-lint's "standard": errcheck, govet (the same analyzers
+# as `go vet`), ineffassign, staticcheck and unused. wrapcheck is added because
+# AGENTS.md requires errors to be wrapped with operation context and %w.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/robotelos/robotelos
+
+# The lint sees the files of the tag devtools (the sandbox of the local stack). The files for the release build
+# (//go:build !devtools: sandbox_release.go and release_test.go in runtime/internal/devstack) stay unlinted.
+run:
+  build-tags:
+    - devtools
+
+issues:
+  # Report every finding. golangci-lint caps each linter at 50 and dedupes by default.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - exptostd
+    - gocritic
+    - govet
+    - intrange
+    - misspell
+    - modernize
+    - noctx
+    - perfsprint
+    - revive
+    - testifylint
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - whitespace
+    - wrapcheck
+  settings:
+    depguard:
+      rules:
+        control-plane:
+          files:
+            - '**/runtime/internal/controlplane/**.go'
+            - '**/runtime/cmd/controlplane/**.go'
+            - '**/runtime/app/controlplane/**.go'
+            - '**/cmd/robotelos-control-plane/**.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/robotelos/robotelos/runtime/internal/dataplane
+              desc: use the versioned contracts between planes
+            - pkg: github.com/robotelos/robotelos/runtime/internal/gateway
+              desc: the conversation gateway belongs to the data plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/engine
+              desc: execution progression belongs to the data plane
+        data-plane:
+          list-mode: lax
+          files:
+            - '**/runtime/internal/dataplane/**.go'
+            - '**/runtime/internal/gateway/**.go'
+            - '**/runtime/internal/engine/**.go'
+            - '**/runtime/cmd/dataplane/**.go'
+            - '**/runtime/app/dataplane/**.go'
+            - '**/cmd/robotelos-data-plane/**.go'
+            - '!$test'
+          allow:
+            # The legacy dispatch outbox and delegated signing stay on their current paths.
+            - github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch$
+            - github.com/robotelos/robotelos/runtime/internal/controlplane/executions$
+            - github.com/robotelos/robotelos/runtime/internal/controlplane/delegation$
+          deny:
+            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+              desc: the data plane consumes versioned Control API contracts
+        management-clients:
+          files:
+            - '**/client/**.go'
+            - '**/runtime/app/cli/**.go'
+            - '**/cmd/robotelos/**.go'
+            - '**/runtime/cmd/robotelos/**.go'
+            - '!**/runtime/app/cli/dev.go'
+            - '!**/runtime/app/cli/run.go'
+            - '!**/runtime/app/cli/rotateepoch.go'
+            - '**/runtime/internal/mcpapi/**.go'
+            - '**/runtime/cmd/mcp/**.go'
+            - '**/runtime/app/mcpserver/**.go'
+            - '**/cmd/robotelos-mcp-server/**.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/jackc/pgx/
+              desc: management clients use the Control API
+            - pkg: github.com/robotelos/robotelos/runtime/internal/persistence
+              desc: management clients use the Control API
+            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+              desc: management clients use versioned Control API contracts
+            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
+              desc: the embedded local stack belongs to the explicit dev command
+            - pkg: github.com/robotelos/robotelos/runtime/internal/dataplane
+              desc: use a versioned client to access another component
+            - pkg: github.com/robotelos/robotelos/runtime/internal/gateway
+              desc: use a versioned client to access another component
+            - pkg: github.com/robotelos/robotelos/runtime/internal/engine
+              desc: use a versioned client to access another component
+        public-contracts:
+          files:
+            - '**/api/**.go'
+            - '**/client/**.go'
+            - '**/platform/**.go'
+            - '!**/runtime/**.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/robotelos/robotelos/runtime/
+              desc: public contracts and clients cannot import runtime implementation
+        kubernetes-adapters:
+          files:
+            - '$all'
+            - '!**/operator/**.go'
+            - '!$test'
+          deny:
+            - pkg: k8s.io/client-go/
+              desc: Kubernetes clients belong in the operator and fleet projection adapter
+            - pkg: sigs.k8s.io/controller-runtime
+              desc: controllers belong in the operator and fleet projection adapter
+    gocritic:
+      enable-all: true
+      disabled-checks:
+        - appendAssign
+        - appendCombine
+        - assignOp
+        - commentedOutCode
+        - deferInLoop
+        - exitAfterDefer
+        - hugeParam
+        - importShadow
+        - paramTypeCombine
+        - rangeValCopy
+        - tooManyResultsChecker
+        - unnamedResult
+        - whyNoLint
+    govet:
+      disable:
+        - fieldalignment
+        - shadow
+      enable-all: true
+    perfsprint:
+      int-conversion: true
+      err-error: true
+      errorf: true
+      sprintf1: true
+      strconcat: true
+    revive:
+      enable-all-rules: false
+      enable-default-rules: true
+      rules:
+        - name: bool-literal-in-expr
+        - name: context-as-argument
+          arguments:
+            - allow-types-before: '*testing.T,testing.TB'
+        - name: early-return
+          arguments:
+            - preserve-scope
+        - name: error-return
+        - name: errorf
+        - name: identical-branches
+        - name: if-return
+        - name: indent-error-flow
+          arguments:
+            - preserve-scope
+        - name: modifies-parameter
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+          arguments:
+            - preserve-scope
+        - name: unconditional-recursion
+        - name: unused-parameter
+        - name: use-any
+        - name: var-declaration
+        # Same as argoproj/argo-cd: doc-comment requirements on every exported
+        # symbol and shadowing built-ins are not worth the churn here.
+        - name: exported
+          disabled: true
+        - name: redefines-builtin-id
+          disabled: true
+    staticcheck:
+      checks:
+        - all
+        - -SA5011
+        - -ST1003
+        - -ST1016
+    testifylint:
+      enable-all: true
+      disable:
+        - go-require
+    wrapcheck:
+      # Errors from packages of this module are already wrapped where they originate.
+      # wrapcheck is for the boundary with other libraries and the standard library.
+      ignore-package-globs:
+        - github.com/robotelos/robotelos/*
+      # Not pass-throughs. Constructors create a new error, so there is nothing to wrap.
+      # Context cancellation and gRPC status errors must reach the caller unchanged.
+      # Output, flag parsing and lifecycle calls have no operation to name beyond the call.
+      ignore-sigs:
+        - .Err(
+        - status.Error(
+        - .Serve(
+        - fmt.Errorf(
+        - errors.New(
+        - errors.Join(
+        - fmt.Fprint
+        - io.WriteString(
+        - .Flush(
+        - .WriteByte(
+        - .Write(
+        - .Close(
+        - .Shutdown(
+        - .Parse(
+        - net.Listen(
+        - .Scan(
+        - .ReadByte(

@@ -1,0 +1,5 @@
+go test fuzz v1
+string("ࡽ")
+string("0")
+int(115)
+int(42)

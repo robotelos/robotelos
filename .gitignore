@@ -1,0 +1,63 @@
+/bin/
+/dist/
+/cover.out
+/coverage.out
+/coverage.html
+.env
+.env.*
+!.env.example
+
+# Built console binary
+/apps/console/console.exe
+/apps/console/build/bin/
+/bench/
+
+# Vitest coverage report
+apps/console/frontend/coverage/
+# Next.js UI dependencies and generated output
+/ui/node_modules/
+/ui/.next/
+/ui/tsconfig.tsbuildinfo
+/ui/playwright-report/
+site/.playwright-cli/
+site/.preview-*.png
+site/.screenshots/
+/ui/test-results/
+/ui/*.storage-state.json
+/ui/.auth/
+.env.dev-ports.local
+/.pnpm-store/
+fault-artifacts/
+
+# Local credentials of the kind installation (scripts/k8s-install.sh)
+/.k8s-install/
+/runtime/cmd/robotelos/robotelos
+/dist/
+/site/go.mod
+/site/go.sum
+/site/.hugo-module-lock/
+
+# Run directories of stress, load and soak runs (docs/architecture/stress-test-plan.md, 8.3)
+stress-runs/
+# Runs of a server slowed on purpose, kept apart from those a baseline is accepted from
+stress-runs-slowed/
+# OpenAPI conversion tool
+/api/openapi/node_modules/
+/sdk/control-api-ts/node_modules/
+/sdk/control-api-ts/dist/
+
+# Local Hugo/Dart Sass cache (scripts/install-dart-sass.sh)
+.cache/
+
+# Local tooling, editor and operating system files
+.codex/
+.cache-go/
+.worktrees/
+.codex-attachments/
+docs/private/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
+/apps/console/console

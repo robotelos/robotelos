@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: robotelos-observability-dev
+description: Grafana with an OTLP receiver (grafana/otel-lgtm) and Robotelos's dashboards, for development only.
+type: application
+version: 0.1.0
+appVersion: "dev"

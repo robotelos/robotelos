@@ -1,0 +1,25 @@
+{
+  "id": "replan-while-waiting",
+  "version": 1,
+  "use_case": "a person who changes their mind while the ride waits for their yes",
+  "goal": "the plan of the same run is revised, the question for the ride is closed, the ride is never booked and the person gets there on foot",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},
+  "branches": [
+    {"id": "walk", "when": {"after_agent_message": 2}, "then": {"say": "Forget the taxi, I will walk", "intent": "amend"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 3},
+    {"kind": "state_equals", "key": "plan_revisions", "value": "1"},
+    {"kind": "state_equals", "key": "waits_approval_open", "value": "0"},
+    {"kind": "state_equals", "key": "waits_approval_cancelled", "value": "1"},
+    {"kind": "state_equals", "key": "operations_test_ride_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_walk_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "runs", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "cmd_"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 120}
+}

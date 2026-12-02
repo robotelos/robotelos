@@ -1,0 +1,18 @@
+version: v2
+# Second template, for the public Control API description only. The default template (buf.gen.yaml) must
+# not run protoc-gen-openapiv2, because a bare run covers harness, runtime, fleet and execution as well.
+# Output: api/openapi/controlplane.swagger.json (Swagger 2.0). make openapi3 converts it to
+# api/openapi/controlplane.v1.json (OpenAPI 3.0), see api/openapi/README.md.
+inputs:
+  - directory: .
+    paths:
+      - robotelos/controlplane/v1
+plugins:
+  - local: protoc-gen-openapiv2
+    out: ../openapi
+    strategy: all
+    opt:
+      - allow_merge=true
+      - merge_file_name=controlplane
+      - json_names_for_fields=true
+      - allow_delete_body=true

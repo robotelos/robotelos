@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# Nothing leaves this namespace. In come the telemetry and the profiles of the named pods, and people from outside the pod network
+# to Grafana; no pod reaches Grafana.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-grafana
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+{{- range .Values.senders }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace }}}}
+          podSelector: {matchLabels: {app: {{ .app }}}}
+{{- end }}
+      ports:
+        - {port: 4317, protocol: TCP}
+        - {port: 4318, protocol: TCP}
+    - from:
+{{- range .Values.profileSenders }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .namespace }}}}
+          podSelector: {matchLabels: {app: {{ .app }}}}
+{{- end }}
+      ports:
+        - {port: 4040, protocol: TCP}
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [{{ required "podCIDR is required: the cluster's pod network, which must not reach Grafana" .Values.podCIDR | quote }}]
+      ports:
+        - {port: 3000, protocol: TCP}

@@ -1,0 +1,13 @@
+version: v2
+plugins:
+  # Paths are relative to api/proto, so the output lands in
+  # api/robotelos/harness/v1 with paths=source_relative.
+  - local: protoc-gen-go
+    out: ..
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: ..
+    opt: paths=source_relative
+  - local: protoc-gen-grpc-gateway
+    out: ..
+    opt: paths=source_relative,allow_delete_body=true

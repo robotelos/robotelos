@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.mcp.enabled }}
+{{- if not .Values.controlAPI.enabled }}
+{{- fail "the MCP server needs the Control API: set mcp.enabled=false or controlAPI.enabled=true" }}
+{{- end }}
+{{- if not .Values.mcp.existingTLSSecret }}
+{{- /* The certificate of the MCP endpoint, kept across upgrades as long as it names the same hosts. */}}
+{{- $mcpHosts := sha256sum (join "," .Values.mcp.hosts) }}
+{{- $tls := lookup "v1" "Secret" .Release.Namespace "robotelos-mcp-tls" }}
+{{- if and $tls (ne (index (default (dict) $tls.metadata.annotations) "robotelos.io/hosts" | default "") $mcpHosts) }}{{ $tls = false }}{{ end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: robotelos-mcp-tls
+  annotations:
+    robotelos.io/hosts: {{ $mcpHosts | quote }}
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+type: Opaque
+data:
+{{- if $tls }}
+  ca.crt: {{ index $tls.data "ca.crt" }}
+  tls.crt: {{ index $tls.data "tls.crt" }}
+  tls.key: {{ index $tls.data "tls.key" }}
+{{- else }}
+  {{- $ca := genCA "robotelos-mcp-ca" 3650 }}
+  {{- $dns := list "robotelos-mcp" (printf "robotelos-mcp.%s.svc" .Release.Namespace) "localhost" }}
+  {{- $ips := list "127.0.0.1" }}
+  {{- range .Values.mcp.hosts }}
+    {{- if regexMatch "^[0-9.]+$" . }}{{ $ips = append $ips . }}{{ else }}{{ $dns = append $dns . }}{{ end }}
+  {{- end }}
+  {{- $cert := genSignedCert "robotelos-mcp" $ips $dns 825 $ca }}
+  ca.crt: {{ $ca.Cert | b64enc }}
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+{{- end }}
+---
+{{- end }}
+# The management MCP server: an OAuth resource server that forwards the caller's token to the Control API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-mcp
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-mcp}
+  template:
+    metadata:
+      labels: {app: robotelos-mcp}
+    spec:
+      automountServiceAccountToken: false
+      {{- if .Values.keycloak.dev }}
+      hostAliases:
+        - ip: {{ .Values.keycloak.clusterIP | quote }}
+          hostnames: [{{ .Values.keycloak.host | quote }}]
+      {{- end }}
+      containers:
+        - name: mcp
+          image: {{ default .Values.images.runtime .Values.mcp.image | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if not .Values.mcp.image }}
+          command: [/mcp]
+          {{- end }}
+          env:
+            - {name: ROBOTELOS_MCP_HTTP_ADDR, value: ":8791"}
+            - {name: ROBOTELOS_MCP_PUBLIC_URL, value: {{ .Values.mcp.publicURL | quote }}}
+            - {name: ROBOTELOS_MCP_TLS_CERT_FILE, value: /etc/robotelos/mcp-tls/tls.crt}
+            - {name: ROBOTELOS_MCP_TLS_KEY_FILE, value: /etc/robotelos/mcp-tls/tls.key}
+            - {name: ROBOTELOS_MCP_API_ADDR, value: "robotelos-control-api:8444"}
+            - {name: ROBOTELOS_MCP_API_CA_FILE, value: /etc/robotelos/api-ca/ca.crt}
+            - {name: ROBOTELOS_MCP_OIDC_ISSUER, value: {{ include "robotelos.issuer" . | quote }}}
+            - {name: ROBOTELOS_MCP_OIDC_AUDIENCE, value: robotelos-api}
+          ports:
+            - {name: mcp, containerPort: 8791}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp, scheme: HTTPS}
+          livenessProbe:
+            httpGet: {path: /healthz, port: mcp, scheme: HTTPS}
+            initialDelaySeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: mcp-tls, mountPath: /etc/robotelos/mcp-tls, readOnly: true}
+            - {name: api-ca, mountPath: /etc/robotelos/api-ca, readOnly: true}
+      volumes:
+        - {name: mcp-tls, secret: {secretName: {{ default "robotelos-mcp-tls" .Values.mcp.existingTLSSecret }}}}
+        # Only the CA of the Control API, never its key.
+        - {name: api-ca, secret: {secretName: {{ default "robotelos-api-tls" .Values.controlAPI.existingTLSSecret }}, items: [{key: ca.crt, path: ca.crt}]}}
+---
+# A real installation puts a load balancer that passes TLS through in front; the kind cluster maps the NodePort.
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-mcp
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector: {app: robotelos-mcp}
+  ports:
+    - {name: mcp, port: 8791, targetPort: mcp, nodePort: {{ .Values.mcp.nodePort }}}
+{{- end }}

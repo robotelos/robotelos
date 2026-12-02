@@ -1,0 +1,5 @@
+{{- $id := .id | default . -}}
+{{- $class := .class | default "nav-icon" -}}
+{{- with resources.Get (printf "icons/nav/%s.svg" $id) -}}
+<span class="{{ $class }}" aria-hidden="true">{{ .Content | safeHTML }}</span>
+{{- end -}}

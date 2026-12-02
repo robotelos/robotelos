@@ -1,0 +1,66 @@
+{
+  "id": "edge-answer-about-something-else",
+  "version": 1,
+  "use_case": "the answer is about something else",
+  "goal": "an answer that gives a time is not taken for the number, and the table is booked for four",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "first",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "at 20:00",
+        "intent": "answer"
+      },
+      "required": true
+    },
+    {
+      "id": "second",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "four",
+        "intent": "answer"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 4
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 5,
+    "max_seconds": 300
+  }
+}

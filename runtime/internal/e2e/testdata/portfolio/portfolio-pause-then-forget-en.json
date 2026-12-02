@@ -1,0 +1,19 @@
+{
+  "id": "portfolio-pause-then-forget-en",
+  "version": 1,
+  "use_case": "S13 and S7: work that waits can still be dropped",
+  "goal": "the table request is paused while its question is open, then dropped: nothing is booked and the goal is abandoned",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please book a table for tonight at 19:00.", "intent": "work"},
+  "branches": [
+    {"id": "pause", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Wait with that for now.", "intent": "suspend"}, "required": true},
+    {"id": "forget", "when": {"state": {"key": "goals_suspended", "at_least": 1}}, "then": {"say": "Actually, forget it.", "intent": "cancel"}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "state_equals", "key": "goals_abandoned", "value": "1"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 0}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 300}
+}

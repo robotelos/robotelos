@@ -1,0 +1,323 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Installing Robotelos on Kubernetes
+
+Two charts, installed as two releases into two namespaces (and a third, development-only chart for Grafana). The control plane and a fleet's data plane
+never share a namespace, and a fleet's cluster does not need the control plane at all.
+
+| Chart | Namespace | Runs | Needs from outside |
+|---|---|---|---|
+| `robotelos-control` | `robotelos-control` | control plane (accounts, reconciler, fleets), web UI, and for development PostgreSQL and Keycloak | an OIDC provider and PostgreSQL (the development ones are optional) |
+| `robotelos-data` | `robotelos-data` | pool operator, fleet agent, and for development the gateway, the engine and PostgreSQL | the control plane's address, its CA, and the fleet's credential, as two secrets (the development databases need a secret each) |
+
+```text
+ cluster A (nonprod)                                cluster B (prod)
+ ┌ robotelos-control ─────────────────────┐            ┌ robotelos-data ───────────────┐
+ │ control plane · UI · PostgreSQL     │◀── TLS ────│ fleet agent · pool operator│
+ │ Keycloak (development)              │   dials    └────────────────────────────┘
+ └─────────────────────────────────────┘   out only
+ ┌ robotelos-data ────────────────────────┐
+ │ fleet agent · pool operator         │──── dials ──▶ (the same control plane)
+ └─────────────────────────────────────┘
+```
+
+What keeps them apart:
+
+- A fleet agent dials the control plane over TLS with a bearer credential. Nothing dials into `robotelos-data`,
+  and a network policy there admits traffic from the namespace only.
+- The operator and the agent have a Role in their own namespace and no cluster-wide rights.
+- A fleet's credential lives only in its own cluster. The control plane stores its SHA-256 and nothing else.
+- Only the control plane namespace holds the control database. A data plane's development PostgreSQL is its own.
+
+## Try it on two kind clusters
+
+You need Docker, `kind`, `kubectl`, `helm` and `go`. From the repository root:
+
+```bash
+make k8s-install-up        # build the images, create the clusters, install both charts (about 6 minutes the first time)
+make k8s-install-verify    # check it (see below)
+make k8s-install-down      # delete both clusters
+```
+
+`scripts/k8s-install.sh up` creates `robotelos-install-nonprod` (control plane and the nonprod data plane) and
+`robotelos-install-prod` (the prod data plane only). The UI is on `http://127.0.0.1:3100`. Sign in as `admin@robotelos.ai`
+(password `RobotelosLocal-Admin1!`) or `dev@robotelos.ai` (`RobotelosLocal-Dev1!`); both are development users of the realm in
+`deploy/dev/keycloak/robotelos-realm.json`, as are `alex@example.test` and `sam@example.test`. Create a project at the first
+sign-in. In this development installation a job gives every fleet to every account within a minute;
+`scripts/k8s-install.sh grant` does it at once.
+
+Set `ROBOTELOS_UI_SOURCE` to another checkout to build its `ui/` into the image, and `ROBOTELOS_UI_PORT` to move the UI's port.
+
+Something to look at: an agent needs a model version, and the model API needs the key that seals stored credentials
+(the chart generates one for development). With the signed-in browser session you can create a model
+(`POST /api/v1/accounts/{account}/models`, the body is the model itself), an agent (`POST .../agents` with
+`spec.model_version_id` from the `ai_model_versions` table), a release (`POST .../agents/{id}/releases`) and a rollout
+(`PUT .../agents/{id}/environments/dev/rollout`). A canary then shows on the Deployments board. Prod needs a passing
+evaluation of the release in dev first, as the promotion policy says.
+
+## Grafana
+
+`scripts/k8s-install.sh up` installs `robotelos-observability-dev` into the namespace `robotelos-observability` of the nonprod
+cluster: one `grafana/otel-lgtm` pod (the image of `deploy/dev/docker-compose.yaml`) with Robotelos's dashboards and alert
+rules, on `http://127.0.0.1:3330` (`ROBOTELOS_GRAFANA_PORT`; the local stack of `deploy/dev` uses the same port). Sign in
+as `admin`; the password is in `.k8s-install/grafana-admin.credential`. The script creates it once and the secret
+`robotelos-grafana-admin` before it installs the chart, which renders no secret. Anonymous access is off, which the
+image's default is not. For development only: the data goes with the pod.
+
+The control plane and the nonprod gateway export to it (`telemetry.endpoint`, `telemetry.metricExportInterval`; empty,
+the default, exports nothing; profiles are separate, see below). The fleet agents, the operator, the MCP server, the UI and **the whole prod cluster
+export nothing**.
+
+A network policy denies the namespace all egress, admits OTLP (4317, 4318) from the control plane and gateway pods
+only, and admits port 3000 only from addresses outside the pod network, so no pod of this cluster reaches Grafana,
+through its service or the node port (`externalTrafficPolicy: Local` keeps the source address). Anything that comes
+from outside the pod network does reach the login page: this machine, and the nodes of other clusters on the Docker
+network `kind`, whose pods appear with their node's address. There the password is what protects it. The traffic is
+cleartext HTTP. A cluster created before port 3330 was added has to be recreated.
+
+### Profiles
+
+In the nonprod cluster the gateway, the control plane, the fleet agent and, where installed, the engine are profiled
+continuously (`profiling.enabled` of `robotelos-data`, which covers the fleet agent, with `gateway.enabled` the gateway and
+with `engine.enabled` the engine, and of `robotelos-control`; off by default; with `profiling.pyroscopeURL`). Each process then serves pprof on `127.0.0.1:6060` of
+its pod only:
+
+| Process | Variable | Another than a loopback address |
+|---|---|---|
+| gateway | `ROBOTELOS_GATEWAY_DIAG_ADDR` | refused unless `ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE` is `true`, which the chart never sets |
+| control plane | `ROBOTELOS_CONTROLPLANE_DIAG_ADDR` | refused; there is no switch to allow it |
+| fleet agent | `ROBOTELOS_FLEET_DIAG_ADDR` | refused; there is no switch to allow it |
+| engine | `ROBOTELOS_ENGINE_DIAG_ADDR` | refused; there is no switch to allow it |
+
+Empty switches the listener off. `ROBOTELOS_CONTROLPLANE_DIAG_ADDR` is read from the environment only: the control plane refuses
+it as an unknown setting in `ROBOTELOS_CONTROLPLANE_CONFIG_FILE`. The fleet agent and the gateway also take theirs from their
+configuration file. The gateway's profiler works with `gateway.externalConfig` too; the engine workload is not profiled.
+
+A `grafana/alloy` sidecar (Apache-2.0, the same tag and digest in both charts, pulled by
+the node) scrapes it and sends CPU, heap and allocation, goroutine, mutex and block profiles to the Pyroscope inside the
+Grafana pod. The sidecar's own HTTP server listens on `127.0.0.1:12345`, its usage reporting is off, it has no service
+account token (the fleet agent, which needs one, mounts it into its own container only), and its state is in an
+`emptyDir`. In Grafana: Explore, data source **Pyroscope**, service `robotelos-gateway`, `robotelos-controlplane`,
+`robotelos-fleet-agent` or `robotelos-engine`. Pyroscope is on the ClusterIP service `robotelos-pyroscope` (port 4040), which the network policy
+opens to these four pods only (`profileSenders` of `robotelos-observability-dev`).
+
+The dashboard **Robotelos profiles** (folder Robotelos, `robotelos-observability-dev/files/profiling/profiles.json`) shows, for the
+service chosen from the values of `service_name`, the trends of memory in use, goroutines, CPU and memory allocation, and
+flame graphs of memory in use, goroutines and CPU. The chart holds it only if `profileSenders` is not empty. With
+`profiling.enabled` off in both charts (and the senders left as they are) the dashboard exists and is empty. The numbers
+below were observed on the gateway; those of the control plane and the fleet agent were not examined.
+
+What its numbers mean, observed on the kind installation (Grafana 13.3.0, alloy scraping every 15 s, which
+`robotelos-data` sets as `scrape_interval`):
+
+- **Pyroscope adds up everything that falls into one step**, and the replicas of a service merge into one series.
+  Idle gateway, goroutines: 32 to 34 per point at a step of 15 s, mostly 128 at 60 s, 642 at 300 s;
+  `/debug/pprof/goroutine?debug=1` of the pod (through `kubectl port-forward` to 6060) said 33. Memory in use did the
+  same: 7.5 to 11 MB at 15 s, 35 to 39 MB at 60 s, 186 to 198 MB at 300 s.
+- The data source offers no average (a `SelectSeries` request with `TIME_SERIES_AGGREGATION_TYPE_AVERAGE` still
+  returned the sum). The two trends therefore set a step of 15 s (`interval`, and `maxDataPoints` 100000 for long
+  ranges), the scrape interval. **A step need not hold one scrape per replica**: it can hold none or more. In 1125 s
+  of goroutine points that included a gateway restart and 8 minutes of load, 70 of 76 steps had a point: all 6
+  missing ones lay within the first 120 s, around the restart, where one point read 74 (about double). The last
+  67 steps had no gap; under load the count itself varied (41 to 71), so a doubled step cannot be told apart there.
+  The 22 idle steps after the load read 32 to 34.
+- CPU and memory allocated come back from the data source as rates, whatever the step. CPU: over the same 360 s of
+  chat load, the mean of the points was 0.2868 at a step of 15 s and 0.2868 at 60 s (CPU seconds per second), while
+  the gateway container's cgroup (`cpu.stat`, `usage_usec`) counted 0.380. The series reads less than the container
+  used; why, beyond the CPU profile covering about 14 s of each 15 s, was not examined. The allocation trend read 458
+  and 546 kB/s in two 90 s steps; `TotalAlloc` of the pod grew by 527 kB/s over 91 s.
+- The flame graphs add up all scrapes of the time range. For memory in use and goroutines read the shares, not the
+  totals.
+- Pyroscope refuses a query over more than 1 day (`max_query_length`).
+
+Limits:
+
+- **The nonprod cluster only.** The prod cluster is not profiled, nor are the operator, the MCP server and the UI.
+- **Pyroscope has no authentication.** The network policy is what protects it, and its port is also open to queries: the
+  four profiled pods can read what is stored there, and so can anyone with `kubectl port-forward` rights on the namespace.
+- The profiles are not persisted: they go with the Grafana pod.
+- None of the four sets a block profile rate, so the block profile stays empty. While pprof is on, a process samples mutex
+  contention (one event in five).
+- **A CPU profile on demand competes with alloy's.** A process runs one CPU profile at a time. Observed through
+  `kubectl port-forward` to port 6060: of 12 requests for `/debug/pprof/profile?seconds=3`, sent 2 s apart, 9 got
+  status 500 (`Could not enable CPU profiling: cpu profiling already in use`) and 3 got 200. The reverse happens too:
+  alloy logged `fetch profile failed` with the same 500. Try again, or install without `profiling.enabled`.
+- **Load numbers of the nonprod gateway are taken with profiling on** (alloy's CPU profiles and the mutex sampling).
+  What that costs was not measured: do not compare them with numbers taken without it.
+- A profile holds function names and stacks of the process, and the control plane handles credentials. For development
+  only.
+- The sidecar is part of the profiled pod: if it does not run, the pod is not Ready.
+
+## The CLI
+
+`scripts/k8s-install.sh up` maps the Control API to `127.0.0.1:8444` and the web port to `127.0.0.1:8090`
+(`ROBOTELOS_API_PORT`, `ROBOTELOS_WEB_API_PORT`), writes the API's CA to `.k8s-install/api-ca.crt` and prints the
+`robotelos context set` command. Then `robotelos login` and, for example, `robotelos get agents`. `robotelos fleet` needs a
+platform administrator (`platformAdmins`), which a fresh installation has none of. A cluster created before these
+ports were added has to be recreated (`scripts/k8s-install.sh down`, then `up`).
+
+## Chat in the playground
+
+In the nonprod cluster the data plane chart also runs the conversation gateway (`gateway.enabled`) with a
+development PostgreSQL of its own, `robotelos-conversation-db`. The control plane signs conversation tokens with a key
+of its own; the gateway verifies them with the public key at `/.well-known/jwks.json`, so no secret is shared. From
+outside `robotelos-data` only the UI may reach the gateway; pods inside that namespace can, as they can reach each other.
+The network rule for the gateway opens the control plane's web port (8090) to it, which is the whole web API and not
+only the public key. The database has no volume: after a restart of `robotelos-conversation-db` restart the gateway too,
+so that it migrates again.
+
+Without the engine the playground offers the **mock agent**, which echoes what you write; with it (below) the goal agent
+**concierge**. Either way, agents released in the control plane are not connected to the gateway and still do not answer.
+`ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
+database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in
+it stay empty.
+
+### The engine
+
+`engine.enabled` of `robotelos-data` (off by default; needs `gateway.enabled`) runs the engine as the Deployment
+`robotelos-engine` and switches the gateway to the goal agent. Both use one model on an Ollama server
+(`engine.models.ollamaURL`, required; `engine.models.model`, `qwen3:8b`). The engine connects as `svc_engine_role`, a
+member of `robotelos_engine` that is no superuser and does not bypass row level security (keys `engine-password` and
+`engine-url` of the gateway's database secret), and writes into the conversation with the gateway's application login.
+
+`scripts/k8s-install.sh up` installs it **in the nonprod cluster only**, and only if an Ollama on this host holds
+`qwen3:8b` and a pod of the cluster reaches it at `http://host.docker.internal:11434`. Otherwise it says so, installs no
+engine, and the gateway keeps the mock agent. The probe runs at each `up`: a later run without the model server removes
+the engine again, and the UI image offers the mock agent. The installation needs the model server from then on.
+
+Removing the engine does not take back its database access. The login `svc_engine_role` stays in the database `robotelos` of
+`robotelos-conversation-db` with its password and its membership of `robotelos_engine`, which reads across accounts, and the
+secret `robotelos-conversation-db` keeps the keys `engine-password` and `engine-url`. To take the membership back by hand:
+
+```bash
+kubectl --context kind-robotelos-install-nonprod -n robotelos-data exec robotelos-conversation-db-0 -- \
+  psql -X -U robotelos robotelos -c 'REVOKE robotelos_engine FROM svc_engine_role'
+```
+
+The next installation with the engine grants it again.
+
+Health: `GET /healthz` on port 8790 fails when the work loop has stopped or one pass has run longer than its limit (the
+startup and liveness probes); `GET /readyz` fails when a database does not answer or the schema is too old (the readiness
+probe). Neither asks the model, so a Ready engine does not show that the model server answers. The engine exports no
+telemetry in this installation; it is profiled with `profiling.enabled`.
+
+## Releases and canary rollouts
+
+A fleet agent that activates releases in a directory cannot serve a candidate, so a canary there is `Degraded`. With
+`releaseStore.dev` (set in both kind clusters) the agent publishes into the database `robotelos_data` of
+`robotelos-conversation-db` instead (`ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE`), and a canary is `Ready` with its split. The
+prod cluster has no gateway; it gets the same PostgreSQL with a password of its own (`devDatabase.ownerSecret`).
+
+Three init containers of the agent prepare it each time its pod starts: create `robotelos_data` if it is missing, apply the
+data chain (`/migrations/data`, alone: it shares version numbers with the control plane's chain), then create or update
+`robotelos_release_writer_login`, a member of `robotelos_release_writer` that is no superuser and does not bypass row level
+security. The chart renders no secret: create `releaseStore.databaseSecret` (`robotelos-release-db`) first, with the keys
+listed in `values.yaml`.
+
+Limits:
+
+- **The split is reported, not served.** The gateway does not read releases yet, so no conversation reaches a candidate.
+- `robotelos_data` is a database of its own, which deviates from decision 3 of
+  [ADR 0023](../../docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md); see the note in
+  [ADR 0013](../../docs/adr/0013-separate-control-plane-and-data-plane-databases.md).
+- The database has no volume, and **the fleet agent does not restore it by itself**: after a restart of
+  `robotelos-conversation-db`, restart the agent and, in nonprod, the gateway
+  (`kubectl -n robotelos-data rollout restart deploy/robotelos-fleet-agent deploy/robotelos-gateway`). Observed on the nonprod
+  kind cluster on 2026-11-29: six minutes after the database pod was deleted (past the agent's 5-minute resync),
+  `robotelos_data` and the writer login were still missing, the agent had logged nothing, and the control plane still
+  showed the earlier rollouts as `Ready`, which was no longer true. A new rollout in that state was `Degraded`
+  (`password authentication failed for user "robotelos_release_writer_login"`). After the agent's restart its init
+  containers recreated the database and it published every release again, including a canary's candidate at 20 percent.
+
+## Claude and other MCP clients
+
+The chart runs the management MCP server at `https://127.0.0.1:8791/mcp` (`ROBOTELOS_MCP_PORT`). Its certificate is the
+installation's own, so the client has to be given its CA, which the install script writes to
+`.k8s-install/mcp-ca.crt`. For Claude Code, set `NODE_EXTRA_CA_CERTS` to that file before starting it, then
+
+```text
+claude mcp add --transport http robotelos https://127.0.0.1:8791/mcp
+# in Claude Code: /mcp, then sign in to robotelos
+```
+
+The development realm lets a client register itself from this machine (redirect addresses on `localhost` and
+`127.0.0.1` only). Through the MCP server such a client can only read (`mcp:read`) until an administrator gives it
+`mcp:write` in Keycloak. **That limit is not a security boundary:** only the MCP server checks these scopes. The
+client's token also carries the audience of the Control API, which does not check them, so a client you have
+consented to can change anything you can by calling the Control API (port 8444) itself. Consent only to clients you
+trust with your account. The platform page for MCP clients is not set up by the chart. A real installation sets up
+its identity provider with `scripts/keycloak-mcp-clients.ps1` or the equivalent, and gives the MCP server its own
+certificate and `mcp.publicURL`.
+
+## Independent application images
+
+Use `make image-robotelos-mcp-server` and set `mcp.image` to use that image with
+the MCP Deployment. Set `images.controlPlane` to the `robotelos-control-plane` image
+to use its standalone build. Init migrations use `images.runtime`.
+
+The Data Plane binary can run the Gateway and Engine in separate Deployments.
+Build `make image-robotelos-data-plane` and select it with `gateway.image` or
+`engine.image`. Enable the Engine with `engine.enabled=true` and supply its
+settings through `engine.envFrom`. For a Gateway with externally provisioned
+backing services, set `gateway.enabled=true`, `gateway.externalConfig=true` and
+`gateway.envFrom`. Both roles accept `volumes` and `volumeMounts` for file-based
+settings. HTTP listens on 8787. Set `gateway.grpcEnabled=true` to enable gRPC on
+8788 for callers within the data namespace.
+
+## Tests
+
+| Command | What it checks | Needs a cluster |
+|---|---|---|
+| `make helm-check` | lint, kubeconform on what the charts render, the separation of the two charts, the CRD and realm copies | no |
+| `scripts/k8s-install.sh verify` | the installation: namespaces, availability, both fleets connected, the network policy | yes |
+| `make test-k8s-install` | the above, then Go tests (`runtime/internal/controlplane/e2e/k8s_install_test.go`) that sign in through Keycloak and the UI, create a model, an agent and a version, apply a rollout and wait until the fleet reports it, then Playwright tests (`ui/e2e/install`) that go the way a person goes: sign in at the start page, land on the Deployments board, open the Members page, create a Project from the project selector | yes |
+
+If the Playwright browser of your machine is not the build this version asks for, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed Chromium instead of downloading one.
+
+The Go tests leave the model and agent they create in the development account; `make k8s-install-down` removes everything.
+
+## What `verify` checks
+
+- both charts lint, and the chart's CRD is the operator's CRD;
+- the data plane namespace of each cluster holds no control plane workload, the prod cluster has no control plane
+  namespace, and the control plane namespace holds no operator, agent or fleet credential;
+- every deployment is available;
+- where the engine is installed: it is ready, `svc_engine_role` is no superuser and does not bypass row level security,
+  its pod passes the profiling checks below (positive control: port 8790) and Pyroscope holds its profile;
+- each fleet agent publishes into `robotelos_data`, with a login that is no superuser and does not bypass row level
+  security (prod is checked this way only: a canary there needs a promotion, which no check makes);
+- both fleets have opened a session with the control plane (the agent in the prod cluster reached the nonprod cluster);
+- a pod in `robotelos-data` cannot reach the database in `robotelos-control`;
+- the gateway, control plane and fleet agent pods are Ready with their profiling sidecars; a neutral pod reaches the
+  gateway's port 8787 and the control plane's port 8090 but not their pprof (6060) or sidecar server (12345), nor these
+  two ports of the fleet agent's pod (which listens on no port, so no positive control of that pod exists); Pyroscope
+  holds a goroutine profile of each of the three taken since the check began (asked through Grafana, waiting up to
+  90 s); a pod that sends no profiles cannot reach Pyroscope (4040);
+- Grafana is available; pods in `robotelos-control` and `robotelos-data` cannot reach it, through its service or the node
+  port, and an unrelated pod cannot send it telemetry.
+
+## Installing for real
+
+The development parts are off by switches: `--set database.dev=false --set keycloak.dev=false`, then give the
+connections in a secret (`database.existingSecret`, keys `owner-url`, `web-url`, `control-url`, `fleet-url`) and set
+`oidc.issuer`, `oidc.clientId`, `oidc.clientSecret` and `oidc.redirectURL`. Expose the fleet coordinator (port 8443 of the
+`robotelos-controlplane` service) and the UI through your own load balancer or ingress, and list the coordinator's names in
+`fleetEndpoint.hosts` so that the certificate is valid for them.
+
+Also set `--set secretStore.dev=false`. The file store for credentials is for development only; with it off, storing
+credentials (a model's API key) through the Control API is not available.
+
+Set `--set webAPI.nodePortEnabled=false` too (the chart refuses to render otherwise), give the Control API your certificate
+(`controlAPI.existingTLSSecret`) and expose its service `robotelos-control-api` through a load balancer that passes
+TLS through.
+
+## Limits
+
+- The checks run on kind only and are not part of CI.
+- The development database keeps its data in the pod; a restart empties it. The development Keycloak is `start-dev`.
+- The data plane chart installs the operator and the agent. A fleet's runtime pools (and so the stub or real runtime
+  pods) are declared in the control plane and appear when the control plane has them for that fleet.
+- The gateway and the engine of the charts are for development: they run on the data plane's development PostgreSQL only.

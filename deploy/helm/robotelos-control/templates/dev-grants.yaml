@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.database.dev }}
+# Development only: every account gets every fleet of this installation, a minute after it is created.
+# A real installation grants a fleet to the accounts that may use it (the fleet administration of the Control API).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: robotelos-dev-fleet-grants
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: grant
+              image: {{ .Values.images.postgres }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: [sh, -c]
+              args:
+                - psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -c "INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT f.id, a.id FROM fleets f CROSS JOIN accounts a ON CONFLICT DO NOTHING"
+              env:
+                - name: OWNER_URL
+                  valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+{{- end }}

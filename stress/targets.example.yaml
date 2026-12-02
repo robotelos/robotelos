@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example target file of robotelos-load. Copy it to ~/.robotelos/stress-targets.yaml (or name the copy
+# with ROBOTELOS_STRESS_TARGETS or -targets) and select a target with -target <name>. The copy is
+# not committed. It holds no secret, only names of variables and files. Hosts and ports are
+# placeholders. A url belongs to one binding: give the matching -transport (ws, sse or grpc).
+
+targets:
+  local:
+    environment: local
+    url: ws://127.0.0.1:8787/v1/ws
+    token-env: ROBOTELOS_LOAD_TOKEN
+    disposable: true # a throwaway server: a run may leave its data there
+    grafana:
+      url: http://127.0.0.1:3330
+
+  kind:
+    environment: kind
+    url: ws://127.0.0.1:30787/v1/ws
+    token-file: ~/.robotelos/kind.token
+    disposable: true
+
+  dev:
+    environment: dev # dev, stg and prod are never disposable: such a run is INCOMPLETE
+    url: wss://gateway.dev.example.invalid:443/v1/ws
+    token-env: ROBOTELOS_DEV_TOKEN
+    grafana:
+      url: https://grafana.dev.example.invalid
+      token-file: ~/.robotelos/grafana-dev.token

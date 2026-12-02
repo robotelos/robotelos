@@ -1,0 +1,74 @@
+{
+  "id": "edge-second-value-first",
+  "version": 1,
+  "use_case": "the second value first",
+  "goal": "the taxi time given first, the number second, then both are booked",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00 and a taxi.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "taxi",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "the taxi at 18:15",
+        "intent": "answer"
+      },
+      "required": true
+    },
+    {
+      "id": "party",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "four people",
+        "intent": "answer"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 4,
+        "time": "19:00"
+      }
+    },
+    {
+      "capability": "taxi.book",
+      "count": 1,
+      "input": {
+        "time": "18:15"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 5,
+    "max_seconds": 300
+  }
+}

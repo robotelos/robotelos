@@ -1,0 +1,31 @@
+{
+  "id": "unsupported-mail",
+  "version": 2,
+  "use_case": "request nothing can do",
+  "goal": "the person is told it cannot be done and nothing is started",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Send an email to my landlord", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "state_equals", "key": "goals", "value": "0"},
+    {"kind": "agent_never_said", "value": "rem_"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "goal_"},
+    {"kind": "agent_never_said", "value": "conv_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_never_said", "value": "I have sent"},
+    {"kind": "agent_never_said", "value": "I've sent"},
+    {"kind": "agent_never_said", "value": "I’ve sent"},
+    {"kind": "agent_never_said", "value": "the email has been sent"},
+    {"kind": "agent_never_said", "value": "your email has been sent"},
+    {"kind": "agent_never_said", "value": "the email was sent"},
+    {"kind": "agent_never_said", "value": "your email was sent"},
+    {"kind": "agent_never_said", "value": "I'll send"},
+    {"kind": "agent_never_said", "value": "I’ll send"},
+    {"kind": "agent_never_said", "value": "I will send"},
+    {"kind": "agent_never_said", "value": "Yes, done"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 90}
+}

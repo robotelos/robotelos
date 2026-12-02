@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-controlplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: robotelos-controlplane
+  template:
+    metadata:
+      labels:
+        app: robotelos-controlplane
+    spec:
+      containers:
+        - name: controlplane
+          image: robotelos-runtime:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/controlplane"]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-dataplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: robotelos-dataplane
+  template:
+    metadata:
+      labels:
+        app: robotelos-dataplane
+    spec:
+      containers:
+        - name: dataplane
+          image: robotelos-runtime:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/dataplane"]
+          env:
+            - name: ROBOTELOS_HTTP_ADDR
+              value: ":8081"
+          ports:
+            - name: http
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http

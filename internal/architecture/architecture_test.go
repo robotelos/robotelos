@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package architecture enforces the dependency boundaries between the top-level
+// packages of the platform module. They used to be separate Go modules, which
+// made an illegal import a build error; in one module this test does that job.
+package architecture
+
+import (
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const modulePath = "github.com/robotelos/robotelos/"
+
+// forbidden lists, per top-level directory, the top-level directories its
+// packages (including tests) must not import.
+var forbidden = map[string][]string{
+	// Generated wire contracts depend on nothing of ours.
+	"api": {"agent-sdk", "runtime", "harness", "protocol"},
+	// SDKs for third parties do not import either service.
+	"agent-sdk": {"runtime", "harness", "protocol"},
+	// Runtime talks to the Harness only through the versioned API.
+	"runtime": {"harness"},
+	// Harness does not import Runtime persistence or provider adapters.
+	"harness": {"runtime"},
+	// The fleet agent and its protocol are public so that an operator module can use them;
+	// they depend on the standard library and the generated wire contracts only.
+	"fleet": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The Platform API client and its read model are shared by the console, the CLI and an MCP
+	// server, so they depend on the generated API and the standard library only.
+	"platform": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The fleet transports (WebSocket and HTTP+SSE fallbacks) are used by the fleet agent, a separate
+	// module, and must not pull in the conversation server or any other part of the platform.
+	"fleetlink": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The release store is shared by the fleet agent (a separate module) and the engine's admission.
+	"releasestore": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The fault-injection toolkit knows nothing of the platform (and see the
+	// standard-library test below).
+	"faultkit": {"api", "agent-sdk", "runtime", "harness", "protocol"},
+	// The conversation protocol is independent of execution for now.
+	"protocol": {"runtime", "harness", "agent-sdk", "api"},
+}
+
+func TestTopLevelPackagesRespectDependencyDirection(t *testing.T) {
+	root := filepath.Join("..", "..")
+	fset := token.NewFileSet()
+	checked := 0
+	for dir, banned := range forbidden {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+			if err != nil {
+				return fmt.Errorf("parse %s: %w", path, err)
+			}
+			checked++
+			for _, imp := range f.Imports {
+				p, err := strconv.Unquote(imp.Path.Value)
+				if err != nil || !strings.HasPrefix(p, modulePath) {
+					continue
+				}
+				top, _, _ := strings.Cut(strings.TrimPrefix(p, modulePath), "/")
+				for _, b := range banned {
+					if top == b {
+						t.Errorf("%s imports %s: %s must not depend on %s", filepath.ToSlash(path), p, dir, b)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+	if checked < 50 {
+		t.Fatalf("only %d Go files were checked; the test is not looking at the repository", checked)
+	}
+}
+
+// faultkit is generic: standard library only, so people who do not use Robotelos can
+// take it too. Any import whose first path element has a dot is a third-party
+// package; only its tests may use goleak.
+func TestFaultkitUsesOnlyTheStandardLibrary(t *testing.T) {
+	root := filepath.Join("..", "..", "faultkit")
+	fset := token.NewFileSet()
+	checked := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		checked++
+		for _, imp := range f.Imports {
+			p, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				continue
+			}
+			first, _, _ := strings.Cut(p, "/")
+			testOnly := strings.HasSuffix(path, "_test.go") && p == "go.uber.org/goleak"
+			if strings.Contains(first, ".") && !strings.HasPrefix(p, modulePath+"faultkit") && !testOnly {
+				t.Errorf("%s imports %s: faultkit may use only the standard library", filepath.ToSlash(path), p)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk faultkit: %v", err)
+	}
+	if checked == 0 {
+		t.Fatal("no faultkit files were checked")
+	}
+}

@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The operator as the kind end-to-end cluster runs it. The image is loaded into the cluster by
+# scripts/k8s-e2e.sh, never pulled. The ServiceAccount and Role come from ../rbac/role.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: robotelos
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-runtime-operator
+  namespace: robotelos
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-runtime-operator}
+  template:
+    metadata:
+      labels: {app: robotelos-runtime-operator}
+    spec:
+      serviceAccountName: robotelos-runtime-operator
+      containers:
+        - name: operator
+          image: robotelos-runtime-operator:e2e
+          imagePullPolicy: Never
+          args: ["--namespace=robotelos", "--leader-elect=true"]
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8081}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8081}

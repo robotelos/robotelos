@@ -1,0 +1,16 @@
+{
+  "id": "shouted-question",
+  "version": 1,
+  "use_case": "a question in capital letters is still only a question",
+  "goal": "one answer and no work",
+  "persona": {"name": "Frank", "traits": ["angry"]},
+  "modifiers": [{"kind": "shout"}],
+  "start": {"say": "What can you do for me?", "intent": "question"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_messages_at_most", "n": 1},
+    {"kind": "state_equals", "key": "runs", "value": "0"},
+    {"kind": "state_equals", "key": "reservations", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 20}
+}

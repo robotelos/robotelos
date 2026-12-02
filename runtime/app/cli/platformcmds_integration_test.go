@@ -1,0 +1,784 @@
+//go:build integration
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
+	"golang.org/x/oauth2"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleets"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
+)
+
+func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
+
+const cliPlatformAdmin = "00000000-0000-0000-0000-00000000ad01"
+
+type bearerCreds struct{ user string }
+
+func (b bearerCreds) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer user:" + b.user}, nil
+}
+func (bearerCreds) RequireTransportSecurity() bool { return false }
+
+// cliHarness runs real CLI commands against a real server on a real database.
+type cliHarness struct {
+	t    *testing.T
+	addr string
+	s    *stack.Stack
+	// web is the address of the credential intake, once a test starts one; env is what the commands read from the environment.
+	web string
+	env map[string]string
+}
+
+func newCLIHarness(t *testing.T) *cliHarness {
+	t.Helper()
+	s := stack.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	authenticate := func(ctx context.Context) (context.Context, error) {
+		token, err := auth.AuthFromMD(ctx, "bearer")
+		if err != nil || !strings.HasPrefix(token, "user:") {
+			return nil, status.Error(codes.Unauthenticated, "authentication required")
+		}
+		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
+	}
+	accounts := &activeAccount{}
+	server := apiserver.New(authenticate, accounts, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, CredentialLinks: s.Intake}.Register(server)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	return &cliHarness{t: t, addr: listener.Addr().String(), s: s, env: map[string]string{}}
+}
+
+// activeAccount answers GetCurrentUser so commands can default to the user's active account.
+type activeAccount struct {
+	controlplanev1.UnimplementedAccountsServer
+	byUser map[string]string
+}
+
+func (a *activeAccount) GetCurrentUser(ctx context.Context, _ *controlplanev1.GetCurrentUserRequest) (*controlplanev1.CurrentUser, error) {
+	p, _ := apiidentity.FromContext(ctx)
+	return &controlplanev1.CurrentUser{UserId: p.UserID, ActiveAccountId: a.byUser[p.UserID]}, nil
+}
+
+// run executes one CLI command line as a user and returns what it printed.
+func (h *cliHarness) run(user, line string) (string, error) {
+	h.t.Helper()
+	return h.runArgs(user, strings.Fields(line)...)
+}
+
+// runArgs is run for arguments that contain spaces.
+func (h *cliHarness) runArgs(user string, args ...string) (string, error) {
+	h.t.Helper()
+	command, rest, ok := findPlatformCommand(args)
+	if !ok {
+		h.t.Fatalf("no command matches %q", args)
+	}
+	invoke, err := buildPlatformForTest(command, rest)
+	if err != nil {
+		return "", err
+	}
+	conn, err := grpc.NewClient(h.addr, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithPerRPCCredentials(bearerCreds{user}))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	clients := platformClients{
+		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
+		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn), Fleets: controlplanev1.NewFleetsClient(conn),
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Getenv: func(k string) string { return h.env[k] },
+	}
+	if h.web != "" {
+		clients.Intake = newIntakeClient(&session{
+			resolved: cliconfig.Resolved{Name: "test", API: h.addr, Web: h.web},
+			source:   oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "user:" + user, TokenType: "Bearer"}),
+		})
+	}
+	var out bytes.Buffer
+	if err := invoke(h.s.Env.Ctx(), clients, &out); err != nil {
+		return out.String(), apiError(err)
+	}
+	return out.String(), nil
+}
+
+// resource writes a resource file and returns its path.
+func resource(t *testing.T, name, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte("apiVersion: robotelos.io/v1\n"+body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestTheWholeLifecycleFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct := tn.Account.ID
+	dev, maint := tn.Developer.UserID, tn.Maintainer.UserID
+	must := func(user, line string) string {
+		t.Helper()
+		out, err := h.run(user, line)
+		if err != nil {
+			t.Fatalf("robotelos %s: %v\n%s", line, err, out)
+		}
+		return out
+	}
+	agent := resource(t, "agent.yaml", "kind: Agent\nmetadata:\n  name: support\n  description: first line\nspec:\n  model: "+tn.Deps.ModelVersionID+
+		"\n  prompt: "+tn.Deps.PromptVersionID+"\n  skills: ["+tn.Deps.SkillVersionID+"]\n")
+	version := resource(t, "version.yaml", "kind: AgentRelease\nmetadata:\n  agent: support\n")
+	rollout := func(env, generation, spec string) string {
+		meta := "  agent: support\n  environment: " + env + "\n"
+		if generation != "" {
+			meta += "  generation: " + generation + "\n"
+		}
+		return resource(t, "rollout-"+env+".yaml", "kind: AgentRollout\nmetadata:\n"+meta+"spec:\n"+spec)
+	}
+
+	// apply is declarative and idempotent; an agent file never publishes a version on its own.
+	if out := must(dev, "apply -f "+agent+" --account "+acct); !strings.Contains(out, "agent/support created") {
+		t.Fatalf("first apply: %q", out)
+	}
+	if out := must(dev, "apply -f "+agent+" --account "+acct); !strings.Contains(out, "agent/support unchanged") {
+		t.Fatalf("second apply: %q", out)
+	}
+	if out := must(dev, "get releases support --account "+acct); strings.Contains(out, "sha256:") {
+		t.Fatalf("applying an agent published a version: %q", out)
+	}
+	if out := must(dev, "apply -f "+version+" --account "+acct); !strings.Contains(out, "agentrelease/support version 1") || !strings.Contains(out, "sha256:") {
+		t.Fatalf("apply a version: %q", out)
+	}
+	if out := must(dev, "apply -f "+version+" --account "+acct); !strings.Contains(out, "unchanged") {
+		t.Fatalf("applying the same version again: %q", out)
+	}
+
+	// A rollout is applied by name; the same file again changes nothing.
+	r1 := rollout("dev", "", "  version: 1\n")
+	if out := must(dev, "apply -f "+r1+" --account "+acct); !strings.Contains(out, "agentrollout/support/dev generation 1") || !strings.Contains(out, "changed") {
+		t.Fatalf("apply a rollout: %q", out)
+	}
+	if out := must(dev, "apply -f "+r1+" --account "+acct); !strings.Contains(out, "generation 1") || !strings.Contains(out, "unchanged") {
+		t.Fatalf("apply the same rollout again: %q", out)
+	}
+	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "version: 1") || !strings.Contains(out, "phase: Accepted") || !strings.Contains(out, "generation: 1") {
+		t.Fatalf("get rollout: %q", out)
+	}
+	if _, err := h.run(dev, "apply -f "+rollout("dev", "7", "  version: 1\n")+" --account "+acct); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale generation = %v", err)
+	}
+	if _, err := h.run(dev, "apply -f "+rollout("prod", "", "  version: 1\n")+" --account "+acct); err == nil || !strings.Contains(err.Error(), "FailedPrecondition") {
+		t.Fatalf("a direct production rollout = %v", err)
+	}
+
+	// Promotion: evidence is a resource, the request is derived from applying the production rollout, and the decision is a verb by someone else.
+	eval := resource(t, "eval.yaml", "kind: Evaluation\nspec:\n  agent: support\n  version: 1\n  environment: dev\n  name: smoke\n  passed: true\n")
+	must(dev, "apply -f "+eval+" --account "+acct)
+	// Applying a production rollout asks for a promotion; nothing changes until someone approves it.
+	out := must(dev, "apply -f "+rollout("prod", "", "  version: 1\n")+" --account "+acct)
+	if !strings.Contains(out, "generation 0 unchanged") || !strings.Contains(out, "awaiting_approval") {
+		t.Fatalf("apply a production rollout: %q", out)
+	}
+	if out := must(dev, "apply -f "+rollout("prod", "", "  version: 1\n")+" --account "+acct); !strings.Contains(out, "awaiting_approval") {
+		t.Fatalf("applying it again: %q", out)
+	}
+	id := strings.Fields(strings.SplitN(out, "promotion/", 2)[1])[0]
+	if _, err := h.run(dev, "approve promotion "+id+" --account "+acct); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("approval by a developer = %v", err)
+	}
+	if out := must(maint, "approve promotion "+id+" --comment ok --account "+acct); !strings.Contains(out, "applying") {
+		t.Fatalf("approve: %q", out)
+	}
+	if out := must(dev, "get revisions support/prod --account "+acct); !strings.Contains(out, "promotion") {
+		t.Fatalf("prod revisions: %q", out)
+	}
+	if out := must(dev, "get promotion "+id+" --account "+acct); !strings.Contains(out, "applying") {
+		t.Fatalf("get promotion: %q", out)
+	}
+
+	// Rolling back and stopping are edits of the same resource.
+	if out := must(maint, "apply -f "+rollout("dev", "1", "")+" --account "+acct); !strings.Contains(out, "generation 2") {
+		t.Fatalf("stopping the rollout: %q", out)
+	}
+	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "state: REVOKED") {
+		t.Fatalf("get a stopped rollout: %q", out)
+	}
+	if out := must(dev, "get rollouts support --account "+acct); !strings.Contains(out, "dev") || !strings.Contains(out, "prod") {
+		t.Fatalf("get rollouts: %q", out)
+	}
+
+	// Reading: lists, an environment resource, and JSON in the API's shape.
+	if out := must(dev, "get agents --account "+acct+" -o json"); !strings.Contains(out, `"support"`) || !strings.Contains(out, `"currentReleaseId"`) {
+		t.Fatalf("json: %q", out)
+	}
+	stg := resource(t, "env.yaml", "kind: Environment\nmetadata:\n  name: stg\nspec:\n  enabled: true\n")
+	if out := must(maint, "apply -f "+stg+" --account "+acct); !strings.Contains(out, "environment/stg") {
+		t.Fatalf("apply an environment: %q", out)
+	}
+	if out := must(dev, "get environments --account "+acct); !strings.Contains(out, "stg") {
+		t.Fatalf("get environments: %q", out)
+	}
+	if out := must(dev, "get release support/1 --account "+acct); !strings.Contains(out, "digest: sha256:") || !strings.Contains(out, "status: published") || !strings.Contains(out, "You are a helpful assistant.") {
+		t.Fatalf("get version: %q", out)
+	}
+	if _, err := h.run(dev, "get release support/9 --account "+acct); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("a version that is none = %v", err)
+	}
+	if out := must(dev, "get release support/1 -o json --account "+acct); !strings.Contains(out, `"artifact"`) || !strings.Contains(out, `"digest"`) {
+		t.Fatalf("get release as json: %q", out)
+	}
+	if out := must(dev, "get draft support --account "+acct); !strings.Contains(out, "draft revision") {
+		t.Fatalf("get draft: %q", out)
+	}
+}
+
+func TestPlatformAdministrationFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	pool := filepath.Join(t.TempDir(), "pool.yaml")
+	if err := os.WriteFile(pool, []byte("profile:\n  image: robotelos/harness:1\nreplicas:\n  min: 1\n  max: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.run(tn.Owner.UserID, "fleet list"); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a tenant owner listing fleets = %v", err)
+	}
+	out, err := h.run(cliPlatformAdmin, "fleet create nonprod-1 --class nonprod")
+	if err != nil || !strings.Contains(out, "credential (shown once") {
+		t.Fatalf("fleet create: %q, %v", out, err)
+	}
+	fleetID := strings.Fields(strings.Split(out, "created: ")[1])[0]
+	if _, err := h.run(cliPlatformAdmin, "fleet grant "+fleetID+" "+tn.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+	out, err = h.run(cliPlatformAdmin, "pool put "+fleetID+" shared -f "+pool)
+	if err != nil || !strings.Contains(out, "pool shared  generation 1") {
+		t.Fatalf("pool put: %q, %v", out, err)
+	}
+	if out, _ := h.run(cliPlatformAdmin, "pool put "+fleetID+" shared -f "+pool); !strings.Contains(out, "generation 1") {
+		t.Fatalf("an identical pool put must not advance the generation: %q", out)
+	}
+	if out, err := h.run(cliPlatformAdmin, "pool get "+fleetID+" shared"); err != nil || !strings.Contains(out, "in sync: false") {
+		t.Fatalf("pool get: %q, %v (nothing has observed it yet)", out, err)
+	}
+}
+
+func TestAPersonCanAskWhetherTheyMayDoSomething(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct := tn.Account.ID
+	ask := func(user, line string) (string, error) { return h.run(user, line+" --account "+acct) }
+
+	if out, err := ask(tn.Developer.UserID, "can-i agents.deploy"); err != nil || strings.TrimSpace(out) != "yes" {
+		t.Fatalf("a developer deploying = %q, %v; want yes", out, err)
+	}
+	out, err := ask(tn.Developer.UserID, "can-i promotions.review")
+	if err == nil || !strings.Contains(err.Error(), "no") || !strings.Contains(err.Error(), "developer") || !strings.Contains(err.Error(), "promotions.review") {
+		t.Fatalf("a developer reviewing = %q, %v; want a no that names the role and the permission", out, err)
+	}
+	if out, err := ask(tn.Maintainer.UserID, "can-i promotions.review"); err != nil || strings.TrimSpace(out) != "yes" {
+		t.Fatalf("a maintainer reviewing = %q, %v; want yes", out, err)
+	}
+	// Without a name it lists what the role holds.
+	out, err = ask(tn.Developer.UserID, "can-i")
+	if err != nil || !strings.Contains(out, "role: developer") || !strings.Contains(out, "agents.deploy") || strings.Contains(out, "promotions.review") {
+		t.Fatalf("the list = %q, %v", out, err)
+	}
+	if out, err := ask(tn.Developer.UserID, "can-i -o json"); err != nil || !strings.Contains(out, `"developer"`) && strings.Contains(out, `"permissions"`) {
+		t.Fatalf("json = %q, %v", out, err)
+	}
+}
+
+func TestACanaryAndABlueGreenFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, dev := tn.Account.ID, tn.Developer.UserID
+	must := func(line string) string {
+		t.Helper()
+		out, err := h.run(dev, line)
+		if err != nil {
+			t.Fatalf("robotelos %s: %v\n%s", line, err, out)
+		}
+		return out
+	}
+	agent := resource(t, "agent.yaml", "kind: Agent\nmetadata:\n  name: support\nspec:\n  model: "+tn.Deps.ModelVersionID+"\n  prompt: "+tn.Deps.PromptVersionID+"\n")
+	version := resource(t, "version.yaml", "kind: AgentRelease\nmetadata:\n  agent: support\n")
+	rollout := func(spec string) string {
+		return resource(t, "rollout.yaml", "kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n"+spec)
+	}
+	must("apply -f " + agent + " --account " + acct)
+	must("apply -f " + version + " --account " + acct)
+	must("apply -f " + rollout("  version: 1\n") + " --account " + acct)
+	// A second version: change the draft, then publish it.
+	agent2 := resource(t, "agent2.yaml", "kind: Agent\nmetadata:\n  name: support\nspec:\n  model: "+tn.Deps.ModelVersionID+"\n  prompt: "+tn.Deps.PromptVersionID+"\n  temperature: 0.3\n")
+	must("apply -f " + agent2 + " --account " + acct)
+	must("apply -f " + version + " --account " + acct)
+
+	canary := rollout("  version: 2\n  strategy:\n    type: canary\n    steps:\n      - percent: 5\n        pause: 10m\n      - percent: 50\n")
+	if out := must("apply -f " + canary + " --account " + acct); !strings.Contains(out, "generation 2 changed") || !strings.Contains(out, "version 2 serves 5% of conversations") {
+		t.Fatalf("apply a canary: %q", out)
+	}
+	if out := must("apply -f " + canary + " --account " + acct); !strings.Contains(out, "generation 2 unchanged") {
+		t.Fatalf("apply the same canary again: %q", out)
+	}
+	out := must("get rollout support/dev --account " + acct)
+	for _, want := range []string{"version: 1", "strategy: canary", "candidate: version 2 serves 5% of conversations (step 1)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("get rollout lacks %q:\n%s", want, out)
+		}
+	}
+	if out := must("get revisions support/dev --account " + acct); !strings.Contains(out, "canary") {
+		t.Fatalf("revisions: %q", out)
+	}
+	// What cannot be a strategy is refused with a message that says why.
+	bad := rollout("  version: 2\n  strategy:\n    type: canary\n    steps:\n      - percent: 50\n      - percent: 5\n")
+	if _, err := h.run(dev, "apply -f "+bad+" --account "+acct); err == nil || !strings.Contains(err.Error(), "does not rise") {
+		t.Fatalf("falling steps = %v", err)
+	}
+	badPause := rollout("  version: 2\n  strategy:\n    type: canary\n    steps:\n      - percent: 5\n        pause: soon\n")
+	if _, err := h.run(dev, "apply -f "+badPause+" --account "+acct); err == nil || !strings.Contains(err.Error(), "not a duration") {
+		t.Fatalf("a pause that is not a duration = %v", err)
+	}
+	if _, err := h.run(dev, "apply -f "+rollout("  version: 2\n  strategy:\n    type: canary\n    stepz: []\n")+" --account "+acct); err == nil {
+		t.Fatal("an unknown field in the strategy was accepted")
+	}
+
+	// A step with no pause waits for a person, who takes it with advance; the last step makes the candidate stable.
+	if out := must("advance rollout support/dev --account " + acct); !strings.Contains(out, "version 2 serves 50% of conversations (step 2)") {
+		t.Fatalf("advance: %q", out)
+	}
+	if _, err := h.run(dev, "advance rollout support/dev --generation 1 --account "+acct); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("advance on a stale generation = %v", err)
+	}
+	if out := must("advance rollout support/dev --account " + acct); !strings.Contains(out, "version 2 is now the stable version") {
+		t.Fatalf("advance the last step: %q", out)
+	}
+	if _, err := h.run(dev, "advance rollout support/dev --account "+acct); err == nil || !strings.Contains(err.Error(), "FailedPrecondition") {
+		t.Fatalf("advance with nothing to advance = %v", err)
+	}
+	if out := must("get rollout support/dev --account " + acct); strings.Contains(out, "candidate:") || !strings.Contains(out, "version: 2") {
+		t.Fatalf("after advancing to the end: %q", out)
+	}
+	must("apply -f " + rollout("  version: 1\n") + " --account " + acct) // back to v1 for the blue/green below
+
+	// Blue/green replaces the canary, and applying the stable version ends it.
+	bg := rollout("  version: 2\n  strategy:\n    type: blueGreen\n    match: robotelos.io/channel=preview\n")
+	if out := must("apply -f " + bg + " --account " + acct); !strings.Contains(out, "version 2 serves 100% of conversations matching robotelos.io/channel=preview") {
+		t.Fatalf("apply a blue/green: %q", out)
+	}
+	if out := must("apply -f " + rollout("  version: 1\n") + " --account " + acct); !strings.Contains(out, "changed") {
+		t.Fatalf("abort: %q", out)
+	}
+	if out := must("get rollout support/dev --account " + acct); strings.Contains(out, "candidate:") || !strings.Contains(out, "version: 1") {
+		t.Fatalf("after the abort: %q", out)
+	}
+	// Applying the candidate with no strategy is the flip.
+	must("apply -f " + bg + " --account " + acct)
+	if out := must("apply -f " + rollout("  version: 2\n") + " --account " + acct); !strings.Contains(out, "changed") {
+		t.Fatalf("flip: %q", out)
+	}
+	if out := must("get rollout support/dev --account " + acct); strings.Contains(out, "candidate:") || !strings.Contains(out, "version: 2") || !strings.Contains(out, "previous version: 1") {
+		t.Fatalf("after the flip: %q", out)
+	}
+}
+
+// A model from the command line, against the real services and the real intake: the value goes from a variable to the
+// secret store and shows up as a stored credential, and nowhere else.
+func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
+	mux := http.NewServeMux()
+	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
+		if !ok {
+			return apiidentity.Principal{}, errors.New("authentication required")
+		}
+		return apiidentity.Principal{UserID: token}, nil
+	})
+	web := httptest.NewServer(mux)
+	t.Cleanup(web.Close)
+	h.web = web.URL
+
+	out, err := h.run(owner, "model create "+acct+" --name gpt --provider openai --provider-model-id gpt-4.1 --auth-strategy api_key -o json")
+	if err != nil {
+		t.Fatalf("model create: %v\n%s", err, out)
+	}
+	var created struct {
+		ID        string `json:"id"`
+		SecretRef string `json:"secretRef"`
+		Version   int    `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.SecretRef != "secret://models/"+created.ID || created.Version != 1 {
+		t.Fatalf("created = %s (%v)", out, err)
+	}
+	h.env["CLI_TEST_KEY"] = "sk-cli-integration-value"
+	if out, err := h.run(owner, "model set-credential "+acct+" "+created.ID+" --credential-env CLI_TEST_KEY"); err != nil || strings.Contains(out, "sk-cli-integration-value") {
+		t.Fatalf("set-credential: %v\n%s", err, out)
+	}
+	if v, err := h.s.Secrets.Get(h.s.Env.Ctx(), acct, created.SecretRef); err != nil || string(v) != "sk-cli-integration-value" {
+		t.Fatalf("the store holds %q, %v", v, err)
+	}
+	if out, err := h.run(reporter, "model show "+acct+" "+created.ID); err != nil || !strings.Contains(out, "credential: stored") || strings.Contains(out, "sk-cli") {
+		t.Fatalf("show = %v\n%s", err, out)
+	}
+	// A reporter may read and may not write, in the Control API and at the intake.
+	if _, err := h.run(reporter, "model set-credential "+acct+" "+created.ID+" --credential-env CLI_TEST_KEY"); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("a reporter's set-credential = %v, want a refusal", err)
+	}
+	if _, err := h.run(reporter, "model archive "+acct+" "+created.ID); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's archive = %v, want PermissionDenied", err)
+	}
+	// A change that names a version the model has left is refused, and force goes through.
+	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-5 --expected-version 1"); err != nil {
+		t.Fatalf("update on version 1: %v", err)
+	}
+	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-6 --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale update = %v, want Aborted", err)
+	}
+	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-6 --expected-version 1 --force"); err != nil {
+		t.Fatalf("a forced update: %v", err)
+	}
+	link, err := h.run(owner, "model credential-link "+acct+" "+created.ID)
+	if err != nil || !strings.HasPrefix(strings.TrimSpace(link), "https://robotelos.test/api/v1/credential-links/") {
+		t.Fatalf("link = %q, %v", link, err)
+	}
+	if out, err := h.run(owner, "model delete "+acct+" "+created.ID+" --yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, out)
+	}
+	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, created.SecretRef); ok {
+		t.Fatal("the credential outlived the model")
+	}
+}
+
+// An MCP server from the command line, against the real services, the real database and a real MCP server: the
+// credential travels to the intake only, the tools are discovered with the protocol, a call is on record, and a change
+// names the version it was built on.
+func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
+	mux := http.NewServeMux()
+	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
+		if !ok {
+			return apiidentity.Principal{}, errors.New("authentication required")
+		}
+		return apiidentity.Principal{UserID: token}, nil
+	})
+	web := httptest.NewServer(mux)
+	t.Cleanup(web.Close)
+	h.web = web.URL
+
+	out, err := h.run(owner, "mcp-server create "+acct+" --name mock --url "+h.s.McpMock.URL+"/mcp --environment dev --transport streamable_http --auth-type api_key -o json")
+	if err != nil {
+		t.Fatalf("mcp-server create: %v\n%s", err, out)
+	}
+	var created struct {
+		ID           string   `json:"id"`
+		Version      int      `json:"version"`
+		Environments []string `json:"environments"`
+	}
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.Version != 1 || len(created.Environments) != 1 || created.Environments[0] != "dev" {
+		t.Fatalf("created = %s (%v)", out, err)
+	}
+	bindingJSON, err := h.run(owner, "mcp-server binding show "+acct+" "+created.ID+" -o json")
+	var binding struct {
+		SecretRef string `json:"secretRef"`
+		URL       string `json:"url"`
+		Version   int    `json:"version"`
+	}
+	if err != nil || json.Unmarshal([]byte(bindingJSON), &binding) != nil || !strings.HasPrefix(binding.SecretRef, "secret://mcp-bindings/") || binding.URL != h.s.McpMock.URL+"/mcp" || binding.Version != 1 {
+		t.Fatalf("binding = %s (%v)", bindingJSON, err)
+	}
+	// The server authenticates and its binding has no credential yet: it is not called.
+	if _, err := h.run(owner, "mcp-server sync-tools "+acct+" "+created.ID); err == nil || !strings.Contains(err.Error(), "credential") {
+		t.Fatalf("sync-tools without a credential = %v, want a refusal that names the credential", err)
+	}
+	h.env["CLI_TEST_MCP_KEY"] = "mcp-cli-integration-value"
+	if out, err := h.run(owner, "mcp-server binding set-credential "+acct+" "+created.ID+" --credential-env CLI_TEST_MCP_KEY"); err != nil || strings.Contains(out, "mcp-cli-integration-value") {
+		t.Fatalf("set-credential: %v\n%s", err, out)
+	}
+	if v, err := h.s.Secrets.Get(h.s.Env.Ctx(), acct, binding.SecretRef); err != nil || string(v) != "mcp-cli-integration-value" {
+		t.Fatalf("the store holds %q, %v", v, err)
+	}
+	if _, err := h.run(reporter, "mcp-server binding set-credential "+acct+" "+created.ID+" --credential-env CLI_TEST_MCP_KEY"); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("a reporter's set-credential = %v, want a refusal", err)
+	}
+	tools, err := h.run(owner, "mcp-server sync-tools "+acct+" "+created.ID)
+	if err != nil || !strings.Contains(tools, "echo") || !strings.Contains(tools, "needs approval") {
+		t.Fatalf("sync-tools = %v\n%s", err, tools)
+	}
+	var list struct {
+		Tools []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	raw, err := h.run(reporter, "mcp-tool list "+acct+" "+created.ID+" -o json")
+	if err != nil || json.Unmarshal([]byte(raw), &list) != nil {
+		t.Fatalf("mcp-tool list = %v\n%s", err, raw)
+	}
+	var echo, failing string
+	for _, tool := range list.Tools {
+		switch tool.Name {
+		case "echo":
+			echo = tool.ID
+		case "fail":
+			failing = tool.ID
+		}
+	}
+	if echo == "" || failing == "" {
+		t.Fatalf("tools = %s", raw)
+	}
+	called, err := h.run(owner, "mcp-tool call "+acct+" "+echo+` --arguments {"message":"hi"}`)
+	if err != nil || !strings.Contains(called, "SUCCEEDED") || !strings.Contains(called, "hi") {
+		t.Fatalf("mcp-tool call = %v\n%s", err, called)
+	}
+	if _, err := h.run(owner, "mcp-tool call "+acct+" "+failing); err == nil || !strings.Contains(err.Error(), "confirmation") {
+		t.Fatalf("a tool that needs approval, not confirmed = %v", err)
+	}
+	if out, err := h.run(owner, "mcp-tool call "+acct+" "+failing+" --confirm"); err != nil || !strings.Contains(out, "FAILED") {
+		t.Fatalf("a confirmed call of a tool that fails = %v\n%s", err, out)
+	}
+	if out, err := h.run(owner, "mcp-server check-health "+acct+" "+created.ID); err != nil || !strings.Contains(out, "status: healthy") {
+		t.Fatalf("check-health = %v\n%s", err, out)
+	}
+	// A reporter reads and may not change; a change that names a stale version is refused and force goes through. The
+	// sync made the second version of the server: its catalog.
+	if _, err := h.run(reporter, "mcp-server archive "+acct+" "+created.ID); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's archive = %v, want PermissionDenied", err)
+	}
+	if _, err := h.run(owner, "mcp-server update "+acct+" "+created.ID+" --transport sse --expected-version 2"); err != nil {
+		t.Fatalf("update on version 2: %v", err)
+	}
+	if _, err := h.run(owner, "mcp-server update "+acct+" "+created.ID+" --transport streamable_http --expected-version 2"); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale update = %v, want Aborted", err)
+	}
+	if _, err := h.run(owner, "mcp-server update "+acct+" "+created.ID+" --transport streamable_http --expected-version 2 --force"); err != nil {
+		t.Fatalf("a forced update: %v", err)
+	}
+	// The address is the binding's, with its own lock: a stale change is refused and does not touch the server.
+	if _, err := h.run(owner, "mcp-server binding update "+acct+" "+created.ID+" --url "+h.s.McpMock.URL+"/sse --expected-version 1"); err != nil {
+		t.Fatalf("binding update on version 1: %v", err)
+	}
+	if _, err := h.run(owner, "mcp-server binding update "+acct+" "+created.ID+" --url "+h.s.McpMock.URL+"/mcp --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale binding update = %v, want Aborted", err)
+	}
+	if _, err := h.run(owner, "mcp-server binding create "+acct+" "+created.ID+" --environment stg --url "+h.s.McpMock.URL+"/mcp"); err != nil {
+		t.Fatalf("binding create: %v", err)
+	}
+	if out, err := h.run(owner, "mcp-server binding list "+acct+" "+created.ID); err != nil || !strings.Contains(out, "dev") || !strings.Contains(out, "stg") {
+		t.Fatalf("binding list = %v\n%s", err, out)
+	}
+	link, err := h.run(owner, "mcp-server binding credential-link "+acct+" "+created.ID+" --environment stg")
+	if err != nil || !strings.HasPrefix(strings.TrimSpace(link), "https://robotelos.test/api/v1/credential-links/") {
+		t.Fatalf("link = %q, %v", link, err)
+	}
+	if out, err := h.run(owner, "mcp-server binding delete "+acct+" "+created.ID+" --environment stg --yes"); err != nil {
+		t.Fatalf("binding delete: %v\n%s", err, out)
+	}
+	if out, err := h.run(owner, "mcp-server delete "+acct+" "+created.ID+" --yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, out)
+	}
+	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, binding.SecretRef); ok {
+		t.Fatal("the credential outlived the server")
+	}
+}
+
+// A prompt from the command line, against the real services and the real database: the lock, the personal scope and the
+// refusals of the database reach the person who typed the command.
+func TestAPromptFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner, dev, reporter := tn.Account.ID, tn.Owner.UserID, tn.Developer.UserID, tn.Reporter.UserID
+
+	out, err := h.run(owner, "prompt create "+acct+" --name greeter --content Hello --type chat -o json")
+	if err != nil {
+		t.Fatalf("prompt create: %v\n%s", err, out)
+	}
+	var created struct {
+		Prompt struct {
+			ID      string `json:"id"`
+			Version int    `json:"version"`
+		} `json:"prompt"`
+	}
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Prompt.ID == "" || created.Prompt.Version != 1 {
+		t.Fatalf("created = %s (%v)", out, err)
+	}
+	id := created.Prompt.ID
+	if out, err := h.run(reporter, "prompt show "+acct+" "+id); err != nil || !strings.Contains(out, "Hello") {
+		t.Fatalf("a reporter's show = %v\n%s", err, out)
+	}
+	if _, err := h.run(reporter, "prompt update "+acct+" "+id+" --content Nope"); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's update = %v, want PermissionDenied", err)
+	}
+	// A change that names a version the prompt has left is refused, and force goes through.
+	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hi --expected-version 1"); err != nil {
+		t.Fatalf("update on version 1: %v", err)
+	}
+	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hey --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale update = %v, want Aborted", err)
+	}
+	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hey --expected-version 1 --force"); err != nil {
+		t.Fatalf("a forced update: %v", err)
+	}
+	// A rename is saved and is no version: the lock number stays at 3 (the next change may still name it).
+	out, err = h.run(owner, "prompt update "+acct+" "+id+" --name greeter-renamed --expected-version 3 -o json")
+	var renamed struct {
+		Prompt struct {
+			Name         string `json:"name"`
+			Version      int    `json:"version"`
+			VersionCount int    `json:"versionCount"`
+		} `json:"prompt"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &renamed) != nil || renamed.Prompt.Name != "greeter-renamed" || renamed.Prompt.Version != 3 || renamed.Prompt.VersionCount != 3 {
+		t.Fatalf("a rename = %v\n%s", err, out)
+	}
+	if out, err := h.run(owner, "prompt versions "+acct+" "+id); err != nil || strings.Count(out, "\n") < 4 {
+		t.Fatalf("versions = %v\n%s", err, out)
+	}
+	// A mode that leaves a contract nobody stated is refused before the call; a contract no answer can satisfy is refused
+	// by the service, which names the node.
+	if _, err := h.run(owner, "prompt create "+acct+" --name broken --content x --output-mode enum"); err == nil || !strings.Contains(err.Error(), "output_enum_values") {
+		t.Fatalf("an enum without values = %v, want a refusal naming output_enum_values", err)
+	}
+	unsatisfiable := filepath.Join(t.TempDir(), "schema.json")
+	if err := os.WriteFile(unsatisfiable, []byte(`{"type":"object","required":["n"],"properties":{"n":{"type":"number","minimum":5,"maximum":3}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.run(owner, "prompt create "+acct+" --name unsatisfiable --content x --output-mode object --output-schema-file "+unsatisfiable); err == nil || !strings.Contains(err.Error(), "InvalidArgument") {
+		t.Fatalf("a contract no answer can satisfy = %v, want InvalidArgument", err)
+	}
+	// A personal prompt belongs to its owner.
+	if out, err := h.run(dev, "prompt create "+acct+" --name notes --content mine --scope personal -o json"); err != nil {
+		t.Fatalf("a personal prompt: %v\n%s", err, out)
+	} else {
+		var personal struct {
+			Prompt struct {
+				ID string `json:"id"`
+			} `json:"prompt"`
+		}
+		if err := json.Unmarshal([]byte(out), &personal); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.run(owner, "prompt show "+acct+" "+personal.Prompt.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
+			t.Fatalf("another member's show of a personal prompt = %v, want NotFound", err)
+		}
+	}
+	copied, err := h.run(owner, "prompt duplicate "+acct+" "+id)
+	if err != nil || !strings.Contains(copied, "greeter-renamed-2") {
+		t.Fatalf("duplicate = %v\n%s", err, copied)
+	}
+	if out, err := h.run(owner, "prompt delete "+acct+" "+id+" --yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, out)
+	}
+	if _, err := h.run(owner, "prompt show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("show after delete = %v, want NotFound", err)
+	}
+}
+
+// A skill from the command line, against the real services and the real database: the lock, the personal scope and the
+// refusals of the database reach the person who typed the command.
+func TestASkillFromTheCommandLine(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner, dev, reporter := tn.Account.ID, tn.Owner.UserID, tn.Developer.UserID, tn.Reporter.UserID
+
+	out, err := h.run(owner, "skill create "+acct+" --name refund-policy --instructions Explain --modality both --channel web --channel phone -o json")
+	if err != nil {
+		t.Fatalf("skill create: %v\n%s", err, out)
+	}
+	var created struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.Version != 1 {
+		t.Fatalf("created = %s (%v)", out, err)
+	}
+	id := created.ID
+	if out, err := h.run(reporter, "skill show "+acct+" "+id); err != nil || !strings.Contains(out, "Explain") {
+		t.Fatalf("a reporter's show = %v\n%s", err, out)
+	}
+	if _, err := h.run(reporter, "skill update "+acct+" "+id+" --instructions Nope"); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's update = %v, want PermissionDenied", err)
+	}
+	// A change that names a version the skill has left is refused, and force goes through.
+	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hi --expected-version 1"); err != nil {
+		t.Fatalf("update on version 1: %v", err)
+	}
+	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hey --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("a stale update = %v, want Aborted", err)
+	}
+	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hey --expected-version 1 --force"); err != nil {
+		t.Fatalf("a forced update: %v", err)
+	}
+	// A rename stores no version: the lock number stays where it was.
+	// (protojson does not promise its spacing, so the output is read as JSON.)
+	var renamed struct {
+		Name    string `json:"name"`
+		Version int    `json:"version"`
+	}
+	if out, err := h.run(owner, "skill update "+acct+" "+id+" --name refunds -o json"); err != nil || json.Unmarshal([]byte(out), &renamed) != nil || renamed.Name != "refunds" || renamed.Version != 3 {
+		t.Fatalf("a rename = %v\n%s; want it saved on version 3", err, out)
+	}
+	if out, err := h.run(owner, "skill versions "+acct+" "+id); err != nil || strings.Count(out, "\n") < 4 {
+		t.Fatalf("versions = %v\n%s", err, out)
+	}
+	// A personal skill belongs to its owner.
+	if out, err := h.run(dev, "skill create "+acct+" --name notes --instructions mine --scope personal -o json"); err != nil {
+		t.Fatalf("a personal skill: %v\n%s", err, out)
+	} else {
+		var personal struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(out), &personal); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.run(owner, "skill show "+acct+" "+personal.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
+			t.Fatalf("another member's show of a personal skill = %v, want NotFound", err)
+		}
+	}
+	copied, err := h.run(owner, "skill duplicate "+acct+" "+id)
+	if err != nil || !strings.Contains(copied, "refunds-2") {
+		t.Fatalf("duplicate = %v\n%s", err, copied)
+	}
+	if out, err := h.run(owner, "skill delete "+acct+" "+id+" --yes"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, out)
+	}
+	if _, err := h.run(owner, "skill show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("show after delete = %v, want NotFound", err)
+	}
+}

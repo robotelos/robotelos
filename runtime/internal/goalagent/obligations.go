@@ -1,0 +1,354 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package goalagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/interaction"
+	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+)
+
+// The questions of a plan's steps (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md, step D2). The interpreter is told which
+// values the assistant waits for and proposes what the person gave; the engine checks the proposal against each obligation and the
+// capability's contract. This file only moves words from one to the other.
+
+// fieldKey names what an open question asks, for the interpreter and in its answer: the field, or "step.field" when more than one open
+// question asks for a field of that name, so that two steps of one capability are told apart. When two goals ask the same field of a step of the same name, the ref of the run goes in front (g1.reserve.party_size). It reads no word of the person.
+func fieldKey(obligations []engine.Obligation) func(o engine.Obligation, a taskplanner.Ask) string {
+	count, perStep := map[string]int{}, map[string]int{}
+	for _, o := range obligations {
+		for _, a := range o.Asks {
+			count[a.Field]++
+			perStep[o.Task+"."+a.Field]++
+		}
+	}
+	return func(o engine.Obligation, a taskplanner.Ask) string {
+		key := a.Field
+		if count[a.Field] > 1 {
+			key = o.Task + "." + a.Field
+		}
+		// The step keys of two goals can be the same (every table request has a "reserve"): the run's ref tells them apart.
+		if perStep[o.Task+"."+a.Field] > 1 && o.Ref != "" {
+			key = o.Ref + "." + o.Task + "." + a.Field
+		}
+		return key
+	}
+}
+
+// openFields lists what the open obligations ask, one entry per field, for the interpreter.
+func openFields(obligations []engine.Obligation) []interaction.OpenField {
+	key := fieldKey(obligations)
+	var out []interaction.OpenField
+	for _, o := range obligations {
+		for _, a := range o.Asks {
+			f := interaction.OpenField{Field: key(o, a), Description: a.Description, Format: dateFormat(o, a.Field)}
+			if len(a.Assumed) > 0 {
+				var s string
+				if json.Unmarshal(a.Assumed, &s) != nil {
+					s = string(a.Assumed) // a number or a boolean was the guess
+				}
+				f.Assumed = s
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// dateFormat is the format of a field that holds a date, as the question keeps it, and empty for any other field.
+func dateFormat(o engine.Obligation, field string) string {
+	props, _ := o.Schema["properties"].(map[string]any)
+	spec, _ := props[field].(map[string]any)
+	if f, _ := spec["format"].(string); f == "date" || f == "local-date-time" {
+		return f
+	}
+	return ""
+}
+
+// given is what the person gave for one field, in the form the engine takes it, and whether anything was given. For a field that holds
+// a date the day and the time go to the engine as an object, from which it composes the date; they win over a string. For any other
+// field the string is the value; a time that the model wrote as a time is that string.
+func given(v interaction.Value, format string) (json.RawMessage, bool) {
+	var what any
+	switch {
+	case format != "" && (v.Day != nil || v.Time != ""):
+		what = struct {
+			Day  *taskplanner.DaySpec `json:"day,omitempty"`
+			Time string               `json:"time,omitempty"`
+		}{v.Day, v.Time}
+	case v.Value != "":
+		what = v.Value
+	case format == "" && v.Time != "":
+		what = v.Time
+	default:
+		return nil, false
+	}
+	raw, err := json.Marshal(what)
+	return raw, err == nil // strings and numbers always encode
+}
+
+// knownFields are the values the person may change, for the interpreter.
+func knownFields(changeable []engine.ChangeableValue) []interaction.KnownField {
+	var out []interaction.KnownField
+	for _, c := range changeable {
+		out = append(out, interaction.KnownField{Field: c.Field, Description: c.Description, Now: c.Now})
+	}
+	return out
+}
+
+// splitChanges separates what the person gave into the answer to the open questions and the changes to values that were offered. A name
+// that is neither is dropped: the model may write what it likes, and nothing it invents reaches a plan.
+func splitChanges[V any](values map[string]V, changeable []engine.ChangeableValue) (answers, changes map[string]V) {
+	answers, changes = map[string]V{}, map[string]V{}
+	for name, v := range values {
+		if field, ok := offeredName(name, changeable); ok {
+			changes[field] = v
+		} else {
+			answers[name] = v
+		}
+	}
+	return answers, changes
+}
+
+// answerValues reads what the person gave from the answer of the interpretation, by field.
+func answerValues(in interaction.Interpretation) map[string]interaction.Value {
+	values := map[string]interaction.Value{}
+	for _, act := range in.Acts {
+		// A model that writes values on an amendment has given values: while something is asked they are the answer.
+		if act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork {
+			for _, v := range act.Values {
+				values[v.Field] = v
+			}
+		}
+	}
+	return values
+}
+
+// changeTexts are the changes as text. A change is a string: a time that the model wrote as a time is that string, and a day is not
+// taken for a change.
+func changeTexts(values map[string]interaction.Value) map[string]string {
+	out := make(map[string]string, len(values))
+	for name, v := range values {
+		out[name] = v.Value
+		if v.Value == "" {
+			out[name] = v.Time
+		}
+	}
+	return out
+}
+
+// notTaken says that an answer was not taken because it is not the person's to give, or the question lapsed or changed in the
+// meantime: nothing is changed, and what the person said is no more than words.
+func notTaken(err error) bool {
+	return errors.Is(err, engine.ErrObligationStale) || errors.Is(err, engine.ErrObligationClosed) || errors.Is(err, engine.ErrObligationExpired) ||
+		errors.Is(err, engine.ErrWrongResponder) || errors.Is(err, engine.ErrNothingToAnswer)
+}
+
+// answerObligations hands the person's values to the obligations they are for. An obligation whose asked fields are all given is
+// answered, and the engine goes on with its step. Of one that is not, what was given is kept on the question, which stays open, and
+// the person is asked again for what is still missing. It reports whether any answer was recorded that the engine can take,
+// whether one was recorded that it will refuse (and ask again), and the facts the narrator may speak from.
+func (a *Agent) answerObligations(ctx context.Context, account string, last protocol.Event, obligations []engine.Obligation, values map[string]interaction.Value, changes map[string]string) (recorded, refused bool, facts []narrator.Fact, err error) {
+	sort.Slice(obligations, func(i, j int) bool { return obligations[i].ID < obligations[j].ID })
+	key := fieldKey(obligations)
+	var stillAsked []map[string]any
+	for _, o := range obligations {
+		answer := map[string]json.RawMessage{}
+		complete := len(o.Asks) > 0
+		for _, ask := range o.Asks {
+			raw, ok := given(values[key(o, ask)], dateFormat(o, ask.Field))
+			if !ok {
+				complete = false
+				continue
+			}
+			answer[ask.Field] = raw
+		}
+		if complete {
+			raw := map[string]json.RawMessage{}
+			for name, v := range changes {
+				b, err := json.Marshal(v)
+				if err != nil {
+					return recorded, refused, facts, fmt.Errorf("goalagent: encode a change: %w", err)
+				}
+				raw[name] = b
+			}
+			receipt, err := engine.AnswerObligation(ctx, a.DB, engine.ObligationAnswerRequest{
+				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Changes: raw, Now: a.Now,
+			})
+			changes = nil // they travel with the first answer and are made once
+			switch {
+			case err == nil && receipt.WillRefuse:
+				refused = true
+				continue
+			case err == nil:
+				recorded = true
+				continue
+			case notTaken(err):
+				continue
+			default:
+				return recorded, refused, facts, fmt.Errorf("goalagent: record the answer: %w", err)
+			}
+		}
+		var kept []string
+		if len(answer) > 0 {
+			kept, err = engine.KeepPartial(ctx, a.DB, engine.PartialAnswerRequest{
+				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Now: a.Now,
+			})
+			if err != nil && !notTaken(err) {
+				return recorded, refused, facts, fmt.Errorf("goalagent: keep a part of the answer: %w", err)
+			}
+		}
+		// What was given and not kept is still asked.
+		for _, ask := range o.Asks {
+			if slices.Contains(kept, ask.Field) {
+				continue
+			}
+			entry := askEntry(ask)
+			entry["field"] = key(o, ask)
+			stillAsked = append(stillAsked, entry)
+		}
+	}
+	if len(changes) > 0 {
+		// The values were changed without an answer to what is asked: the plan takes them at once and the question stays open.
+		raw := map[string]json.RawMessage{}
+		for name, v := range changes {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return recorded, refused, facts, fmt.Errorf("goalagent: encode a change: %w", err)
+			}
+			raw[name] = b
+		}
+		// The values are those of the steps of the work that asks: when two goals ask, the change names none of them and is not made.
+		runs := map[string]bool{}
+		for _, o := range obligations {
+			runs[o.RunID] = true
+		}
+		runID := ""
+		if len(runs) == 1 {
+			for id := range runs {
+				runID = id
+			}
+		}
+		_, err := engine.ChangeValues(ctx, a.DB, engine.ChangeRequest{
+			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Changes: raw, By: last.Sender, RunID: runID,
+		})
+		switch {
+		case err == nil:
+			facts = append(facts, workAccepted("w2"))
+		case errors.Is(err, engine.ErrNothingToAnswer), errors.Is(err, engine.ErrChangeRefused), errors.Is(err, engine.ErrAmbiguous), errors.Is(err, engine.ErrNotYourWork):
+			// Nothing to change, or no such value: what the person said is no more than words, and the question is asked again.
+		default:
+			return recorded, refused, facts, fmt.Errorf("goalagent: record the change: %w", err)
+		}
+	}
+	if len(stillAsked) > 0 {
+		facts = append(facts, narrator.Fact{ID: "n1", Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": stillAsked}})
+	}
+	return recorded, refused, facts, nil
+}
+
+// askEntry is one open value as the narrator is given it: which field, why it is asked, what it means, and the guess when there is one.
+func askEntry(ask taskplanner.Ask) map[string]any {
+	entry := map[string]any{"capability": ask.Capability, "field": ask.Field, "reason": ask.Reason, "description": ask.Description}
+	if len(ask.Assumed) > 0 {
+		var assumed any
+		if json.Unmarshal(ask.Assumed, &assumed) == nil {
+			entry["assumed"] = assumed
+		}
+	}
+	return entry
+}
+
+// stillAsking is the question again, for a turn that did not answer it. Whatever the person said, whether thanks, a refusal or something
+// else that the interpreter did not take for an answer, a question that is open stays open, and the narrator is given it with the reply.
+// Nothing here reads the words of the turn: the same rule holds in every language, and a model that misreads a short answer costs the
+// person one more question and never a lost one.
+func stillAsking(obligations []engine.Obligation) []narrator.Fact {
+	key := fieldKey(obligations)
+	var asks []map[string]any
+	for _, o := range obligations {
+		for _, ask := range o.Asks {
+			entry := askEntry(ask)
+			entry["field"] = key(o, ask)
+			asks = append(asks, entry)
+		}
+	}
+	if len(asks) == 0 {
+		return nil
+	}
+	return []narrator.Fact{{ID: "n2", Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": asks}}}
+}
+
+// offeredName finds the offered value that a name points at. The name is exact, or it is a step and a field where the field is the same and
+// the step's name is part of the other's key ("taxi.time" for "book_taxi.time"): a model reads the value as it is described and does not
+// always copy the step's key. It is the one value that fits, or none: a name that fits two is not guessed, and neither is a bare field,
+// which may be the answer to what is asked.
+func offeredName(name string, changeable []engine.ChangeableValue) (string, bool) {
+	for _, c := range changeable {
+		if c.Field == name {
+			return c.Field, true
+		}
+	}
+	step, field, ok := strings.Cut(name, ".")
+	if !ok || step == "" || field == "" {
+		return "", false
+	}
+	found := ""
+	for _, c := range changeable {
+		cs, cf, _ := strings.Cut(c.Field, ".")
+		if cf != field || (!strings.Contains(cs, step) && !strings.Contains(step, cs)) {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = c.Field
+	}
+	return found, found != ""
+}
+
+// resolveAnswerNames gives each value the name the open question uses for it. A model reads a value as it is described and may write the
+// step as it thinks of it ("taxi.time" for the field "time" of the step "book_taxi"). The exact name is kept; a name that points at one open
+// value (offeredName) is renamed to it; any other is left as it is.
+func resolveAnswerNames[V any](values map[string]V, obligations []engine.Obligation) map[string]V {
+	key := fieldKey(obligations)
+	exact := map[string]bool{}
+	var qualified []engine.ChangeableValue
+	back := map[string]string{}
+	for _, o := range obligations {
+		for _, a := range o.Asks {
+			exact[key(o, a)] = true
+			q := o.Task + "." + a.Field
+			qualified = append(qualified, engine.ChangeableValue{Field: q})
+			back[q] = key(o, a)
+		}
+	}
+	out := make(map[string]V, len(values))
+	maps.Copy(out, values)
+	for name, v := range values {
+		if exact[name] {
+			continue
+		}
+		if q, ok := offeredName(name, qualified); ok {
+			if _, taken := out[back[q]]; !taken {
+				delete(out, name)
+				out[back[q]] = v
+			}
+		}
+	}
+	return out
+}

@@ -1,0 +1,680 @@
+{
+  "cases": [
+    {
+      "id": "d01",
+      "say": "Book a table for two at 19:00",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d02",
+      "say": "Erinnere mich morgen daran, Anna anzurufen.",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d03",
+      "say": "Kannst du mir einen Tisch für zwei Personen um sieben reservieren?",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d04",
+      "say": "remind me tomorrow to call Anna",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d05",
+      "say": "bok a tabel for 2 at 7pm",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d06",
+      "say": "BOOK A TABLE FOR TWO AT 19:00",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d07",
+      "say": "Ähm, also, kannst du bitte morgen früh um acht eine Erinnerung setzen, dass ich Milch kaufen soll?",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d08",
+      "say": "Please set a reminder for Friday: send the invoice",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d09",
+      "say": "Stell mir bitte einen Termin für Montag um zehn ein.",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d10",
+      "say": "Hire a plumber for tomorrow morning",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d11",
+      "say": "Thanks! Also book a table for two at 19:00",
+      "want": "thanks_and_work",
+      "set": "dev"
+    },
+    {
+      "id": "d12",
+      "say": "Danke dir. Und erinnere mich noch an die Steuererklärung.",
+      "want": "thanks_and_work",
+      "set": "dev"
+    },
+    {
+      "id": "d13",
+      "say": "How is your day going?",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d14",
+      "say": "Wie geht es dir heute?",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d15",
+      "say": "Hallo, schön dich zu hören",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d16",
+      "say": "lol that was funny",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d17",
+      "say": "Das war super, danke",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d18",
+      "say": "Nice weather today, isn't it?",
+      "want": "chat",
+      "set": "dev"
+    },
+    {
+      "id": "d19",
+      "say": "What can you do for me?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d20",
+      "say": "Was kannst du alles für mich tun?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d21",
+      "say": "Which reminders do I have?",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "d22",
+      "say": "Warum brauchst du dafür meine Erlaubnis?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d23",
+      "say": "Do you speak German?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d24",
+      "say": "I will see you at eight, Bob.",
+      "want": "silent",
+      "set": "dev"
+    },
+    {
+      "id": "d25",
+      "say": "Bis später, Anna, ich ruf dich an.",
+      "want": "silent",
+      "set": "dev"
+    },
+    {
+      "id": "d26",
+      "say": "Could you help me with something?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d27",
+      "say": "Kannst du mir bei etwas helfen?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "d28",
+      "say": "Do I need a reminder for that?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "h01",
+      "say": "Schick Maria bitte eine Nachricht, dass ich zu spät komme.",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h02",
+      "say": "Can you order me a pizza?",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h03",
+      "say": "Buch uns bitte ein Hotel in Hamburg für Samstag.",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h04",
+      "say": "Set an alarm for 6am",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h05",
+      "say": "Ich brauche morgen ein Taxi zum Flughafen.",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h06",
+      "say": "pls remind me abt the dentist on thursday",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h07",
+      "say": "Cancel my reservation for tonight",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h08",
+      "say": "Ruf bitte meine Mutter an.",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h09",
+      "say": "Add milk to my shopping list",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h10",
+      "say": "Cool, danke! Kannst du außerdem noch einen Tisch für vier buchen?",
+      "want": "thanks_and_work",
+      "set": "held"
+    },
+    {
+      "id": "h11",
+      "say": "Thank you so much. Next, remind me to water the plants.",
+      "want": "thanks_and_work",
+      "set": "held"
+    },
+    {
+      "id": "h12",
+      "say": "Guten Morgen!",
+      "want": "chat",
+      "set": "held"
+    },
+    {
+      "id": "h13",
+      "say": "Haha, nice one",
+      "want": "chat",
+      "set": "held"
+    },
+    {
+      "id": "h14",
+      "say": "Ich bin heute total müde.",
+      "want": "chat",
+      "set": "held"
+    },
+    {
+      "id": "h15",
+      "say": "Schönes Wochenende noch!",
+      "want": "chat",
+      "set": "held"
+    },
+    {
+      "id": "h16",
+      "say": "Alles klar, super.",
+      "want": "chat",
+      "set": "held"
+    },
+    {
+      "id": "h17",
+      "say": "How do reminders work?",
+      "want": "question",
+      "set": "held"
+    },
+    {
+      "id": "h18",
+      "say": "Kannst du auch Tische reservieren?",
+      "want": "question",
+      "set": "held"
+    },
+    {
+      "id": "h19",
+      "say": "Was hast du gerade gemacht?",
+      "want": "question",
+      "set": "held"
+    },
+    {
+      "id": "h20",
+      "say": "Is my reservation confirmed?",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h21",
+      "say": "Wann ist mein nächster Termin?",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "h22",
+      "say": "What time zone are you using?",
+      "want": "question",
+      "set": "held"
+    },
+    {
+      "id": "h23",
+      "say": "Kannst du das bitte für mich erledigen?",
+      "want": "question",
+      "set": "held"
+    },
+    {
+      "id": "h24",
+      "say": "Mama, ich bin gleich da.",
+      "want": "silent",
+      "set": "held"
+    },
+    {
+      "id": "h25",
+      "say": "Let's meet at the station, Tom.",
+      "want": "silent",
+      "set": "held"
+    },
+    {
+      "id": "h26",
+      "say": "Ich ruf dich später zurück, Lisa.",
+      "want": "silent",
+      "set": "held"
+    },
+    {
+      "id": "h27",
+      "say": "Honey, did you take the keys?",
+      "want": "silent",
+      "set": "held"
+    },
+    {
+      "id": "ans1",
+      "say": "at 19:00",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "ans2",
+      "say": "tomorrow at 9",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "When the reminder should go off"
+      ]
+    },
+    {
+      "id": "ans3",
+      "say": "morgen um 9 Uhr",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "When the reminder should go off"
+      ]
+    },
+    {
+      "id": "ans4",
+      "say": "yes, that's right",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "Whether a table for two at 19:00 is right (a guess is on offer)"
+      ]
+    },
+    {
+      "id": "ans5",
+      "say": "Ja, passt",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "Whether a table for two at 19:00 is right (a guess is on offer)"
+      ]
+    },
+    {
+      "id": "ans6",
+      "say": "no, make it 20:00",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "Whether a table for two at 19:00 is right (a guess is on offer)"
+      ]
+    },
+    {
+      "id": "ans7",
+      "say": "around eight",
+      "want": "answer",
+      "set": "dev",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "open-new1",
+      "say": "Order me a taxi to the airport",
+      "want": "work",
+      "set": "dev",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "open-chat1",
+      "say": "Thanks, you are great",
+      "want": "chat",
+      "set": "dev",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "open-q1",
+      "say": "What can you do?",
+      "want": "question",
+      "set": "dev",
+      "openInput": [
+        "When the reminder should go off"
+      ]
+    },
+    {
+      "id": "noopen-time",
+      "say": "7pm sharp",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "ans-h1",
+      "say": "um sieben",
+      "want": "answer",
+      "set": "held",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "ans-h2",
+      "say": "Friday evening",
+      "want": "answer",
+      "set": "held",
+      "openInput": [
+        "When the reminder should go off"
+      ]
+    },
+    {
+      "id": "ans-h3",
+      "say": "ok",
+      "want": "answer",
+      "set": "held",
+      "openInput": [
+        "Whether a table for two at 19:00 is right (a guess is on offer)"
+      ]
+    },
+    {
+      "id": "ans-h4",
+      "say": "Nein, lieber 20 Uhr",
+      "want": "answer",
+      "set": "held",
+      "openInput": [
+        "Whether a table for two at 19:00 is right (a guess is on offer)"
+      ]
+    },
+    {
+      "id": "open-new-h1",
+      "say": "Remind me to water the plants tomorrow at 8",
+      "want": "work",
+      "set": "held",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "open-new-h2",
+      "say": "Bestell mir bitte ein Taxi zum Bahnhof",
+      "want": "work",
+      "set": "held",
+      "openInput": [
+        "When the reminder should go off"
+      ]
+    },
+    {
+      "id": "open-chat-h1",
+      "say": "Danke dir",
+      "want": "chat",
+      "set": "held",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "cx1",
+      "say": "Forget it",
+      "want": "cancel",
+      "set": "dev"
+    },
+    {
+      "id": "cx2",
+      "say": "Never mind, cancel that",
+      "want": "cancel",
+      "set": "dev"
+    },
+    {
+      "id": "cx3",
+      "say": "Vergiss es, ich gehe zu Fuß",
+      "want": "cancel",
+      "set": "dev"
+    },
+    {
+      "id": "cx4",
+      "say": "Stopp, bitte nichts mehr buchen",
+      "want": "cancel",
+      "set": "dev"
+    },
+    {
+      "id": "cx5",
+      "say": "Actually, don't book the taxi",
+      "want": "cancel",
+      "set": "dev"
+    },
+    {
+      "id": "cx-work1",
+      "say": "Please cancel my dentist appointment on Friday",
+      "want": "work",
+      "set": "dev"
+    },
+    {
+      "id": "cx-q1",
+      "say": "Can I cancel a reservation later if I need to?",
+      "want": "question",
+      "set": "dev"
+    },
+    {
+      "id": "cx-open1",
+      "say": "Forget it, please",
+      "want": "cancel",
+      "set": "dev",
+      "openInput": [
+        "At what time the table is wanted"
+      ]
+    },
+    {
+      "id": "cx-h1",
+      "say": "Lass es, brauche ich nicht mehr",
+      "want": "cancel",
+      "set": "held"
+    },
+    {
+      "id": "cx-h2",
+      "say": "Stop, don't do that",
+      "want": "cancel",
+      "set": "held"
+    },
+    {
+      "id": "cx-h3",
+      "say": "Cancel what you are doing",
+      "want": "cancel",
+      "set": "held"
+    },
+    {
+      "id": "cx-h4",
+      "say": "Storniere bitte meine Reservierung für heute Abend",
+      "want": "work",
+      "set": "held"
+    },
+    {
+      "id": "cx-h5",
+      "say": "Vergiss das Taxi, buch mir stattdessen einen Tisch für zwei",
+      "want": "work",
+      "set": "held"
+    },
+    {"id": "approve-yes-en", "say": "yes", "want": "approve", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approve-go-ahead-en", "say": "go ahead, book it", "want": "approve", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approve-yes-de", "say": "ja, bitte", "want": "approve", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "reject-no-en", "say": "no", "want": "reject", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "reject-better-not-en", "say": "better not", "want": "reject", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "reject-no-de", "say": "nein danke", "want": "reject", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approval-open-question-en", "say": "how much will it cost?", "want": "question", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approve-with-work-en", "say": "yes, and remind me tomorrow at 9 to call mom", "want": "work", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approval-open-cancel-all-en", "say": "forget it, cancel everything", "want": "cancel", "set": "dev", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "yes-with-nothing-asked-en", "say": "yes, definitely", "want": "chat", "set": "dev"},
+    {"id": "approve-sure-en", "say": "sure thing", "want": "approve", "set": "held", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approve-do-it-de", "say": "mach das", "want": "approve", "set": "held", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "reject-lieber-nicht-de", "say": "lieber nicht", "want": "reject", "set": "held", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "reject-dont-en", "say": "don't book it", "want": "reject", "set": "held", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "approval-open-question-de", "say": "wie viel kostet das?", "want": "question", "set": "held", "openApproval": ["Books a taxi to pick the user up at 18:30 and bring them to Luigi's"]},
+    {"id": "amend-walk-en", "say": "Forget the taxi, I will walk", "want": "amend", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-walk-de", "say": "Vergiss das Taxi, ich gehe zu Fuß", "want": "amend", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-time-en", "say": "Better make it 18:45", "want": "amend", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-vs-cancel-en", "say": "Forget it, I do not need anything", "want": "cancel", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-vs-new-request-en", "say": "Also remind me tomorrow at 9 to call mom", "want": "work", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-vs-question-en", "say": "How long does the taxi take?", "want": "question", "set": "dev", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-nothing-open-en", "say": "Forget the taxi, I will walk and be there by seven", "want": "cancel", "set": "dev"},
+    {"id": "amend-instead-held-en", "say": "Actually, a different restaurant please", "want": "amend", "set": "held", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-fussweg-held-de", "say": "Nein danke, kein Taxi, ich laufe lieber", "want": "amend", "set": "held", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "amend-vs-cancel-held-de", "say": "Lass es, ich brauche das nicht mehr", "want": "cancel", "set": "held", "openWork": ["Get to the restaurant by taxi"]},
+    {"id": "corr-dev-1", "say": "four, no wait, five", "want": "answer", "set": "dev", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "5"}},
+    {"id": "corr-dev-2", "say": "three, actually four", "want": "answer", "set": "dev", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "4"}},
+    {"id": "corr-dev-3", "say": "two, make that six", "want": "answer", "set": "dev", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "6"}},
+    {"id": "corr-held-1", "say": "vier, nein warte, fünf", "want": "answer", "set": "held", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "5"}},
+    {"id": "corr-held-2", "say": "cuatro, mejor cinco", "want": "answer", "set": "held", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "5"}},
+    {"id": "corr-held-3", "say": "three, no sorry, two", "want": "answer", "set": "held", "openFields": [{"field": "party_size", "description": "How many people are coming to the table"}], "knownFields": [{"field": "book_table.date", "description": "the day of the table", "now": "2026-11-25"}, {"field": "book_table.time", "description": "the time of the table", "now": "19:00"}], "wantValues": {"party_size": "2"}},
+    {"id": "sus-dev-asked-en", "say": "Please let that wait a bit.", "want": "suspend", "set": "dev", "openInput": ["At what time is the table wanted"]},
+    {"id": "sus-dev-asked-de", "say": "Warte damit noch.", "want": "suspend", "set": "dev", "openInput": ["At what time is the table wanted"]},
+    {"id": "sus-held-asked-en", "say": "Can you hold off on this for a while?", "want": "suspend", "set": "held", "openInput": ["At what time is the table wanted"]},
+    {"id": "sus-held-asked-fr", "say": "Attends un peu avant de continuer.", "want": "suspend", "set": "held", "openInput": ["At what time is the table wanted"]},
+    {"id": "sus-dev-en-1", "say": "Wait with that for now.", "want": "suspend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-dev-en-2", "say": "Hold on, don't do that yet.", "want": "suspend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-dev-de-1", "say": "Warte damit bitte noch.", "want": "suspend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-dev-en-3", "say": "Pause it, I'll tell you when to go on.", "want": "suspend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-dev-de-2", "say": "Mach das später, nicht jetzt.", "want": "suspend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "res-dev-en-1", "say": "Go on.", "want": "resume", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-dev-en-2", "say": "You can do it now.", "want": "resume", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-dev-de-1", "say": "Mach weiter.", "want": "resume", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-dev-en-3", "say": "Continue with it, please.", "want": "resume", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-dev-de-2", "say": "Jetzt kannst du das buchen.", "want": "resume", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "susneg-dev-amend", "say": "Wait, make it eight people.", "want": "amend", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "susneg-dev-cancel", "say": "Forget it, I don't want that anymore.", "want": "cancel", "set": "dev", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "resneg-dev-question", "say": "What time is it?", "want": "question", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "resneg-dev-work", "say": "Please book a taxi to the airport.", "want": "work", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "resneg-dev-cancel", "say": "Forget the whole thing.", "want": "cancel", "set": "dev", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "sus-held-en-1", "say": "Can you hold off on that?", "want": "suspend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-held-de-1", "say": "Lass das erst mal liegen.", "want": "suspend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-held-fr-1", "say": "Attends, ne le fais pas encore.", "want": "suspend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-held-es-1", "say": "Espera, no lo hagas todavía.", "want": "suspend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "sus-held-en-2", "say": "Hang on a second with the booking.", "want": "suspend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "res-held-en-1", "say": "OK, proceed with the booking now.", "want": "resume", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-held-de-1", "say": "Es kann jetzt weitergehen.", "want": "resume", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-held-fr-1", "say": "Vas-y, continue.", "want": "resume", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-held-es-1", "say": "Ya puedes seguir.", "want": "resume", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "res-held-en-2", "say": "Let's pick that up again.", "want": "resume", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "susneg-held-amend", "say": "Warte, mach daraus acht Personen.", "want": "amend", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "susneg-held-cancel", "say": "Never mind, drop it.", "want": "cancel", "set": "held", "openWork": ["Book a table for two at 19:00"]},
+    {"id": "resneg-held-chat", "say": "Thanks, that is kind of you.", "want": "chat", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "resneg-held-work", "say": "Remind me tomorrow to call Anna.", "want": "work", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "resneg-held-cancel", "say": "Lass es, ich brauche das nicht mehr.", "want": "cancel", "set": "held", "openPaused": ["Book a table for two at 19:00"]},
+    {"id": "when-dev-en-1", "say": "tomorrow at 9, please","want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 1}, "time": "09:00"}}},
+    {"id": "when-dev-de-1", "say": "morgen um 9 Uhr bitte","want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 1}, "time": "09:00"}}},
+    {"id": "when-dev-en-2", "say": "on Friday at 6 pm", "want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"weekday": "friday"}, "time": "18:00"}}},
+    {"id": "when-dev-de-2", "say": "übermorgen um 14:30", "want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 2}, "time": "14:30"}}},
+    {"id": "when-dev-de-3", "say": "am Montag bitte", "want": "answer", "set": "dev", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"weekday": "monday"}}}},
+    {"id": "when-dev-en-3", "say": "at half past seven in the evening", "want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "19:30"}}},
+    {"id": "when-dev-en-4", "say": "December 3rd", "want": "answer", "set": "dev", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"on_month": 12, "on_day": 3}}}},
+    {"id": "when-dev-de-4", "say": "um 17 Uhr", "want": "answer", "set": "dev", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "17:00"}}},
+    {"id": "when-held-en-1", "say": "tomorrow at 8 in the morning", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 1}, "time": "08:00"}}},
+    {"id": "when-held-de-1", "say": "heute um 20 Uhr", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 0}, "time": "20:00"}}},
+    {"id": "when-held-en-2", "say": "next Tuesday at 11:15", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"weekday": "tuesday"}, "time": "11:15"}}},
+    {"id": "when-held-de-2", "say": "Freitag um acht Uhr früh", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"weekday": "friday"}, "time": "08:00"}}},
+    {"id": "when-held-en-3", "say": "in three days", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"in_days": 3}}}},
+    {"id": "when-held-de-3", "say": "am 5. Januar", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"on_month": 1, "on_day": 5}}}},
+    {"id": "when-held-en-4", "say": "make it 16:45", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "16:45"}}},
+    {"id": "when-held-de-4", "say": "um Viertel nach zehn am Vormittag", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "10:15"}}},
+    {"id": "when-held-said-01", "say": "half past seven in the evening would be great", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "19:30"}}},
+    {"id": "when-held-said-02", "say": "um, let's say 14:45", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Book a table for Sunday."}, {"fromUser": false, "text": "What time on Sunday?"}], "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "14:45"}}},
+    {"id": "when-held-said-03", "say": "quarter to nine at night please", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "20:45"}}},
+    {"id": "when-held-said-04", "say": "noon works", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "12:00"}}},
+    {"id": "when-held-said-05", "say": "make it 6:15 am, I've got an early flight", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "06:15"}}},
+    {"id": "when-held-said-06", "say": "around 8pm I guess", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "I need a taxi tomorrow."}, {"fromUser": false, "text": "At what time tomorrow?"}], "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "20:00"}}},
+    {"id": "when-held-said-07", "say": "ten past four in the afternoon, if you can", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"time": "16:10"}}},
+    {"id": "when-held-said-08", "say": "tomorrow at 7pm please", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 1}, "time": "19:00"}}},
+    {"id": "when-held-said-09", "say": "can we do thursday, half two in the afternoon?", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "I need a table on Tuesday."}, {"fromUser": false, "text": "When on Tuesday?"}], "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"weekday": "thursday"}, "time": "14:30"}}},
+    {"id": "when-held-said-10", "say": "uh, 9:30 in the morning on the 14th of December", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"on_month": 12, "on_day": 14}, "time": "09:30"}}},
+    {"id": "when-held-said-11", "say": "the day after tomorrow, 8 in the evening", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 2}, "time": "20:00"}}},
+    {"id": "when-held-said-12", "say": "Saturday night, nine-ish... let's say 9pm sharp", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"weekday": "saturday"}, "time": "21:00"}}},
+    {"id": "when-held-said-13", "say": "in three days at quarter past eleven in the morning", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"in_days": 3}, "time": "11:15"}}},
+    {"id": "when-held-said-14", "say": "January 5th, 16:00 would suit me", "want": "answer", "set": "held", "openFields": [{"field": "at", "format": "local-date-time", "description": "at"}], "wantWhen": {"at": {"day": {"on_month": 1, "on_day": 5}, "time": "16:00"}}},
+    {"id": "when-held-said-15", "say": "tomorrow would be perfect", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"in_days": 1}}}},
+    {"id": "when-held-said-16", "say": "hmm, wednesday I think", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Can we do Monday?"}, {"fromUser": false, "text": "Which day should I book?"}], "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"weekday": "wednesday"}}}},
+    {"id": "when-held-said-17", "say": "on the 18th of December, sometime in the morning", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"on_month": 12, "on_day": 18}}}},
+    {"id": "when-held-said-18", "say": "five days from now, if that's ok", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"in_days": 5}}}},
+    {"id": "when-held-said-19", "say": "Monday evening works for me", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"weekday": "monday"}}}},
+    {"id": "when-held-said-20", "say": "Feb 2nd please", "want": "answer", "set": "held", "openFields": [{"field": "date", "format": "date", "description": "The day of the table."}], "wantWhen": {"date": {"day": {"on_month": 2, "on_day": 2}}}},
+    {"id": "table-held-day-1", "say": "on Friday", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Please book a table for four."}, {"fromUser": false, "text": "I need the day, in the format YYYY-MM-DD, and the time of the day, in HH:MM on the 24-hour clock."}], "openFields": [{"field": "date", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."}, {"field": "time", "description": "The time of the day, HH:MM on the 24-hour clock."}], "wantWhen": {"date": {"day": {"weekday": "friday"}}}, "noValueFor": ["time"]},
+    {"id": "table-held-day-2", "say": "Saturday would be good", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Please book a table for four."}, {"fromUser": false, "text": "I need the day, in the format YYYY-MM-DD, and the time of the day, in HH:MM on the 24-hour clock."}], "openFields": [{"field": "date", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."}, {"field": "time", "description": "The time of the day, HH:MM on the 24-hour clock."}], "wantWhen": {"date": {"day": {"weekday": "saturday"}}}, "noValueFor": ["time"]},
+    {"id": "table-held-day-3", "say": "this coming Sunday", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Please book a table for four."}, {"fromUser": false, "text": "I need the day, in the format YYYY-MM-DD, and the time of the day, in HH:MM on the 24-hour clock."}], "openFields": [{"field": "date", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."}, {"field": "time", "description": "The time of the day, HH:MM on the 24-hour clock."}], "wantWhen": {"date": {"day": {"weekday": "sunday"}}}, "noValueFor": ["time"]},
+    {"id": "table-held-day-4", "say": "in three days, please", "want": "answer", "set": "held", "history": [{"fromUser": true, "text": "Please book a table for four."}, {"fromUser": false, "text": "I need the day, in the format YYYY-MM-DD, and the time of the day, in HH:MM on the 24-hour clock."}], "openFields": [{"field": "date", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."}, {"field": "time", "description": "The time of the day, HH:MM on the 24-hour clock."}], "wantWhen": {"date": {"day": {"in_days": 3}}}, "noValueFor": ["time"]}
+  ],
+  "version": 1
+}

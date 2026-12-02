@@ -1,0 +1,186 @@
+{{- /* Homepage. Copy: data/home.yaml. Maturity: data/maturity.yaml. */ -}}
+{{- $h := site.Data.home -}}
+{{- $repo := site.Params.github_repo -}}
+
+<section class="band band--hero-midnight hero hero--premium" id="top">
+  <div class="band__inner hero__grid hero__grid--premium">
+    <div class="hero__copy">
+      <p class="eyebrow eyebrow--prompt">{{ $h.hero.eyebrow }}</p>
+      <h1>{{ $h.hero.title_lead }} <span class="accent accent--periwinkle">{{ $h.hero.title_accent }}</span></h1>
+      <p class="hero__lead">{{ $h.hero.lead }}</p>
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="{{ $h.hero.primary.url | relURL }}">{{ $h.hero.primary.label }}</a>
+        <a class="btn" href="{{ $h.hero.secondary.url | relURL }}">{{ $h.hero.secondary.label }}</a>
+        <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">GitHub</a>
+      </div>
+      <p class="hero__trust"><span class="hero__status">{{ $h.hero.status }}</span> {{ $h.hero.note }} <a href="{{ $h.hero.note_link.url | relURL }}">{{ $h.hero.note_link.label }} →</a></p>
+    </div>
+    <figure class="hero__visual hero__visual--xp">
+      {{ partial "diagrams/exploded-robotelos.html" . }}
+    </figure>
+  </div>
+</section>
+
+<section class="band band--persona" id="start" aria-labelledby="start-title">
+  <div class="band__inner">
+    <h2 class="persona-strip__title" id="start-title">{{ $h.personas.title }}</h2>
+    <ul class="persona-strip">
+      {{- range $h.personas.items }}
+      <li>
+        <a class="persona-strip__item" href="{{ .cta.url | relURL }}">
+          <span class="persona-strip__who">{{ .who }}</span>
+          <span class="persona-strip__q">{{ .question }}</span>
+          <span class="persona-strip__cta">{{ .cta.label }} →</span>
+        </a>
+      </li>
+      {{- end }}
+    </ul>
+  </div>
+</section>
+
+{{ partial "home/jump-nav.html" . }}
+
+<section class="band band--paper" id="why-robotelos">
+  <div class="band__inner feature-row">
+    <div class="feature-row__copy">
+      <p class="section-kicker section-kicker--ink">{{ $h.why.kicker }}</p>
+      <h2 class="h2--ink">{{ $h.why.title }}</h2>
+      {{- range $h.why.paragraphs }}
+      <p class="band__lead band__lead--ink">{{ . }}</p>
+      {{- end }}
+      <p><a href="{{ $h.why.story_link.url | relURL }}">{{ $h.why.story_link.label }} →</a></p>
+    </div>
+    <figure class="feature-row__media feature-row__media--venn">
+      {{ partial "diagrams/venn-robotelos.html" . }}
+      <figcaption class="venn__caption">{{ $h.why.venn_caption }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+{{- $t := $h.thinking }}
+<section class="band" id="how-it-thinks" aria-labelledby="thinking-title">
+  <div class="band__inner">
+    <p class="section-kicker">{{ $t.kicker }}</p>
+    <h2 id="thinking-title">{{ $t.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $t.lead }}</p>
+
+    <ol class="layers">
+      {{- range $i, $l := $t.layers }}
+      <li class="layer layer--{{ $l.key }}">
+        <p class="layer__step">Layer {{ add $i 1 }}</p>
+        <h3 class="layer__name">{{ $l.name }}</h3>
+        <p class="layer__question">{{ $l.question }}</p>
+        <dl class="layer__examples">
+          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "robot" }}In a robot</dt><dd>{{ $l.robot }}</dd></div>
+          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "game" }}In a game</dt><dd>{{ $l.game }}</dd></div>
+          <div class="layer__example layer__example--robotelos"><dt>{{ partial "home/story-icon.html" "robotelos" }}In Robotelos</dt><dd>{{ $l.robotelos }}</dd></div>
+        </dl>
+      </li>
+      {{- end }}
+    </ol>
+    <p class="layers__loop"><span aria-hidden="true">↺</span> {{ $t.loop }}</p>
+
+    <div class="layers__adds">
+      <p class="layers__adds-title">{{ $t.adds_title }}</p>
+      <ul>
+        {{- range $t.adds }}<li>{{ . }}</li>{{ end }}
+      </ul>
+    </div>
+
+    <p class="layers__status">{{ partial "marketing/maturity.html" $t.maturity }} {{ $t.status }}</p>
+    <p class="band__more band__more--center">
+      {{- range $j, $l := $t.links }}
+      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+      {{- end }}
+    </p>
+  </div>
+</section>
+
+<section class="band band--paper" id="platform">
+  <div class="band__inner">
+    <p class="section-kicker section-kicker--ink">{{ $h.activities.kicker }}</p>
+    <h2 class="h2--ink">{{ $h.activities.title }}</h2>
+    <p class="band__lead band__lead--center band__lead--ink">{{ $h.activities.lead }}</p>
+    {{ partial "marketing/steps.html" (dict "items" $h.activities.items "focal" $h.activities.focal "label" "Platform activities") }}
+  </div>
+</section>
+
+{{- $d := $h.demo }}
+{{- $half := div (len $d.steps) 2 }}
+<section class="band band--alt" id="demo" aria-labelledby="demo-title">
+  <div class="band__inner">
+    <p class="section-kicker">{{ $d.kicker }}</p>
+    <h2 id="demo-title">{{ $d.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $d.lead }}</p>
+
+    <div class="story" style="--story-steps: {{ len $d.steps }}">
+      <div class="story__acts" aria-hidden="true">
+        {{- range $d.acts }}<p class="story__act">{{ . }}</p>{{ end }}
+      </div>
+      <div class="story__board">
+        <div class="story__lanes" aria-hidden="true">
+          <span class="story__lane">You</span>
+          <span class="story__lane story__lane--goal">Goal</span>
+          <span class="story__lane">Robotelos</span>
+        </div>
+        <ol class="story__steps">
+          {{- range $i, $s := $d.steps }}
+          {{- $off := eq $s.you.icon "offline" }}
+          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}"
+            {{- if eq $i 0 }} data-act="{{ index $d.acts 0 }}"{{ else if eq $i $half }} data-act="{{ index $d.acts 1 }}"{{ end }}>
+            <div class="story__you">
+              <span class="story__num">{{ add $i 1 }}</span>
+              {{ partial "home/story-icon.html" $s.you.icon }}
+              <h3>{{ $s.you.title }}</h3>
+              <p>{{ $s.you.text }}</p>
+            </div>
+            <div class="story__thread" aria-hidden="true"><span class="story__node"></span></div>
+            <div class="story__robotelos{{ with $s.robotelos.tone }} story__robotelos--{{ . }}{{ end }}">
+              <h3><span class="visually-hidden">Robotelos: </span>{{ $s.robotelos.title }}</h3>
+              <p>{{ $s.robotelos.text }}</p>
+            </div>
+          </li>
+          {{- end }}
+        </ol>
+      </div>
+      <p class="story__goal"><span class="story__goal-label">The goal, from start to finish</span> {{ $d.goal }}</p>
+      <p class="fineprint story__note">{{ $d.note }}</p>
+    </div>
+
+    <p class="band__more band__more--center">
+      {{- range $j, $l := $d.links }}
+      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+      {{- end }}
+    </p>
+  </div>
+</section>
+
+<span class="section-scroll-target" id="developers-home" aria-hidden="true"></span>
+<section class="band" aria-labelledby="developers-home-title">
+  <div class="band__inner">
+    <p class="section-kicker">{{ $h.developers.kicker }}</p>
+    <h2 id="developers-home-title">{{ $h.developers.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $h.developers.lead }}</p>
+    <div class="dev-home-code dev-home-code--mascot">
+      {{ partial "marketing/robotelos-gopher.html" (dict "pose" "laptop" "class" "gopher--lean" "alt" "") }}
+      {{ partial "marketing/dev-snippets.html" "home" }}
+      <p class="fineprint">{{ $.RenderString $h.developers.note }}</p>
+    </div>
+    <p class="band__more band__more--center">
+      <a class="btn btn--primary" href="{{ $h.developers.cta.url | relURL }}">{{ $h.developers.cta.label }}</a>
+      <a class="btn" href="{{ "docs/build/examples/" | relURL }}">Examples</a>
+    </p>
+  </div>
+</section>
+
+<section class="band band--closing" id="closing">
+  <div class="band__inner band__inner--narrow">
+    {{ partial "marketing/robotelos-gopher.html" (dict "pose" "celebrate" "class" "gopher--closing" "alt" "") }}
+    <h2>{{ $h.closing.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $h.closing.lead }}</p>
+    <div class="hero__cta hero__cta--center">
+      <a class="btn btn--primary" href="{{ $h.closing.cta.url | relURL }}">{{ $h.closing.cta.label }}</a>
+      <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">View on GitHub</a>
+    </div>
+  </div>
+</section>

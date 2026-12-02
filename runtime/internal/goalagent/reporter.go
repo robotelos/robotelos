@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package goalagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/narrator"
+)
+
+// Reporter is the engine's provider for the system capability conversation.post: it
+// has the narrator write a message from the facts in the input and appends it to the
+// conversation as a message from the agent. The event id comes from the Operation, so
+// posting twice (a retry after a crash) appends one message; Lookup is the evidence
+// the engine uses to resolve an unknown outcome. The text is never part of the input:
+// it is written at posting time, from facts.
+type Reporter struct {
+	Conversations store.Store
+	Narrator      *narrator.Narrator
+	// Progress, when set, is told that the result is being posted, so that no status line
+	// for this run is sent after it.
+	Progress *ProgressEmitter
+	// ComposeTimeout bounds the writing of one message over all attempts of the model; zero sets no
+	// limit of its own. Posting is not bounded by it.
+	ComposeTimeout time.Duration
+}
+
+var _ engine.Provider = Reporter{}
+
+type postInput struct {
+	ConversationID string          `json:"conversation_id"`
+	AgentID        string          `json:"agent_id"`
+	EventID        string          `json:"event_id"`
+	Facts          []narrator.Fact `json:"facts"`
+}
+
+// Invoke implements engine.Provider.
+func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
+	var in postInput
+	if err := json.Unmarshal(c.Input, &in); err != nil || in.ConversationID == "" || in.EventID == "" || len(in.Facts) == 0 {
+		return nil, errors.New("goalagent: bad conversation.post input")
+	}
+	if r.Narrator == nil {
+		return nil, errors.New("goalagent: the reporter has no narrator")
+	}
+	done := json.RawMessage(`{"event_id":"` + in.EventID + `"}`)
+	if posted, err := r.has(ctx, in); err != nil || posted {
+		return done, err // an earlier attempt posted it
+	}
+	// No transaction is open while the model writes.
+	r.Progress.Close(in.ConversationID)
+	msg, err := r.compose(ctx, in.Facts)
+	if err != nil {
+		// A run that stopped by itself, and a question for approval, are told even if no model can write them: the person is not
+		// to wait for nothing. Every other report waits for a model and is made again.
+		text, ok := fixedSentence(in.Facts)
+		if !ok {
+			return nil, fmt.Errorf("goalagent: write the message for %s: %w", in.ConversationID, err)
+		}
+		msg = narrator.Message{Text: text}
+	}
+	err = r.Conversations.Update(ctx, in.ConversationID, func(tx store.Tx) error {
+		if tx.HasEvent(in.EventID) {
+			return nil
+		}
+		sender := ""
+		for id, m := range tx.Members() {
+			if m.Kind == "agent" && m.AgentID == in.AgentID && m.Membership == "join" {
+				sender = id
+				break
+			}
+		}
+		if sender == "" {
+			return errors.New("the agent is not in the conversation")
+		}
+		content, err := json.Marshal(protocol.MessageContent{
+			Parts: []protocol.Part{protocol.TextPart(msg.Text)},
+			Agent: &protocol.AgentRef{AgentID: in.AgentID},
+		})
+		if err != nil {
+			return fmt.Errorf("encode the report: %w", err)
+		}
+		_, err = tx.Append("", "", []protocol.Event{{
+			EventID: in.EventID, ConversationID: in.ConversationID, Type: protocol.TypeMessage, Sender: sender,
+			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Content: content,
+		}})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("goalagent: post to %s: %w", in.ConversationID, err)
+	}
+	return done, nil
+}
+
+// compose writes the message within ComposeTimeout; the caller posts it on its own context.
+func (r Reporter) compose(ctx context.Context, facts []narrator.Fact) (narrator.Message, error) {
+	if r.ComposeTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, r.ComposeTimeout)
+		defer cancel()
+	}
+	return r.Narrator.Compose(ctx, narrator.Input{Facts: facts})
+}
+
+func (r Reporter) has(ctx context.Context, in postInput) (bool, error) {
+	found := false
+	err := r.Conversations.View(ctx, in.ConversationID, func(rd store.Reader) error {
+		found = rd.HasEvent(in.EventID)
+		return nil
+	})
+	return found, err
+}
+
+// Lookup implements engine.Provider.
+func (r Reporter) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, bool, error) {
+	var in postInput
+	if err := json.Unmarshal(c.Input, &in); err != nil {
+		return nil, false, errors.New("goalagent: bad conversation.post input")
+	}
+	found, err := r.has(ctx, in)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	out, _ := json.Marshal(map[string]string{"event_id": in.EventID})
+	return out, true, nil
+}
+
+// fixedSentence is the fixed sentence for a fact that the person must not be left without (a run
+// that stopped, a question for approval) among the facts, if there is one.
+func fixedSentence(facts []narrator.Fact) (string, bool) {
+	for _, f := range facts {
+		if text, ok := narrator.Fallback(f); ok {
+			return text, true
+		}
+	}
+	return "", false
+}

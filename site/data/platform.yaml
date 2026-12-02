@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Platform page copy. Presentation: layouts/partials/platform/sections.html.
+
+hero:
+  eyebrow: "Platform"
+  title: "Distributed infrastructure for durable, connected agents"
+  lead: "Robotelos is the infrastructure for building, running, connecting and operating AI agents across applications, protocols and environments."
+
+overview:
+  title: "What Robotelos provides"
+  lead: "Four responsibilities that agent applications usually rebuild for themselves, in one open platform with clear boundaries between them."
+  points:
+    - { title: "Durable execution", text: "Accepted work is recorded before it acts and resumes after a restart.", url: "#durable" }
+    - { title: "Goal-oriented orchestration", text: "Models propose; code validates, schedules and verifies.", url: "#orchestrate" }
+    - { title: "Real-time interaction", text: "One conversation, followed by every client, resumable from any point.", url: "#connect" }
+    - { title: "Control plane and fleets", text: "Define centrally; run in every cluster, out to the edge.", url: "#fleets" }
+  maturity_title: "What is available today"
+  maturity_lead: "Robotelos is moving fast. Here is what you can use today, what you can try, and what comes next."
+
+sections:
+  - id: durable
+    kicker: "Agent runtime and durable execution"
+    title: "Your agents should outlive their processes."
+    lead: "The engine separates the logical execution of an agent from the process that happens to run it."
+    points:
+      - "Only one worker owns a run at a time. It holds a lease, and a fence stops an older worker from committing after a newer one took over."
+      - "Every call to the outside world is written down and authorized before it is sent, under a key that stays the same when it is retried."
+      - "If a worker dies mid-call, the outcome is marked unknown. The replacement asks the provider what happened instead of sending the call again."
+      - "Waiting for an approval or an answer is recorded work. It survives restarts and does not hold a worker."
+    caveat: "Durability keeps accepted work alive; it cannot make a wrong plan right. A repeated request is safe when the provider recognizes its key, and Robotelos checks with the provider when it is not."
+    maturity: [durable-engine, durable-conversations]
+    illustration: "durable-execution"
+    alt: "A worker fails, the old worker is fenced, and a replacement resumes from the recorded operation"
+    links:
+      - { label: "Execution model", url: "docs/concepts/execution-model/" }
+      - { label: "Commands and receipts", url: "docs/concepts/commands-and-receipts/" }
+  - id: orchestrate
+    kicker: "Goal-oriented orchestration"
+    title: "From instructions to outcomes."
+    lead: "Use AI where intelligence is needed. Use software where decisions can be made deterministically."
+    points:
+      - "Goal Manager: remembers each goal, checks whether it is met, and lets it wait, continue or stop on its own."
+      - "Task Planner: the model proposes a plan in a fixed format. Code checks it, for example that dates make sense and values come from your request, before it becomes the plan."
+      - "Behavior Tree: decides which step runs now and which one waits, based on recorded outcomes only."
+      - "Approvals and missing inputs are tracked as open questions, tied to the exact action and with an expiry."
+    caveat: "Plans are small today, up to three planned steps. Next: a ReAct strategy with the same protections, so you can compare both on the same work."
+    maturity: [goal-orchestration, react-strategy, capability-resources]
+    illustration: "goal-orchestration"
+    alt: "User intent becomes a goal, a validated plan, approved actions and a verified outcome"
+    links:
+      - { label: "Goals and planning", url: "docs/concepts/goals-and-planning/" }
+      - { label: "Approvals", url: "docs/concepts/approvals/" }
+  - id: connect
+    kicker: "Real-time interaction"
+    title: "One conversation. Every connected client."
+    lead: "A client screen is a projection of shared state, never an independent authority."
+    points:
+      - "The same messages over HTTP with Server-Sent Events, WebSocket and gRPC, checked by one end-to-end test suite."
+      - "Each conversation is one numbered stream. A client that reconnects continues where it stopped, or takes a fresh snapshot."
+      - "Every command has an id and gets a receipt, so sending it again after a dropped connection is safe."
+      - "Approvals appear as interactive cards (A2UI). Only the first valid answer counts, and an outdated one is refused."
+    caveat: "Next: real-time audio and video over the protocol, and adapters for A2A and AG-UI."
+    maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
+    illustration: "multi-client-sync"
+    alt: "Web, mobile and voice clients follow one authoritative conversation stream"
+    links:
+      - { label: "Conversations", url: "docs/concepts/conversations/" }
+      - { label: "Multi-client", url: "docs/concepts/multi-client/" }
+      - { label: "Specification", url: "docs/specification/" }
+  - id: fleets
+    kicker: "Control plane and fleets, out to the edge"
+    title: "Define centrally. Run at the edge."
+    lead: "One control plane decides what should run. Each fleet is a cluster you choose (a cloud region, your data centre or a site behind a firewall) with its own runtime, database and Fleet Agent."
+    points:
+      - "Live conversations stay in the fleet. Gateway, engine and database run next to the people and systems they serve; only management traffic reaches the control plane."
+      - "The Fleet Agent only dials out. It works behind a firewall, the control plane holds no credentials for the fleet, and an optional client certificate binds each agent to its fleet. gRPC first, plain HTTP where a proxy blocks it."
+      - "When the link drops, the fleet keeps running the release it has. When it returns, the agent catches up with the latest desired state. Tested with network partitions, lossy links and killed pods."
+      - "Versions are fixed and identified by a digest that each fleet checks before it applies one. robotelos apply -f is safe to repeat; rollouts go out at once, as a canary or blue/green."
+      - "One Helm chart installs the Fleet Agent and the runtime operator. Runtime pools are shared; there is no workload per agent."
+    caveat: "Fleets run on Kubernetes today. A rollout reaches each fleet's release store; next, gateways and engines serve the released version directly."
+    maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
+    illustration: "distributed-fleets"
+    alt: "A control plane with Fleet Agents and runtimes in several clusters"
+    links:
+      - { label: "How fleet sync works", url: "docs/concepts/fleets/how-it-works/" }
+      - { label: "Transports", url: "docs/concepts/fleets/transports/" }
+      - { label: "Operate fleets", url: "docs/operate/operate-fleets/" }
+
+architecture:
+  title: "Architecture"
+  lead: "Two planes, separate databases, and replaceable parts at every edge."
+  points:
+    - { title: "Control plane", text: "The Control API for agents, versions, rollouts, models, prompts, skills and MCP servers. Its own PostgreSQL database. Reached by the web console, the CLI and an MCP server." }
+    - { title: "Data plane", text: "One binary with a gateway role for conversations and an engine role for execution. Its own database, shared by replicas." }
+    - { title: "Fleet Agents", text: "Small management processes that connect each data plane to the control plane by pulling desired state." }
+    - { title: "Replaceable edges", text: "Models, providers, hosts and transports each sit behind a small interface, so you can swap one without touching the rest." }
+  ownership: "Robotelos owns goals, executions and their attempts, authorization, external actions and the results your customers see. A host process is where work runs, never what identifies it."
+  links:
+    - { label: "Architecture concepts", url: "docs/concepts/architecture/" }
+    - { label: "Deployment guides", url: "docs/deploy/" }
+  cta: { label: "Read the architecture documentation", url: "docs/concepts/architecture/" }

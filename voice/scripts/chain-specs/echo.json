@@ -1,0 +1,13 @@
+{
+  "id": "echo-book-table",
+  "version": 1,
+  "use_case": "voice chain against the echoing mock agent",
+  "goal": "the words arrive and are answered",
+  "persona": {"name": "Alice"},
+  "start": {"say": "Book a table for two", "intent": "chat"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_said", "value": "You said: Book a table for two"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 60}
+}

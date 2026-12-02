@@ -1,0 +1,173 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Capability maturity shown on the marketing pages. One entry per claim; pages
+# refer to an entry by key through layouts/_partials/marketing/maturity.html.
+#
+#   available     Built, on a running path, and reachable through the quickstart,
+#                 an example or a documented guide.
+#   experimental  Built and tested, but limited, not wired into every running
+#                 role, or not yet verified on a live cluster.
+#   planned       Designed or on the roadmap; not available.
+#
+# Evidence is a repository path or document. Re-check an entry against
+# docs/architecture/robotelos-agent/ROBOTELOS-AGENT-CURRENT-STATE.md and
+# docs/architecture/protocol-slices.md before changing its level.
+
+levels:
+  available:
+    label: "Available"
+    class: "badge--verified"
+  experimental:
+    label: "Experimental"
+    class: "badge--experimental"
+  planned:
+    label: "Planned"
+    class: "badge--planned"
+
+items:
+  conversation-protocol:
+    name: "Conversation protocol over HTTP + SSE, WebSocket and gRPC"
+    level: available
+    note: "One message set over every transport; resume by cursor; command receipts."
+    evidence: "protocol/, docs/architecture/protocol-slices.md (slice 0a)"
+  multi-client:
+    name: "Multi-client synchronization and reconnect"
+    level: available
+    note: "Every client follows one ordered stream per conversation and resumes from its cursor."
+    evidence: "protocol/client/follow.go, protocol/e2e/stream_test.go"
+  approvals:
+    name: "Digest-bound human approvals"
+    level: available
+    note: "An answer applies to exactly the details shown; only the first valid answer counts."
+    evidence: "protocol/obligation.go, protocol-slices.md (slice 1)"
+  a2ui-surfaces:
+    name: "Generative UI surfaces for approvals (A2UI v1.0)"
+    level: available
+    note: "Approval obligations render as A2UI surfaces with a text fallback."
+    evidence: "protocol-slices.md (slice 1, Surface)"
+  durable-conversations:
+    name: "Durable conversations in PostgreSQL across gateway replicas"
+    level: available
+    note: "Replicas share one database; agent turns continue after a restart."
+    evidence: "site/content/docs/overview/status.md, runtime/internal/gateway"
+  go-sdks:
+    name: "Go client and server SDKs"
+    level: available
+    note: "Client SDK with reliable retries; server SDK to serve your own agent."
+    evidence: "protocol/client, protocol/server, docs/examples"
+  local-dev:
+    name: "Local development with robotelos dev"
+    level: available
+    note: "doctor, up, status, down: PostgreSQL in Docker, migrations and a gateway."
+    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+  declarative-resources:
+    name: "Declarative agents, versions, rollouts and promotions"
+    level: available
+    note: "robotelos apply -f for Agent, AgentVersion, AgentRollout, Evaluation, Environment; immediate, canary and blue/green rollouts."
+    evidence: "runtime/cmd/robotelos, runtime/internal/controlplane/{agents,deploy,reconcile}"
+  mcp-server:
+    name: "Control API as an MCP server"
+    level: available
+    note: "Authenticated MCP server over selected Control API services."
+    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+  opentelemetry:
+    name: "OpenTelemetry traces and metrics"
+    level: available
+    note: "Spans per claim and per operation; metrics for runs, operations, waits and model calls."
+    evidence: "runtime/internal/obs, otelsetup/"
+  tenant-isolation:
+    name: "Tenant isolation with PostgreSQL row-level security"
+    level: available
+    note: "Account-scoped data enforced in the database."
+    evidence: "docs/architecture/rls-multitenancy.md, db/"
+  identity-oidc:
+    name: "Sign-in through an OpenID Connect identity provider"
+    level: experimental
+    note: "Sign-in through your OIDC provider; local development keeps a token file."
+    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+  audit:
+    name: "Audit trail of control-plane changes"
+    level: available
+    note: "Changes through the Control API are recorded with who made them."
+    evidence: "api/proto/robotelos/controlplane/v1/platform.proto (service Audit)"
+  durable-engine:
+    name: "Durable execution engine with an operation ledger"
+    level: experimental
+    note: "Fenced claims; operations recorded before dispatch; a lost reply becomes UNKNOWN and is settled by provider evidence. Runs the built-in goal agent with built-in capabilities."
+    evidence: "runtime/internal/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  goal-orchestration:
+    name: "Goal Manager, Task Planner and Behavior Tree (goal_task strategy)"
+    level: experimental
+    note: "Model proposes a plan; code validates and compiles it. Plans of up to three steps today."
+    evidence: "runtime/internal/goals, runtime/internal/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  model-access:
+    name: "Model access through Genkit (Ollama, Azure)"
+    level: experimental
+    note: "One provider and one key per process."
+    evidence: "runtime/internal/models"
+  fleet-sync:
+    name: "Fleet Agents and desired-state fleet sync"
+    level: experimental
+    note: "Releases reach every fleet, verified by digest. Serving them on running gateways comes next."
+    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+  runtime-pools:
+    name: "Kubernetes runtime pools and operator"
+    level: experimental
+    note: "AgentRuntimePool custom resource and a runtime operator."
+    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+  substrate-host:
+    name: "Agent Substrate execution host adapter"
+    level: experimental
+    note: "Host agents on Kubernetes through Agent Substrate. Not yet tested on a live cluster."
+    evidence: "runtime/internal/execution/hosts/substrate, ADR 0022"
+  voice:
+    name: "Voice through a LiveKit voice gateway"
+    level: experimental
+    note: "Voice gateway and media lane, as a proof of concept."
+    evidence: "voice/, docs/architecture/voice-e2e-plan.md"
+  ts-sdk:
+    name: "TypeScript Control API client"
+    level: experimental
+    note: "Generated TypeScript client for the Control API."
+    evidence: "sdk/control-api-ts, docs/architecture/typescript-control-api-sdk.md"
+  serve-releases:
+    name: "Gateways and engines serve the released agent version"
+    level: planned
+    note: "Running gateways serve the agent version a rollout selects."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 1)"
+  react-strategy:
+    name: "ReAct strategy on the operation ledger"
+    level: planned
+    note: "A ReAct strategy with the same protections as the goal-oriented one."
+    evidence: "ADR 0020, ADR 0024, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 2)"
+  capability-resources:
+    name: "Capabilities and MCP tools as control-plane resources"
+    level: planned
+    note: "Declare capabilities as resources instead of building them into the engine."
+    evidence: "ADR 0019, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 3)"
+  execution-policy:
+    name: "Per-account execution policy"
+    level: planned
+    note: "Decide per account which capabilities an agent may use. Today every account may use all of them."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 4)"
+  interop-adapters:
+    name: "A2A and AG-UI adapters"
+    level: planned
+    note: "A2A and AG-UI adapters. Message parts already follow the A2A part model."
+    evidence: "protocol-slices.md (backlog item 10)"
+  realtime-media:
+    name: "Real-time audio and video over the conversation protocol"
+    level: planned
+    note: "Same messages over real-time transports."
+    evidence: "site/content/docs/project/roadmap.md"
+  sandbox-providers:
+    name: "WebAssembly and sandboxed execution providers"
+    level: planned
+    note: "Isolated sandboxes for tool code."
+    evidence: "ADR 0022, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 19)"
+  memory:
+    name: "Preferences and long-term memory"
+    level: planned
+    note: "Memory across goals and conversations. Facts are scoped to a goal today."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 16)"

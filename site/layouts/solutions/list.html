@@ -1,0 +1,30 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Solutions" "heroTitle" "One foundation. Many agent experiences." "heroLead" .Description "mascot" "present") }}
+  <section class="band band--paper" id="solutions">
+    <div class="band__inner">
+      <div class="solution-cards">
+        {{- range .Pages.ByWeight }}
+        <a class="solution-card" href="{{ .RelPermalink }}">
+          {{ partial "design-system/illustration.html" (dict "name" .Params.illustration "variant" "dark" "class" "ds-illustration solution-card__art" "alt" "") }}
+          <span class="solution-card__tag">{{ .Title }}</span>
+          <h2 class="solution-card__title">{{ .Params.headline }}</h2>
+          <p>{{ .Params.card }}</p>
+          <span class="solution-card__more">Read the scenario →</span>
+        </a>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+  <section class="band" id="by-role">
+    <div class="band__inner band__inner--narrow">
+      <h2>Building one of these?</h2>
+      <p class="band__lead band__lead--center">Developers start with the quickstart; architects start with the platform.</p>
+      <div class="hero__cta hero__cta--center">
+        <a class="btn btn--primary" href="{{ "docs/getting-started/quickstart/" | relURL }}">Build your first agent</a>
+        <a class="btn" href="{{ "platform/" | relURL }}">Explore the platform</a>
+      </div>
+    </div>
+  </section>
+</div>
+{{- end }}

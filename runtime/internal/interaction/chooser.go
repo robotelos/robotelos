@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package interaction
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/robotelos/robotelos/runtime/internal/prompts"
+)
+
+// Which piece of work (docs/architecture/robotelos-agent/DESIGN-MULTI-GOAL.md, section 6). When a wish (a stop, a wait, a go-on, a change) is
+// about one piece of work and the conversation has several open, the main interpreter is left as it is: a second, small question picks
+// one. The model copies a ref from a closed list that is made for this request, or says "none", and the code checks that the ref is one it
+// was offered. The code reads no word of the person's language.
+
+// None is the answer of the chooser that names no piece of work: the person is asked which.
+const None = "none"
+
+// ChooserPrompt is the version of the prompt of the chooser.
+var ChooserPrompt = prompts.WorkChooser().Ref()
+
+// Candidate is one piece of work the person might mean.
+type Candidate struct {
+	Ref       string // g1, g2: what the model copies
+	Objective string // in the words of the work
+	Status    string // ACTIVE, SUSPENDED, PLANNING or PAUSED
+}
+
+// ChooseRequest is what the chooser model is asked.
+type ChooseRequest struct {
+	PromptVersion string        `json:"promptVersion"`
+	SystemPrompt  string        `json:"systemPrompt"`
+	TurnText      string        `json:"turnText"`
+	History       []HistoryItem `json:"history,omitempty"`
+	Act           string        `json:"act"` // the act the interpreter found: CANCEL_WORK, SUSPEND_WORK, RESUME_WORK or AMEND_WORK
+	Candidates    []Candidate   `json:"candidates"`
+}
+
+// ChooserModel is one structured inference. Its answer is {"ref": "g1"} or {"ref": "none"}; the schema it is held to lists the refs of the
+// request (ChooseRefs).
+type ChooserModel interface {
+	Choose(ctx context.Context, req ChooseRequest) (json.RawMessage, error)
+}
+
+// Chooser picks the piece of work a wish is about.
+type Chooser struct {
+	Model      ChooserModel
+	MaxHistory int // default 4
+}
+
+// ChooseRefs is the closed set of answers for the candidates: their refs and None. It is the enum of the schema the model is held to.
+func ChooseRefs(candidates []Candidate) []string {
+	out := make([]string, 0, len(candidates)+1)
+	for _, c := range candidates {
+		out = append(out, c.Ref)
+	}
+	return append(out, None)
+}
+
+// Choose returns the ref of the piece of work the turn is about, or "" when the model names none. It asks at most twice; an answer that is
+// not one of the refs it was offered is no answer. With fewer than two candidates there is nothing to choose and it is an error to ask.
+func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryItem, act string, candidates []Candidate) (string, error) {
+	if len(candidates) < 2 {
+		return "", errors.New("interaction: a choice needs at least two pieces of work")
+	}
+	maxHist := c.MaxHistory
+	if maxHist <= 0 {
+		maxHist = 4
+	}
+	if len(history) > maxHist {
+		history = history[len(history)-maxHist:]
+	}
+	bounded := make([]HistoryItem, len(history))
+	for i, h := range history {
+		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
+	}
+	req := ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates}
+	allowed := ChooseRefs(candidates)
+	var last error
+	for range 2 {
+		raw, err := c.Model.Choose(ctx, req)
+		if err != nil {
+			last = fmt.Errorf("%w: %w", ErrUnavailable, err)
+			continue
+		}
+		var out struct {
+			Ref string `json:"ref"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil || !slices.Contains(allowed, out.Ref) {
+			last = fmt.Errorf("%w: %q is not one of %v", ErrBadOutput, strings.TrimSpace(string(raw)), allowed)
+			continue
+		}
+		if out.Ref == None {
+			return "", nil
+		}
+		return out.Ref, nil
+	}
+	return "", last
+}
+
+// RenderChoose is what the model reads: the history, the works and the turn as data (escaped), and the act that was found.
+func RenderChoose(req ChooseRequest) string {
+	var b strings.Builder
+	if len(req.History) > 0 {
+		b.WriteString("<conversation>\n")
+		for _, h := range req.History {
+			role := "assistant"
+			if h.FromUser {
+				role = "user"
+			}
+			fmt.Fprintf(&b, "<message role=%q>%s</message>\n", role, escape(h.Text))
+		}
+		b.WriteString("</conversation>\n")
+	}
+	b.WriteString("<works>\n")
+	for _, c := range req.Candidates {
+		fmt.Fprintf(&b, "<work ref=\"%s\" status=\"%s\">%s</work>\n", escapeAttr(c.Ref), strings.ToLower(escapeAttr(c.Status)), escape(c.Objective))
+	}
+	b.WriteString("</works>\n")
+	fmt.Fprintf(&b, "<act>%s</act>\n", escape(req.Act))
+	fmt.Fprintf(&b, "<input>%s</input>", escape(req.TurnText))
+	return b.String()
+}

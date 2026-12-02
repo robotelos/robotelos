@@ -1,0 +1,62 @@
+{{/* Four capability pillars — interactive highlight on home and platform. */}}
+<div class="capability-grid" id="platform-capabilities" data-cap-grid>
+  <div class="capability-grid__nav" role="tablist" aria-label="Platform capabilities">
+    <button type="button" role="tab" id="cap-tab-runtime" class="capability-tab is-active" data-cap="runtime" aria-selected="true" aria-controls="cap-panel">Runtime</button>
+    <button type="button" role="tab" id="cap-tab-connect" class="capability-tab" data-cap="connect" aria-selected="false" aria-controls="cap-panel">Connect</button>
+    <button type="button" role="tab" id="cap-tab-orchestrate" class="capability-tab" data-cap="orchestrate" aria-selected="false" aria-controls="cap-panel">Orchestrate</button>
+    <button type="button" role="tab" id="cap-tab-control" class="capability-tab" data-cap="control" aria-selected="false" aria-controls="cap-panel">Control</button>
+  </div>
+  <div class="capability-grid__panel" id="cap-panel" role="tabpanel" aria-labelledby="cap-tab-runtime" data-cap-panel>
+    <h3 data-cap-title>Execute reliably</h3>
+    <p data-cap-body>Run long-lived agents with persistent execution state, recovery, extensible harnesses, and distributed workers.</p>
+    <ul class="capability-grid__links" data-cap-links>
+      <li><a href="{{ "docs/concepts/agents-and-environments/" | relURL }}">Agent runtime model</a></li>
+      <li><a href="{{ "docs/concepts/execution-model/" | relURL }}">Execution &amp; ledger</a></li>
+    </ul>
+  </div>
+  <div class="capability-grid__viz-wrap">
+    <figure class="capability-grid__viz dd-frame is-active" data-cap-viz="runtime">{{ partial "diagrams/platform-overview.html" . }}</figure>
+    <figure class="capability-grid__viz dd-frame is-hidden" data-cap-viz="connect">{{ partial "diagrams/multi-client-sync.html" . }}</figure>
+    <figure class="capability-grid__viz dd-frame is-hidden" data-cap-viz="orchestrate">{{ partial "diagrams/goal-to-tasks.html" . }}</figure>
+    <figure class="capability-grid__viz dd-frame is-hidden" data-cap-viz="control">{{ partial "diagrams/control-plane-stack.html" . }}</figure>
+  </div>
+</div>
+<script>
+(function(){
+  var grid=document.querySelector("[data-cap-grid]");
+  if(!grid)return;
+  var copy={
+    runtime:{title:"Execute reliably",body:"Run long-lived agents with persistent execution state, recovery, extensible harnesses, and distributed workers.",links:["Agent runtime model","Execution & ledger"]},
+    connect:{title:"Interact everywhere",body:"Synchronize conversations, task progress, and interactive experiences across clients, channels, and protocols.",links:["Conversations & delivery","Multi-client fan-out"]},
+    orchestrate:{title:"Turn intent into outcomes",body:"Transform goals into structured tasks, compose capabilities, and coordinate agents with the right balance of AI reasoning and deterministic execution.",links:["Goals & planning","Approvals"]},
+    control:{title:"Operate with confidence",body:"Define, version, deploy, and govern agents through a declarative control plane and distributed runtime fleets.",links:["Architecture","Fleet operations"]}
+  };
+  var hrefs={
+    runtime:["{{ "docs/concepts/agents-and-environments/" | relURL }}","{{ "docs/concepts/execution-model/" | relURL }}"],
+    connect:["{{ "docs/concepts/conversations/" | relURL }}","{{ "docs/concepts/multi-client/" | relURL }}"],
+    orchestrate:["{{ "docs/concepts/goals-and-planning/" | relURL }}","{{ "docs/concepts/approvals/" | relURL }}"],
+    control:["{{ "docs/concepts/architecture/" | relURL }}","{{ "docs/concepts/fleets/" | relURL }}"]
+  };
+  function show(key){
+    var c=copy[key]; if(!c)return;
+    grid.querySelector("[data-cap-title]").textContent=c.title;
+    grid.querySelector("[data-cap-body]").textContent=c.body;
+    var ul=grid.querySelector("[data-cap-links]"); ul.innerHTML="";
+    c.links.forEach(function(lbl,i){var li=document.createElement("li");var a=document.createElement("a");a.href=hrefs[key][i];a.textContent=lbl;li.appendChild(a);ul.appendChild(li);});
+    grid.querySelectorAll(".capability-tab").forEach(function(btn){
+      var on=btn.getAttribute("data-cap")===key;
+      btn.classList.toggle("is-active",on);
+      btn.setAttribute("aria-selected",on?"true":"false");
+      if(on) btn.focus();
+    });
+    grid.querySelectorAll("[data-cap-viz]").forEach(function(fig){
+      var on=fig.getAttribute("data-cap-viz")===key;
+      fig.classList.toggle("is-active",on);
+      fig.classList.toggle("is-hidden",!on);
+    });
+  }
+  grid.querySelectorAll(".capability-tab").forEach(function(btn){
+    btn.addEventListener("click",function(){show(btn.getAttribute("data-cap"));});
+  });
+})();
+</script>

@@ -1,0 +1,519 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package robotelos is the friendly way to talk to a Robotelos conversation. It sits
+// on top of the lower-level protocol/client package, which stays available (see
+// Client.Low) for anything this package does not cover.
+//
+//	c, err := robotelos.Connect(ctx, robotelos.Options{Transport: dial.WebSocket, URL: url, Token: token})
+//	conv, err := c.Start(ctx, "mock", "Demo")
+//	reply, err := conv.Ask(ctx, "Hello")
+//	fmt.Println(reply.Text)
+//
+// What the package does for you: it connects and negotiates the protocol in one
+// call; it creates command ids and reuses them when a retry is safe, so a retry
+// never produces a second message; it loads the conversation before returning
+// it; it turns a rejected command into an error you can inspect.
+//
+// One Conversation belongs to one goroutine at a time for Next and Ask, which
+// take the incoming frames; Send, Approve and Reject may be called from
+// others.
+package robotelos
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client"
+)
+
+// Start creates a conversation with an agent and returns it loaded.
+func (c *Client) Start(ctx context.Context, agent, title string) (*Conversation, error) {
+	var rcp protocol.Receipt
+	id := protocol.NewID("cmd")
+	err := c.call(ctx, "start", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.CreateConversation(ctx, id, agent, title)
+		return e
+	})
+	if err != nil {
+		return nil, fmt.Errorf("robotelos: start conversation: %w", err)
+	}
+	if err := accepted(rcp); err != nil {
+		return nil, fmt.Errorf("robotelos: start conversation: %w", err)
+	}
+	return c.Open(ctx, rcp.ConversationID)
+}
+
+// StartGroup creates a group conversation. The named agents join and belong to
+// you; invite people with Conversation.Invite and add agents with AddAgent.
+func (c *Client) StartGroup(ctx context.Context, title string, agents ...string) (*Conversation, error) {
+	var rcp protocol.Receipt
+	id := protocol.NewID("cmd")
+	err := c.call(ctx, "start_group", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.CreateGroup(ctx, id, title, agents...)
+		return e
+	})
+	if err != nil {
+		return nil, fmt.Errorf("robotelos: start group: %w", err)
+	}
+	if err := accepted(rcp); err != nil {
+		return nil, fmt.Errorf("robotelos: start group: %w", err)
+	}
+	return c.Open(ctx, rcp.ConversationID)
+}
+
+// Join accepts an invitation and opens the conversation. You need the
+// conversation id from whoever invited you.
+func (c *Client) Join(ctx context.Context, conversationID string) (*Conversation, error) {
+	if err := c.update(ctx, conversationID, "", protocol.UpdateParticipantContent{Membership: "join"}); err != nil {
+		return nil, fmt.Errorf("robotelos: join %s: %w", conversationID, err)
+	}
+	return c.Open(ctx, conversationID)
+}
+
+func (c *Client) update(ctx context.Context, conversationID, target string, change protocol.UpdateParticipantContent) error {
+	id := protocol.NewID("cmd")
+	var rcp protocol.Receipt
+	err := c.call(ctx, "update_participant", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.UpdateParticipant(ctx, conversationID, id, target, change)
+		return e
+	})
+	if err != nil {
+		return err
+	}
+	return accepted(rcp)
+}
+
+// Open subscribes to an existing conversation and waits until its history is
+// loaded.
+func (c *Client) Open(ctx context.Context, conversationID string) (*Conversation, error) {
+	v := &Conversation{c: c, id: conversationID}
+	if err := v.subscribe(ctx, nil); err != nil {
+		return nil, fmt.Errorf("robotelos: open %s: %w", conversationID, err)
+	}
+	for !v.currentSub().UpToDate() {
+		if _, err := v.frame(ctx); err != nil {
+			return nil, fmt.Errorf("robotelos: load %s: %w", conversationID, err)
+		}
+	}
+	return v, nil
+}
+
+// CommandError is returned when the server understood a command and refused it.
+type CommandError struct{ Receipt protocol.Receipt }
+
+func (e *CommandError) Error() string {
+	if e.Receipt.Error != nil {
+		return fmt.Sprintf("command %s: %s: %s", e.Receipt.Disposition, e.Receipt.Error.Code, e.Receipt.Error.Message)
+	}
+	return "command " + e.Receipt.Disposition
+}
+
+// IsStale reports whether the error means that what the user answered is no
+// longer current (an approval that changed or was already answered).
+func IsStale(err error) bool {
+	var ce *CommandError
+	return errors.As(err, &ce) && ce.Receipt.Disposition == "STALE"
+}
+
+func accepted(r protocol.Receipt) error {
+	if r.Disposition != protocol.Accepted {
+		return &CommandError{Receipt: r}
+	}
+	return nil
+}
+
+// Conversation is an open conversation.
+//
+// If the connection is lost, the conversation connects again and resumes from
+// the last frame you took, with no frame lost or repeated. If you were removed
+// from it, Next returns the server error that says it is unknown.
+type Conversation struct {
+	c  *Client
+	id string
+
+	mu     sync.Mutex
+	sub    *client.Subscription
+	cl     *client.Client // the connection sub belongs to
+	closed bool
+
+	// pending holds the frames CatchUp took that Next has yet to handle. Only the goroutine
+	// that calls Next uses it.
+	pending []protocol.Frame
+}
+
+// following is the subscription now followed, the connection it belongs to, and whether the
+// conversation was closed.
+func (v *Conversation) following() (*client.Subscription, *client.Client, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.sub, v.cl, v.closed
+}
+
+func (v *Conversation) currentSub() *client.Subscription {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.sub
+}
+
+// convID is the id of the conversation now followed. It changes when the
+// conversation continues in a successor.
+func (v *Conversation) convID() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.id
+}
+
+// subscribe (re)subscribes, resuming from prior's cursor when it is loaded.
+func (v *Conversation) subscribe(ctx context.Context, prior *protocol.View) error {
+	return v.subscribeTo(ctx, v.convID(), prior)
+}
+
+// subscribeTo subscribes to the conversation id and, once that worked, makes it
+// the conversation this value follows.
+func (v *Conversation) subscribeTo(ctx context.Context, id string, prior *protocol.View) error {
+	var sub *client.Subscription
+	var used *client.Client
+	err := v.c.call(ctx, "subscribe", func(ctx context.Context, cl *client.Client) (e error) {
+		sub, e = cl.Subscribe(ctx, id, prior)
+		used = cl
+		return e
+	})
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	v.id, v.sub, v.cl = id, sub, used
+	v.mu.Unlock()
+	return nil
+}
+
+// follow moves to the successor of an ended conversation and loads its history.
+// If it fails, the conversation stays where it was.
+func (v *Conversation) follow(ctx context.Context, successor string) error {
+	v.mu.Lock()
+	oldID, oldCl := v.id, v.cl
+	v.mu.Unlock()
+	if oldID == successor {
+		return nil
+	}
+	if err := v.subscribeTo(ctx, successor, nil); err != nil {
+		return fmt.Errorf("robotelos: follow %s to %s: %w", oldID, successor, err)
+	}
+	if oldCl != nil {
+		_ = oldCl.Unsubscribe(ctx, oldID) // best effort: the old conversation is done
+	}
+	for !v.currentSub().UpToDate() {
+		if _, err := v.frame(ctx); err != nil {
+			return fmt.Errorf("robotelos: load %s: %w", successor, err)
+		}
+	}
+	return nil
+}
+
+// frame takes the next frame, getting the connection and the subscription back
+// first if they were lost.
+func (v *Conversation) frame(ctx context.Context) (protocol.Frame, error) {
+	for {
+		sub, cl, closed := v.following()
+		if closed {
+			return protocol.Frame{}, client.ErrClosed
+		}
+		f, err := sub.Next(ctx)
+		if err == nil {
+			return f, nil
+		}
+		if rerr := v.recover(ctx, sub, cl, err); rerr != nil {
+			return protocol.Frame{}, rerr
+		}
+	}
+}
+
+// recover gets the connection and the subscription back after sub.Next failed with err. It
+// returns nil when frames can be taken again, and err itself when there is nothing to recover.
+func (v *Conversation) recover(ctx context.Context, sub *client.Subscription, cl *client.Client, err error) error {
+	switch {
+	case errors.Is(err, client.ErrClosed):
+		// The connection ended (Close was handled by the caller).
+		if rerr := v.c.reconnect(ctx, cl); rerr != nil {
+			return rerr
+		}
+	case errors.Is(err, client.ErrSlowConsumer):
+	case errors.Is(err, client.ErrResnapshot):
+		// The server wants a fresh snapshot, or the conversation is gone for us.
+		return v.subscribe(ctx, nil)
+	default:
+		return err
+	}
+	prior := sub.View()
+	return v.subscribe(ctx, loaded(&prior))
+}
+
+func loaded(v *protocol.View) *protocol.View {
+	if v.Loaded() {
+		return v
+	}
+	return nil
+}
+
+// ID is the conversation id.
+func (v *Conversation) ID() string { return v.convID() }
+
+// Send posts a text message. It returns when the server has accepted it, not
+// when the agent has answered. A transient failure is retried with the same
+// command id, so the message is never posted twice.
+func (v *Conversation) Send(ctx context.Context, text string, opts ...SendOption) error {
+	err := v.send(ctx, text, opts)
+	return err
+}
+
+// SendOption changes how a message is sent.
+type SendOption func(*sendOptions)
+
+type sendOptions struct{ mentions []string }
+
+// Mention addresses the message to participants by id. In a group, an agent
+// answers only when it is mentioned.
+func Mention(participantIDs ...string) SendOption {
+	return func(o *sendOptions) { o.mentions = append(o.mentions, participantIDs...) }
+}
+
+func (v *Conversation) send(ctx context.Context, text string, opts []SendOption) error {
+	var o sendOptions
+	for _, f := range opts {
+		f(&o)
+	}
+	id := protocol.NewID("cmd")
+	// A conversation has a bounded lifetime. When it has ended the server names its
+	// successor: follow it and send the same message (same command id) there. More
+	// than a few hops in one send means something is wrong.
+	for hop := 0; ; hop++ {
+		conv := v.convID()
+		var rcp protocol.Receipt
+		err := v.c.call(ctx, "send", func(ctx context.Context, cl *client.Client) (e error) {
+			rcp, e = cl.SendMessage(ctx, conv, id, text, o.mentions)
+			return e
+		})
+		if err != nil {
+			return fmt.Errorf("robotelos: send: %w", err)
+		}
+		if next, ended := client.Successor(rcp); ended && hop < 3 {
+			if err := v.follow(ctx, next); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := accepted(rcp); err != nil {
+			return fmt.Errorf("robotelos: send: %w", err)
+		}
+		return nil
+	}
+}
+
+// Ask sends text and returns the first message or outcome that somebody else
+// writes after it. If the agent first needs an approval, Ask does not wait for
+// it to be answered: use Send, Next and Approve for that.
+func (v *Conversation) Ask(ctx context.Context, text string, opts ...SendOption) (client.Message, error) {
+	if err := v.send(ctx, text, opts); err != nil {
+		return client.Message{}, err
+	}
+	for {
+		m, err := v.Next(ctx)
+		if err != nil {
+			return client.Message{}, err
+		}
+		if !m.Mine {
+			return m, nil
+		}
+	}
+}
+
+// Next returns the next message or outcome of the conversation, including your
+// own, in order. It blocks until one arrives or ctx ends. The error is
+// client.ErrClosed when the connection ended; client.ErrSlowConsumer when you
+// fell too far behind (Open the conversation again to resume).
+func (v *Conversation) Next(ctx context.Context) (client.Message, error) {
+	for {
+		f, err := v.take(ctx)
+		if err != nil {
+			return client.Message{}, err
+		}
+		if f.Event.Type == protocol.TypeConversation {
+			// The server marks an ended conversation with its successor: carry on there.
+			var cc protocol.ConversationContent
+			if json.Unmarshal(f.Event.Content, &cc) == nil && cc.Successor != "" {
+				if err := v.follow(ctx, cc.Successor); err != nil {
+					return client.Message{}, err
+				}
+			}
+			continue
+		}
+		if f.Event.IsState() || (f.Event.Type != protocol.TypeMessage && f.Event.Type != protocol.TypeOutcome) {
+			continue
+		}
+		// From the frame, not looked up in the view: after a new snapshot the view no longer
+		// holds every message that CatchUp has taken.
+		return v.currentSub().Message(v.c.principal, f.Event), nil
+	}
+}
+
+// take is the frame Next handles now: first those CatchUp has taken, then new ones.
+func (v *Conversation) take(ctx context.Context) (protocol.Frame, error) {
+	if _, _, closed := v.following(); closed || len(v.pending) == 0 {
+		return v.frame(ctx)
+	}
+	f := v.pending[0]
+	v.pending[0] = protocol.Frame{}
+	if v.pending = v.pending[1:]; len(v.pending) == 0 {
+		v.pending = nil
+	}
+	return f, nil
+}
+
+// Projection is what the conversation holds now, as a presentation-ready view: participants,
+// messages, surfaces and all obligations, answered ones with how they were answered.
+func (v *Conversation) Projection() client.Conversation {
+	return client.Project(v.convID(), v.c.principal, v.currentSub().View())
+}
+
+// Approvals lists the approval requests that are still open.
+func (v *Conversation) Approvals() []client.Obligation {
+	var open []client.Obligation
+	for _, o := range client.Project(v.convID(), v.c.principal, v.currentSub().View()).Obligations {
+		if o.Status == protocol.ObligationOpen {
+			open = append(open, o)
+		}
+	}
+	return open
+}
+
+// Approve approves an open request. The answer is bound to the version and the
+// digest you were shown. IsStale tells whether it had changed or was answered.
+func (v *Conversation) Approve(ctx context.Context, approvalID string) error {
+	return v.answer(ctx, approvalID, protocol.AnswerApprove)
+}
+
+// Reject rejects an open request.
+func (v *Conversation) Reject(ctx context.Context, approvalID string) error {
+	return v.answer(ctx, approvalID, protocol.AnswerReject)
+}
+
+// Choices lists the choice obligations that are still open.
+func (v *Conversation) Choices() []client.Obligation {
+	var open []client.Obligation
+	for _, o := range v.Approvals() {
+		if o.Kind == protocol.ObligationKindChoice {
+			open = append(open, o)
+		}
+	}
+	return open
+}
+
+// Choose answers an open choice by tapping one option. IsStale tells whether it was
+// already answered.
+func (v *Conversation) Choose(ctx context.Context, obligationID, optionID string) error {
+	sub := v.currentSub()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "choose", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.SelectOption(ctx, sub, obligationID, optionID)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: choose %s: %w", obligationID, err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: choose %s: %w", obligationID, err)
+	}
+	return nil
+}
+
+func (v *Conversation) answer(ctx context.Context, approvalID, choice string) error {
+	sub := v.currentSub()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "answer", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.AnswerObligation(ctx, sub, approvalID, choice)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: answer %s: %w", approvalID, err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: answer %s: %w", approvalID, err)
+	}
+	return nil
+}
+
+// Subscription exposes the underlying subscription for checkpoints and views.
+func (v *Conversation) Subscription() *client.Subscription { return v.currentSub() }
+
+// Close stops receiving. It never cancels what the agent is doing.
+func (v *Conversation) Close(ctx context.Context) error {
+	v.mu.Lock()
+	v.closed = true
+	cl := v.cl
+	v.mu.Unlock()
+	return cl.Unsubscribe(ctx, v.convID())
+}
+
+// WaitApproval returns the first open approval request, waiting for one if
+// there is none yet. It takes incoming frames while it waits, so messages that
+// arrive meanwhile are not returned by Next; they are in the conversation view.
+func (v *Conversation) WaitApproval(ctx context.Context) (client.Obligation, error) {
+	for {
+		if open := v.Approvals(); len(open) > 0 {
+			return open[0], nil
+		}
+		if _, err := v.frame(ctx); err != nil {
+			return client.Obligation{}, err
+		}
+	}
+}
+
+// Participants lists who is in the conversation now (joined or invited).
+func (v *Conversation) Participants() []client.Participant {
+	return client.Project(v.convID(), v.c.principal, v.currentSub().View()).Participants
+}
+
+// Invite invites a person by participant id (their principal id, which you
+// learn outside the conversation for now) with a role: "member" if empty, or
+// "owner", "guest" or "observer". They must Join.
+func (v *Conversation) Invite(ctx context.Context, participantID, role string) error {
+	return v.change(ctx, participantID, protocol.UpdateParticipantContent{Membership: "invite", Role: role})
+}
+
+// AddAgent adds one of the server agents to the conversation. It belongs to
+// you and leaves when you do.
+func (v *Conversation) AddAgent(ctx context.Context, agentID string) error {
+	return v.change(ctx, "", protocol.UpdateParticipantContent{Membership: "join", AgentID: agentID})
+}
+
+// SetRole changes the role of a participant who has joined. Owners only.
+func (v *Conversation) SetRole(ctx context.Context, participantID, role string) error {
+	return v.change(ctx, participantID, protocol.UpdateParticipantContent{Membership: "join", Role: role})
+}
+
+// Remove takes a participant out of the conversation. Owners only.
+func (v *Conversation) Remove(ctx context.Context, participantID string) error {
+	return v.change(ctx, participantID, protocol.UpdateParticipantContent{Membership: "leave"})
+}
+
+// Leave leaves the conversation. The last owner cannot leave.
+func (v *Conversation) Leave(ctx context.Context) error {
+	return v.change(ctx, "", protocol.UpdateParticipantContent{Membership: "leave"})
+}
+
+func (v *Conversation) change(ctx context.Context, target string, c protocol.UpdateParticipantContent) error {
+	if err := v.c.update(ctx, v.convID(), target, c); err != nil {
+		return fmt.Errorf("robotelos: %s: %w", c.Membership, err)
+	}
+	return nil
+}
+
+// Ephemeral returns the live frames of the conversation (progress lines): what the server
+// sends to a client that is listening, never stored and never replayed. After a reconnect the
+// channel of the new subscription is returned; ask again.
+func (v *Conversation) Ephemeral() <-chan protocol.EphemeralFrame { return v.currentSub().Ephemeral() }

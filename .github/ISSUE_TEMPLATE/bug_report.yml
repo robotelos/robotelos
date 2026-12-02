@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: Something does not work as documented or as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Check first that the bug is not already filed. Do not report a security vulnerability here: use the private link in the issue chooser.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: In plain words, without identifiers where you can. What did you see, and what stopped working for you?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or clicks, in order, that someone else can run. Say how often it happens.
+      placeholder: |
+        1. Run `...`
+        2. Then `...`
+        3. See the error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit you tested, from `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Go version (`go version`), and how you run Robotelos.
+      placeholder: "Windows 11, go1.27, local build"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and output
+      description: Relevant output, trimmed. Remove credentials, tokens and customer data.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and did not find this bug.
+          required: true
+        - label: This report contains no credentials, tokens or customer data.
+          required: true

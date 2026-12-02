@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"robotelos_transport":"ws"},"value":[1795000000.123,"NaN"]},{"metric":{"robotelos_transport":"sse"},"value":[1795000000.123,"+Inf"]}]}}

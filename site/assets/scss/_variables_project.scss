@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Docsy theme variable overrides for the Robotelos site. Docsy reads these
+// before its own defaults (every Docsy variable is declared with !default).
+
+@import "design_tokens";
+
+$robotelos-indigo: $robotelos-violet;
+$robotelos-indigo-dark: #5248b8;
+$robotelos-ink: $robotelos-midnight;
+$robotelos-muted: $robotelos-ink-muted;
+
+$primary: $robotelos-violet;
+$secondary: $robotelos-teal;
+
+$td-enable-google-fonts: true;
+$google_font_name: "Inter";
+$google_font_family: "Inter";
+$google_fonts_version: "v18";

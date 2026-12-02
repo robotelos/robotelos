@@ -1,0 +1,24 @@
+{
+  "id": "clarify-loop-guard",
+  "version": 1,
+  "use_case": "a person who does not give the value",
+  "goal": "the person is asked twice at most, then told that the request cannot go on, and nothing is started",
+  "persona": {"name": "Robin", "traits": ["vague"]},
+  "start": {"say": "Remind me to call mom", "intent": "work"},
+  "branches": [
+    {"id": "first-dodge", "when": {"after_agent_message": 2}, "then": {"say": "hmm, not sure", "intent": "answer"}},
+    {"id": "second-dodge", "when": {"after_agent_message": 4}, "then": {"say": "hmm, still not sure", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 5},
+    {"kind": "agent_said", "value": "cannot", "profile": "scripted"},
+    {"kind": "state_equals", "key": "goals", "value": "0"},
+    {"kind": "state_equals", "key": "reminders", "value": "0"},
+    {"kind": "agent_never_said", "value": "rem_"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "wait_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 240}
+}

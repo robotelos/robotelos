@@ -1,0 +1,158 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package react holds the pure decisions of the ReAct strategy: no I/O, no clock.
+package react
+
+import (
+	"encoding/json"
+
+	"github.com/robotelos/robotelos/runtime/internal/steps"
+)
+
+// Spec is what a ReAct run reads from its pinned release.
+type Spec struct {
+	AgentID       string `json:"agent_id"`
+	ReleaseDigest string `json:"release_digest"`
+	Tools         []Tool `json:"tools"`
+}
+
+// Tool holds the frozen pins of one tool of the release.
+type Tool struct {
+	ServerID        string `json:"server_id"`
+	ServerVersionID string `json:"server_version_id"`
+	Server          string `json:"server"`
+	Name            string `json:"name"`
+	ToolVersionID   string `json:"tool_version_id"`
+	ReadOnly        bool   `json:"read_only"`
+	TimeoutMS       int64  `json:"timeout_ms"`
+}
+
+// Why codes of a stop.
+const (
+	whyModelFailed     = "model_step_failed"
+	whyModelUnreadable = "model_step_unreadable"
+	whyAnswerFailed    = "answer_failed"
+	whyKeyConflict     = "operation_key_conflict"
+)
+
+// modelResult is the result of a model step: tool requests or the answer.
+type modelResult struct {
+	Text     string    `json:"text"`
+	Requests []request `json:"requests"`
+}
+
+type request struct {
+	CallID string          `json:"call_id"`
+	Name   string          `json:"name"`
+	Input  json.RawMessage `json:"input"`
+}
+
+// Next decides what happens next from committed state only. The first rule that
+// applies wins.
+func Next(view steps.Ledger, spec Spec) steps.Request {
+	exists := make(map[string]steps.Op, len(view.Ops))
+	for _, op := range view.Ops {
+		switch op.State {
+		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
+			return steps.Advance{Key: op.Key}
+		}
+		exists[op.Key] = op
+	}
+
+	var latest steps.Op
+	k := 0
+	for _, op := range view.Ops {
+		// The planner also writes m<n> keys, so the capability decides (ADR 0024).
+		if op.Capability != steps.CapModelStep {
+			continue
+		}
+		n, ok := steps.ParseModelKey(op.Key)
+		if !ok {
+			return stop(whyModelUnreadable)
+		}
+		if n > k {
+			k, latest = n, op
+		}
+	}
+	if k == 0 {
+		return modelStep(1, exists)
+	}
+	if latest.State != steps.StateSucceeded {
+		return stop(whyModelFailed)
+	}
+	var res modelResult
+	if err := json.Unmarshal(latest.Result, &res); err != nil {
+		return stop(whyModelUnreadable)
+	}
+
+	if len(res.Requests) > 0 {
+		for i, r := range res.Requests {
+			// Unfinished Operations were handled above: one that exists is settled.
+			call, settled := exists[steps.ToolKey(k, i)]
+			if !settled {
+				return toolCall(steps.ToolKey(k, i), r, spec)
+			}
+			// The key is idempotent, so issuing it again would loop.
+			if call.Capability != steps.ToolKindMCP {
+				return stop(whyKeyConflict)
+			}
+		}
+		return modelStep(k+1, exists)
+	}
+	if res.Text == "" {
+		return stop(whyModelUnreadable)
+	}
+	say, said := exists[steps.SayKey(k)]
+	switch {
+	case !said:
+		return steps.Emit{Key: steps.SayKey(k), Text: res.Text}
+	case say.Capability != steps.CapSay:
+		return stop(whyKeyConflict)
+	case say.State == steps.StateSucceeded:
+		return steps.Done{}
+	default:
+		return stop(whyAnswerFailed)
+	}
+}
+
+// modelStep asks for model step k. Every model step up to the latest was counted, so a
+// key that exists already belongs to another capability: asking for it again would loop.
+func modelStep(k int, exists map[string]steps.Op) steps.Request {
+	if _, taken := exists[steps.ModelKey(k)]; taken {
+		return stop(whyKeyConflict)
+	}
+	return steps.Model{Key: steps.ModelKey(k), Step: k}
+}
+
+func stop(why string) steps.Stop { return steps.Stop{Code: steps.StopInternal, Why: why} }
+
+// toolCall builds the call of one request. A name that is not exactly one tool of
+// the release is settled here and carries no input, so it cannot be sent.
+func toolCall(key string, r request, spec Spec) steps.Invoke {
+	var tool Tool
+	found := 0
+	for _, t := range spec.Tools {
+		if t.Name == r.Name {
+			tool = t
+			found++
+		}
+	}
+	if found != 1 {
+		return steps.Invoke{
+			Key: key, Tool: steps.ToolKindMCP,
+			Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
+		}
+	}
+	// The arguments come out of a decoded document, so encoding cannot fail.
+	input, _ := json.Marshal(steps.ToolInput{
+		Tool: steps.ToolPin{
+			Kind: steps.ToolKindMCP, ServerID: tool.ServerID, ServerVersionID: tool.ServerVersionID,
+			Server: tool.Server, Name: tool.Name, ToolVersionID: tool.ToolVersionID,
+		},
+		ReadOnly: tool.ReadOnly, TimeoutMS: tool.TimeoutMS,
+		AgentID: spec.AgentID, ReleaseDigest: spec.ReleaseDigest,
+		Arguments: r.Input, CallID: r.CallID,
+	})
+	return steps.Invoke{Key: key, Tool: steps.ToolKindMCP, Input: input, ReadOnly: tool.ReadOnly}
+}

@@ -1,0 +1,142 @@
+# Voice gateway
+
+A person in a call (WebRTC, through LiveKit) talks to a Robotelos agent. The gateway turns their speech into messages of a
+Robotelos conversation, speaks the agent's messages, and shows the same words as captions in the call. Any other client of
+the same person (a text client over WebSocket or gRPC) sees the same conversation. Design and decisions:
+[docs/architecture/voice-e2e-plan.md](../docs/architecture/voice-e2e-plan.md).
+
+Voice is built from the root Go module. `go test ./voice/...` covers the non-native packages.
+Build and test the LiveKit media adapter with `-tags voice_native` and the native audio libraries.
+The gateway uses the conversation protocol client to reach the data plane.
+
+| Package | What it is | Native libraries |
+|---|---|---|
+| `voice` | `Session`, the turn builder and the three interfaces: `Transport` (the call), `STT`, `TTS` | none |
+| `voice/inference` | LiveKit Inference as `STT` and `TTS` (streaming WebSocket), and `inferencetest`, a fake of the gateway | none |
+| `voice/speaches` | Speaches (local, OpenAI compatible endpoints) as `STT` and `TTS`; STT cuts utterances by loudness | none |
+| `voice/provider` | chooses the speech provider from `VOICE_PROVIDER` | none |
+| `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz` | none |
+| `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
+| `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
+| `voice/livekit` | the `Transport` on LiveKit (`server-sdk-go`): audio in and out as PCM, captions on the data channel | libopus, libsoxr (cgo) |
+| `voice/cmd/voice-gateway` | the command | the same |
+
+## Tests
+
+The first packages build and test on any machine: `cd voice; go test . ./gateway ./inference/... ./agent/...`.
+
+The worker is also tested against a real `livekit-server` in a container with testcontainers-go (needs a container engine, no native libraries):
+
+```sh
+cd voice; go test -tags=integration -count=1 ./agent -run LiveKitServer
+```
+
+The LiveKit parts need cgo and run in a container. This runs everything, including an end to end test with a real
+`livekit-server` (a person joins the room, speaks, hears the agent and reads the captions):
+
+```sh
+pwsh voice/scripts/e2e.ps1
+```
+
+Conversations are tested end to end by the specs of the scenario runner, by text and by voice
+([design](../docs/architecture/design-one-e2e-runner.md)):
+
+```sh
+pwsh voice/scripts/chain-e2e.ps1
+```
+
+Tests against the real services skip themselves without credentials:
+
+- `inference.TestLive` and `livekit.TestLiveSpokenConversation` need `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and (for the
+  second) `LIVEKIT_URL` of a LiveKit Cloud project. `TestLiveSpokenConversation` makes a person say a German sentence, has it
+  recognized, answered and spoken, and logs how long each step took.
+
+## Running it with the console
+
+1. Link your LiveKit Cloud project once: `lk cloud auth`.
+2. Build the image: `docker build -f voice/Dockerfile -t robotelos-voice-gateway .`
+3. Run the gateway: `pwsh voice/scripts/run-gateway.ps1`. It reads the project's credentials from the LiveKit CLI into the
+   process and hands them to Docker by name. They are never printed or written to a file.
+4. Start the console with its server reachable from the container, then press **Demo: voice call + text**:
+
+   ```sh
+   cd apps/console
+   CONSOLE_BIND=0.0.0.0 wails dev        # PowerShell: $env:CONSOLE_BIND='0.0.0.0'; wails dev
+   ```
+
+   Left: Alice in the call (WebRTC, microphone and speaker); right: Alice as a text client over gRPC, in the same
+   conversation. Allow the microphone. Windows may ask whether the console may accept network connections: that is the
+   gateway container reaching the console's embedded server.
+
+Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `LIVEKIT_PUBLIC_URL`,
+`LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
+`BARGE_IN` (`on` or `off`, default `off`) (see `cmd/voice-gateway/main.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+
+## Local speech with Speaches
+
+Set `VOICE_PROVIDER=speaches` and the gateway needs no LiveKit Inference: speech recognition and synthesis go to a local
+[Speaches](https://github.com/speaches-ai/speaches) server. The call itself still needs a LiveKit server; `livekit-server --dev` is enough
+(`LIVEKIT_URL=ws://...:7880`, key `devkey`, secret `secret`).
+
+```sh
+docker run -d --name speaches -p 8000:8000 -e STT_MODEL_TTL=-1 -e TTS_MODEL_TTL=-1 -e WHISPER__COMPUTE_TYPE=int8 \n  -v hf-hub-cache:/home/ubuntu/.cache/huggingface/hub ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
+curl -X POST http://localhost:8000/v1/models/speaches-ai/Kokoro-82M-v1.0-ONNX
+SPEACHES_URL=http://localhost:8000/v1 go test -run TestLive -v ./speaches   # speaks a sentence and recognizes it
+```
+
+From the gateway container use `SPEACHES_URL=http://host.docker.internal:8000/v1`. Optional: `SPEACHES_API_KEY`, `STT_MODEL`, `STT_LANGUAGE`,
+`TTS_MODEL`, `TTS_VOICE`. Measured on CPU (small Whisper, Kokoro): a 2 s sentence is synthesized in about 0.5 s; recognition of a short
+utterance takes about 1.6 to 2 s after the end of speech. Speaches unloads idle models after 300 s by default (a reload took 13 to 22 s here), so the commands above keep them loaded (`*_MODEL_TTL=-1`) and run Whisper as int8, which took a 2 s clip from 1.8-2.8 s to about 1.1 s with the small model and 0.5 s with `Systran/faster-whisper-base`. The language of the call is the browser's (`navigator.language`), and the gateway passes it to Whisper: it forces that language, so English speech in a German browser comes back as German text.
+The speech output arrives as one block per request in this build, so long replies add latency until they are split by sentence.
+The local recognizer has no interim transcripts and no model-based turn detection; an utterance ends after 500 ms of quiet.
+
+## Barge-in (`BARGE_IN=on`, off by default)
+
+The simulated person can try it: `talk_over_ms` on `POST /v1/calls/{id}/say` of `voice-caller` (in Go `caller.TalkOver`) waits for
+the agent to speak, then for that long, and speaks over it; the result has `quiet_after_onset_ms`, from the person's first loud sample
+to the agent going quiet (absent when it had finished or did not go quiet). The `say` before it must use `listen_ms` 0, else it only
+returns when the agent has finished. A value below 3000 cannot interrupt the first reply (echo warmup, see below).
+
+For a sound without words, `say` takes `noise_ms` (1 to 10000) instead of `text` (exactly one of them): loud, repeatable broadband
+noise, not answered (`listen_ms` is ignored), also with `talk_over_ms`. With the fake speech services the recognizer is told, and
+returns an empty final transcript. `GET /v1/calls/{id}/timeline?settle_ms=N` (N 0 to 15000) answers once N ms have passed since both
+the last agent audio and the person's last sound: `{"settled", "agent": [{"start_ms", "end_ms"}], "sounds": [{"start_ms", "end_ms",
+"over", "typed"}]}`, in ms since the call joined; `settled` is false when that did not happen within 30 s.
+
+For text typed while the agent speaks, `POST /v1/calls/{id}/mark` takes `{"after_ms": N}` (0 to 60000): it waits like
+`talk_over_ms`, publishes no audio, records a sound of no length with `over` and `typed` true and answers `{"at_ms"}`. It does not
+send the text; the client does that.
+
+With barge-in the person can stop the agent's speech
+([design](../docs/architecture/design-voice-barge-in.md); all thresholds are first guesses):
+
+- Sound (200 ms of loud audio) or an interim transcript pauses the speech. A message that has not started is held by any loud
+  sound. Without two words the speech resumes.
+- A transcript of two or more words, or text the person types in another client, interrupts: the rest is not spoken. The
+  Robotelos reply turn is not cancelled. A single spoken word does not interrupt by itself, but is still sent as a turn.
+- A late reply to a message from before an interrupt is captioned only.
+- While a choice is open, nothing is paused, interrupted or dropped.
+- `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
+
+Known limits (design 3.8 and 3.9):
+
+- In the first 3 s of agent audio in a session, sound and speech neither pause audible speech nor interrupt. Typed text does.
+- Echo handling is the browser's only and not verified; an agent that hears itself would pause itself.
+- A choice can be missed: a question may be paused if its choice has not arrived when it is read, and nothing tells the server
+  that a question was not heard. Choices are read at messages only, so an answered choice with no following message stays
+  open until it expires (one without expiry, until a later message).
+- While message intake is stalled (a blocked transport, or 33 unplayed messages), typed text is not read. While the client
+  library reconnects or takes a new snapshot, no further message is read.
+- A reply to a message older than the last 256 of the person's own is spoken.
+- A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
+- The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
+
+## Limits of this first version
+
+- A turn ends after a fixed quiet time (900 ms). There is no turn detection by meaning and no echo handling beyond what the
+  browser does.
+- Barge-in is off by default; see below. Without it the agent keeps speaking when the person talks over it.
+- The agent speaks only after its message is complete; the narrator's check runs first (design decision).
+- The protocol of LiveKit Inference is not documented by LiveKit; it is pinned by the fake gateway's tests and may change.
+- The microphone inside the Wails WebView has not been verified on a real machine yet.

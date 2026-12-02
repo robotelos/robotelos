@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# Two service accounts, each with a Role in this namespace and nothing cluster-wide. The CRD is
+# installed by the chart (crds/); neither account may change it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robotelos-runtime-operator
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: robotelos-runtime-operator
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools"]
+    verbs: ["get", "list", "watch", "update"]
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: robotelos-runtime-operator
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+subjects:
+  - {kind: ServiceAccount, name: robotelos-runtime-operator, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: robotelos-runtime-operator}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robotelos-fleet-agent
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+---
+# The fleet agent is the one writer of a pool's spec; it reads the pool's status the operator wrote.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: robotelos-fleet-agent
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools/status"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: robotelos-fleet-agent
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+subjects:
+  - {kind: ServiceAccount, name: robotelos-fleet-agent, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: robotelos-fleet-agent}

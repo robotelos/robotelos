@@ -1,0 +1,10 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing robotelos-home--premium">
+  {{ partial "marketing/page-hero.html" . }}
+  <section class="band band--doc">
+    <div class="band__inner marketing-content">
+      {{ .Content }}
+    </div>
+  </section>
+</div>
+{{- end }}

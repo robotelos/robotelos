@@ -1,0 +1,18 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Usage: {{< goal-cards >}}
+Reader goals for the docs home. Copy: data/docs_home.yaml.
+*/ -}}
+<ul class="section-cards section-cards--goals">
+  {{- range site.Data.docs_home.goals }}
+  <li class="section-cards__item">
+    <a class="section-cards__link" href="{{ .url | relURL }}">
+      <span class="section-cards__kicker">{{ .goal }}</span>
+      <span class="section-cards__title">{{ .title }}</span>
+      <span class="section-cards__text">{{ .text }}</span>
+    </a>
+  </li>
+  {{- end }}
+</ul>

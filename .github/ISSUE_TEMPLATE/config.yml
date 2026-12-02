@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/robotelos/robotelos/discussions
+    about: Ask a question or talk through an idea in Discussions before filing an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/robotelos/robotelos/security/advisories/new
+    about: Report vulnerabilities privately here. Do not open a public issue.

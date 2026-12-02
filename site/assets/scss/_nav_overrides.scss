@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+// Docsy makes .td-navbar position:fixed and clips .td-navbar-nav-scroll to 2.5rem
+// below lg — that fights our two-row marketing nav and sticky in-page bars.
+
+// Scoped to the component, not a body class, so every page template gets the same bar.
+:root body {
+  .robotelos-header {
+    position: sticky;
+    top: 0;
+    z-index: 1040;
+    background: rgba(11, 16, 32, 0.96);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 1px 0 rgba(100, 116, 139, 0.22);
+  }
+
+  .td-navbar.robotelos-navbar {
+    position: relative !important;
+    top: auto !important;
+    width: 100% !important;
+    margin: 0 !important;
+    min-height: auto !important;
+    background: transparent !important;
+
+    // Kill Docsy’s fixed navbar + nav-scroll clipping (assets/scss/_nav.scss).
+    .td-navbar-nav-scroll {
+      height: auto !important;
+      max-height: none !important;
+      max-width: none !important;
+      overflow: visible !important;
+    }
+
+    .navbar-nav {
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      overflow: visible !important;
+      white-space: normal !important;
+    }
+
+    .robotelos-navbar__links > .nav-item { margin: 0 !important; }
+    .robotelos-nav-link { padding: 8px 10px !important; }
+
+    .robotelos-navbar__toggle { display: none; }
+    .robotelos-navbar__mobile-only { display: none; }
+
+    @media (min-width: 992px) {
+      .robotelos-navbar__links { flex-wrap: nowrap !important; }
+    }
+
+    @media (max-width: 1399.98px) {
+      .robotelos-navbar__search { display: none; }
+    }
+
+    // Small screens: a menu button opens one panel with every section and page.
+    @media (max-width: 991.98px) {
+      .robotelos-navbar__shell { flex-wrap: wrap; }
+
+      .robotelos-navbar__brand { order: 1; flex: 1 1 auto; max-width: none; }
+      .robotelos-navbar__actions { order: 2; gap: 8px; margin-left: 0; }
+      .robotelos-navbar__github { display: none; }
+      .robotelos-navbar__cta { padding: 7px 14px; }
+
+      .robotelos-navbar__toggle {
+        order: 3;
+        display: inline-flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+        width: 40px;
+        height: 40px;
+        padding: 0 10px;
+        border: 1px solid rgba(100, 116, 139, 0.45);
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.8);
+        cursor: pointer;
+
+        &:focus-visible { outline: 2px solid var(--robotelos-periwinkle); outline-offset: 2px; }
+      }
+
+      .robotelos-navbar__toggle-bar {
+        display: block;
+        height: 2px;
+        border-radius: 2px;
+        background: #e2e8f0;
+        transition: transform 0.2s, opacity 0.2s;
+      }
+
+      &.is-open .robotelos-navbar__toggle-bar:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+      &.is-open .robotelos-navbar__toggle-bar:nth-child(2) { opacity: 0; }
+      &.is-open .robotelos-navbar__toggle-bar:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+      .robotelos-navbar__nav {
+        display: none;
+        order: 4;
+        flex: 1 1 100%;
+        max-height: calc(100vh - 72px);
+        overflow-y: auto !important;
+        padding: 8px 0 16px !important;
+        border-top: 1px solid rgba(100, 116, 139, 0.28);
+      }
+
+      &.is-open .robotelos-navbar__nav { display: block; }
+
+      .robotelos-navbar__links {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+      }
+
+      .robotelos-navbar__links > .nav-item + .nav-item { border-top: 1px solid rgba(100, 116, 139, 0.18); }
+      .robotelos-navbar__mobile-only { display: block; }
+
+      .robotelos-nav-link {
+        padding: 12px 4px !important;
+        font-size: 15px !important;
+        background: none !important;
+        box-shadow: none !important;
+
+        &::after { display: none !important; }
+      }
+
+      .dropdown-menu.robotelos-dropdown {
+        position: static !important;
+        display: block !important;
+        transform: none !important;
+        min-width: 0;
+        margin: 0 0 8px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+      }
+
+      .robotelos-dropdown__item { min-width: 0; padding: 8px 12px !important; }
+      .robotelos-dropdown__title { font-weight: 500; color: #cbd5e1; }
+      .robotelos-dropdown__desc { display: none; }
+    }
+  }
+
+  // Docsy anchor offsets assume a 4rem fixed bar; we use sticky + optional jump nav.
+  @media (min-width: 768px) {
+    .td-offset-anchor:target {
+      top: calc(-1 * var(--robotelos-header-height, 64px));
+    }
+
+    h2[id]::before,
+    h3[id]::before,
+    h4[id]::before,
+    h5[id]::before {
+      margin-top: calc(-1 * var(--robotelos-header-height, 64px) - 12px);
+      height: calc(var(--robotelos-header-height, 64px) + 12px);
+    }
+  }
+}
+// Docs pages: the header is sticky and takes up its own space, so drop the
+// top padding Docsy reserves for its fixed navbar.
+@media (min-width: 768px) {
+  .robotelos-site.robotelos-docs {
+    .td-sidebar { padding-top: 1.5rem; }
+    .td-sidebar-toc { padding-top: 1.5rem; }
+    .td-main main { padding-top: 1.5rem; }
+  }
+}

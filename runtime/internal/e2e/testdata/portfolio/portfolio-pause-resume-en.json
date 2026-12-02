@@ -1,0 +1,21 @@
+{
+  "id": "portfolio-pause-resume-en",
+  "version": 1,
+  "use_case": "S13: the person lets the work wait and then goes on with it",
+  "goal": "the table request is paused while its question is open, nothing is booked while it waits, and after going on the answer books one table for four at 19:00",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please book a table for tonight at 19:00.", "intent": "work"},
+  "branches": [
+    {"id": "pause", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Wait with that for now.", "intent": "suspend"}, "required": true},
+    {"id": "resume", "when": {"state": {"key": "goals_suspended", "at_least": 1}}, "then": {"say": "OK, go on with it.", "intent": "resume"}, "required": true},
+    {"id": "answer", "when": {"state": {"key": "commands_applied", "at_least": 2}}, "then": {"say": "four people", "intent": "answer"}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "state_equals", "key": "goals_suspended", "value": "0"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 1, "input": {"party_size": 4, "time": "19:00"}}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 300}
+}

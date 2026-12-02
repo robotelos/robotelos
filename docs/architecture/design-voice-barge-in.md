@@ -1,0 +1,302 @@
+# Design: voice barge-in (slice V3)
+
+> Status: TARGET | 2026-11-30 | Built: V3a, off by default (`BARGE_IN`), on a branch that is not on `main` at this date;
+> `voice/playout.go`, `voice/trigger.go`, `voice/bargein.go`, specs of the scenario runner against a local LiveKit server with fake speech services
+> (`voice/scripts/chain-specs-bargein`, [design](design-one-e2e-runner.md)). Not built: V3b and V3c.
+
+Decisions B1-B7 (section 8) accepted by the owner as proposed. V3a was built in steps: 1 (playout buffer), 2a (wired into
+the session behind `BARGE_IN`), 2b (speech triggers, section 3.8) and 3 (stale replies 3.5, the open-choice guard 3.6,
+typed text; section 3.9). As built, a blocked transport also stalls message intake, and with 33 unplayed messages the
+speak loop waits for playback.
+Code references in sections 1 to 5 are to `origin/main` as it was before this work, except in the
+"As built" parts, which cite this branch.
+
+## 1. What and why (status when written)
+
+The person cannot interrupt the agent. `Transport.Interrupt()` exists and nothing calls it.
+The speak loop (`voice/session.go`) synthesizes one committed message after another with the
+session context. `Play` only queues, and the LiveKit track queue has no bound, so a whole reply
+can already be buffered when the person starts to talk.
+
+Target: the agent goes quiet when the person talks, does not stay quiet because of noise, does
+not start over a person who is talking, and does not speak replies the person has talked past.
+
+## 2. Proposed split of V3
+
+| Slice | Content | Protocol change | New dependency |
+|---|---|---|---|
+| V3a | Stop, resume after noise, hold and drop stale speech, timings, tests | No (client library changes, 3.3, 3.5, 3.6) | No |
+| V3b | Marker with what was heard; server knows a question was not heard | Yes | No |
+| V3c | Turn detection (VAD, turn model) | No | Yes (ONNX Runtime) |
+
+`voice-e2e-plan.md` has these as one slice. V3a alone does not pass gate Q6 of
+`voice-quality-test-plan.md`, because that gate also wants what was played in the journal (V3b).
+
+## 3. V3a
+
+### 3.1 Playout buffer (new, in the `voice` core)
+
+- Holds the PCM per message and writes it to `Transport.Play` in 20 ms pieces.
+- Keeps about 100 ms ahead of real time in the transport. Pacing uses elapsed time, not tick
+  counts, because a Go ticker drops ticks.
+- Can **pause**, **resume** and **discard**.
+- Knows how much of each message it has written. This is an estimate of what was heard.
+- Pause stops feeding. The lead of about 100 ms plays out, so nothing is lost or repeated.
+- Does **not** block synthesis. A blocked callback would stall the TTS connection. A memory cap
+  applies instead (audio is 48 KB/s); passing it ends that message with a logged error.
+- `Play` and `Interrupt` are serialized under one lock with a generation counter, so a write
+  cannot land after the queue was cleared.
+
+Why in the core: the SDK track can only clear its queue. It has no pause and no played position.
+
+As built in step 1 (`voice/playout.go`; wired into the session in step 2a):
+
+- The memory cap (120 s) counts unwritten audio. Written audio can stay allocated until the
+  message ends, so the worst case is about twice the cap.
+- The playout does not log the cap error; it returns it to the caller of `append`.
+- One 20 ms frame already chosen can still be written after a pause or a cap failure.
+- The played value counts whole frames, so it includes the padding of the last one.
+- When the session ends, queued messages end as "run ended" without a call to `Interrupt`.
+
+### 3.2 When the agent counts as speaking
+
+Audio is playing, or synthesis is running, or a message waits to be spoken. If the person is
+talking when a message is ready, it is held, not started.
+
+No audio-triggered interruption for the first 3 s of agent audio in a session, while the
+browser's echo cancellation settles (LiveKit Agents uses the same default).
+
+### 3.3 Two stages: pause, then decide
+
+| State | Event | Result |
+|---|---|---|
+| Speaking | Speech onset: energy above a threshold for 200 ms, or an interim transcript | Pause |
+| Paused | A transcript, interim or final, with 2 or more words | Interrupt |
+| Paused | Sound ended, no utterance is still being transcribed, 2 s passed without 2 words | Resume |
+| Paused | Longer than the upper bound (first guess 10 s) with no 2 words | Resume, ignore onsets until the sound ends, log it |
+| Not speaking | Speech | No change from today |
+
+All numbers are first guesses, to be measured. LiveKit Agents uses 0.5 s minimum speech and no
+minimum word count by default, so 200 ms may prove too eager.
+
+Needed for this, because Speaches sends only final transcripts, after 500 ms of quiet plus
+transcription time, and says nothing for empty or too short audio:
+
+- the STT stream reports "utterance in progress" and "utterance ended, no text";
+- the resume timer starts only when no utterance is in progress.
+
+The word count applies to finals too. A single word such as "stop" then does not interrupt,
+unless the person goes on talking. It is still sent as a turn and gets a reply, as today; see
+decision B3. No word lists.
+
+Typed text from the person interrupts speech at once, as the quality test plan requires. The
+gateway sees it only as an own (`Mine`) message, like its own spoken turns, and `Send` returns no
+event ID. So the client library must expose the message's modality, which the server already
+records. Only own messages that are not voice interrupt.
+
+### 3.4 Interrupt
+
+1. Cancel the current synthesis. Each message gets its own context.
+2. Discard the playout buffer and the waiting `speak` queue (not while a choice is open, 3.6).
+3. Call `Transport.Interrupt()`.
+4. Record the position and timings.
+
+The person's words go to `Conversation.Send` as today. **The Robotelos reply turn is not
+cancelled.** It may have effects, and cancel of work belongs to the conversation model.
+
+### 3.5 Stale replies
+
+Every agent message has exactly one relation, reply or cause, which the client exposes as
+`ReplyTo`. At an interrupt the gateway takes the set of the person's own (`Mine`) event IDs seen
+so far. A later agent message whose `ReplyTo` is in that set is captioned and not spoken, **unless it
+is a choice question**. A choice question replies to its trigger, so it would often be in the set,
+and its obligation arrives only in a later frame of the same commit.
+
+The protocol has no "commit complete" signal. V3a uses "caught up" (`Subscription.UpToDate`) as a
+stand-in. Before a stale message is dropped, the client library keeps taking frames until it is
+caught up, with a short time limit. A message is a choice question when an obligation of kind
+choice has a cause relation to the same event as the message's `ReplyTo`. If the time limit
+passes, which steady traffic can cause, the message is **not** dropped but spoken. If V3b changes
+the protocol, putting the obligation ID on the question message removes this guesswork.
+
+- The person's message is delivered before any reply to it.
+- Replies can arrive out of order, because turns of one conversation are not serialized. The set
+  handles that; "the latest own message" would not.
+- Resume replies after an answered obligation point at the answer event, which is not a message
+  the gateway sees. They are always spoken. That is intended.
+
+### 3.6 Choices and approvals
+
+**Choices.** A spoken answer is bound on the server (`protocol/server/bindings.go`) with checks
+on state, version, responder, expiry and trigger. Nothing checks that the question was heard.
+The question arrives as an ordinary message; the obligation comes in a later frame, which the
+client's `Next` skips today.
+
+V3a rule: while a choice is open, nothing is paused, interrupted or dropped. This needs the
+client library to report open choices. It is not a full protection: the obligation can arrive
+just after its question, and a person who was already talking can still answer a question not yet
+spoken, as today. Closing this needs the server to know the question was not heard (V3b).
+
+**Approvals** write no message, voice ignores obligations, and approving needs the digest
+command. A spoken "yes" cannot approve today. V3a does not change that.
+
+### 3.7 Configuration and timings
+
+- `BARGE_IN=on|off`, validated at start. Default: see decision B7.
+- New per-turn values in `/timings`: onset to pause, onset to interrupt, played milliseconds,
+  count of resumed pauses.
+
+### 3.8 As built in step 2b (`voice/trigger.go`)
+
+- Audible speech (written audio still playing, or a partly written message) is paused at an onset,
+  200 ms of loud frames (RMS 500) in a row, or by an interim. A shorter noise does not pause it.
+- While nothing is audible, any loud frame holds the playout, so that a message that has not started
+  does not start. This is checked at every loud frame, so a sound that outlasts the playing message
+  holds the next one. A next message already buffered follows without a gap and counts as audible.
+- A pause that began with nothing playing or waiting ends when the sound has ended and the
+  recognizer is not busy. The 2 s wait applies only to a pause that kept speech back and reached
+  an onset or got an interim.
+- A sound ends 300 ms after its last loud frame. After the recognizer was busy, 100 ms more pass.
+- The 10 s bound counts only while the pause keeps speech back.
+- During the first 3 s of played agent audio, audible speech is not paused and nothing is
+  interrupted. A message that has not started is still held.
+- `onset_to_pause_ms` runs from the first loud frame to the pause, about 180 to 200 ms for a pause of
+  audible speech by sound. These values are recorded for the first answer of a turn only, like the
+  other stages.
+- The trigger sees a transcript before its caption is sent and before it joins the turn. The
+  interrupt runs on the transcript goroutine and can wait for a `Play` in progress.
+
+### 3.9 As built in step 3 (`voice/bargein.go`)
+
+- Only with barge-in. A conversation may implement `voice.ChoiceReporter` (`CatchUp`,
+  `OpenChoices`); `*robotelos.Conversation` does. Without it, stale replies and typed text work as
+  below and no choice is known.
+- At every message: `CatchUp`, waiting 500 ms only for an agent message that would be dropped,
+  else not at all; then the open choices; then typed text and the stale decision. If an interrupt
+  makes the message stale during a `CatchUp` without a wait, it is caught up again with one.
+- A `CatchUp` error other than `ErrNotCaughtUp` ends the session.
+- A choice is open until the latest `ExpiresAt` (without expiry: until a later message says
+  otherwise). While it is open nothing is paused, held or interrupted. Choices are read at
+  messages only, so an answered choice with no following message stays open until it expires.
+- While any choice is open (judged with the same expiry as the guard above, at the same instant),
+  a stale reply is spoken, whichever message it replies to (3.6: nothing is dropped). It is also
+  spoken when catching up timed out. Otherwise it is captioned only. That includes a stale choice
+  question whose choice has expired, since it can no longer be answered.
+- Typed text (an own message whose modality is not `voice`) interrupts while the agent is
+  speaking, without the echo warmup. A client that sends the spoken turns must therefore connect
+  with kind `voice`, as the gateway does.
+- The last 256 own messages are remembered. A reply to an older one is spoken.
+
+Known gaps:
+
+- A question that is not stale may be paused if its obligation is still in flight when the message
+  is read (no wait).
+- `CatchUp` can take longer than its wait while it reconnects or takes a new snapshot; no further
+  message is read meanwhile.
+- `WaitApproval` does not look at the frames `CatchUp` has taken and `Next` has not yet handled.
+  The voice session does not call it.
+- Typed text is not read while message intake is stalled (see Status).
+
+## 4. V3b: marker and heard state (outline only)
+
+Committed messages are shared with text clients, so they are never shortened. The gateway sends a
+command naming the agent message and how far it was played. The model's context then says the
+reply was interrupted, and a choice that was not heard cannot be answered by voice.
+`conversation-model.md` (open question 7) requires an ADR or a slice in `protocol-slices.md`.
+
+How far, without word timestamps: either split into sentences and record the last one played in
+full, or estimate by speaking rate (LiveKit Agents paces text this way). LiveKit Inference word
+timing is not read today and is unverified.
+
+## 5. Parity
+
+| Capability | CLI | MCP | `ui/` and console |
+|---|---|---|---|
+| V3a barge-in | No voice channel | No voice channel | Voice pane: no change expected |
+| V3b marker (visible) | Show "interrupted" | Return it on the message | Show it |
+
+## 6. Tests
+
+Core, with fake transport, TTS, STT and clock:
+
+1. Speech during playback pauses within the threshold.
+2. Two words interrupt: synthesis context cancelled, queues empty, `Interrupt` called once.
+3. Noise without words resumes at the same position, nothing lost or repeated.
+4. A slow final transcript does not cause a resume first.
+5. A wordless pause longer than the bound resumes and does not pause again on the same sound.
+6. A second onset during one reply interrupts once.
+7. Speech while a message waits or is being synthesized holds it.
+8. No interruption in the first 3 s of agent audio.
+9. Audio arriving after the interrupt, or written concurrently with it, is not played.
+10. No leftover audio is put in front of the next reply.
+11. Replies to earlier own messages, in any order, are captioned only; the new reply is spoken.
+12. With a choice open, nothing is paused or dropped.
+13. Typed text interrupts; an own voice message coming back does not.
+14. A choice question raised for an earlier message, after an interrupt, is spoken.
+15. The same when the question and its obligation arrive in separate pushes.
+16. When catching up times out, the message is spoken, not dropped.
+17. Session end while paused leaves no goroutine behind.
+
+The list above is the core tests, written first and seen failing.
+
+Chain: barge-in scenarios in English. Pass: quiet within 500 ms of the caller's onset, measured at
+the caller; noise scenarios resume in over 90%.
+
+`voice/caller` can now talk over the agent: `talk_over_ms` on `POST /v1/calls/{id}/say` (in Go
+`caller.TalkOver`) waits for the agent to speak, then that long, and speaks over it. The result has
+`quiet_after_onset_ms`, from the person's first loud sample to the agent going quiet; it is absent
+when the agent had finished before the onset or did not go quiet in time. The echo warmup is the
+first 3 s of agent audio per session, so a value below 3000, counted from the start of the first
+reply, cannot interrupt it by speech. The chain scenarios are not built: the runner
+(`robotelos-e2e`) has no `barge_in` utterance.
+
+## 7. Risks
+
+- **Echo.** An agent hearing itself would pause itself. Echo cancellation in the browser is
+  assumed, not verified. Telephony is not covered.
+- **Pacing** in small pieces can cause gaps under load.
+- **Choices** stay partly open until V3b (3.6).
+
+## 8. Decisions (accepted 2026-11-30)
+
+| # | Question | Decision |
+|---|---|---|
+| B1 | Split V3 into V3a, V3b, V3c? | Yes |
+| B2 | Pause then decide, or stop at once? | Pause then decide |
+| B3 | What interrupts? | 2 words, interim or final, or typed text; a spoken "stop" alone does not, but is still sent |
+| B4 | Cancel the Robotelos turn on interrupt? | No |
+| B5 | Speak stale replies? | No, caption only |
+| B6 | Open choice in V3a? | No barge-in until answered; full fix in V3b |
+| B7 | Default of `BARGE_IN` before V3b? | Off, on for tests, because of B6's gap |
+
+## 9. What this takes from other projects
+
+Read, not run. No code is copied.
+
+- LiveKit Agents (commit `7e3c2d2`): pause then resume after a false interruption, waiting for
+  an open turn decision; echo warmup; protected speech.
+- jargo (commit `3e3301b`): one cancellation per utterance, and its interruption test names as a
+  checklist. Not taken: voice activity alone as the default interrupt.
+
+## 10. Measured on a local LiveKit server (v1.8.4), 2026-11-30
+
+Measured with the Go tests `voice/livekit/bargein_e2e_test.go`, since deleted and replaced by specs
+([design](design-one-e2e-runner.md), section 10). FAKE speech services, the echo
+agent, a simulated person. One Windows machine with Docker. Timings are measured at the person.
+
+| Scenario | Result |
+|---|---|
+| Interrupt by speech | quiet 399 to 400 ms after the onset (limit 500 ms) |
+| Talk-over through the caller's HTTP API | quiet 398 to 399 ms after the onset |
+| Barge-in off (control) | the agent talks on for 6.92 s |
+| Typed text | quiet 60 ms after the send |
+| Noise | resumed in 20 of 20 runs. The noise is a synthetic tone with an empty transcript; this is not a proven rate for real noise |
+| Choice open | no pause |
+| A reply that arrives while the person makes a sound | held until the sound ended |
+| One word, "stop" | pauses and resumes |
+
+The scenarios typed text, caller talk-over and "stop" were never seen failing. Do not present them as proven
+regression catchers.
+
+Not covered: real speech services, echo, a browser, a slow final transcript, and the chain runner's `barge_in`
+utterance.

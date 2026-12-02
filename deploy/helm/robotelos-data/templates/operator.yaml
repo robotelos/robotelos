@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-runtime-operator
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-runtime-operator}
+  template:
+    metadata:
+      labels: {app: robotelos-runtime-operator}
+    spec:
+      serviceAccountName: robotelos-runtime-operator
+      containers:
+        - name: operator
+          image: {{ .Values.images.operator }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: ["--namespace={{ .Release.Namespace }}", "--leader-elect=true"]
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8081}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8081}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false

@@ -1,0 +1,22 @@
+{{- /* Shared defs for dd diagrams. Pass dict "id" for a unique prefix. If the viewBox does not start at 0 0, also pass "x" "y" "w" "h" so the paper covers it. */ -}}
+{{- $p := .id | default "dd" -}}
+{{- $x := .x | default 0 -}}
+{{- $y := .y | default 0 -}}
+{{- $w := .w | default "100%" -}}
+{{- $h := .h | default "100%" -}}
+<defs>
+  <pattern id="{{ $p }}-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+    <circle cx="1" cy="1" r="0.9" fill="rgba(250,250,250,0.06)"/>
+  </pattern>
+  <marker id="{{ $p }}-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+    <polygon points="0 0, 8 3, 0 6" fill="#a1a1aa"/>
+  </marker>
+  <marker id="{{ $p }}-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+    <polygon points="0 0, 8 3, 0 6" fill="#22d3ee"/>
+  </marker>
+  <marker id="{{ $p }}-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+    <polygon points="0 0, 8 3, 0 6" fill="#67e8f9"/>
+  </marker>
+</defs>
+<rect x="{{ $x }}" y="{{ $y }}" width="{{ $w }}" height="{{ $h }}" fill="#171717"/>
+<rect x="{{ $x }}" y="{{ $y }}" width="{{ $w }}" height="{{ $h }}" fill="url(#{{ $p }}-dots)" opacity="0.5"/>

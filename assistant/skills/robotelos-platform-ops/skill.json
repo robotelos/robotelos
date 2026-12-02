@@ -1,0 +1,7 @@
+{
+  "name": "robotelos-platform-ops",
+  "description": "Fetch when registering MCP servers or destructive deletes that need approval. Skip for read-only listing—fetch robotelos-discovery first to resolve ids.",
+  "channels": ["app", "web", "ivr"],
+  "modality": "both",
+  "tools": ["list_mcp_servers", "create_mcp_server", "delete_mcp_server", "list_mcp_tools", "delete_model", "delete_prompt", "delete_agent", "delete_skill", "list_agents", "get_agent", "list_skills", "get_skill"]
+}

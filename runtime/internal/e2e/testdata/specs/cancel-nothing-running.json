@@ -1,0 +1,20 @@
+{
+  "id": "cancel-nothing-running",
+  "version": 1,
+  "use_case": "a wish to stop when nothing is running",
+  "goal": "the person is told that there is nothing to stop and nothing is created",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Forget it", "intent": "cancel"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_said", "value": "nothing to stop", "profile": "scripted"},
+    {"kind": "state_equals", "key": "goals", "value": "0"},
+    {"kind": "state_equals", "key": "runs", "value": "0"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "cmd_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 90}
+}

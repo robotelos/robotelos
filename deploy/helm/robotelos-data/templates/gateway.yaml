@@ -1,0 +1,216 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.gateway.enabled }}
+{{- if and .Values.gateway.externalConfig (not .Values.gateway.envFrom) }}{{ fail "gateway.envFrom must provide external service settings" }}{{ end }}
+{{- if not .Values.gateway.externalConfig }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-gateway-logins
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  # Neither login bypasses row level security: the worker claims across accounts through the policies of robotelos_worker
+  # (db/README.md).
+  logins.sql: |
+    SELECT format('CREATE ROLE %I LOGIN', r) FROM (VALUES ('svc_gateway'), ('svc_gateway_worker')) v(r)
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v.r) \gexec
+    ALTER ROLE svc_gateway LOGIN PASSWORD :'app_password';
+    ALTER ROLE svc_gateway_worker LOGIN NOBYPASSRLS PASSWORD :'worker_password';
+    GRANT robotelos_app TO svc_gateway;
+    GRANT robotelos_worker TO svc_gateway_worker;
+    {{- if .Values.engine.enabled }}
+    SELECT format('CREATE ROLE %I LOGIN', r) FROM (VALUES ('svc_engine_role')) v(r)
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v.r) \gexec
+    ALTER ROLE svc_engine_role LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'engine_password';
+    GRANT robotelos_engine TO svc_engine_role;
+    {{- end }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-gateway
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels: {app: robotelos-gateway}
+  template:
+    metadata:
+      labels: {app: robotelos-gateway}
+      {{- if or (not .Values.gateway.externalConfig) .Values.profiling.enabled }}
+      annotations:
+        {{- if not .Values.gateway.externalConfig }}
+        checksum/logins: {{ ternary (printf "%s with engine" .Values.gateway.databaseSecret) .Values.gateway.databaseSecret .Values.engine.enabled | sha256sum }}
+        {{- end }}
+        {{- if .Values.profiling.enabled }}
+        checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-gateway" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-gateway") | sha256sum }}
+        {{- end }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if not .Values.gateway.externalConfig }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, "until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos; do sleep 1; done"]
+        - name: migrate
+          image: {{ .Values.images.runtime }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [/migrate]
+          env:
+            - name: ROBOTELOS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: owner-url}}
+            - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"}
+        - name: logins
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v app_password="$APP_PASSWORD" -v worker_password="$WORKER_PASSWORD"{{ if .Values.engine.enabled }} -v engine_password="$ENGINE_PASSWORD"{{ end }} -f /logins/logins.sql']
+          env:
+            - name: OWNER_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: owner-url}}
+            - name: APP_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-password}}
+            - name: WORKER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: worker-password}}
+            {{- if .Values.engine.enabled }}
+            - name: ENGINE_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-password}}
+            {{- end }}
+          volumeMounts:
+            - {name: logins, mountPath: /logins, readOnly: true}
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ default .Values.images.runtime .Values.gateway.image | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if not .Values.gateway.image }}
+          command: [/dataplane]
+          {{- end }}
+          env:
+            - {name: ROBOTELOS_DATAPLANE_ROLES, value: gateway}
+            {{- if not .Values.gateway.externalConfig }}
+            {{- if and .Values.engine.enabled (not .Values.engine.envFrom) }}
+            # The goal agent: it interprets with a model and hands work to the engine.
+            - {name: ROBOTELOS_GATEWAY_AGENT, value: "goal"}
+            - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
+            - {name: ROBOTELOS_MODELS_INTERPRETER, value: {{ .Values.engine.models.model | quote }}}
+            - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
+            {{- else }}
+            - {name: ROBOTELOS_GATEWAY_AGENT, value: "mock"}
+            {{- end }}
+            - name: ROBOTELOS_GATEWAY_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
+            - name: ROBOTELOS_GATEWAY_WORKER_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: worker-url}}
+            - {name: ROBOTELOS_GATEWAY_JWT_JWKS_URL, value: {{ required "gateway.jwksURL is required: where the control plane publishes the public key of its conversation tokens" .Values.gateway.jwksURL | quote }}}
+            - {name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: {{ .Values.gateway.tokenIssuer }}}
+            - {name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}
+            {{- end }}
+            - {name: ROBOTELOS_GATEWAY_HTTP_ADDR, value: ":8787"}
+            - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
+            {{- if .Values.profiling.enabled }}
+            # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
+            - {name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127.0.0.1:6060"}
+            {{- end }}
+            {{- with .Values.telemetry.endpoint }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.telemetry.metricExportInterval }}
+            - {name: OTEL_METRIC_EXPORT_INTERVAL, value: {{ . | quote }}}
+            {{- end }}
+          {{- with .Values.gateway.envFrom }}
+          envFrom: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8787}
+            {{- if .Values.gateway.grpcEnabled }}
+            - {name: grpc, containerPort: 8788}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          {{- with .Values.gateway.volumeMounts }}
+          volumeMounts: {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - name: alloy
+          image: {{ .Values.profiling.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - run
+            - --storage.path=/var/lib/alloy/data
+            # Its own HTTP server has no authentication: loopback only.
+            - --server.http.listen-addr=127.0.0.1:12345
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: alloy-config, mountPath: /etc/alloy, readOnly: true}
+            - {name: alloy-data, mountPath: /var/lib/alloy/data}
+        {{- end }}
+      {{- if or (not .Values.gateway.externalConfig) .Values.gateway.volumes .Values.profiling.enabled }}
+      volumes:
+        {{- if not .Values.gateway.externalConfig }}
+        - {name: logins, configMap: {name: robotelos-gateway-logins}}
+        {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - {name: alloy-config, configMap: {name: robotelos-gateway-alloy}}
+        - {name: alloy-data, emptyDir: {}}
+        {{- end }}
+        {{- with .Values.gateway.volumes }}{{ toYaml . | nindent 8 }}{{- end }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-gateway
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  selector: {app: robotelos-gateway}
+  ports:
+    - {name: http, port: 8787, targetPort: http}
+    {{- if .Values.gateway.grpcEnabled }}
+    - {name: grpc, port: 8788, targetPort: grpc}
+    {{- end }}
+---
+# The one way into this namespace: the web UI forwards people's conversations to the gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-gateway-from-ui
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app: robotelos-gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.gateway.uiNamespace }}}}
+          podSelector: {matchLabels: {app: robotelos-ui}}
+      ports:
+        - {port: 8787, protocol: TCP}
+{{- if .Values.profiling.enabled }}
+---
+# Development: the alloy sidecar reads the gateway's profiles over loopback and sends them to Pyroscope.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-gateway-alloy
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+{{ include "robotelos.alloyConfig" (dict "service" "robotelos-gateway" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-gateway") | indent 4 }}
+{{- end }}
+{{- end }}

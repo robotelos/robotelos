@@ -1,0 +1,60 @@
+# Local development services. Use a unique Compose project and port lane per
+# Git worktree; see docs/development/concurrent-worktrees.md.
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: robotelos
+      POSTGRES_USER: robotelos
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "127.0.0.1:${ROBOTELOS_POSTGRES_PORT:-54329}:5432"
+    volumes:
+      - robotelos-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U robotelos -d robotelos"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # Local-only OIDC provider for the React account migration slice.
+  keycloak:
+    profiles: ["web"]
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: local-only-admin
+      KC_HOSTNAME: ${ROBOTELOS_KEYCLOAK_ORIGIN:-http://127.0.0.1:8081}
+    ports:
+      - "127.0.0.1:${ROBOTELOS_KEYCLOAK_PORT:-8081}:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+      - robotelos-keycloak:/opt/keycloak/data
+
+  # Telemetry viewer for local development: Grafana (traces, metrics, logs) with an
+  # OTLP receiver, with Robotelos's dashboards and alert rules (./grafana).
+  # Start it with scripts/grafana.ps1, or: docker compose --profile telemetry up -d otel-lgtm
+  # Then run the gateway with:
+  #   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+  # and open http://127.0.0.1:3330 (3300 is the web console). The image lets anyone who can reach
+  # it act as administrator (also admin / admin), so it is published on loopback only.
+  # The image is pinned by tag and digest; change it together with dashboards.Image
+  # (runtime/internal/dashboards), a test requires both to be equal.
+  otel-lgtm:
+    profiles: ["telemetry"]
+    image: grafana/otel-lgtm:0.41.0@sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6
+    ports:
+      - "127.0.0.1:${ROBOTELOS_GRAFANA_PORT:-3330}:3000"
+      - "127.0.0.1:${ROBOTELOS_OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${ROBOTELOS_OTLP_HTTP_PORT:-4318}:4318"
+    # Single files and a folder of our own: the data sources and dashboards that the image
+    # provisions itself stay as they are.
+    volumes:
+      - ./grafana/dashboards:/otel-lgtm/robotelos-dashboards:ro
+      - ./grafana/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/robotelos.yaml:ro
+      - ./grafana/provisioning/alert-rules.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/robotelos.yaml:ro
+
+volumes:
+  robotelos-postgres:
+  robotelos-keycloak:

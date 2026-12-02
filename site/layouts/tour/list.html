@@ -1,0 +1,7 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-tour robotelos-marketing-page robotelos-home--premium">
+  {{ partial "tour/page.html" . }}
+</div>
+{{- $js := resources.Get "js/tour.js" | minify | fingerprint -}}
+<script src="{{ $js.RelPermalink }}" defer></script>
+{{- end }}

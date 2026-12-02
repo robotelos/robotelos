@@ -1,0 +1,158 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "name": "Test runs",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [
+            "robotelos-run"
+          ],
+          "type": "tags"
+        }
+      }
+    ]
+  },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_model_role) (rate(robotelos_model_calls_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_model_role}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Model calls per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "sum by (error_type) (rate(robotelos_model_calls_total{robotelos_result=\"error\"}[$__rate_interval]))",
+          "legendFormat": "{{error_type}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Failed model calls per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, robotelos_model_role) (rate(robotelos_model_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50 {{robotelos_model_role}}",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, robotelos_model_role) (rate(robotelos_model_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{robotelos_model_role}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Model call duration by role",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, robotelos_model_provider) (rate(robotelos_model_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{robotelos_model_provider}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Model call duration by provider",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 41,
+  "tags": [
+    "robotelos"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Robotelos model calls",
+  "uid": "robotelos-models"
+}

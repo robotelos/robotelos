@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if and .Values.engine.enabled (not .Values.engine.envFrom) }}
+{{- if not .Values.gateway.enabled }}
+{{- fail "engine.enabled needs gateway.enabled: the engine works on the gateway's database, which the gateway's pod migrates" }}
+{{- end }}
+# The engine plans and carries out what the gateway's goal agent accepts. It has no service: nothing calls it, the two meet
+# in the database.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-engine
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # A rollout stops the old engine before it starts the new one, so that two never run side by side.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: robotelos-engine}
+  template:
+    metadata:
+      labels: {app: robotelos-engine}
+      {{- if .Values.profiling.enabled }}
+      annotations:
+        checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-engine" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-engine") | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+        # The login is made by the gateway's pod after it has migrated the database.
+        - name: wait-for-login
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, "until [ \"$(psql -X -At \"$ENGINE_URL\" -c \"SELECT pg_has_role(current_user, 'robotelos_engine', 'member') AND to_regclass('robotelos_engine_runs') IS NOT NULL\" 2>/dev/null)\" = t ]; do sleep 1; done"]
+          env:
+            - name: ENGINE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-url}}
+      containers:
+        - name: engine
+          image: {{ .Values.images.runtime }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [/dataplane]
+          env:
+            - {name: ROBOTELOS_DATAPLANE_ROLES, value: engine}
+            - name: ROBOTELOS_ENGINE_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-url}}
+            - name: ROBOTELOS_ENGINE_APP_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
+            - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
+            - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
+            - {name: ROBOTELOS_MODELS_PLANNER, value: {{ .Values.engine.models.model | quote }}}
+            - {name: ROBOTELOS_ENGINE_HTTP_ADDR, value: ":8790"}
+            {{- with .Values.engine.passLimit }}
+            - {name: ROBOTELOS_ENGINE_PASS_LIMIT, value: {{ . | quote }}}
+            {{- end }}
+            {{- if .Values.profiling.enabled }}
+            # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
+            - {name: ROBOTELOS_ENGINE_DIAG_ADDR, value: "127.0.0.1:6060"}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8790}
+          # The probes open only after the databases and the models are ready.
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+        {{- if .Values.profiling.enabled }}
+        - name: alloy
+          image: {{ .Values.profiling.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - run
+            - --storage.path=/var/lib/alloy/data
+            # Its own HTTP server has no authentication: loopback only.
+            - --server.http.listen-addr=127.0.0.1:12345
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: alloy-config, mountPath: /etc/alloy, readOnly: true}
+            - {name: alloy-data, mountPath: /var/lib/alloy/data}
+      volumes:
+        - {name: alloy-config, configMap: {name: robotelos-engine-alloy}}
+        - {name: alloy-data, emptyDir: {}}
+        {{- end }}
+{{- if .Values.profiling.enabled }}
+---
+# Development: the alloy sidecar reads the engine's profiles over loopback and sends them to Pyroscope.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-engine-alloy
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+{{ include "robotelos.alloyConfig" (dict "service" "robotelos-engine" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-engine") | indent 4 }}
+{{- end }}
+{{- end }}

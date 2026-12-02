@@ -1,0 +1,16 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Line icons for the steps rail, keyed by step key. 24px grid, 1.6 stroke, currentColor. */ -}}
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+{{- if eq . "build" }}<path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/>
+{{- else if eq . "run" }}<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/><path d="M10 9l5 3-5 3z"/>
+{{- else if eq . "connect" }}<rect x="3" y="4" width="11" height="8" rx="1.5"/><rect x="15" y="9" width="6" height="11" rx="1.5"/><path d="M6 16h6M9 12v4"/>
+{{- else if eq . "operate" }}<path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="15" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="19" cy="13" r="2"/>
+{{- else if eq . "install" }}<path d="M4 17l4-4-4-4"/><path d="M11 18h9"/>
+{{- else if eq . "chat" }}<path d="M4 5h16v10H9l-5 4z"/>
+{{- else if eq . "define" }}<path d="M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2"/>
+{{- else if eq . "release" }}<path d="M4 20h16"/><path d="M6 16l4-5 3 3 5-7"/><path d="M15 7h3v3"/>
+{{- else }}<circle cx="12" cy="12" r="3"/>
+{{- end }}
+</svg>

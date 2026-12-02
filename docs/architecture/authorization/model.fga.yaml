@@ -1,0 +1,521 @@
+# Status: PROPOSED. Conformance cases for the target relationship semantics. See MODEL.md.
+name: Robotelos authorization (PROPOSED)
+model_file: ./model.fga
+
+tuples:
+  # account a: one user per role, plus a service account (PROPOSED principal); account b: its owner
+  - {user: "user:alice", relation: owner, object: "account:a"}
+  - {user: "user:mona", relation: maintainer, object: "account:a"}
+  - {user: "user:dev", relation: developer, object: "account:a"}
+  - {user: "user:rita", relation: reporter, object: "account:a"}
+  - {user: "user:otto", relation: operator, object: "account:a"}
+  - {user: "service_account:ci", relation: developer, object: "account:a"}
+  - {user: "user:bob", relation: owner, object: "account:b"}
+
+  # agents: team and public, team and internal, personal of dev, personal of a user who left the account
+  - {user: "account:a", relation: account, object: "agent:a_support"}
+  - {user: "user:*", relation: team_scope, object: "agent:a_support"}
+  - {user: "service_account:*", relation: team_scope, object: "agent:a_support"}
+  - {user: "user:*", relation: public, object: "agent:a_support"}
+  - {user: "account:a", relation: account, object: "agent:a_internal"}
+  - {user: "user:*", relation: team_scope, object: "agent:a_internal"}
+  - {user: "account:a", relation: account, object: "agent:a_devs_own"}
+  - {user: "user:dev", relation: personal_owner, object: "agent:a_devs_own"}
+  - {user: "user:*", relation: public, object: "agent:a_devs_own"}
+  - {user: "account:a", relation: account, object: "agent:a_orphan"}
+  - {user: "user:gone", relation: personal_owner, object: "agent:a_orphan"}
+
+  # an internal team agent used as a sub-agent
+  - {user: "account:a", relation: account, object: "agent:a_helper"}
+  - {user: "user:*", relation: team_scope, object: "agent:a_helper"}
+
+  # PROPOSED: each agent that owns capability entries names itself as the acting agent
+  - {user: "user:*", relation: itself, object: "agent:a_support", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+  - {user: "user:*", relation: itself, object: "agent:a_helper", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_helper"}}}
+  - {user: "user:*", relation: itself, object: "agent:a_devs_own", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_devs_own"}}}
+
+  # PROPOSED: each release capability entry belongs to the agent of its release
+  - {user: "agent:a_support", relation: agent, object: "release_capability:rel1/search"}
+  - {user: "agent:a_support", relation: agent, object: "release_capability:rel1/delete"}
+  - {user: "agent:a_support", relation: agent, object: "release_capability:rel1/b_search"}
+  - {user: "agent:a_support", relation: agent, object: "release_capability:rel2/delete"}
+  - {user: "agent:a_helper", relation: agent, object: "release_capability:helper1/search"}
+  - {user: "tool:a_search", relation: tool, object: "release_capability:helper1/search"}
+  - {user: "user:*", relation: listed, object: "release_capability:helper1/search"}
+  - {user: "agent:a_helper", relation: agent, object: "release_capability:helper1/delete"}
+  - {user: "tool:a_delete", relation: tool, object: "release_capability:helper1/delete"}
+  - {user: "user:*", relation: listed, object: "release_capability:helper1/delete"}
+  # the personal agent of dev lists the same tool
+  - {user: "agent:a_devs_own", relation: agent, object: "release_capability:own1/search"}
+  - {user: "tool:a_search", relation: tool, object: "release_capability:own1/search"}
+  - {user: "user:*", relation: listed, object: "release_capability:own1/search"}
+
+  # MCP servers, tools and release capability lists
+  - {user: "account:a", relation: account, object: "mcp_server:a_crm"}
+  - {user: "account:b", relation: account, object: "mcp_server:b_crm"}
+  - {user: "mcp_server:a_crm", relation: server, object: "tool:a_search"}
+  - {user: "mcp_server:a_crm", relation: server, object: "tool:a_delete"}
+  - {user: "mcp_server:b_crm", relation: server, object: "tool:b_search"}
+  - {user: "tool:a_search", relation: tool, object: "release_capability:rel1/search"}
+  - {user: "user:*", relation: listed, object: "release_capability:rel1/search"}
+  - {user: "tool:a_delete", relation: tool, object: "release_capability:rel1/delete"}
+  - {user: "user:*", relation: listed, object: "release_capability:rel1/delete"}
+  # rel2 does not list the tool (no listed tuple)
+  - {user: "tool:a_delete", relation: tool, object: "release_capability:rel2/delete"}
+  # a wrongly written entry that points at a tool of account b
+  - {user: "tool:b_search", relation: tool, object: "release_capability:rel1/b_search"}
+  - {user: "user:*", relation: listed, object: "release_capability:rel1/b_search"}
+
+  # t1: root grant for search, invoking user dev, bound to agent a_support, until 12:00
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t1/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t1/search"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t1/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t1/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t1.1: child of t1, same tool, runs as a_helper, own expiry later than the parent's
+  - {user: "release_capability:helper1/search", relation: capability, object: "task_grant:t1.1/search"}
+  - {user: "task_grant:t1/search", relation: parent, object: "task_grant:t1.1/search"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t1.1/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T18:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t1.1/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_helper"}}}
+
+  # child asks for delete although t1 holds no delete grant (t1/delete has no holder)
+  - {user: "release_capability:rel1/delete", relation: capability, object: "task_grant:t1/delete"}
+  - {user: "user:*", relation: root, object: "task_grant:t1/delete"}
+  - {user: "release_capability:helper1/delete", relation: capability, object: "task_grant:t1.1/delete"}
+  - {user: "task_grant:t1/delete", relation: parent, object: "task_grant:t1.1/delete"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t1.1/delete", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t1.1/delete", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_helper"}}}
+
+  # t3: grant for a tool the release does not list
+  - {user: "release_capability:rel2/delete", relation: capability, object: "task_grant:t3/delete"}
+  - {user: "user:*", relation: root, object: "task_grant:t3/delete"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t3/delete", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t3/delete", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t4: grant of a user who holds no role any more
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t4/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t4/search"}
+  - {user: "user:gone", relation: holder, object: "task_grant:t4/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:gone", relation: actor, object: "task_grant:t4/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t5: a grant of account a pointed at a tool of account b
+  - {user: "release_capability:rel1/b_search", relation: capability, object: "task_grant:t5/b_search"}
+  - {user: "user:*", relation: root, object: "task_grant:t5/b_search"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t5/b_search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t5/b_search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t6: neither root nor parent
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t6/search"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t6/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t6/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t7: child of t1 whose parent link is wrong in the user (holder alice, parent held by dev)
+  - {user: "release_capability:helper1/search", relation: capability, object: "task_grant:t7/search"}
+  - {user: "task_grant:t1/search", relation: parent, object: "task_grant:t7/search"}
+  - {user: "user:alice", relation: holder, object: "task_grant:t7/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:alice", relation: actor, object: "task_grant:t7/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_helper"}}}
+
+  # t8, t9: root grants of a reporter and an operator
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t8/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t8/search"}
+  - {user: "user:rita", relation: holder, object: "task_grant:t8/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:rita", relation: actor, object: "task_grant:t8/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t9/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t9/search"}
+  - {user: "user:otto", relation: holder, object: "task_grant:t9/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:otto", relation: actor, object: "task_grant:t9/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t10, t11: root grants of alice, via dev's personal agent and via the team agent
+  - {user: "release_capability:own1/search", relation: capability, object: "task_grant:t10/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t10/search"}
+  - {user: "user:alice", relation: holder, object: "task_grant:t10/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:alice", relation: actor, object: "task_grant:t10/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_devs_own"}}}
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t11/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t11/search"}
+  - {user: "user:alice", relation: holder, object: "task_grant:t11/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:alice", relation: actor, object: "task_grant:t11/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_support"}}}
+
+  # t12: grant for a capability of a_support, wrongly bound to dev's personal agent
+  - {user: "release_capability:rel1/search", relation: capability, object: "task_grant:t12/search"}
+  - {user: "user:*", relation: root, object: "task_grant:t12/search"}
+  - {user: "user:dev", relation: holder, object: "task_grant:t12/search", condition: {name: unexpired, context: {expires_at: "2026-12-01T12:00:00Z"}}}
+  - {user: "user:dev", relation: actor, object: "task_grant:t12/search", condition: {name: bound_to_agent, context: {bound_agent: "agent:a_devs_own"}}}
+
+  # conversation c1: one participant per role and one agent
+  - {user: "user:alice", relation: owner, object: "conversation:c1"}
+  - {user: "user:dev", relation: member, object: "conversation:c1"}
+  - {user: "user:guest", relation: guest, object: "conversation:c1"}
+  - {user: "user:rita", relation: observer, object: "conversation:c1"}
+  - {user: "agent:a_support", relation: participant, object: "conversation:c1"}
+  - {user: "conversation:c1", relation: conversation, object: "obligation:o1"}
+  - {user: "user:alice", relation: responder, object: "obligation:o1"}
+  # a named responder who is not joined
+  - {user: "user:mona", relation: responder, object: "obligation:o1"}
+
+  # PROPOSED: shared memory and artifact of account a, conversation c1 and task t1
+  - {user: "task:t1", relation: executes, object: "account:a"}
+  - {user: "task:b9", relation: executes, object: "account:b"}
+  - {user: "account:a", relation: account, object: "shared_memory:m1"}
+  - {user: "conversation:c1", relation: conversation, object: "shared_memory:m1"}
+  - {user: "task:t1", relation: task_scope, object: "shared_memory:m1"}
+  - {user: "account:a", relation: account, object: "artifact:f1"}
+  - {user: "conversation:c1", relation: conversation, object: "artifact:f1"}
+  - {user: "task:t1", relation: task_scope, object: "artifact:f1"}
+  # wrongly written scope tuples for a task of account b
+  - {user: "task:b9", relation: task_scope, object: "shared_memory:m1"}
+  - {user: "task:b9", relation: task_scope, object: "artifact:f1"}
+
+  # PROPOSED: fleet workloads, each only its own fleet
+  - {user: "fleet:eu", relation: workload, object: "fleet:eu"}
+  - {user: "fleet:us", relation: workload, object: "fleet:us"}
+
+tests:
+  - name: role matrix, owner (mirrors role_permissions)
+    check:
+      - user: user:alice
+        object: account:a
+        assertions: &administers {member: true, author: true, admin: true, agents_read: true, deployments_read: true, promotions_read: true, models_read: true, prompts_read: true, skills_read: true, mcp_read: true, personas_read: true, tests_read: true, channels_read: true, agents_invoke: true, agents_create: true, agents_update: true, versions_publish: true, agents_deploy: true, evaluations_record: true, promotions_request: true, prompts_manage: true, skills_manage: true, mcp_manage: true, personas_manage: true, tests_manage: true, invites_manage: true, promotions_review: true, deployments_manage: true, environments_manage: true, audit_read: true, models_manage: true, channels_manage: true}
+  - name: role matrix, maintainer
+    check:
+      - user: user:mona
+        object: account:a
+        assertions: *administers
+  - name: role matrix, developer
+    check:
+      - user: user:dev
+        object: account:a
+        assertions: {member: true, author: true, admin: false, agents_read: true, deployments_read: true, promotions_read: true, models_read: true, prompts_read: true, skills_read: true, mcp_read: true, personas_read: true, tests_read: true, channels_read: true, agents_invoke: true, agents_create: true, agents_update: true, versions_publish: true, agents_deploy: true, evaluations_record: true, promotions_request: true, prompts_manage: true, skills_manage: true, mcp_manage: true, personas_manage: true, tests_manage: true, invites_manage: true, promotions_review: false, deployments_manage: false, environments_manage: false, audit_read: false, models_manage: false, channels_manage: false}
+  - name: role matrix, reporter
+    check:
+      - user: user:rita
+        object: account:a
+        assertions: &readonly {member: true, author: false, admin: false, agents_read: true, deployments_read: true, promotions_read: true, models_read: true, prompts_read: true, skills_read: true, mcp_read: true, personas_read: true, tests_read: true, channels_read: true, agents_invoke: true, agents_create: false, agents_update: false, versions_publish: false, agents_deploy: false, evaluations_record: false, promotions_request: false, prompts_manage: false, skills_manage: false, mcp_manage: false, personas_manage: false, tests_manage: false, invites_manage: false, promotions_review: false, deployments_manage: false, environments_manage: false, audit_read: false, models_manage: false, channels_manage: false}
+  - name: role matrix, operator
+    check:
+      - user: user:otto
+        object: account:a
+        assertions: *readonly
+  - name: PROPOSED a service account holding a role
+    check:
+      - user: service_account:ci
+        object: account:a
+        assertions: {agents_invoke: true, agents_create: true, models_manage: false}
+      - user: service_account:ci
+        object: agent:a_support
+        assertions: {can_read: true}
+
+  - name: cross-tenant, the owner of account b reaches nothing of account a
+    check:
+      - user: user:bob
+        object: account:a
+        assertions: {member: false, agents_read: false, agents_invoke: false, audit_read: false}
+      - user: user:bob
+        object: agent:a_support
+        assertions: {can_read: false, can_update: false, can_invoke: false, can_address: false}
+      - user: user:bob
+        object: mcp_server:a_crm
+        assertions: {can_read: false, can_manage: false, can_run: false}
+      - user: user:bob
+        object: tool:a_search
+        assertions: {can_run: false}
+      - user: user:bob
+        object: task_grant:t1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {delegable: false, can_invoke: false}
+      - user: user:bob
+        object: conversation:c1
+        assertions: {can_read: false, can_send: false}
+      - user: user:bob
+        object: shared_memory:m1
+        assertions: {can_read: false, can_write: false}
+      - user: user:bob
+        object: artifact:f1
+        assertions: {can_read: false, can_write: false}
+  - name: cross-tenant, a grant of account a does not reach a tool of account b
+    check:
+      - user: user:dev
+        object: task_grant:t5/b_search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: true, actor: true, can_invoke: false}
+      - user: user:bob
+        object: tool:b_search
+        assertions: {can_run: true}
+
+  - name: agents, scope and visibility
+    check:
+      - user: user:rita
+        object: agent:a_support
+        assertions: {can_read: true, can_update: false, can_invoke: true, can_address: true}
+      - user: user:dev
+        object: agent:a_support
+        assertions: {can_update: true}
+      - user: user:dev
+        object: agent:a_internal
+        assertions: {can_read: true, can_invoke: true, can_address: false}
+  - name: personal agent is hidden from other members, the account owner included
+    check:
+      - user: user:dev
+        object: agent:a_devs_own
+        assertions: {in_scope: true, can_read: true, can_update: true, can_invoke: true, can_address: true}
+      - user: user:alice
+        object: agent:a_devs_own
+        assertions: {in_scope: false, can_read: false, can_update: false, can_invoke: false, can_address: false}
+      - user: user:gone
+        object: agent:a_orphan
+        assertions: {can_read: false, can_update: false, can_invoke: false}
+    list_objects:
+      - user: user:alice
+        type: agent
+        assertions:
+          can_read: ["agent:a_support", "agent:a_internal", "agent:a_helper"]
+      - user: user:dev
+        type: agent
+        assertions:
+          can_read: ["agent:a_support", "agent:a_internal", "agent:a_helper", "agent:a_devs_own"]
+
+  - name: tool invocation with capability list, current permission and a live grant bound to the agent
+    check:
+      - user: user:dev
+        object: release_capability:rel1/search
+        assertions: {listed: true, runnable: true}
+      - user: user:dev
+        object: task_grant:t1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: true, actor: true, delegable: true, can_invoke: true}
+  - name: PROPOSED a reporter and an operator run a granted tool, managing the server stays with authors
+    check:
+      - user: user:rita
+        object: task_grant:t8/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {delegable: true, can_invoke: true}
+      - user: user:otto
+        object: task_grant:t9/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {delegable: true, can_invoke: true}
+      - user: user:rita
+        object: mcp_server:a_crm
+        assertions: {can_read: true, can_manage: false, can_run: true}
+      - user: user:otto
+        object: mcp_server:a_crm
+        assertions: {can_manage: false, can_run: true}
+      - user: user:dev
+        object: mcp_server:a_crm
+        assertions: {can_manage: true, can_run: true}
+  - name: PROPOSED without the invoke right on the agent nothing runs
+    check:
+      - user: user:alice
+        object: agent:a_devs_own
+        assertions: {can_invoke: false}
+      - user: user:alice
+        object: release_capability:own1/search
+        assertions: {listed: true, runnable: false}
+      - user: user:alice
+        object: task_grant:t10/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_devs_own"}
+        assertions: {holder: true, actor: true, delegable: false, can_invoke: false}
+      - user: user:gone
+        object: release_capability:rel1/search
+        assertions: {runnable: false}
+  - name: PROPOSED invoke on one agent does not run tools through another
+    check:
+      - user: user:alice
+        object: agent:a_support
+        assertions: {can_invoke: true}
+      - user: user:alice
+        object: task_grant:t11/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {can_invoke: true}
+      - user: user:alice
+        object: task_grant:t10/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_devs_own"}
+        assertions: {can_invoke: false}
+  - name: PROPOSED an agent does not use the capability list of another agent
+    check:
+      - user: user:dev
+        object: agent:a_support
+        assertions: {can_invoke: true}
+      - user: user:dev
+        object: agent:a_devs_own
+        assertions: {can_invoke: true}
+      - user: user:dev
+        object: task_grant:t12/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_devs_own"}
+        assertions: {holder: true, actor: true, delegable: true, can_invoke: false}
+  - name: a child grant whose parent has another user is denied
+    check:
+      - user: user:alice
+        object: release_capability:helper1/search
+        assertions: {runnable: true}
+      - user: user:alice
+        object: task_grant:t7/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_helper"}
+        assertions: {holder: true, actor: true, delegable: false, can_invoke: false}
+      - user: user:dev
+        object: task_grant:t7/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_helper"}
+        assertions: {holder: false, can_invoke: false}
+  - name: user has the permission but the task has no grant
+    check:
+      - user: user:alice
+        object: tool:a_search
+        assertions: {can_run: true}
+      - user: user:alice
+        object: task_grant:t1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {can_invoke: false}
+      - user: user:dev
+        object: task_grant:t2/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {can_invoke: false}
+  - name: tool not in the release capability list
+    check:
+      - user: user:dev
+        object: task_grant:t3/delete
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: true, actor: true, can_invoke: false}
+  - name: revocation, the grant stays but the role tuple is gone
+    check:
+      - user: user:gone
+        object: task_grant:t4/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: true, actor: true, can_invoke: false}
+  - name: revocation control, the same grant works while the role tuple exists
+    tuples:
+      - {user: "user:gone", relation: developer, object: "account:a"}
+    check:
+      - user: user:gone
+        object: task_grant:t4/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {can_invoke: true}
+  - name: expired grant
+    check:
+      - user: user:dev
+        object: task_grant:t1/search
+        context: {current_time: "2026-12-01T12:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: false, delegable: false, can_invoke: false}
+  - name: confused deputy, the grant is bound to a different agent
+    check:
+      - user: user:dev
+        object: task_grant:t1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_other"}
+        assertions: {actor: false, can_invoke: false}
+  - name: a grant with neither root nor parent is refused
+    check:
+      - user: user:dev
+        object: task_grant:t6/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {holder: true, actor: true, can_invoke: false}
+
+  - name: delegation within the parent grant
+    check:
+      - user: user:dev
+        object: task_grant:t1.1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_helper"}
+        assertions: {can_invoke: true}
+      - user: user:dev
+        object: task_grant:t1.1/search
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions: {can_invoke: false}
+  - name: child grant wider than the parent is denied, in tool and in time
+    check:
+      - user: user:dev
+        object: task_grant:t1.1/delete
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_helper"}
+        assertions: {holder: true, actor: true, can_invoke: false}
+      - user: user:dev
+        object: task_grant:t1.1/search
+        context: {current_time: "2026-12-01T13:00:00Z", acting_agent: "agent:a_helper"}
+        assertions: {holder: true, can_invoke: false}
+  - name: list_objects, what dev may invoke now, per acting agent
+    list_objects:
+      - user: user:dev
+        type: task_grant
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_support"}
+        assertions:
+          can_invoke: ["task_grant:t1/search"]
+      - user: user:dev
+        type: task_grant
+        context: {current_time: "2026-12-01T10:00:00Z", acting_agent: "agent:a_helper"}
+        assertions:
+          can_invoke: ["task_grant:t1.1/search"]
+
+  - name: conversation roles
+    check:
+      - user: user:alice
+        object: conversation:c1
+        assertions: {can_read: true, can_send: true, can_manage: true}
+      - user: user:dev
+        object: conversation:c1
+        assertions: {can_read: true, can_send: true, can_manage: false}
+      - user: user:guest
+        object: conversation:c1
+        assertions: {can_read: true, can_send: true, can_manage: false}
+      - user: agent:a_support
+        object: conversation:c1
+        assertions: {can_read: true, can_send: true}
+  - name: observer cannot send
+    check:
+      - user: user:rita
+        object: conversation:c1
+        assertions: {can_read: true, can_send: false, can_manage: false}
+  - name: an account role alone does not open a conversation
+    check:
+      - user: user:mona
+        object: conversation:c1
+        assertions: {can_read: false, can_send: false}
+  - name: only a joined responder answers an obligation
+    check:
+      - user: user:alice
+        object: obligation:o1
+        assertions: {can_answer: true}
+      - user: user:dev
+        object: obligation:o1
+        assertions: {can_answer: false}
+      - user: user:mona
+        object: obligation:o1
+        assertions: {can_answer: false}
+
+  - name: PROPOSED shared memory and artifacts, scoped to account and conversation or task
+    check:
+      - user: user:dev
+        object: shared_memory:m1
+        assertions: {can_read: true, can_write: true}
+      - user: user:rita
+        object: shared_memory:m1
+        assertions: {can_read: true, can_write: false}
+      - user: user:guest
+        object: shared_memory:m1
+        assertions: {can_read: false, can_write: false}
+      - user: user:mona
+        object: shared_memory:m1
+        assertions: {can_read: false}
+      - user: task:t1
+        object: shared_memory:m1
+        assertions: {can_read: true, can_write: true}
+      - user: task:b9
+        object: shared_memory:m1
+        assertions: {can_read: false, can_write: false}
+      - user: user:dev
+        object: artifact:f1
+        assertions: {can_read: true, can_write: true}
+      - user: user:rita
+        object: artifact:f1
+        assertions: {can_read: true, can_write: false}
+      - user: user:guest
+        object: artifact:f1
+        assertions: {can_read: false, can_write: false}
+      - user: task:t1
+        object: artifact:f1
+        assertions: {can_read: true, can_write: true}
+      - user: task:b9
+        object: artifact:f1
+        assertions: {can_read: false, can_write: false}
+
+  - name: PROPOSED a fleet workload reaches its own fleet only
+    check:
+      - user: fleet:eu
+        object: fleet:eu
+        assertions: {can_sync: true}
+      - user: fleet:eu
+        object: fleet:us
+        assertions: {can_sync: false}

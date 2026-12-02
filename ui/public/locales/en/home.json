@@ -1,0 +1,104 @@
+{
+  "pageTitle": "Dashboard",
+  "pageDescription": "Overview of your ROBOTELOS platform",
+  "dashboardAnalyticsAgentLabel": "Agent",
+  "dashboardAnalyticsVersionLabel": "Version",
+  "dashboardAgentReleaseAll": "All agents & releases",
+  "dashboardAnalyticsEnvironmentLabel": "Environment",
+  "dashboardEnvironmentAll": "All environments",
+  "dashboardEnvironmentUnknown": "Unknown / not set",
+  "dashboardAnalyticsTrafficLabel": "Traffic",
+  "dashboardTrafficLive": "Live only",
+  "dashboardTrafficTest": "Test only",
+  "dashboardTrafficAll": "All traffic",
+  "dashboardWorkflowExecutionsTitle": "Workflow executions",
+  "dashboardWorkflowExecutionsDescription": "Completed workflow runs in the selected period",
+  "dashboardWorkflowExecutionsTrendTitle": "Workflow executions trend",
+  "dashboardWorkflowExecutionsTrendDescription": "Execution volume for the selected period",
+  "dashboardWorkflowExecutionsEmpty": "Workflow runs appear here once a workflow runs.",
+  "dashboardWorkflowExecutionOverviewTitle": "Workflow execution overview",
+  "dashboardWorkflowExecutionOverviewDescription": "Per-workflow execution metrics in the selected period",
+  "publisherDashboard": {
+    "title": "Customers",
+    "description": "The customers who use your agents, your offerings, and how their sign-ins are going.",
+    "activeParties": "Active customers",
+    "productOfferings": "Offerings: published / draft",
+    "tokenExchanges": "Customer sign-ins (24h)",
+    "exchangeSuccessRate": "Sign-in success rate (24h)",
+    "visibleToOwnersAndMaintainers": "Visible to owners and maintainers",
+    "viewProductOfferings": "View offerings",
+    "viewParties": "View customers",
+    "configureAuth": "Set up customer sign-in",
+    "noSignInsYet": "No customer has signed in yet.",
+    "unavailable": "Could not be read just now"
+  },
+  "dashboardOverview": {
+    "conversations": {
+      "title": "Conversations",
+      "definition": "Conversations with activity in the period."
+    },
+    "resolved": {
+      "title": "Resolved without a person",
+      "definition": "Share of conversations the agent closed on its own."
+    },
+    "handedOver": {
+      "title": "Handed over",
+      "definition": "Share of conversations passed to a person."
+    },
+    "answerTime": {
+      "title": "Answer time",
+      "definition": "Average time an agent takes to answer one message."
+    },
+    "unavailable": {
+      "needsOutcomes": "Needs conversation outcomes, which Robotelos does not capture yet.",
+      "noData": "Shows once your agents have conversations.",
+      "queryFailed": "Could not be read just now. This is not zero — try again in a moment."
+    },
+    "changeAgainstPrevious": "{{change}} against the previous period",
+    "viewConversations": "View conversations",
+    "tabs": {
+      "overview": "Overview",
+      "quality": "Quality",
+      "speed": "Speed and cost",
+      "customers": "Customers",
+      "adoption": "Adoption"
+    },
+    "emptyAction": "Try an agent",
+    "noChange": {
+      "noneBefore": "No conversations in the previous period to compare with.",
+      "notLoaded": "The change against the previous period is not shown yet."
+    },
+    "tone": {
+      "good": "better",
+      "bad": "worse"
+    },
+    "viewConversationsFor": "View the conversations behind {{metric}}",
+    "agents": {
+      "title": "Agents",
+      "description": "How each agent did in this period.",
+      "agent": "Agent",
+      "conversations": "Conversations",
+      "tokens": "Tokens used",
+      "answerTime": "Answer time"
+    },
+    "trend": {
+      "title": "Conversations over time",
+      "description": "Conversations per day in this period."
+    }
+  },
+  "dashboardEmpty": {
+    "conversations": "Conversations appear here once your agents have them.",
+    "tools": "The tools your agents use appear here once they run.",
+    "toolErrors": "Tool errors appear here once your agents call tools.",
+    "conversationDepth": "How long conversations run appears here once there are some.",
+    "answerTimes": "Answer times appear here once your agents answer.",
+    "agents": "Your agents appear here once they have conversations.",
+    "skills": "The skills your agents use appear here once they run.",
+    "tokens": "Token use appears here once agent-runtime processes conversations.",
+    "tokensByModel": "Token use per model appears here once your agents answer.",
+    "channels": "Channels appear here once your agents have conversations.",
+    "environments": "Environments appear here once your agents have conversations.",
+    "filtered": "Nothing matches these filters in this period.",
+    "clearFilters": "Clear filters"
+  }
+}

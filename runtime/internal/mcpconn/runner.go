@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package mcpconn is the shared connection layer of MCP tool calls: it finds the connection of a pinned server
+// and performs one call over package mcpclient. It imports neither strategy.
+package mcpconn
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
+)
+
+// ErrNotFound means there is no connection for the key. Nothing was sent.
+var ErrNotFound = errors.New("no connection to the MCP server")
+
+// Key names the connection of one server, as one release of one agent pins it in one environment.
+type Key struct {
+	AccountID     string
+	AgentID       string
+	Environment   string
+	ReleaseDigest string
+	ServerID      string
+}
+
+// Connection is where a server is and how it is spoken to.
+type Connection struct {
+	URL       string
+	Transport string
+}
+
+// Connections finds the connection of a key. A key without one is ErrNotFound.
+type Connections interface {
+	Connection(ctx context.Context, key Key) (Connection, error)
+}
+
+// Static is a fixed set of connections, for tests. It must not be changed while it is read.
+type Static map[Key]Connection
+
+// Connection implements Connections.
+func (s Static) Connection(_ context.Context, key Key) (Connection, error) {
+	c, ok := s[key]
+	if !ok {
+		return Connection{}, ErrNotFound
+	}
+	return c, nil
+}
+
+// Runner performs one call of a tool.
+type Runner struct {
+	connections Connections
+	client      *mcpclient.Client
+}
+
+// NewRunner constructs a Runner. The client carries the egress policy of the operator and the limits.
+func NewRunner(connections Connections, client *mcpclient.Client) *Runner {
+	return &Runner{connections: connections, client: client}
+}
+
+// CallTool calls one tool of the server of the key, in a session of its own. A tool that answers with an error
+// is a result (IsError). An error of the client is passed on as it is classified there.
+func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments map[string]any) (mcpclient.CallResult, error) {
+	connection, err := r.connections.Connection(ctx, key)
+	if err != nil {
+		return mcpclient.CallResult{}, fmt.Errorf("mcpconn: find the connection of server %q: %w", key.ServerID, err)
+	}
+	result, err := r.client.CallTool(ctx, mcpclient.Target{URL: connection.URL, Transport: connection.Transport}, tool, arguments)
+	if err != nil {
+		return mcpclient.CallResult{}, fmt.Errorf("mcpconn: call a tool of server %q: %w", key.ServerID, err)
+	}
+	return result, nil
+}

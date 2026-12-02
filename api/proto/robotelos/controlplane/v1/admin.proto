@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "robotelos/controlplane/v1/accounts.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// PlatformAdmin answers what the platform administration area needs to know about the caller. The admin APIs refuse
+// a caller who is not a platform administrator themselves; this call only lets the UI hide what the caller cannot use.
+service PlatformAdmin {
+  // GetAdminStatus says whether the signed-in caller is a platform administrator. It answers only about the caller.
+  rpc GetAdminStatus(GetAdminStatusRequest) returns (AdminStatus) {
+    option (google.api.http) = { get: "/api/v1/admin/status" };
+  }
+  // GetAdminDashboard returns the account counts of the administration home to a platform administrator, and refuses
+  // everyone else.
+  rpc GetAdminDashboard(GetAdminDashboardRequest) returns (AdminDashboard) {
+    option (google.api.http) = { get: "/api/v1/admin/dashboard" };
+  }
+  // ListPlatformAccounts lists the accounts of every tenant to a platform administrator. It pages by page number, as the
+  // platform accounts table does, not by token.
+  rpc ListPlatformAccounts(ListPlatformAccountsRequest) returns (ListPlatformAccountsResponse) {
+    option (google.api.http) = { get: "/api/v1/admin/accounts" };
+  }
+  // GetPlatformAccount returns one account of any tenant with its members.
+  rpc GetPlatformAccount(GetPlatformAccountRequest) returns (PlatformAccountDetail) {
+    option (google.api.http) = { get: "/api/v1/admin/accounts/{account_id}" };
+  }
+  // CreatePlatformTeamAccount creates a team account owned by an existing user, found by email.
+  rpc CreatePlatformTeamAccount(CreatePlatformTeamAccountRequest) returns (PlatformAccount) {
+    option (google.api.http) = { post: "/api/v1/admin/accounts" body: "*" };
+  }
+  // CreatePlatformAccountInvitation invites an email to a team account. The response carries the bearer token once; only
+  // its hash is stored. Inviting the same email again replaces the pending invitation.
+  rpc CreatePlatformAccountInvitation(CreatePlatformAccountInvitationRequest) returns (CreatePlatformAccountInvitationResponse) {
+    option (google.api.http) = { post: "/api/v1/admin/accounts/{account_id}/invitations" body: "*" };
+  }
+  // UpdatePlatformAccountMemberRole changes the role of a member of a team account. The primary owner keeps the owner role.
+  rpc UpdatePlatformAccountMemberRole(UpdatePlatformAccountMemberRoleRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { put: "/api/v1/admin/accounts/{account_id}/members/{user_id}" body: "*" };
+  }
+  // DeletePlatformAccount deletes a team account that owns nothing. The caller types the account slug to confirm. An
+  // account that still owns resources is refused with a list of what it owns.
+  rpc DeletePlatformAccount(DeletePlatformAccountRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/admin/accounts/{account_id}" };
+  }
+  // ListMcpOAuthClients lists the MCP clients (Claude, Codex, ...) that registered themselves with the authorization
+  // server, each with its status: pending (may read), trusted (may also change things) or blocked (disabled).
+  rpc ListMcpOAuthClients(ListMcpOAuthClientsRequest) returns (ListMcpOAuthClientsResponse) {
+    option (google.api.http) = { get: "/api/v1/admin/mcp-oauth-clients" };
+  }
+  // SetMcpOAuthClientStatus makes a registered MCP client pending, trusted or blocked.
+  rpc SetMcpOAuthClientStatus(SetMcpOAuthClientStatusRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { put: "/api/v1/admin/mcp-oauth-clients/{id}/status" body: "*" };
+  }
+  // DeleteMcpOAuthClient deletes a registered MCP client; it has to register again to be used.
+  rpc DeleteMcpOAuthClient(DeleteMcpOAuthClientRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/admin/mcp-oauth-clients/{id}" };
+  }
+}
+
+message GetAdminStatusRequest {}
+
+message AdminStatus {
+  bool is_platform_admin = 1;
+}
+
+message GetAdminDashboardRequest {}
+
+message AdminDashboard {
+  // accounts is the number of personal accounts, one per user.
+  int32 accounts = 1;
+  int32 team_accounts = 2;
+}
+
+message PlatformAccount {
+  string id = 1;
+  string name = 2;
+  // slug is empty for a personal account.
+  string slug = 3;
+  bool is_personal_account = 4;
+  string primary_owner_user_id = 5;
+  string owner_email = 6;
+  google.protobuf.Timestamp created_at = 7;
+  int32 members = 8;
+}
+
+message PlatformAccountMember {
+  string user_id = 1;
+  string email = 2;
+  string display_name = 3;
+  string role = 4;
+  google.protobuf.Timestamp created_at = 5;
+  bool is_primary_owner = 6;
+}
+
+message PlatformAccountDetail {
+  PlatformAccount account = 1;
+  repeated PlatformAccountMember members = 2;
+}
+
+message ListPlatformAccountsRequest {
+  // query matches the name, the slug and the owner's email, ignoring case.
+  string query = 1 [(buf.validate.field).string.max_len = 200];
+  // account_type is all, team or personal; empty means all.
+  string account_type = 2 [(buf.validate.field).string = { in: ["", "all", "team", "personal"] }];
+  // page counts from 1; 0 means the first page.
+  int32 page = 3 [(buf.validate.field).int32.gte = 0];
+  // page_size is 10 by default and at most 100.
+  int32 page_size = 4 [(buf.validate.field).int32 = { gte: 0, lte: 100 }];
+}
+
+message ListPlatformAccountsResponse {
+  repeated PlatformAccount accounts = 1;
+  int32 total_size = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+message GetPlatformAccountRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message CreatePlatformTeamAccountRequest {
+  string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 255 }];
+  // slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account.
+  string slug = 2 [(buf.validate.field).string = { pattern: "^[a-z0-9][a-z0-9-]{1,62}$" }];
+  // owner_email is the email of an existing user, who becomes the primary owner.
+  string owner_email = 3 [(buf.validate.field).string = { min_len: 3, max_len: 320 }];
+}
+
+message CreatePlatformAccountInvitationRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string email = 2 [(buf.validate.field).string = { min_len: 3, max_len: 255 }];
+  string role = 3 [(buf.validate.field).string = { in: ["owner", "maintainer", "developer", "reporter", "operator"] }];
+}
+
+message CreatePlatformAccountInvitationResponse {
+  // invitation carries the token the invited person is given; it is shown once.
+  AccountInvitation invitation = 1;
+}
+
+message UpdatePlatformAccountMemberRoleRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string user_id = 2 [(buf.validate.field).string.min_len = 1];
+  string role = 3 [(buf.validate.field).string = { in: ["owner", "maintainer", "developer", "reporter", "operator"] }];
+}
+
+message DeletePlatformAccountRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  // confirm_slug must equal the slug of the account.
+  string confirm_slug = 2 [(buf.validate.field).string = { min_len: 1, max_len: 63 }];
+}
+
+message McpOAuthClient {
+  // id is the authorization server's id of the client; client_id is the OAuth client id the client presents.
+  string id = 1;
+  string client_id = 2;
+  string name = 3;
+  repeated string redirect_uris = 4;
+  // status is pending, trusted or blocked.
+  string status = 5;
+  // sessions is the number of sessions the client has open now.
+  int32 sessions = 6;
+}
+
+message ListMcpOAuthClientsRequest {}
+
+message ListMcpOAuthClientsResponse {
+  repeated McpOAuthClient clients = 1;
+}
+
+message SetMcpOAuthClientStatusRequest {
+  string id = 1 [(buf.validate.field).string = { min_len: 1, max_len: 200 }];
+  string status = 2 [(buf.validate.field).string = { in: ["pending", "trusted", "blocked"] }];
+}
+
+message DeleteMcpOAuthClientRequest {
+  string id = 1 [(buf.validate.field).string = { min_len: 1, max_len: 200 }];
+}

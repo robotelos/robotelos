@@ -1,0 +1,312 @@
+{
+  "accountMembers": "People",
+  "membersTabDescription": "Manage the people who belong to this project.",
+  "password": "Password",
+  "modalConfirmationQuestion": "Do you want to proceed?",
+  "cancel": "Cancel",
+  "save": "Save",
+  "clear": "Clear",
+  "notFound": "Not Found",
+  "goBack": "Try Again",
+  "theme": "Theme",
+  "lightTheme": "Light",
+  "darkTheme": "Dark",
+  "systemTheme": "System",
+  "expandSidebar": "Open the sidebar",
+  "collapseSidebar": "Close the sidebar",
+  "documentation": "Docs",
+  "retry": "Retry",
+  "loading": "Loading, one moment...",
+  "skip": "Skip",
+  "signedInAs": "Signed in as",
+  "pageOfPages": "Showing page {{page}} of {{total}}",
+  "pagination": "Pagination",
+  "firstPage": "First page",
+  "previousPage": "Previous page",
+  "nextPage": "Next page",
+  "lastPage": "Last page",
+  "noData": "No data available",
+  "back": "Back",
+  "workspaceScopeColumn": "Scope",
+  "workspaceScopeTeamShared": "Team",
+  "workspaceScopePersonal": "Personal",
+  "workspaceScopePersonalOther": "Personal (member)",
+  "routes": {
+    "home": "Home",
+    "account": "Account",
+    "members": "Members",
+    "billing": "Billing",
+    "usage": "Usage",
+    "plans": "Plans",
+    "dashboard": "Dashboard",
+    "settings": "Settings",
+    "profile": "Profile",
+    "application": "Application",
+    "agent": "Agent",
+    "agents": "Agents",
+    "connections": "Connections",
+    "chat": "Agent Playground",
+    "tests": "Tests",
+    "testing": "Testing",
+    "skills": "Skills",
+    "prompts": "Prompts",
+    "personalities": "Personalities",
+    "resources": "Resources",
+    "channels": "Channels",
+    "parties": "Customers",
+    "partyAuthSettings": "Customer sign-in",
+    "subagents": "Linked Agents",
+    "environments": "Environments",
+    "personas": "Personas",
+    "mockUsers": "Mock Users",
+    "dataSets": "Test Sets",
+    "integrations": "Integrations",
+    "mcp": "MCP Servers",
+    "policyDecisions": "Policy & Safety",
+    "approvalInbox": "Approvals",
+    "operationsGovernance": "Governance & Safety",
+    "operationsRuntime": "Runtime Health",
+    "operationsCircuitBreakers": "Circuit Breakers",
+    "operationsRuns": "Conversations",
+    "operationsAnnotations": "Annotations",
+    "quality": "Quality",
+    "conversations": "Conversations",
+    "runTimeline": "Conversation timeline",
+    "notifications": "Notifications",
+    "models": "AI Models",
+    "featureFlags": "Feature Flags",
+    "deployments": "Deployments",
+    "fleets": "Fleets",
+    "workflows": "Workflows",
+    "workflowRuns": "Workflow runs",
+    "taskRecovery": "Task recovery",
+    "agentInvocations": "Agent invocations",
+    "workflowDefinitions": "Workflow definitions",
+    "knowledge": "Knowledge Base",
+    "guardrails": "Safety",
+    "automation": "Automation",
+    "automationTasks": "Automation Tasks",
+    "extensions": "Extensions",
+    "hookExtensions": "Hook deliveries",
+    "services": "Services",
+    "productOfferings": "Offerings",
+    "yourMemory": "What agents remember",
+    "workspace": "Workspace",
+    "chatWidgets": "Chat widgets"
+  },
+  "roles": {
+    "owner": {
+      "label": "Owner"
+    },
+    "maintainer": {
+      "label": "Maintainer"
+    },
+    "developer": {
+      "label": "Developer"
+    },
+    "reporter": {
+      "label": "Reporter"
+    },
+    "operator": {
+      "label": "Operator"
+    }
+  },
+  "templateEditor": {
+    "tabs": {
+      "edit": "Edit",
+      "preview": "Preview",
+      "mockData": "Mock Data"
+    },
+    "placeholder": "Write your template here...",
+    "previewError": "The template did not compile",
+    "mockDataInvalid": "The JSON is malformed",
+    "variableUndefined": "No value exists for '{{name}}'",
+    "copyToClipboard": "Copy to the clipboard",
+    "copied": "Copied!",
+    "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen",
+    "help": {
+      "show": "Open the template guide",
+      "hide": "Close the template guide",
+      "title": "Template guide",
+      "description": "Templates are written in Handlebars. The editor offers variables and helpers as you type.",
+      "basicsTitle": "The essentials",
+      "basics": {
+        "variables": "Insert a value with {{requestContext.property}}",
+        "conditions": "Branch with an {{#if}} block",
+        "loops": "Walk through a list or object with {{#each items}}",
+        "helpers": "Combine conditions with helpers such as eq, gt and or"
+      },
+      "shortcutsTitle": "Shortcuts",
+      "shortcuts": {
+        "autocomplete": "Type {{ to open the suggestions",
+        "dot": "Reach nested values with dots (requestContext.metadata.locale)",
+        "block": "Type {{# to insert a block with its closing tag",
+        "preview": "Open the Preview tab to see the rendered result"
+      },
+      "tipsTitle": "Hints",
+      "tips": {
+        "mockData": "Try other contexts on the Mock Data tab",
+        "errors": "The editor underlines unknown variables and syntax mistakes"
+      },
+      "examplesTitle": "Examples",
+      "helpersTitle": "Available helpers",
+      "helpersDescription": "Helpers compare, format and decide.",
+      "helpers": {
+        "eq": "True when both values are strictly equal",
+        "ne": "True when the values are not equal",
+        "gt": "True when the first number is larger",
+        "lt": "True when the first number is smaller",
+        "and": "True when every inner expression is truthy",
+        "or": "True when any inner expression is truthy",
+        "not": "Flips a truthy value to false and back",
+        "includes": "True when a collection holds the item",
+        "startsWith": "True when the text begins with the prefix",
+        "endsWith": "True when the text finishes with the suffix",
+        "default": "Uses the second value when the first is empty",
+        "join": "Glues the items of an array with a separator",
+        "upper": "Turns the text into capitals",
+        "lower": "Turns the text into small letters",
+        "capitalize": "Capitalizes the first letter",
+        "formatDate": "Prints a timestamp as a date",
+        "formatRelative": "Prints a time as a distance (for example 5 minutes ago)"
+      }
+    }
+  },
+  "versionComparison": {
+    "title": "Version Comparison",
+    "compareVersions": "Compare Versions",
+    "selectVersions": "Choose 2 versions to compare",
+    "selectVersionsToCompare": "Choose two versions to compare",
+    "backToSelection": "Return to the version picker",
+    "version": "Version",
+    "compareWith": "Compare with...",
+    "summary": "Summary",
+    "linesAdded": "{{count}} lines added",
+    "linesRemoved": "{{count}} lines removed",
+    "linesModified": "{{count}} lines modified",
+    "toolsAdded": "{{count}} tools added",
+    "toolsRemoved": "{{count}} tools removed",
+    "argumentsAdded": "{{count}} arguments added",
+    "argumentsRemoved": "{{count}} arguments removed",
+    "instructions": "Instructions",
+    "content": "Content",
+    "enabledTools": "Enabled Tools",
+    "arguments": "Arguments",
+    "modality": "Modality",
+    "channels": "Channels",
+    "examples": "Examples",
+    "visibility": "Visibility",
+    "metadata": "Metadata",
+    "createdAt": "Created",
+    "createdBy": "Created By",
+    "status": "Status",
+    "share": "Share",
+    "copyLink": "Copy Link",
+    "linkCopied": "The link is on your clipboard",
+    "noChanges": "The versions are identical",
+    "splitView": "Split View",
+    "unifiedView": "Unified View",
+    "swapVersions": "Swap Versions",
+    "selectVersion1Label": "Version 1",
+    "selectVersion2Label": "Version 2",
+    "selectVersionPlaceholder": "Pick a version…",
+    "openFullComparePage": "Compare versions"
+  },
+  "actionFeedback": {
+    "refusedTitle": "This could not be done",
+    "fieldsHeading": "Please check:",
+    "failedTitle": "Something went wrong on our side",
+    "failedMessage": "Something failed on our end. Retry shortly. If it persists, quote the reference below.",
+    "reference": "Persisting problem? Quote this reference: {{reference}}"
+  },
+  "settingsSections": {
+    "title": "Settings",
+    "profile": "Profile",
+    "details": "Workspace details",
+    "usage": "Usage",
+    "imsVoice": "Phone and voice (IMS)",
+    "group": {
+      "personal": "Personal",
+      "workspace": "Workspace",
+      "access": "Access",
+      "release": "Release",
+      "security": "Security",
+      "advanced": "Advanced"
+    }
+  },
+  "path": {
+    "label": "Where you are"
+  },
+  "sectionMenu": {
+    "search": "Search the menu",
+    "noMatches": "Nothing matches"
+  },
+  "areas": {
+    "resources": {
+      "title": "Resources",
+      "content": "Content",
+      "modelsAndTools": "Models & tools",
+      "connections": "Connections",
+      "testData": "Test data"
+    },
+    "workflows": {
+      "title": "Workflows",
+      "automation": "Runs and automation"
+    },
+    "quality": {
+      "title": "Quality",
+      "testing": "Testing",
+      "review": "Review",
+      "operations": "Operations"
+    },
+    "distribution": {
+      "title": "Distribution",
+      "offer": "Offer"
+    }
+  },
+  "navDescriptions": {
+    "assistant": "Ask the Robotelos Agent to build, change or explain",
+    "agents": "Your agents, each with everything that belongs to it",
+    "dashboard": "How the workspace is doing",
+    "notifications": "What needs your attention",
+    "chat": "Talk to one of your agents",
+    "workflows": "Workflow runs, automation tasks and definitions",
+    "quality": "Tests, run review and operations",
+    "distribution": "What you offer your customers",
+    "resources": "Prompts, skills, models, tools and test data shared by your agents",
+    "settings": "Workspace, members, billing and release settings",
+    "deployments": "What runs where, and what to do about it",
+    "fleets": "Which fleets serve this project, and whether they are connected",
+    "models": "The language models your agents may use",
+    "prompts": "Prompts shared by your agents",
+    "skills": "Skills your agents can use",
+    "mcp": "Tool servers your agents can call",
+    "members": "People in this Project and their invitations"
+  },
+  "tableFilters": {
+    "clear": "Clear filters"
+  },
+  "listEmptyState": {
+    "noMatchesTitle": "No results",
+    "noMatchesDescription": "No entry fits these filters. Remove them to see all entries.",
+    "clearFilters": "Clear filters",
+    "pastEndTitle": "Nothing on this page",
+    "pastEndDescription": "This page lies beyond the end of the list.",
+    "firstPage": "Go to the first page",
+    "results": "Results"
+  },
+  "close": "Close",
+  "signOut": "Sign out",
+  "releaseComparison": {
+    "title": "Release Comparison",
+    "compareVersions": "Compare Releases",
+    "selectVersionsToCompare": "Select two releases to compare",
+    "selectVersion1Label": "Release 1",
+    "selectVersion2Label": "Release 2",
+    "selectVersionPlaceholder": "Select release…",
+    "openFullComparePage": "Compare releases"
+  },
+  "agents": "Agents",
+  "new": "New"
+}

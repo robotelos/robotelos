@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package goalagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server/memstore"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/narrator"
+)
+
+// A report whose model hangs is ended by the reporter's own limit, over all of Compose's attempts,
+// and the failure path of Compose still runs with the caller's context alive.
+func TestAReportOfAHangingModelEndsAtItsLimit(t *testing.T) {
+	st := memstore.New()
+	created, err := json.Marshal(protocol.ConversationContent{Kind: "direct", ConversationVersion: 1, HomeAccount: "acct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateKey := ""
+	if _, err := st.Create(context.Background(), store.ReceiptKey{Sender: "s", CommandID: "c"}, "c", func(tx store.Tx) error {
+		_, err := tx.Append("s", "c", []protocol.Event{{
+			EventID: "c_c", ConversationID: "c", Type: protocol.TypeConversation, Sender: "s",
+			CreatedAt: "2026-01-01T00:00:00Z", Content: created, StateKey: &stateKey,
+		}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := Reporter{
+		Conversations:  st,
+		Narrator:       &narrator.Narrator{Model: gate{release: make(chan struct{})}},
+		ComposeTimeout: 100 * time.Millisecond,
+	}
+	call := func(kind string) engine.Call {
+		in, err := json.Marshal(postInput{
+			ConversationID: "c", AgentID: "a", EventID: "e",
+			Facts: []narrator.Fact{{ID: "p1", Kind: kind, Data: map[string]any{"step": "reserve"}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return engine.Call{Input: in}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // bounds a failing test
+	defer cancel()
+	_, err = r.Invoke(ctx, call(narrator.KindProgressStep))
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Errorf("invoke returned %v with the caller's context %v, want the report's own limit", err, ctx.Err())
+	}
+
+	// A report that has a fixed sentence reaches the posting with a live context: here it fails there
+	// only because the agent is not a member.
+	_, err = r.Invoke(ctx, call(narrator.KindWorkResumed))
+	if err == nil || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Errorf("invoke returned %v, want the posting to have been tried", err)
+	}
+}

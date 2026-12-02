@@ -1,0 +1,8 @@
+go test fuzz v1
+string("0")
+string("0")
+string("0")
+string("0")
+string("Ս")
+string("")
+string("0")

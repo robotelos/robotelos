@@ -1,0 +1,4 @@
+go test fuzz v1
+string("00000\xb7\xb7")
+string("0")
+int(-39)

@@ -1,0 +1,139 @@
+{
+  "schema": "robotelos.stressrun/1",
+  "run_id": "20261125T101500Z-e84bd5ac-cp-load-rest",
+  "suite": "cp-load-rest",
+  "category": "load",
+  "plane": "control",
+  "started_at": "2026-11-25T10:15:00Z",
+  "duration_ns": 600000000000,
+  "git": {
+    "commit": "e84bd5ac",
+    "dirty": false
+  },
+  "build": {
+    "go_version": "go1.27.4",
+    "race": false,
+    "tags": [
+      "integration"
+    ]
+  },
+  "environment": {
+    "name": "linux-host-1",
+    "os": "linux",
+    "cpu": "test-cpu",
+    "gomaxprocs": 16,
+    "memory_bytes": 0,
+    "postgres": "17.6",
+    "pool_max_conns": 32,
+    "transport": "rest",
+    "generator_shares_process": true
+  },
+  "target": {
+    "name": "local",
+    "class": "started",
+    "stated_environment": "local",
+    "effects_mode": "sandbox",
+    "control": "in-process",
+    "conversation": "in-process",
+    "build": "unknown",
+    "shared": false
+  },
+  "runner": {
+    "id": "linux-host-1",
+    "kind": "timer",
+    "location": "same host"
+  },
+  "caps": {
+    "calls_per_s": 0,
+    "connections": 0,
+    "duration_ns": 0,
+    "rows": 0
+  },
+  "cleanup": {
+    "done": true,
+    "leftovers": []
+  },
+  "seed": 1,
+  "params": {
+    "accounts": "2",
+    "workers": "24"
+  },
+  "objectives": {
+    "file": "stress/objectives.json",
+    "sha256": "0000",
+    "applied": [
+      {
+        "metric": "latency",
+        "op": "ListAgents",
+        "quantile": "p99",
+        "max_ns": 250000000
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "name": "latency",
+      "op": "ListAgents",
+      "unit": "ns",
+      "count": 12000,
+      "p50": 1000000,
+      "p90": 2000000,
+      "p95": 3000000,
+      "p99": 4000000,
+      "p999": 5000000,
+      "max": 6000000,
+      "rate_per_s": 20,
+      "outcomes": {
+        "ABORTED": 33,
+        "OK": 11967
+      },
+      "failures": 0
+    }
+  ],
+  "series": [
+    {
+      "name": "goroutines",
+      "process": "gateway",
+      "unit": "count",
+      "interval_ns": 10000000000,
+      "values": [
+        40,
+        42,
+        41
+      ]
+    }
+  ],
+  "faults": [
+    {
+      "at_ns": 1000000000,
+      "kind": "pg_terminate_backend",
+      "recovered_after_ns": 2000000000
+    }
+  ],
+  "oracle": [
+    {
+      "rule": "CP-G1",
+      "status": "PASS",
+      "violations": 0,
+      "sample": []
+    }
+  ],
+  "fuzz": [],
+  "queries": [],
+  "generator": {
+    "usable": true,
+    "max_schedule_lag_ns": 0
+  },
+  "cancelled": false,
+  "error": "",
+  "verdict": "PASS",
+  "reasons": [],
+  "warnings": [],
+  "artifacts": [
+    {
+      "kind": "bench",
+      "path": "all.txt",
+      "sha256": "SHA_OF_ALL"
+    }
+  ]
+}

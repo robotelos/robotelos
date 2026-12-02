@@ -1,0 +1,145 @@
+# Gateway deployment example
+
+The gateway is a role of the data plane server: this image runs `/dataplane` with
+`ROBOTELOS_DATAPLANE_ROLES=gateway` (docs/adr/0011). The `ROBOTELOS_GATEWAY_*` variables
+below are unchanged.
+
+The gateway serves the conversation protocol (HTTP with SSE, WebSocket and gRPC)
+on PostgreSQL. Run any number of replicas; they share the database and wake each
+other through `LISTEN/NOTIFY` with a poll fallback.
+
+## 1. Migrate the database
+
+As a database owner (not the gateway's roles):
+
+```sh
+ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=db/migrations:db/control/migrations go run ./runtime/cmd/migrate
+```
+
+The migrations create the roles `robotelos_app` (bound by row level security) and
+`robotelos_worker` (claims queued turns across accounts). Give each a login or
+let a login role `SET ROLE` to it.
+
+## 2. Tokens
+
+Authentication is a static bearer-token file, for development and small
+installations. The gateway refuses to start without it.
+
+```json
+{"tokens": {"a-long-random-secret": {"id": "par_alice", "account": "acct_1", "display": "Alice"}}}
+```
+
+Tokens must be at least 8 characters; use long random ones and mount the file
+read-only.
+
+## 3. Configuration
+
+Set the variables below in the environment for Kubernetes or local runs. For a local
+run with a YAML file, set `ROBOTELOS_GATEWAY_CONFIG_FILE` to its path. The file uses
+the same `ROBOTELOS_GATEWAY_*` names in a single YAML document and accepts string,
+number, and boolean values.
+Use comma-separated strings for list settings.
+
+```yaml
+ROBOTELOS_GATEWAY_HTTP_ADDR: "127.0.0.1:8787"
+ROBOTELOS_GATEWAY_GRPC_ADDR: "off"
+ROBOTELOS_GATEWAY_WORKERS: 4
+ROBOTELOS_GATEWAY_TURN_LEASE: "45s"
+```
+
+The gateway reads the file once at startup. Nonempty environment values override
+file values, and omitted settings use the defaults below. Relative paths in
+settings are resolved from the working directory. Supply database credentials
+through the environment and use the existing file settings for tokens and signing
+material. Model settings continue to come from the environment.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ROBOTELOS_GATEWAY_CONFIG_FILE` | unset | optional path to a local YAML file |
+| `ROBOTELOS_GATEWAY_DATABASE_URL` | required | connects as `robotelos_app` |
+| `ROBOTELOS_GATEWAY_WORKER_DATABASE_URL` | required | connects as `robotelos_worker` |
+| `ROBOTELOS_GATEWAY_TOKENS_FILE` | one of these | development tokens (above) |
+| `ROBOTELOS_GATEWAY_JWT_SECRET_FILE` or `ROBOTELOS_GATEWAY_JWT_JWKS_URL` | authentication | JWT from your identity provider: a shared secret file (HS256, 32 bytes or more) or its JWKS endpoint (RS256, ES256) |
+| `ROBOTELOS_GATEWAY_JWT_ISSUER`, `ROBOTELOS_GATEWAY_JWT_AUDIENCE` | required with JWT | the token must carry these. Claims: `sub` becomes the participant id (prefixed `par_`), `account` is the home account (required), `name` the display name |
+| `ROBOTELOS_GATEWAY_AGENT` | `goal` | `goal` interprets every turn with a model and hands work to the engine role; `mock` is the development agent. A gateway without the models below does not start; it never falls back to the mock |
+| `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_INTERPRETER`, `ROBOTELOS_MODELS_NARRATOR` | required with `goal` | the model server and the models of the interpreter and the narrator |
+| `ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS` | off | comma-separated claims of the verified JWT (for example `tier,team`) that a rollout's `match` may read. When set, a request may carry the end user's own token in `X-Auth-Identity` (gRPC metadata `x-auth-identity`) next to the gateway's credential in `Authorization`. The token must verify and belong to the same account, or the request is refused. Needs JWT authentication |
+| `ROBOTELOS_GATEWAY_HTTP_ADDR` | `:8787` | SSE and WebSocket; `/healthz`, `/readyz` |
+| `ROBOTELOS_GATEWAY_GRPC_ADDR` | `:8788` | `off` disables gRPC |
+| `ROBOTELOS_GATEWAY_WORKERS` | `8` | concurrent agent turns |
+| `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | a turn not finished by then is claimed again |
+| `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | then the turn ends as failed |
+| `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | pool size per role |
+| `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` | `30s` | on SIGTERM or Ctrl-C the gateway drains: `/readyz` turns 503, new connections are refused, open streams end (clients reconnect and resume on another replica); it waits this long for requests in flight |
+| `ROBOTELOS_GATEWAY_PUBLIC_URL` | from the request | how clients reach the HTTP listener (for `/.well-known/robotelos`), e.g. `https://gateway.example.com` |
+| `ROBOTELOS_GATEWAY_PUBLIC_GRPC_ADDR` | request host + gRPC port | `host:port` of gRPC as clients see it |
+| `ROBOTELOS_GATEWAY_ENVIRONMENT` | unset | `local`, `dev`, `stg` or `prod`: the environment the gateway states in `/.well-known/robotelos`. Unset says nothing. `robotelos test run` treats a gateway that says nothing as production and does not run against it (since B5b). Any other value stops the start |
+| `ROBOTELOS_GATEWAY_EFFECTS` | unset | `sandbox` (the effects of the agents are simulated) or `real`, stated in `/.well-known/robotelos`. Unset says nothing. Any other value stops the start |
+| `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | artificial reply delay |
+| `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | only for local experiments |
+
+## Telemetry
+
+Logs, metrics and traces go out through OpenTelemetry, configured with the standard `OTEL_*` variables. With none set, nothing leaves the process and logs go to standard output as JSON.
+
+| Variable | Meaning |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` | send all three signals to an OTLP collector (`grpc` or `http/protobuf`) |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp`, `console` or `none` per signal |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | identity; default service name `robotelos-gateway` |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | sampling, for example `parentbased_traceidratio` and `0.1` |
+| `OTEL_SDK_DISABLED=true` | install nothing |
+
+### Backends
+
+Any backend that takes OTLP works with the variables above; there is no per-vendor code. The settings below are the usual ones from each vendor's documentation, written from memory and **not tried here**: check the endpoint and key format of your own account. Sensitive values belong in a secret, never in an image or a command line.
+
+| Backend | Settings |
+| --- | --- |
+| Local collector, Jaeger (traces), Grafana LGTM | `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
+| Grafana Cloud | `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-<zone>.grafana.net/otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic <base64 of instance-id:token>` (spaces in a header value are written as `%20`) |
+| Datadog | send to the Datadog Agent's OTLP receiver (enable it in the agent): `OTEL_EXPORTER_OTLP_ENDPOINT=http://datadog-agent:4318` |
+| Honeycomb | `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io`, `OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<key>` |
+| SigNoz Cloud | `OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.<region>.signoz.cloud:443`, `OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=<key>` |
+| New Relic | `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.nr-data.net`, `OTEL_EXPORTER_OTLP_HEADERS=api-key=<license key>` |
+
+If a backend takes traces only, set `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none`. Per-signal endpoints (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and so on) override the shared one.
+
+Agent runs are traced as `invoke_agent` spans with the OpenTelemetry GenAI attributes (`gen_ai.operation.name`, `gen_ai.agent.id`, `gen_ai.agent.name`), so tools that understand them show agent activity. Message content is never recorded.
+
+The metric catalog is in [docs/architecture/observability.md](../../docs/architecture/observability.md). Locally, `docker compose --profile telemetry up -d` in `deploy/dev` starts Grafana with an OTLP receiver.
+
+At startup the gateway checks that the application role cannot bypass row level
+security and that the schema is at least `20261113120900`; otherwise it exits
+with the reason. Problems in the configuration are all reported at once (exit
+code 2).
+
+## 4. Run
+
+```sh
+docker build -f deploy/gateway/Dockerfile -t robotelos-gateway:dev .
+kubectl apply -f deploy/gateway/k8s/gateway.yaml
+```
+
+## The engine role
+
+`ROBOTELOS_DATAPLANE_ROLES=engine` runs the engine that plans and carries out what the goal agent accepts
+(docs/architecture/engine-and-harness.md). The role the data plane used to call `engine`, which starts
+AgentExecutions on the Substrate host, is now `dispatch`; it is still the default when no role is named.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ROBOTELOS_ENGINE_DATABASE_URL` | required | connects as `robotelos_engine` |
+| `ROBOTELOS_ENGINE_APP_DATABASE_URL` | required | connects as `robotelos_app`, for the report into the conversation |
+| `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_NARRATOR`, `ROBOTELOS_MODELS_PLANNER` | required | the model server and the models of the report and of planning |
+| `ROBOTELOS_MODELS_TIMEOUT` | two minutes | one model call |
+| `ROBOTELOS_MODELS_DIGEST_KEY` | off | a secret of at least 32 characters: model spans then carry a keyed digest of the request, to see which requests repeat (`docs/architecture/observability.md`) |
+| `ROBOTELOS_ENGINE_ZONE` | `UTC` | the IANA time zone in which times are asked and answered |
+| `ROBOTELOS_ENGINE_OWNER` | host name and process id | names the process in a run's claim |
+| `ROBOTELOS_ENGINE_LEASE`, `ROBOTELOS_ENGINE_POLL` | `75s`, `100ms` | how long a claim lasts without a heartbeat, how often the engine looks for work. The lease must be at least `75s`: one model call of a run is limited to 60 s, and the claim must outlast it by 15 s |
+| `ROBOTELOS_ENGINE_HTTP_ADDR` | off | serves only `GET /healthz` and `GET /readyz`, for the kubelet; need not be loopback. `/healthz` is 503 when the work loop has stopped or the current pass runs longer than the pass limit (a pass that fails has ended, so a database outage keeps it 200); `/readyz` is 503 when the engine or application database does not answer or the schema is too old. The model is not checked |
+| `ROBOTELOS_ENGINE_PASS_LIMIT` | the larger of `30m` and ten times `ROBOTELOS_MODELS_TIMEOUT` | how long one pass of the work loop may run before `/healthz` fails |
+| `ROBOTELOS_ENGINE_DIAG_ADDR` | off | serves the Go profiler (pprof); a loopback address only, because a profile holds memory and stacks |
+
+Both roles may run in one process (`ROBOTELOS_DATAPLANE_ROLES=gateway,engine`); they still talk only through
+the database. The engine refuses to start on a database older than the code needs.

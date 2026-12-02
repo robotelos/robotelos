@@ -1,0 +1,48 @@
+{{- /* Hero: clients → Robotelos → fleets (animated event streams). */ -}}
+<svg class="dd dg hero-connected" viewBox="0 0 920 420" role="img" aria-labelledby="hero-arch-t">
+  <title id="hero-arch-t">Clients and agents connected through Robotelos</title>
+  {{ partial "diagrams/dd-styles.inc.html" (dict "id" "heroarch") }}
+  <rect x="24" y="48" width="160" height="280" rx="10" fill="rgba(165,180,252,0.06)" stroke="rgba(165,180,252,0.25)" stroke-width="0.8"/>
+  <text x="104" y="72" fill="#a5b4fc" font-size="8" font-family="ui-monospace" text-anchor="middle" letter-spacing="0.14em">CLIENTS</text>
+  <g class="hero-node"><rect x="44" y="96" width="120" height="48" rx="6" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/><text x="104" y="126" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle" font-family="Inter, system-ui">Web</text></g>
+  <g class="hero-node"><rect x="44" y="156" width="120" height="48" rx="6" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/><text x="104" y="186" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle" font-family="Inter, system-ui">Mobile</text></g>
+  <g class="hero-node"><rect x="44" y="216" width="120" height="48" rx="6" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/><text x="104" y="246" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle" font-family="Inter, system-ui">Voice</text></g>
+  <g class="hero-node"><rect x="44" y="276" width="120" height="48" rx="6" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/><text x="104" y="306" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle" font-family="Inter, system-ui">Agents</text></g>
+
+  <rect x="208" y="32" width="504" height="356" rx="12" fill="rgba(101,88,211,0.08)" stroke="rgba(101,88,211,0.45)" stroke-width="1"/>
+  <text x="460" y="58" fill="#a5b4fc" font-size="8" font-family="ui-monospace" text-anchor="middle" letter-spacing="0.14em">ROBOTELOS</text>
+  <rect x="240" y="76" width="440" height="56" rx="8" fill="rgba(165,180,252,0.08)" stroke="rgba(165,180,252,0.22)"/>
+  <text x="460" y="110" fill="#f4f5f9" font-size="12" font-weight="600" text-anchor="middle">Interaction &amp; connectivity</text>
+  <rect x="240" y="148" width="440" height="72" rx="8" fill="rgba(20,184,166,0.12)" stroke="#14b8a6" stroke-width="1.1"/>
+  <text x="460" y="182" fill="#f4f5f9" font-size="12" font-weight="600" text-anchor="middle">Orchestration · Gateway · Engine</text>
+  <text x="460" y="200" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">durable runtime · ledger · approvals</text>
+  <rect x="240" y="236" width="200" height="64" rx="8" fill="#1a2035" stroke="rgba(165,180,252,0.28)"/>
+  <text x="340" y="272" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle">Control plane</text>
+  <rect x="480" y="236" width="200" height="64" rx="8" fill="#1a2035" stroke="rgba(165,180,252,0.28)"/>
+  <text x="580" y="272" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle">Data plane fleet</text>
+  <rect x="240" y="316" width="440" height="48" rx="8" fill="rgba(101,88,211,0.14)" stroke="#6558d3"/>
+  <text x="460" y="346" fill="#f4f5f9" font-size="11" font-weight="600" text-anchor="middle">PostgreSQL · tenant-isolated state</text>
+
+  <path id="hero-path-in-1" d="M 184,120 C 210,120 220,140 238,160" fill="none"/>
+  <path id="hero-path-in-2" d="M 184,180 C 210,178 225,172 238,184" fill="none"/>
+  <path id="hero-path-in-3" d="M 184,240 C 210,222 225,208 238,200" fill="none"/>
+  <path id="hero-path-out" d="M 680,268 H 734" fill="none"/>
+
+  <line x1="184" y1="168" x2="238" y2="168" stroke="rgba(165,180,252,0.25)" stroke-width="1"/>
+  <line x1="184" y1="228" x2="238" y2="184" stroke="rgba(165,180,252,0.25)" stroke-width="1"/>
+  <line x1="184" y1="288" x2="238" y2="200" stroke="rgba(165,180,252,0.25)" stroke-width="1"/>
+  <line x1="680" y1="268" x2="734" y2="268" stroke="rgba(20,184,166,0.35)" stroke-width="1.2" marker-end="url(#heroarch-arrow-accent)"/>
+
+  <circle class="hero-stream" r="4" fill="#a5b4fc"><animateMotion dur="3.2s" repeatCount="indefinite" path="M 184,120 C 210,120 220,140 238,160"/></circle>
+  <circle class="hero-stream" r="4" fill="#14b8a6"><animateMotion dur="3.6s" begin="0.4s" repeatCount="indefinite" path="M 184,180 C 210,178 225,172 238,184"/></circle>
+  <circle class="hero-stream" r="4" fill="#6558d3"><animateMotion dur="4s" begin="0.9s" repeatCount="indefinite" path="M 184,240 C 210,222 225,208 238,200"/></circle>
+  <circle class="hero-stream hero-stream--out" r="4" fill="#14b8a6"><animateMotion dur="2.8s" begin="1.2s" repeatCount="indefinite" path="M 680,268 H 734"/></circle>
+
+  <rect x="736" y="48" width="160" height="280" rx="10" fill="rgba(20,184,166,0.06)" stroke="rgba(20,184,166,0.28)" stroke-width="0.8"/>
+  <text x="816" y="72" fill="#14b8a6" font-size="8" font-family="ui-monospace" text-anchor="middle" letter-spacing="0.14em">ENVIRONMENTS</text>
+  <text x="816" y="120" fill="#f4f5f9" font-size="11" text-anchor="middle">Local</text>
+  <text x="816" y="156" fill="#f4f5f9" font-size="11" text-anchor="middle">Kubernetes</text>
+  <text x="816" y="192" fill="#f4f5f9" font-size="11" text-anchor="middle">Cloud</text>
+  <text x="816" y="228" fill="#f4f5f9" font-size="11" text-anchor="middle">Edge*</text>
+  <text x="816" y="300" fill="#64748b" font-size="8" font-family="ui-monospace" text-anchor="middle">*extensible fleets</text>
+</svg>

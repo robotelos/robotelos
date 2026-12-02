@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Ecosystem page, grouped by purpose. Presentation: layouts/ecosystem/list.html.
+
+groups:
+  - id: models
+    short: "Models"
+    title: "Models and inference"
+    lead: "Bring the models you already use. Model access sits behind an adapter, so a provider is a configuration choice, not a rewrite."
+    items:
+      - { name: "Ollama and Azure OpenAI through Genkit Go", key: model-access }
+    note: "Roles are separate: interpreter, chooser, narrator and planner can use different models."
+    link: { label: "Execution model", url: "docs/concepts/execution-model/" }
+  - id: agent-protocols
+    short: "Agent protocols"
+    title: "Agent and tool protocols"
+    lead: "MCP connects agents to tools; A2A connects agents to agents. They answer different questions, and Robotelos keeps responsibility for accepted work either way."
+    items:
+      - { name: "MCP server over the Control API", key: mcp-server }
+      - { name: "MCP tools and capabilities as managed resources", key: capability-resources }
+      - { name: "A2A adapter", key: interop-adapters }
+    note: "Another agent can add expertise without taking on responsibility. Delegating work is an explicit offer, acceptance and result."
+    link: { label: "MCP", url: "product/mcp/" }
+  - id: interaction
+    short: "Interaction"
+    title: "Interaction protocols"
+    lead: "One conversation protocol carries messages, approvals and outcomes to any client, over the transport that fits it."
+    items:
+      - { name: "HTTP + SSE, WebSocket and gRPC", key: conversation-protocol }
+      - { name: "A2UI v1.0 approval surfaces", key: a2ui-surfaces }
+      - { name: "Voice through LiveKit", key: voice }
+      - { name: "AG-UI adapter", key: interop-adapters }
+      - { name: "Real-time audio and video in the protocol", key: realtime-media }
+    note: "The transport is how a message travels. Reconnect, ordering and approvals are defined once, above every transport."
+    link: { label: "Transports", url: "docs/specification/transports/" }
+  - id: execution
+    short: "Execution"
+    title: "Execution providers"
+    lead: "Where code runs is replaceable. Robotelos owns the execution identity; the host only hosts."
+    items:
+      - { name: "Agent Substrate host adapter", key: substrate-host }
+      - { name: "WebAssembly and sandboxed providers", key: sandbox-providers }
+    note: "Not yet tested on a live cluster."
+    link: { label: "Agents and environments", url: "docs/concepts/agents-and-environments/" }
+  - id: cloud-native
+    short: "Cloud-native"
+    title: "Cloud-native infrastructure"
+    lead: "Built on infrastructure your platform team already runs."
+    items:
+      - { name: "PostgreSQL with row-level security", key: tenant-isolation }
+      - { name: "Kubernetes runtime pools and operator", key: runtime-pools }
+      - { name: "Fleet Agents and desired-state sync", key: fleet-sync }
+      - { name: "OpenTelemetry traces and metrics", key: opentelemetry }
+    note: "Built for Kubernetes, and just as happy on a laptop with Docker and PostgreSQL."
+    link: { label: "Observability", url: "docs/operate/observability/" }

@@ -1,0 +1,65 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Tabbed code samples. Each one is copied from a page that runs it end to end;
+change the source page and this partial together.
+  cli  -> content/docs/getting-started/quickstart.md
+  yaml -> content/docs/operate/ship-an-agent.md
+  go   -> content/docs/build/examples/client-sdk.md
+Pass a string prefix for unique element ids.
+*/ -}}
+{{- $id := . | default "dev" -}}
+<div class="dev-tabs" data-dev-tabs>
+  <div class="dev-tabs__toolbar">
+    <span class="dev-tabs__source" data-dev-source>From the Quickstart</span>
+    <button type="button" class="dev-tabs__copy" data-dev-copy>Copy</button>
+  </div>
+  <div class="dev-tabs__labels" role="tablist" aria-label="Code samples">
+    <button type="button" role="tab" id="{{ $id }}-tab-cli" class="dev-tabs__label is-active" data-dev-tab="cli" data-dev-source-label="From the Quickstart" aria-selected="true" aria-controls="{{ $id }}-panel-cli">1 · Run locally</button>
+    <button type="button" role="tab" id="{{ $id }}-tab-go" class="dev-tabs__label" data-dev-tab="go" data-dev-source-label="From the Client SDK example" aria-selected="false" aria-controls="{{ $id }}-panel-go">2 · Connect your app</button>
+    <button type="button" role="tab" id="{{ $id }}-tab-yaml" class="dev-tabs__label" data-dev-tab="yaml" data-dev-source-label="From Ship an agent" aria-selected="false" aria-controls="{{ $id }}-panel-yaml">3 · Define an agent</button>
+  </div>
+  <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code>git clone {{ site.Params.github_repo }}.git
+cd robotelos
+go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos-chat ./protocol/cmd/robotelos-chat
+
+./robotelos dev doctor   # checks Docker, ports and configuration
+./robotelos dev up       # PostgreSQL, migrations, gateway with a mock agent
+
+# second terminal: chat, then type "run ls -la" to see an approval
+./robotelos-chat --transport sse --url http://127.0.0.1:8787 \
+  --token "$(cat ~/.robotelos/dev/token)"</code></pre>
+  <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-yaml" role="tabpanel" aria-labelledby="{{ $id }}-tab-yaml" data-dev-panel="yaml"><code># support.yaml: applying the same file twice changes nothing
+apiVersion: robotelos.io/v1
+kind: Agent
+metadata:
+  name: support
+spec:
+  model: &lt;model version id&gt;
+  prompt: &lt;prompt version id&gt;
+  maxSteps: 20
+
+# create the agent, freeze its draft as version 1, roll it out to dev
+robotelos apply -f support.yaml
+robotelos apply -f version.yaml       # kind: AgentVersion
+robotelos apply -f rollout-dev.yaml   # kind: AgentRollout, version: 1
+robotelos get rollout support/dev</code></pre>
+  <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-go" role="tabpanel" aria-labelledby="{{ $id }}-tab-go" data-dev-panel="go"><code>// Against the server from the Server SDK example.
+c, err := dial.Client(ctx, dial.Options{
+	Transport: dial.WebSocket,
+	URL:       "ws://127.0.0.1:8787/v1/ws",
+	Token:     "demo-alice",
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer c.Close()
+
+rcp, err := c.CreateConversation(ctx, protocol.NewID("cmd"), "mock", "hello")
+sub, err := c.Subscribe(ctx, rcp.ConversationID, nil)
+
+// "run" makes the mock agent ask for an approval first.
+_, err = c.SendText(ctx, rcp.ConversationID, protocol.NewID("cmd"), "run ls -la")</code></pre>
+</div>

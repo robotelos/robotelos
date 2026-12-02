@@ -1,0 +1,597 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package goalagent connects the conversation protocol to the engine. As a
+// protocol agent it classifies a user's message (see package interaction), hands
+// requests for work to the engine as runs, and has the narrator write the reply; as
+// a capability provider (Reporter) it posts the engine's outcome back into the
+// conversation, also written by the narrator.
+//
+// No text here is hard-coded: every sentence the user reads is written by the
+// narrator from facts. The agent answers at once and the work continues in the
+// engine, independent of the connection and of this turn: the turn is short, the run
+// is durable.
+package goalagent
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/interaction"
+	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/internal/obs"
+)
+
+// Agent is a protocol agent that turns requests into runs.
+type Agent struct {
+	Conversations store.Store // to read the conversation's home account
+	DB            *sql.DB     // connects as robotelos_app; used to submit runs
+	AgentID       string
+	// Interpreter classifies turns the router cannot rule out. It is required: without
+	// one the agent would have to guess whether a turn is work, so it fails closed.
+	Interpreter *interaction.Interpreter
+	// Chooser picks which piece of work a wish is about when more than one is open. Without one such a wish is asked about, never guessed.
+	Chooser *interaction.Chooser
+	// Narrator writes every message of the agent. It is required: no reply is hard-coded.
+	Narrator *narrator.Narrator
+	// Capabilities are ids shown to the interpreter for orientation. They grant nothing.
+	Capabilities []string
+	// Telemetry is where the agent records its numbers; the zero value selects the process-wide
+	// providers, which do nothing without an SDK.
+	Telemetry obs.Providers
+	// Now is the clock of an answer, from which "tomorrow" is counted; nil selects time.Now.
+	Now func() time.Time
+
+	once sync.Once
+	inst *instruments
+}
+
+// Reply implements the protocol server's Agent.
+func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.AgentTurn, error) {
+	if len(history) == 0 {
+		return protocol.AgentTurn{}, errors.New("goalagent: no message to answer")
+	}
+	if a.Interpreter == nil || a.Narrator == nil {
+		return protocol.AgentTurn{}, errors.New("goalagent: an interpreter and a narrator are required")
+	}
+	last := history[len(history)-1]
+	text := firstText(last)
+	prior := history[:len(history)-1]
+
+	// 0. A clear answer to an open choice is handled before anything is classified. The
+	// server decides whether it applies; the person gets no second question.
+	if eff, ok := bindChoice(text, server.OpenChoices(ctx)); ok {
+		return protocol.AgentTurn{Answers: &eff}, nil
+	}
+
+	// 0b. A question of the assistant that is still open changes what a short turn means ("ok",
+	// "at 19:00"), so it is looked up first, and the cheap router stays out of the way.
+	account, origin, err := a.origin(ctx, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, err
+	}
+	// The run acts for the principal that sent the message that triggered it.
+	origin.Subject = last.Sender
+	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open question: %w", err)
+	}
+
+	// 0c. So does a step that waits for the person's yes: "yes" and "no" mean something only
+	// because it was asked.
+	allApprovals, err := engine.OpenApprovals(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open approval: %w", err)
+	}
+	// One piece of work waits for a yes: a yes is about it. Two or more: a yes that names none approves neither, and the person is asked
+	// which (below); the interpreter is told about all of them, so that it can tell a yes from small talk.
+	var approval *engine.Approval
+	if len(allApprovals) == 1 {
+		approval = &allApprovals[0]
+	}
+
+	// 0c2. So does a step of a plan that waits for values the person did not give: the interpreter is told which, by name.
+	obligations, err := engine.OpenObligations(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for open obligations: %w", err)
+	}
+	// What the person may change together with an answer: values of steps that have not started. Only while a question is open.
+	var changeable []engine.ChangeableValue
+	if len(obligations) > 0 {
+		if changeable, err = engine.ChangeableValues(ctx, a.DB, account, last.ConversationID); err != nil {
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for values that may be changed: %w", err)
+		}
+	}
+
+	// 0d. What is being worked on decides whether "forget the taxi, I will walk" is a change of it or a
+	// request of its own.
+	working, err := engine.OpenWork(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for open work: %w", err)
+	}
+
+	// 0e. Work that waits because the person said so: "go on" is about it.
+	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
+	}
+
+	// 1. Cheap and certain: no classification model, no work. The narrator still writes
+	// the reply.
+	var in interaction.Interpretation
+	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+		if r.Disposition == interaction.Silent {
+			return protocol.AgentTurn{Silent: true}, nil
+		}
+		in = interaction.Interpretation{Format: interaction.Format, Disposition: r.Disposition, Acts: r.Acts}
+	} else {
+		// 2. One bounded inference. Its failure is returned, so the user sees that the
+		// turn failed; it is never turned into an answer or into work.
+		var wait interaction.Open
+		if open != nil {
+			wait.Input = open.Descriptions()
+		}
+		for _, ap := range allApprovals {
+			wait.Approval = append(wait.Approval, ap.Descriptions()...)
+		}
+		// A question about named values comes first: the work is waiting for exactly them, and a person who says "four people" is
+		// answering, not changing the work. Measured against real models, telling the interpreter about both made a small model take
+		// the answer for a change (qwen3:8b: 4 of 16 right with both, 15 of 16 without the work), and no prompt rule fixed it
+		// reliably. A change of the work is possible again once the question is answered.
+		if working != nil && len(obligations) == 0 {
+			wait.Work = []string{working.Objective}
+		}
+		if paused != nil {
+			wait.Paused = []string{paused.Objective}
+		}
+		wait.Fields = openFields(obligations)
+		wait.Known = knownFields(changeable)
+		var err error
+		if in, err = a.Interpreter.InterpretWith(ctx, text, interpreterHistory(prior), a.Capabilities, wait); err != nil {
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: interpret the turn: %w", err)
+		}
+	}
+	out := interaction.Decide(in)
+
+	// 3. The facts the narrator may speak from.
+	facts := []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": text}}}
+	for i, act := range out.Acts {
+		if act.Kind == interaction.ActRequestWork || act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork || act.Kind == interaction.ActSuspendWork || act.Kind == interaction.ActResumeWork {
+			continue
+		}
+		if act.Kind == interaction.ActApprove || act.Kind == interaction.ActReject {
+			// A yes or a no is carried out below when something waits for it; where nothing does it
+			// is no more than an acknowledgement.
+			if approval != nil || len(allApprovals) > 1 {
+				continue
+			}
+			act.Kind = interaction.ActAcknowledgement
+		}
+		d := map[string]any{"kind": act.Kind}
+		if act.Question != "" {
+			d["question"] = act.Question
+		}
+		facts = append(facts, narrator.Fact{ID: fmt.Sprintf("a%d", i+1), Kind: narrator.KindUserAct, Data: d})
+	}
+
+	// 4. Only a request for work creates anything durable. The planner is given the
+	// user's own words, never the interpreter's restatement.
+	req := engine.Request{
+		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Text: text, Origin: origin,
+	}
+	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
+	runID := ""
+	if out.Cancel || out.Suspend || out.Resume {
+		act := interaction.ActCancelWork
+		switch {
+		case out.Cancel:
+		case out.Suspend:
+			act = interaction.ActSuspendWork
+		default:
+			act = interaction.ActResumeWork
+		}
+		id, which, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, act, nil)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		if which != nil {
+			facts = append(facts, *which)
+			out.Cancel, out.Suspend, out.Resume = false, false, false
+		}
+		runID = id
+	}
+	// A person who asks to stop is not answering a question: the open question goes with the
+	// work. The engine, which owns the progress of a run, decides what stopping means for it;
+	// here the wish is only recorded. If nothing is running, the person is told so.
+	// When the stop is recorded the engine tells the person what was stopped, so this turn says nothing more (found live: the model asserted
+	// CANCELLED for the act "I will stop", the narrator refused it, and the person read "The agent could not answer" after every stop).
+	stopTold := false
+	if out.Cancel {
+		cancelled, err := a.cancel(ctx, req, open, runID)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		facts = append(facts, cancelled...)
+		stopTold = len(cancelled) == 0
+	}
+	// A wish to wait, or to go on, is recorded for the run; the engine applies it and tells the person. Where there is nothing to wait
+	// or to go on, the person is told so.
+	// When it is recorded the engine tells the person (it reports the pause and the go-on), so this turn says nothing more: a second reply
+	// would repeat the question that is open, or contradict the report.
+	pauseTold := false
+	answerTold := false
+	if out.Suspend || out.Resume {
+		more, err := a.pause(ctx, req, out.Resume, runID)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		facts = append(facts, more...)
+		pauseTold = len(more) == 0
+	}
+	// The person's yes or no is recorded for the approval that is open; the engine decides what it
+	// means. The agent says nothing of its own when it has: the next thing the person hears is the
+	// result, or that the work did not go on, from the run.
+	decided := false
+	if (out.Approve || out.Reject) && len(allApprovals) > 1 {
+		// Several pieces of work wait for a yes: which one the person means is decided before anything is recorded.
+		act := interaction.ActApprove
+		if out.Reject {
+			act = interaction.ActReject
+		}
+		only := map[string]bool{}
+		byRun := map[string]*engine.Approval{}
+		for i := range allApprovals {
+			only[allApprovals[i].RunID] = true
+			byRun[allApprovals[i].RunID] = &allApprovals[i]
+		}
+		id, which, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, act, only)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		if which != nil {
+			facts = append(facts, *which)
+		} else {
+			approval = byRun[id]
+		}
+	}
+	if (out.Approve || out.Reject) && approval != nil {
+		decision := engine.DecisionApprove
+		if out.Reject {
+			decision = engine.DecisionReject
+		}
+		_, err := engine.RequestApproval(ctx, a.DB, engine.ApprovalDecision{
+			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Decision: decision, WaitID: approval.ID, By: last.Sender,
+		})
+		switch {
+		case err == nil:
+			decided = true
+		case errors.Is(err, engine.ErrNothingToApprove), errors.Is(err, engine.ErrNotYourWork):
+			// Another person's yes is not the starter's: it is no more than an acknowledgement, and the run goes on waiting.
+			// It lapsed or was closed in the meantime: the run has told the person, or will.
+			facts = append(facts, narrator.Fact{ID: "a9", Kind: narrator.KindUserAct, Data: map[string]any{"kind": interaction.ActAcknowledgement}})
+		default:
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: record the decision: %w", err)
+		}
+	}
+	// A change of what is going on is recorded for the run; the engine decides how the plan is revised.
+	// Without work there is nothing to change, and the words are a request of their own.
+	// While a question is open the plan waits as a whole and is not planned again: values are changed by name, and a turn that
+	// changes the work is asked about again.
+	if out.Amend && len(obligations) > 0 {
+		out.Amend = false
+		// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
+		if len(answerValues(in)) > 0 {
+			out.Answer = true
+		}
+	}
+	// A change is about one piece of work: with several open, which one is decided before anything is recorded.
+	amendRun := ""
+	if out.Amend && working != nil {
+		id, which, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		if which != nil {
+			facts = append(facts, *which)
+			out.Amend = false
+		}
+		amendRun = id
+	}
+	if out.Amend {
+		if working == nil {
+			out.Work = true
+		} else if _, err := engine.RequestReplan(ctx, a.DB, engine.ReplanRequest{
+			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun,
+		}); err == nil {
+			facts = append(facts, workAccepted("w2"))
+		} else if errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork) {
+			// Not theirs to change: their words are a request of their own.
+			out.Work = true
+		} else {
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: record the change: %w", err)
+		}
+	}
+	switch {
+	case out.Answer && len(obligations) > 0 && open == nil:
+		// The values the person gave go to the steps that wait for them. What is still missing is asked again; a step that
+		// has all it needs goes on with the same Goal, and nothing is planned again.
+		answers, changes := splitChanges(resolveAnswerNames(answerValues(in), obligations), changeable)
+		recorded, refused, more, err := a.answerObligations(ctx, account, last, obligations, answers, changeTexts(changes))
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		if recorded {
+			a.waitState(ctx, "resolved")
+		}
+		// What the engine will refuse it asks again itself: the answer is not acknowledged.
+		if recorded && !refused {
+			facts = append(facts, workAccepted("w1"))
+		}
+		if recorded || refused {
+			// An answer that completes what was asked is followed by the work itself and its result, which the engine reports: the
+			// acknowledgement adds nothing, and found live it was the turn the narrator model most often got wrong (it asserted a new
+			// question for the person's own answer, and the person read that the agent could not answer).
+			answerTold = len(more) == 0
+		}
+		facts = append(facts, more...)
+	case out.Answer && open != nil:
+		// The answer is planned together with the request it answers. A question that was
+		// closed in the meantime (answered, replaced, lapsed) leaves the words as a request of
+		// their own: the planner will ask again if they are not enough.
+		_, _, err := engine.SubmitAnswer(ctx, a.DB, *open, req)
+		switch {
+		case err == nil:
+			a.waitState(ctx, "resolved")
+			facts = append(facts, workAccepted("w1"))
+		case errors.Is(err, engine.ErrWaitClosed):
+			out.Work = true
+		default:
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the answer: %w", err)
+		}
+	case out.Answer:
+		out.Work = true // nothing was asked: the words are a request, and the planner asks if they are not enough
+	}
+	if out.Work {
+		// Someone who asks for something else is not answering: the question lapses.
+		if open != nil && !out.Answer {
+			if err := engine.CancelWait(ctx, a.DB, account, open.ID); err != nil {
+				return protocol.AgentTurn{}, fmt.Errorf("goalagent: close the open question: %w", err)
+			}
+		}
+		switch _, _, err := engine.Submit(ctx, a.DB, req); {
+		case errors.Is(err, engine.ErrTooManyGoals):
+			// The conversation holds as much as it can: nothing was started, and the person is told so.
+			facts = append(facts, narrator.Fact{ID: "w1", Kind: narrator.KindWorkLimit, Data: map[string]any{"limit": engine.MaxOpenGoals}})
+		case err != nil:
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the run: %w", err)
+		default:
+			facts = append(facts, workAccepted("w1"))
+		}
+	}
+	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
+	if len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume {
+		facts = append(facts, stillAsking(obligations)...)
+	}
+	a.interpreted(ctx, turnOutcome(out))
+	if out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) {
+		return protocol.AgentTurn{Silent: true}, nil
+	}
+
+	// 5. The reply is written by the narrator and checked against the facts. If the model
+	// is unavailable the turn fails; nothing is invented.
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
+	}
+	return say(msg.Text), nil
+}
+
+// workAccepted is the fact that work was started. It carries no request: the plan has not been
+// checked yet, so the acknowledgement may say only that the matter is being looked at, and a
+// request in the fact would invite the narrator to promise it.
+func workAccepted(id string) narrator.Fact {
+	return narrator.Fact{ID: id, Kind: narrator.KindWorkAccepted, Data: map[string]any{}}
+}
+
+// interpreterHistory turns earlier messages into what the interpreter may see.
+func interpreterHistory(events []protocol.Event) []interaction.HistoryItem {
+	var out []interaction.HistoryItem
+	for _, e := range events {
+		var c protocol.MessageContent
+		if json.Unmarshal(e.Content, &c) != nil {
+			continue
+		}
+		out = append(out, interaction.HistoryItem{FromUser: c.Agent == nil, Text: firstText(e)})
+	}
+	return out
+}
+
+// narratorHistory is the same context, in the narrator's type.
+func narratorHistory(events []protocol.Event) []narrator.HistoryItem {
+	var out []narrator.HistoryItem
+	for _, h := range interpreterHistory(events) {
+		out = append(out, narrator.HistoryItem{FromUser: h.FromUser, Text: h.Text})
+	}
+	return out
+}
+
+// Resume implements the protocol server's Agent. Nothing here asks for approval yet.
+func (a *Agent) Resume(context.Context, []protocol.Event, protocol.ApprovalRequest, bool) (protocol.AgentTurn, error) {
+	return protocol.AgentTurn{}, errors.New("goalagent: approvals are not supported yet")
+}
+
+func say(s string) protocol.AgentTurn {
+	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(s)}}
+}
+
+func firstText(e protocol.Event) string {
+	var c protocol.MessageContent
+	if json.Unmarshal(e.Content, &c) != nil {
+		return ""
+	}
+	for _, p := range c.Parts {
+		if p.Text != nil {
+			return *p.Text
+		}
+	}
+	return ""
+}
+
+// originOf is the origin of a run in a conversation: its channel, caller class and labels, and the subject of the
+// message that triggered the run.
+func originOf(c protocol.ConversationContent, subject string) engine.Origin {
+	return engine.Origin{Channel: c.Channel, CallerClass: c.CallerClass, Labels: c.Labels, Subject: subject}
+}
+
+func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, err error) {
+	err = a.Conversations.View(ctx, conversationID, func(r store.Reader) error {
+		ev, ok := r.Latest(protocol.TypeConversation, "")
+		if !ok {
+			return errors.New("the conversation has no conversation event")
+		}
+		var c protocol.ConversationContent
+		if err := json.Unmarshal(ev.Event.Content, &c); err != nil {
+			return fmt.Errorf("read the conversation event: %w", err)
+		}
+		account, origin = c.HomeAccount, originOf(c, "")
+		return nil
+	})
+	if err != nil {
+		return "", engine.Origin{}, fmt.Errorf("goalagent: read the account of %s: %w", conversationID, err)
+	}
+	if account == "" {
+		return "", engine.Origin{}, fmt.Errorf("goalagent: %s has no home account", conversationID)
+	}
+	return account, origin, nil
+}
+
+// Acknowledge implements server.Acknowledger: the narrator words the reply to an answer
+// the server applied, so the person, and the other modality, is told what was chosen.
+func (a *Agent) Acknowledge(ctx context.Context, history []protocol.Event, e protocol.AnswerEffect) (protocol.AgentTurn, error) {
+	if a.Narrator == nil || len(history) == 0 {
+		return protocol.AgentTurn{}, errors.New("goalagent: no narrator or no message to acknowledge")
+	}
+	last := history[len(history)-1]
+	facts := []narrator.Fact{
+		{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": firstText(last)}},
+		{ID: "a1", Kind: narrator.KindUserAct, Data: map[string]any{"kind": "CHOICE_ANSWERED", "selected": e.Label}},
+	}
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(history[:len(history)-1])})
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the acknowledgement: %w", err)
+	}
+	return say(msg.Text), nil
+}
+
+var _ server.Acknowledger = (*Agent)(nil)
+
+// cancel records the wish to stop the work of the conversation and closes the question that is
+// open. It returns the facts the narrator may add: that nothing was running, or that the open
+// question was dropped. When a run is stopped, its report comes from the engine.
+// pause records the wish to let the work wait, or to go on with it. The engine tells the person when it has applied it; when there is
+// nothing to wait or to go on (or the work is another person's) the person is told that nothing is running.
+func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runID string) ([]narrator.Fact, error) {
+	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID}
+	var err error
+	if resume {
+		_, err = engine.RequestResume(ctx, a.DB, pr)
+	} else {
+		_, err = engine.RequestSuspend(ctx, a.DB, pr)
+	}
+	switch {
+	case err == nil:
+		return nil, nil
+	case errors.Is(err, engine.ErrNothingToPause), errors.Is(err, engine.ErrNothingToResume), errors.Is(err, engine.ErrNotYourWork), errors.Is(err, engine.ErrNoSuchWork):
+		return []narrator.Fact{{ID: "p1", Kind: narrator.KindWorkNone, Data: map[string]any{"reason": "NOTHING_RUNNING"}}}, nil
+	default:
+		return nil, fmt.Errorf("goalagent: record the wish to wait or to go on: %w", err)
+	}
+}
+
+func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wait, runID string) ([]narrator.Fact, error) {
+	_, err := engine.RequestAbandon(ctx, a.DB, engine.AbandonRequest{
+		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID,
+	})
+	stopped := err == nil
+	// Work that another person started is not this person's to stop: for them nothing is running.
+	if err != nil && !errors.Is(err, engine.ErrNothingToCancel) && !errors.Is(err, engine.ErrNotYourWork) && !errors.Is(err, engine.ErrNoSuchWork) {
+		return nil, fmt.Errorf("goalagent: record the wish to stop: %w", err)
+	}
+	if stopped {
+		count(ctx, a.instruments().stops, obs.KeyOutcome.String("requested"))
+	} else {
+		count(ctx, a.instruments().stops, obs.KeyOutcome.String("nothing_running"))
+	}
+	if open != nil {
+		if err := engine.CancelWait(ctx, a.DB, req.AccountID, open.ID); err != nil {
+			return nil, fmt.Errorf("goalagent: close the open question: %w", err)
+		}
+		a.waitState(ctx, "cancelled")
+		if !stopped {
+			return []narrator.Fact{{ID: "c1", Kind: narrator.KindWorkCancelled, Data: map[string]any{"objective": open.Request, "effects": []any{}}}}, nil
+		}
+	}
+	if !stopped {
+		return []narrator.Fact{{ID: "c1", Kind: narrator.KindWorkNone, Data: map[string]any{"reason": "NOTHING_RUNNING"}}}, nil
+	}
+	return nil, nil
+}
+
+// resolveWork says which piece of work a wish (a stop, a wait, a go-on) is about. With one candidate, or none, the engine decides as it
+// always did and no run is named. With several, a small second question picks one (interaction.Chooser); an answer of "none", or no
+// chooser at all, asks the person which, and nothing is recorded. It returns either a run id or a fact for the narrator.
+func (a *Agent) resolveWork(ctx context.Context, account, conversation, text string, prior []protocol.Event, act string, only map[string]bool) (string, *narrator.Fact, error) {
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, conversation)
+	if err != nil {
+		return "", nil, fmt.Errorf("goalagent: look for the open work: %w", err)
+	}
+	var candidates []interaction.Candidate
+	byRef := map[string]engine.WorkItem{}
+	for _, it := range items {
+		if it.Status == "PAUSED" {
+			continue
+		}
+		if only != nil && !only[it.RunID] {
+			continue
+		}
+		if act == interaction.ActSuspendWork && it.Status != "ACTIVE" || act == interaction.ActResumeWork && it.Status != "SUSPENDED" ||
+			act == interaction.ActAmendWork && (it.Status != "ACTIVE" || !it.Planned) {
+			continue
+		}
+		candidates = append(candidates, interaction.Candidate{Ref: it.Ref, Objective: it.Objective, Status: it.Status})
+		byRef[it.Ref] = it
+	}
+	if len(candidates) < 2 {
+		count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("single"))
+		return "", nil, nil
+	}
+	which := func() (string, *narrator.Fact, error) {
+		count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("asked"))
+		works := make([]string, len(candidates))
+		for i, c := range candidates {
+			works[i] = c.Objective
+		}
+		return "", &narrator.Fact{ID: "k1", Kind: narrator.KindWhichWork, Data: map[string]any{"works": works}}, nil
+	}
+	if a.Chooser == nil {
+		return which()
+	}
+	ref, err := a.Chooser.Choose(ctx, text, interpreterHistory(prior), act, candidates)
+	if err != nil {
+		return "", nil, fmt.Errorf("goalagent: choose the work the wish is about: %w", err)
+	}
+	if ref == "" {
+		return which()
+	}
+	count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("chosen"))
+	return byRef[ref].RunID, nil, nil
+}

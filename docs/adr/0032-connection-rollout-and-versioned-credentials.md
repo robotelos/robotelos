@@ -1,0 +1,38 @@
+# ADR 0032: MCP connection changes roll out on the connection, with versioned credentials
+
+- **Status:** Accepted as direction, 2026-11-26 (owner decision D5 of that day). The design is open and needs its own document.
+- **Implemented:** no. TARGET. Nothing of it is built.
+- **Date:** 2026-11-26
+- **Scope:** How a changed URL or credential of an MCP server connection reaches an environment.
+- **Depends on:** ADR 0014, 0015, 0018, 0024. Related: ADR 0025 (Proposed).
+
+## Context
+
+An agent rollout generation pins, per MCP server of the release, the binding version of its environment. Applying the same rollout again after a binding change creates no generation, so the new address does not reach the environment (open point DO3 of the [authoring contract](../architecture/robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md), section 5.5).
+
+## Decision
+
+1. A change of URL or credential gets its **own gradual rollout on the connection**, not through agent rollouts.
+2. Credentials are versioned.
+3. Tool changes are not part of it: they still go through a new server version and an agent rollout.
+
+This supersedes DO3. DO4 was decided on 2026-11-26: creating a server still requires a binding.
+
+## What the design must handle
+
+- Immediate revocation of a compromised credential, which cannot wait for a gradual rollout.
+- OAuth token refresh. Proposed, not decided by the owner: a refresh is **not** a new credential version.
+- Calls whose outcome is `UNKNOWN` while the connection changes (ADR 0002).
+- The default binding "all".
+- Purge of old credential versions: stricter than ADR 0031 (early delete, at most one kept for rollback; owner decision of 2026-11-26).
+- Constraint, the binding pins of the [PRD](../PRD.md) (section 3, item 4): agent definitions and releases are immutable, and executions pin their definition, policy, environment, model/capability bindings and engine compatibility revision. Also its control-plane rule: a rollback changes future admission and does not mutate already pinned executions.
+
+Everything else is open: the resource, its steps and health signals, rollback, surfaces (CLI, MCP tools and web UI must offer the same), and the migration from the pin in `agent_rollout_connections`.
+
+## Consequences
+
+- Until the design is accepted, the `McpServer` and `McpServerBinding` kinds are blocked (MA-DECL-06); the design story is MA-DECL-31.
+
+## Verification
+
+None: nothing is designed in detail or built.

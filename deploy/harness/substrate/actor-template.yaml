@@ -1,0 +1,25 @@
+# Local-only Substrate ActorTemplate for the Robotelos Harness e2e test.
+# Create the robotelos-harness tag in ate-demo-counter before applying this file.
+metadata:
+  atespace: ate-demo-counter
+  name: robotelos-harness
+workerSelector:
+  matchLabels:
+    workload: counter
+containers:
+- name: harness
+  # Pinned by digest: Substrate rejects mutable tags, since a changed image
+  # invalidates snapshots. Update the digest after every rebuild.
+  image: localhost:5001/robotelos-harness@sha256:a69dd4a0a6b38594bd0ef2cd6f966d0232edc76e22a8881b04fcd1c6748284c0
+  command:
+  - /harness
+  wakeupProbe:
+    httpGet:
+      path: /readyz
+      port: 8081
+resources:
+  limits:
+    cpuMillicores: 1000
+    memoryBytes: 536870912
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_MEMORY

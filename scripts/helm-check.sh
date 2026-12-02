@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Checks the two Helm charts without a cluster: lint, schema validation of what they render
+# (kubeconform), the separation of the control plane and the data plane, and that the chart's CRD is
+# the operator's. Needs helm and kubeconform (brew install helm kubeconform).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+control="${root}/deploy/helm/robotelos-control"
+data="${root}/deploy/helm/robotelos-data"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "ok:   $*"; }
+for t in helm kubeconform; do command -v "$t" >/dev/null || fail "missing required tool: $t"; done
+
+control_args=(--namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" --set fleets[0].name=nonprod --set fleets[0].class=nonprod --set fleets[0].credentialHash=00)
+data_args=(--namespace robotelos-data --set controlPlane.address=172.18.0.2:30443)
+c="$(helm template robotelos-control "${control}" "${control_args[@]}")"
+d="$(helm template robotelos-data "${data}" "${data_args[@]}")"
+
+helm lint "${control}" >/dev/null && pass "robotelos-control lints"
+helm lint "${data}" "${data_args[@]}" >/dev/null && pass "robotelos-data lints"
+
+# The CRD is a custom resource that kubeconform has no schema for, and the charts render none of their own.
+printf '%s\n---\n%s\n' "${c}" "${d}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null && pass "everything the charts render is valid Kubernetes"
+
+has() { grep -qE "$2" <<<"$1"; }
+for name in robotelos-fleet-agent robotelos-runtime-operator AgentRuntimePool; do
+  has "${c}" "${name}" && fail "the control plane chart renders ${name}"
+done
+pass "the control plane chart renders no operator and no fleet agent"
+for name in robotelos-postgres robotelos-controlplane robotelos-keycloak robotelos-ui robotelos-database; do
+  has "${d}" "${name}" && fail "the data plane chart renders ${name}"
+done
+pass "the data plane chart renders no control plane part"
+has "${c}${d}" '^kind: (ClusterRole|ClusterRoleBinding)$' && fail "a chart renders a cluster-wide role"
+pass "no cluster-wide role or binding"
+bad="$(grep -hE '^  namespace: ' <<<"${d}" | grep -v 'robotelos-data' || true)"
+[ -z "${bad}" ] || fail "the data plane chart names another namespace: ${bad}"
+pass "the data plane chart names no namespace but its own"
+has "${d}" 'kind: Secret' && fail "the data plane chart renders a Secret: fleet credentials are created outside it"
+pass "the data plane chart holds no secret"
+has "${c}" 'credential:' && fail "the control plane chart renders a fleet credential"
+pass "the control plane chart holds no fleet credential, only its hash"
+helm template x "${data}" >/dev/null 2>&1 && fail "the data plane chart renders without a control plane address"
+pass "the data plane chart refuses to render without the control plane's address"
+has "${c}" 'nodePort: 30443' || fail "the fleet endpoint is not exposed"
+pass "the fleet endpoint is exposed on its own service"
+cmp -s "${root}/operator/config/crd/runtime.robotelos.io_agentruntimepools.yaml" "${data}/crds/runtime.robotelos.io_agentruntimepools.yaml" || fail "the chart's CRD differs from operator/config/crd; copy it"
+pass "the chart's CRD is the operator's CRD"
+cmp -s "${root}/deploy/dev/keycloak/robotelos-realm.json" "${control}/files/robotelos-realm.json" || fail "the chart's realm differs from deploy/dev/keycloak; copy it"
+pass "the chart's development realm is deploy/dev/keycloak's"
+# The control plane takes the credential key and the store directory together or not at all, and its file
+# store runs only with ROBOTELOS_ENVIRONMENT=development or test. The store has to survive a restart.
+store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=true)"
+for want in 'name: ROBOTELOS_WEB_CREDENTIAL_KEY_FILE' 'name: ROBOTELOS_WEB_SECRET_STORE_DIR, value: /var/lib/robotelos/secrets' \
+  'name: ROBOTELOS_ENVIRONMENT, value: development' 'mountPath: /var/lib/robotelos/secrets' \
+  '^kind: PersistentVolumeClaim' 'claimName: robotelos-secret-store' 'type: Recreate' 'fsGroup: 65532'; do
+  has "${store}" "${want}" || fail "the development secret store is incomplete: no ${want}"
+done
+pass "the development secret store has its key, directory, environment and volume"
+store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false --set webAPI.nodePortEnabled=false)"
+for not in ROBOTELOS_WEB_CREDENTIAL_KEY_FILE ROBOTELOS_WEB_SECRET_STORE_DIR ROBOTELOS_ENVIRONMENT robotelos-secret-store; do
+  has "${store}" "${not}" && fail "secretStore.dev=false still renders ${not}"
+done
+pass "without the development secret store the control plane gets none of its settings"
+# The CLI and the MCP server talk to the Control API over gRPC, with TLS because bearer tokens travel on it; the
+# CLI writes credentials over the web port. Both need a way in from outside the cluster.
+api="$(helm template robotelos-control "${control}" "${control_args[@]}")"
+for want in 'name: ROBOTELOS_API_GRPC_ADDR, value: ":8444"' 'name: ROBOTELOS_API_OIDC_AUDIENCE, value: robotelos-api' \
+  'name: ROBOTELOS_API_GRPC_TLS_CERT_FILE' 'name: ROBOTELOS_API_GRPC_TLS_KEY_FILE' 'name: robotelos-api-tls' \
+  'nodePort: 30444' 'port: 8444, protocol: TCP' 'nodePort: 30090' 'port: 8090, protocol: TCP'; do
+  has "${api}" "${want}" || fail "the Control API is not reachable: no ${want}"
+done
+pass "the Control API is served with TLS and, with the web port, reachable from outside"
+api="$(helm template robotelos-control "${control}" "${control_args[@]}" --set controlAPI.enabled=false --set webAPI.nodePortEnabled=false --set mcp.enabled=false)"
+for not in ROBOTELOS_API_ robotelos-api-tls 'nodePort: 30444' 'nodePort: 30090' 'port: 8444' 'port: 8090, protocol: TCP'; do
+  has "${api}" "${not}" && fail "with both switches off the chart still renders ${not}"
+done
+pass "with both switches off neither the Control API nor the web port is exposed"
+api="$(helm template robotelos-control "${control}" "${control_args[@]}" --set controlAPI.existingTLSSecret=my-api-tls)"
+has "${api}" 'secretName: my-api-tls' || fail "controlAPI.existingTLSSecret is not mounted"
+has "${api}" 'name: robotelos-api-tls' && fail "the chart makes a certificate although one is given"
+pass "a given certificate replaces the generated one"
+# The web port is cleartext and for development: a chart told that this is no development installation
+# (no development secret store) must not expose it.
+helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false >/dev/null 2>&1 && fail "the cleartext web port is exposed without the development secret store"
+pass "without the development secret store the chart refuses to expose the web port"
+# The management MCP server, for Claude and other MCP clients: in the runtime image, served with TLS, calling the
+# Control API with TLS. Its clients need the realm's scopes, listed beside Keycloak's own (a realm file that names
+# any client scope has to name all of them).
+mcp="$(helm template robotelos-control "${control}" "${control_args[@]}")"
+for want in 'command: \[/mcp\]' 'name: ROBOTELOS_MCP_PUBLIC_URL, value: "https://127.0.0.1:8791"' \
+  'name: ROBOTELOS_MCP_TLS_CERT_FILE' 'name: ROBOTELOS_MCP_API_ADDR, value: "robotelos-control-api:8444"' \
+  'name: ROBOTELOS_MCP_API_CA_FILE' 'name: robotelos-mcp-tls' 'nodePort: 30791' 'port: 8791, protocol: TCP'; do
+  has "${mcp}" "${want}" || fail "the MCP server is incomplete: no ${want}"
+done
+pass "the MCP server is served with TLS and reachable from outside"
+mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set mcp.enabled=false)"
+for not in ROBOTELOS_MCP_ robotelos-mcp 'nodePort: 30791' 'port: 8791'; do
+  has "${mcp}" "${not}" && fail "mcp.enabled=false still renders ${not}"
+done
+pass "mcp.enabled=false renders nothing of the MCP server"
+mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set controlAPI.enabled=false 2>&1 || true)"
+has "${mcp}" 'the MCP server needs the Control API' || fail "the MCP server renders without the Control API"
+pass "the MCP server refuses to render without the Control API"
+grep -q 'go build -trimpath -o /out/mcp ./cmd/robotelos-mcp-server' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image does not build the MCP server"
+grep -q 'go-licenses save .*./cmd/robotelos-mcp-server' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image ships no licences for the MCP server"
+pass "the runtime image holds the MCP server and its licences"
+for scope in '"basic"' '"robotelos-api"' '"mcp:read"' '"mcp:write"' '"Trusted Hosts"'; do
+  grep -q "\"name\": ${scope}" "${control}/files/robotelos-realm.json" || fail "the development realm has no ${scope}"
+done
+pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
+# Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
+# of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
+  'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
+  has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
+done
+has "${web}" 'name: ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE' && fail "conversation tokens are still signed with a shared secret"
+pass "the control plane signs conversation tokens with a key, and the UI knows the gateway"
+signing="$(helm template robotelos-control "${control}" "${control_args[@]}" -s templates/secrets.yaml | awk '/name: robotelos-token-signing/{f=1} f && /signing-key:/{print $2; exit}')"
+printf '%s' "${signing}" | base64 -d | openssl ec -noout -text 2>/dev/null | grep -q 'prime256v1' \
+  || fail "the signing key is not a PEM ECDSA P-256 private key, which the control plane requires"
+pass "the generated signing key is an ECDSA P-256 key"
+
+gw_args=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://robotelos-controlplane.robotelos-control.svc:8090/.well-known/jwks.json)
+gw="$(helm template robotelos-data "${data}" "${gw_args[@]}")"
+for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: ROBOTELOS_DATAPLANE_ROLES, value: gateway' \
+  'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' 'name: ROBOTELOS_GATEWAY_JWT_JWKS_URL' 'name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: robotelos-control' \
+  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
+  'kubernetes.io/metadata.name: robotelos-control' 'app: robotelos-ui'; do
+  has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
+done
+pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
+has "${gw}" '^kind: Secret' && fail "the data plane chart renders a Secret"
+for name in 'name: robotelos-postgres' 'name: robotelos-keycloak' robotelos-database; do
+  has "${gw}" "${name}" && fail "the data plane chart renders ${name}"
+done
+helm template robotelos-data "${data}" "${gw_args[@]}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the gateway does not render valid Kubernetes"
+pass "the gateway holds no secret and no control plane part"
+for not in robotelos-gateway robotelos-conversation-db ROBOTELOS_GATEWAY_; do
+  has "${d}" "${not}" && fail "gateway.enabled=false still renders ${not}"
+done
+pass "without gateway.enabled the data plane has no gateway"
+has "${gw}" '(^|[^O])BYPASSRLS PASSWORD|LOGIN BYPASSRLS' && fail "a gateway login bypasses row level security"
+pass "no gateway login bypasses row level security"
+
+# Canary: only a data database can serve a candidate, so with releaseStore.dev the fleet agent publishes into one
+# (ADR 0013), on the development PostgreSQL. A prod fleet has that without a gateway, with an owner secret of its own.
+rs_args=("${data_args[@]}" --set releaseStore.dev=true --set devDatabase.ownerSecret=my-owner-secret)
+rs="$(helm template robotelos-data "${data}" "${rs_args[@]}")"
+agent="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/fleet-agent.yaml)"
+for want in 'name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE, value: /etc/robotelos/release-db/writer-url' 'secretName: robotelos-release-db' \
+  'key: writer-url' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"' 'command: \[/migrate\]'; do
+  has "${agent}" "${want}" || fail "the fleet agent has no data database: no ${want}"
+done
+has "${agent}" 'ROBOTELOS_FLEET_RELEASE_DIR' && fail "the fleet agent has both a release directory and a data database"
+inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${agent}" | tr '\n' ' ')"
+[ "${inits}" = "create-database migrate writer-login " ] || fail "the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
+db="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/conversation-db.yaml)"
+has "${db}" 'secretKeyRef: \{name: my-owner-secret, key: owner-password\}' || fail "the development database ignores devDatabase.ownerSecret"
+for want in 'name: robotelos-conversation-db' \
+  "SELECT 'CREATE DATABASE robotelos_data' WHERE NOT EXISTS" '\\gexec' \
+  'CREATE ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_release_writer' \
+  'ALTER ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD'; do
+  has "${rs}" "${want}" || fail "the development release store is incomplete: no ${want}"
+done
+has "${rs}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the release writer login is a superuser or bypasses row level security"
+has "${rs}" '^kind: Secret' && fail "the data plane chart renders a Secret"
+for not in robotelos-postgres robotelos-gateway ROBOTELOS_GATEWAY_; do
+  has "${rs}" "${not}" && fail "a release store without a gateway renders ${not}"
+done
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rs}" || fail "the release store does not render valid Kubernetes"
+pass "with releaseStore.dev the fleet agent publishes into a development data database, without a gateway too"
+both="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set releaseStore.dev=true)"
+[ "$(grep -cE '^kind: StatefulSet' <<<"${both}")" = 1 ] || fail "gateway and release store do not share one development PostgreSQL"
+for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversation-db, key: owner-password\}' \
+  'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' 'name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE'; do
+  has "${both}" "${want}" || fail "gateway and release store together: no ${want}"
+done
+pass "the gateway and the release store share the development PostgreSQL, the gateway's database unchanged"
+off="$(helm template robotelos-data "${data}" "${data_args[@]}" -s templates/fleet-agent.yaml)"
+has "${off}" 'name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases' || fail "without releaseStore.dev the fleet agent has no release directory"
+for not in ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE initContainers release-db; do
+  has "${off}" "${not}" && fail "releaseStore.dev=false still renders ${not}"
+done
+pass "without releaseStore.dev the fleet agent activates releases in a directory"
+grep -q '^COPY db/data/migrations /migrations/data$' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image does not hold the data migrations"
+pass "the runtime image holds the data migrations"
+
+# Grafana for the kind installation: a development chart of its own, and optional chart values that make the control
+# plane and the gateway export to it.
+obs="${root}/deploy/helm/robotelos-observability-dev"
+obs_args=(--namespace robotelos-observability --set podCIDR=10.244.0.0/16)
+o="$(helm template robotelos-observability "${obs}" "${obs_args[@]}")"
+helm lint "${obs}" "${obs_args[@]}" >/dev/null && pass "robotelos-observability-dev lints"
+kubeconform -strict -summary - >/dev/null <<<"${o}" || fail "the observability chart does not render valid Kubernetes"
+has "${o}" '^kind: Secret' && fail "the observability chart renders a Secret"
+for want in 'name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"' 'name: GF_SECURITY_ADMIN_PASSWORD' \
+  'secretKeyRef: \{name: robotelos-grafana-admin, key: admin-password\}' 'nodePort: 30330' 'externalTrafficPolicy: Local' \
+  'policyTypes: \[Ingress, Egress\]' 'egress: \[\]' 'except: \["10.244.0.0/16"\]' 'app: robotelos-controlplane' 'app: robotelos-gateway'; do
+  has "${o}" "${want}" || fail "the observability chart is incomplete: no ${want}"
+done
+[ "$(grep -c '^kind: Deployment' <<<"${o}")" = 1 ] || fail "the observability chart does not render exactly one deployment"
+pass "the observability chart renders Grafana with a password, no anonymous access, no egress and no Secret"
+for rendered in "${c}" "${gw}"; do
+  has "${rendered}" 'OTEL_' && fail "a chart exports telemetry without being asked to"
+done
+tel=(--set telemetry.endpoint=http://collector:4318 --set-string telemetry.metricExportInterval=5000)
+for rendered in "$(helm template robotelos-control "${control}" "${control_args[@]}" "${tel[@]}")" "$(helm template robotelos-data "${data}" "${gw_args[@]}" "${tel[@]}")"; do
+  has "${rendered}" 'name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://collector:4318"' || fail "telemetry.endpoint is ignored"
+  has "${rendered}" 'name: OTEL_METRIC_EXPORT_INTERVAL, value: "5000"' || fail "telemetry.metricExportInterval is ignored"
+  [ "$(grep -c 'name: OTEL_EXPORTER_OTLP_ENDPOINT' <<<"${rendered}")" = 1 ] || fail "more than one workload of a chart exports telemetry"
+done
+has "$(helm template robotelos-data "${data}" "${data_args[@]}" "${tel[@]}")" 'OTEL_' && fail "a data plane without a gateway exports telemetry"
+pass "only the control plane and the gateway export telemetry, and only with telemetry.endpoint"
+
+if has "${d}" '^  name: robotelos-engine$'; then
+  fail "the optional engine renders by default"
+fi
+external="$(helm template robotelos-data "${data}" "${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true \
+  --set 'gateway.image=robotelos/robotelos-data-plane:test,gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings')"
+for want in '^  name: robotelos-gateway$' '^  name: robotelos-engine$' 'value: gateway' 'value: "engine"' \
+  'image: "robotelos/robotelos-data-plane:test"' 'name: gateway-settings' 'name: engine-settings' 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: "off"'; do
+  has "${external}" "${want}" || fail "the standalone gateway and engine lack ${want}"
+done
+has "${external}" 'name: robotelos-conversation-db|command: \[/dataplane\]|targetPort: grpc|name: robotelos-gateway-logins' && fail "the external gateway still includes development configuration"
+helm template robotelos-data "${data}" "${data_args[@]}" --set engine.enabled=true >/dev/null 2>&1 && fail "the engine renders without settings"
+helm template robotelos-data "${data}" "${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true >/dev/null 2>&1 && fail "the external gateway renders without settings"
+printf '%s\n' "${external}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null
+release_external="$(helm template robotelos-data "${data}" "${data_args[@]}" \
+  --set gateway.enabled=true,gateway.externalConfig=true,releaseStore.dev=true \
+  --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -s templates/conversation-db.yaml)"
+has "${release_external}" 'secretKeyRef: \{name: robotelos-release-db, key: owner-password\}' || fail "the external gateway leaves the development release database without its owner secret"
+gateway_grpc="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.grpcEnabled=true)"
+for want in 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: ":8788"' 'containerPort: 8788' 'targetPort: grpc'; do
+  has "${gateway_grpc}" "${want}" || fail "the gRPC gateway lacks ${want}"
+done
+pass "the gateway and engine render as independent workloads with configurable images and listeners"
+mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set mcp.image=robotelos/robotelos-mcp-server:test)"
+has "${mcp}" 'image: "robotelos/robotelos-mcp-server:test"' || fail "the standalone MCP image is not selected"
+has "${mcp}" 'command: \[/mcp\]' && fail "the standalone MCP image cannot use the legacy command override"
+pass "the MCP Deployment can use its standalone image"
+api="$(helm template robotelos-control "${control}" "${control_args[@]}" --set images.controlPlane=robotelos/robotelos-control-plane:test)"
+has "${api}" 'image: "robotelos/robotelos-control-plane:test"' || fail "the standalone Control Plane image is not selected"
+has "${api}" 'command: \[/controlplane\]' && fail "the standalone Control Plane image cannot use the legacy command override"
+has "${api}" 'command: \[/migrate\]' || fail "the standalone Control Plane image lost its migration init container"
+pass "the Control Plane can use its standalone image while keeping migrations"
+# Profiling goes with externally provisioned gateway settings and operator volumes, next to the engine workload.
+profiled_external="$(helm template robotelos-data "${data}" "${data_args[@]}" \
+  --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true,profiling.enabled=true,profiling.pyroscopeURL=http://p:4040 \
+  --set 'gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings' \
+  --set 'gateway.volumes[0].name=settings,gateway.volumes[0].emptyDir.medium=Memory,gateway.volumeMounts[0].name=settings,gateway.volumeMounts[0].mountPath=/etc/robotelos')"
+for want in '^  name: robotelos-engine$' '^        - name: alloy$' 'checksum/alloy: [0-9a-f]{64}' 'name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' \
+  '^  name: robotelos-gateway-alloy$' 'name: alloy-config, configMap: ' 'name: alloy-data, emptyDir: ' 'name: gateway-settings' 'mountPath: /etc/robotelos' 'medium: Memory'; do
+  has "${profiled_external}" "${want}" || fail "the profiled external gateway lacks ${want}"
+done
+has "${profiled_external}" 'checksum/logins|name: robotelos-gateway-logins' && fail "the profiled external gateway includes development configuration"
+printf '%s\n' "${profiled_external}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "profiling with external settings does not render valid Kubernetes"
+pass "the gateway's profiler goes with external settings, its own volumes and the engine workload"
+# Continuous profiling of the gateway, for development: off by default, and then nothing of it is rendered.
+for not in alloy ROBOTELOS_GATEWAY_DIAG pyroscope profiling 6060 12345; do
+  has "${gw}" "${not}" && fail "without profiling.enabled the data plane renders ${not}"
+done
+has "$(helm template robotelos-data "${data}" "${gw_args[@]}" -s templates/gateway.yaml)" 'emptyDir' && fail "without profiling.enabled the gateway has a scratch volume"
+pass "without profiling.enabled the gateway has no profiler, sidecar or volume of it"
+prof_args=("${gw_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://robotelos-pyroscope.robotelos-observability.svc:4040)
+prof="$(helm template robotelos-data "${data}" "${prof_args[@]}")"
+for want in 'name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' '^        - name: alloy$' \
+  'image: grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' 'storage\.path=/var/lib/alloy/data' \
+  'server\.http\.listen-addr=127\.0\.0\.1:12345' 'disable-reporting' '"__address__" = "127\.0\.0\.1:6060"' \
+  '"service_name" = "robotelos-gateway"' 'url = "http://robotelos-pyroscope\.robotelos-observability\.svc:4040"' \
+  'automountServiceAccountToken: false'; do
+  has "${prof}" "${want}" || fail "the gateway's profiling is incomplete: no ${want}"
+done
+has "${prof}" 'ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE' && fail "profiling opens the gateway's diagnostics beyond loopback"
+gwdeploy="$(helm template robotelos-data "${data}" "${prof_args[@]}" -s templates/gateway.yaml)"
+[ "$(grep -c 'readOnlyRootFilesystem: true' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar's file system is not read-only"
+[ "$(grep -c 'allowPrivilegeEscalation: false' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar may escalate privileges"
+has "${gwdeploy}" 'name: alloy-data, emptyDir: ' || fail "the alloy sidecar has no emptyDir for its storage"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${prof}" || fail "profiling does not render valid Kubernetes"
+helm lint "${data}" "${prof_args[@]}" >/dev/null || fail "robotelos-data does not lint with profiling"
+helm template x "${data}" "${gw_args[@]}" --set profiling.enabled=true >/dev/null 2>&1 && fail "profiling renders without an address of Pyroscope"
+has "$(helm template robotelos-data "${data}" "${data_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://p:4040)" 'robotelos-gateway-alloy|ROBOTELOS_GATEWAY_DIAG' && fail "a data plane without a gateway renders the gateway's profiler"
+pass "with profiling.enabled the gateway serves pprof on loopback only, and a pinned, hardened sidecar sends it to Pyroscope"
+# The control plane and the fleet agent, the same way.
+for rendered in "${c}" "${d}"; do
+  has "${rendered}" 'name: alloy|DIAG_ADDR|pyroscope|127\.0\.0\.1:(6060|12345)' && fail "without profiling.enabled the control plane or the fleet agent renders a profiler"
+done
+pass "without profiling.enabled the control plane and the fleet agent have no profiler or sidecar"
+purl=(--set profiling.enabled=true --set profiling.pyroscopeURL=http://robotelos-pyroscope.robotelos-observability.svc:4040)
+profiled() { # service, variable, chart, template, helm template arguments...
+  local service="$1" var="$2" chart="$3" template="$4" all deploy sidecar want
+  shift 4
+  all="$(helm template x "${chart}" "$@" "${purl[@]}")"
+  deploy="$(helm template x "${chart}" "$@" "${purl[@]}" -s "templates/${template}")"
+  for want in "name: ${var}, value: \"127\.0\.0\.1:6060\"" '^        - name: alloy$' \
+    'image: grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' 'storage\.path=/var/lib/alloy/data' \
+    'server\.http\.listen-addr=127\.0\.0\.1:12345' 'disable-reporting' 'automountServiceAccountToken: false' \
+    'name: alloy-data, emptyDir: ' 'checksum/alloy: [0-9a-f]{64}'; do
+    has "${deploy}" "${want}" || fail "the profiling of ${service} is incomplete: no ${want}"
+  done
+  for want in '"__address__" = "127\.0\.0\.1:6060"' "\"service_name\" = \"${service}\"" 'scrape_interval = "15s"' \
+    'url = "http://robotelos-pyroscope\.robotelos-observability\.svc:4040"'; do
+    has "${all}" "${want}" || fail "the alloy configuration of ${service} is incomplete: no ${want}"
+  done
+  sidecar="$(awk '/^        - name: alloy$/{f=1;print;next} f && /^(      [a-zA-Z]|        - name:|---)/{f=0} f' <<<"${deploy}")"
+  has "${sidecar}" 'readOnlyRootFilesystem: true' || fail "${service}: the alloy sidecar's file system is not read-only"
+  has "${sidecar}" 'allowPrivilegeEscalation: false' || fail "${service}: the alloy sidecar may escalate privileges"
+  has "${sidecar}" 'serviceaccount|credential|token' && fail "${service}: the alloy sidecar mounts a token or a credential"
+  has "${all}" 'DIAG_ALLOW_REMOTE' && fail "${service}: profiling opens diagnostics beyond loopback"
+  kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${all}" || fail "${service}: profiling does not render valid Kubernetes"
+  helm lint "${chart}" "$@" "${purl[@]}" >/dev/null || fail "${service}: the chart does not lint with profiling"
+  helm template x "${chart}" "$@" --set profiling.enabled=true >/dev/null 2>&1 && fail "${service}: profiling renders without an address of Pyroscope"
+  return 0
+}
+profiled robotelos-controlplane ROBOTELOS_CONTROLPLANE_DIAG_ADDR "${control}" controlplane.yaml "${control_args[@]}"
+profiled robotelos-fleet-agent ROBOTELOS_FLEET_DIAG_ADDR "${data}" fleet-agent.yaml "${data_args[@]}"
+# The agent keeps its service account token, which the sidecar must not get.
+has "$(helm template x "${data}" "${data_args[@]}" "${purl[@]}" -s templates/fleet-agent.yaml)" 'mountPath: /var/run/secrets/kubernetes\.io/serviceaccount' || fail "the profiled fleet agent has no service account token"
+digests="$(cat "${control}/values.yaml" "${data}/values.yaml" | grep -E '^  image: grafana/alloy:[^@]+@sha256:[0-9a-f]{64}' || true)"
+[ "$(wc -l <<<"${digests}")" -eq 2 ] && [ "$(sort -u <<<"${digests}" | wc -l)" -eq 1 ] || fail "the two charts do not pin the same alloy image: ${digests}"
+pass "with profiling.enabled the control plane and the fleet agent serve pprof on loopback only, to the same pinned, hardened sidecar"
+# Pyroscope has no authentication: it is reachable inside the cluster only, and by the profiled pods only.
+services="$(awk 'function flush() { if (d ~ /\nkind: Service\n/ && d ~ /port: 4040/) print (d ~ /type: NodePort/ ? "NodePort" : "ClusterIP"); d="" }
+  /^---/ { flush(); next } { d = d "\n" $0 } END { flush() }' <<<"${o}")"
+[ "${services}" = ClusterIP ] || fail "port 4040 is not on exactly one ClusterIP service: '${services}'"
+rule="$(helm template robotelos-observability "${obs}" "${obs_args[@]}" -s templates/networkpolicy.yaml \
+  | awk 'function flush() { if (r ~ /port: 4040/) printf "%s", r; r="" } /^    - from:/ { flush(); next } { r = r $0 "\n" } END { flush() }')"
+want_rule='        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
+          podSelector: {matchLabels: {app: robotelos-gateway}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-control}}
+          podSelector: {matchLabels: {app: robotelos-controlplane}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
+          podSelector: {matchLabels: {app: robotelos-fleet-agent}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
+          podSelector: {matchLabels: {app: robotelos-engine}}
+      ports:
+        - {port: 4040, protocol: TCP}'
+[ "${rule}" = "${want_rule}" ] || fail "port 4040 is not admitted from the four profiled pods alone: '${rule}'"
+pass "Pyroscope is on a ClusterIP service only, admitted from the four profiled pods alone"
+
+# The engine, which makes the gateway serve the goal agent. Off by default: then nothing of it is rendered and the
+# gateway keeps the mock agent.
+for rendered in "${gw}" "${prof}"; do
+  has "${rendered}" 'robotelos-engine|ROBOTELOS_ENGINE|ROBOTELOS_MODELS|svc_engine_role|engine-url|engine-password|ENGINE_' && fail "without engine.enabled the data plane renders a part of the engine"
+  has "${rendered}" 'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' || fail "without engine.enabled the gateway does not serve the mock agent"
+done
+pass "without engine.enabled nothing of the engine is rendered and the gateway serves the mock agent"
+eng_args=("${gw_args[@]}" --set engine.enabled=true --set engine.models.ollamaURL=http://ollama.example:11434)
+eng="$(helm template robotelos-data "${data}" "${eng_args[@]}")"
+engdeploy="$(helm template robotelos-data "${data}" "${eng_args[@]}" -s templates/engine.yaml)"
+for want in 'name: robotelos-engine' 'command: \[/dataplane\]' 'name: ROBOTELOS_DATAPLANE_ROLES, value: engine' \
+  'name: ROBOTELOS_ENGINE_HTTP_ADDR, value: ":8790"' 'key: engine-url' 'key: app-url' \
+  'name: ROBOTELOS_MODELS_NARRATOR, value: "qwen3:8b"' 'name: ROBOTELOS_MODELS_PLANNER, value: "qwen3:8b"' \
+  'name: ROBOTELOS_MODELS_OLLAMA_URL, value: "http://ollama\.example:11434"' 'name: wait-for-login' \
+  'automountServiceAccountToken: false' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false'; do
+  has "${engdeploy}" "${want}" || fail "the engine is incomplete: no ${want}"
+done
+for probe in startupProbe:healthz livenessProbe:healthz readinessProbe:readyz; do
+  grep -A1 -E "^ +${probe%%:*}:" <<<"${engdeploy}" | grep -q "httpGet: {path: /${probe##*:}, port: http}" || fail "the engine has no ${probe%%:*} on /${probe##*:}"
+done
+has "${engdeploy}" 'containerPort: 8790' || fail "the engine's probes have no port"
+has "${engdeploy}" '^  strategy: \{type: Recreate\}' || fail "the engine is not replaced by Recreate: a rollout would run two engines at once"
+has "${engdeploy}" 'DIAG_ADDR|name: alloy' && fail "without profiling.enabled the engine renders a profiler"
+for want in "VALUES \('svc_engine_role'\)" 'ALTER ROLE svc_engine_role LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' \
+  'GRANT robotelos_engine TO svc_engine_role' 'key: engine-password' 'name: ROBOTELOS_GATEWAY_AGENT, value: "goal"' \
+  'name: ROBOTELOS_MODELS_INTERPRETER, value: "qwen3:8b"'; do
+  has "${eng}" "${want}" || fail "the installation with the engine is incomplete: no ${want}"
+done
+has "${eng}" 'value: "mock"' && fail "with the engine the gateway still serves the mock agent"
+has "${eng}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the engine's login is a superuser or bypasses row level security"
+has "${eng}" '^kind: Secret' && fail "the data plane chart renders a Secret"
+[ "$(grep -E 'checksum/logins' <<<"${eng}")" != "$(grep -E 'checksum/logins' <<<"${gw}")" ] || fail "the checksum of the logins does not follow engine.enabled"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${eng}" || fail "the engine does not render valid Kubernetes"
+helm lint "${data}" "${eng_args[@]}" >/dev/null || fail "robotelos-data does not lint with the engine"
+helm template x "${data}" "${data_args[@]}" --set engine.enabled=true --set engine.models.ollamaURL=http://o:1 >/dev/null 2>&1 && fail "the engine renders without the gateway"
+helm template x "${data}" "${gw_args[@]}" --set engine.enabled=true >/dev/null 2>&1 && fail "the engine renders without the address of its model server"
+pass "with engine.enabled the engine runs with its own login, probes and models, and the gateway serves the goal agent"
+has "${engdeploy}" 'ROBOTELOS_ENGINE_PASS_LIMIT' && fail "without engine.passLimit the chart sets a pass limit instead of leaving the binary's default"
+limited="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set engine.passLimit=45m -s templates/engine.yaml)"
+has "${limited}" 'name: ROBOTELOS_ENGINE_PASS_LIMIT, value: "45m"' || fail "engine.passLimit is ignored"
+pass "engine.passLimit reaches the engine, and only when it is set"
+profiled robotelos-engine ROBOTELOS_ENGINE_DIAG_ADDR "${data}" engine.yaml "${eng_args[@]}"
+pass "with profiling.enabled the engine serves pprof on loopback only, to the same hardened sidecar"
+
+# The profiles dashboard goes with the profile senders: with none, the chart renders nothing of it.
+senderless="$(helm template robotelos-observability "${obs}" "${obs_args[@]}" --set-json 'profileSenders=[]')"
+dash() { awk '/^  name: robotelos-grafana-dashboards$/{f=1} /^---/{f=0} f' <<<"$1"; }
+sum_of() { grep -E '^ +checksum/files: [0-9a-f]{64}$' <<<"$1" | awk '{print $2}'; }
+has "$(dash "${o}")" '^  profiles\.json: .*robotelos-profiles' || fail "the dashboards ConfigMap has no profiles dashboard although profiles are sent"
+has "$(dash "${senderless}")" 'profiles\.json|robotelos-profiles' && fail "without profileSenders the profiles dashboard is still rendered"
+has "$(dash "${senderless}")" '^  store\.json: ' || fail "without profileSenders the other dashboards are gone"
+with="$(sum_of "${o}")"; without="$(sum_of "${senderless}")"
+[ -n "${with}" ] && [ -n "${without}" ] && [ "${with}" != "${without}" ] || fail "the checksum annotation does not follow the profiles dashboard"
+copy="$(mktemp -d)"; trap 'rm -rf "${copy}"' EXIT
+cp -R "${obs}/." "${copy}"
+echo ' ' >>"${copy}/files/profiling/profiles.json"
+[ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}")")" != "${with}" ] || fail "a changed profiles dashboard leaves the checksum annotation as it was"
+[ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}" --set-json 'profileSenders=[]')")" = "${without}" ] || fail "without profileSenders the checksum annotation follows the profiles dashboard"
+pass "the profiles dashboard and its part of the checksum are there only with profileSenders"
+
+echo "all chart checks passed"

@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+images:
+  # The gateway and the migrations; used with gateway.enabled and with releaseStore.dev.
+  runtime: robotelos-runtime:dev
+  postgres: postgres:17.6-alpine
+  operator: robotelos-runtime-operator:e2e
+  fleetAgent: robotelos-fleet-agent:e2e
+  pullPolicy: IfNotPresent
+
+# Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required.
+controlPlane:
+  address: ""
+  # The CA that signed the coordinator's certificate and the fleet's credential are secrets you create
+  # in this namespace before installing (scripts/k8s-install.sh does it for the kind clusters):
+  #   kubectl -n robotelos-data create secret generic robotelos-fleet-ca --from-file=ca.crt=...
+  #   kubectl -n robotelos-data create secret generic robotelos-fleet-credential --from-file=credential=...
+  caSecret: robotelos-fleet-ca
+  credentialSecret: robotelos-fleet-credential
+
+# A label that names this fleet in what the chart creates.
+fleet: ""
+
+# Where the fleet agent activates releases. Off, it writes them into a directory of its pod, which cannot serve a
+# canary's candidate. With dev, it publishes them into the database robotelos_data (ADR 0013) on the development
+# PostgreSQL below, which init containers create and migrate; the database keeps its data in the pod.
+releaseStore:
+  dev: false
+  # A secret you create in this namespace (the chart holds none), keys: owner-password (of the development
+  # PostgreSQL's owner, robotelos), owner-url (that owner on robotelos_data), writer-password, writer-url (the login
+  # robotelos_release_writer_login on robotelos_data).
+  databaseSecret: robotelos-release-db
+
+# The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
+devDatabase:
+  # The Secret whose owner-password initialises PostgreSQL. Defaults to the development Gateway's
+  # databaseSecret when active and releaseStore.databaseSecret for a release-only database.
+  ownerSecret: ""
+
+# The conversation gateway of this fleet, with the development PostgreSQL. Without the engine it answers with the mock
+# agent only, which needs no model. Agents released in the control plane are not connected to it yet, with the engine
+# neither. For development and tests: the database keeps its data in the pod.
+gateway:
+  enabled: false
+  image: ""
+  replicas: 1
+  grpcEnabled: false
+  # External settings use envFrom and optional mounts. Provision the database separately.
+  externalConfig: false
+  envFrom: []
+  volumes: []
+  volumeMounts: []
+  # Where the control plane publishes the public key of its conversation tokens. Required with enabled.
+  jwksURL: ""
+  tokenIssuer: robotelos-control
+  tokenAudience: robotelos-gateway
+  # The namespace of the web UI, the only caller admitted from outside this one.
+  uiNamespace: robotelos-control
+  # A secret you create in this namespace (the chart holds none), keys: owner-password, owner-url, app-password,
+  # app-url, worker-password, worker-url, and with engine.enabled engine-password, engine-url. The logins are svc_gateway,
+  # svc_gateway_worker and, for the engine, svc_engine_role on robotelos-conversation-db.
+  databaseSecret: robotelos-conversation-db
+
+# The engine, for development: with it the gateway serves the goal agent instead of the mock agent, and both use the
+# models below on an Ollama server. Needs gateway.enabled.
+engine:
+  enabled: false
+  # External settings mode: with envFrom set, the chart renders a plain engine Deployment from image, envFrom, volumes and
+  # volumeMounts (see templates/dataplane.yaml) and the models below are not used. Without envFrom, the chart renders the
+  # development engine (templates/engine.yaml).
+  image: robotelos/robotelos-data-plane:dev
+  replicas: 1
+  envFrom: []
+  volumes: []
+  volumeMounts: []
+  models:
+    # The model server's base URL, as the pods address it. Required with enabled.
+    ollamaURL: ""
+    # The one model of every role.
+    model: qwen3:8b
+  # How long one pass of the work loop may run before /healthz fails (ROBOTELOS_ENGINE_PASS_LIMIT, a Go duration such as
+  # 45m). Empty: the binary's default.
+  passLimit: ""
+
+# Where the processes export their OpenTelemetry traces, metrics and logs (OTLP over HTTP), and how often they send
+# metrics, in milliseconds. Empty: nothing is exported. Only the control plane and the gateway use this.
+telemetry:
+  endpoint: ""
+  metricExportInterval: ""
+
+# Continuous profiling of the fleet agent, with gateway.enabled of the gateway, and with engine.enabled of the engine,
+# for development only. Each serves
+# pprof on 127.0.0.1:6060 of its pod, and a Grafana Alloy sidecar (Apache-2.0) sends the profiles to Pyroscope, which
+# has no authentication. A profile holds function names and stacks of the process.
+profiling:
+  enabled: false
+  # Pyroscope's base URL. Required with enabled.
+  pyroscopeURL: ""
+  image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189

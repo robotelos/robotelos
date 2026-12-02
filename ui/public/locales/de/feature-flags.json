@@ -1,0 +1,53 @@
+{
+  "pageTitle": "Feature Flags",
+  "pageDescription": "Flagsmith Feature Flags für Routing verwalten und testen.",
+  "adminRequiredTitle": "Admin API-Key erforderlich",
+  "adminRequiredDescription": "Setzen Sie FLAGSMITH_ADMIN_API_KEY, um Create- und Update-Operationen zu aktivieren.",
+  "configuredUrl": "Konfigurierte URL:",
+  "refresh": "Aktualisieren",
+  "loadFailedTitle": "Feature Flags konnten nicht geladen werden",
+  "loadFailedDescription": "Flagsmith konnte nicht gelesen werden. Die Listen unten sind leer, weil das Laden fehlgeschlagen ist, nicht weil es keine Flags gibt. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "connection": {
+    "title": "Verbindung",
+    "project": "Projekt",
+    "environment": "Umgebung"
+  },
+  "create": {
+    "title": "Feature Flag erstellen",
+    "name": "Flag-Key (z. B. agent-release-routing)",
+    "description": "Beschreibung (optional)",
+    "defaultEnabled": "Standardmäßig aktiv",
+    "button": "Flag erstellen",
+    "success": "Feature Flag erstellt",
+    "error": "Feature Flag konnte nicht erstellt werden"
+  },
+  "features": {
+    "title": "Feature Flags",
+    "description": "Umgebungsspezifischen Zustand und Wert je Flag aktualisieren.",
+    "name": "Name",
+    "enabled": "Aktiv",
+    "value": "Wert",
+    "stateId": "State ID",
+    "actions": "Aktionen",
+    "save": "Speichern",
+    "empty": "Keine Feature Flags gefunden.",
+    "loadFailed": "Feature Flags konnten nicht geladen werden."
+  },
+  "update": {
+    "success": "Feature-State aktualisiert",
+    "error": "Feature-State konnte nicht aktualisiert werden"
+  },
+  "test": {
+    "title": "Flag-Auswertung testen",
+    "description": "Flags für eine Thread-ID mit dem ausgewählten Environment-Key auswerten.",
+    "threadId": "Thread ID",
+    "flagKey": "Flag-Key",
+    "button": "Test ausführen",
+    "empty": "Noch kein Testergebnis.",
+    "error": "Feature Flag Test fehlgeschlagen",
+    "environmentMissing": "Keine Umgebung ausgewählt"
+  },
+  "errors": {
+    "reload": "Feature Flags konnten nicht neu geladen werden"
+  }
+}

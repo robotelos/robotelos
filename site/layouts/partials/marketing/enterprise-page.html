@@ -1,0 +1,111 @@
+{{- /* Enterprise page. Copy: data/enterprise.yaml. Contact: params.enterprise_contact in hugo.yaml. */ -}}
+{{- $e := site.Data.enterprise -}}
+{{- $contact := site.Params.enterprise_contact -}}
+
+<header class="marketing-hero marketing-hero--enterprise band--hero-midnight marketing-hero--mascot">
+  <div class="marketing-hero__inner band__inner enterprise-hero__inner">
+    <div class="marketing-hero__copy">
+    <p class="section-kicker eyebrow eyebrow--prompt">{{ $e.hero.eyebrow }}</p>
+    <h1>{{ $e.hero.title }}</h1>
+    <p class="marketing-hero__lead marketing-hero__lead--wide">{{ $e.hero.lead }}</p>
+    <div class="hero__cta">
+      <a class="btn btn--primary" href="{{ $e.hero.primary.url }}">{{ $e.hero.primary.label }}</a>
+      <a class="btn" href="{{ $e.hero.secondary.url | relURL }}">{{ $e.hero.secondary.label }}</a>
+    </div>
+    </div>
+    {{ partial "marketing/robotelos-gopher.html" (dict "pose" "briefcase" "class" "gopher--hero" "eager" true) }}
+  </div>
+</header>
+
+<nav class="home-jump home-jump--platform enterprise-jump" aria-label="Enterprise sections">
+  <div class="home-jump__bar">
+    <span class="home-jump__label">Enterprise</span>
+    <div class="home-jump__inner">
+      <a class="home-jump__link" href="#deployment">Deployment</a>
+      <a class="home-jump__link" href="#governance">Governance</a>
+      <a class="home-jump__link" href="#fleet-operations">Fleet operations</a>
+      <a class="home-jump__link" href="#editions">Editions</a>
+      <a class="home-jump__link" href="#partnership">Design partners</a>
+    </div>
+  </div>
+</nav>
+
+<section class="band enterprise-band" id="why">
+  <div class="band__inner enterprise-section-head">
+    <h2>{{ $e.why.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $e.why.lead }}</p>
+    <div class="enterprise-value-row">
+      {{- range $e.why.points }}
+      <article class="enterprise-value-card"><h3>{{ .title }}</h3><p>{{ .text }}</p></article>
+      {{- end }}
+    </div>
+  </div>
+</section>
+
+{{- range $i, $s := $e.sections }}
+{{- $alt := eq (mod $i 2) 0 }}
+<section class="band{{ if $alt }} band--paper{{ end }} enterprise-band" id="{{ $s.id }}">
+  <div class="band__inner feature-row{{ if not $alt }} feature-row--reverse{{ end }}">
+    <div class="feature-row__copy">
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
+      <ul class="tick-list">
+        {{- range $s.points }}<li>{{ . }}</li>{{ end }}
+      </ul>
+      <p class="maturity-row">
+        {{- range $s.maturity -}}
+        {{- $item := index site.Data.maturity.items . -}}
+        <span class="maturity-row__item">{{ $item.name }} {{ partial "marketing/maturity.html" . }}</span>
+        {{- end -}}
+      </p>
+    </div>
+    <figure class="feature-row__media dd-frame enterprise-diagram">
+      {{ partial "design-system/illustration.html" (dict "name" $s.illustration "variant" "dark" "class" "ds-illustration ds-illustration--section" "alt" $s.alt) }}
+    </figure>
+  </div>
+</section>
+{{- end }}
+
+<section class="band band--alt enterprise-band" id="editions">
+  <div class="band__inner enterprise-section-head">
+    <h2>{{ $e.editions.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $e.editions.lead }}</p>
+    <div class="plans">
+      {{- range $k := slice "community" "enterprise" }}
+      {{- $ed := index $e.editions $k }}
+      <article class="plan plan--{{ $k }}">
+        <header class="plan__head">
+          <div class="plan__meta">
+            <span class="plan__icon">{{ partial "icons/edition.html" (dict "id" (cond (eq $k "community") "opensource" "production")) }}</span>
+            {{- with $ed.status }}<span class="plan__status">{{ . }}</span>{{ end }}
+          </div>
+          <h3 class="plan__name">{{ $ed.name }}</h3>
+          <p class="plan__text">{{ $ed.text }}</p>
+        </header>
+        <ul class="plan__list">{{ range $ed.points }}<li>{{ . }}</li>{{ end }}</ul>
+        <a class="btn plan__cta{{ if eq $k "community" }} btn--primary{{ end }}" href="{{ if hasPrefix $ed.cta.url "#" }}{{ $ed.cta.url }}{{ else }}{{ $ed.cta.url | relURL }}{{ end }}">{{ $ed.cta.label }}</a>
+      </article>
+      {{- end }}
+    </div>
+  </div>
+</section>
+
+<section class="band band--closing enterprise-closing" id="partnership">
+  <div class="band__inner band__inner--narrow">
+    {{ partial "marketing/robotelos-gopher.html" (dict "pose" "shield" "class" "gopher--closing" "alt" "") }}
+    <h2>{{ $e.partnership.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $e.partnership.lead }}</p>
+    <ul class="partnership-points">
+      {{- range $e.partnership.points }}<li>{{ . }}</li>{{ end }}
+    </ul>
+    <div class="hero__cta hero__cta--center">
+      {{- if $contact }}
+      <a class="btn btn--primary" href="{{ $contact }}">Talk to us</a>
+      {{- else }}
+      <a class="btn btn--primary" href="{{ site.Params.github_repo }}/issues/new?title=Design%20partner%3A%20" rel="noopener">Start the conversation on GitHub</a>
+      {{- end }}
+      <a class="btn" href="{{ "docs/getting-started/quickstart/" | relURL }}">Try Robotelos first</a>
+    </div>
+  </div>
+</section>

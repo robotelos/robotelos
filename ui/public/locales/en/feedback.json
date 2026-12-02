@@ -1,0 +1,21 @@
+{
+  "triggerLabel": "Send feedback",
+  "menuTitle": "Feedback",
+  "reportBug": "Report a bug",
+  "requestFeature": "Request a feature",
+  "bugTitle": "Report a bug",
+  "bugDescription": "Tell us what went wrong. This opens a tracked issue for our team.",
+  "featureTitle": "Request a feature",
+  "featureDescription": "Describe what you would like to see. This opens a tracked issue for our team.",
+  "subjectLabel": "Subject",
+  "subjectPlaceholder": "Short summary",
+  "descriptionLabel": "Description",
+  "diagnosticsLabel": "Include diagnostic info",
+  "diagnosticsDescription": "Attaches your account, current page, and browser to help us reproduce the issue.",
+  "cancel": "Cancel",
+  "submit": "Create issue",
+  "submitting": "Creating…",
+  "submitSuccess": "Thanks! Your feedback was filed.",
+  "submitError": "Could not send your feedback. Please try again.",
+  "viewIssue": "View issue"
+}

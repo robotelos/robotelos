@@ -1,0 +1,7 @@
+{
+  "name": "robotelos-model-and-prompts",
+  "description": "Fetch when creating or editing AI model configs or prompt assets (versions, bodies). Skip when the job is only listing—often discovery first.",
+  "channels": ["app", "web", "ivr"],
+  "modality": "both",
+  "tools": ["list_models", "create_model", "update_model", "delete_model", "list_prompts", "list_prompt_versions", "create_prompt", "get_prompt", "update_prompt", "delete_prompt"]
+}

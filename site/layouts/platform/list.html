@@ -1,0 +1,8 @@
+{{ define "main" -}}
+{{- $h := site.Data.platform.hero -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-platform-page robotelos-home--premium">
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $h.eyebrow "heroTitle" $h.title "heroLead" $h.lead "mascot" "conductor") }}
+  {{ partial "platform/anchor-nav.html" . }}
+  {{ partial "platform/sections.html" . }}
+</div>
+{{- end }}

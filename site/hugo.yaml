@@ -1,0 +1,339 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Documentation site for Robotelos, built with Hugo and the Docsy theme. Pages are
+# Markdown under content/docs/. See README.md for building and writing pages.
+baseURL: 'https://robotelos.dev/'
+locale: 'en-US'
+title: 'Robotelos'
+
+enableRobotsTXT: true
+
+# Last-modified dates from git would change with every rebase; leave them off.
+enableGitInfo: false
+
+disableKinds:
+  - taxonomy
+  - term
+
+# Hugo minify must not rewrite SVG numbers (e.g. 1000 → 1e3) or viewBox clipping breaks.
+minify:
+  disableSVG: true
+
+security:
+  allowContent:
+    - '^text/html$'
+    - '^text/markdown$'
+  node:
+    permissions:
+      allowRead: ["*"]
+
+menu:
+  main:
+    - identifier: platform
+      name: "Platform"
+      url: "/platform/"
+      weight: 10
+    - name: "Overview"
+      parent: platform
+      url: "/platform/"
+      pre: "What Robotelos provides, and what is available today"
+      weight: 1
+    - name: "Agent runtime and durable execution"
+      parent: platform
+      url: "/platform/#durable"
+      pre: "Work that outlives its process"
+      weight: 2
+    - name: "Goal-oriented orchestration"
+      parent: platform
+      url: "/platform/#orchestrate"
+      pre: "From instructions to verified outcomes"
+      weight: 3
+    - name: "Real-time interaction"
+      parent: platform
+      url: "/platform/#connect"
+      pre: "One conversation, every client"
+      weight: 4
+    - name: "Control plane and runtime fleets"
+      parent: platform
+      url: "/platform/#fleets"
+      pre: "Define centrally, reconcile locally"
+      weight: 5
+    - name: "Architecture"
+      parent: platform
+      url: "/platform/#architecture"
+      pre: "Planes, boundaries and replaceable parts"
+      weight: 6
+    - identifier: solutions
+      name: "Solutions"
+      url: "/solutions/"
+      weight: 20
+    - name: "Persistent AI assistants"
+      parent: solutions
+      url: "/solutions/persistent-assistants/"
+      pre: "Goals that continue after you leave"
+      weight: 1
+    - name: "Omnichannel customer service"
+      parent: solutions
+      url: "/solutions/customer-service/"
+      pre: "One journey across chat, voice and mobile"
+      weight: 2
+    - name: "Voice AI and telecommunications"
+      parent: solutions
+      url: "/solutions/voice/"
+      pre: "Real-time talk, long-running work"
+      weight: 3
+    - name: "Long-running agentic automation"
+      parent: solutions
+      url: "/solutions/agentic-automation/"
+      pre: "Multi-step work that survives interruptions"
+      weight: 4
+    - name: "Internal enterprise agent platforms"
+      parent: solutions
+      url: "/solutions/agent-platforms/"
+      pre: "One foundation for every team"
+      weight: 5
+    - identifier: developers
+      name: "Developers"
+      url: "/developers/"
+      weight: 30
+    - name: "Quickstart"
+      parent: developers
+      url: "/docs/getting-started/quickstart/"
+      pre: "A running instance in about five minutes"
+      weight: 1
+    - name: "Documentation"
+      parent: developers
+      url: "/docs/"
+      pre: "Concepts, guides and reference"
+      weight: 2
+    - name: "CLI and SDKs"
+      parent: developers
+      url: "/developers/#sdks"
+      pre: "robotelos CLI, Go client and server SDKs"
+      weight: 3
+    - name: "Examples"
+      parent: developers
+      url: "/docs/build/examples/"
+      pre: "Complete programs you can run"
+      weight: 4
+    - name: "API and protocol reference"
+      parent: developers
+      url: "/docs/specification/"
+      pre: "Conversation protocol and Control API"
+      weight: 5
+    - name: "Deployment guides"
+      parent: developers
+      url: "/docs/deploy/"
+      pre: "Gateways, fleets and gradual releases"
+      weight: 6
+    - identifier: ecosystem
+      name: "Ecosystem"
+      url: "/ecosystem/"
+      weight: 40
+    - name: "Models and inference"
+      parent: ecosystem
+      url: "/ecosystem/#models"
+      pre: "Bring the models you already use"
+      weight: 1
+    - name: "Agent and tool protocols"
+      parent: ecosystem
+      url: "/ecosystem/#agent-protocols"
+      pre: "MCP today; A2A planned"
+      weight: 2
+    - name: "Interaction protocols"
+      parent: ecosystem
+      url: "/ecosystem/#interaction"
+      pre: "Transports, A2UI and AG-UI"
+      weight: 3
+    - name: "Execution providers"
+      parent: ecosystem
+      url: "/ecosystem/#execution"
+      pre: "Replaceable hosts and sandboxes"
+      weight: 4
+    - name: "Cloud-native infrastructure"
+      parent: ecosystem
+      url: "/ecosystem/#cloud-native"
+      pre: "PostgreSQL, Kubernetes, OpenTelemetry"
+      weight: 5
+    - name: "Integration maturity"
+      parent: ecosystem
+      url: "/ecosystem/#maturity"
+      pre: "Available, experimental and planned"
+      weight: 6
+    - identifier: community
+      name: "Community"
+      url: "/community/"
+      weight: 50
+    - name: "Contributing"
+      parent: community
+      url: "/docs/project/contributing/"
+      pre: "Workflow, checks and review"
+      weight: 1
+    - name: "Governance"
+      parent: community
+      url: "/community/#governance"
+      pre: "Maintainers, decisions and conduct"
+      weight: 2
+    - name: "Roadmap"
+      parent: community
+      url: "/docs/project/roadmap/"
+      pre: "What is planned next"
+      weight: 3
+    - name: "Engineering blog"
+      parent: community
+      url: "/blog/"
+      pre: "Why Robotelos exists, and how it works"
+      weight: 4
+    - name: "Releases"
+      parent: community
+      url: "/community/#releases"
+      pre: "Versions and change history"
+      weight: 5
+    - identifier: enterprise
+      name: "Enterprise"
+      url: "/enterprise/"
+      weight: 60
+    - name: "Enterprise overview"
+      parent: enterprise
+      url: "/enterprise/"
+      pre: "Your agents, your infrastructure, your control"
+      weight: 1
+    - name: "Distributed deployment"
+      parent: enterprise
+      url: "/enterprise/#deployment"
+      pre: "Self-hosted, across environments"
+      weight: 2
+    - name: "Governance and security"
+      parent: enterprise
+      url: "/enterprise/#governance"
+      pre: "Identity, isolation, approvals, evidence"
+      weight: 3
+    - name: "Advanced fleet operations"
+      parent: enterprise
+      url: "/enterprise/#fleet-operations"
+      pre: "Rollouts and promotions across fleets"
+      weight: 4
+    - name: "Support and design partnerships"
+      parent: enterprise
+      url: "/enterprise/#partnership"
+      pre: "Shape the enterprise offering with us"
+      weight: 5
+    - identifier: github
+      name: "GitHub"
+      url: "https://github.com/robotelos/robotelos"
+      weight: 40
+      params:
+        github_nav: true
+    - identifier: get-started
+      name: "Get Started"
+      url: "/docs/getting-started/quickstart/"
+      weight: 50
+      params:
+        cta: true
+  resources:
+    - name: "Documentation"
+      url: "/docs/"
+      pre: "Sidebar reference, quickstart, concepts, guides"
+      weight: 1
+    - name: "Specification"
+      url: "/docs/specification/"
+      pre: "Protocol, transports, security, conformance"
+      weight: 2
+    - name: "Examples"
+      url: "/docs/build/examples/"
+      pre: "Client SDK, server SDK, CLI walkthrough"
+      weight: 3
+    - name: "Product map (docs)"
+      url: "/docs/overview/surfaces/"
+      pre: "Comparison tables and architecture fit"
+      weight: 4
+    - name: "Contributing"
+      url: "/docs/project/contributing/"
+      pre: "make check, hooks, and review"
+      weight: 5
+    - name: "GitHub repository"
+      url: "https://github.com/robotelos/robotelos"
+      pre: "Source, issues, and discussions"
+      weight: 6
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: false
+    parser:
+      attribute:
+        block: true
+      autoHeadingIDType: github
+  highlight:
+    guessSyntax: true
+    style: github-dark
+  tableOfContents:
+    startLevel: 2
+    endLevel: 3
+    ordered: false
+
+imaging:
+  resampleFilter: CatmullRom
+  quality: 85
+  anchor: Smart
+
+mediaTypes:
+  text/llms:
+    suffixes:
+      - txt
+  text/llms-full:
+    suffixes:
+      - txt
+
+outputFormats:
+  LLMS:
+    mediaType: text/llms
+    baseName: llms
+    isPlainText: true
+    notAlternative: true
+  LLMSFULL:
+    mediaType: text/llms-full
+    baseName: llms-full
+    isPlainText: true
+    notAlternative: true
+
+outputs:
+  home: [HTML, LLMS, LLMSFULL]
+  section: [HTML]
+  page: [HTML]
+
+params:
+  github_repo: "https://github.com/robotelos/robotelos"
+  github_project_repo: "https://github.com/robotelos/robotelos"
+  github_subdir: "site"
+  github_branch: "main"
+
+  copyright: "Robotelos contributors · Apache-2.0 · Go gopher by [Renee French](https://reneefrench.blogspot.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+
+  offlineSearch: true
+
+  ui:
+    navbar_logo: true
+    sidebar_menu_compact: true
+    sidebar_menu_foldable: true
+    sidebar_search_disable: true
+    breadcrumb_disable: false
+    feedback:
+      enable: true
+      yes: 'Glad to hear it! Please <a href="https://github.com/robotelos/robotelos/issues/new?title=docs:+feedback" target="_blank" rel="noopener">tell us how we can improve</a>.'
+      no: 'Sorry to hear that. Please <a href="https://github.com/robotelos/robotelos/issues/new?title=docs:+feedback" target="_blank" rel="noopener">tell us how we can improve</a>.'
+
+  links:
+    developer:
+      - name: "GitHub"
+        url: "https://github.com/robotelos/robotelos"
+        icon: "fab fa-github"
+
+module:
+  proxy: direct
+  hugoVersion:
+    min: 0.170.0
+  imports:
+    - path: github.com/google/docsy
+      disable: false

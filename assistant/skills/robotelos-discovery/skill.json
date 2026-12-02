@@ -1,0 +1,7 @@
+{
+  "name": "robotelos-discovery",
+  "description": "Fetch when you need read-only inventory (agents, skills, personas, mock users) or name-to-id mapping before changing anything.",
+  "channels": ["app", "web", "ivr"],
+  "modality": "both",
+  "tools": ["list_agents", "get_agent", "list_skills", "get_skill", "list_models", "list_prompts", "list_prompt_versions", "list_personas", "list_mock_users", "list_mcp_servers", "list_mcp_tools"]
+}

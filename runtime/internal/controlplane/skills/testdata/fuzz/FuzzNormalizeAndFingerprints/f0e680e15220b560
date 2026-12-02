@@ -1,0 +1,8 @@
+go test fuzz v1
+string("\xed")
+string("")
+string("\xf0")
+string("")
+string("")
+string("")
+string("")

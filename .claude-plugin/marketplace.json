@@ -1,0 +1,11 @@
+{
+  "name": "robotelos",
+  "owner": { "name": "robotelos" },
+  "plugins": [
+    {
+      "name": "agent-stack",
+      "source": "./tooling/agent-stack",
+      "description": "Sub-agents, plan and acceptance checks, and a live panel for the robotelos development flow"
+    }
+  ]
+}

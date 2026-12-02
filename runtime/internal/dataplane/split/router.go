@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package split
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/releasestore"
+)
+
+// Router chooses the release of a conversation and pins it in the data database. Connect both the
+// reader and the pool as robotelos_app: every statement is bound to one account by row level
+// security.
+type Router struct {
+	reader Admitter
+	pins   Pins
+	// Logger receives a candidate whose match cannot be read; nil discards it.
+	Logger *slog.Logger
+}
+
+// Admitter reads the active pointer of an agent in an environment, with its candidate. A
+// *releasestore.Reader is one; so is a cache in front of it.
+type Admitter interface {
+	AdmitSplit(ctx context.Context, accountID, agentID, environment string) (releasestore.Active, error)
+}
+
+// NewRouter returns a Router.
+func NewRouter(reader Admitter, pool *pgxpool.Pool) (*Router, error) {
+	if reader == nil || pool == nil {
+		return nil, errors.New("a release reader and a data database pool are required")
+	}
+	return &Router{reader: reader, pins: pgPins{pool: pool}}, nil
+}
+
+// Pins stores the choice made for each conversation. A pin is written once and never changes, which is what
+// makes the choice final. The PostgreSQL implementation is the one in use; the interface is the seam at which
+// the router's own logic (the order of the steps, what a race returns) is tested without a database.
+type Pins interface {
+	// Get returns the pin of a conversation, if it has one.
+	Get(ctx context.Context, account, agent uuid.UUID, environment, conversation string) (Choice, bool, error)
+	// Put stores the choice unless another node stored one first, and returns the stored one.
+	Put(ctx context.Context, account, agent uuid.UUID, environment, conversation string, c Choice, generation int64) (Choice, error)
+}
+
+// NewRouterWithPins returns a Router over any pin store.
+func NewRouterWithPins(reader Admitter, pins Pins) (*Router, error) {
+	if reader == nil || pins == nil {
+		return nil, errors.New("a release reader and a pin store are required")
+	}
+	return &Router{reader: reader, pins: pins}, nil
+}
+
+// Route returns the release the conversation runs. A conversation already pinned gets its pinned
+// release, whatever the pointer says now (it moved, was rolled back or was revoked). A new one is
+// chosen by Select, pinned, and returned; when several nodes start the same conversation at once
+// the first pin wins and all of them return it. A new conversation on an agent that is not
+// active is releasestore.ErrNotActive.
+func (r *Router) Route(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, error) {
+	if err := c.validate(); err != nil {
+		return Choice{}, err
+	}
+	acct, err := uuid.Parse(accountID)
+	if err != nil {
+		return Choice{}, fmt.Errorf("account id: %w", err)
+	}
+	agent, err := uuid.Parse(agentID)
+	if err != nil {
+		return Choice{}, fmt.Errorf("agent id: %w", err)
+	}
+	if environment == "" {
+		return Choice{}, errors.New("environment is required")
+	}
+	if pinned, ok, err := r.pins.Get(ctx, acct, agent, environment, c.ID); err != nil {
+		return Choice{}, err
+	} else if ok {
+		if err := validateRunnableRelease(pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
+			return Choice{}, fmt.Errorf("the pinned release cannot run: %w", err)
+		}
+		return pinned, nil
+	}
+	active, err := r.reader.AdmitSplit(ctx, accountID, agentID, environment)
+	if err != nil {
+		return Choice{}, fmt.Errorf("admit: %w", err)
+	}
+	if err := validateRunnableRelease(active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
+		return Choice{}, fmt.Errorf("the stable release cannot run: %w", err)
+	}
+	if active.Candidate != nil && active.CandidateError == nil {
+		if err := validateRunnableRelease(active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
+			active.CandidateError = err
+			active.Candidate = nil
+		}
+	}
+	if active.CandidateError != nil && r.Logger != nil {
+		r.Logger.WarnContext(ctx, "serving the stable release: the candidate does not verify",
+			"account_id", accountID, "agent_id", agentID, "environment", environment, "error", active.CandidateError)
+	}
+	choice, err := Select(active, c)
+	if err != nil && !errors.Is(err, ErrInvalidMatch) {
+		return Choice{}, err
+	}
+	if err != nil && r.Logger != nil {
+		r.Logger.WarnContext(ctx, "serving the stable release: the candidate's match cannot be read",
+			"account_id", accountID, "agent_id", agentID, "environment", environment, "error", err)
+	}
+	return r.pins.Put(ctx, acct, agent, environment, c.ID, choice, active.Stable.Generation)
+}
+
+func validateRunnableRelease(schemaVersion int, artifact []byte) error {
+	strategy, err := fleet.ReleaseStrategy(schemaVersion, artifact)
+	if err != nil {
+		return err
+	}
+	if strategy != "goal_task" {
+		return fmt.Errorf("%w: %q is not wired for execution", fleet.ErrUnsupportedStrategy, strategy)
+	}
+	return nil
+}

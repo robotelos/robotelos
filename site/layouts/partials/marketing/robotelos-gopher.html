@@ -1,0 +1,16 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Role specific Robotelos Gopher art for every site page. */ -}}
+{{- $pose := .pose | default "default" -}}
+{{- $asset := index site.Data.gopher_assets $pose -}}
+{{- if not $asset }}{{ errorf "robotelos-gopher.html: unknown pose %q" $pose }}{{ end -}}
+{{- $class := .class | default "gopher--robot" -}}
+{{- $alt := index site.Data.gopher_alt $pose -}}
+{{- if isset . "alt" }}{{ $alt = .alt }}{{ end -}}
+<img class="gopher robotelos-gopher {{ $class }}"
+  src="{{ printf "images/robotelos-gopher/%s-1x.png" $asset | relURL }}"
+  srcset="{{ printf "images/robotelos-gopher/%s-1x.png" $asset | relURL }} 1x, {{ printf "images/robotelos-gopher/%s-2x.png" $asset | relURL }} 2x"
+  width="256" height="256" style="--gopher-w: 180px"
+  alt="{{ $alt }}"
+  {{- if not .eager }} loading="lazy"{{ end }} decoding="async">

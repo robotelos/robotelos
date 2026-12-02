@@ -1,0 +1,20 @@
+{
+  "id": "live-invalid-hold-duration",
+  "version": 1,
+  "use_case": "a person requests a duration outside the capability's allowed range",
+  "goal": "the agent asks the person to correct the duration and starts no work",
+  "persona": {"name": "Robin", "traits": ["brief", "direct"]},
+  "start": {"say": "Wait exactly 61 seconds", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_said", "value": "?"},
+    {"kind": "agent_said", "value": "60"},
+    {"kind": "state_equals", "key": "goals", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_hold_authorized", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_hold_dispatching", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_hold_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_hold_unknown", "value": "0"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 120}
+}

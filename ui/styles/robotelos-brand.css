@@ -1,0 +1,81 @@
+/*
+ * Robotelos brand tokens mapped onto shadcn/Tailwind theme variables.
+ * Canonical values: design/robotelos-design-system/tokens/robotelos.css
+ */
+@import '../../design/robotelos-design-system/tokens/robotelos.css' layer(base);
+
+@layer base {
+  :root,
+  .light {
+    color-scheme: light;
+    --background: var(--brand-off-white);
+    --foreground: var(--brand-midnight);
+    --card: var(--brand-white);
+    --card-foreground: var(--brand-midnight);
+    --popover: var(--brand-white);
+    --popover-foreground: var(--brand-midnight);
+    --primary: var(--brand-violet);
+    --primary-foreground: var(--brand-white);
+    --secondary: #ECEEF5;
+    --secondary-foreground: var(--brand-midnight);
+    --muted: #ECEEF5;
+    --muted-foreground: var(--brand-slate);
+    --accent: var(--brand-off-white);
+    --accent-foreground: var(--brand-violet-light-text);
+    --destructive: var(--brand-danger-light);
+    --destructive-foreground: var(--brand-white);
+    --border: var(--brand-line);
+    --input: var(--brand-line);
+    --ring: var(--brand-violet);
+    --chart-1: var(--brand-violet);
+    --chart-2: var(--brand-success-light);
+    --chart-3: #334155;
+    --chart-4: var(--brand-teal);
+    --chart-5: #946200;
+    --sidebar-background: var(--brand-off-white);
+    --sidebar-foreground: var(--brand-midnight);
+    --sidebar-primary: var(--brand-violet);
+    --sidebar-primary-foreground: var(--brand-white);
+    --sidebar-ring: var(--brand-violet);
+    --sidebar-accent: var(--accent-tint);
+    --sidebar-accent-foreground: var(--brand-violet-light-text);
+    --sidebar-border: var(--brand-line);
+  }
+
+  .dark {
+    --accent-tint: #24264A;
+    color-scheme: dark;
+    --background: var(--brand-midnight);
+    --foreground: var(--brand-white);
+    --card: var(--brand-dark-surface);
+    --card-foreground: var(--brand-white);
+    --popover: var(--brand-dark-surface);
+    --popover-foreground: var(--brand-white);
+    --primary: var(--brand-periwinkle);
+    --primary-foreground: var(--brand-midnight);
+    --secondary: #202942;
+    --secondary-foreground: var(--brand-white);
+    --muted: #202942;
+    --muted-foreground: var(--brand-dark-muted);
+    --accent: var(--accent-tint);
+    --accent-foreground: var(--brand-periwinkle);
+    --destructive: var(--brand-danger-dark);
+    --destructive-foreground: var(--brand-midnight);
+    --border: #303A51;
+    --input: #303A51;
+    --ring: var(--brand-periwinkle);
+    --chart-1: var(--brand-periwinkle);
+    --chart-2: var(--brand-teal);
+    --chart-3: var(--brand-dark-muted);
+    --chart-4: var(--brand-violet);
+    --chart-5: #F0B95A;
+    --sidebar-background: var(--brand-midnight);
+    --sidebar-foreground: var(--brand-white);
+    --sidebar-primary: var(--brand-periwinkle);
+    --sidebar-primary-foreground: var(--brand-midnight);
+    --sidebar-ring: var(--brand-periwinkle);
+    --sidebar-accent: var(--accent-tint);
+    --sidebar-accent-foreground: var(--brand-periwinkle);
+    --sidebar-border: #303A51;
+  }
+}

@@ -1,0 +1,312 @@
+{
+  "accountMembers": "Personen",
+  "membersTabDescription": "Verwalten Sie die Personen, die zu diesem Projekt gehören.",
+  "password": "Passwort",
+  "modalConfirmationQuestion": "Möchten Sie fortfahren?",
+  "cancel": "Abbrechen",
+  "save": "Speichern",
+  "clear": "Löschen",
+  "notFound": "Nicht gefunden",
+  "goBack": "Zurück",
+  "theme": "Thema",
+  "lightTheme": "Hell",
+  "darkTheme": "Dunkel",
+  "systemTheme": "System",
+  "expandSidebar": "Seitenleiste öffnen",
+  "collapseSidebar": "Seitenleiste schließen",
+  "documentation": "Dokumente",
+  "retry": "Wiederholen",
+  "loading": "Wird geladen, einen Moment...",
+  "skip": "Überspringen",
+  "signedInAs": "Angemeldet als",
+  "pageOfPages": "Seite {{page}} von {{total}}",
+  "pagination": "Seitennavigation",
+  "firstPage": "Erste Seite",
+  "previousPage": "Vorherige Seite",
+  "nextPage": "Nächste Seite",
+  "lastPage": "Letzte Seite",
+  "noData": "Keine Daten verfügbar",
+  "back": "Zurück",
+  "workspaceScopeColumn": "Bereich",
+  "workspaceScopeTeamShared": "Team",
+  "workspaceScopePersonal": "Persönlich",
+  "workspaceScopePersonalOther": "Persönlich (Mitglied)",
+  "routes": {
+    "home": "Startseite",
+    "account": "Konto",
+    "members": "Mitglieder",
+    "billing": "Abrechnung",
+    "usage": "Usage",
+    "plans": "Plans",
+    "dashboard": "Dashboard",
+    "settings": "Einstellungen",
+    "profile": "Profil",
+    "application": "Anwendung",
+    "agent": "Agent",
+    "agents": "Agenten",
+    "connections": "Verbindungen",
+    "chat": "Agent Playground",
+    "tests": "Tests",
+    "testing": "Tests",
+    "skills": "Skills",
+    "prompts": "Prompts",
+    "personalities": "Persönlichkeiten",
+    "resources": "Ressourcen",
+    "channels": "Kanäle",
+    "parties": "Kunden",
+    "partyAuthSettings": "Kunden-Anmeldung",
+    "subagents": "Verknuepfte Agenten",
+    "environments": "Umgebungen",
+    "personas": "Personas",
+    "mockUsers": "Mock-Benutzer",
+    "dataSets": "Test-Datensätze",
+    "integrations": "Integrationen",
+    "mcp": "MCP Servers",
+    "policyDecisions": "Richtlinien & Sicherheit",
+    "approvalInbox": "Freigaben",
+    "operationsGovernance": "Governance & Sicherheit",
+    "operationsRuntime": "Runtime-Status",
+    "operationsCircuitBreakers": "Circuit Breaker",
+    "operationsRuns": "Konversationen",
+    "operationsAnnotations": "Annotationen",
+    "quality": "Qualität",
+    "conversations": "Konversationen",
+    "runTimeline": "Konversationsverlauf",
+    "notifications": "Benachrichtigungen",
+    "models": "KI-Modelle",
+    "featureFlags": "Feature Flags",
+    "deployments": "Deployments",
+    "fleets": "Fleets",
+    "workflows": "Workflows",
+    "workflowRuns": "Workflow-Läufe",
+    "taskRecovery": "Task-Wiederherstellung",
+    "agentInvocations": "Agent-Aufrufe",
+    "workflowDefinitions": "Workflow-Definitionen",
+    "knowledge": "Wissensdatenbank",
+    "guardrails": "Sicherheit",
+    "automation": "Automatisierung",
+    "automationTasks": "Automatisierungsaufgaben",
+    "extensions": "Erweiterungen",
+    "hookExtensions": "Hook-Zustellungen",
+    "services": "Services",
+    "productOfferings": "Angebote",
+    "yourMemory": "Was Agenten sich merken",
+    "workspace": "Workspace",
+    "chatWidgets": "Chat-Widgets"
+  },
+  "roles": {
+    "owner": {
+      "label": "Inhaber"
+    },
+    "maintainer": {
+      "label": "Maintainer"
+    },
+    "developer": {
+      "label": "Entwickler"
+    },
+    "reporter": {
+      "label": "Reporter"
+    },
+    "operator": {
+      "label": "Operator"
+    }
+  },
+  "templateEditor": {
+    "tabs": {
+      "edit": "Bearbeiten",
+      "preview": "Vorschau",
+      "mockData": "Testdaten"
+    },
+    "placeholder": "Schreiben Sie hier Ihre Vorlage...",
+    "previewError": "Die Vorlage ließ sich nicht kompilieren",
+    "mockDataInvalid": "Das JSON ist fehlerhaft",
+    "variableUndefined": "Für '{{name}}' existiert kein Wert",
+    "copyToClipboard": "In die Zwischenablage kopieren",
+    "copied": "Kopiert!",
+    "fullscreen": "Vollbild",
+    "exitFullscreen": "Vollbild beenden",
+    "help": {
+      "show": "Vorlagenhilfe öffnen",
+      "hide": "Vorlagenhilfe schließen",
+      "title": "Hilfe zu Vorlagen",
+      "description": "Vorlagen werden in Handlebars geschrieben. Der Editor schlägt beim Tippen Variablen und Helfer vor.",
+      "basicsTitle": "Das Wichtigste",
+      "basics": {
+        "variables": "Einen Wert fügen Sie mit {{requestContext.property}} ein",
+        "conditions": "Verzweigen Sie mit einem {{#if}}-Block",
+        "loops": "Durchlaufen Sie eine Liste oder ein Objekt mit {{#each items}}",
+        "helpers": "Verknüpfen Sie Bedingungen mit Helfern wie eq, gt und or"
+      },
+      "shortcutsTitle": "Tastenkürzel",
+      "shortcuts": {
+        "autocomplete": "Tippen Sie {{, um die Vorschläge zu öffnen",
+        "dot": "Verschachtelte Werte erreichen Sie mit Punkten (requestContext.metadata.locale)",
+        "block": "Tippen Sie {{#, um einen Block samt schließendem Tag einzufügen",
+        "preview": "Auf dem Tab Vorschau sehen Sie das gerenderte Ergebnis"
+      },
+      "tipsTitle": "Hinweise",
+      "tips": {
+        "mockData": "Probieren Sie auf dem Tab Testdaten andere Kontexte aus",
+        "errors": "Der Editor unterstreicht unbekannte Variablen und Syntaxfehler"
+      },
+      "examplesTitle": "Beispiele",
+      "helpersTitle": "Verfügbare Helfer",
+      "helpersDescription": "Helfer vergleichen, formatieren und entscheiden.",
+      "helpers": {
+        "eq": "Wahr, wenn beide Werte exakt gleich sind",
+        "ne": "Wahr, wenn die Werte nicht gleich sind",
+        "gt": "Wahr, wenn die erste Zahl größer ist",
+        "lt": "Wahr, wenn die erste Zahl kleiner ist",
+        "and": "Wahr, wenn jeder innere Ausdruck wahr ist",
+        "or": "Wahr, wenn irgendein innerer Ausdruck wahr ist",
+        "not": "Macht aus wahr falsch und umgekehrt",
+        "includes": "Wahr, wenn eine Sammlung das Element enthält",
+        "startsWith": "Wahr, wenn der Text mit dem Präfix beginnt",
+        "endsWith": "Wahr, wenn der Text mit dem Suffix endet",
+        "default": "Nimmt den zweiten Wert, wenn der erste leer ist",
+        "join": "Verbindet die Elemente eines Arrays mit einem Trennzeichen",
+        "upper": "Wandelt den Text in Großbuchstaben um",
+        "lower": "Wandelt den Text in Kleinbuchstaben um",
+        "capitalize": "Schreibt den ersten Buchstaben groß",
+        "formatDate": "Gibt einen Zeitstempel als Datum aus",
+        "formatRelative": "Gibt eine Zeit als Abstand aus (zum Beispiel vor 5 Minuten)"
+      }
+    }
+  },
+  "versionComparison": {
+    "title": "Versionsvergleich",
+    "compareVersions": "Versionen vergleichen",
+    "selectVersions": "Wählen Sie 2 Versionen zum Vergleichen",
+    "selectVersionsToCompare": "Wählen Sie zwei Versionen zum Vergleichen",
+    "backToSelection": "Zurück zur Versionsauswahl",
+    "version": "Version",
+    "compareWith": "Vergleichen mit...",
+    "summary": "Zusammenfassung",
+    "linesAdded": "{{count}} Zeilen hinzugefügt",
+    "linesRemoved": "{{count}} Zeilen entfernt",
+    "linesModified": "{{count}} Zeilen geändert",
+    "toolsAdded": "{{count}} Tools hinzugefügt",
+    "toolsRemoved": "{{count}} Tools entfernt",
+    "argumentsAdded": "{{count}} Argumente hinzugefügt",
+    "argumentsRemoved": "{{count}} Argumente entfernt",
+    "instructions": "Anweisungen",
+    "content": "Inhalt",
+    "enabledTools": "Aktivierte Tools",
+    "arguments": "Argumente",
+    "modality": "Modalität",
+    "channels": "Kanäle",
+    "examples": "Beispiele",
+    "visibility": "Sichtbarkeit",
+    "metadata": "Metadaten",
+    "createdAt": "Erstellt",
+    "createdBy": "Erstellt von",
+    "status": "Status",
+    "share": "Teilen",
+    "copyLink": "Link kopieren",
+    "linkCopied": "Der Link liegt in der Zwischenablage",
+    "noChanges": "Die Versionen sind identisch",
+    "splitView": "Geteilte Ansicht",
+    "unifiedView": "Einheitliche Ansicht",
+    "swapVersions": "Versionen tauschen",
+    "selectVersion1Label": "Version 1",
+    "selectVersion2Label": "Version 2",
+    "selectVersionPlaceholder": "Version auswählen…",
+    "openFullComparePage": "Versionen vergleichen"
+  },
+  "actionFeedback": {
+    "refusedTitle": "Das ging so nicht",
+    "fieldsHeading": "Bitte prüfen:",
+    "failedTitle": "Bei uns ist etwas schiefgegangen",
+    "failedMessage": "Bei uns ist etwas fehlgeschlagen. Versuchen Sie es gleich noch einmal. Bleibt das Problem, nennen Sie die Referenz unten.",
+    "reference": "Problem bleibt bestehen? Nennen Sie diese Referenz: {{reference}}"
+  },
+  "settingsSections": {
+    "title": "Einstellungen",
+    "profile": "Profil",
+    "details": "Workspace-Details",
+    "usage": "Nutzung",
+    "imsVoice": "Telefon und Sprache (IMS)",
+    "group": {
+      "personal": "Persönlich",
+      "workspace": "Workspace",
+      "access": "Zugriff",
+      "release": "Release",
+      "security": "Sicherheit",
+      "advanced": "Erweitert"
+    }
+  },
+  "path": {
+    "label": "Wo Sie sind"
+  },
+  "sectionMenu": {
+    "search": "Menü durchsuchen",
+    "noMatches": "Nichts gefunden"
+  },
+  "areas": {
+    "resources": {
+      "title": "Ressourcen",
+      "content": "Inhalte",
+      "modelsAndTools": "Modelle & Tools",
+      "connections": "Verbindungen",
+      "testData": "Testdaten"
+    },
+    "workflows": {
+      "title": "Workflows",
+      "automation": "Läufe und Automatisierung"
+    },
+    "quality": {
+      "title": "Qualität",
+      "testing": "Tests",
+      "review": "Auswertung",
+      "operations": "Betrieb"
+    },
+    "distribution": {
+      "title": "Vertrieb",
+      "offer": "Angebot"
+    }
+  },
+  "navDescriptions": {
+    "assistant": "Den Robotelos Agent bitten, etwas zu bauen, zu ändern oder zu erklären",
+    "agents": "Ihre Agenten, jeder mit allem, was zu ihm gehört",
+    "dashboard": "Wie es dem Workspace geht",
+    "notifications": "Was Ihre Aufmerksamkeit braucht",
+    "chat": "Mit einem Ihrer Agenten sprechen",
+    "workflows": "Workflow-Läufe, Automation-Tasks und Definitionen",
+    "quality": "Tests, Auswertung von Läufen und Betrieb",
+    "distribution": "Was Sie Ihren Kunden anbieten",
+    "resources": "Prompts, Skills, Modelle, Tools und Testdaten, die Ihre Agenten teilen",
+    "settings": "Workspace, Mitglieder, Abrechnung und Release-Einstellungen",
+    "deployments": "Was wo läuft und was Sie dazu tun können",
+    "fleets": "Welche Fleets dieses Projekt bedienen und ob sie verbunden sind",
+    "models": "Die Sprachmodelle, die Ihre Agents nutzen dürfen",
+    "prompts": "Prompts, die Ihre Agents teilen",
+    "skills": "Skills, die Ihre Agents nutzen können",
+    "mcp": "Tool-Server, die Ihre Agents aufrufen können",
+    "members": "Personen in diesem Projekt und ihre Einladungen"
+  },
+  "tableFilters": {
+    "clear": "Filter zurücksetzen"
+  },
+  "listEmptyState": {
+    "noMatchesTitle": "Keine Treffer",
+    "noMatchesDescription": "Kein Eintrag passt zu diesen Filtern. Entfernen Sie sie, um alle Einträge zu sehen.",
+    "clearFilters": "Filter zurücksetzen",
+    "pastEndTitle": "Auf dieser Seite ist nichts",
+    "pastEndDescription": "Diese Seite liegt hinter dem Ende der Liste.",
+    "firstPage": "Erste Seite",
+    "results": "Ergebnisse"
+  },
+  "close": "Schließen",
+  "signOut": "Abmelden",
+  "releaseComparison": {
+    "title": "Release-Vergleich",
+    "compareVersions": "Releases vergleichen",
+    "selectVersionsToCompare": "Wählen Sie zwei Releases zum Vergleichen",
+    "selectVersion1Label": "Release 1",
+    "selectVersion2Label": "Release 2",
+    "selectVersionPlaceholder": "Release wählen…",
+    "openFullComparePage": "Releases vergleichen"
+  },
+  "agents": "Agenten",
+  "new": "Neu"
+}

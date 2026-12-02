@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package configprovider
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/robotelos/robotelos/runtime/internal/dataplane/split"
+)
+
+// Router chooses and pins the release of a conversation. *split.Router is one.
+type Router interface {
+	Route(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (split.Choice, error)
+}
+
+// Admission is what a conversation runs: the release it is pinned to, which variant that is, and the agent
+// parsed from it.
+type Admission struct {
+	Choice split.Choice
+	Config Config
+}
+
+// Provider is the AgentConfigurationProvider: it admits a conversation and hands the runtime the agent.
+type Provider struct {
+	router Router
+	// pins remembers the choice of each conversation. A pin never changes, so a node that has seen it
+	// need not read it again.
+	pins    *lru[pinKey, split.Choice]
+	configs *lru[string, Config]
+}
+
+type pinKey struct{ account, agent, environment, conversation string }
+
+// Sizes bound the two caches.
+type Sizes struct {
+	// Pins is how many conversations to remember (default 10000).
+	Pins int
+	// Configs is how many parsed releases to keep, by digest (default 1000).
+	Configs int
+}
+
+// ErrSubjectNotAllowed is the refusal of a call from a subject the release does not allow: a personal agent runs for
+// its owner only.
+var ErrSubjectNotAllowed = errors.New("the subject may not run this agent")
+
+// New returns a Provider over a router.
+func New(router Router, sizes Sizes) (*Provider, error) {
+	if router == nil {
+		return nil, errors.New("a router is required")
+	}
+	if sizes.Pins <= 0 {
+		sizes.Pins = 10000
+	}
+	if sizes.Configs <= 0 {
+		sizes.Configs = 1000
+	}
+	return &Provider{router: router, pins: newLRU[pinKey, split.Choice](sizes.Pins), configs: newLRU[string, Config](sizes.Configs)}, nil
+}
+
+// Admit returns the agent a conversation runs. The first call of a conversation chooses and pins its release;
+// every later call, on this node or another, returns the same one, whatever the pointer says by then. It reads
+// only the data database, and only when the conversation or the release is new to this node.
+func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (Admission, error) {
+	k := pinKey{accountID, agentID, environment, c.ID}
+	choice, ok := p.pins.get(k)
+	if !ok {
+		var err error
+		if choice, err = p.router.Route(ctx, accountID, agentID, environment, c); err != nil {
+			return Admission{}, fmt.Errorf("route the conversation: %w", err)
+		}
+		p.pins.put(k, choice)
+	}
+	// A release that allows one subject runs for that subject only, for a new conversation and for one already pinned.
+	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {
+		return Admission{}, ErrSubjectNotAllowed
+	}
+	strategy, err := validateRelease(choice.Release)
+	if err != nil {
+		return Admission{}, err
+	}
+	if strategy != "goal_task" {
+		return Admission{}, fmt.Errorf("%w: %q is not wired for execution", ErrUnsupportedStrategy, strategy)
+	}
+	cfg, ok := p.configs.get(choice.Release.Digest)
+	if !ok {
+		if cfg, err = Parse(choice.Release); err != nil {
+			return Admission{}, err
+		}
+		p.configs.put(choice.Release.Digest, cfg)
+	}
+	if cfg.Strategy != strategy {
+		return Admission{}, fmt.Errorf("%w: %q is not wired for execution", ErrUnsupportedStrategy, cfg.Strategy)
+	}
+	return Admission{Choice: choice, Config: cfg}, nil
+}
+
+// CachedConfigs returns how many parsed releases the provider holds.
+func (p *Provider) CachedConfigs() int { return p.configs.len() }

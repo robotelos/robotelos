@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if not .Values.controlPlane.address }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- if .Values.releaseStore.dev }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-release-db-sql
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  database.sql: |
+    SELECT 'CREATE DATABASE robotelos_data' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'robotelos_data') \gexec
+  # The login of the fleet agent: it may only do what robotelos_release_writer may, which row level security binds. It runs
+  # after the migration, which creates that role.
+  writer-login.sql: |
+    SELECT 'CREATE ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_release_writer'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_release_writer_login') \gexec
+    ALTER ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'writer_password';
+    GRANT robotelos_release_writer TO robotelos_release_writer_login;
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-fleet-agent
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-fleet-agent}
+  template:
+    metadata:
+      labels: {app: robotelos-fleet-agent}
+      {{- if .Values.profiling.enabled }}
+      annotations:
+        {{- if .Values.profiling.enabled }}
+        checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-fleet-agent" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-fleet-agent") | sha256sum }}
+        {{- end }}
+      {{- end }}
+    spec:
+      serviceAccountName: robotelos-fleet-agent
+      {{- if .Values.profiling.enabled }}
+      # The profiling sidecar gets no token: only the agent mounts one, from the volume below.
+      automountServiceAccountToken: false
+      {{- end }}
+      {{- if .Values.releaseStore.dev }}
+      initContainers:
+        - name: create-database
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, 'until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos; do sleep 1; done; psql -X -v ON_ERROR_STOP=1 -h robotelos-conversation-db -U robotelos -d robotelos -f /sql/database.sql']
+          env:
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-password}}
+          volumeMounts:
+            - {name: release-db-sql, mountPath: /sql, readOnly: true}
+        - name: migrate
+          image: {{ .Values.images.runtime }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [/migrate]
+          env:
+            - name: ROBOTELOS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
+            - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"}
+        - name: writer-login
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql']
+          env:
+            - name: OWNER_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
+            - name: WRITER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: writer-password}}
+          volumeMounts:
+            - {name: release-db-sql, mountPath: /sql, readOnly: true}
+      {{- end }}
+      containers:
+        - name: agent
+          image: {{ .Values.images.fleetAgent }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: ROBOTELOS_FLEET_ADDR, value: {{ .Values.controlPlane.address | quote }}}
+            - {name: ROBOTELOS_FLEET_CA_FILE, value: /etc/robotelos/ca/ca.crt}
+            - {name: ROBOTELOS_FLEET_CREDENTIAL_FILE, value: /etc/robotelos/credential/credential}
+            - {name: ROBOTELOS_FLEET_CACHE_DIR, value: /var/lib/robotelos/cache}
+            {{- if .Values.releaseStore.dev }}
+            - {name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE, value: /etc/robotelos/release-db/writer-url}
+            {{- else }}
+            - {name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases}
+            {{- end }}
+            - {name: ROBOTELOS_FLEET_NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            {{- if .Values.profiling.enabled }}
+            # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
+            - {name: ROBOTELOS_FLEET_DIAG_ADDR, value: "127.0.0.1:6060"}
+            {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: ca, mountPath: /etc/robotelos/ca, readOnly: true}
+            - {name: credential, mountPath: /etc/robotelos/credential, readOnly: true}
+            - {name: state, mountPath: /var/lib/robotelos}
+            {{- if .Values.releaseStore.dev }}
+            - {name: release-db, mountPath: /etc/robotelos/release-db, readOnly: true}
+            {{- end }}
+            {{- if .Values.profiling.enabled }}
+            - {name: kube-api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - name: alloy
+          image: {{ .Values.profiling.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - run
+            - --storage.path=/var/lib/alloy/data
+            # Its own HTTP server has no authentication: loopback only.
+            - --server.http.listen-addr=127.0.0.1:12345
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: alloy-config, mountPath: /etc/alloy, readOnly: true}
+            - {name: alloy-data, mountPath: /var/lib/alloy/data}
+        {{- end }}
+      volumes:
+        - {name: ca, secret: {secretName: {{ .Values.controlPlane.caSecret }}}}
+        - {name: credential, secret: {secretName: {{ .Values.controlPlane.credentialSecret }}}}
+        - {name: state, emptyDir: {}}
+        {{- if .Values.releaseStore.dev }}
+        - {name: release-db-sql, configMap: {name: robotelos-release-db-sql}}
+        # Only the writer's URL: the agent never sees the owner's.
+        - {name: release-db, secret: {secretName: {{ .Values.releaseStore.databaseSecret }}, items: [{key: writer-url, path: writer-url}]}}
+        {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - {name: alloy-config, configMap: {name: robotelos-fleet-agent-alloy}}
+        - {name: alloy-data, emptyDir: {}}
+        {{- end }}
+        {{- if .Values.profiling.enabled }}
+        # What Kubernetes would mount by itself, for the agent alone.
+        - name: kube-api-access
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3607}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+              - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}
+        {{- end }}
+{{- if .Values.profiling.enabled }}
+---
+# Development: the alloy sidecar reads the fleet agent's profiles over loopback and sends them to Pyroscope.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-fleet-agent-alloy
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+{{ include "robotelos.alloyConfig" (dict "service" "robotelos-fleet-agent" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-fleet-agent") | indent 4 }}
+{{- end }}

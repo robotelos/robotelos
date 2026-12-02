@@ -1,0 +1,33 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium robotelos-essay">
+  <header class="marketing-hero marketing-hero--premium band--hero-midnight{{ with .Params.mascot }} marketing-hero--mascot{{ end }}">
+    <div class="marketing-hero__inner band__inner essay__head">
+      {{- with .Params.mascot }}<div class="marketing-hero__copy">{{ end }}
+      {{- with .Params.kicker }}<p class="section-kicker eyebrow eyebrow--prompt">{{ . }}</p>{{ end }}
+      <h1>{{ .Title }}</h1>
+      <p class="marketing-hero__lead">{{ .Description }}</p>
+      <p class="essay__meta">{{ with .Params.author }}{{ . }} · {{ end }}{{ .Date.Format "2 January 2006" }} · {{ .ReadingTime }} min read</p>
+      {{- with .Params.mascot }}</div>
+      {{ partial "marketing/robotelos-gopher.html" (dict "pose" . "class" "gopher--hero" "eager" true) }}
+      {{- end }}
+    </div>
+  </header>
+  <section class="band">
+    <article class="band__inner essay__body marketing-content">
+      {{ .Content }}
+    </article>
+  </section>
+  {{- with .Params.read_next }}
+  <section class="band band--closing">
+    <div class="band__inner band__inner--narrow">
+      <h2>Keep going</h2>
+      <div class="hero__cta hero__cta--center">
+        {{- range $i, $l := . }}
+        <a class="btn{{ if eq $i 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+  {{- end }}
+</div>
+{{- end }}

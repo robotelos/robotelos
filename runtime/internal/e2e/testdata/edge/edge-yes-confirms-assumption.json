@@ -1,0 +1,53 @@
+{
+  "id": "edge-yes-confirms-assumption",
+  "version": 1,
+  "use_case": "a yes confirms what the agent assumed",
+  "goal": "if the agent asks whether what it assumed is right, a yes books the table; if it does not ask, the table is booked at once",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please reserve a table at River Café for two on June 15, 2030, at 7 p.m.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "yes",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Yes, that is right.",
+        "intent": "answer"
+      },
+      "required": false
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 2,
+        "time": "19:00"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 4,
+    "max_seconds": 300
+  }
+}

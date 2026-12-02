@@ -1,0 +1,83 @@
+{{- /* Platform page. Copy: data/platform.yaml. */ -}}
+{{- $d := site.Data.platform -}}
+
+<section class="band band--paper" id="overview">
+  <div class="band__inner">
+    <p class="section-kicker section-kicker--ink">Overview</p>
+    <h2 class="h2--ink">{{ $d.overview.title }}</h2>
+    <p class="band__lead band__lead--ink band__lead--center">{{ $d.overview.lead }}</p>
+    <div class="use-case-grid">
+      {{- range $d.overview.points }}
+      <a class="use-case-grid__link" href="{{ .url }}"><h3>{{ .title }}</h3><p>{{ .text }}</p></a>
+      {{- end }}
+    </div>
+  </div>
+</section>
+
+{{- range $i, $s := $d.sections }}
+{{- $ink := eq (mod $i 2) 1 }}
+<section class="band{{ if $ink }} band--paper{{ end }}" id="{{ $s.id }}">
+  <div class="band__inner feature-row{{ if not $ink }} feature-row--reverse{{ end }}">
+    <div class="feature-row__copy">
+      <p class="section-kicker{{ if $ink }} section-kicker--ink{{ end }}">{{ $s.kicker }}</p>
+      <h2{{ if $ink }} class="h2--ink"{{ end }}>{{ $s.title }}</h2>
+      <p class="band__lead{{ if $ink }} band__lead--ink{{ end }}">{{ $s.lead }}</p>
+      <ul class="tick-list{{ if $ink }} tick-list--ink{{ end }}">
+        {{- range $s.points }}<li>{{ . }}</li>{{ end }}
+      </ul>
+      <p class="fineprint">{{ $s.caveat }}</p>
+      <p class="maturity-row">
+        {{- range $s.maturity -}}
+        {{- $item := index site.Data.maturity.items . -}}
+        <span class="maturity-row__item">{{ $item.name }} {{ partial "marketing/maturity.html" . }}</span>
+        {{- end -}}
+      </p>
+      <p>
+        {{- range $j, $l := $s.links -}}
+        {{- if $j }} · {{ end -}}<a href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+        {{- end -}}
+      </p>
+    </div>
+    <figure class="feature-row__media dd-frame">
+      {{ partial "design-system/illustration.html" (dict "name" $s.illustration "variant" "dark" "alt" $s.alt) }}
+    </figure>
+  </div>
+</section>
+{{- end }}
+
+<section class="band band--alt" id="architecture">
+  <div class="band__inner">
+    <p class="section-kicker">Architecture</p>
+    <h2>{{ $d.architecture.title }}</h2>
+    <p class="band__lead band__lead--center">{{ $d.architecture.lead }}</p>
+    <figure class="ecosystem-arch__figure dd-frame">
+      {{ partial "design-system/illustration.html" (dict "name" "platform-architecture" "variant" "dark" "class" "ds-illustration ds-illustration--section" "alt" "Control plane, Fleet Agents, gateways and engines across environments") }}
+    </figure>
+    <div class="ecosystem-grid">
+      {{- range $d.architecture.points }}
+      <div><h3>{{ .title }}</h3><p>{{ .text }}</p></div>
+      {{- end }}
+    </div>
+    <p class="band__lead band__lead--center">{{ $d.architecture.ownership }}</p>
+    <p class="band__more band__more--center">
+      <a class="btn btn--primary" href="{{ $d.architecture.cta.url | relURL }}">{{ $d.architecture.cta.label }}</a>
+      <a class="btn" href="{{ "docs/deploy/" | relURL }}">Deployment guides</a>
+      <a class="btn btn--ghost" href="{{ "tour/" | relURL }}">Interactive tour</a>
+    </p>
+  </div>
+</section>
+
+<section class="band band--paper" id="maturity">
+  <div class="band__inner">
+    <div class="status-intro">
+      <div>
+        <p class="section-kicker section-kicker--ink">Status</p>
+        <h2 class="h2--ink">{{ $d.overview.maturity_title }}</h2>
+        <p class="band__lead band__lead--ink">{{ $d.overview.maturity_lead }}</p>
+      </div>
+      {{ partial "marketing/robotelos-gopher.html" (dict "pose" "checklist" "class" "gopher--section" "alt" "") }}
+    </div>
+    {{ partial "marketing/maturity-table.html" }}
+    <p class="band__more band__more--center"><a href="{{ "docs/overview/status/" | relURL }}">What you can do today</a> · <a href="{{ "docs/project/roadmap/" | relURL }}">Roadmap</a></p>
+  </div>
+</section>

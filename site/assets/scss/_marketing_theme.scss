@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+// Premium marketing surface: design/robotelos-design-system tokens everywhere on public pages.
+
+@mixin masmic-hero-midnight-surface {
+  background: radial-gradient(1200px 600px at 20% -10%, rgba(101, 88, 211, 0.22), transparent 55%),
+    linear-gradient(180deg, #0b1020 0%, #12182b 100%);
+  border-bottom: 1px solid rgba(165, 180, 252, 0.12);
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(rgba(165, 180, 252, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(165, 180, 252, 0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
+    pointer-events: none;
+  }
+}
+
+body.robotelos-marketing-page .td-outer,
+body.robotelos-site:has(.robotelos-home--premium) .td-outer {
+  background: #0b1020 !important;
+  min-height: 100vh;
+}
+
+.robotelos-home--premium,
+.robotelos-marketing-page {
+  --mk-surface-0: #0b1020;
+  --mk-surface-1: #0f1426;
+  --mk-surface-2: #12182b;
+  --mk-surface-3: #171d32;
+  --mk-text: #f4f5f9;
+  --mk-text-soft: #c7d2fe;
+  --mk-text-muted: #94a3b8;
+  --mk-rule: rgba(100, 116, 139, 0.35);
+
+  background: var(--mk-surface-0);
+  color: var(--mk-text);
+
+  .marketing-hero.band--hero-midnight,
+  .tour-hero.band--hero-midnight {
+    @include masmic-hero-midnight-surface;
+    padding: clamp(40px, 5vw, 72px) clamp(20px, 4vw, 32px) clamp(48px, 6vw, 80px);
+
+    .marketing-hero__inner,
+    .tour-hero__inner {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4.2vw, 2.75rem);
+      font-weight: 700;
+      line-height: 1.1;
+      color: #fff;
+      margin: 0 0 16px;
+    }
+
+    .marketing-hero__lead,
+    .hero__lead,
+    .tour-hero__hint {
+      font-size: 18px;
+      line-height: 1.6;
+      color: var(--mk-text-muted);
+      margin: 0 0 20px;
+      max-width: 640px;
+    }
+
+    .tour-hero__hint {
+      font-size: 14px;
+    }
+  }
+
+  .marketing-hero--enterprise.band--hero-midnight,
+  .marketing-hero--hub.band--hero-midnight {
+  text-align: center;
+
+    .marketing-hero__inner {
+      max-width: 840px;
+      margin-inline: auto;
+    }
+
+    .marketing-hero__lead {
+      margin-inline: auto;
+    }
+
+    .hero__cta {
+      justify-content: center;
+    }
+  }
+
+  .band {
+    background: var(--mk-surface-0);
+    color: var(--mk-text);
+  }
+
+  .band--alt {
+    background: var(--mk-surface-2);
+  }
+
+  .band--paper {
+    background: var(--mk-surface-3);
+    color: var(--mk-text);
+    border-block: 1px solid var(--mk-rule);
+
+    .section-kicker,
+    .section-kicker--ink {
+      color: var(--mk-text-muted);
+    }
+
+    .h2--ink,
+    h2 {
+      color: var(--mk-text);
+    }
+
+    .band__lead,
+    .band__lead--ink {
+      color: var(--mk-text-muted);
+    }
+
+    .tick-list,
+    .tick-list--ink li {
+      color: var(--mk-text-soft);
+    }
+
+    .diagram-caption,
+    .diagram-caption--ink {
+      color: var(--mk-text-muted);
+    }
+  }
+
+  .section-kicker {
+    color: var(--mk-text-muted);
+  }
+
+  .band__lead {
+    color: var(--mk-text-muted);
+  }
+
+  h2,
+  .h2--ink,
+  h3 {
+    color: var(--mk-text);
+  }
+
+  .pillars {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px;
+    margin-top: 28px;
+  }
+
+  .pillar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 26px;
+    border-radius: 16px;
+    border: 1px solid var(--mk-rule);
+    background: rgba(23, 29, 50, 0.85);
+    color: var(--mk-text);
+    text-decoration: none;
+    transition: border-color 0.2s, transform 0.2s;
+
+    &:hover {
+      border-color: rgba(165, 180, 252, 0.45);
+      transform: translateY(-2px);
+      text-decoration: none;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--mk-text-muted);
+    }
+
+    .pillar__more {
+      margin-top: auto;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--robotelos-periwinkle, #a5b4fc);
+    }
+  }
+
+  .community-spotlight blockquote,
+  .community-quote {
+    margin: 0;
+    padding: 24px;
+    border-left: 3px solid var(--robotelos-violet, #6558d3);
+    font-size: 17px;
+    line-height: 1.6;
+    color: var(--mk-text-soft);
+    background: var(--mk-surface-3);
+    border-radius: 0 12px 12px 0;
+  }
+
+  .marketing-content,
+  .community-content {
+    max-width: 720px;
+
+    h2 {
+      font-size: 1.35rem;
+      margin: 2rem 0 0.75rem;
+    }
+
+    p,
+    li {
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--mk-text-muted);
+    }
+
+    a {
+      color: var(--robotelos-periwinkle, #a5b4fc);
+      font-weight: 600;
+    }
+
+    ul {
+      padding-left: 1.2rem;
+    }
+  }
+
+  .enterprise-diagram {
+    margin-top: 32px;
+    padding: 16px;
+    border-radius: 16px;
+    border: 1px solid rgba(101, 88, 211, 0.28);
+    background: rgba(23, 29, 50, 0.55);
+  }
+
+  .enterprise-stack__label {
+    color: var(--robotelos-periwinkle, #a5b4fc);
+  }
+
+  .enterprise-stack__pills li,
+  .enterprise-value {
+    background: rgba(23, 29, 50, 0.85);
+    border-color: var(--mk-rule);
+    color: var(--mk-text);
+  }
+
+  .enterprise-hero__aside {
+    color: var(--mk-text-muted);
+    a { color: var(--robotelos-periwinkle, #a5b4fc); }
+  }
+
+  // Tour (interactive page)
+  .tour-rail__link {
+    color: var(--mk-text-muted);
+
+    &:hover,
+    &.is-active {
+      color: var(--mk-text);
+      border-color: rgba(165, 180, 252, 0.35);
+      background: rgba(101, 88, 211, 0.15);
+    }
+  }
+
+  .tour-progress {
+    color: var(--robotelos-periwinkle, #a5b4fc);
+  }
+
+  .tour-details summary {
+    color: var(--robotelos-periwinkle, #a5b4fc);
+  }
+
+  .tour-rail {
+    top: calc(var(--robotelos-header-height, 64px) + 16px);
+  }
+
+  .capability-tab {
+    background: rgba(23, 29, 50, 0.65);
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    color: var(--mk-text-soft);
+
+    &.is-active {
+      background: rgba(101, 88, 211, 0.18);
+      border-color: rgba(165, 180, 252, 0.45);
+      color: var(--mk-text);
+    }
+  }
+
+  .capability-grid__panel p {
+    color: var(--mk-text-muted);
+  }
+
+  .ecosystem-grid {
+    h3 {
+      color: var(--mk-text);
+      margin: 0 0 8px;
+    }
+
+    p {
+      color: var(--mk-text-muted);
+      line-height: 1.55;
+    }
+
+    code {
+      font-size: 0.9em;
+      color: var(--robotelos-teal, #14b8a6);
+    }
+
+    a {
+      color: var(--robotelos-periwinkle, #a5b4fc);
+      font-weight: 600;
+    }
+
+    > article,
+    > div {
+      padding: 20px;
+      border-radius: 14px;
+      border: 1px solid var(--mk-rule);
+      background: rgba(23, 29, 50, 0.65);
+    }
+  }
+
+  .badge--verified {
+    background: rgba(20, 184, 166, 0.18) !important;
+    color: #5eead4 !important;
+  }
+
+  .badge--planned {
+    background: rgba(101, 88, 211, 0.2) !important;
+    color: #c7d2fe !important;
+  }
+
+  .fineprint--center {
+    text-align: center;
+    margin-top: 24px;
+    color: var(--mk-text-muted);
+    font-size: 14px;
+  }
+
+  .use-case-grid article {
+    background: rgba(23, 29, 50, 0.75);
+    border: 1px solid var(--mk-rule);
+
+    p {
+      color: var(--mk-text-muted);
+    }
+  }
+
+  .resource-card {
+    background: rgba(23, 29, 50, 0.85);
+    border-color: var(--mk-rule);
+
+    &:hover {
+      border-color: rgba(165, 180, 252, 0.45);
+    }
+
+    p {
+      color: var(--mk-text-muted);
+    }
+  }
+
+  .band__more a {
+    color: var(--robotelos-periwinkle, #a5b4fc);
+  }
+}
+
+.band__inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+[data-bs-theme="light"] .robotelos-docs {
+  --mk-surface-0: #f4f5f9;
+  --mk-text: #0b1020;
+}

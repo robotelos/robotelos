@@ -1,0 +1,173 @@
+.management-tools-launcher {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.management-tool-result {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.tool-result-header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.tool-result-header h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tool-result-header small,
+.tool-context,
+.tool-description {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.tool-result-section {
+  margin: 12px 0;
+  min-width: 0;
+}
+.tool-result-section h4 {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.tool-properties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 8px 0;
+}
+.tool-properties dt {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.tool-properties dd,
+.tool-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.management-tool-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.tool-review {
+  border: 1px solid var(--border);
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.tool-review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  max-height: 220px;
+  overflow: auto;
+}
+.management-explorer {
+  display: grid;
+  grid-template-columns: minmax(220px, 34%) minmax(0, 1fr);
+  gap: 24px;
+  max-height: 75vh;
+  overflow: auto;
+  font-size: 13px;
+}
+.management-explorer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.management-tool-list {
+  overflow: auto;
+  max-height: 45vh;
+}
+.management-tool-list button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+.management-tool-list button {
+  font-size: 12px;
+  white-space: normal;
+}
+.management-tool-list button[aria-pressed='true'] {
+  background: var(--chat-hover, #f5f5f5);
+  border-radius: 8px;
+}
+.management-explorer-detail h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.management-result-detail {
+  max-height: 65vh;
+  overflow: auto;
+  padding: 8px;
+  font-size: 13px;
+}
+.management-tool-chart {
+  min-height: 220px;
+  max-height: 300px;
+  margin: 12px 0;
+}
+
+@media (max-width: 640px) {
+  .management-explorer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .management-tool-list {
+    max-height: 160px;
+  }
+  .management-tool-result {
+    padding: 12px;
+  }
+  .tool-result-header {
+    flex-wrap: wrap;
+  }
+  .tool-properties {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.robotelos-generative-ui .results-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  margin: 12px 0;
+}
+.robotelos-generative-ui .results-toolbar > div {
+  flex: 1;
+}
+.robotelos-generative-ui .results-scroll {
+  overflow-x: auto;
+}
+.robotelos-generative-ui .results-pagination {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: end;
+  margin: 12px 0;
+  font-size: 12px;
+}
+.robotelos-generative-ui .results-pagination > span:first-child {
+  margin-right: auto;
+}
+.robotelos-generative-ui .management-tool-list button {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  white-space: normal;
+}
+.robotelos-generative-ui .management-tool-chart {
+  max-height: none;
+}

@@ -1,0 +1,7 @@
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+  <path d="M14 14l-6 10 6 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34 14l6 10-6 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M28 12l-8 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+</svg>

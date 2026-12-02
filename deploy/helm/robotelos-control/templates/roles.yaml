@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# What runs in the database after the migrations: a login for each part of the control plane, and the
+# fleets this installation knows. All of it can be repeated.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-bootstrap
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  logins.sql: |
+    SELECT format('CREATE ROLE %I LOGIN', r) FROM (VALUES ('svc_web'), ('svc_control'), ('svc_fleet')) v(r)
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v.r) \gexec
+    ALTER ROLE svc_web LOGIN PASSWORD :'web_password';
+    ALTER ROLE svc_control LOGIN PASSWORD :'control_password';
+    ALTER ROLE svc_fleet LOGIN PASSWORD :'fleet_password';
+    GRANT robotelos_app TO svc_web;
+    GRANT robotelos_control TO svc_control;
+    GRANT robotelos_fleet TO svc_fleet;
+  fleet.sql: |
+    INSERT INTO fleets (name, fleet_class) VALUES (:'fleet_name', :'fleet_class') ON CONFLICT (name) DO NOTHING;
+    INSERT INTO fleet_revisions (fleet_id) SELECT id FROM fleets WHERE name = :'fleet_name' ON CONFLICT DO NOTHING;
+    INSERT INTO fleet_registrations (fleet_id, credential_hash)
+      SELECT id, :'fleet_hash' FROM fleets WHERE name = :'fleet_name' ON CONFLICT (credential_hash) DO NOTHING;
+  bootstrap.sh: |
+    set -eu
+    psql() { command psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" "$@"; }
+    psql -v web_password="$WEB_PASSWORD" -v control_password="$CONTROL_PASSWORD" -v fleet_password="$FLEET_PASSWORD" -f /bootstrap/logins.sql
+    {{- range .Values.fleets }}
+    psql -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
+    {{- end }}

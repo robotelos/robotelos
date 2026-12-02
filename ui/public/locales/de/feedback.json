@@ -1,0 +1,21 @@
+{
+  "triggerLabel": "Feedback senden",
+  "menuTitle": "Feedback",
+  "reportBug": "Fehler melden",
+  "requestFeature": "Funktion vorschlagen",
+  "bugTitle": "Fehler melden",
+  "bugDescription": "Beschreibe, was schiefgelaufen ist. Dadurch wird ein nachverfolgbares Ticket für unser Team erstellt.",
+  "featureTitle": "Funktion vorschlagen",
+  "featureDescription": "Beschreibe, was du dir wünschst. Dadurch wird ein nachverfolgbares Ticket für unser Team erstellt.",
+  "subjectLabel": "Betreff",
+  "subjectPlaceholder": "Kurze Zusammenfassung",
+  "descriptionLabel": "Beschreibung",
+  "diagnosticsLabel": "Diagnoseinformationen einbeziehen",
+  "diagnosticsDescription": "Fügt dein Konto, die aktuelle Seite und den Browser hinzu, damit wir das Problem nachvollziehen können.",
+  "cancel": "Abbrechen",
+  "submit": "Ticket erstellen",
+  "submitting": "Wird erstellt…",
+  "submitSuccess": "Danke! Dein Feedback wurde erfasst.",
+  "submitError": "Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.",
+  "viewIssue": "Ticket ansehen"
+}

@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Channels keeps the workspace channels of an account: the modality and connector keys (app, web,
+// phone, ivr, ...) that skills and conversations name. The list is a catalog; skill and prompt
+// versions keep their own channels and are not checked against it.
+service Channels {
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/channels" };
+  }
+  rpc GetChannel(GetChannelRequest) returns (Channel) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/channels/{channel_id}" };
+  }
+  rpc CreateChannel(CreateChannelRequest) returns (Channel) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/channels" body: "*" };
+  }
+  // UpdateChannel replaces the display fields. The channel key never changes.
+  rpc UpdateChannel(UpdateChannelRequest) returns (Channel) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/channels/{channel_id}" body: "*" };
+  }
+  rpc DeleteChannel(DeleteChannelRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/channels/{channel_id}" };
+  }
+}
+
+message Channel {
+  string id = 1;
+  // channel_key is lowercase letters, digits and underscores, starts with a letter, and is unique in the account.
+  string channel_key = 2;
+  string display_name = 3;
+  string description = 4;
+  int32 sort_order = 5;
+  bool enabled = 6;
+  int32 version = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message ChannelSpec {
+  string channel_key = 1 [(buf.validate.field).string = { pattern: "^[a-z][a-z0-9_]{0,62}$" }];
+  string display_name = 2 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+  string description = 3 [(buf.validate.field).string.max_len = 2000];
+  int32 sort_order = 4 [(buf.validate.field).int32 = { gte: 0, lte: 999999 }];
+  bool enabled = 5;
+}
+
+// ChannelChange is what an update replaces: everything but the key.
+message ChannelChange {
+  string display_name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 128 }];
+  string description = 2 [(buf.validate.field).string.max_len = 2000];
+  int32 sort_order = 3 [(buf.validate.field).int32 = { gte: 0, lte: 999999 }];
+  bool enabled = 4;
+}
+
+message ListChannelsRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string query = 2 [(buf.validate.field).string.max_len = 200];
+  // enabled limits the list to enabled or to disabled channels; unset lists both.
+  optional bool enabled = 3;
+  int32 page_size = 4 [(buf.validate.field).int32.gte = 0];
+  string page_token = 5 [(buf.validate.field).string.max_len = 1024];
+  string order_by = 6 [(buf.validate.field).string.max_len = 200];
+}
+message ListChannelsResponse {
+  repeated Channel channels = 1;
+  string next_page_token = 2;
+  int32 total_size = 3;
+}
+message GetChannelRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string channel_id = 2 [(buf.validate.field).string.min_len = 1];
+}
+message CreateChannelRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  ChannelSpec spec = 2 [(buf.validate.field).required = true];
+}
+message UpdateChannelRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string channel_id = 2 [(buf.validate.field).string.min_len = 1];
+  ChannelChange spec = 3 [(buf.validate.field).required = true];
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  bool force = 5;
+}
+message DeleteChannelRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string channel_id = 2 [(buf.validate.field).string.min_len = 1];
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  bool force = 4;
+}

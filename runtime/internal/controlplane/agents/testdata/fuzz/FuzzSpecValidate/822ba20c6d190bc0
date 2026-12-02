@@ -1,0 +1,6 @@
+go test fuzz v1
+string("0\xd5\xd5\xd500000000000000000000000000000000")
+string("0")
+string("0")
+float64(0.0625)
+rune('Q')

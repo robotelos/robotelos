@@ -1,0 +1,359 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+// Violet / teal marketing system (replaces legacy cyan chrome).
+
+[data-bs-theme="dark"] {
+  --bs-link-color: #a5b4fc;
+  --bs-link-hover-color: #c7d2fe;
+}
+
+.robotelos-home.robotelos-home--premium,
+.robotelos-home,
+.robotelos-tour,
+.robotelos-marketing-page {
+  .accent:not(.accent--periwinkle) {
+    background: linear-gradient(92deg, #a5b4fc 0%, #6558d3 45%, #14b8a6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .eyebrow:not(.eyebrow--prompt) {
+    color: #c7d2fe;
+    border-color: rgba(165, 180, 252, 0.28);
+    background: rgba(101, 88, 211, 0.12);
+  }
+
+  .eyebrow__dot {
+    background: #14b8a6;
+    box-shadow: 0 0 0 0 rgba(20, 184, 166, 0.55);
+  }
+
+  .btn--primary {
+    background: linear-gradient(135deg, var(--robotelos-violet), #5248b8);
+    box-shadow: 0 8px 24px -8px rgba(101, 88, 211, 0.65);
+
+    &:hover {
+      background: linear-gradient(135deg, #7c6fe0, var(--robotelos-violet));
+    }
+  }
+
+  .btn--ghost {
+    border-color: rgba(165, 180, 252, 0.35);
+    color: #e2e8f0;
+  }
+}
+
+.robotelos-marketing,
+.robotelos-home.robotelos-marketing {
+  .marketing-hero {
+    background:
+      radial-gradient(900px 480px at 50% -35%, rgba(101, 88, 211, 0.28), transparent 58%),
+      radial-gradient(520px 360px at 95% 0%, rgba(20, 184, 166, 0.1), transparent 55%),
+      linear-gradient(180deg, #0b1020 0%, #12182b 100%);
+    border-bottom-color: rgba(165, 180, 252, 0.12);
+  }
+}
+
+.robotelos-navbar {
+  border-bottom: 1px solid rgba(100, 116, 139, 0.28);
+  width: 100%;
+
+  &.td-navbar .td-navbar-nav-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  &__shell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: 10px 12px;
+    row-gap: 10px;
+    min-height: 56px;
+    padding: 10px clamp(12px, 2vw, 20px);
+  }
+
+  &__brand {
+    flex: 0 0 auto;
+    margin-right: 4px;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 10px;
+    line-height: 1;
+    padding-top: 0;
+    padding-bottom: 0;
+    min-height: 40px;
+  }
+
+  .navbar-brand__logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 0;
+  }
+
+  .robotelos-logo {
+    display: block;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    object-fit: contain;
+    vertical-align: middle;
+  }
+
+  .navbar-brand__name {
+    display: block;
+    line-height: 1.1;
+    padding: 0;
+    margin: 0;
+    align-self: center;
+  }
+
+  &__nav {
+    flex: 1 1 100%;
+    order: 3;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  &__links {
+    flex-wrap: nowrap;
+    gap: 2px;
+    align-items: center;
+    padding-bottom: 2px;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 0 0 auto;
+    margin-left: auto;
+    order: 2;
+  }
+
+  &__search {
+    width: min(200px, 28vw);
+    flex-shrink: 1;
+
+    .td-search,
+    .td-search__input {
+      width: 100%;
+      max-width: 200px;
+    }
+  }
+
+  @media (min-width: 992px) {
+    &__shell {
+      flex-wrap: nowrap;
+    }
+
+    &__nav {
+      flex: 1 1 auto;
+      order: unset;
+      overflow: visible;
+      flex-basis: auto;
+      width: auto;
+    }
+
+    &__links {
+      flex-wrap: wrap;
+      padding-bottom: 0;
+    }
+
+    &__actions {
+      order: unset;
+    }
+  }
+
+  @media (max-width: 991.98px) {
+    &__shell {
+      row-gap: 12px;
+    }
+
+    &__brand {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: calc(100% - 140px);
+    }
+
+    &__actions {
+      flex: 0 0 auto;
+      margin-left: auto;
+    }
+
+    &__nav {
+      flex: 1 1 100%;
+      order: 3;
+      max-width: 100%;
+      padding-top: 2px;
+    }
+  }
+
+  &__github {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(100, 116, 139, 0.45);
+    color: #f1f5f9 !important;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+
+    .nav-icon {
+      color: #e2e8f0;
+    }
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--robotelos-periwinkle);
+      background: rgba(101, 88, 211, 0.28);
+      color: #fff !important;
+
+      .nav-icon {
+        color: #fff;
+      }
+    }
+  }
+
+  &__github-label {
+    @media (max-width: 1100px) {
+      display: none;
+    }
+  }
+
+  &__cta {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .robotelos-nav-link {
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 12px !important;
+    border-radius: 8px;
+    color: #e2e8f0 !important;
+
+    &:hover,
+    &:focus-visible {
+      color: #fff !important;
+      background: rgba(101, 88, 211, 0.22);
+    }
+
+    &.active,
+    &.show {
+      color: #fff !important;
+      background: rgba(101, 88, 211, 0.38) !important;
+      box-shadow: inset 0 0 0 1px rgba(165, 180, 252, 0.35);
+    }
+  }
+
+  // Desktop: reveal Product / Developers menus on hover (openhands-style); tap toggles on touch.
+  @media (hover: hover) and (min-width: 992px) {
+    .nav-item.dropdown {
+      position: relative;
+
+      &:hover > .dropdown-toggle.robotelos-nav-link,
+      &:focus-within > .dropdown-toggle.robotelos-nav-link {
+        color: #fff !important;
+        background: rgba(101, 88, 211, 0.38) !important;
+        box-shadow: inset 0 0 0 1px rgba(165, 180, 252, 0.35);
+      }
+
+      &:hover > .dropdown-menu,
+      &:focus-within > .dropdown-menu {
+        display: block;
+      }
+
+      .dropdown-menu.robotelos-dropdown {
+        margin-top: 4px;
+        top: 100%;
+
+        &::before {
+          content: "";
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 100%;
+          height: 10px;
+        }
+      }
+    }
+  }
+
+  .robotelos-dropdown__item {
+    min-width: 240px;
+
+    &:hover,
+    &:focus,
+    &:focus-visible,
+    &.active {
+      background: rgba(101, 88, 211, 0.28);
+
+      .robotelos-dropdown__title {
+        color: #fff;
+      }
+
+      .robotelos-dropdown__desc {
+        color: #cbd5e1;
+      }
+
+      .nav-icon {
+        color: #e2e8f0;
+      }
+    }
+  }
+
+  .robotelos-dropdown__tag {
+    color: #e0e7ff;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(165, 180, 252, 0.2);
+  }
+
+  .nav-link--cta,
+  .robotelos-navbar__cta {
+    background: linear-gradient(135deg, var(--robotelos-violet), #5248b8) !important;
+    border: none !important;
+    color: #fff !important;
+    box-shadow: 0 4px 16px -6px rgba(101, 88, 211, 0.55);
+
+    &:hover {
+      background: linear-gradient(135deg, #7c6fe0, var(--robotelos-violet)) !important;
+      color: #fff !important;
+    }
+  }
+}
+
+.robotelos-marketing-page.robotelos-home--premium,
+.robotelos-enterprise.robotelos-home--premium {
+  background: var(--bs-body-bg);
+
+  .hero__cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 16px;
+    align-items: center;
+  }
+
+  .marketing-hero .hero__cta {
+    margin-top: 8px;
+  }
+}

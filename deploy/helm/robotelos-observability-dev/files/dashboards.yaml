@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Mounted beside the dashboard provisioning of grafana/otel-lgtm, not over it.
+apiVersion: 1
+
+providers:
+  - name: robotelos
+    folder: Robotelos
+    folderUid: robotelos
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/robotelos-dashboards

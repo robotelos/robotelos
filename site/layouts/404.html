@@ -1,0 +1,19 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
+  <section class="band band--hero-midnight not-found">
+    <div class="band__inner not-found__grid">
+      <div class="not-found__copy">
+        <p class="eyebrow eyebrow--prompt">404 · Page not found</p>
+        <h1>This page is not here.</h1>
+        <p class="hero__lead">The link may be old, or the page has moved. Start again from one of these.</p>
+        <div class="hero__cta">
+          <a class="btn btn--primary" href="{{ "" | relURL }}">Home</a>
+          <a class="btn" href="{{ "docs/" | relURL }}">Documentation</a>
+          <a class="btn btn--ghost" href="{{ site.Params.github_repo }}/issues" rel="noopener">Report a broken link</a>
+        </div>
+      </div>
+      {{ partial "marketing/robotelos-gopher.html" (dict "pose" "lost" "class" "gopher--lost" "eager" true) }}
+    </div>
+  </section>
+</div>
+{{- end }}

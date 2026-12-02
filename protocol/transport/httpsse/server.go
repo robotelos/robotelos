@@ -1,0 +1,325 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package httpsse binds the message layer to HTTP and Server-Sent Events:
+// a client opens GET /v1/stream (pushes arrive as SSE) and sends each request
+// as POST /v1/rpc, whose body is the response (proposal section 12.3).
+package httpsse
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/transport"
+)
+
+// ConnectionHeader names the connection a POST belongs to.
+const ConnectionHeader = "Robotelos-Connection"
+
+// Authenticator maps an HTTP request to a principal. A false result yields 401.
+type Authenticator func(r *http.Request) (server.Principal, bool)
+
+// BearerTokens authenticates by a static map from bearer token to principal.
+func BearerTokens(tokens map[string]server.Principal) Authenticator {
+	return func(r *http.Request) (server.Principal, bool) {
+		const prefix = "Bearer "
+		h := r.Header.Get("Authorization")
+		if len(h) <= len(prefix) || h[:len(prefix)] != prefix {
+			return server.Principal{}, false
+		}
+		p, ok := tokens[h[len(prefix):]]
+		return p, ok
+	}
+}
+
+// Handler serves the HTTP+SSE binding of an MCoP server.
+type Handler struct {
+	srv  *server.Server
+	auth Authenticator
+	mux  *http.ServeMux
+
+	mu    sync.Mutex
+	conns map[string]*serverConn
+
+	// streamMaxAge, when positive, ends every SSE stream after that long. The
+	// client reconnects and resumes from its cursor. This keeps proxies and load
+	// balancers from holding connections forever and exercises resume constantly.
+	streamMaxAge time.Duration
+
+	// pingEvery is how often an idle stream gets a comment line, and writeTimeout how
+	// long one write to the client may take. A client whose TCP connection lives but
+	// that no longer reads would otherwise block the stream, and with it the delivery
+	// to that session, for ever.
+	pingEvery, writeTimeout time.Duration
+}
+
+// Defaults of the stream's ping and write limit.
+const (
+	DefaultPingInterval = 15 * time.Second
+	DefaultWriteTimeout = 10 * time.Second
+)
+
+// SetKeepAlive sets the interval of the idle ping and the limit for one write to the
+// client; zero or less selects the default. Call it before serving.
+func (h *Handler) SetKeepAlive(pingEvery, writeTimeout time.Duration) {
+	h.pingEvery, h.writeTimeout = pingEvery, writeTimeout
+}
+
+// SetStreamMaxAge makes the server close each SSE stream after d (0 disables).
+// Call it before serving.
+func (h *Handler) SetStreamMaxAge(d time.Duration) { h.streamMaxAge = d }
+
+// NewHandler returns the binding's http.Handler.
+func NewHandler(srv *server.Server, auth Authenticator) *Handler {
+	h := &Handler{
+		srv: srv, auth: auth, mux: http.NewServeMux(), conns: map[string]*serverConn{},
+		pingEvery: DefaultPingInterval, writeTimeout: DefaultWriteTimeout,
+	}
+	h.mux.HandleFunc("GET /v1/stream", h.stream)
+	h.mux.HandleFunc("POST /v1/rpc", h.rpc)
+	return h
+}
+
+// ServeHTTP implements http.Handler.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+
+// serverConn adapts one SSE stream plus its POSTs to transport.Conn.
+type serverConn struct {
+	principal server.Principal
+	in        chan []byte
+	out       chan []byte
+	done      chan struct{}
+	once      sync.Once
+
+	mu      sync.Mutex
+	pending map[string]chan []byte
+}
+
+func newServerConn(p server.Principal) *serverConn {
+	return &serverConn{
+		principal: p,
+		in:        make(chan []byte, 64),
+		out:       make(chan []byte, 256),
+		done:      make(chan struct{}),
+		pending:   map[string]chan []byte{},
+	}
+}
+
+// Send routes a response to the POST waiting for it and everything else to the stream.
+func (c *serverConn) Send(ctx context.Context, msg []byte) error {
+	var env protocol.Envelope
+	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" && env.ID != "" {
+		c.mu.Lock()
+		ch := c.pending[env.ID]
+		delete(c.pending, env.ID)
+		c.mu.Unlock()
+		if ch != nil {
+			ch <- append([]byte(nil), msg...)
+			return nil
+		}
+	}
+	select {
+	case c.out <- append([]byte(nil), msg...):
+		return nil
+	case <-c.done:
+		return transport.ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *serverConn) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case m := <-c.in:
+		return m, nil
+	case <-c.done:
+		return nil, transport.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *serverConn) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return nil
+}
+
+func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.auth(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	conn := newServerConn(p)
+	id := protocol.NewID("cn")
+	h.mu.Lock()
+	h.conns[id] = conn
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.conns, id)
+		h.mu.Unlock()
+		_ = conn.Close()
+	}()
+
+	// write sends one chunk within the write limit. A client that stopped reading makes
+	// it fail, and the stream ends; the client reconnects and resumes from its cursor.
+	rc := http.NewResponseController(w)
+	write := func(format string, args ...any) error {
+		if h.writeTimeout > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(h.writeTimeout)) // not every writer supports it
+		}
+		if _, err := fmt.Fprintf(w, format, args...); err != nil {
+			return err
+		}
+		fl.Flush()
+		return nil
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if write("event: connection\ndata: {\"connection_id\":%q}\n\n", id) != nil {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go func() {
+		_ = h.srv.Serve(server.WithTrace(server.WithTransport(ctx, "sse"), r.Header.Get("traceparent"), r.Header.Get("tracestate")), conn, p)
+		cancel()
+	}()
+
+	ping := time.NewTicker(h.pingEvery)
+	defer ping.Stop()
+	var rotate <-chan time.Time
+	if h.streamMaxAge > 0 {
+		t := time.NewTimer(h.streamMaxAge)
+		defer t.Stop()
+		rotate = t.C
+	}
+	for {
+		select {
+		case msg := <-conn.out:
+			if write("data: %s\n\n", msg) != nil {
+				return
+			}
+		case <-ping.C:
+			if write(": ping\n\n") != nil {
+				return
+			}
+		case <-rotate:
+			return
+		case <-ctx.Done():
+			return
+		case <-conn.done:
+			return
+		}
+	}
+}
+
+func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.auth(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	h.mu.Lock()
+	conn := h.conns[r.Header.Get(ConnectionHeader)]
+	h.mu.Unlock()
+	if conn == nil || conn.principal.ID != p.ID {
+		http.Error(w, "unknown connection", http.StatusNotFound)
+		return
+	}
+	maxBytes := h.srv.Limits().MaxMessageBytes
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(maxBytes)))
+	if err != nil {
+		http.Error(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	var env protocol.Envelope
+	if json.Unmarshal(body, &env) != nil || env.ID == "" {
+		http.Error(w, "malformed request", http.StatusBadRequest)
+		return
+	}
+	if tp := r.Header.Get("traceparent"); tp != "" && env.Trace == nil {
+		env.Trace = &protocol.Trace{Traceparent: tp, Tracestate: r.Header.Get("tracestate")}
+		if b, err := json.Marshal(env); err == nil {
+			body = b
+		}
+	}
+	ch := make(chan []byte, 1)
+	conn.mu.Lock()
+	conn.pending[env.ID] = ch
+	conn.mu.Unlock()
+	drop := func() {
+		conn.mu.Lock()
+		delete(conn.pending, env.ID)
+		conn.mu.Unlock()
+	}
+	select {
+	case conn.in <- body:
+	case <-conn.done:
+		drop()
+		http.Error(w, "connection closed", http.StatusGone)
+		return
+	case <-r.Context().Done():
+		drop()
+		return
+	}
+	select {
+	case resp := <-ch:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(resp)
+	case <-conn.done:
+		http.Error(w, "connection closed", http.StatusGone)
+	case <-r.Context().Done():
+		drop()
+	}
+}
+
+// readEvents parses an SSE stream, calling fn with each event name and data.
+func readEvents(r io.Reader, fn func(event, data string) bool) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
+	var event, data string
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "":
+			if data != "" && !fn(event, data) {
+				return nil
+			}
+			event, data = "", ""
+		case line[0] == ':':
+		case len(line) > 6 && line[:6] == "event:":
+			event = trimSpace(line[6:])
+		case len(line) > 5 && line[:5] == "data:":
+			if data != "" {
+				data += "\n"
+			}
+			data += trimSpace(line[5:])
+		}
+	}
+	return sc.Err()
+}
+
+func trimSpace(s string) string {
+	if s != "" && s[0] == ' ' {
+		return s[1:]
+	}
+	return s
+}

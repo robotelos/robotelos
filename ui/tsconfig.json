@@ -1,0 +1,66 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ],
+      "@robotelos/application/agent-release-comparison": [
+        "./lib/robotelos-application/agent-release-comparison/index.ts"
+      ],
+      "@robotelos/application/context-contract": [
+        "./lib/robotelos-application/context-contract/index.ts"
+      ],
+      "@robotelos/application/prompt": [
+        "./lib/robotelos-application/prompt/index.ts"
+      ],
+      "@robotelos/domain": [
+        "./lib/robotelos-domain/index.ts"
+      ],
+      "@robotelos/domain/model-capabilities": [
+        "./lib/robotelos-domain/model-capabilities/index.ts"
+      ],
+      "@robotelos/domain/prompt": [
+        "./lib/robotelos-domain/prompt/model.ts"
+      ],
+      "@robotelos/sdk": [
+        "./lib/robotelos-sdk/index.ts"
+      ],
+      "~/*": [
+        "./*",
+        "./app/*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    ".next/types/**/*.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

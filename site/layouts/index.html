@@ -1,0 +1,9 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-home--premium">
+  {{ partial "home/premium-sections.html" . }}
+</div>
+{{- $tabs := resources.Get "js/dev-tabs.js" | minify | fingerprint -}}
+{{- $copy := resources.Get "js/dev-copy.js" | minify | fingerprint -}}
+<script src="{{ $tabs.RelPermalink }}" defer></script>
+<script src="{{ $copy.RelPermalink }}" defer></script>
+{{- end }}

@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package transport defines the seam between the message layer and a
+// concrete transport (proposal section 12), and an in-memory transport.
+package transport
+
+import (
+	"context"
+	"io"
+	"sync"
+)
+
+// ErrClosed is returned by Send and Recv after the connection closed.
+var ErrClosed = io.EOF
+
+// Conn carries whole, bounded messages in order between two peers. Send is
+// safe for concurrent use. Recv has a single reader. Close is idempotent and
+// makes the peer's Recv return ErrClosed after queued messages are read.
+type Conn interface {
+	Send(ctx context.Context, msg []byte) error
+	Recv(ctx context.Context) ([]byte, error)
+	Close() error
+}
+
+type pipeEnd struct {
+	in   chan []byte
+	out  chan []byte
+	done chan struct{}
+	peer *pipeEnd
+	once sync.Once
+}
+
+// Pipe returns two connected in-memory Conns.
+func Pipe() (Conn, Conn) {
+	a := &pipeEnd{in: make(chan []byte, 64), done: make(chan struct{})}
+	b := &pipeEnd{in: make(chan []byte, 64), done: make(chan struct{})}
+	a.out, b.out = b.in, a.in
+	a.peer, b.peer = b, a
+	return a, b
+}
+
+func (p *pipeEnd) Send(ctx context.Context, msg []byte) error {
+	select {
+	case <-p.done:
+		return ErrClosed
+	case <-p.peer.done:
+		return ErrClosed
+	default:
+	}
+	cp := append([]byte(nil), msg...)
+	select {
+	case p.out <- cp:
+		return nil
+	case <-p.done:
+		return ErrClosed
+	case <-p.peer.done:
+		return ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *pipeEnd) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case m := <-p.in:
+		return m, nil
+	default:
+	}
+	select {
+	case m := <-p.in:
+		return m, nil
+	case <-p.done:
+		return nil, ErrClosed
+	case <-p.peer.done:
+		select {
+		case m := <-p.in:
+			return m, nil
+		default:
+			return nil, ErrClosed
+		}
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (p *pipeEnd) Close() error {
+	p.once.Do(func() { close(p.done) })
+	return nil
+}

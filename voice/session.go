@@ -1,0 +1,310 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package voice
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol/client"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
+)
+
+// Conversation is the part of a protocol conversation the gateway uses. *robotelos.Conversation
+// implements it.
+type Conversation interface {
+	Send(ctx context.Context, text string, opts ...robotelos.SendOption) error
+	Next(ctx context.Context) (client.Message, error)
+}
+
+// ChoiceReporter is optionally implemented by a Conversation that knows which choices the person can still answer; *robotelos.Conversation
+// implements it. A session with barge-in calls both from the goroutine that calls Next, at every message. While a choice is open the
+// agent's speech is neither paused nor interrupted. Without it the session knows of no choice.
+type ChoiceReporter interface {
+	// CatchUp takes what the server has sent, waiting up to wait for it; robotelos.ErrNotCaughtUp means that was not enough.
+	CatchUp(ctx context.Context, wait time.Duration) error
+	// OpenChoices lists the choices the person may still answer, as far as what was taken says.
+	OpenChoices() []robotelos.OpenChoice
+}
+
+// Session is one call joined to one conversation. The person's speech becomes messages of
+// the conversation as that person; the agent's messages are spoken and shown as captions.
+// What happens in the conversation is the truth: the captions of both sides come from the
+// committed messages, so the call and any other client of the same person show the same.
+type Session struct {
+	Conversation Conversation
+	STT          STT
+	TTS          TTS
+	Transport    Transport
+	STTOptions   STTOptions
+	TTSOptions   TTSOptions
+	// Quiet is the silence that ends a turn; zero selects DefaultQuiet.
+	Quiet time.Duration
+	// Grace is how long a call with nobody in it is kept, so that a person who drops and
+	// returns finds the same session; zero selects DefaultGrace. JoinTimeout is how long the
+	// session waits for the first person; zero selects DefaultJoinTimeout. Both apply only to a
+	// Transport that implements PeopleReporter.
+	Grace       time.Duration
+	JoinTimeout time.Duration
+	Log         *slog.Logger
+	// Timeline, when set, records when the stages of each turn were reached (see Timeline).
+	Timeline *Timeline
+	// BargeIn holds the agent's speech in a playout, so that the person's speech pauses and interrupts it (see bargeTrigger). Off, each
+	// message goes to the call as it is synthesized. With it, typed text of the person interrupts too, a reply to an earlier message is only
+	// captioned after an interrupt, and an open choice stops all of this (see admit and ChoiceReporter).
+	BargeIn bool
+
+	mu           sync.Mutex // see bargein.go
+	epoch        uint64
+	po           *playout      // nil without barge-in
+	trigger      *bargeTrigger // nil without barge-in
+	queued       chan spoken
+	cancelSpeech context.CancelFunc
+	own          []ownMessage // the person's latest messages, with barge-in
+	afterStamp   func()       // test hook
+	// beforeInterrupt is a test hook between the trigger's decision on a transcript and the interrupt.
+	beforeInterrupt func()
+}
+
+// Defaults of Session.Grace and Session.JoinTimeout.
+const (
+	DefaultGrace       = 15 * time.Second
+	DefaultJoinTimeout = 2 * time.Minute
+)
+
+// watchPeople closes gone when nobody has come within joinTimeout, or when the last person has
+// been away for grace.
+func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}) {
+	timer := time.NewTimer(joinTimeout)
+	defer timer.Stop()
+	seen := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case n, ok := <-people:
+			switch {
+			case !ok:
+				return
+			case n > 0:
+				seen = true
+				timer.Stop()
+			case seen:
+				timer.Reset(grace)
+			}
+		case <-timer.C:
+			close(gone)
+			return
+		}
+	}
+}
+
+// Run joins the call and carries the conversation until ctx ends, the call ends or speech
+// recognition fails. It returns nil when the call ends or ctx ends.
+func (s *Session) Run(ctx context.Context) error {
+	log := s.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	if err := s.Transport.Join(ctx); err != nil {
+		return fmt.Errorf("voice: join the call: %w", err)
+	}
+	defer func() { _ = s.Transport.Close() }()
+	stt, err := s.STT.Open(ctx, s.STTOptions)
+	if err != nil {
+		return fmt.Errorf("voice: open speech recognition: %w", err)
+	}
+	defer func() { _ = stt.Close() }()
+
+	var wg sync.WaitGroup
+	gone := make(chan struct{})
+	if pr, ok := s.Transport.(PeopleReporter); ok {
+		grace, joinTimeout := s.Grace, s.JoinTimeout
+		if grace <= 0 {
+			grace = DefaultGrace
+		}
+		if joinTimeout <= 0 {
+			joinTimeout = DefaultJoinTimeout
+		}
+		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone) })
+	}
+	fail := make(chan error, 4)
+	report := func(err error) {
+		select {
+		case fail <- err:
+		default:
+		}
+	}
+
+	// With barge-in the agent's speech goes through a playout, and what the person says can pause and interrupt it.
+	speak := make(chan spoken, speakQueue) // agent messages that wait to be spoken
+	var played chan awaited                // set with barge-in, as is trigger
+	var trigger *bargeTrigger
+	if s.BargeIn {
+		po := newPlayout(s.Transport)
+		trigger = newBargeTrigger(po, s.Timeline, log)
+		s.mu.Lock()
+		s.po, s.queued, s.trigger = po, speak, trigger
+		s.mu.Unlock()
+		played = make(chan awaited, speakQueue)
+		wg.Go(func() { po.run(ctx) })
+		wg.Go(func() { s.recordPlayback(ctx, played, log) })
+		wg.Go(func() { watchSpeech(ctx, trigger, stt) })
+	}
+
+	// Audio from the call to the recognizer. The call's receive loop must never wait for
+	// the network, so audio goes through a bounded queue and an overflow drops audio.
+	audio := make(chan []int16, 512)
+	s.Transport.SetAudioHandler(func(pcm []int16) {
+		if trigger != nil {
+			trigger.audio(time.Now(), pcm) // here, so that the pause is set before the audio waits for anything
+		}
+		cp := append([]int16(nil), pcm...)
+		select {
+		case audio <- cp:
+		default:
+			log.Warn("voice: audio dropped, recognition is behind")
+		}
+	})
+	wg.Go(func() {
+		meter := newMeter(time.Now())
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-tick.C:
+				meter.report(now, log)
+			case pcm := <-audio:
+				meter.add(pcm, log)
+				if err := stt.Write(pcm); err != nil {
+					report(fmt.Errorf("voice: send audio to recognition: %w", err))
+					return
+				}
+			}
+		}
+	})
+
+	// What the recognizer hears: interim lines are captions only; a finished turn becomes a
+	// message of the conversation.
+	turns := &TurnBuilder{Quiet: s.Quiet, OnTurn: func(text string) {
+		s.Timeline.TurnSent()
+		log.Info("voice: sending the turn", "chars", len(text))
+		if err := s.Conversation.Send(ctx, text); err != nil && ctx.Err() == nil {
+			log.Warn("voice: the turn could not be sent", "error", err)
+		}
+	}}
+	defer turns.Stop()
+	wg.Go(func() {
+		for tr := range stt.Transcripts() {
+			if tr.Final && tr.Text != "" {
+				log.Info("voice: heard", "text", tr.Text)
+				s.Timeline.FinalTranscript()
+			}
+			// Before the caption and the turn: the agent goes quiet without waiting for either.
+			if trigger != nil {
+				if at, cut := trigger.transcript(time.Now(), tr); cut {
+					if s.beforeInterrupt != nil {
+						s.beforeInterrupt()
+					}
+					if s.interrupt() {
+						s.Timeline.interruptedAfter(at.turn, at.after)
+						log.Info("voice: the person interrupted the agent")
+					}
+				}
+			}
+			if !tr.Final && tr.Text != "" {
+				_ = s.Transport.SendCaption(Caption{Role: "user", Text: tr.Text})
+			}
+			turns.Add(tr)
+		}
+		if ctx.Err() == nil {
+			report(errors.New("voice: speech recognition ended"))
+		}
+	})
+
+	// What the conversation says, in order: captions for both sides, speech for the agent.
+	var choices ChoiceReporter // only asked with barge-in
+	if trigger != nil {
+		choices, _ = s.Conversation.(ChoiceReporter)
+	}
+	wg.Go(func() {
+		for {
+			m, err := s.Conversation.Next(ctx)
+			var next spoken
+			var say bool
+			if err == nil {
+				next, say, err = s.admit(ctx, trigger, choices, m, log)
+			}
+			if err != nil {
+				if ctx.Err() == nil {
+					report(fmt.Errorf("voice: read the conversation: %w", err))
+				}
+				return
+			}
+			switch {
+			case m.Mine:
+				_ = s.Transport.SendCaption(Caption{Role: "user", Text: m.Text, Final: true})
+			case say:
+				_ = s.Transport.SendCaption(Caption{Role: "agent", Text: m.Text, Final: true})
+				next.turn = s.Timeline.AgentReply()
+				select {
+				case speak <- next:
+				case <-ctx.Done():
+					return
+				}
+			case m.Text != "":
+				_ = s.Transport.SendCaption(Caption{Role: "agent", Text: m.Text, Final: true})
+			}
+		}
+	})
+	wg.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case next := <-speak:
+				if played != nil {
+					s.speakBuffered(ctx, next, played, log)
+					trigger.settled(next.epoch) // it is in the playout now, or dropped
+					continue
+				}
+				started := time.Now()
+				log.Info("voice: speaking", "chars", len(next.text))
+				s.Timeline.SpeakStarted(next.turn)
+				play := func(pcm []int16) error {
+					s.Timeline.FirstAudio(next.turn)
+					return s.Transport.Play(pcm)
+				}
+				if err := s.TTS.Synthesize(ctx, next.text, s.TTSOptions, play); err != nil && ctx.Err() == nil {
+					log.Warn("voice: the agent's message could not be spoken", "error", err)
+				} else if ctx.Err() == nil {
+					s.Timeline.Spoken(next.turn)
+					log.Info("voice: spoke", "took", time.Since(started).Round(time.Millisecond).String())
+				}
+			}
+		}
+	})
+
+	var result error
+	select {
+	case <-ctx.Done():
+	case <-s.Transport.Done():
+	case <-gone:
+		log.Info("voice: nobody is in the call any more, ending the session")
+	case result = <-fail:
+	}
+	cancel()
+	turns.Flush()
+	wg.Wait()
+	return result
+}

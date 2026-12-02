@@ -1,0 +1,18 @@
+{
+  "id": "hangup-rejoin",
+  "version": 1,
+  "use_case": "the customer hangs up and calls again; the conversation goes on",
+  "goal": "the second call continues the same conversation",
+  "persona": {"name": "Alice"},
+  "start": {"say": "Book a table for two", "intent": "work"},
+  "branches": [
+    {"id": "hangup", "when": {"after_agent_message": 1}, "then": {"hangup": true}},
+    {"id": "back", "when": {"after_agent_message": 1}, "then": {"rejoin": true}},
+    {"id": "again", "when": {"after_agent_message": 1}, "then": {"say": "and a window seat", "intent": "chat"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 2},
+    {"kind": "agent_said", "value": "You said: and a window seat"}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 90}
+}

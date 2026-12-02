@@ -1,0 +1,104 @@
+{
+  "pageTitle": "Dashboard",
+  "pageDescription": "Übersicht Ihrer ROBOTELOS-Plattform",
+  "dashboardAnalyticsAgentLabel": "Agent",
+  "dashboardAnalyticsVersionLabel": "Version",
+  "dashboardAgentReleaseAll": "Alle Agenten & Releases",
+  "dashboardAnalyticsEnvironmentLabel": "Umgebung",
+  "dashboardEnvironmentAll": "Alle Umgebungen",
+  "dashboardEnvironmentUnknown": "Unbekannt / nicht gesetzt",
+  "dashboardAnalyticsTrafficLabel": "Traffic",
+  "dashboardTrafficLive": "Nur Live",
+  "dashboardTrafficTest": "Nur Test",
+  "dashboardTrafficAll": "Gesamter Traffic",
+  "dashboardWorkflowExecutionsTitle": "Workflow-Ausführungen",
+  "dashboardWorkflowExecutionsDescription": "Abgeschlossene Workflow-Läufe im gewählten Zeitraum",
+  "dashboardWorkflowExecutionsTrendTitle": "Trend Workflow-Ausführungen",
+  "dashboardWorkflowExecutionsTrendDescription": "Ausführungsvolumen im gewählten Zeitraum",
+  "dashboardWorkflowExecutionsEmpty": "Workflow-Läufe erscheinen hier, sobald ein Workflow läuft.",
+  "dashboardWorkflowExecutionOverviewTitle": "Übersicht Workflow-Ausführungen",
+  "dashboardWorkflowExecutionOverviewDescription": "Metriken pro Workflow im gewählten Zeitraum",
+  "publisherDashboard": {
+    "title": "Kunden",
+    "description": "Die Kunden, die Ihre Agenten nutzen, Ihre Angebote und wie ihre Anmeldungen laufen.",
+    "activeParties": "Aktive Kunden",
+    "productOfferings": "Angebote: veröffentlicht / Entwurf",
+    "tokenExchanges": "Kunden-Anmeldungen (24 h)",
+    "exchangeSuccessRate": "Erfolgsquote der Anmeldungen (24 h)",
+    "visibleToOwnersAndMaintainers": "Nur für Inhaber und Maintainer sichtbar",
+    "viewProductOfferings": "Angebote ansehen",
+    "viewParties": "Kunden ansehen",
+    "configureAuth": "Kunden-Anmeldung einrichten",
+    "noSignInsYet": "Noch hat sich kein Kunde angemeldet.",
+    "unavailable": "Konnte gerade nicht gelesen werden"
+  },
+  "dashboardOverview": {
+    "conversations": {
+      "title": "Gespräche",
+      "definition": "Gespräche mit Aktivität im Zeitraum."
+    },
+    "resolved": {
+      "title": "Ohne Person gelöst",
+      "definition": "Anteil der Gespräche, die der Agent allein abgeschlossen hat."
+    },
+    "handedOver": {
+      "title": "Übergeben",
+      "definition": "Anteil der Gespräche, die an eine Person übergeben wurden."
+    },
+    "answerTime": {
+      "title": "Antwortzeit",
+      "definition": "Durchschnittliche Zeit, die ein Agent für eine Antwort braucht."
+    },
+    "unavailable": {
+      "needsOutcomes": "Braucht Gesprächsergebnisse, die noch nicht erfasst werden.",
+      "noData": "Erscheint, sobald Ihre Agenten Gespräche führen.",
+      "queryFailed": "Konnte gerade nicht gelesen werden. Das ist keine Null – bitte versuchen Sie es gleich noch einmal."
+    },
+    "changeAgainstPrevious": "{{change}} gegenüber dem vorigen Zeitraum",
+    "viewConversations": "Gespräche ansehen",
+    "tabs": {
+      "overview": "Übersicht",
+      "quality": "Qualität",
+      "speed": "Tempo und Kosten",
+      "customers": "Kunden",
+      "adoption": "Nutzung"
+    },
+    "emptyAction": "Einen Agenten ausprobieren",
+    "noChange": {
+      "noneBefore": "Im vorigen Zeitraum gab es keine Gespräche zum Vergleich.",
+      "notLoaded": "Die Änderung gegenüber dem vorigen Zeitraum wird noch nicht gezeigt."
+    },
+    "tone": {
+      "good": "besser",
+      "bad": "schlechter"
+    },
+    "viewConversationsFor": "Die Gespräche hinter {{metric}} ansehen",
+    "agents": {
+      "title": "Agenten",
+      "description": "Wie jeder Agent in diesem Zeitraum abgeschnitten hat.",
+      "agent": "Agent",
+      "conversations": "Gespräche",
+      "tokens": "Verbrauchte Tokens",
+      "answerTime": "Antwortzeit"
+    },
+    "trend": {
+      "title": "Gespräche im Verlauf",
+      "description": "Gespräche pro Tag in diesem Zeitraum."
+    }
+  },
+  "dashboardEmpty": {
+    "conversations": "Gespräche erscheinen hier, sobald Ihre Agenten welche führen.",
+    "tools": "Die Tools Ihrer Agenten erscheinen hier, sobald sie laufen.",
+    "toolErrors": "Tool-Fehler erscheinen hier, sobald Ihre Agenten Tools aufrufen.",
+    "conversationDepth": "Wie lang Gespräche laufen, erscheint hier, sobald es welche gibt.",
+    "answerTimes": "Antwortzeiten erscheinen hier, sobald Ihre Agenten antworten.",
+    "agents": "Ihre Agenten erscheinen hier, sobald sie Gespräche führen.",
+    "skills": "Die Skills Ihrer Agenten erscheinen hier, sobald sie laufen.",
+    "tokens": "Der Token-Verbrauch erscheint hier, sobald agent-runtime Gespräche verarbeitet.",
+    "tokensByModel": "Der Token-Verbrauch je Modell erscheint hier, sobald Ihre Agenten antworten.",
+    "channels": "Kanäle erscheinen hier, sobald Ihre Agenten Gespräche führen.",
+    "environments": "Umgebungen erscheinen hier, sobald Ihre Agenten Gespräche führen.",
+    "filtered": "Nichts passt zu diesen Filtern in diesem Zeitraum.",
+    "clearFilters": "Filter zurücksetzen"
+  }
+}

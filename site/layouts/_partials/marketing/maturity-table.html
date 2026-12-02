@@ -1,0 +1,31 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Table of data/maturity.yaml entries. Pass a slice of keys, or nothing for all
+entries grouped by level.
+*/ -}}
+{{- $keys := . -}}
+{{- if not $keys -}}
+  {{- $keys = slice -}}
+  {{- range $lvl := slice "available" "experimental" "planned" -}}
+    {{- range $k, $v := site.Data.maturity.items -}}
+      {{- if eq $v.level $lvl -}}{{- $keys = $keys | append $k -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+<div class="maturity-table">
+  <table>
+    <thead><tr><th scope="col">Capability</th><th scope="col">Status</th><th scope="col">What it means today</th></tr></thead>
+    <tbody>
+      {{- range $keys -}}
+      {{- $item := index site.Data.maturity.items . -}}
+      <tr>
+        <th scope="row">{{ $item.name }}</th>
+        <td>{{ partial "marketing/maturity.html" . }}</td>
+        <td>{{ $item.note }}</td>
+      </tr>
+      {{- end -}}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,16 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Shown under the title of a documentation page that sets maturity: KEY in its front matter.
+KEY is an entry of data/maturity.yaml, the same source as the badges on the marketing pages.
+*/ -}}
+{{- with .Params.maturity }}
+{{- $item := index site.Data.maturity.items . -}}
+{{- if not $item -}}{{- errorf "docs: unknown maturity key %q in %s" . $.File.Path -}}{{- end }}
+{{- $level := index site.Data.maturity.levels $item.level }}
+<p class="page-maturity page-maturity--{{ $item.level }}">
+  <span class="page-maturity__badge">{{ $level.label }}</span>
+  <span class="page-maturity__note">{{ $item.note }} <a href="{{ "docs/overview/status/" | relURL }}">What works today</a></span>
+</p>
+{{- end }}

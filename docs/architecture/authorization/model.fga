@@ -1,0 +1,172 @@
+# Status: PROPOSED. Target relationship semantics, not used by the product. See MODEL.md.
+# Lines under "# PROPOSED" have no counterpart in the code; everything else mirrors it.
+model
+  schema 1.1
+
+type user
+
+# PROPOSED
+type service_account
+
+# The agent as a resource and as a conversation participant.
+type agent
+  relations
+    define account: [account]
+    # Exactly one of team_scope and personal_owner is written (agents.scope and agents.owner_user_id).
+    define team_scope: [user:*, service_account:*]
+    define personal_owner: [user]
+    # agents.visibility "public" (ADR 0023; not enforced by the code yet).
+    define public: [user:*]
+    define in_scope: team_scope or personal_owner
+    define can_read: in_scope and agents_read from account
+    # Also covers delete (migration 20261119130000).
+    define can_update: in_scope and agents_update from account
+    # PROPOSED: the invoke right on this agent. Members only for now: "from account" has no path for end users.
+    define can_invoke: in_scope and agents_invoke from account
+    # PROPOSED where it asks the invoke right: the code has no per-user check for addressing.
+    define can_address: can_invoke and public
+    # PROPOSED: this agent is the acting agent ("self" is a reserved word). The tuple's condition context names its own object.
+    define itself: [user:* with bound_to_agent]
+
+# PROPOSED: one execution or task, a grant subject.
+type task
+
+# PROPOSED: a fleet workload, related to its own fleet only.
+type fleet
+  relations
+    define workload: [fleet]
+    define can_sync: workload
+
+type account
+  relations
+    define owner: [user, service_account]
+    define maintainer: [user, service_account]
+    define developer: [user, service_account]
+    define reporter: [user, service_account]
+    define operator: [user, service_account]
+    # PROPOSED: the tasks that run in this account.
+    define executes: [task]
+
+    define admin: owner or maintainer
+    define author: admin or developer
+    define member: author or reporter or operator
+
+    # role_permissions of db/control/migrations; "." of a permission name is "_" here.
+    define agents_read: member
+    # PROPOSED: the invoke right (agents.invoke). The default holders are NOT agreed: all five roles matches
+    # today's code, which has no per-user check, but it includes reporter and operator.
+    define agents_invoke: member
+    define deployments_read: member
+    define promotions_read: member
+    define models_read: member
+    define prompts_read: member
+    define skills_read: member
+    define mcp_read: member
+    define personas_read: member
+    define tests_read: member
+    define channels_read: member
+
+    define agents_create: author
+    define agents_update: author
+    define versions_publish: author
+    define agents_deploy: author
+    define evaluations_record: author
+    define promotions_request: author
+    define prompts_manage: author
+    define skills_manage: author
+    define mcp_manage: author
+    define personas_manage: author
+    define tests_manage: author
+    define invites_manage: author
+
+    define promotions_review: admin
+    define deployments_manage: admin
+    define environments_manage: admin
+    define audit_read: admin
+    define models_manage: admin
+    define channels_manage: admin
+
+type mcp_server
+  relations
+    define account: [account]
+    define can_read: mcp_read from account
+    # Managing a server, and the Control API's test call of a tool, stay with authors.
+    define can_manage: mcp_manage from account
+    # PROPOSED: a tool call in a run asks the invoke right in the server's account. This is one term only:
+    # a call also needs the invoke right on the agent (release_capability) and a task grant.
+    define can_run: agents_invoke from account
+
+type tool
+  relations
+    define server: [mcp_server]
+    define can_run: can_run from server
+
+# PROPOSED: one entry "<release>/<tool>" of an agent release.
+type release_capability
+  relations
+    # The agent of the release.
+    define agent: [agent]
+    define tool: [tool]
+    define listed: [user:*]
+    define runnable: can_run from tool and can_invoke from agent
+    define acts_as: itself from agent
+
+# PROPOSED: the grant of one task for one tool, object id "<task>/<tool>". The checked user is the invoking user.
+type task_grant
+  relations
+    define capability: [release_capability]
+    # A grant has either root or one parent grant (of the parent task, for the same tool).
+    define root: [user:*]
+    define parent: [task_grant]
+    define holder: [user with unexpired]
+    define actor: [user with bound_to_agent]
+    # What a grant may pass on: never more than its parent passes on.
+    define delegable: holder and listed from capability and runnable from capability and (root or delegable from parent)
+    # Only the agent that owns the capability uses it. Not part of delegable: a parent's agent is not the child's.
+    define can_invoke: delegable and actor and acts_as from capability
+
+# Roles of protocol/server/participants.go. Only joined participants have a tuple.
+type conversation
+  relations
+    define owner: [user]
+    define member: [user]
+    define guest: [user]
+    define observer: [user]
+    define participant: [agent]
+    define can_read: owner or member or guest or observer or participant
+    define can_send: owner or member or guest or participant
+    define can_manage: owner
+
+# An approval or input obligation; responders are fixed when it is raised.
+type obligation
+  relations
+    define conversation: [conversation]
+    define responder: [user]
+    define can_answer: responder and can_read from conversation
+
+# PROPOSED: does not exist in the code.
+type shared_memory
+  relations
+    define account: [account]
+    define conversation: [conversation]
+    define task_scope: [task]
+    define can_read: (can_read from conversation and member from account) or (task_scope and executes from account)
+    define can_write: (can_send from conversation and member from account) or (task_scope and executes from account)
+
+# PROPOSED: does not exist in the code.
+type artifact
+  relations
+    define account: [account]
+    define conversation: [conversation]
+    define task_scope: [task]
+    define can_read: (can_read from conversation and member from account) or (task_scope and executes from account)
+    define can_write: (can_send from conversation and member from account) or (task_scope and executes from account)
+
+# The application supplies current_time and acting_agent from trusted state, never from a model or a caller.
+condition unexpired(current_time: timestamp, expires_at: timestamp) {
+  current_time < expires_at
+}
+
+condition bound_to_agent(acting_agent: string, bound_agent: string) {
+  acting_agent == bound_agent
+}

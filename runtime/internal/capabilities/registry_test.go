@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package capabilities_test
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/robotelos/robotelos/runtime/internal/capabilities"
+	"github.com/robotelos/robotelos/runtime/internal/planning/inputschema"
+)
+
+func TestTheCatalogHoldsTheDomainCapabilitiesAndTheyAreWellFormed(t *testing.T) {
+	reg := capabilities.Registry()
+	def, ok := reg.Lookup(capabilities.ReminderCreate)
+	if !ok {
+		t.Fatalf("%s must be in the catalog", capabilities.ReminderCreate)
+	}
+	if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
+		t.Errorf("a reminder is an effect that is safe to repeat under its key, with an outcome: %+v", def)
+	}
+	// What the planner is told to produce can be produced: an input built from the schema is valid.
+	if issues := inputschema.Validate(def.InputSchema, inputschema.Example(def.InputSchema)); len(issues) != 0 {
+		t.Errorf("the example of the input schema must pass it: %v", issues)
+	}
+	if !slices.Contains(def.Internal, "reminder_id") {
+		t.Errorf("the identifier of a reminder is for the system, not for the person: %v", def.Internal)
+	}
+	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.TaxiBook}) {
+		t.Errorf("ids %v", got)
+	}
+	// The input says when in the local time of the account, never as an instant.
+	var props map[string]any
+	raw, _ := json.Marshal(def.InputSchema["properties"])
+	_ = json.Unmarshal(raw, &props)
+	if at, _ := props["at"].(map[string]any); at["format"] != "local-date-time" {
+		t.Errorf("the time of a reminder is a local date and time: %v", at)
+	}
+}
+
+// The authoring capability is not part of the product catalog every agent plans with: an engine offers it only when the
+// operator gave it a Control API and a key (ADR-MA-004: capabilities are offered, not assumed).
+func TestTheAuthoringCapabilityIsWellFormedAndNotInTheDefaultCatalog(t *testing.T) {
+	if _, ok := capabilities.Registry().Lookup(capabilities.AgentCreateDraft); ok {
+		t.Fatal("agent.create_draft is in the default catalog")
+	}
+	def := capabilities.AgentCreateDraftDef()
+	if def.ID != capabilities.AgentCreateDraft || def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
+		t.Fatalf("def = %+v: an effect that is safe to repeat under its key, with an outcome", def)
+	}
+	if issues := inputschema.Validate(def.InputSchema, inputschema.Example(def.InputSchema)); len(issues) != 0 {
+		t.Errorf("the example of the input schema must pass it: %v", issues)
+	}
+	if !slices.Contains(def.Internal, "agent_id") {
+		t.Errorf("the identifier of an agent is for the system: %v", def.Internal)
+	}
+	// The model is a choice the person makes: the planner must have it required, so a missing one is asked for.
+	required, _ := def.InputSchema["required"].([]any)
+	if !slices.Contains(required, any("model_version_id")) || !slices.Contains(required, any("name")) {
+		t.Errorf("required = %v, want name and model_version_id", required)
+	}
+	reg, err := capabilities.RegistryWithAuthoring()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Lookup(capabilities.AgentCreateDraft); !ok {
+		t.Error("RegistryWithAuthoring lacks agent.create_draft")
+	}
+	if _, ok := reg.Lookup(capabilities.ReminderCreate); !ok {
+		t.Error("RegistryWithAuthoring must keep the product capabilities")
+	}
+}
+
+// One definition of each capability, for the agent, the scenarios, the evaluations and the live tests alike: the day, the number of people and
+// the time are what a table is for, the name of the restaurant may be given; a taxi is for a day and a time and may name a place. A booking
+// needs its day: left optional, a real model left it out of every booking, and the booking fell on today.
+func TestTheTableAndTheTaxiHaveOneDefinitionWithTheValuesTheScenariosAreAbout(t *testing.T) {
+	reg := capabilities.Registry()
+	for _, tc := range []struct {
+		id       string
+		required []string
+		optional []string
+	}{
+		{capabilities.RestaurantReserve, []string{"date", "party_size", "time"}, []string{"restaurant_name"}},
+		{capabilities.TaxiBook, []string{"date", "time"}, []string{"destination"}},
+	} {
+		def, ok := reg.Lookup(tc.id)
+		if !ok {
+			t.Fatalf("%s is not in the catalog", tc.id)
+		}
+		if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil || def.Description == "" {
+			t.Errorf("%s: %+v", tc.id, def)
+		}
+		raw, _ := json.Marshal(def.InputSchema["required"])
+		var required []string
+		_ = json.Unmarshal(raw, &required)
+		slices.Sort(required)
+		if !slices.Equal(required, tc.required) {
+			t.Errorf("%s requires %v, want %v", tc.id, required, tc.required)
+		}
+		props, _ := def.InputSchema["properties"].(map[string]any)
+		for _, name := range append(slices.Clone(tc.required), tc.optional...) {
+			if props[name] == nil {
+				t.Errorf("%s has no field %s", tc.id, name)
+			}
+		}
+		if len(props) != len(tc.required)+len(tc.optional) {
+			t.Errorf("%s has fields %v beyond %v and %v", tc.id, len(props), tc.required, tc.optional)
+		}
+		if issues := inputschema.Validate(def.InputSchema, inputschema.Example(def.InputSchema)); len(issues) != 0 {
+			t.Errorf("%s: the example of the input schema must pass it: %v", tc.id, issues)
+		}
+	}
+	table, _ := reg.Lookup(capabilities.RestaurantReserve)
+	for _, tc := range []struct {
+		in string
+		ok bool
+	}{
+		{`{"date":"2026-11-24","party_size":4,"time":"19:00"}`, true},
+		{`{"date":"2026-11-24","party_size":4,"time":"19:00","restaurant_name":"Luigi's"}`, true},
+		{`{"party_size":4,"time":"19:00"}`, false}, // no day
+		{`{"date":"2026-11-24","party_size":0,"time":"19:00"}`, false},
+		{`{"date":"2026-11-24","party_size":13,"time":"19:00"}`, false},
+		{`{"date":"2026-11-24","party_size":4}`, false},
+		{`{"date":"2026-11-24","party_size":4,"time":"soon"}`, false},
+		{`{"date":"tomorrow","party_size":4,"time":"19:00"}`, false},
+		{`{"date":"2026-11-24","party_size":4,"time":"19:00","at":"2026-11-24T19:00:00"}`, false},
+	} {
+		if got := len(inputschema.Validate(table.InputSchema, json.RawMessage(tc.in))) == 0; got != tc.ok {
+			t.Errorf("%s valid = %v, want %v", tc.in, got, tc.ok)
+		}
+	}
+	taxi, _ := reg.Lookup(capabilities.TaxiBook)
+	for _, tc := range []struct {
+		in string
+		ok bool
+	}{
+		{`{"date":"2026-11-24","time":"18:15"}`, true},
+		{`{"date":"2026-11-24","time":"18:15","destination":"the station"}`, true},
+		{`{"time":"18:15"}`, false},
+		{`{"date":"2026-11-24","time":"quarter past"}`, false},
+		{`{}`, false},
+	} {
+		if got := len(inputschema.Validate(taxi.InputSchema, json.RawMessage(tc.in))) == 0; got != tc.ok {
+			t.Errorf("%s valid = %v, want %v", tc.in, got, tc.ok)
+		}
+	}
+}

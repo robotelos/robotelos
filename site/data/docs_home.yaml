@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reader goals on the documentation home. Presentation: layouts/shortcodes/goal-cards.html.
+
+goals:
+  - goal: "I want to try it"
+    title: "Run Robotelos on your machine"
+    text: "Check your machine, start a local instance with one command and chat with an agent in about five minutes."
+    url: "docs/getting-started/quickstart/"
+  - goal: "I want to understand it"
+    title: "What Robotelos is and why it exists"
+    text: "The problem with agents that act, how Robotelos answers it, and what works today."
+    url: "docs/overview/what-is-robotelos/"
+  - goal: "I want to build an agent"
+    title: "Write an agent and connect an app"
+    text: "Define an agent, connect a client with the Go SDK and run complete examples."
+    url: "docs/build/"
+  - goal: "I want to run it for real"
+    title: "Deploy the gateway"
+    text: "Check the requirements, set up PostgreSQL with row level security and tokens, and run more than one replica."
+    url: "docs/deploy/"
+  - goal: "I want to ship and operate"
+    title: "Release, roll out and watch"
+    text: "Ship a version, release it gradually, operate fleets of clusters and read the traces."
+    url: "docs/operate/"
+  - goal: "I want to learn the design"
+    title: "Concepts"
+    text: "Architecture, conversations, approvals, goals and planning, and the execution model."
+    url: "docs/concepts/"
+  - goal: "I need an exact answer"
+    title: "Reference and specification"
+    text: "Command-line flags, APIs, configuration and the protocol rules."
+    url: "docs/reference/"
+  - goal: "Something does not work"
+    title: "Troubleshooting"
+    text: "Common problems, the FAQ and where to get help."
+    url: "docs/troubleshooting/"

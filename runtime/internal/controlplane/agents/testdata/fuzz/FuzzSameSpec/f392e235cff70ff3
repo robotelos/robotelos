@@ -1,0 +1,8 @@
+go test fuzz v1
+string("m")
+string("p")
+string("s1")
+string("2s")
+string("srv")
+string("t1")
+string("t2")

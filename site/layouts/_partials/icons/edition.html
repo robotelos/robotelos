@@ -1,0 +1,4 @@
+{{- $id := .id -}}
+{{- with resources.Get (printf "icons/editions/%s.svg" $id) -}}
+<span class="edition-icon" role="img" aria-hidden="true">{{ .Content | safeHTML }}</span>
+{{- end -}}

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+.git
+.claude
+.k8s-install
+**/node_modules
+**/.next
+**/test-results
+**/playwright-report
+bin
+dist

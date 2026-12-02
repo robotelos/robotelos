@@ -1,0 +1,42 @@
+# This file lets GitHub show "Cite this repository" and generate BibTeX and APA from it.
+# Format: https://citation-file-format.github.io/
+#
+# DRAFT. Before the first public release, settle the items marked TODO below.
+cff-version: 1.2.0
+message: "If you use Robotelos in academic work, please cite it using the metadata in this file."
+type: software
+title: "Robotelos: a control plane and data plane for goal-driven AI agents"
+abstract: >-
+  Robotelos is a platform for running AI agents on behalf of customers and organisations. It manages
+  versioned agent definitions and releases, customer goals and tasks, authorization and capability
+  grants, human decisions and durable effects, and it keeps one conversation consistent across the
+  channels a person uses (text, voice and widgets) through the Robotelos Conversation Protocol (MCoP).
+  Work is organised around a Goal Manager, a Task Planner and a Behavior Tree. An execution engine
+  owns the progression of that work: it fences attempts, keeps an operation ledger in PostgreSQL and
+  reports an external effect whose outcome is uncertain as unknown instead of claiming exactly-once
+  execution. The Goal Manager, Task Planner and Behavior Tree are being implemented as part of this
+  project; the repository is an early prototype.
+# TODO: decide who is named. "Robotelos contributors" matches the copyright line of the LICENSE; a
+# foundation or an organisation may later replace it. Add people with `family-names`/`given-names`
+# (and `orcid` when they have one) if they should be credited individually.
+authors:
+  - name: "Robotelos contributors"
+keywords:
+  - AI agents
+  - agent platform
+  - goal manager
+  - task planner
+  - behavior tree
+  - durable execution
+  - conversation protocol
+  - multi-channel conversation
+  - control plane
+license: Apache-2.0
+repository-code: "https://github.com/robotelos/robotelos"
+url: "https://github.com/robotelos/robotelos"
+# TODO: set at the first release, and uncomment.
+# version: "0.1.0"
+# date-released: "2026-12-01"
+# TODO: after the first release is archived on Zenodo (link the GitHub repository to Zenodo and publish a
+# release), uncomment and insert the CONCEPT DOI, which always resolves to the latest release.
+# doi: "10.5281/zenodo.XXXXXXX"

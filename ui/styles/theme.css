@@ -1,0 +1,69 @@
+/* SPDX-FileCopyrightText: 2026 Robotelos contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * Tailwind v4 token mapping. Utilities such as bg-card or text-muted-foreground
+ * read the runtime CSS variables that shadcn-ui.css sets on :root and .dark,
+ * so a theme switch needs no rebuild. Each row maps a token and its
+ * foreground partner.
+ */
+@theme inline {
+  /* surfaces and text */
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+
+  /* brand and state colours */
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive); --color-destructive-foreground: var(--destructive-foreground);
+
+  /* lines and focus */
+  --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+
+  /* charts */
+  --color-chart-1: var(--chart-1); --color-chart-2: var(--chart-2); --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4); --color-chart-5: var(--chart-5);
+
+  /* sidebar */
+  --color-sidebar: var(--sidebar-background); --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary); --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent); --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border); --color-sidebar-ring: var(--sidebar-ring);
+
+  /* corner radii derive from the single --radius variable */
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+}
+
+/* Keyframes and the animation tokens that use them (500 ms fades, 200 ms accordion). */
+@theme {
+  --animate-fade-up: fade-up 500ms;
+  --animate-fade-down: fade-down 500ms;
+  --animate-accordion-down: accordion-down 200ms ease-out;
+  --animate-accordion-up: accordion-up 200ms ease-out;
+
+  @keyframes accordion-down {
+    from { height: 0; }
+    to { height: var(--radix-accordion-content-height); }
+  }
+
+  @keyframes accordion-up {
+    from { height: var(--radix-accordion-content-height); }
+    to { height: 0; }
+  }
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(10px); }
+    80% { opacity: 0.6; }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes fade-down {
+    from { opacity: 0; transform: translateY(-10px); }
+    80% { opacity: 0.6; }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

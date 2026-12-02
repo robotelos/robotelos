@@ -1,0 +1,7 @@
+# Robotelos
+
+> {{ .Description }}
+
+{{ range where .Site.RegularPages "Type" "docs" -}}
+- [{{ .Title }}]({{ .Permalink }}): {{ .Description }}
+{{ end -}}

@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Coverage gate for `make coverage` and the coverage CI job (github.com/vladopajic/go-test-coverage).
+# The profile is written by: go test -tags=integration -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
+#
+# These are floors, not targets. They are set from the measured baseline and only go up:
+# when a package gains tests, raise its override to the new value (rounded down).
+# A package without an override must reach `package`. The profile holds the unit tests and the integration tests
+# (they need Docker or ROBOTELOS_TEST_DATABASE_URL), so a package tested against PostgreSQL is gated on what those
+# tests cover. The overrides below were measured with unit tests only and can be raised: see
+# docs/architecture/control-plane-test-coverage.md.
+# make coverage checks this file in shards (scripts/coveragegate) and checks threshold.total on the
+# sum of the shards, so the result is that of one run; see the comment in the Makefile for why.
+profile: cover.out
+
+threshold:
+  file: 0       # per file: not gated yet, too noisy for a first floor
+  package: 50   # every package not listed in override
+  total: 75     # the whole module
+
+override:
+  # Floors are the measured coverage of the package, rounded down. Packages that gained
+  # tests are raised to their new value; the 0 entries have no unit tests yet.
+  - path: ^runtime/internal/engine$
+    threshold: 0
+  - path: ^runtime/internal/goalagent$
+    threshold: 0
+  - path: ^runtime/internal/scenarios$
+    threshold: 0
+  - path: ^runtime/internal/retention$
+    threshold: 18
+  - path: ^runtime/internal/platform/httpserver$
+    threshold: 94
+  - path: ^runtime/internal/controlplane/dispatch$
+    threshold: 72
+  - path: ^runtime/internal/controlplane/executions$
+    threshold: 75
+  - path: ^harness/internal$
+    threshold: 97
+  - path: ^protocol/server/store$
+    threshold: 33
+  - path: ^runtime/internal/platform/config$
+    threshold: 94
+  - path: ^runtime/internal/migrate$
+    threshold: 47
+  - path: ^runtime/internal/gateway$
+    threshold: 47
+  - path: ^runtime/internal/web/auth$
+    threshold: 23
+  - path: ^runtime/internal/dataplane$
+    threshold: 46
+  - path: ^runtime/internal/controlplane/server$
+    threshold: 42
+  - path: ^runtime/internal/devstack$
+    threshold: 49
+
+exclude:
+  paths:
+    - \.pb(\.gw)?\.go$                           # generated protobuf, gRPC and grpc-gateway code
+    - ^api/robotelos/.*/v1$                         # generated protocol packages
+    - (^|/)cmd(/|$)                              # command entry points: wiring, run end to end
+    - ^runtime/internal/controlplane/(platformtest|e2e)(/|$)   # the Test SDK and the end-to-end tests
+    - ^runtime/internal/controlplane/accounts(/|$)   # the one exclusion that stays for a package with a database: with the integration tests counted it is at 46%, because invitations.go has no test at all (0%) and members.go half of one. It is a missing-test gap, not a gate gap: it needs tests, and the exclusion goes when they exist
+
+  # Error plumbing (`if err != nil { return err }`) is not worth a test of its own.
+  single-return-error-checks: true
+
+# Pull requests against the base branch (diff threshold) are not wired yet: CI would have to
+# store the breakdown from main and download it in pull requests. Until then, the floors above
+# are the only gate.
+breakdown-file-name: ''
+diff:
+  base-breakdown-file-name: ''
+  threshold: null

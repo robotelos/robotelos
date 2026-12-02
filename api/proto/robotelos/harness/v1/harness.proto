@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Runtime-to-harness contract. A Robotelos runtime sends an Assignment to a
+// harness running inside an execution environment (an Agent Substrate actor, a
+// container, a wasm module, or an in-process Go runtime) and reads back a
+// Receipt or Status. Mirrors the public Robotelos execution contracts.
+syntax = "proto3";
+
+package robotelos.harness.v1;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/harness/v1;harnessv1";
+
+service Harness {
+  // Start runs an assignment once. Repeating the same dispatch_id returns the
+  // original receipt. An older fencing_epoch than the one already accepted for
+  // the execution is rejected.
+  rpc Start(Assignment) returns (Receipt);
+
+  // Inspect reports the latest known state of an execution.
+  rpc Inspect(InspectRequest) returns (Status);
+}
+
+message Assignment {
+  string protocol_version = 1;
+  string execution_id = 2;
+  string attempt_id = 3;
+  uint64 fencing_epoch = 4;
+  string dispatch_id = 5;
+  string plan_ref = 6;
+  string operation_id = 7;
+  google.protobuf.Struct input = 8;
+  string input_schema = 9;
+}
+
+message Receipt {
+  string protocol_version = 1;
+  string execution_id = 2;
+  string attempt_id = 3;
+  uint64 fencing_epoch = 4;
+  string dispatch_id = 5;
+  string operation_id = 6;
+  string state = 7;
+  google.protobuf.Struct result = 8;
+  string error_code = 9;
+}
+
+message InspectRequest {
+  string execution_id = 1;
+}
+
+message Status {
+  string execution_id = 1;
+  string attempt_id = 2;
+  uint64 fencing_epoch = 3;
+  string actor_id = 4;
+  string state = 5;
+  Receipt receipt = 6;
+}

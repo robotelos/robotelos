@@ -1,0 +1,93 @@
+{
+  "pageDescription": "Prüfen Sie Workflow-Ausführungen, Status und Steuerungen an einem Ort.",
+  "table": {
+    "created": "Erstellt",
+    "workflowId": "Workflow-ID",
+    "name": "Name",
+    "category": "Kategorie",
+    "status": "Status",
+    "workflowInstances": "Workflow-Instanzen",
+    "rows": "{{count}} Einträge"
+  },
+  "filters": {
+    "scope": "Bereich",
+    "allWorkflows": "Alle Workflows",
+    "queuedWorkflows": "Wartende Workflows",
+    "allCategories": "Alle Kategorien",
+    "anyStatus": "Beliebiger Status",
+    "byWorkflowName": "Nach Workflow-Name filtern",
+    "byWorkflowId": "Nach Workflow-ID filtern",
+    "byAppVersion": "Nach App-Version filtern"
+  },
+  "actions": {
+    "inspect": "Ansehen",
+    "openVisualization": "Visualisierung öffnen",
+    "cancel": "Abbrechen",
+    "resume": "Fortsetzen",
+    "restart": "Neu starten"
+  },
+  "status": {
+    "PENDING": "Ausstehend",
+    "SUCCESS": "Erfolgreich",
+    "ERROR": "Fehler",
+    "MAX_RECOVERY_ATTEMPTS_EXCEEDED": "Maximale Wiederholungen überschritten",
+    "CANCELLED": "Abgebrochen",
+    "ENQUEUED": "Eingereiht"
+  },
+  "category": {
+    "deployments": "Deployments",
+    "automations": "Geplante Automationen",
+    "integrations": "Integrationen (GitHub/Slack)",
+    "other": "Sonstige"
+  },
+  "details": {
+    "title": "Workflow-Details",
+    "close": "Details schließen",
+    "recoveryAttempts": "Wiederherstellungsversuche",
+    "workflowName": "Workflow-Name",
+    "applicationVersion": "Anwendungsversion",
+    "updated": "Aktualisiert",
+    "unknown": "unbekannt",
+    "unknownVersion": "unbekannte Version",
+    "selectHint": "Wählen Sie eine Workflow-Instanz aus, um Details anzuzeigen.",
+    "statusOverview": "Statusübersicht",
+    "workflowGraph": "Workflow-Graph"
+  },
+  "graph": {
+    "title": "Workflow-Visualisierung",
+    "fullscreenTitle": "Workflow-Visualisierung im Vollbild",
+    "loading": "Workflow-Graph wird geladen...",
+    "empty": "Keine Ausführungsschritte für diesen Filter.",
+    "error": {
+      "loadFailed": "Workflow-Schritte konnten nicht geladen werden"
+    },
+    "controls": {
+      "horizontal": "Horizontal",
+      "vertical": "Vertikal",
+      "groupedTrace": "Gruppierter Trace",
+      "rawTrace": "Roh-Trace",
+      "infraHidden": "Infra ausgeblendet",
+      "infraVisible": "Infra sichtbar",
+      "fit": "Einpassen"
+    },
+    "summary": {
+      "shownRecorded": "{{shown}} angezeigt / {{recorded}} aufgezeichnet",
+      "errors": "{{count}} Fehler",
+      "healthy": "gesund"
+    },
+    "step": {
+      "details": "Schrittdetails",
+      "selectHint": "Wählen Sie einen Schrittknoten aus, um Details anzuzeigen.",
+      "functionIds": "functionIDs",
+      "noOutput": "Kein Schrittausgang erfasst.",
+      "status": {
+        "error": "Fehler",
+        "ok": "ok"
+      }
+    }
+  },
+  "listEmpty": {
+    "title": "Noch keine Workflow-Läufe",
+    "description": "Läufe erscheinen hier, sobald eine Automatisierung oder ein Agent einen Workflow startet."
+  }
+}

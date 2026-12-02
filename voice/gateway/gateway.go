@@ -1,0 +1,409 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package gateway is the control API of the voice gateway. A client (the console, later any
+// app) asks it to start a voice session for a conversation: the gateway makes a room, joins
+// it as the agent, connects to the Robotelos server as the person the conversation belongs to
+// (with the token the client passes), and returns the room and a token for the person to
+// join. The LiveKit API secret stays in the gateway.
+//
+// LiveKit's own job dispatch belongs to the Agents framework, which Go does not have, so the
+// gateway is told to join (decision D8 of docs/architecture/voice-e2e-plan.md).
+//
+// Nothing here needs a native library: the call, the conversation and the speech services
+// are injected, so the API is tested with fakes on any machine.
+package gateway
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/livekit/protocol/auth"
+
+	"github.com/robotelos/robotelos/protocol"
+
+	"github.com/robotelos/robotelos/protocol/transport"
+	"github.com/robotelos/robotelos/protocol/transport/lane"
+	"github.com/robotelos/robotelos/voice"
+	"github.com/robotelos/robotelos/voice/bridge"
+)
+
+// ClientKind is what the gateway is to the Robotelos server.
+const ClientKind = "voice"
+
+// ClientCapabilities is what the gateway reports to the Robotelos server: it draws no widgets, so
+// it is sent the text of a choice and nothing of its A2UI messages.
+func ClientCapabilities() protocol.ClientCapabilities {
+	return protocol.ClientCapabilities{UI: &protocol.UICapabilities{Surfaces: []protocol.SurfaceCapability{}}}
+}
+
+// Config is what the gateway needs to run sessions.
+type Config struct {
+	// LiveKitURL is the address the gateway uses; PublicLiveKitURL is what the person's
+	// browser uses (empty: the same).
+	LiveKitURL       string
+	PublicLiveKitURL string
+	APIKey           string
+	APISecret        string
+
+	STT        voice.STT
+	TTS        voice.TTS
+	STTOptions voice.STTOptions
+	TTSOptions voice.TTSOptions
+	Quiet      time.Duration
+	// Grace and JoinTimeout end a session whose call has no person in it (see voice.Session);
+	// zero selects the defaults. They apply to calls that report their people.
+	Grace       time.Duration
+	JoinTimeout time.Duration
+	// StopTimeout is how long Stop waits for a session to end after it was told to; zero selects DefaultStopTimeout. A session that does not
+	// end in time is left to wind down by itself, so that a hang-up never waits for ever.
+	StopTimeout time.Duration
+	// BargeIn lets the speech of the agent be interrupted (see voice.Session); the default is off.
+	BargeIn bool
+
+	// NewTransport returns the call for a room.
+	NewTransport func(room string) voice.Transport
+	// OpenConversation connects to the Robotelos server with the person's token and opens the
+	// conversation. The returned closer ends the connection.
+	//
+	// The connection must be made with the client kind ClientKind ("voice"). The server records the
+	// person's messages with that modality; with another kind the spoken turns count as typed text,
+	// and with barge-in each of them interrupts the agent, even a single word.
+	OpenConversation func(ctx context.Context, req StartRequest) (voice.Conversation, io.Closer, error)
+
+	// DialUpstream opens a protocol connection to the Robotelos server as the person of the request. It
+	// is what serves a customer whose only connection is the room: their lane is bridged to this
+	// connection, which is opened when they first speak on it. Nil serves no lane.
+	DialUpstream func(ctx context.Context, req StartRequest) (transport.Conn, error)
+
+	// APIToken is the shared secret callers of the control API present as a bearer token.
+	// Without it the API is open, which is for tests and a closed local setup only.
+	APIToken string
+	// AllowRobotelosURL says whether a request may name its own Robotelos server. The gateway sends
+	// the person's token there, so an address nobody approved is refused. Nil refuses all.
+	AllowRobotelosURL func(url string) bool
+
+	Log *slog.Logger
+}
+
+// ParseBargeIn reads the BARGE_IN setting: "on" or "off"; empty means off.
+func ParseBargeIn(v string) (bool, error) {
+	switch v {
+	case "on":
+		return true, nil
+	case "off", "":
+		return false, nil
+	default:
+		return false, fmt.Errorf("gateway: BARGE_IN is %q, use on or off", v)
+	}
+}
+
+// Gateway runs sessions.
+type Gateway struct {
+	cfg Config
+
+	mu       sync.Mutex
+	sessions map[string]*running
+}
+
+type running struct {
+	room     string
+	timeline *voice.Timeline
+	cancel   context.CancelFunc
+	done     chan struct{}
+	err      error
+}
+
+// New returns a gateway.
+func New(cfg Config) *Gateway {
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	if cfg.PublicLiveKitURL == "" {
+		cfg.PublicLiveKitURL = cfg.LiveKitURL
+	}
+	return &Gateway{cfg: cfg, sessions: map[string]*running{}}
+}
+
+// StartRequest asks for a session.
+type StartRequest struct {
+	ConversationID string `json:"conversation_id"`
+	// RobotelosToken is the credential of the person; the gateway acts as them in the conversation.
+	RobotelosToken string `json:"robotelos_token"`
+	// Language is the language of the speech, for example "de" or "en"; empty for the default.
+	Language string `json:"language,omitempty"`
+	// RobotelosURL and RobotelosTransport say where the conversation lives and how to connect
+	// (ws, grpc or sse); empty: the gateway's own configuration. A console that runs its own
+	// server passes its address as the gateway sees it.
+	RobotelosURL       string `json:"robotelos_url,omitempty"`
+	RobotelosTransport string `json:"robotelos_transport,omitempty"`
+	UserIdentity       string `json:"user_identity,omitempty"`
+	UserName           string `json:"user_name,omitempty"`
+}
+
+// StartResponse is what the person needs to join.
+type StartResponse struct {
+	ID         string `json:"id"`
+	Room       string `json:"room"`
+	LiveKitURL string `json:"livekit_url"`
+	UserToken  string `json:"user_token"`
+}
+
+// ErrForbiddenURL is returned for a robotelos_url the gateway was not configured to accept.
+var ErrForbiddenURL = errors.New("gateway: this robotelos_url is not allowed")
+
+func newID() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// Start begins a session. The session lives until Stop, until the call ends or until the
+// context given to the gateway's Close ends.
+func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, error) {
+	if req.ConversationID == "" || req.RobotelosToken == "" {
+		return StartResponse{}, errors.New("gateway: conversation_id and robotelos_token are required")
+	}
+	if req.RobotelosURL != "" && (g.cfg.AllowRobotelosURL == nil || !g.cfg.AllowRobotelosURL(req.RobotelosURL)) {
+		return StartResponse{}, ErrForbiddenURL
+	}
+	id := newID()
+	room := "robotelos-" + id
+	identity := req.UserIdentity
+	if identity == "" {
+		identity = "user-" + id
+	}
+	// The conversation is opened for the request, but the session must outlive it.
+	conv, closer, err := g.cfg.OpenConversation(ctx, req)
+	if err != nil {
+		return StartResponse{}, fmt.Errorf("gateway: open the conversation: %w", err)
+	}
+	token, err := userToken(g.cfg, room, identity, req.UserName)
+	if err != nil {
+		_ = closer.Close()
+		return StartResponse{}, err
+	}
+	sctx, cancel := context.WithCancel(context.Background())
+	timeline := voice.NewTimeline(time.Now)
+	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
+	stt := g.cfg.STTOptions
+	if req.Language != "" {
+		stt.Language = req.Language
+	}
+	tts := g.cfg.TTSOptions
+	if req.Language != "" {
+		tts.Language = req.Language
+	}
+	tr := g.cfg.NewTransport(room)
+	sess := &voice.Session{
+		Conversation: conv, STT: g.cfg.STT, TTS: g.cfg.TTS, Transport: tr,
+		STTOptions: stt, TTSOptions: tts, Quiet: g.cfg.Quiet, Grace: g.cfg.Grace, JoinTimeout: g.cfg.JoinTimeout, Log: g.cfg.Log.With("session", id), Timeline: timeline,
+		BargeIn: g.cfg.BargeIn,
+	}
+	g.mu.Lock()
+	g.sessions[id] = r
+	g.mu.Unlock()
+	if lp, ok := tr.(voice.LaneProvider); ok && g.cfg.DialUpstream != nil {
+		// Only the identity of the token that was minted for this person has a lane: whoever holds
+		// that token is in the room as that identity, and nobody else is.
+		go g.serveLane(sctx, lp, identity, req, g.cfg.Log.With("session", id))
+	}
+	go func() {
+		defer close(r.done)
+		defer func() { _ = closer.Close() }()
+		r.err = sess.Run(sctx)
+		if r.err != nil {
+			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
+		}
+		g.mu.Lock()
+		delete(g.sessions, id)
+		g.mu.Unlock()
+	}()
+	return StartResponse{ID: id, Room: room, LiveKitURL: g.cfg.PublicLiveKitURL, UserToken: token}, nil
+}
+
+// serveLane bridges the customer's lane to the server for as long as the session lives. A customer
+// that leaves the room and comes back gets a new lane and a new connection to the server; a customer
+// that never speaks costs none.
+func (g *Gateway) serveLane(ctx context.Context, lp voice.LaneProvider, identity string, req StartRequest, log *slog.Logger) {
+	for ctx.Err() == nil {
+		started := time.Now()
+		c := lane.New(lp.Lane(identity), lane.Options{KeepAlive: laneKeepAlive, IdleTimeout: laneIdleTimeout})
+		err := bridge.RunLazy(ctx, c, func(ctx context.Context) (transport.Conn, error) { return g.cfg.DialUpstream(ctx, req) })
+		if err != nil && ctx.Err() == nil {
+			log.Warn("voice: the customer's lane ended with an error", "error", err)
+		}
+		if time.Since(started) < laneRetryAfter { // a lane that fails at once must not be retried in a spin
+			select {
+			case <-ctx.Done():
+			case <-time.After(laneRetryAfter):
+			}
+		}
+	}
+}
+
+// Timings of the customer's lane: a customer that sent nothing for the idle timeout is gone (a crashed
+// browser says nothing), and the keepalive keeps a healthy idle lane well within it.
+const (
+	laneKeepAlive   = 5 * time.Second
+	laneIdleTimeout = 30 * time.Second
+	laneRetryAfter  = 500 * time.Millisecond
+)
+
+// DefaultStopTimeout is how long Stop waits for a session to end.
+const DefaultStopTimeout = 10 * time.Second
+
+// Stop ends a session and waits for it, up to the stop timeout. Stopping an unknown session is not an error.
+func (g *Gateway) Stop(id string) {
+	g.mu.Lock()
+	r := g.sessions[id]
+	g.mu.Unlock()
+	if r == nil {
+		return
+	}
+	r.cancel()
+	timeout := g.cfg.StopTimeout
+	if timeout <= 0 {
+		timeout = DefaultStopTimeout
+	}
+	select {
+	case <-r.done:
+	case <-time.After(timeout):
+		g.cfg.Log.Warn("voice session did not end in time; it is left to wind down", "room", r.room, "timeout", timeout.String())
+	}
+}
+
+// Timings are the stages of the turns of a running session (see voice.Timeline); ok is false for a session that does not run.
+func (g *Gateway) Timings(id string) ([]voice.Stages, bool) {
+	g.mu.Lock()
+	r := g.sessions[id]
+	g.mu.Unlock()
+	if r == nil {
+		return nil, false
+	}
+	stages := r.timeline.Stages()
+	if stages == nil {
+		stages = []voice.Stages{}
+	}
+	return stages, true
+}
+
+// Active is how many sessions run.
+func (g *Gateway) Active() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.sessions)
+}
+
+// Close stops every session.
+func (g *Gateway) Close() {
+	g.mu.Lock()
+	all := make([]string, 0, len(g.sessions))
+	for id := range g.sessions {
+		all = append(all, id)
+	}
+	g.mu.Unlock()
+	for _, id := range all {
+		g.Stop(id)
+	}
+}
+
+func userToken(cfg Config, room, identity, name string) (string, error) {
+	at := auth.NewAccessToken(cfg.APIKey, cfg.APISecret)
+	yes := true
+	at.SetVideoGrant(&auth.VideoGrant{RoomJoin: true, Room: room, CanPublish: &yes, CanSubscribe: &yes, CanPublishData: &yes}).
+		SetIdentity(identity).SetName(name).SetValidFor(2 * time.Hour)
+	tok, err := at.ToJWT()
+	if err != nil {
+		return "", fmt.Errorf("gateway: user token: %w", err)
+	}
+	return tok, nil
+}
+
+// Handler is the HTTP API: POST /v1/sessions, DELETE /v1/sessions/{id}, GET /v1/sessions/{id}/timings, GET /healthz.
+func (g *Gateway) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "sessions": g.Active()})
+	})
+	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var req StartRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request: " + err.Error()})
+			return
+		}
+		res, err := g.Start(r.Context(), req)
+		if err != nil {
+			status := http.StatusBadGateway
+			switch {
+			case errors.Is(err, ErrForbiddenURL):
+				status = http.StatusForbidden
+			case strings.Contains(err.Error(), "required"):
+				status = http.StatusBadRequest
+			}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusCreated, res)
+	})
+	mux.HandleFunc("GET /v1/sessions/{id}/timings", func(w http.ResponseWriter, r *http.Request) {
+		stages, ok := g.Timings(r.PathValue("id"))
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such session"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"stages": stages})
+	})
+	mux.HandleFunc("DELETE /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		g.Stop(r.PathValue("id"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return g.authorized(mux)
+}
+
+// authorized requires the bearer token on every route except the health check.
+func (g *Gateway) authorized(next http.Handler) http.Handler {
+	if g.cfg.APIToken == "" {
+		return next
+	}
+	want := []byte("Bearer " + g.cfg.APIToken)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// UpstreamTransport is the transport for the raw connection that serves a customer's lane. Unlike a
+// client that discovers the server's transports, the bridge needs one: the one that is named, or
+// WebSocket for a ws:// or wss:// address.
+func UpstreamTransport(url, named string) (string, error) {
+	if named != "" {
+		return named, nil
+	}
+	if strings.HasPrefix(url, "ws://") || strings.HasPrefix(url, "wss://") {
+		return "ws", nil
+	}
+	return "", fmt.Errorf("gateway: name the transport (ws, grpc or sse) of %q: the customer's lane cannot discover one", url)
+}

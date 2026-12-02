@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package serve_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol/client/dial"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
+	"github.com/robotelos/robotelos/protocol/mockagent"
+	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/serve"
+)
+
+var devTokens = map[string]server.Principal{"dev": {ID: "par_dev", Account: "acct_dev", Display: "Dev"}}
+
+func newServer(t *testing.T) *server.Server {
+	t.Helper()
+	srv, err := server.New(server.Config{Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// The handler mounts in any router, here under a prefix, and the discovery
+// document points at the prefixed addresses.
+func TestHandlerMountsUnderAPrefix(t *testing.T) {
+	srv := newServer(t)
+	h := serve.Handler(srv, serve.Config{Tokens: devTokens})
+	root := http.NewServeMux()
+	root.Handle("/robotelos/", http.StripPrefix("/robotelos", h))
+	ts := httptest.NewServer(root)
+	t.Cleanup(ts.Close)
+
+	// With the public URL set to the prefixed address, discovery is right.
+	h = serve.Handler(srv, serve.Config{Tokens: devTokens, PublicURL: ts.URL + "/robotelos"})
+	root = http.NewServeMux()
+	root.Handle("/robotelos/", http.StripPrefix("/robotelos", h))
+	ts2 := httptest.NewServer(root)
+	t.Cleanup(ts2.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	d, err := robotelos.Discover(ctx, ts2.URL+"/robotelos", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range d.Transports {
+		if tr.Transport == "grpc" {
+			t.Errorf("the handler alone has no gRPC: %+v", tr)
+		}
+		if !strings.Contains(tr.URL, "/robotelos") {
+			t.Errorf("%s should carry the prefix: %s", tr.Transport, tr.URL)
+		}
+	}
+	c, err := robotelos.Connect(ctx, robotelos.Options{URL: ts2.URL + "/robotelos", Token: "dev"})
+	if err != nil {
+		t.Fatalf("connect through the prefix: %v", err)
+	}
+	defer func() { _ = c.Close() }()
+	conv, err := c.Start(ctx, "mock", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conv.Ask(ctx, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	healthz, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, ts2.URL+"/robotelos/healthz", http.NoBody)
+	if reqErr != nil {
+		t.Fatal(reqErr)
+	}
+	if resp, err := http.DefaultClient.Do(healthz); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("healthz: %v", err)
+	}
+}
+
+func TestMiddlewareWrapsEveryRoute(t *testing.T) {
+	var seen []string
+	h := serve.Handler(newServer(t), serve.Config{Tokens: devTokens, Middleware: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = append(seen, r.URL.Path)
+			w.Header().Set("X-Test", "1")
+			next.ServeHTTP(w, r)
+		})
+	}})
+	for _, path := range []string{"/healthz", "/.well-known/robotelos", "/v1/ws"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
+		if rec.Header().Get("X-Test") != "1" {
+			t.Errorf("%s was not wrapped", path)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("middleware saw %v", seen)
+	}
+}
+
+// Shutdown ends open streams, turns readiness off and returns promptly; clients
+// that cannot reconnect see an error instead of hanging.
+func TestShutdownDrainsOpenStreams(t *testing.T) {
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	type open struct {
+		name string
+		conv *robotelos.Conversation
+	}
+	var opens []open
+	for _, tr := range []struct{ name, url string }{{dial.WebSocket, l.WebSocketURL}, {dial.GRPC, l.GRPCAddr}, {dial.SSE, l.SSEURL}} {
+		c, err := robotelos.Connect(ctx, robotelos.Options{Transport: tr.name, URL: tr.url, Token: "dev", Reconnect: robotelos.Reconnect{Disabled: true}})
+		if err != nil {
+			t.Fatalf("%s: %v", tr.name, err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		conv, err := c.Start(ctx, "mock", tr.name)
+		if err != nil {
+			t.Fatalf("%s: %v", tr.name, err)
+		}
+		opens = append(opens, open{tr.name, conv})
+	}
+
+	ended := make(chan string, len(opens))
+	for _, o := range opens {
+		go func() {
+			_, err := o.conv.Next(ctx) // blocks until the stream ends
+			if err != nil {
+				ended <- o.name
+			}
+		}()
+	}
+
+	start := time.Now()
+	sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+	defer scancel()
+	if err := l.Shutdown(sctx); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if d := time.Since(start); d > 8*time.Second {
+		t.Fatalf("shutdown took %v", d)
+	}
+	for range opens {
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a stream was still open after shutdown")
+		}
+	}
+	if !srv.Draining() {
+		t.Fatal("the server should be draining")
+	}
+	// New connections are refused.
+	if _, err := robotelos.Connect(ctx, robotelos.Options{
+		Transport: dial.WebSocket, URL: l.WebSocketURL, Token: "dev",
+		Reconnect: robotelos.Reconnect{Disabled: true},
+	}); err == nil {
+		t.Fatal("a stopped gateway must not accept connections")
+	}
+}
+
+// While draining, readiness is off and new work is refused with Retry-After,
+// but liveness stays up.
+func TestDrainingTurnsReadinessOff(t *testing.T) {
+	srv := newServer(t)
+	h := serve.Handler(srv, serve.Config{Tokens: devTokens})
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
+		return rec
+	}
+	if get("/readyz").Code != 200 {
+		t.Fatal("ready before draining")
+	}
+	srv.Drain()
+	if get("/readyz").Code != 503 || get("/healthz").Code != 200 {
+		t.Fatal("draining: readyz 503, healthz 200")
+	}
+	rec := get("/v1/ws")
+	if rec.Code != 503 || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("new work while draining: %d %v", rec.Code, rec.Header())
+	}
+}

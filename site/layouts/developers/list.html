@@ -1,0 +1,98 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Developers" "heroTitle" "Your first durable agent starts here." "heroLead" "Start locally. Connect your application. Define and ship your agent when you are ready." "mascot" "laptop") }}
+
+  <section class="band" id="quickstart">
+    <div class="band__inner">
+      <p class="section-kicker">Quickstart</p>
+      <h2>A running instance in about five minutes</h2>
+      <p class="band__lead band__lead--center">You need Go and Docker. <code>robotelos dev up</code> starts PostgreSQL, applies the migrations and runs a gateway with a deterministic mock agent that shows approvals in action.</p>
+      {{- $steps := slice
+        (dict "key" "install" "verb" "Start locally" "short" "robotelos dev up runs PostgreSQL, a gateway and a mock agent.")
+        (dict "key" "chat" "verb" "Connect your app" "short" "Follow the conversation over SSE, WebSocket or gRPC.")
+        (dict "key" "define" "verb" "Define your agent" "short" "Describe it in YAML and apply it to a control plane.")
+        (dict "key" "release" "verb" "Deploy" "short" "Roll out new versions declaratively.")
+      }}
+      {{ partial "marketing/steps.html" (dict "items" $steps "focal" "install" "label" "From laptop to production") }}
+      <div class="dev-home-code">
+        {{ partial "marketing/dev-snippets.html" "devp" }}
+        <p class="fineprint">Steps one and two run on your laptop. Defining and shipping an agent needs a Robotelos control plane; <a href="{{ "docs/operate/ship-an-agent/" | relURL }}">Ship an agent</a> shows how.</p>
+      </div>
+      <p class="band__more band__more--center">
+        <a class="btn btn--primary" href="{{ "docs/getting-started/quickstart/" | relURL }}">Follow the Quickstart</a>
+        <a class="btn" href="{{ "docs/troubleshooting/common-problems/" | relURL }}">Troubleshooting</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="band band--paper" id="sdks">
+    <div class="band__inner">
+      <p class="section-kicker section-kicker--ink">CLI and SDKs</p>
+      <h2 class="h2--ink">Tools you build with</h2>
+      <div class="solution-caps solution-caps--ink">
+        <article class="solution-caps__item">
+          <h3><code>robotelos</code> CLI {{ partial "marketing/maturity.html" "local-dev" }}</h3>
+          <p>Check your machine, run a local instance, migrate databases, and apply declarative resources with <code>robotelos apply -f</code>.</p>
+          <p><a href="{{ "docs/reference/cli/" | relURL }}">CLI reference →</a></p>
+        </article>
+        <article class="solution-caps__item">
+          <h3>Go client SDK {{ partial "marketing/maturity.html" "go-sdks" }}</h3>
+          <p>Connect over SSE, WebSocket or gRPC, follow a conversation, answer approvals, and retry safely with the same command id.</p>
+          <p><a href="{{ "docs/build/go-client/" | relURL }}">Go client guide →</a></p>
+        </article>
+        <article class="solution-caps__item">
+          <h3>Go server SDK {{ partial "marketing/maturity.html" "go-sdks" }}</h3>
+          <p>Serve your own agent next to the built-in one, over every transport, with approvals handled by the protocol.</p>
+          <p><a href="{{ "docs/build/write-an-agent/" | relURL }}">Write an agent →</a></p>
+        </article>
+        <article class="solution-caps__item">
+          <h3>MCP server {{ partial "marketing/maturity.html" "mcp-server" }}</h3>
+          <p>Manage agents from an MCP-capable IDE or assistant through the same authorized Control API.</p>
+          <p><a href="{{ "product/mcp/" | relURL }}">MCP →</a></p>
+        </article>
+        <article class="solution-caps__item">
+          <h3>TypeScript Control API client {{ partial "marketing/maturity.html" "ts-sdk" }}</h3>
+          <p>A generated client of the Control API for portals and tooling.</p>
+          <p><a href="{{ "product/sdk/" | relURL }}">SDK →</a></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="examples">
+    <div class="band__inner">
+      <p class="section-kicker">Examples, reference and guides</p>
+      <h2>Go deeper when you are ready</h2>
+      <div class="pillars">
+        <a class="pillar" href="{{ "docs/build/examples/" | relURL }}">
+          <h3>Examples</h3>
+          <p>Complete programs: a client SDK round trip, a server SDK agent, and every CLI command.</p>
+          <span class="pillar__more">Examples →</span>
+        </a>
+        <a class="pillar" href="{{ "docs/specification/" | relURL }}">
+          <h3>API and protocol reference</h3>
+          <p>The conversation protocol: messages, transports, delivery, approvals, security and conformance. The Control API and agent API reference.</p>
+          <span class="pillar__more">Specification →</span>
+        </a>
+        <a class="pillar" href="{{ "docs/deploy/" | relURL }}">
+          <h3>Deployment guides</h3>
+          <p>Run the gateway, operate fleets, ship an agent and release it gradually, observe it with OpenTelemetry.</p>
+          <span class="pillar__more">Guides →</span>
+        </a>
+      </div>
+      <h2 id="docs-path">A path through the documentation</h2>
+      <ol class="docs-path">
+        <li><a href="{{ "docs/getting-started/quickstart/" | relURL }}">Quickstart</a>: run <code>robotelos dev up</code> and chat with the mock agent</li>
+        <li><a href="{{ "docs/build/examples/client-sdk/" | relURL }}">Client SDK example</a>: your first program, including an approval</li>
+        <li><a href="{{ "docs/build/examples/server-sdk/" | relURL }}">Server SDK example</a>: serve your own agent</li>
+        <li><a href="{{ "docs/concepts/execution-model/" | relURL }}">Execution model</a>: what survives a restart, and what is not guaranteed</li>
+        <li><a href="{{ "docs/operate/ship-an-agent/" | relURL }}">Ship an agent</a>: from a draft to production with declarative files</li>
+      </ol>
+    </div>
+  </section>
+</div>
+{{- $tabs := resources.Get "js/dev-tabs.js" | minify | fingerprint -}}
+{{- $copy := resources.Get "js/dev-copy.js" | minify | fingerprint -}}
+<script src="{{ $tabs.RelPermalink }}" defer></script>
+<script src="{{ $copy.RelPermalink }}" defer></script>
+{{- end }}

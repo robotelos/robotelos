@@ -1,0 +1,144 @@
+# Database
+
+PostgreSQL schema, migrations and database unit tests.
+
+## Migrations (`migrations/`)
+
+PostgreSQL has transactional DDL but **no migration system of its own**: it does not remember which scripts ran. (The one built-in versioning concept is for extensions, `CREATE EXTENSION ... VERSION` and `ALTER EXTENSION ... UPDATE`.) Supabase adds a convention on top: timestamped files, a CLI that applies them and a table that records them. We use the same idea with a small runner of our own, `runtime/internal/migrate`, run by `runtime/cmd/migrate`:
+
+- Files are named `YYYYMMDDHHMMSS_what_it_does.sql`, a UTC timestamp, as Supabase does (`20261113120000_durable_dispatch.sql`). The timestamp is the version; two files with one version, or a name that does not fit, are refused. Timestamps keep two branches that each add a migration from picking the same number.
+- The runner records each applied version with a checksum in `robotelos_schema_migrations`. **Do not edit an applied migration**: a changed file fails with an error, so add a new one. (Two one-time exceptions were made before the first release; see the end of the baseline section below. Before the first release nothing was deployed, so the first four were renamed to timestamps; that was the last rename. A database that applied the old `NNNN_` names must be recreated, because the runner sees the new versions as unapplied.)
+- Each migration runs in **one transaction together with its version row**. A file whose first line is `-- robotelos:online` runs outside a transaction, for `CREATE INDEX CONCURRENTLY`; it must be safe to run again.
+- An advisory lock makes two migrators started at once take turns.
+- Write DDL so that it can run twice (`IF NOT EXISTS`, `DROP POLICY IF EXISTS` before `CREATE POLICY`): the pgTAP runner applies every migration twice to prove it.
+- Roles are cluster-wide, so migrations create them only if they are missing and never with a password (see `20261113120200_roles_and_rls.sql`).
+
+### Clean baseline of 2026-12-02
+
+The migrations were rewritten once, in place, with the Robotelos names (`robotelos_*` roles, tables and functions, `robotelos.*` settings), and the three `*_robotelos_identity.sql` migrations that renamed roles at run time were deleted. The owner approved this on 2026-12-02 because the project is greenfield and holds no data to keep. The rename ran cluster-wide and raced when the gateway chain and the fleet agent chain migrated at the same time on one server. A fresh install now runs no rename.
+
+**Recreate every existing development database, volume and kind cluster.** The applied migrations changed. An old database fails in one of two ways. If it still has an older journal table (migrated before 2026-12-01), the runner does not refuse it: it starts a new journal and builds the `robotelos_*` objects next to the old ones without an error. If it already has `robotelos_schema_migrations` (migrated on 2026-12-01 or 2026-12-02), the runner refuses it with a checksum error. Do not reuse either. Applied migrations are immutable again from now on.
+
+A second, smaller exception was made on 2026-12-02: comments in two control-plane migrations (`20261117100001_control_plane_resources.sql` and `20261118150001_permissions.sql`) were reworded once more before the first public release. Only comments changed, not one statement, but the checksum is the hash of the raw file, so a development database migrated since 2026-12-02 is refused by the checksum and must be recreated (delete the `robotelos-postgres` volume). Applied migrations are immutable from now on.
+
+Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
+
+Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database of its own, or all to one when an installation keeps them together (the default of `robotelos db migrate up` is the engine's and the control plane's chains, in version order; `--dir` or `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list).
+
+| Chain | Directory | Tests | Holds |
+|---|---|---|---|
+| Engine | `db/migrations/` | `db/tests/` | conversations, executions, goals, presence, the agent turn queue |
+| Control plane | `db/control/migrations/` | `db/control/tests/` | identity and accounts, agents and versions, rollouts, promotions, fleets, outbox, audit, the control epoch |
+| Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins |
+
+A new migration goes in the chain whose tables it changes: `robotelos db migrate new <name> --dir db/control/migrations`. The control chain creates `robotelos_app` and its schema grant itself, so it applies to a database that holds no engine tables; a pgTAP run applies it alone to prove that.
+
+**Engine chain**
+
+| File | Content |
+|---|---|
+| `20261113120000_durable_dispatch.sql` | Executions, execution events and the dispatch outbox |
+| `20261113120100_conversations.sql` | Conversations, journal, membership, receipts, pending approvals, home-account index |
+| `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
+| `20261113120300_agent_turns.sql` | The agent turn queue |
+
+**Control plane chain**
+
+| `20261117100001_control_plane_resources.sql` | Control plane resources: environments, dependencies, agents with drafts and immutable versions, releases, active versions, deployments, promotions, fleets, runtime pools, outbox, audit |
+| `20261115104500_web_identity_accounts.sql` | OIDC identity records, personal accounts, memberships, and PostgreSQL-backed browser sessions |
+| `20261115110000_account_invitations.sql` | earlier version-shaped role permissions and hashed, email-bound Project invitations with RLS |
+| `20261116105839_user_active_account.sql` | Persisted user workspace preference, restricted to a real account membership |
+| `20261118320000_models.sql` | Models for the web UI, the CLI and MCP: the UI's data model added to `ai_models` and `ai_model_versions`, `models.manage` and `models.read`, one row level security policy per command in place of the catch-all `account_isolation`, the current version and the lock number kept by a trigger, a version deleted only with its model and never while pinned (pgTAP `db/control/tests/ai-models.test.sql`) |
+| `20261118330000_credential_links.sql` | One-time links to the credential intake: a hash of a token, an account, a secret reference, an expiry and a single use, with policies that let the holder of the token see and spend only its row (pgTAP `db/control/tests/credential-links.test.sql`) |
+| `20261118340000_prompts.sql` | Prompts for the web UI, the CLI and MCP: the UI's data model added to `prompts` and `prompt_versions` (type, scope and owner, the output contract), `prompts.manage` and `prompts.read`, a name unique per scope, one row level security policy per command in place of the catch-all `account_isolation` with a personal prompt and its versions visible to its owner only, the current version and the lock number kept by a trigger, a version deleted only with its prompt and never while pinned (pgTAP `db/control/tests/prompts.test.sql`) |
+| `20261118350000_skills.sql` | Skills for the web UI, the CLI and MCP: the UI's data model added to `skills` and `skill_versions` (scope and owner, modality, channels, examples and features; the instructions stay the `content` column), `skills.manage` and `skills.read`, a name unique per scope, one row level security policy per command in place of the catch-all `account_isolation` with a personal skill and its versions visible to its owner only, the current version and the lock number kept by a trigger, a version deleted only with its skill and never while pinned (pgTAP `db/control/tests/skills.test.sql`) |
+| `20261118360000_mcp_servers.sql` | MCP servers for the web UI, the CLI and MCP: a server version is the contract and the catalog of its tools (`mcp_servers`, `mcp_server_versions`, `mcp_server_version_tools`), a binding per server and environment holds the address and the reference of the credential in immutable versions (`mcp_server_bindings`, `mcp_server_binding_versions`), the tools altered, health checks per binding, test calls stored before they run, `skill_version_tools`, `mcp.manage` and `mcp.read` in the database. Pinned by `control/tests/mcp-servers.test.sql`. |
+| `20261118370000_agents.sql` | Agents for the web UI, the CLI and MCP: `scope` and `owner_user_id` on `agents` (a personal agent is its owner's, in row level security), the pins on MCP servers (`agent_version_servers`: one server version per server; `agent_version_tools`: the tools used, by their place in the catalog of the pinned version), one policy per command on the agent tables with `agents.delete` new for owners and maintainers, a team agent pins team prompts and skills only (trigger), the delete exception for a published version and its release. pgTAP: `db/control/tests/agents.test.sql` |
+| `20261122100000_test_fixtures.sql` | Test Personas and Mock Users for the UI, CLI and MCP: scoped resources with account membership checks, personal-owner isolation, version locks, explicit RLS policies, and `personas.read/manage` plus `tests.read/manage`; pgTAP: `db/control/tests/test-fixtures.test.sql` |
+| `20261123140000_voice_catalog.sql` | Platform-global provider voice catalog for the admin UI and agent voice picker, separate admin/workspace RLS reads, soft withdrawal and selectable indexes; pgTAP: `db/control/tests/voice-catalog.test.sql` |
+| `20261123150000_workspace_channels.sql` | Workspace channels for the UI, CLI and MCP: the per-account catalog of channel keys (app, web, phone, ivr, ...) with row level security, version locks, `channels.read` and `channels.manage` (owners and maintainers), and the four defaults seeded by a trigger on new accounts and backfilled; pgTAP: `db/control/tests/channels.test.sql` |
+| `20261124100000_platform_admin_counts.sql` | `robotelos_platform_account_counts()`: the number of personal and team accounts for the platform administration home, a definer function that only the control login may run; pgTAP: `db/control/tests/platform-admin.test.sql` |
+| `20261124110000_platform_accounts.sql` | Definer functions for the platform accounts page: `robotelos_platform_list_accounts` (search, type filter, page), `robotelos_platform_account` and `robotelos_platform_account_members`, runnable by the control login only; pgTAP: `db/control/tests/platform-accounts.test.sql` |
+| `20261124120000_platform_account_writes.sql` | `robotelos_platform_create_team_account` and `robotelos_platform_invite`: what a platform administrator may do to an account they are not a member of, definer functions runnable by the control login only, each audited with the administrator as the actor; pgTAP: `db/control/tests/platform-account-writes.test.sql` |
+| `20261124130000_platform_member_role.sql` | `robotelos_platform_update_member_role`: a platform administrator changes the role of a member of a team account; the primary owner keeps the owner role; audited with both roles; pgTAP: `db/control/tests/platform-member-role.test.sql` |
+| `20261124140000_platform_account_delete.sql` | `robotelos_platform_delete_account`: a platform administrator deletes a team account that owns nothing (typed slug; personal accounts refused; an account that owns resources is refused with what it owns); the deletion is kept in the platform audit trail (account_id NULL); pgTAP: `db/control/tests/platform-account-delete.test.sql` |
+| `20261126100000_persona_schema_extension.sql` | Personas get `traits` and a `speech` JSON object; `tone`, `knowledge_level` and `emotional_state` may be empty (unspecified) and default to it; `German` joins `English`; pgTAP: `db/control/tests/test-fixtures.test.sql` |
+
+### Commands
+
+The `robotelos` CLI (`runtime/cmd/robotelos`) runs them. Build it with `go build -o robotelos ./runtime/cmd/robotelos` or run it with `go run ./runtime/cmd/robotelos`.
+
+```bash
+robotelos db migrate new create_employees --dir db/migrations   # empty file: <chain>/<UTC timestamp>_create_employees.sql
+robotelos db migrate status                 # each file: applied, pending or changed; recorded versions without a file
+robotelos db migrate up                     # apply what is pending; refuses if an applied file changed
+robotelos db migrate up --dry-run           # run the pending files in a transaction that is rolled back; nothing changes
+robotelos db migrate repair --status applied --yes 20261113120000   # record a migration that was done by hand; no SQL runs
+```
+
+`up` and `status` read `ROBOTELOS_DATABASE_URL` from the environment, never from a flag, so the password stays out of the shell history. `--dir` (or `ROBOTELOS_MIGRATIONS_DIR`) selects another migrations directory. The `robotelos` CLI is the start of the operator tool: commands are grouped by resource (`db migrate`), and new groups are added beside it.
+
+## Why migrations only, and no `schemas/` directory
+
+Supabase offers both: `supabase/migrations/` (what runs) and, since its declarative schemas, `supabase/schemas/` (what you edit). The two are not alternatives. Migrations stay the versioned, executable record; the schema files are the source you edit, and the CLI **generates** a migration by diffing them against the migration history with a diff engine (`pg-delta`, earlier `migra`). Supabase's own repository uses migrations only: 49 files in `supabase/migrations/` and no `supabase/schemas/`. Checked against its sources on 2026-11-18 (`apps/docs/content/guides/local-development/declarative-database-schemas.mdx`, `diff-engines.mdx`, `examples/prompts/declarative-database-schema.md`).
+
+We use migrations only because the second half of that arrangement, the diff engine, does not fit what these migrations contain:
+
+- **A diff expresses a difference, not an intention.** Supabase documents what a schema diff cannot carry: data statements (`INSERT`, `UPDATE`, `DELETE` in a schema file are an error), object kinds the engine does not track, objects owned by extensions, default privileges it adds that you did not write, and engine-specific limits. It says to review every generated migration. Here, 10 of the 39 migrations hold data statements (the role-permission rows, the fixed environments), 13 use `DO` blocks and 11 use `EXECUTE format` (create a role only if it is missing, grant on the current schema, loop over a list of tables), which a declared state cannot say.
+- **Our rule is that a migration can run twice.** The pgTAP runner applies every migration twice to prove it, and the re-run tests of the rename and the epoch depend on it. A generated migration is a one-time difference and is not written to be re-run.
+- **Two steps would replace one.** Declarative schemas add a tool (a diff engine that loads each state into a real PostgreSQL instance), a second source of truth that must be kept in step with the history (Supabase warns that a change made outside the files is silently dropped), and a baseline step before the first use. The runner here is 400 lines, and a reviewer reads the SQL that will run.
+- **Row level security and role setup are the part we review most**, and a diff is weakest exactly there: grants appear that nobody wrote, and a policy changed by `ALTER` reads differently from the policy as declared.
+
+What a `schemas/` directory is good at is reading the current state of a table without replaying thirty files. The TypeScript predecessor used it, and an earlier review recorded 606 migrations there as the cost of the other way. If reading the current state becomes the pain here, the cheaper answer is a **generated, read-only snapshot** (`pg_dump --schema-only` of a database built from the three chains, committed or attached in CI and checked for drift), not a second source of truth. That is not built.
+
+## The data database chain (`data/migrations/`)
+
+ADR 0013 separates the control database from the data database. The data database has a migration chain of its own, here
+`data/migrations/`, with its own pgTAP tests in `tests/data/`. It starts with the **release store**: `compiled_releases` (append
+only, the exact text a digest covers, which the database re-hashes on insert) and `serving_releases` (the pointer per agent and
+environment, moving forward only). It creates no control plane table and no foreign key to one. Roles: `robotelos_release_writer` (the
+fleet agent's activation adapter: fleets pull their releases, ADR 0013) adds releases and moves pointers; `robotelos_app` (admission, one account
+at a time) and `robotelos_engine` (the engine, across accounts) read.
+
+The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos db migrate up --dir db/data/migrations` (or `ROBOTELOS_MIGRATIONS_DIR`) applies it to the data database; the gateway's
+schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).
+
+## Roles and tenants
+
+- `robotelos_app` is neither the table owner nor allowed to bypass row level security. It sets `robotelos.account_id` for each transaction (`set_config(..., true)`), and the policies filter every conversation table on it. The journal and the receipts are append-only for this role.
+- `robotelos_worker` claims queued work across accounts and can reach nothing but the queue.
+- A deployment creates login roles as members: `CREATE ROLE svc_gateway LOGIN PASSWORD '...' IN ROLE robotelos_app;` and `CREATE ROLE svc_engine LOGIN PASSWORD '...' IN ROLE robotelos_worker;`. Migrations run as an owner role that applications never use.
+- The design and its limits are in `docs/architecture/rls-multitenancy.md`.
+
+## Database unit tests (`tests/`)
+
+pgTAP tests, `NAME.test.sql`, each `BEGIN; SELECT plan(n); ... SELECT * FROM finish(); ROLLBACK;`. They test what lives in the database: keys, uniqueness, types, indexes, storage options, roles, grants and the row level security policies (isolation as the application role sees it, fail-closed behaviour, append-only history). `Dockerfile.pgtap` builds the image; see `features/local-development.md` for running them.
+
+## Retention classes and journal partitions
+
+The conversation journal (`robotelos_conversation_events`) is partitioned by retention class, then by the month the
+conversation was created (migration `20261113120700`, ADR 0003 and ADR 0004). A conversation's class and month never
+change; every journal row and query carries them.
+
+- **Monthly partitions must be created ahead of time.** Run `SELECT robotelos_ensure_event_partitions('<class>', date_trunc('month', now())::date, 13)`
+  for each class from a maintenance job at least once a month (as the migration role; the function is not granted to the
+  application roles). The migration itself creates partitions from the oldest conversation to 12 months ahead.
+- **The `*_default` partitions must stay empty.** A row there means a month had no partition; a month partition cannot be
+  added while the default holds rows for that month. Alert on `SELECT count(*) FROM robotelos_conversation_events_<class>_default`.
+- **A new class** is a row in `robotelos_retention_classes` followed by `robotelos_ensure_event_partitions` for it. An account's class
+  is a row in `robotelos_account_retention`; without one, the store's default class applies (`content-1y`).
+- **Not implemented yet:** enforcing `segment_ends_at` (rolling a conversation over to a new segment), the expiry and purge jobs,
+  the `thread_id` linking, and key destruction (ADR 0004). Command receipts are not partitioned; they need their own short TTL.
+
+## Expiry and purge
+
+`runtime/cmd/retention` (package `runtime/internal/retention`) runs as a login role that is a member of `robotelos_retention`,
+the only role that may delete journal rows. Each pass: (1) closes conversations idle for `idle_days` of their class
+(`closed_at`, `retention_until = now() + content_days`); (2) deletes conversations past `retention_until` without
+`legal_hold`, one transaction each, leaving a row in `robotelos_purged_conversations` (a purged id is never reused);
+(3) deletes command receipts older than the idempotency window (default 30 days); (4) deletes finished agent turns
+older than the turn TTL (default 31 days, never below the receipt window, because the turn's unique key is what stops a
+retried command from queueing a second reply). A new event clears `closed_at` and `retention_until`. Several copies may run.
+
+Not yet: key destruction (the journal is not encrypted, so backups keep purged data until they age out), partition drops,
+erasure of one data subject. Segment rollover exists: a message to a conversation past `segment_ends_at` is answered `conversation_ended` with the successor, which the server creates with the same members (`protocol/server/segments.go`).

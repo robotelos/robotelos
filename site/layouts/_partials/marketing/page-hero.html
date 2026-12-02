@@ -1,0 +1,40 @@
+{{- /*
+  Page hero for marketing layouts. Pass a Page, or dict with heroTitle / heroLead / heroEyebrow and optional ctx.
+  Optional "mascot" (a pose name, or true for the default Gopher) puts the Robotelos Gopher beside the copy.
+*/ -}}
+{{- $page := . -}}
+{{- $eyebrow := "" -}}
+{{- $title := "" -}}
+{{- $lead := "" -}}
+{{- $mascot := false -}}
+{{- if .IsPage -}}
+  {{- $eyebrow = .Params.tag -}}
+  {{- $title = .Title -}}
+  {{- with .Params.headline -}}{{- $title = . -}}{{- end -}}
+  {{- $lead = .Description -}}
+  {{- $mascot = .Params.mascot -}}
+{{- else -}}
+  {{- with .ctx -}}{{- $page = . -}}{{- end -}}
+  {{- $eyebrow = .heroEyebrow -}}
+  {{- $title = .heroTitle -}}
+  {{- $lead = .heroLead -}}
+  {{- $mascot = .mascot -}}
+{{- end -}}
+<header class="marketing-hero marketing-hero--premium band--hero-midnight{{ if $mascot }} marketing-hero--mascot{{ end }}">
+  <div class="marketing-hero__inner band__inner">
+    {{- if $mascot }}<div class="marketing-hero__copy">{{ end -}}
+    {{- with $eyebrow -}}<p class="section-kicker eyebrow eyebrow--prompt">{{ . }}</p>{{- end -}}
+    <h1>{{ $title }}</h1>
+    {{- with $lead -}}<p class="marketing-hero__lead">{{ . }}</p>{{- end -}}
+    {{- with $page.Params.cta -}}
+    <div class="hero__cta">
+      {{- range . -}}
+      <a class="btn {{- if .primary }} btn--primary{{- end -}}" href="{{ .url | relURL }}">{{ .label }}</a>
+      {{- end -}}
+    </div>
+    {{- end -}}
+    {{- if $mascot }}</div>
+    {{ partial "marketing/robotelos-gopher.html" (dict "pose" (cond (eq (printf "%v" $mascot) "true") "" $mascot) "class" "gopher--hero" "eager" true) }}
+    {{- end }}
+  </div>
+</header>

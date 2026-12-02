@@ -1,0 +1,373 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+GO ?= go
+BUF ?= buf
+GOLANGCI_LINT ?= golangci-lint
+# Pinned, so `go run` fetches the same version everywhere. Floors live in .testcoverage.yml.
+GO_TEST_COVERAGE ?= go run github.com/vladopajic/go-test-coverage/v2@v2.23.0
+GAPS ?= 30
+.DEFAULT_GOAL := test
+APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server
+DIST_DIR ?= dist
+IMAGE_PREFIX ?= robotelos
+IMAGE_TAG ?= dev
+ifeq ($(OS),Windows_NT)
+EXE := .exe
+endif
+
+.PHONY: binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+binaries: $(addprefix binary-,$(APP_BINARIES))
+images: $(addprefix image-,$(APP_BINARIES))
+
+$(addprefix binary-,$(APP_BINARIES)): binary-%:
+	$(GO) build -mod=readonly -trimpath -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
+
+$(addprefix image-,$(APP_BINARIES)): image-%:
+	docker build --build-arg APP=$* --tag "$(IMAGE_PREFIX)/$*:$(IMAGE_TAG)" --file deploy/app/Dockerfile .
+
+# On Windows Testcontainers does not find Docker reliably without being told: with DOCKER_HOST unset it falls back to a
+# search whose only Windows candidate is a rootless-socket lookup that always fails, and it reports that failure
+# ("rootless Docker is not supported on Windows") when many test packages start at once. The named pipe of Docker
+# Desktop is the one address there, so it is set unless the environment already names one.
+ifeq ($(OS),Windows_NT)
+export DOCKER_HOST ?= npipe:////./pipe/docker_engine
+endif
+
+.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-substrate-e2e vet lint coverage coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
+
+# The root module includes headless console and voice tests. Native media and
+# the desktop entry point have their own build tags.
+test:
+	$(GO) test ./...
+
+# Integration tests are opt-in because they require Docker or a configured
+# external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
+test-integration:
+	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/internal/dataplane/releasestore ./runtime/internal/dataplane/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs -v
+
+# Kubernetes tests of the control plane, in two layers (see operator/README.md).
+# envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
+# Install Robotelos with its two Helm charts on two kind clusters (control plane and prod data plane) and check it.
+# See deploy/helm/README.md. Needs Docker, kind, kubectl, helm and go.
+# Lint and validate the Helm charts and check the separation of the namespaces; no cluster needed.
+helm-check:
+	scripts/helm-check.sh
+
+k8s-install-up:
+	scripts/k8s-install.sh up
+
+k8s-install-verify:
+	scripts/k8s-install.sh verify
+
+k8s-install-down:
+	scripts/k8s-install.sh down
+
+# Tests against the installation: the Go checks (namespaces, fleets, a rollout reaching the fleet) and the browser
+# sign-in. Run make k8s-install-up first.
+test-k8s-install:
+	scripts/helm-check.sh
+	scripts/k8s-install.sh verify
+	ROBOTELOS_INSTALL_UI=http://127.0.0.1:3100 $(GO) test -tags 'integration k8sinstall' -count=1 -timeout 30m -run TestInstall -v ./runtime/internal/controlplane/e2e
+	cd ui && ROBOTELOS_INSTALL_UI=http://127.0.0.1:3100 pnpm exec playwright test --project=install
+
+test-k8s-envtest:
+	cd operator && KUBEBUILDER_ASSETS="$$($(GO) run sigs.k8s.io/controller-runtime/tools/setup-envtest@latest use -p path)" $(GO) test -tags envtest -count=1 ./envtest
+
+# kind: two clusters, robotelos-nonprod (dev and stg) and robotelos-prod (prod), each with the real
+# operator. The control plane (real PostgreSQL), the fleet agents and the data databases run on
+# the host. Needs Docker, kind and kubectl. Creates the clusters on first use and leaves them
+# running; remove them with `make k8s-e2e-down`. Only kind contexts are accepted.
+k8s-e2e-up:
+	scripts/k8s-e2e.sh up
+
+k8s-e2e-down:
+	scripts/k8s-e2e.sh down
+
+test-k8s-e2e: k8s-e2e-up
+	ROBOTELOS_K8S_CONTEXT=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 20m -run TestKind -v ./runtime/internal/controlplane/e2e
+
+# Chaos Mesh in the nonprod kind cluster (needs helm). The chaos test runs the fleet agent as a pod in that
+# cluster and has Chaos Mesh cut, slow and kill what lies between it and the control plane on the host.
+k8s-chaos-up: k8s-e2e-up
+	scripts/k8s-e2e.sh chaos
+
+test-k8s-chaos: k8s-chaos-up
+	ROBOTELOS_CHAOS=1 ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 30m -run TestChaos -v ./runtime/internal/controlplane/e2e
+
+# Load tests of the control plane, against real PostgreSQL: idle fleets waiting by polling and by notification,
+# and many concurrent clients on the Platform API endpoints. The numbers are logged (-v).
+test-load:
+	ROBOTELOS_LOAD=1 $(GO) test -tags integration -count=1 -timeout 20m -run 'TestLoad' -v ./runtime/internal/controlplane/e2e
+
+# Soak: the Platform API under a moderate load for ROBOTELOS_SOAK_SECONDS (default 40) while database connections are
+# killed and the API server is restarted; checks recovery, consistency, leaks and drift.
+test-soak:
+	ROBOTELOS_SOAK=1 $(GO) test -tags integration -count=1 -timeout 30m -run 'TestStability' -v ./runtime/internal/controlplane/e2e
+
+# Serves a real control plane (PostgreSQL in a container, reconciler, fleet agents, Platform API)
+# with seeded demo data for the management view of the console (apps/console). It prints one
+# ROBOTELOS_DEMO_READY line with the address, account id and test tokens, and runs until Ctrl+C.
+demo-control-plane:
+	ROBOTELOS_DEMO=1 $(GO) test -tags integration -run '^TestServeDemoControlPlane$$' -timeout 0 -count=1 -v ./runtime/internal/controlplane/e2e
+
+# Fault-injection tests (docs/architecture/fault-injection-strategy.md): proxy faults, killed and
+# frozen worker processes, lost commits, database-side faults. Needs Docker or Podman. Failed
+# tests keep their evidence (seed, journal, turns) under FAULT_ARTIFACTS. COUNT repeats each test.
+FAULT_ARTIFACTS ?= fault-artifacts
+COUNT ?= 1
+test-faults:
+	mkdir -p $(FAULT_ARTIFACTS)
+	$(GO) test -race -count=$(COUNT) ./faultkit/... ./protocol/e2e ./protocol/server/memstore
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
+		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/internal/conversations/postgres
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
+		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
+
+# The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
+# updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
+test-race-control:
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts \
+		./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake \
+		./runtime/internal/controlplane/secretstore ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/releases \
+		./runtime/internal/controlplane/apiserver ./runtime/internal/controlplane/core/page ./runtime/internal/mcpapi ./runtime/internal/promptcontract \
+		./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/accounts \
+		./runtime/internal/controlplane/channels ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/platformadmin \
+		./runtime/internal/controlplane/fleets ./runtime/internal/selector ./runtime/internal/controlplane/platformtest/oracle
+
+# Fuzzing. Go fuzzes exactly one target per package per run, so every target is one entry of FUZZ_TARGETS:
+#   moduleDir:pkg:Name[:tag]
+# moduleDir is the directory of the Go module (. or operator), pkg the package below it, tag the one build tag
+# of the file that holds the target. internal/architecture/fuzz_registry_test.go requires that every Fuzz
+# function of the root module is listed here, with its tag, and that no entry names a missing function.
+#   make test-fuzz-short    every target for FUZZTIME each (default 10s; about 10 minutes in all)
+#   make test-fuzz-long     every target for FUZZTIME_LONG each (default 5m; about 3 hours in all)
+#   make test-fuzz-control  the targets of runtime/internal; make fuzz: the targets of the protocol
+# A failure leaves its input under <pkg>/testdata/fuzz/<Name>/ of the package: commit it with the fix.
+# A target with a build tag needs what the tag needs: the tag integration starts PostgreSQL through
+# Testcontainers (Docker or Podman). FUZZ_SKIP_TAGS lists tags whose targets are skipped, with a printed note,
+# for a machine without a container engine: make test-fuzz-short FUZZ_SKIP_TAGS=integration
+# The recipes are POSIX sh. On Windows, make needs sh (Git Bash) on PATH.
+FUZZTIME ?= 10s
+FUZZTIME_LONG ?= 5m
+FUZZ_SKIP_TAGS ?=
+FUZZ_TARGETS = \
+	.:protocol:FuzzCommandDigestIgnoresFormatting \
+	.:protocol/server:FuzzSessionMessages \
+	.:protocol/client:FuzzClientDecodesServerMessages \
+	.:protocol/e2e:FuzzSubmitMessageContent \
+	.:runtime/internal/controlplane/models:FuzzCheckCredential \
+	.:runtime/internal/controlplane/models:FuzzCheckCredentialAcceptsOnlyWhatItsStrategyMeans \
+	.:runtime/internal/controlplane/models:FuzzNormalize \
+	.:runtime/internal/controlplane/prompts:FuzzFingerprints \
+	.:runtime/internal/controlplane/prompts:FuzzCheckContract \
+	.:runtime/internal/promptcontract:FuzzCheck \
+	.:runtime/internal/controlplane/skills:FuzzNormalizeAndFingerprints \
+	.:runtime/internal/controlplane/agents:FuzzValidName \
+	.:runtime/internal/controlplane/agents:FuzzCheckMetadata \
+	.:runtime/internal/controlplane/agents:FuzzSpecValidate \
+	.:runtime/internal/controlplane/agents:FuzzSamePins \
+	.:runtime/internal/controlplane/agents:FuzzSameSpec \
+	.:runtime/internal/controlplane/apiserver:FuzzGatewayREST \
+	.:runtime/internal/controlplane/mcpservers:FuzzNormalize \
+	.:runtime/internal/controlplane/mcpservers:FuzzBindingSpec \
+	.:runtime/internal/controlplane/mcpservers:FuzzCheckCredential \
+	.:runtime/internal/controlplane/mcpservers:FuzzAuthHeaders \
+	.:runtime/internal/controlplane/secretstore:FuzzValidRef \
+	.:runtime/internal/controlplane/secretstore:FuzzPutGet \
+	.:runtime/internal/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
+	.:client/promptpatch:FuzzMerge \
+	.:client/skillpatch:FuzzMerge \
+	.:runtime/internal/entityname:FuzzDuplicate \
+	.:runtime/internal/personas:FuzzApply \
+	.:runtime/internal/controlplane/releases:FuzzCompile \
+	.:runtime/internal/controlplane/releases:FuzzCompileSchema3 \
+	.:runtime/internal/controlplane/releases:FuzzVerify \
+	.:runtime/internal/selector:FuzzSelectorSQLMatchesItsArguments \
+	.:runtime/internal/controlplane/e2e:FuzzAgentNameRuleMatchesTheDatabase:integration \
+	.:runtime/internal/controlplane/accountapi:FuzzUpdatePersonalAccountRequest \
+	.:runtime/internal/controlplane/accountapi:FuzzDeletePersonalAccountRequest \
+	.:fleet:FuzzDirRuntimeKeysStayInsideTheDirectory \
+	.:fleet:FuzzIDFromCertificateNeverNamesAFleetItCannotRebuild \
+	.:platform:FuzzCompareAnswersConsistently \
+	.:operator/projector:FuzzSpecFromPool
+# $(call fuzz-run,entries,fuzztime): one `go test -fuzz` per entry; stops at the first failure.
+define fuzz-run
+@set -e; for t in $(1); do \
+	mod=$${t%%:*}; rest=$${t#*:}; pkg=$${rest%%:*}; rest=$${rest#*:}; name=$${rest%%:*}; tag=""; \
+	case "$$rest" in *:*) tag=$${rest#*:};; esac; \
+	skip=""; \
+	if [ -n "$$tag" ]; then for s in $(FUZZ_SKIP_TAGS); do if [ "$$s" = "$$tag" ]; then skip=1; fi; done; fi; \
+	if [ -n "$$skip" ]; then echo "== SKIPPED $$mod $$pkg $$name (tag $$tag is in FUZZ_SKIP_TAGS)"; continue; fi; \
+	echo "== $$mod $$pkg $$name $$tag"; \
+	if [ -n "$$tag" ]; then \
+		$(GO) -C "$$mod" test -tags="$$tag" -run '^$$' -fuzz "^$$name$$" -fuzztime $(2) "./$$pkg"; \
+	else \
+		$(GO) -C "$$mod" test -run '^$$' -fuzz "^$$name$$" -fuzztime $(2) "./$$pkg"; \
+	fi; \
+done
+endef
+.PHONY: test-fuzz-short test-fuzz-long fuzz
+test-fuzz-short:
+	$(call fuzz-run,$(FUZZ_TARGETS),$(FUZZTIME))
+test-fuzz-long:
+	$(call fuzz-run,$(FUZZ_TARGETS),$(FUZZTIME_LONG))
+# The Control API targets (28): the selector target and the integration-tagged cp/e2e target are in it, so without Docker run
+# `make test-fuzz-control FUZZ_SKIP_TAGS=integration`.
+test-fuzz-control:
+	$(call fuzz-run,$(filter .:runtime/internal/%,$(FUZZ_TARGETS)),$(FUZZTIME))
+# The fuzz targets of the protocol, FUZZTIME each.
+fuzz:
+	$(call fuzz-run,$(filter .:protocol%,$(FUZZ_TARGETS)),$(FUZZTIME))
+
+# Starts the gateway on PostgreSQL with telemetry on and checks that traces,
+# metrics and logs arrive in a Grafana stack (grafana/otel-lgtm, about 1 GB, takes
+# a minute). Needs Docker or Podman. Opt-in: it is slow and pulls a large image.
+test-telemetry:
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/internal/gateway -run '^TestTelemetryReachesGrafana$' -v
+
+# Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
+# credentials, and ingress mTLS credentials. See features/local-development.md.
+test-substrate-e2e:
+	$(GO) test -tags=integration -count=1 ./runtime/internal/controlplane/executions -run '^TestSubstrateExecutionEndToEnd$$' -v
+
+vet:
+	$(GO) vet ./...
+	$(GO) vet -tags devtools ./...
+
+# golangci-lint runs the standard linters (which include the vet analyzers) plus
+# the settings in .golangci.yml. Install it as described in the repository docs.
+lint:
+	$(GOLANGCI_LINT) run ./...
+
+build:
+	$(GO) build ./...
+	$(GO) build -tags devtools ./...
+
+# Go code from every proto, then the Swagger 2.0 file of the Control API (needs protoc-gen-openapiv2 on PATH,
+# see docs/architecture/typescript-control-api-sdk.md). Neither step needs Node.
+generate:
+	cd api/proto && $(BUF) generate
+	cd api/proto && $(BUF) generate --template buf.gen.openapi.yaml
+
+# Converts api/openapi/controlplane.swagger.json to OpenAPI 3.0 (api/openapi/controlplane.v1.json). Needs Node 20
+# and npm; not part of make check. Run it after make generate when a controlplane proto changed.
+openapi3:
+	cd api/openapi && npm ci --ignore-scripts && node convert.mjs
+
+# Regenerates the OpenAPI 3.0 file and fails when it differs from the committed one. Needs Node.
+openapi-check: openapi3
+	git diff --exit-code -- api/openapi
+
+# The TypeScript client (sdk/control-api-ts): install from the lockfile, typecheck, test, build, and check the
+# generated schema against api/openapi/controlplane.v1.json. Needs Node 20 and pnpm; not part of make check.
+sdk-ts-check:
+	cd sdk/control-api-ts && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build && pnpm generate:check
+
+# The contract test of the TypeScript client against the real Control API (PostgreSQL, Keycloak and the control
+# plane, each of its own; see scripts/sdk-contract.ps1). Needs Docker, Go, Node 20, pnpm and PowerShell 7.
+sdk-contract:
+	pwsh -NoProfile -File scripts/sdk-contract.ps1
+
+generate-check:
+	cd api/proto && $(BUF) lint && $(BUF) generate && $(BUF) generate --template buf.gen.openapi.yaml
+	git diff --exit-code -- api/robotelos api/openapi
+
+# Lists the tracked Go files that gofmt -s would change. Tracked files only, so dot-directories such as .worktrees and
+# .cache-go are skipped; CI's `gofmt -s -l .` also sees untracked files. Fails on gofmt's own errors (exit 2) too.
+fmt-check:
+	@out=$$(git ls-files -z '*.go' | xargs -0 gofmt -s -l) || exit 1; if [ -n "$$out" ]; then echo "$$out"; echo "gofmt -s: the files above need formatting"; exit 1; fi
+
+check: fmt-check generate-check build coverage vet lint
+
+# Turns on the shared git hooks (.githooks) for this clone: formatting, SPDX headers and a secret scan
+# before a commit; build, vet and lint before a push. Git never installs hooks on clone.
+.PHONY: hooks
+hooks:
+	sh scripts/install-hooks.sh
+
+# Unit tests and integration tests (-tags=integration, which need Docker or ROBOTELOS_TEST_DATABASE_URL, like
+# make test-integration) with coverage of every package, then the floors in .testcoverage.yml.
+# -coverpkg=./... counts a line as covered by any test, so the whole module is measured, and a service that is
+# tested against PostgreSQL counts for what those tests cover. The gate loads the packages of the profile with the
+# same tags (GOFLAGS), or it cannot type-check the ones that exist only with them. The tag devtools brings in the
+# sandbox of the local stack, which a release build does not carry (docs/architecture/fault-injection-strategy.md);
+# the line before the gate runs the release variants of the two packages that differ. The lint sets the tag in .golangci.yml.
+# The floors are checked in shards (scripts/coveragegate): with single-return-error-checks
+# go-test-coverage type-checks every package with its dependencies and keeps it all in memory,
+# more than 10 GB for this module, which a 7 GB CI runner does not have. A shard holds at most
+# COVERAGE_PACKAGES_PER_SHARD packages (about 2.8 GB at 8), so the memory stays bounded as the module
+# grows. The result is the same as in one run.
+COVERAGE_PACKAGES_PER_SHARD ?= 8
+coverage:
+	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
+	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
+
+# The least-covered functions, for choosing what to test next. Generated code and command
+# entry points are left out, as in the gate. Run `make coverage` first (or set GAPS=n).
+coverage-gaps:
+	@test -f cover.out || { echo "run make coverage first"; exit 1; }
+	@$(GO) tool cover -func=cover.out | grep -v -E '\.pb\.go|/cmd/|/persistence/postgres/|/conversations/postgres/|^total' | awk '{p=$$NF; sub(/%/,"",p); if (p+0 < 100) print p "\t" $$1 "\t" $$2}' | sort -n | head -n $(GAPS)
+
+# Documentation site (Hugo with Docsy, in site/). docs-deps installs PostCSS (npm) and Dart Sass
+# (Hugo 0.170+). Production builds need Node 22 or later. Output: site/public/.
+DOCS_SASS_PATH := $(CURDIR)/.cache/dart-sass/dart-sass
+
+docs-deps:
+	cd site && npm ci
+	sh scripts/install-dart-sass.sh
+
+docs-lint:
+	cd site && node scripts/docs-lint.mjs
+
+docs: docs-lint
+	cp protocol/schema/robotelos-protocol-v1.schema.json site/assets/schema/
+	PATH="$(DOCS_SASS_PATH):$$PATH" bash site/build.sh build --environment production --minify --gc
+
+# Local dev: http://localhost:1313/ (config/development/hugo.yaml baseURL; not a repository subpath).
+docs-serve:
+	PATH="$(DOCS_SASS_PATH):$$PATH" bash site/build.sh server
+
+# Production minify at canonical domain root: http://127.0.0.1:1313/
+docs-preview:
+	PATH="$(DOCS_SASS_PATH):$$PATH" bash site/build.sh server --environment production --minify --baseURL http://127.0.0.1:1313/
+
+# Benchmarks of the delivery path. See docs/architecture/benchmarks.md.
+#   make bench                              run, print
+#   make bench-save NAME=before             run and keep the result in bench/before.txt
+#   make bench-compare OLD=before NEW=after compare two saved results with benchstat
+# Ten runs (BENCHCOUNT) are what benchstat needs to say whether a difference is real.
+BENCH ?= .
+BENCHPKGS ?= ./protocol/server/
+BENCHTIME ?= 1s
+BENCHCOUNT ?= 10
+BENCHSTAT ?= go run golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
+
+.PHONY: bench bench-save bench-compare
+bench:
+	$(GO) test -run '^$$' -bench '$(BENCH)' -benchtime $(BENCHTIME) -count $(BENCHCOUNT) $(BENCHPKGS)
+
+bench-save:
+	@test -n "$(NAME)" || { echo "usage: make bench-save NAME=<name>"; exit 1; }
+	@mkdir -p bench
+	$(GO) test -run '^$$' -bench '$(BENCH)' -benchtime $(BENCHTIME) -count $(BENCHCOUNT) $(BENCHPKGS) | tee bench/$(NAME).txt
+
+bench-compare:
+	@test -n "$(OLD)" -a -n "$(NEW)" || { echo "usage: make bench-compare OLD=<name> NEW=<name>"; exit 1; }
+	$(BENCHSTAT) bench/$(OLD).txt bench/$(NEW).txt
+
+# The voice quality loop (docs/architecture/voice-quality-test-plan.md). voice-check runs the
+# tests that need no containers and then the whole chain over text and voice; voice-up keeps the
+# chain running so that voice-run can be repeated within seconds while you work.
+.PHONY: voice-check voice-up voice-run voice-down
+voice-check:
+	go -C voice test -count=1 -race . ./agent/... ./caller ./gateway ./inference/...
+	go test -count=1 ./runtime/internal/evals ./runtime/internal/e2e ./runtime/internal/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
+	voice/scripts/chain-e2e.sh all
+voice-up:
+	voice/scripts/chain-e2e.sh up
+voice-run:
+	voice/scripts/chain-e2e.sh run
+voice-down:
+	voice/scripts/chain-e2e.sh down

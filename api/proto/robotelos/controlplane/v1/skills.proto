@@ -1,0 +1,234 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Skills manages the skills of an account and their versions. Every operation is scoped to one account and, for a
+// change, needs the skills.manage permission (docs/architecture/skills-slice.md). A personal skill, with its versions,
+// is seen and changed by its owner only. A save that changes what a version holds stores a new version; a save that
+// changes only the name, the description or the scope stores none, and neither does a save that changes nothing.
+// Skill.version is the number of the current version and is the lock: a change names the version it was built on or
+// sets force.
+service Skills {
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/skills" };
+  }
+
+  // GetSkill returns the skill with its current version, or with the version asked for.
+  rpc GetSkill(GetSkillRequest) returns (Skill) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/skills/{skill_id}" };
+  }
+
+  rpc ListSkillVersions(ListSkillVersionsRequest) returns (ListSkillVersionsResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/skills/{skill_id}/versions" };
+  }
+
+  rpc CreateSkill(CreateSkillRequest) returns (Skill) {
+    option (google.api.http) = {
+      post: "/api/v1/accounts/{account_id}/skills"
+      body: "*"
+    };
+  }
+
+  // UpdateSkill stores what the spec states. The update names the version it was built on; when the skill
+  // has moved on it is refused with ABORTED (ErrorInfo VERSION_CONFLICT, the current version in the metadata)
+  // unless force is set. A spec that states what is stored already stores no new version.
+  rpc UpdateSkill(UpdateSkillRequest) returns (Skill) {
+    option (google.api.http) = {
+      put: "/api/v1/accounts/{account_id}/skills/{skill_id}"
+      body: "*"
+    };
+  }
+
+  // DuplicateSkill copies the current version, whole, under the next free name.
+  rpc DuplicateSkill(DuplicateSkillRequest) returns (Skill) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/skills/{skill_id}:duplicate" };
+  }
+
+  // DeleteSkill removes the skill and its versions, if it is still at expected_version or force is set. It is
+  // refused with FAILED_PRECONDITION while an agent release pins one of its versions.
+  rpc DeleteSkill(DeleteSkillRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/skills/{skill_id}" };
+  }
+}
+
+// SkillSpec is what a caller states about a skill. Create and update take the same shape.
+message SkillSpec {
+  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen.
+  string name = 1 [
+    (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
+    (buf.validate.field).cel = {
+      id: "name.no_double_hyphen"
+      message: "must not contain two hyphens in a row"
+      expression: "!this.contains('--')"
+    }
+  ];
+  string description = 2 [(buf.validate.field).string.max_len = 2000];
+  // team or personal. Empty is team on create and the stored scope on an update.
+  string scope = 3 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  // What the skill tells the agent to do.
+  string instructions = 4 [(buf.validate.field).string = {min_len: 1, max_len: 200000}];
+  // text, voice or both. Empty is text.
+  string modality = 5 [(buf.validate.field).string = {in: ["", "text", "voice", "both"]}];
+  // The channels the skill is meant for. Empty is web.
+  repeated string channels = 6 [(buf.validate.field).repeated = {
+    max_items: 20
+    unique: true
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+  repeated string examples = 7 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {string: {min_len: 1, max_len: 20000}}
+  }];
+  // Context dependency, labels and files for the sandbox.
+  google.protobuf.Struct features = 8;
+  // The MCP tools a version allows, by tool id (McpTool.id): the tool, not one of its versions, so the skill follows
+  // the tool when its server changes it. Each must be a tool of the account that its server still offers, unless the
+  // version this one replaces allowed it already. The same set stores no new version; another set does. Stated on every
+  // save: a list that is left out allows none.
+  repeated string tool_ids = 9 [(buf.validate.field).repeated = {
+    max_items: 100
+    unique: true
+    items: {string: {min_len: 1, max_len: 128}}
+  }];
+}
+
+message Skill {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string scope = 4;
+  // The owner of a personal skill.
+  string owner_user_id = 5;
+  // The number of the version shown, and its id; version_count counts all of them.
+  int32 version = 6;
+  string version_id = 7;
+  int32 version_count = 8;
+  string instructions = 9;
+  string modality = 10;
+  repeated string channels = 11;
+  repeated string examples = 12;
+  google.protobuf.Struct features = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+  // The MCP tools the version shown allows.
+  repeated string tool_ids = 16;
+}
+
+message SkillVersion {
+  string id = 1;
+  string skill_id = 2;
+  int32 version = 3;
+  bool is_current = 4;
+  string instructions = 5;
+  string modality = 6;
+  repeated string channels = 7;
+  repeated string examples = 8;
+  google.protobuf.Struct features = 9;
+  google.protobuf.Timestamp created_at = 10;
+  string created_by = 11;
+  // The MCP tools the version allows.
+  repeated string tool_ids = 12;
+}
+
+message ListSkillsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // Matches the name or the description, ignoring case.
+  string query = 2 [(buf.validate.field).string.max_len = 200];
+  string scope = 3 [(buf.validate.field).string = {in: ["", "team", "personal"]}];
+  reserved 4; // page, replaced by page_token
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 5 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 6 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc, such as "updated_at desc,name". The fields are name, updated_at, created_at and scope.
+  // Default: name, then the id. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 7 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListSkillsResponse {
+  repeated Skill skills = 1;
+  reserved 2, 3, 4, 5; // total, page, page_size, page_count, replaced by next_page_token and total_size
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 6;
+  // How many skills the filters match, over all pages.
+  int32 total_size = 7;
+}
+
+message GetSkillRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string skill_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // 0 is the current version.
+  int32 version = 3 [(buf.validate.field).int32.gte = 0];
+}
+
+message ListSkillVersionsRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string skill_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The most rows of a page: 0 is 50, more than 100 is 100, less than 0 is refused (AIP-158).
+  int32 page_size = 3 [(buf.validate.field).int32.gte = 0];
+  // The next_page_token of the previous page; empty for the first. It is opaque, it belongs to the request it came from
+  // (account, caller, filters, order_by) and expires after three days; any other use is INVALID_ARGUMENT.
+  string page_token = 4 [(buf.validate.field).string.max_len = 1024];
+  // The order: comma separated fields, each with an optional asc or desc. The only field is version; the default is
+  // "version desc", the newest first. An unknown field is INVALID_ARGUMENT naming the fields there are (AIP-132).
+  string order_by = 5 [(buf.validate.field).string.max_len = 200];
+}
+
+message ListSkillVersionsResponse {
+  repeated SkillVersion versions = 1;
+  // The token of the next page; empty only when this is the last one.
+  string next_page_token = 2;
+  // How many versions the filters match, over all pages.
+  int32 total_size = 3;
+}
+
+message CreateSkillRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  SkillSpec spec = 2 [(buf.validate.field).required = true];
+}
+
+message UpdateSkillRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string skill_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  SkillSpec spec = 3 [(buf.validate.field).required = true];
+  // The version the spec was built on (Skill.version). Either it or force is required.
+  optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1];
+  // Store on top of the current version although the skill has moved on.
+  bool force = 5;
+}
+
+message DuplicateSkillRequest {
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string skill_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+message DeleteSkillRequest {
+  option (buf.validate.message).cel = {
+    id: "version.expected_or_forced"
+    message: "expected_version must be at least 1 unless force is set"
+    expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)"
+  };
+  string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string skill_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The version of the skill the delete was decided on (Skill.version). Either it or force is required.
+  optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+  // Delete although the skill has moved on.
+  bool force = 4;
+}

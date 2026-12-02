@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.runtime.v1;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/runtime/v1;runtimev1";
+
+// Runtime is the client-facing work API. Authentication and tenant scope are
+// derived by the server from the authenticated connection, not request fields.
+service Runtime {
+  rpc StartExecution(StartExecutionRequest) returns (StartExecutionResponse);
+  rpc GetExecution(GetExecutionRequest) returns (ExecutionSnapshot);
+}
+
+message StartExecutionRequest {
+  // Reused unchanged when retrying a command whose response may have been lost.
+  string command_id = 1;
+  string agent_version_ref = 2;
+  google.protobuf.Struct input = 3;
+}
+
+message StartExecutionResponse {
+  string command_id = 1;
+  string execution_id = 2;
+  string state = 3;
+}
+
+message GetExecutionRequest {
+  string execution_id = 1;
+}
+
+message ExecutionSnapshot {
+  string execution_id = 1;
+  string state = 2;
+  string pinned_agent_version_ref = 3;
+  google.protobuf.Struct result = 4;
+  string outcome_certainty = 5;
+}

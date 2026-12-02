@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Images are built by scripts/k8s-install.sh and loaded into kind, never pulled.
+images:
+  runtime: robotelos-runtime:dev
+  # Optional standalone Control Plane image. Init migrations use images.runtime.
+  controlPlane: ""
+  ui: robotelos-ui:dev
+  postgres: postgres:17.6-alpine
+  pullPolicy: IfNotPresent
+
+# PostgreSQL inside the cluster, for development and tests only. A real installation sets
+# database.dev=false and gives the connection of each login in database.existingSecret
+# (keys: owner-url, web-url, control-url, fleet-url).
+database:
+  dev: true
+  existingSecret: ""
+  # Development passwords. They protect nothing: the database is not exposed outside the cluster.
+  ownerPassword: local-only-owner
+  webPassword: local-only-web
+  controlPassword: local-only-control
+  fleetPassword: local-only-fleet
+
+# The OIDC provider users sign in with. The issuer must be reachable from the browser and from the pod
+# under the same name. With keycloak.dev the chart runs a development Keycloak with the realm of
+# deploy/dev/keycloak and the issuer is derived from keycloak.host and keycloak.port; otherwise set issuer.
+oidc:
+  issuer: ""
+  clientId: robotelos-web
+  clientSecret: local-only-client-secret
+  # Where the browser comes back after sign-in: the public address of the UI.
+  redirectURL: http://127.0.0.1:3100/auth/callback
+  cookieSecure: false
+
+# A development Keycloak (start-dev, an in-memory database): users alex@example.test and sam@example.test.
+# *.localhost names resolve to the loopback address in browsers, so the browser and the control plane
+# can use the same issuer: the pod maps the name to clusterIP, the host reaches it through the NodePort.
+keycloak:
+  dev: true
+  image: quay.io/keycloak/keycloak:26.8.2
+  host: keycloak.robotelos.localhost
+  port: 8081
+  clusterIP: 10.96.100.81
+  nodePort: 30081
+
+ui:
+  # The address people open; the control plane checks it on every change request (CSRF).
+  origin: http://127.0.0.1:3100
+  # The conversation gateway the UI forwards /mcop to. Empty: chat is not available.
+  protocolURL: ""
+  nodePort: 30000
+
+# The fleet coordinator, the one thing a data plane cluster dials. Fleets authenticate with a bearer
+# credential, so it is served over TLS; the certificate names are listed here.
+fleetEndpoint:
+  nodePort: 30443
+  # DNS names and IP addresses the certificate is valid for.
+  hosts: []
+
+# The Control API (gRPC, TLS) the CLI and the MCP server use. The chart makes a certificate for localhost,
+# 127.0.0.1 and the hosts listed here; a real installation gives its own in existingTLSSecret (tls.crt, tls.key).
+controlAPI:
+  enabled: true
+  nodePort: 30444
+  existingTLSSecret: ""
+  hosts: []
+
+# The namespace of the data plane whose gateway may fetch the conversation tokens' public key from here.
+gatewayNamespace: robotelos-data
+
+# The management MCP server for Claude and other MCP clients, served with TLS. publicURL is the address clients
+# use, without /mcp. The chart makes a certificate for localhost, 127.0.0.1 and the hosts listed here; a real
+# installation gives its own in existingTLSSecret (tls.crt, tls.key). Needs controlAPI.enabled; with your own Control
+# API certificate its secret also has to hold the signing CA as ca.crt.
+mcp:
+  enabled: true
+  # Optional independently built robotelos-mcp-server image. Empty uses images.runtime.
+  image: ""
+  nodePort: 30791
+  publicURL: https://127.0.0.1:8791
+  existingTLSSecret: ""
+  hosts: []
+
+# Development only: the control plane's web port (cleartext) as a NodePort, so that the CLI on the host can
+# write credentials. A real installation sets nodePortEnabled=false and serves it through its own HTTPS ingress.
+webAPI:
+  nodePortEnabled: true
+  nodePort: 30090
+
+# User ids (UUIDs, as the control plane knows a user after the first sign-in) who may administer fleets
+# through the Control API. Empty: nobody does, and fleets are managed in the database.
+platformAdmins: []
+
+# The credential intake with a file store on a volume, for development only: the control plane accepts it only
+# with ROBOTELOS_ENVIRONMENT=development. With dev=false nobody can store credentials through the Control API.
+secretStore:
+  dev: true
+  size: 100Mi
+  # Empty: the cluster's default storage class.
+  storageClass: ""
+
+# A secret with the key (key credential-key: 32 random bytes, base64) that seals stored credentials. Empty: the chart
+# generates one, for development.
+existingCredentialKeySecret: ""
+
+# Fleets known to this control plane. Only the SHA-256 of a credential is stored, never the credential.
+# class is nonprod or prod.
+fleets: []
+#  - {name: nonprod, class: nonprod, credentialHash: "<sha256 hex>"}
+
+# Where the processes export their OpenTelemetry traces, metrics and logs (OTLP over HTTP), and how often they send
+# metrics, in milliseconds. Empty: nothing is exported. Only the control plane and the gateway use this.
+telemetry:
+  endpoint: ""
+  metricExportInterval: ""
+
+# Continuous profiling of the control plane, for development only. It serves pprof on 127.0.0.1:6060 of its pod, and a
+# Grafana Alloy sidecar (Apache-2.0) sends the profiles to Pyroscope, which has no authentication. A profile holds
+# function names and stacks of the process, which handles credentials.
+profiling:
+  enabled: false
+  # Pyroscope's base URL. Required with enabled.
+  pyroscopeURL: ""
+  image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189

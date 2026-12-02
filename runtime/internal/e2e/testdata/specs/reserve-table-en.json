@@ -1,0 +1,36 @@
+{
+  "id": "reserve-table-en",
+  "version": 1,
+  "use_case": "reserve a restaurant table",
+  "goal": "one table for two at River Café on June 15, 2030 at 7 p.m. is confirmed",
+  "persona": {
+    "name": "Alice",
+    "spoken_language": "en"
+  },
+  "start": {
+    "say": "Please reserve a table at River Café for two on June 15, 2030, at 7 p.m.",
+    "intent": "work",
+    "entities": ["River Café", "two|2", "June 15, 2030", "7 p.m."]
+  },
+  "success_criteria": [
+    {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "state_equals", "key": "runs_completed", "value": "1"}
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "restaurant_name": "River Café",
+        "party_size": 2,
+        "date": "2030-06-15",
+        "time": "19:00"
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 6,
+    "max_seconds": 90
+  }
+}

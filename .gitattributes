@@ -1,0 +1,2 @@
+# Fuzz inputs are byte-exact corpus files: no line-ending conversion.
+**/testdata/fuzz/** -text

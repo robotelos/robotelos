@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/robotelos/robotelos/runtime/internal/obs"
+)
+
+// Request is a user's request for work, as it reaches the engine.
+type Request struct {
+	AccountID      string `json:"account_id"`
+	ConversationID string `json:"conversation_id"`
+	TriggerEventID string `json:"trigger_event_id"` // the message that asked
+	AgentID        string `json:"agent_id"`
+	Text           string `json:"text"`
+	// Origin is how the conversation arrived, as the conversation recorded it. It only steers which release
+	// of the agent serves it.
+	Origin Origin `json:"origin,omitzero"`
+	// Answers are what the person said to the questions that this request was asked back
+	// about, in order. Text stays the request as it was made; the planner is given both
+	// (taskplanner.RequestWithAnswers).
+	Answers []string `json:"answers,omitempty"`
+	// Asked is how often the person has been asked about this request already; it limits the
+	// questions (taskplanner.NextInteraction).
+	Asked int `json:"asked,omitempty"`
+	// WaitID is the question this request answers, when it does.
+	WaitID string `json:"wait_id,omitempty"`
+	// Strategy is how the run is executed: empty for a goal and a plan, steps.StrategyReact for a ReAct run.
+	Strategy string `json:"strategy,omitempty"`
+	// History are the turns before the message that asked, oldest first. A ReAct model step is given them.
+	History []HistoryItem `json:"history,omitempty"`
+}
+
+// HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
+type HistoryItem struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+// The roles of a HistoryItem; Submit refuses any other. Only what the agent of the request said itself has
+// HistoryRoleAgent: what another agent said is not its turn.
+const (
+	HistoryRolePerson = "person"
+	HistoryRoleAgent  = "agent"
+)
+
+// maxHistoryItems is how many earlier turns a run keeps: the latest ones.
+const maxHistoryItems = 20
+
+// RunID is derived from the message that asked, so submitting the same request twice
+// (a retried turn, a redelivered message) names the same run.
+func RunID(r Request) string {
+	sum := sha256.Sum256([]byte(r.AccountID + "\x1f" + r.ConversationID + "\x1f" + r.TriggerEventID))
+	return "run_" + hex.EncodeToString(sum[:12])
+}
+
+// MaxOpenGoals is how many pieces of work one conversation can have open at the same time. The limit is for what one message can start: a
+// person who asks for more is told to finish or drop something first.
+const MaxOpenGoals = 5
+
+// ErrTooManyGoals is returned when the conversation has MaxOpenGoals pieces of work open already.
+var ErrTooManyGoals = errors.New("engine: the conversation has too many pieces of work open")
+
+// Submit records a request as a run for the engine to pick up. It connects as the
+// application role, bound to the account by row level security, and it is safe to
+// call again for the same request: created is false when the run already existed.
+func Submit(ctx context.Context, db *sql.DB, r Request) (runID string, created bool, err error) {
+	return submit(ctx, db, r, nil)
+}
+
+// submit inserts the run and, in the same transaction, runs before when it is given: the place
+// for what must happen if and only if the run is made, such as closing the question it answers.
+func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) error) (runID string, created bool, err error) {
+	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.Text == "" {
+		return "", false, errors.New("engine: a request needs account, conversation, trigger event and text")
+	}
+	for i, h := range r.History {
+		if h.Role != HistoryRolePerson && h.Role != HistoryRoleAgent {
+			return "", false, fmt.Errorf("engine: history item %d has an unknown role", i)
+		}
+	}
+	r.History = r.History[max(0, len(r.History)-maxHistoryItems):]
+	body, err := json.Marshal(r)
+	if err != nil {
+		return "", false, fmt.Errorf("engine: encode request: %w", err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("engine: begin submit: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, r.AccountID); err != nil {
+		return "", false, fmt.Errorf("engine: set account: %w", err)
+	}
+	runID = RunID(r)
+	// The count and the insert are one decision per conversation: two requests that arrive together must not both see room for one.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+r.ConversationID); err != nil {
+		return "", false, fmt.Errorf("engine: lock the conversation: %w", err)
+	}
+	var known bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_engine_runs WHERE run_id = $1)`, runID).Scan(&known); err != nil {
+		return "", false, fmt.Errorf("engine: look for run %s: %w", runID, err)
+	}
+	// An answer to a question takes the place of the request that asked it: it is no new piece of work, and a request that was made
+	// already is not made twice.
+	if !known && r.WaitID == "" {
+		var open int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
+			 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
+			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, r.ConversationID).Scan(&open); err != nil {
+			return "", false, fmt.Errorf("engine: count the open work of %s: %w", r.ConversationID, err)
+		}
+		if open >= MaxOpenGoals {
+			return "", false, ErrTooManyGoals
+		}
+	}
+	if before != nil {
+		if err := before(tx); err != nil {
+			return "", false, err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, wake_at, traceparent)
+		VALUES ($1, $2, $3, $4, now(), $5)
+		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, string(body), obs.TraceparentOf(ctx))
+	if err != nil {
+		return "", false, fmt.Errorf("engine: submit %s: %w", runID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, fmt.Errorf("engine: commit submit: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return runID, n > 0, nil
+}

@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server/store"
+)
+
+// The feed is the one reader of a conversation in this process. Without it every subscription
+// read the journal itself for every event, twice, so a committed event cost two reads per
+// follower. Now a goroutine reads each batch of events once and hands it to every subscription
+// that follows the conversation here; a subscription reads the journal itself only while it is
+// behind. Design and the invariants that the code keeps: docs/architecture/realtime-delivery-design.md,
+// section 10.
+
+const (
+	feedFetch           = 100  // events the feed, and a pulling subscription, read at a time
+	feedMaxQueuedEvents = 4096 // events one subscription may have waiting, besides the byte bound
+)
+
+// feed reads one conversation for all its subscriptions in this process.
+type feed struct {
+	s      *Server
+	convID string
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	ready chan struct{} // closed when the feed has read its starting position
+	err   error         // why it could not start; valid after ready is closed
+
+	mu      sync.Mutex
+	pos     uint64                     // the sequence the feed has read and offered up to
+	atHead  bool                       // the last batch reached the head of the journal
+	members map[string]bool            // participant id to "has joined", as of pos
+	live    map[*subscription]struct{} // subscriptions that take their frames from the feed
+	stopped bool
+
+	// Kept by the server's registry, under Server.feedMu.
+	refs int
+	gen  int // changes whenever refs does, so that a late teardown timer can tell it is stale
+}
+
+// acquireFeed returns the feed of a conversation, creating it for the first subscription, and counts
+// the caller as a user. Every acquire is paired with a releaseFeed.
+func (s *Server) acquireFeed(convID string) (*feed, error) {
+	s.feedMu.Lock()
+	if s.feedsClosed {
+		s.feedMu.Unlock()
+		return nil, context.Canceled
+	}
+	if f := s.feeds[convID]; f != nil && !f.isStopped() {
+		f.refs++
+		f.gen++
+		s.feedMu.Unlock()
+		<-f.ready
+		if f.err != nil {
+			s.releaseFeed(f)
+			return nil, f.err
+		}
+		return f, nil
+	}
+	f := &feed{s: s, convID: convID, ready: make(chan struct{}), live: map[*subscription]struct{}{}, refs: 1, gen: 1}
+	f.ctx, f.cancel = context.WithCancel(s.ctx)
+	if s.feeds == nil {
+		s.feeds = map[string]*feed{}
+	}
+	s.feeds[convID] = f
+	s.wg.Add(1) // under feedMu and before feedsClosed can be set: Close does not wait yet
+	s.feedMu.Unlock()
+
+	go f.run()
+	<-f.ready
+	if f.err != nil {
+		s.releaseFeed(f)
+		return nil, f.err
+	}
+	return f, nil
+}
+
+// releaseFeed gives back a reference. The last one starts the linger after which the feed is stopped.
+func (s *Server) releaseFeed(f *feed) {
+	s.feedMu.Lock()
+	f.refs--
+	f.gen++
+	if f.refs > 0 {
+		s.feedMu.Unlock()
+		return
+	}
+	gen := f.gen
+	s.feedMu.Unlock()
+	time.AfterFunc(s.feedLinger, func() {
+		s.feedMu.Lock()
+		stale := f.refs > 0 || f.gen != gen
+		if !stale && s.feeds[f.convID] == f {
+			delete(s.feeds, f.convID)
+		}
+		s.feedMu.Unlock()
+		if !stale {
+			f.cancel()
+		}
+	})
+}
+
+// liveMembership answers whether a participant of a conversation is a member as the feed knows it. It
+// reports false for ok when this process keeps no feed for the conversation.
+func (s *Server) liveMembership(convID string) (isMember func(participantID string) bool, ok bool) {
+	s.feedMu.Lock()
+	f := s.feeds[convID]
+	s.feedMu.Unlock()
+	if f == nil || f.isStopped() {
+		return nil, false
+	}
+	select {
+	case <-f.ready:
+	default:
+		return nil, false // still starting: ask the store
+	}
+	if f.err != nil {
+		return nil, false
+	}
+	return f.isMember, true
+}
+
+func (f *feed) isMember(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.members[id]
+}
+
+func (f *feed) isStopped() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stopped
+}
+
+// run reads the starting position, then follows the journal until it is stopped.
+func (f *feed) run() {
+	s := f.s
+	defer s.wg.Done()
+	defer f.finish()
+	var pos uint64
+	err := s.store.View(f.ctx, f.convID, func(r store.Reader) error {
+		pos = r.Head()
+		f.mu.Lock()
+		f.pos, f.atHead = pos, true
+		f.members = make(map[string]bool)
+		for id, m := range r.Members() {
+			f.members[id] = m.Membership == "join"
+		}
+		f.mu.Unlock()
+		return nil
+	})
+	if err != nil {
+		f.err = err
+		close(f.ready)
+		return
+	}
+	s.metrics.Gauge(f.ctx, s.metrics.FeedsActive, 1)
+	defer s.metrics.Gauge(context.Background(), s.metrics.FeedsActive, -1)
+	close(f.ready)
+
+	// A store that wakes by notification is told which conversation this process waits for, for as long
+	// as the feed lives, so the listening does not change between two waits.
+	if in, ok := s.store.(store.Interest); ok {
+		if release, err := in.Watch(f.ctx, f.convID); err == nil {
+			defer release()
+		}
+	}
+
+	failures := 0
+	for f.ctx.Err() == nil {
+		var batch []store.StoredEvent
+		err := s.store.Wait(f.ctx, f.convID, pos)
+		if err == nil {
+			err = s.store.View(f.ctx, f.convID, func(r store.Reader) error {
+				batch = r.Range(pos, feedFetch)
+				return nil
+			})
+		}
+		if err != nil {
+			if f.ctx.Err() != nil || errors.Is(err, store.ErrNotFound) {
+				return
+			}
+			// The store failed for a moment: wait as the workers do, then ask again. The subscriptions
+			// keep what they have and receive the rest when the store is back.
+			failures++
+			s.log.Warn("feed: store failure; retrying", "conversation", f.convID, "failures", failures, "error", err)
+			if !sleepCtx(f.ctx, s.backoff(failures)) {
+				return
+			}
+			continue
+		}
+		failures = 0
+		if len(batch) == 0 {
+			continue
+		}
+		f.distribute(batch, len(batch) < feedFetch)
+		pos = batch[len(batch)-1].Seq
+	}
+}
+
+// finish ends the feed: its subscriptions go back to reading the journal themselves, and it leaves
+// the registry if it is still there.
+func (f *feed) finish() {
+	f.cancel()
+	f.mu.Lock()
+	f.stopped = true
+	live := f.live
+	f.live = map[*subscription]struct{}{}
+	f.mu.Unlock()
+	for sub := range live {
+		sub.leaveLive("stopped")
+	}
+	f.s.feedMu.Lock()
+	if f.s.feeds[f.convID] == f {
+		delete(f.s.feeds, f.convID)
+	}
+	f.s.feedMu.Unlock()
+}
+
+// distribute applies a batch and offers it to every live subscription. Membership is as of the end
+// of the batch: a subscription whose participant is no longer a member gets none of it.
+func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, st := range batch {
+		if st.Event.Type != protocol.TypeParticipant || st.Event.StateKey == nil {
+			continue
+		}
+		var pc protocol.ParticipantContent
+		if json.Unmarshal(st.Event.Content, &pc) == nil { // the store's projection ignores the same
+			f.members[*st.Event.StateKey] = pc.Membership == "join"
+		}
+	}
+	f.pos, f.atHead = batch[len(batch)-1].Seq, reachedHead
+	for sub := range f.live {
+		if !f.members[sub.participant] {
+			delete(f.live, sub)
+			sub.remove()
+			continue
+		}
+		if !sub.offer(batch, reachedHead) {
+			delete(f.live, sub)
+		}
+	}
+}
+
+// tryJoin makes sub a live subscription if it has caught up with the feed: it holds nothing queued
+// and has sent everything up to sent, which is at or beyond the feed's position. Under the lock that
+// distribute also takes, so an event is either in what the subscription has read or in a batch that
+// is offered to it afterwards.
+func (f *feed) tryJoin(sub *subscription, sent uint64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stopped || sent < f.pos || !f.members[sub.participant] {
+		return false
+	}
+	sub.mu.Lock()
+	sub.live, sub.qtail, sub.queue, sub.queueBytes, sub.atHead = true, sent, nil, 0, f.atHead
+	sub.mu.Unlock()
+	f.live[sub] = struct{}{}
+	return true
+}
+
+// leave takes sub out of the live set.
+func (f *feed) leave(sub *subscription) {
+	f.mu.Lock()
+	delete(f.live, sub)
+	f.mu.Unlock()
+}
+
+// sleepCtx waits for d or until ctx ends, and reports whether ctx is still alive.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "name": "Direct expert",
+  "description": "Knows what is wanted and says it briefly.",
+  "language": "English",
+  "tone": "Direct",
+  "knowledge_level": "Expert",
+  "emotional_state": "Impatient",
+  "behavior_modifiers": ["answers in as few words as possible"],
+  "traits": ["terse"],
+  "spoken_language": "en"
+}

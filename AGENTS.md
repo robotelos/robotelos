@@ -1,0 +1,112 @@
+# AGENTS.md
+
+Instructions for coding agents working in this repository. Human-facing setup and contribution notes are in `README.md`.
+
+## Before editing
+
+- Run `git status`. Preserve changes you did not make. Do not assume the branch or remote state.
+- Read `docs/README.md` (the index of all documents with their status) and `docs/architecture/README.md` (glossary and status convention). Implement from documents with status `IMPLEMENTED` or `TARGET` and from Accepted ADRs, not from older material.
+- Current work: `docs/architecture/README.md`, section "Current work"; for the agent platform (strategies `goal_task` and `react`) start at `docs/architecture/robotelos-agent/README.md`. Execution model: `docs/adr/0002-engine-owned-progression-and-operation-ledger.md`. Product invariants: `docs/PRD.md`.
+- `features/durable-substrate-slice.md` describes an earlier scaffold. Verify its claims against the code and do not extend it ahead of the protocol slice.
+- Keep each change to the smallest demonstrable vertical slice. Do not add planner, Goal Manager, Behavior Tree or multi-agent features unless the task asks for them.
+
+## Commands
+
+Run from the repository root.
+
+- Full gate: `make check` (runs `fmt-check`, `generate-check`, `build`, `coverage`, `vet`, `lint`). CI runs `make coverage` on every pull request and on pushes to `main`, so the local run is required only for changes to shared code, generated code, the Makefile or the gate itself. For any other change, run `go vet` and the tests of the packages you touched, report those commands and their results, and cite the CI result for the full gate.
+- A local `make check` that fails in packages the change does not touch, while those packages pass when run alone, is machine load, not a result of the change. Say so in the report and do not claim the full gate passed.
+- Shared git hooks (`.githooks/`: gofmt, SPDX headers and a secret scan before a commit; build, vet and lint before a push): `make hooks` once per clone. They do not replace `make check`.
+- Windows without make: `./scripts/check.ps1` (fmt, build, test, vet, lint)
+- Platform tests: `go test ./...`
+- Console Go tests: `go test ./apps/console/...`
+- Benchmarks of the delivery path: `make bench-save NAME=before`, then after the change `make bench-save NAME=after` and `make bench-compare OLD=before NEW=after`. Windows: `scripts/bench.ps1`. A change that claims a speed-up cites the `benchstat` result. See `docs/architecture/benchmarks.md`.
+- Coverage gaps: `make coverage-gaps`
+- Regenerate generated code: `make generate`
+- PostgreSQL integration tests: `make test-integration` (needs a running container engine or `ROBOTELOS_TEST_DATABASE_URL`)
+- Substrate integration tests need a live cluster. Setup is in `features/local-development.md`.
+
+## Architecture
+
+- Greenfield Go. Do not add TypeScript API, schema or storage compatibility unless a requirement asks for it.
+- One Go module at the root. Dependency direction is enforced by Go `internal/` visibility, Depguard in `.golangci.yml`, and `internal/architecture` tests. Desktop GUI and native voice builds have dedicated build tags.
+- The Harness contract is `api/proto/robotelos/harness/v1/harness.proto` (a prototype with `Start` and `Inspect`; the stream of ADR 0002 is not built; "Harness" means the `harness/` runner, see the glossary in `docs/architecture/README.md`). Never hand-edit generated code under `api/robotelos/harness/v1/`.
+- Robotelos owns Goals, Tasks, AgentExecutions, attempts and fencing, authorization, interaction state, effects, durable progress and customer-visible results.
+- Agent Substrate owns actor hosting, placement and host lifecycle. A Substrate actor is never a Robotelos execution or effect identity.
+- Keep Substrate protobufs and Kubernetes types inside adapters. Keep domain and application packages free of provider-specific models.
+- Persist dispatch intent before any external execution. Keep dispatch and effect identities stable. Represent ambiguous external outcomes as `UNKNOWN`. Never claim exactly-once effects without evidence.
+- Treat transport, provider and host lifecycle as replaceable. Add an interface only where a real test or replacement seam exists.
+- Treat Substrate behavior as an assumption until it is verified on a live cluster or in an authoritative source.
+- Use AX and Substrate as design references, not as Robotelos's domain model.
+
+## Go
+
+- Use the toolchain pinned in the root `go.mod`.
+- Prefer the standard library, small packages with clear ownership, consumer-defined interfaces and explicit constructors.
+- Pass `context.Context` through I/O and lifecycle calls. Close connections and other resources deterministically.
+- Wrap errors with operation context and `%w`. Avoid process termination outside `cmd/` entry points.
+- Validate configuration explicitly at startup. Never commit credentials, tokens, private keys or local secret files.
+- Add or update focused tests with every behavior change. Cover idempotency, retries, fencing, cancellation, failure mapping and resource cleanup at the boundary they affect.
+- Add an SPDX header to new Go and proto files: `pwsh scripts/license-headers.ps1 -Fix`.
+
+## Coverage
+
+- `make check` enforces per-package and total floors in `.testcoverage.yml`. The gate counts the unit tests and the integration tests (`-tags=integration`), so `make check` needs a running container engine or `ROBOTELOS_TEST_DATABASE_URL`, like `make test-integration`.
+- When the gate fails, add tests that assert behavior. A test that only executes code does not count.
+- Never lower a floor. Raise one only after tests exist, to the new coverage rounded down.
+- Do not add exclusions to make a package pass. A package that needs PostgreSQL is not a reason for one: its integration tests count.
+
+## Nested instructions
+
+- `db/AGENTS.md`: migrations, row-level security, pgTAP tests.
+- `harness/AGENTS.md`: harness design rules and conformance checks.
+- The nearest `AGENTS.md` to the file you edit applies in addition to this one.
+
+## Licensing
+
+- The project targets Apache-2.0. Preserve that. Flag missing or conflicting license metadata instead of changing it silently.
+- Dependencies must use a permissive license. The allowed list is in `scripts/dependency-licenses.ps1`. Adding a license to that list needs a recorded decision with a reason.
+- Check the upstream license before copying source or assets.
+
+## Diagrams
+
+- Draw or change a diagram for `README.md` or the Hugo website (`site/`) with the [diagram-design](https://github.com/cathrynlavery/diagram-design) agent skill (MIT; `npx skills add cathrynlavery/diagram-design`). If the skill is not installed, ask the user to install it instead of hand-drawing a substitute. It runs third-party code.
+- Onboard the skill with the project palette, not its defaults: `design/robotelos/diagram_kit.py` for the README, `site/assets/scss/_design_tokens.scss` for the website.
+- Follow the skill's rules: one diagram type, one or two focal nodes, no shadows, and delete a node or line before adding one. A diagram with more than nine nodes is probably two diagrams.
+- README diagrams are standalone SVG files in `design/robotelos/`. `design/robotelos/build-readme-diagrams.py` generates them with a helper (`diagram_kit.py`) that follows the skill's rules (orthogonal connectors with r=8 bends, label masks, at most two focal elements, at most nine nodes). A diagram the script does not cover is exported from the skill with `/export-diagram --svg-only`. Design at the README width of about 800px so the text stays readable at 780px. Check that the SVG parses, render it and look at it, and add the SPDX header.
+- Keep the source of every generated diagram next to it (the skill's HTML or a build script) and edit that, never the SVG. Website diagrams stay partials in `site/layouts/_partials/diagrams/` generated by `site/scripts/`.
+- Content must follow the canonical documents and the maturity notes in `site/data/maturity.yaml`. Do not draw a design as if it were built.
+
+## Secrets
+
+- Never put a real token in a command transcript or a source file.
+
+## Windows
+
+- If `go` is not on `PATH` in the current shell, invoke it by its full path.
+- If the default Go build cache is inaccessible, set `GOCACHE` to a writable temporary directory for that shell.
+- Integration tests start PostgreSQL with Testcontainers. The Makefile sets `DOCKER_HOST` to the Docker Desktop pipe on Windows; run `go test -tags=integration` directly with the same value, or packages fail at start with "rootless Docker is not supported on Windows".
+
+## Keeping this file current
+
+- Update the relevant plan or handoff document when architecture, verified behavior, commands or known gaps change.
+- Do not run destructive cluster or repository cleanup unless the task explicitly requires it.
+
+## Development workflow
+
+Every development task follows three stages: plan, implement, and review.
+
+- **Plan:** Before editing, inspect the working tree and applicable instructions and canonical documents. For a small change, keep the plan brief and in the task notes. For a multi-step or architectural change, use Plan mode and record milestones, acceptance criteria, and verification commands in the relevant plan document. Do not start implementation until the scope and approach are clear.
+- **Implement:** Deliver the smallest useful vertical slice. Follow the repository and nearest-directory instructions for focused tests and validation. For multi-step work, verify each milestone before continuing and keep the plan or handoff current when its status or decisions change.
+- **Review:** After implementation, run a separate review pass against the complete diff and the task’s acceptance criteria. For code changes, delegate this pass to the project-scoped `reviewer` agent when available. The reviewer must inspect without editing and return only actionable findings, with severity, file/line evidence, impact, and a suggested correction. The implementation agent evaluates each finding, fixes valid issues, reruns affected checks, and requests another review if fixes materially change behavior. For documentation-only or mechanical changes, the implementation agent may perform the review directly.
+- **Close out:** Report the plan outcome, files changed, review findings and their disposition, and the exact validation commands and results. Do not claim a check passed unless it was run.
+
+Keep process proportional: small tasks need a short plan and review, not a new plan document. Use written milestones and repeated review cycles for larger or higher-risk work.
+
+## Code review rules
+
+- Check behavior, authorization and tenant isolation, durable state transitions, retries and idempotency, fencing, cancellation, ambiguous external outcomes, resource cleanup, API compatibility, and missing behavioral tests where relevant to the diff.
+- Verify changes against the canonical documents and invariants listed above. Treat Substrate behavior as unverified unless the change includes evidence from an authoritative source or a live-cluster check.
+- Lead with concrete findings. Include file and line references, explain user-visible or operational impact, and distinguish confirmed defects from questions or assumptions.
+- Do not report style preferences, speculative risks without a plausible failure path, or issues unrelated to the diff. State explicitly when no actionable findings remain.
+- The review pass is read-only. The implementation agent owns remediation and verification.

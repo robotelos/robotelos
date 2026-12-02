@@ -1,0 +1,45 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Design-system illustration from site/static/design/illustrations/{name}-{variant}.svg
+Params: name (required), variant (dark|light|auto, default auto), alt, class, width, caption, fineprint
+*/ -}}
+{{- $name := .name -}}
+{{- if not $name -}}{{- errorf "design-system/illustration: missing name" -}}{{- end -}}
+{{- $variant := .variant | default "auto" -}}
+{{- $dark := printf "design/illustrations/%s-dark.svg" $name -}}
+{{- $light := printf "design/illustrations/%s-light.svg" $name -}}
+{{- /* Intrinsic size from the root viewBox, so a lazy image reserves its space before it loads. */ -}}
+{{- $file := cond (eq $variant "auto") $dark (printf "design/illustrations/%s-%s.svg" $name $variant) -}}
+{{- $m := findRESubmatch `<svg[^>]*?viewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)"` (readFile (printf "static/%s" $file)) 1 -}}
+{{- if not $m -}}{{- errorf "design-system/illustration: no viewBox in %s" $file -}}{{- end -}}
+{{- $vw := float (index (index $m 0) 1) -}}
+{{- $vh := float (index (index $m 0) 2) -}}
+{{- $w := cond (isset . "width") (float .width) $vw -}}
+{{- $h := math.Round (div (mul $w $vh) $vw) -}}
+<picture class="ds-picture">
+  {{- if eq $variant "auto" -}}
+  <source srcset="{{ $light | relURL }}" media="(prefers-color-scheme: light)">
+  <img
+    class="ds-illustration{{- with .class }} {{ . }}{{ end }}"
+    src="{{ $dark | relURL }}"
+    alt="{{ default "" .alt }}"
+    loading="lazy"
+    decoding="async"
+    width="{{ math.Round $w }}" height="{{ $h }}"
+  >
+  {{- else -}}
+  {{- $src := printf "design/illustrations/%s-%s.svg" $name $variant -}}
+  <img
+    class="ds-illustration{{- with .class }} {{ . }}{{ end }}"
+    src="{{ $src | relURL }}"
+    alt="{{ default "" .alt }}"
+    loading="lazy"
+    decoding="async"
+    width="{{ math.Round $w }}" height="{{ $h }}"
+  >
+  {{- end -}}
+</picture>
+{{- with .caption -}}<figcaption class="diagram-caption">{{ . | safeHTML }}</figcaption>{{- end -}}
+{{- with .fineprint -}}<p class="fineprint fineprint--diagram">{{ . | safeHTML }}</p>{{- end -}}

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if and .Values.engine.enabled .Values.engine.envFrom }}
+{{- $engine := .Values.engine }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-engine
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $engine.replicas }}
+  selector:
+    matchLabels: {app: robotelos-engine}
+  template:
+    metadata:
+      labels: {app: robotelos-engine}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: engine
+          image: {{ $engine.image | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: ROBOTELOS_DATAPLANE_ROLES, value: "engine"}
+          envFrom: {{- toYaml $engine.envFrom | nindent 12 }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          {{- with $engine.volumeMounts }}
+          volumeMounts: {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $engine.volumes }}
+      volumes: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

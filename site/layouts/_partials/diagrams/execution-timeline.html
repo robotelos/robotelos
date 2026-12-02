@@ -1,0 +1,38 @@
+{{- /* Worker failure → fenced recovery → continuation from committed progress. */ -}}
+<svg class="dd dg timeline-exec" viewBox="0 0 800 260" role="img" aria-labelledby="dd-exect-t dd-exect-d">
+  <title id="dd-exect-t">Execution timeline across workers</title>
+  <desc id="dd-exect-d">Committed operations survive worker A failure; worker B resumes from ledger progress without claiming exactly-once external effects.</desc>
+  {{ partial "diagrams/dd-styles.inc.html" (dict "id" "ddexect") }}
+
+  <text x="40" y="36" fill="#71717a" font-size="8" font-family="ui-monospace" letter-spacing="0.14em">TIME →</text>
+
+  <line x1="48" y1="200" x2="752" y2="200" stroke="rgba(165,180,252,0.35)" stroke-width="1"/>
+  {{- $marks := slice 80 200 320 440 560 680 -}}
+  {{- range $i, $x := $marks -}}
+  <circle cx="{{ $x }}" cy="200" r="4" fill="{{ if eq $i 3 }}#f87171{{ else if ge $i 4 }}#14b8a6{{ else }}#a5b4fc{{ end }}"/>
+  {{- end -}}
+
+  <text x="80" y="224" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">commit</text>
+  <text x="200" y="224" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">op 1</text>
+  <text x="320" y="224" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">op 2</text>
+  <text x="440" y="224" fill="#fca5a5" font-size="9" font-family="ui-monospace" text-anchor="middle">worker lost</text>
+  <text x="560" y="224" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">fence</text>
+  <text x="680" y="224" fill="#5eead4" font-size="9" font-family="ui-monospace" text-anchor="middle">op 3</text>
+
+  <rect x="56" y="72" width="140" height="56" rx="8" fill="rgba(20,184,166,0.12)" stroke="#14b8a6" stroke-width="1"/>
+  <text x="126" y="98" fill="#fafafa" font-size="12" font-weight="600" text-anchor="middle" font-family="system-ui">Worker A</text>
+  <text x="126" y="116" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">runs ops 1–2</text>
+
+  <rect x="56" y="140" width="140" height="48" rx="8" fill="rgba(248,113,113,0.12)" stroke="#f87171" stroke-width="1" class="timeline-exec__fail"/>
+  <text x="126" y="168" fill="#fca5a5" font-size="10" font-weight="600" text-anchor="middle">Process exit</text>
+
+  <rect x="600" y="72" width="140" height="56" rx="8" fill="rgba(101,88,211,0.14)" stroke="#6558d3" stroke-width="1"/>
+  <text x="670" y="98" fill="#fafafa" font-size="12" font-weight="600" text-anchor="middle">Worker B</text>
+  <text x="670" y="116" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">resumes ledger</text>
+
+  <path class="timeline-exec__progress" d="M 80,200 H 320" fill="none" stroke="#14b8a6" stroke-width="3" stroke-linecap="round"/>
+  <path class="timeline-exec__progress timeline-exec__progress--b" d="M 560,200 H 680" fill="none" stroke="#6558d3" stroke-width="3" stroke-linecap="round"/>
+
+  <rect x="248" y="48" width="304" height="40" rx="6" fill="rgba(165,180,252,0.08)" stroke="rgba(165,180,252,0.22)"/>
+  <text x="400" y="73" fill="#a5b4fc" font-size="10" font-family="ui-monospace" text-anchor="middle">PostgreSQL operations ledger (committed before dispatch)</text>
+</svg>

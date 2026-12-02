@@ -1,0 +1,4 @@
+go test fuzz v1
+string("䖕䖕疕䖕")
+string("0")
+int(-58)

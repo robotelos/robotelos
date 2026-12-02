@@ -1,0 +1,93 @@
+{
+  "pageDescription": "Inspect workflow execution, status, and controls in one place.",
+  "table": {
+    "created": "Created",
+    "workflowId": "Workflow ID",
+    "name": "Name",
+    "category": "Category",
+    "status": "Status",
+    "workflowInstances": "Workflow instances",
+    "rows": "{{count}} rows"
+  },
+  "filters": {
+    "scope": "Scope",
+    "allWorkflows": "All Workflows",
+    "queuedWorkflows": "Queued Workflows",
+    "allCategories": "All Categories",
+    "anyStatus": "Any Status",
+    "byWorkflowName": "Filter by workflow name",
+    "byWorkflowId": "Filter by workflow ID",
+    "byAppVersion": "Filter by app version"
+  },
+  "actions": {
+    "inspect": "Inspect",
+    "openVisualization": "Open visualization",
+    "cancel": "Cancel",
+    "resume": "Resume",
+    "restart": "Restart"
+  },
+  "status": {
+    "PENDING": "Pending",
+    "SUCCESS": "Success",
+    "ERROR": "Error",
+    "MAX_RECOVERY_ATTEMPTS_EXCEEDED": "Max retries exceeded",
+    "CANCELLED": "Cancelled",
+    "ENQUEUED": "Enqueued"
+  },
+  "category": {
+    "deployments": "Deployments",
+    "automations": "Scheduled Automations",
+    "integrations": "Integrations (GitHub/Slack)",
+    "other": "Other"
+  },
+  "details": {
+    "title": "Workflow Details",
+    "close": "Close details",
+    "recoveryAttempts": "Recovery attempts",
+    "workflowName": "Workflow name",
+    "applicationVersion": "Application version",
+    "updated": "Updated",
+    "unknown": "unknown",
+    "unknownVersion": "unknown version",
+    "selectHint": "Select a workflow instance to inspect details.",
+    "statusOverview": "Status overview",
+    "workflowGraph": "Workflow graph"
+  },
+  "graph": {
+    "title": "Workflow visualization",
+    "fullscreenTitle": "Workflow visualization fullscreen",
+    "loading": "Loading workflow graph...",
+    "empty": "No execution trace steps for this filter.",
+    "error": {
+      "loadFailed": "Failed to load workflow steps"
+    },
+    "controls": {
+      "horizontal": "Horizontal",
+      "vertical": "Vertical",
+      "groupedTrace": "Grouped Trace",
+      "rawTrace": "Raw Trace",
+      "infraHidden": "Infra Hidden",
+      "infraVisible": "Infra Visible",
+      "fit": "Fit"
+    },
+    "summary": {
+      "shownRecorded": "{{shown}} shown / {{recorded}} recorded",
+      "errors": "{{count}} errors",
+      "healthy": "healthy"
+    },
+    "step": {
+      "details": "Step details",
+      "selectHint": "Select a step node to inspect details.",
+      "functionIds": "functionIDs",
+      "noOutput": "No step output captured.",
+      "status": {
+        "error": "error",
+        "ok": "ok"
+      }
+    }
+  },
+  "listEmpty": {
+    "title": "No workflow runs yet",
+    "description": "Runs appear here when an automation or an agent starts a workflow."
+  }
+}

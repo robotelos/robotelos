@@ -1,0 +1,17 @@
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Shared mosaic tile geometry; grout #0a0a0a, cyanteal palette only -->
+<g stroke="#0a0a0a" stroke-width="10" stroke-linejoin="round">
+  <polygon points="256,108 302,142 286,198 226,198 210,142" fill="#22d3ee"/>
+  <polygon points="302,142 348,176 332,232 286,198 286,142" fill="#06b6d4"/>
+  <polygon points="210,142 256,176 240,232 184,232 168,176" fill="#2dd4bf"/>
+  <polygon points="168,176 214,210 198,266 142,266 126,210" fill="#67e8f9"/>
+  <polygon points="348,176 394,210 378,266 322,266 306,210" fill="#0891b2"/>
+  <polygon points="126,210 172,244 156,300 100,300 84,244" fill="#5eead4"/>
+  <polygon points="394,210 440,244 424,300 368,300 352,244" fill="#34d399"/>
+  <polygon points="184,232 240,232 256,288 214,322 158,322" fill="#d4d4d8"/>
+  <polygon points="272,232 328,232 352,288 310,322 254,322" fill="#a5f3fc"/>
+  <polygon points="214,322 256,356 298,322 310,376 256,404 202,376" fill="#06b6d4"/>
+  <polygon points="158,322 202,356 184,410 128,410 112,356" fill="#14b8a6"/>
+  <polygon points="310,322 354,356 336,410 280,410 264,356" fill="#0e7490"/>
+</g>

@@ -1,0 +1,11 @@
+{
+  "name": "robotelos-control-api-openapi-tools",
+  "private": true,
+  "description": "Converts the generated Swagger 2.0 file of the Control API to OpenAPI 3.0. Not published.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "convert": "node convert.mjs" },
+  "dependencies": {
+    "swagger2openapi": "7.0.8"
+  }
+}

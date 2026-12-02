@@ -1,0 +1,10 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Usage: {{< diagram name="approval-flow" caption="..." >}}
+     Renders layouts/_partials/diagrams/<name>.html, an inline animated SVG. */ -}}
+<figure class="dg-figure dd-frame">
+  {{ partial (printf "diagrams/%s.html" (.Get "name")) . }}
+  {{ with .Get "caption" }}<figcaption>{{ . }}</figcaption>{{ end }}
+</figure>

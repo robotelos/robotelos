@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the operator may do, and nothing more. It works in one namespace (a Role, not a
+# ClusterRole): it reads and updates pools, writes only their status and finalizer, and manages
+# the Deployment, Service and HorizontalPodAutoscaler of each pool. It cannot touch secrets,
+# configmaps, pods, other namespaces or any agent data.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robotelos-runtime-operator
+  namespace: robotelos
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: robotelos-runtime-operator
+  namespace: robotelos
+rules:
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools"]
+    verbs: ["get", "list", "watch", "update"] # update: the cleanup finalizer only; the spec has one writer
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: robotelos-runtime-operator
+  namespace: robotelos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: robotelos-runtime-operator
+subjects:
+  - kind: ServiceAccount
+    name: robotelos-runtime-operator
+    namespace: robotelos
+---
+# The fleet agent's projector is the single writer of the pool spec. It may manage pools and
+# read their status, and has no other right in the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: robotelos-fleet-agent-projector
+  namespace: robotelos
+rules:
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: ["runtime.robotelos.io"]
+    resources: ["agentruntimepools/status"]
+    verbs: ["get"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: robotelos-fleet-agent
+  namespace: robotelos
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: robotelos-fleet-agent-projector
+  namespace: robotelos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: robotelos-fleet-agent-projector
+subjects:
+  - kind: ServiceAccount
+    name: robotelos-fleet-agent
+    namespace: robotelos

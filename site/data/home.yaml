@@ -1,0 +1,152 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Homepage copy. Presentation lives in layouts/partials/home/premium-sections.html.
+# Maturity badges refer to keys in data/maturity.yaml.
+
+hero:
+  eyebrow: "Open-source cloud-native agent infrastructure"
+  title_lead: "Durable agents."
+  title_accent: "Connected experiences."
+  lead: "Build, run and connect AI agents that keep working across interruptions, devices and distributed environments."
+  primary: { label: "Get Started", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Explore the Platform", url: "platform/" }
+  status: "Pre-release"
+  note: "Apache-2.0. The protocol and SDKs are available; the durable engine and fleets are experimental."
+  note_link: { label: "Status", url: "platform/#maturity" }
+
+personas:
+  title: "Find your starting point"
+  items:
+    - who: "AI application developers"
+      question: "Reliable AI applications without rebuilding distributed infrastructure."
+      cta: { label: "Build your first agent", url: "docs/getting-started/quickstart/" }
+    - who: "Platform engineers and SREs"
+      question: "Deploy and operate agents in every cluster, from the cloud to the edge."
+      cta: { label: "See fleets", url: "platform/#fleets" }
+    - who: "Enterprise and solution architects"
+      question: "How Robotelos fits next to your models, tools and agents."
+      cta: { label: "See the ecosystem", url: "ecosystem/" }
+    - who: "AI product owners and service designers"
+      question: "The intelligent experiences you can build."
+      cta: { label: "Explore use cases", url: "solutions/" }
+    - who: "CTOs and decision-makers"
+      question: "Why adopt open infrastructure instead of building or buying another platform."
+      cta: { label: "Explore enterprise", url: "enterprise/" }
+    - who: "Open-source contributors"
+      question: "A credible open infrastructure project to adopt and shape."
+      cta: { label: "Join the community", url: "community/" }
+
+why:
+  kicker: "Why Robotelos exists"
+  title: "Building agents is only the beginning."
+  paragraphs:
+    - "Creating an AI agent is becoming easier. Running it reliably in the real world is still a distributed systems problem."
+    - "Connections drop. Processes fail. Users switch devices. Tasks take time. Approvals arrive later. A booking service stops replying at exactly the wrong moment."
+    - "Robotelos brings these concerns together so you can build intelligent applications instead of rebuilding the same infrastructure for every agent."
+  venn_caption: "Many agent stacks combine two of the three, and each overlap is missing the third. Robotelos is built for all three at once."
+  story_link: { label: "Why I built Robotelos: lessons from robotics and game AI", url: "blog/outlive-the-process/" }
+
+activities:
+  kicker: "Platform"
+  title: "One foundation. From your first agent to distributed infrastructure."
+  lead: "Four things every production agent needs. Robotelos handles them in one place, so the second agent is as easy as the first."
+  focal: run
+  items:
+    - key: build
+      verb: "Build"
+      short: "Define agents as files. Pin models and prompts."
+      title: "Turn ideas into intelligent agents."
+      text: "Define agents declaratively, pin models and prompts, and serve your own agent next to the built-in one."
+      url: "developers/"
+    - key: run
+      verb: "Run"
+      short: "Record progress before acting. Recover after a restart."
+      title: "Execute reliably."
+      text: "Record progress before acting, recover after a restart, and report an unanswered request as unknown instead of guessing."
+      url: "platform/#durable"
+    - key: connect
+      verb: "Connect"
+      short: "One conversation, followed from every device."
+      title: "Interact everywhere."
+      text: "Follow one conversation from a browser, a phone and a terminal at once. Each client resumes where it stopped."
+      url: "platform/#connect"
+    - key: operate
+      verb: "Operate"
+      short: "One control plane. Fleets out to the edge."
+      title: "Stay in control."
+      text: "Roll out versions from one control plane to fleets in any region, data centre or site. Each fleet runs on its own and catches up when the link returns."
+      url: "platform/#fleets"
+
+thinking:
+  kicker: "Learned from robotics and game AI"
+  title: "Agents that pursue goals, not just prompts."
+  lead: "Autonomous robots and game characters have pursued outcomes through changing worlds for decades. Robotelos borrows their three-layer design and adds what an agent needs on top."
+  layers:
+    - key: goal
+      name: "Goal Manager"
+      question: "What should be true, and when is it done?"
+      robot: "Deliver the parcel to floor 3 before 16:00."
+      game: "Escort the player safely to the gate."
+      robotelos: "A table at 7 and a taxi, tracked as two goals. Each can be paused or abandoned on its own."
+    - key: plan
+      name: "Task Planner"
+      question: "Which steps, in which order?"
+      robot: "Pick up, take the lift, ride up, unload."
+      game: "Main road first, then the bridge."
+      robotelos: "The model proposes a plan. Code checks it against what you actually said, then compiles it."
+    - key: tree
+      name: "Behavior Tree"
+      question: "What happens now, and what if it fails?"
+      robot: "Door locked? Take the stairs."
+      game: "Gate shut? Use the side passage, or wait."
+      robotelos: "Runs one action at a time, waits for your approval and falls back to the next option."
+  loop: "Results flow back up. The plan changes only when the world does."
+  adds_title: "What agents need that robots don't"
+  adds:
+    - "A person's approval, sometimes hours later"
+    - "Every action recorded before it runs"
+    - "Proof from the provider instead of a camera"
+  maturity: goal-orchestration
+  status: "Runs today as an experimental execution strategy, with plans of up to three steps."
+  links:
+    - { label: "How a goal becomes tasks", url: "docs/concepts/goals-and-planning/" }
+    - { label: "Read the story behind it", url: "blog/outlive-the-process/" }
+
+demo:
+  kicker: "Signature experience"
+  title: "Start anywhere. Continue everywhere."
+  lead: "One evening, three devices and a server that fails at the worst moment. The goal lives in Robotelos, not in a browser tab, so it survives all of it."
+  goal: "Table for two at 7 pm, Italian, near the station"
+  note: "An illustrated scenario, not a recording of a live run."
+  acts:
+    - "You move between devices"
+    - "Robotelos keeps working without you"
+  steps:
+    - you: { icon: laptop, title: "Ask on your laptop", text: "“Table for two at 7, Italian, near the station.”" }
+      robotelos: { title: "Accepts the goal", text: "It now owes you a table, or an honest reason why there is none." }
+    - you: { icon: voice, title: "Keep talking on a call", text: "Two places are full. You allow a short walk." }
+      robotelos: { title: "Keeps one conversation", text: "Every device reads the same record. Nothing is copied between apps." }
+    - you: { icon: phone, title: "Approve on your phone", text: "Piazza Verde, set menu €38. Yes." }
+      robotelos: { title: "Ties the approval to this offer", text: "If the price changes, your yes no longer applies." }
+    - you: { icon: offline, title: "Close everything", text: "No device is connected." }
+      robotelos: { title: "Writes it down, then books", text: "The request is recorded before it is sent." }
+    - you: { icon: offline, title: "Still offline", text: "You notice nothing." }
+      robotelos: { tone: alert, title: "A server fails mid-booking", text: "The reply is lost. Robotelos asks the restaurant what happened instead of booking twice." }
+    - you: { icon: done, title: "Come back anywhere", text: "Table confirmed, on laptop and phone." }
+      robotelos: { tone: done, title: "Settles it with evidence", text: "The restaurant's receipt, not the model's guess, closes the goal." }
+  links:
+    - { label: "Run it yourself", url: "docs/getting-started/quickstart/" }
+    - { label: "How recovery works", url: "docs/concepts/execution-model/" }
+
+developers:
+  kicker: "Developer experience"
+  title: "Your first durable agent starts here."
+  lead: "Start locally. Connect your application. Define and ship your agent when you are ready."
+  note: "Steps one and two run on your laptop. Step three, defining and shipping an agent, needs a Robotelos control plane: see [Ship an agent](/docs/operate/ship-an-agent/)."
+  cta: { label: "Follow the Quickstart", url: "docs/getting-started/quickstart/" }
+
+closing:
+  title: "Define once. Run anywhere. Interact everywhere."
+  lead: "Build the next generation of durable, connected AI agents with Robotelos."
+  cta: { label: "Get Started", url: "docs/getting-started/quickstart/" }

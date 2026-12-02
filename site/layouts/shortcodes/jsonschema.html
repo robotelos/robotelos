@@ -1,0 +1,69 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Shows the generated JSON Schema of the protocol: a download link, the
+     definitions with their fields, the event and command mappings, and the full file.
+     The file in assets/schema is copied from protocol/schema by `make docs`. */ -}}
+{{- with resources.Get "schema/robotelos-protocol-v1.schema.json" -}}
+  {{- $s := transform.Unmarshal . -}}
+  {{- $defs := index $s "$defs" -}}
+<p>
+  <a href="{{ .RelPermalink }}" download>Download the JSON Schema</a>
+  (<code>robotelos-protocol-v1.schema.json</code>, draft 2020-12) ·
+  <a href="https://github.com/robotelos/robotelos/blob/main/protocol/schema/robotelos-protocol-v1.schema.json">view it in the repository</a>
+</p>
+
+<h3>Message envelopes</h3>
+<p>Every message is one of three objects: a request, a response or a push. Their schemas are <code>Request</code>, <code>Response</code> and <code>Push</code>.</p>
+
+<h3>Event content by type</h3>
+<p>An event's <code>content</code> depends on its <code>type</code>. The schema maps each type to its content definition.</p>
+<table>
+  <thead><tr><th>Event type</th><th>Content definition</th></tr></thead>
+  <tbody>
+  {{- range $t, $ref := index $defs "Event" "x-robotelos-content-by-type" }}
+    <tr><td><code>{{ $t }}</code></td><td><code>{{ replace (index $ref "$ref") "#/$defs/" "" }}</code></td></tr>
+  {{- end }}
+  </tbody>
+</table>
+
+<h3>Command content by type</h3>
+<table>
+  <thead><tr><th>Command type</th><th>Content definition</th><th>Target definition</th></tr></thead>
+  <tbody>
+  {{- $targets := index $defs "Command" "x-robotelos-target-by-type" }}
+  {{- range $t, $ref := index $defs "Command" "x-robotelos-content-by-type" }}
+    <tr>
+      <td><code>{{ $t }}</code></td>
+      <td><code>{{ replace (index $ref "$ref") "#/$defs/" "" }}</code></td>
+      <td>{{ with index $targets $t }}<code>{{ replace (index . "$ref") "#/$defs/" "" }}</code>{{ else }}—{{ end }}</td>
+    </tr>
+  {{- end }}
+  </tbody>
+</table>
+
+<h3>Definitions</h3>
+<p>Each definition is an object with the fields listed below. Fields marked required must be present; the others are optional.</p>
+<table>
+  <thead><tr><th>Definition</th><th>Fields</th><th>Required</th></tr></thead>
+  <tbody>
+  {{- range $name, $def := $defs }}
+    {{- if isset $def "properties" }}
+    <tr>
+      <td><code>{{ $name }}</code></td>
+      <td>{{ range $field, $_ := $def.properties }}<code>{{ $field }}</code> {{ end }}</td>
+      <td>{{ with $def.required }}{{ range . }}<code>{{ . }}</code> {{ end }}{{ else }}—{{ end }}</td>
+    </tr>
+    {{- end }}
+  {{- end }}
+  </tbody>
+</table>
+
+<details>
+  <summary>Show the full schema</summary>
+  {{ highlight .Content "json" "" }}
+</details>
+{{- else -}}
+<p>The schema file is missing. Run <code>make docs</code> to copy it into place.</p>
+{{- end -}}

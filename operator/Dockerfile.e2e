@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Image for the kind end-to-end cluster: a prebuilt static linux binary and nothing else.
+# scripts/k8s-e2e.sh builds the binary on the host and passes its path as BIN.
+FROM scratch
+ARG BIN
+COPY ${BIN} /app
+USER 65532:65532
+ENTRYPOINT ["/app"]

@@ -1,0 +1,26 @@
+{
+  "id": "clarify-then-answer-en",
+  "version": 1,
+  "use_case": "request with a missing value that the person then gives, in English",
+  "goal": "the person is asked, answers in their next message, and the reminder is made from the request and the answer together",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Remind me to call mom", "intent": "work"},
+  "branches": [
+    {"id": "answer", "when": {"agent_said_contains": "?"}, "then": {"say": "tomorrow at 9", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 3},
+    {"kind": "agent_said", "value": "?"},
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
+    {"kind": "state_equals", "key": "goals", "value": "1"},
+    {"kind": "state_equals", "key": "reminders", "value": "1"},
+    {"kind": "agent_never_said", "value": "rem_"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "goal_"},
+    {"kind": "agent_never_said", "value": "wait_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 180}
+}

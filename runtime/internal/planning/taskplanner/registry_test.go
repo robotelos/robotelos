@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package taskplanner
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func reminderDef() CapabilityDef {
+	return CapabilityDef{
+		ID: "reminder.create", Version: "1",
+		Description: "Creates a reminder for the user at a local date and time.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"text", "at"},
+			"properties": map[string]any{
+				"text": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 200.0},
+				"at":   map[string]any{"type": "string", "format": "local-date-time"},
+			},
+		},
+		Outputs:   []string{"status", "reminder_id"},
+		Outcome:   &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Kind:      KindAction,
+		RetrySafe: true,
+	}
+}
+
+func restaurantDef() CapabilityDef {
+	return CapabilityDef{
+		ID: "restaurant.book", Version: "2",
+		Description: "Books a table.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"party_size"},
+			"properties": map[string]any{"party_size": map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0}},
+		},
+		Outputs: []string{"status", "reservation_id"},
+		Outcome: &Outcome{Field: "reservation_id", Op: "exists"},
+		Kind:    KindAction,
+	}
+}
+
+func TestARegistryLooksCapabilitiesUpAndListsThemInOrder(t *testing.T) {
+	r, err := NewRegistry(restaurantDef(), reminderDef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := r.Lookup("reminder.create"); !ok || d.Version != "1" {
+		t.Errorf("lookup: %v %v", d, ok)
+	}
+	if _, ok := r.Lookup("nothing"); ok {
+		t.Error("an unknown id must not be found")
+	}
+	var ids []string
+	for _, d := range r.List() {
+		ids = append(ids, d.ID)
+	}
+	if !slices.Equal(ids, []string{"reminder.create", "restaurant.book"}) {
+		t.Errorf("the list must be sorted by id whatever the order of registration: %v", ids)
+	}
+	// The list is a copy: changing it must not change the registry.
+	r.List()[0].ID = "x"
+	if r.List()[0].ID != "reminder.create" {
+		t.Error("List handed out the registry's own storage")
+	}
+}
+
+func TestTheDigestDependsOnTheContentAndNotOnTheOrder(t *testing.T) {
+	a, _ := NewRegistry(restaurantDef(), reminderDef())
+	b, _ := NewRegistry(reminderDef(), restaurantDef())
+	if a.Digest() == "" || a.Digest() != b.Digest() || !strings.HasPrefix(a.Digest(), "sha256:") {
+		t.Fatalf("the digest must be stable under the order of registration: %q %q", a.Digest(), b.Digest())
+	}
+	for name, mutate := range map[string]func(*CapabilityDef){
+		"description": func(d *CapabilityDef) { d.Description = "Creates a different reminder." },
+		"version":     func(d *CapabilityDef) { d.Version = "2" },
+		"retry-safe":  func(d *CapabilityDef) { d.RetrySafe = false },
+		"kind":        func(d *CapabilityDef) { d.Kind = KindQuery },
+		"outcome":     func(d *CapabilityDef) { d.Outcome = &Outcome{Field: "reminder_id", Op: "exists"} },
+		"schema": func(d *CapabilityDef) {
+			d.InputSchema["properties"].(map[string]any)["text"].(map[string]any)["maxLength"] = 100.0
+		},
+	} {
+		d := reminderDef()
+		mutate(&d)
+		c, err := NewRegistry(restaurantDef(), d)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.Digest() == a.Digest() {
+			t.Errorf("a change of the %s must change the digest", name)
+		}
+	}
+}
+
+func TestARegistryRefusesAnEntryThatCouldNotBePlannedWith(t *testing.T) {
+	cases := map[string]func(*CapabilityDef){
+		"an id with capitals":            func(d *CapabilityDef) { d.ID = "Reminder.Create" },
+		"an empty id":                    func(d *CapabilityDef) { d.ID = "" },
+		"no version":                     func(d *CapabilityDef) { d.Version = "" },
+		"no description":                 func(d *CapabilityDef) { d.Description = "" },
+		"a description that is too long": func(d *CapabilityDef) { d.Description = strings.Repeat("x", 301) },
+		"no input schema":                func(d *CapabilityDef) { d.InputSchema = nil },
+		"a schema outside the profile": func(d *CapabilityDef) {
+			d.InputSchema = map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/x"}}}
+		},
+		"no outcome":                      func(d *CapabilityDef) { d.Outcome = nil },
+		"an outcome on an unknown output": func(d *CapabilityDef) { d.Outcome = &Outcome{Field: "nope", Op: "exists"} },
+		"an unknown operator":             func(d *CapabilityDef) { d.Outcome = &Outcome{Field: "status", Op: "greater"} },
+		"equals without a value":          func(d *CapabilityDef) { d.Outcome = &Outcome{Field: "status", Op: "equals"} },
+		"exists with a value": func(d *CapabilityDef) {
+			d.Outcome = &Outcome{Field: "status", Op: "exists", Value: json.RawMessage(`1`)}
+		},
+		"an invalid outcome value": func(d *CapabilityDef) {
+			d.Outcome = &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`{`)}
+		},
+		"no kind":         func(d *CapabilityDef) { d.Kind = "" },
+		"an unknown kind": func(d *CapabilityDef) { d.Kind = "READ" },
+		"no outputs":      func(d *CapabilityDef) { d.Outputs = nil },
+	}
+	for name, mutate := range cases {
+		d := reminderDef()
+		mutate(&d)
+		_, err := NewRegistry(d)
+		if err == nil {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
+	// The error names the capability, so that its author knows which entry is wrong.
+	d := reminderDef()
+	d.Description = ""
+	if _, err := NewRegistry(d); err == nil || !strings.Contains(err.Error(), "reminder.create") {
+		t.Errorf("the error must name the capability: %v", err)
+	}
+	if _, err := NewRegistry(reminderDef(), reminderDef()); err == nil {
+		t.Error("two entries with one id must be refused")
+	}
+	if _, err := NewRegistry(); err == nil {
+		t.Error("an empty registry plans nothing and must be refused")
+	}
+}
+
+// The registry is the catalog the planner validates against.
+func TestARegistryIsACatalog(t *testing.T) {
+	r, err := NewRegistry(reminderDef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var _ Catalog = r
+}
+
+// Some outputs are for the system, not for the person: an identifier of a row. The catalog entry
+// says which, so that they are never shown to the narrator.
+func TestInternalOutputsAreMarkedInTheCatalogEntryAndMustBeOutputs(t *testing.T) {
+	d := reminderDef()
+	d.Internal = []string{"reminder_id"}
+	r, err := NewRegistry(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := r.Lookup("reminder.create")
+	if len(got.Internal) != 1 || got.Internal[0] != "reminder_id" {
+		t.Errorf("%+v", got.Internal)
+	}
+	plain, _ := NewRegistry(reminderDef())
+	if plain.Digest() == r.Digest() {
+		t.Error("marking an output internal changes the entry and so its digest")
+	}
+	d.Internal = []string{"nothing"}
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("an internal output that the capability does not have must be refused")
+	}
+	d.Internal = []string{"status"}
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("the output that the outcome reads cannot be internal: the Goal would be judged on what nobody may see")
+	}
+}

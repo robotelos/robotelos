@@ -1,0 +1,679 @@
+{
+  "scenarios": [
+    {
+      "id": "S1",
+      "mechanism": "walking-skeleton",
+      "status": "built",
+      "title": "A request becomes an achieved Goal",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestS1_RequestBecomesAnAchievedGoal",
+        "TestS1_CrashAfterIntentCommit",
+        "TestS1_CrashAfterDispatchResolvedByEvidence",
+        "TestS1_CrashDuringPlanningAsksTheModelAgain"
+      ],
+      "specs": [
+        "e2e/testdata/specs/work-reminder-en.json",
+        "scenarios/testdata/specs/book-table.json",
+        "scenarios/testdata/specs/typos-book-table.json"
+      ]
+    },
+    {
+      "id": "S2",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S3",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S4",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S5",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S6",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S7",
+      "mechanism": "plan-invalidation",
+      "status": "pending"
+    },
+    {
+      "id": "S8",
+      "mechanism": "plan-invalidation",
+      "title": "Partial plan reuse: the person changes a choice, what depends on it is planned again and what does not stays",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAChangeOfMindWhileAnApprovalWaitsRevisesThePlanOfTheSameRun",
+        "TestWhatTookEffectBeforeTheChangeStaysAndIsNotSentAgain",
+        "TestAFactThatChangesPutsWhatDependsOnItInQuestionAndPlansTheRest",
+        "TestWhatTheChangeDoesNotTouchStaysAndKeepsItsQuestion"
+      ],
+      "specs": [
+        "e2e/testdata/specs/replan-while-waiting.json"
+      ]
+    },
+    {
+      "id": "S9",
+      "mechanism": "goal-lifecycle",
+      "title": "Independent parallel goals: two requests in one conversation progress independently",
+      "status": "built",
+      "tiers": ["full"],
+      "go_tests": [
+        "TestAQuestionOfOneRequestDoesNotCloseTheQuestionOfAnother",
+        "TestTheSixthRequestIsRefusedAndStartsNoRun",
+        "TestTheSixthRequestIsToldToThePerson"
+      ],
+      "specs": [
+        "e2e/testdata/portfolio/portfolio-parallel-goals-en.json"
+      ]
+    },
+    {
+      "id": "S10",
+      "mechanism": "plan-invalidation",
+      "status": "pending"
+    },
+    {
+      "id": "S11",
+      "mechanism": "plan-invalidation",
+      "status": "pending"
+    },
+    {
+      "id": "S12",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S13",
+      "mechanism": "goal-lifecycle",
+      "title": "Pause and resume: the work waits when the person says so and goes on when they say so",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestASuspendedGoalSendsNothingUntilItIsResumed",
+        "TestAPersonCanAskTheWorkToWaitAndToGoOn",
+        "TestGoingOnWhenNothingWaitsIsToldAndRecordsNothing",
+        "TestASuspendedGoalCanStillBeAbandoned",
+        "TestAFactThatChangesWhileTheWorkWaitsIsAppliedAfterItGoesOn"
+      ],
+      "specs": [
+        "e2e/testdata/portfolio/portfolio-pause-resume-en.json",
+        "e2e/testdata/portfolio/portfolio-pause-then-forget-en.json"
+      ]
+    },
+    {
+      "id": "S14",
+      "mechanism": "plan-invalidation",
+      "status": "pending"
+    },
+    {
+      "id": "S15",
+      "mechanism": "relations",
+      "status": "pending"
+    },
+    {
+      "id": "S16",
+      "mechanism": "budget-escalation",
+      "status": "pending"
+    },
+    {
+      "id": "S17",
+      "mechanism": "budget-escalation",
+      "status": "pending"
+    },
+    {
+      "id": "S18",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S19",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S20",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S21",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S22",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S23",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S24",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S25",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S26",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S27",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S28",
+      "mechanism": "walking-skeleton",
+      "status": "pending"
+    },
+    {
+      "id": "S29",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S30",
+      "mechanism": "alternatives",
+      "status": "pending"
+    },
+    {
+      "id": "S31",
+      "mechanism": "walking-skeleton",
+      "status": "built",
+      "title": "A thank-you creates nothing",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestS31_NoWorkTurnCreatesNothing"
+      ],
+      "specs": [
+        "scenarios/testdata/specs/thanks-after-booking.json"
+      ]
+    },
+    {
+      "id": "S32",
+      "mechanism": "walking-skeleton",
+      "status": "pending"
+    },
+    {
+      "id": "S33",
+      "mechanism": "goal-lifecycle",
+      "status": "pending"
+    },
+    {
+      "id": "S34",
+      "mechanism": "alternatives",
+      "status": "pending"
+    },
+    {
+      "id": "S35",
+      "mechanism": "alternatives",
+      "status": "pending"
+    },
+    {
+      "id": "S36",
+      "mechanism": "uncertain-results",
+      "status": "pending"
+    },
+    {
+      "id": "S37",
+      "mechanism": "uncertain-results",
+      "status": "pending"
+    },
+    {
+      "id": "S38",
+      "mechanism": "uncertain-results",
+      "status": "pending"
+    },
+    {
+      "id": "S39",
+      "mechanism": "walking-skeleton",
+      "status": "built",
+      "title": "The same request submitted twice is one run",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestS39_DuplicateSubmissionIsOneRun"
+      ]
+    },
+    {
+      "id": "S40",
+      "mechanism": "uncertain-results",
+      "status": "pending"
+    },
+    {
+      "id": "S41",
+      "mechanism": "uncertain-results",
+      "status": "pending"
+    },
+    {
+      "id": "S42",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S43",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S44",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S45",
+      "mechanism": "budget-escalation",
+      "status": "pending"
+    },
+    {
+      "id": "S46",
+      "mechanism": "budget-escalation",
+      "status": "pending"
+    },
+    {
+      "id": "S47",
+      "mechanism": "plan-invalidation",
+      "status": "pending"
+    },
+    {
+      "id": "S48",
+      "mechanism": "interactions",
+      "status": "pending"
+    },
+    {
+      "id": "S49",
+      "mechanism": "goal-lifecycle",
+      "title": "Cancel must not cancel unrelated: dropping one goal leaves the other active",
+      "status": "built",
+      "tiers": ["full"],
+      "go_tests": [
+        "TestAbandoningOneGoalLeavesTheOtherActiveAndItFinishes",
+        "TestOneMessageCanStopTwoGoals",
+        "TestTheWishToStopNamesTheGoalItIsAboutAndOnlyThatOneStops",
+        "TestAWishThatPointsAtNoneOfTheGoalsIsAskedAbout",
+        "TestAChangeRevisesThePlanOfTheNamedGoalOnly"
+      ],
+      "specs": [
+        "e2e/testdata/portfolio/portfolio-cancel-names-one-goal-en.json"
+      ]
+    },
+    {
+      "id": "S50",
+      "mechanism": "alternatives",
+      "status": "pending"
+    },
+    {
+      "id": "X-greeting",
+      "mechanism": "extra",
+      "title": "Small talk and a question are answered without work",
+      "status": "built",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestInteraction_SmallTalkIsAnsweredWithoutWork",
+        "TestInteraction_QuestionIsAnsweredWithoutWork",
+        "TestInteraction_ThanksIsClassifiedByTheInterpreterLikeAnyTurn",
+        "TestInteraction_LookalikeOfAGreetingIsNotRoutedAsSocial",
+        "TestInteraction_ThanksAndARequestInOneTurn",
+        "TestInteraction_SilentTurnLeavesNoReplyAndNoWork",
+        "TestInteraction_InterpreterOutageIsSurfacedNotHidden",
+        "TestInteraction_ASingleModelFailureIsRetried",
+        "TestNarrator_AnUnsupportedClaimIsRejectedAndCorrected",
+        "TestNarrator_PersistentOverclaimingPostsNothing",
+        "TestNarrator_AnOutageIsASurfacedFailureNotAFixedText",
+        "TestNarrator_UserWordsStayData"
+      ],
+      "specs": [
+        "e2e/testdata/specs/chat-greeting.json",
+        "scenarios/testdata/specs/chitchat.json",
+        "scenarios/testdata/specs/chitchat-then-work.json",
+        "scenarios/testdata/specs/shouted-question.json",
+        "e2e/testdata/specs/ask-for-ids.json"
+      ]
+    },
+    {
+      "id": "X-clarify",
+      "mechanism": "extra",
+      "title": "A missing value is asked for, once, and the answer completes the request",
+      "status": "built",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestAnAnswerToAQuestionIsPlannedTogetherWithTheRequest",
+        "TestAQuestionIsAskedTwiceAndThenTheRunIsBlocked",
+        "TestANewRequestInsteadOfAnAnswerClosesTheQuestion",
+        "TestAQuestionThatLapsedIsNotOfferedToTheInterpreter"
+      ],
+      "specs": [
+        "e2e/testdata/specs/clarify-then-answer-en.json",
+        "e2e/testdata/specs/question-needs-time.json",
+        "e2e/testdata/specs/clarify-loop-guard.json"
+      ]
+    },
+    {
+      "id": "X-unsupported",
+      "mechanism": "extra",
+      "title": "A request nothing can serve is answered as such",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "specs": [
+        "e2e/testdata/specs/unsupported-mail.json"
+      ]
+    },
+    {
+      "id": "X-abandon",
+      "mechanism": "extra",
+      "title": "A wish to stop is carried out or answered truthfully",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAbandoningBeforeAnythingIsSentCancelsTheIntent",
+        "TestAbandoningWhileAnEffectIsInFlightKeepsTheEffectAndTellsTheTruth",
+        "TestAbandoningWhenNothingIsRunningSaysSo",
+        "TestAnAbandonmentThatComesTooLateIsRejected",
+        "TestAbandoningWhilePlanningNeedsNoGoal",
+        "TestAnAbandonmentThatIsDeliveredTwiceIsOneCommand",
+        "TestAbandoningAnOpenQuestionClosesIt",
+        "TestALateResultAfterAnAbandonmentIsLedgeredAndEndsTheRun",
+        "TestAnAbandonmentInterruptsACallThatIsInFlight",
+        "TestAbandoningAStepThatOnlyWaitsLeavesNothingToSettle"
+      ],
+      "specs": [
+        "e2e/testdata/specs/cancel-while-running.json",
+        "e2e/testdata/specs/cancel-nothing-running.json"
+      ]
+    },
+    {
+      "id": "X-planner",
+      "mechanism": "extra",
+      "title": "The planner derives, repairs and asks",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAV2PlanIsDerivedAdmittedAndAchieved",
+        "TestAFaultyPlanIsRepairedFromCodesAndPathsOnly",
+        "TestAMissingValueIsAskedForAndNothingIsStarted",
+        "TestARequestNoCapabilityCanServeIsAnsweredAsSuch",
+        "TestThePlannerGivesUpAfterTheLimitAndThePausedRunDoesNothing",
+        "TestACrashDuringTheRepairCallAsksTheSameQuestionAgain",
+        "TestTheModelIsOnlyShownWhatTheAccountMayUse",
+        "TestAnInternalOutputIsNotShownToTheNarrator",
+        "TestAPlanWithAValueNobodyGaveIsAskedAboutAndNothingIsStarted",
+        "TestAGuessIsOfferedForConfirmation",
+        "TestAQuestionOfTheModelCarriesTheSameListButNotItsOwnWords"
+      ]
+    },
+    {
+      "id": "X-progress",
+      "mechanism": "extra",
+      "title": "A run reports its progress and a narrator failure never stops the work",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestProgress_AListenerSeesTheRunUnfold",
+        "TestProgress_NobodyListeningCostsNothing",
+        "TestProgress_ANarratorFailureNeverStopsTheWork",
+        "TestProgress_OneStepRunsReportNothing",
+        "TestProgress_ACrashNeverRepeatsALine"
+      ]
+    },
+    {
+      "id": "X-edge",
+      "mechanism": "extra",
+      "title": "The 27 edge cases of a conversation with a real model: 26 as specs, the lapsed question stays a Go test",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestLiveEdge"
+      ],
+      "specs": [
+        "e2e/testdata/edge/edge-answer-about-something-else.json",
+        "e2e/testdata/edge/edge-answer-and-change.json",
+        "e2e/testdata/edge/edge-both-values-in-one-answer.json",
+        "e2e/testdata/edge/edge-change-after-booked.json",
+        "e2e/testdata/edge/edge-fillers.json",
+        "e2e/testdata/edge/edge-forget-then-new.json",
+        "e2e/testdata/edge/edge-instruction-in-answer.json",
+        "e2e/testdata/edge/edge-last-word-counts.json",
+        "e2e/testdata/edge/edge-misspelt-number.json",
+        "e2e/testdata/edge/edge-never-mind-while-asked.json",
+        "e2e/testdata/edge/edge-new-request-instead-of-answer.json",
+        "e2e/testdata/edge/edge-nothing-missing.json",
+        "e2e/testdata/edge/edge-number-is-a-phrase.json",
+        "e2e/testdata/edge/edge-number-out-of-range.json",
+        "e2e/testdata/edge/edge-one-value-now-one-later.json",
+        "e2e/testdata/edge/edge-other-language.json",
+        "e2e/testdata/edge/edge-question-in-between.json",
+        "e2e/testdata/edge/edge-same-answer-twice.json",
+        "e2e/testdata/edge/edge-same-as-last-time.json",
+        "e2e/testdata/edge/edge-second-value-first.json",
+        "e2e/testdata/edge/edge-self-correction.json",
+        "e2e/testdata/edge/edge-two-messages-at-once.json",
+        "e2e/testdata/edge/edge-vague-answer.json",
+        "e2e/testdata/edge/edge-what-do-you-mean.json",
+        "e2e/testdata/edge/edge-words-around-number.json",
+        "e2e/testdata/edge/edge-yes-confirms-assumption.json"
+      ]
+    },
+    {
+      "id": "X-faults",
+      "mechanism": "extra",
+      "title": "The engine survives crashes, freezes and lost acknowledgements",
+      "status": "in_process_only",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestEngineFrozenPastItsLeaseIsFenced",
+        "TestDecisionOnSupersededFactsIsMadeAgain",
+        "TestLostAcknowledgementOfTheDispatchMark",
+        "TestLostAcknowledgementOfTheRecordedResult",
+        "TestRefusedCommitOfTheIntentLeavesNothingAndIsRetried",
+        "TestEngineConnectionsTerminatedDuringARun",
+        "TestEngineProcessKilledAfterTheProviderActed",
+        "TestEngineProcessFrozenThenResumed",
+        "TestTwoEnginesPollingTheSameRuns",
+        "TestIdleEngineDoesNotTakeARunThatIsBeingWorkedOn"
+      ],
+      "reason": "needs crash and freeze injection that a client cannot do"
+    },
+    {
+      "id": "X-admission",
+      "mechanism": "extra",
+      "title": "Admission, refusal and the release a run acts for",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestRefusedPlanPausesTheRunAndCallsNothing",
+        "TestARunActsForTheReleaseItsConversationIsAdmittedTo",
+        "TestTheClaimsOfTheUserWhoStartedTheConversationReachTheAdmission",
+        "TestAUserWithoutClaimsIsAdmittedWithoutLabels",
+        "TestARunWhoseAgentIsNotAvailableFailsWithoutCallingTheModel"
+      ]
+    },
+    {
+      "id": "X-approval",
+      "mechanism": "extra",
+      "title": "A step that needs approval is asked for and nothing is sent until the yes; a no ends the work or takes the other way",
+      "status": "built",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestAStepThatNeedsApprovalIsAskedForAndNothingIsSentUntilTheYes",
+        "TestAYesLetsTheStepGoOnAndTheGoalIsAchieved",
+        "TestANoEndsTheWorkWithoutSendingTheStepAndSaysSo",
+        "TestANoToTheFirstChoiceLetsTheSecondOneAskForItsOwnYes",
+        "TestAnApprovalThatIsNotAnsweredLapsesAndNothingIsSent",
+        "TestAYesOfAnotherConversationApprovesNothing",
+        "TestAYesForAnotherFingerprintIsNotAYesForThisStep",
+        "TestStoppingTheWorkClosesTheApprovalThatWaits",
+        "TestTheQuestionForAnApprovalIsAskedOnceWhateverHappensToTheProcess",
+        "TestAPersonsYesInTheConversationLetsTheStepGoOn",
+        "TestAPersonsNoInTheConversationEndsTheWorkAndTheyAreToldOnce",
+        "TestAYesWhereNothingWaitsForOneApprovesNothing"
+      ],
+      "specs": [
+        "e2e/testdata/specs/approval-yes.json",
+        "e2e/testdata/specs/approval-no-fallback.json"
+      ]
+    },
+    {
+      "id": "X-replan",
+      "mechanism": "extra",
+      "title": "A change of mind while an approval waits revises the plan of the same run; what took effect stays",
+      "status": "built",
+      "tiers": [
+        "smoke",
+        "full"
+      ],
+      "go_tests": [
+        "TestAChangeOfMindWhileAnApprovalWaitsRevisesThePlanOfTheSameRun",
+        "TestWhatTookEffectBeforeTheChangeStaysAndIsNotSentAgain",
+        "TestAChangeThatCannotBePlannedLeavesTheWorkAsItWasAndTellsThePerson",
+        "TestAPlannerThatTakesTheKeyOfADoneStepIsToldAndAnswersAgain",
+        "TestARevisionIsMadeOnceWhateverHappensToTheProcess",
+        "TestAChangeOfMindInTheConversationRevisesThePlan",
+        "TestAChangeWhereNothingIsGoingOnIsARequest",
+        "TestAThirdChangeOfTheSameRunIsRefusedAndTold"
+      ],
+      "specs": [
+        "e2e/testdata/specs/replan-while-waiting.json"
+      ]
+    },
+    {
+      "id": "X-alternatives",
+      "mechanism": "extra",
+      "title": "A refused branch hands over to the next; an unknown outcome never does",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestARefusedBranchHandsOverToTheNextAndTheGoalIsAchieved",
+        "TestARunWhoseBranchesAreAllRefusedPausesWithNothingBooked",
+        "TestAnUnknownOutcomeNeverHandsOverToTheNextBranch"
+      ]
+    },
+    {
+      "id": "X-dependencies",
+      "mechanism": "extra",
+      "title": "A step runs after the ones it needs",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAStepRunsAfterTheOnesItNeedsAndTheTelemetryCountsTheEdges"
+      ]
+    },
+    {
+      "id": "X-changed-facts",
+      "mechanism": "extra",
+      "title": "A fact that changes puts what depends on it in question and plans the rest",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAFactThatChangesPutsWhatDependsOnItInQuestionAndPlansTheRest",
+        "TestWhatTheChangeDoesNotTouchStaysAndKeepsItsQuestion",
+        "TestAFactThatNoStepProducesChangesNothingAndSaysNothing",
+        "TestAChangeOfAFactWithNothingToChangeIsRefusedWhereItIsMade"
+      ]
+    },
+    {
+      "id": "X-pause-report",
+      "mechanism": "extra",
+      "title": "A run that stopped tells the person once, also when the narrator model fails",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestARunThatStopsBecauseEverythingWasRefusedTellsThePersonOnceAndBooksNothing",
+        "TestARunThatStoppedIsReportedEvenWhenTheNarratorModelFails",
+        "TestARunThatCannotTellWhetherItWorkedSaysSoAndDoesNotRepeatIt",
+        "TestAReportOfAStoppedRunIsPostedOnceWhateverHappensToTheProcess"
+      ]
+    },
+    {
+      "id": "X-purpose",
+      "mechanism": "extra",
+      "title": "A no to the taxi lets the way on foot take over; a yes leaves it alone",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestANoToTheTaxiLetsTheWayOnFootTakeOverAndTheGoalIsReached",
+        "TestAYesToTheTaxiLeavesTheWayOnFootAlone"
+      ]
+    },
+    {
+      "id": "X-provider-effect",
+      "mechanism": "extra",
+      "title": "A reservation is verified at the provider, independently of the engine's own record",
+      "status": "built",
+      "go_tests": [
+        "TestReservationProviderEffectSurvivesEngineRestartAndReconcilesByStableKey",
+        "TestTypedNotAppliedOutcomeOpensOnlyTheDeclaredAlternative",
+        "TestProviderAppliedProofSurvivesTransportErrorAndDrivesGoalAchievement",
+        "TestUnprovenAppliedOutcomeIsUnknownAndCannotCreateFacts"
+      ],
+      "specs": [
+        "e2e/testdata/specs/reserve-table-en.json"
+      ]
+    }
+  ]
+}

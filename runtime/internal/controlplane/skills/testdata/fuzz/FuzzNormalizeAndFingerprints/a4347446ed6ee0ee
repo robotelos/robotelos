@@ -1,0 +1,8 @@
+go test fuzz v1
+string("é")
+string("0")
+string("Ȇ")
+string("0")
+string("Ձ")
+string("0")
+string("0")

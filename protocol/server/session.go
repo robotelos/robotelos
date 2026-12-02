@@ -1,0 +1,544 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/telemetry"
+	"github.com/robotelos/robotelos/protocol/transport"
+)
+
+type session struct {
+	s           *Server
+	conn        transport.Conn
+	p           Principal
+	ctx         context.Context
+	initialized bool
+	transport   string
+	connTrace   *protocol.Trace // the trace context the connection arrived with
+	reqErr      string          // the error code of the request being handled, for metrics
+
+	mu   sync.Mutex
+	subs map[string]context.CancelFunc
+
+	cancel    context.CancelFunc // ends the session
+	expMu     sync.Mutex
+	expTimer  *time.Timer
+	expiresAt time.Time
+
+	// ephemeral is true when the client asked for ephemeral frames at initialize.
+	ephemeral atomic.Bool
+	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
+	// because it reported that it cannot render them (or, on a strict server, said nothing).
+	textSurfaces atomic.Bool
+	connID       string // names this connection in the presence table
+	clientKind   string
+}
+
+// ErrDraining is returned by Serve once Drain was called: the server takes no
+// new connections.
+var ErrDraining = errors.New("server: draining")
+
+// ErrConnectionLimit is returned by Serve for a connection that the limit per principal refuses.
+// The client has been told why, in the answer to its first request.
+var ErrConnectionLimit = errors.New("server: connection limit reached for this principal")
+
+// refuse answers the first request of a connection that is not served, so that the client learns
+// the reason, and gives up on a client that sends nothing.
+func (se *session) refuse(perr *protocol.Error) {
+	ctx, cancel := context.WithTimeout(se.ctx, 5*time.Second)
+	defer cancel()
+	raw, err := se.conn.Recv(ctx)
+	if err != nil {
+		return
+	}
+	var env protocol.Envelope
+	_ = json.Unmarshal(raw, &env) // a first message that cannot be read is answered without an id
+	_ = se.reply(env.ID, nil, perr)
+}
+
+// Serve runs the message layer on conn for an already authenticated
+// principal until the connection closes or ctx ends. A closed connection
+// is a disconnect: it ends this session's subscriptions and cancels no work.
+func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) error {
+	if p.ID == "" {
+		return errors.New("server: principal has no ID")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	tr := attr(telemetry.KeyTransport, transportOf(ctx))
+	id, ok := s.track(cancel)
+	if !ok {
+		s.metrics.Count(ctx, s.metrics.Connections, 1, tr, attr(telemetry.KeyResult, "draining"))
+		_ = conn.Close()
+		return ErrDraining
+	}
+	defer s.untrack(id)
+	s.metrics.Count(ctx, s.metrics.Connections, 1, tr, attr(telemetry.KeyResult, "accepted"))
+	s.metrics.Gauge(ctx, s.metrics.ConnectionsActive, 1, tr)
+	defer s.metrics.Gauge(context.Background(), s.metrics.ConnectionsActive, -1, tr)
+	se := &session{s: s, conn: conn, p: p, ctx: ctx, transport: transportOf(ctx), connTrace: traceOfConn(ctx), subs: map[string]context.CancelFunc{}, connID: protocol.NewID("conn")}
+	defer func() { _ = conn.Close() }()
+	key := principalKey(p)
+	if !s.principals.admit(key) {
+		s.metrics.Count(ctx, s.metrics.LimitRejections, 1, attr(telemetry.KeyReason, "connections"))
+		s.metrics.Count(ctx, s.metrics.Connections, 1, tr, attr(telemetry.KeyResult, "limit"))
+		se.refuse(&protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this principal already holds %d connections; close one first", s.principals.maxConns)})
+		return ErrConnectionLimit
+	}
+	defer s.principals.release(key)
+	se.cancel = cancel
+	se.armExpiry(p.ExpiresAt)
+	defer se.stopExpiry()
+	for {
+		raw, err := conn.Recv(ctx)
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+				return nil
+			}
+			return fmt.Errorf("receive: %w", err)
+		}
+		if err := se.handle(raw); err != nil {
+			return err
+		}
+	}
+}
+
+func (se *session) send(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("marshal message: %w", err)
+	}
+	if err := se.conn.Send(se.ctx, b); err != nil {
+		return fmt.Errorf("send: %w", err)
+	}
+	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))
+	return nil
+}
+
+func (se *session) reply(id string, result any, perr *protocol.Error) error {
+	if perr != nil {
+		se.reqErr = perr.Code
+		return se.send(protocol.Response{ID: id, OK: false, Error: perr})
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return se.send(protocol.Response{ID: id, OK: false, Error: &protocol.Error{Code: protocol.CodeInternal}})
+	}
+	return se.send(protocol.Response{ID: id, OK: true, Result: raw})
+}
+
+var errUnknownConversation = &protocol.Error{Code: protocol.CodeUnknownConversation, Message: "unknown conversation"}
+
+// storeError maps a failure on a read path to a protocol error.
+func storeError(err error) *protocol.Error {
+	var pe *protocol.Error
+	switch {
+	case errors.As(err, &pe):
+		return pe
+	case errors.Is(err, store.ErrNotFound):
+		return errUnknownConversation
+	}
+	return &protocol.Error{Code: protocol.CodeInternal, Message: "store failure", Retryable: true}
+}
+
+// requireMember is the visibility rule for reads: a conversation the principal
+// has not joined is reported as unknown.
+func (se *session) requireMember(r store.Reader) error {
+	if m, ok := r.Member(se.p.ID); !ok || m.Membership != "join" {
+		return errUnknownConversation
+	}
+	return nil
+}
+
+// cmp returns the first non-nil trace.
+func cmp(a, b *protocol.Trace) *protocol.Trace {
+	if a != nil {
+		return a
+	}
+	return b
+}
+
+func (se *session) handle(raw []byte) error {
+	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(raw)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "in"))
+	if len(raw) > se.s.limits.MaxMessageBytes {
+		return se.reply("", nil, &protocol.Error{Code: protocol.CodePayloadTooLarge, Message: "message exceeds max_message_bytes"})
+	}
+	var env protocol.Envelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Kind() != "request" || env.ID == "" {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed request"})
+	}
+	if env.Op != protocol.OpInitialize && !se.initialized {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "initialize must be the first message"})
+	}
+	// The request is a span of its own, a child of the caller's trace when the
+	// client sent one. It runs under the server's context, not the connection's:
+	// a disconnect never cancels a command that is being committed.
+	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, cmp(env.Trace, se.connTrace)), "robotelos.request "+env.Op,
+		trace.WithSpanKind(trace.SpanKindServer),
+		trace.WithAttributes(telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)))
+	started := time.Now()
+	se.reqErr = ""
+	attrs := []attribute.KeyValue{attr(telemetry.KeyOp, env.Op)}
+	se.s.metrics.Bytes(rctx, se.s.metrics.RequestSize, len(raw), attrs...)
+	defer func() {
+		result := "ok"
+		if se.reqErr != "" {
+			result = "error"
+			attrs = append(attrs, attr(telemetry.KeyErrorType, se.reqErr))
+			span.SetAttributes(telemetry.KeyErrorType.String(se.reqErr))
+		}
+		attrs = append(attrs, attr(telemetry.KeyResult, result))
+		se.s.metrics.Seconds(rctx, se.s.metrics.RequestDuration, time.Since(started), attrs...)
+		span.End()
+	}()
+
+	switch env.Op {
+	case protocol.OpInitialize:
+		return se.initialize(env)
+	case protocol.OpCommand:
+		var cmd protocol.Command
+		if err := json.Unmarshal(env.Body, &cmd); err != nil {
+			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed command"})
+		}
+		attrs = append(attrs, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
+		if ok, wait := se.s.principals.allow(principalKey(se.p)); !ok {
+			se.s.metrics.Count(rctx, se.s.metrics.LimitRejections, 1, attr(telemetry.KeyReason, "commands"))
+			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeRateLimited, Message: "too many commands; wait and send again", Retryable: true, RetryAfterMs: retryAfterMs(wait)})
+		}
+		rcp, perr := se.s.execute(context.WithValue(rctx, clientKindKey{}, se.clientKind), se.p, cmd)
+		if perr != nil {
+			return se.reply(env.ID, nil, perr)
+		}
+		return se.reply(env.ID, rcp, nil)
+	case protocol.OpSubscribe:
+		return se.subscribe(env)
+	case protocol.OpReadAfter:
+		return se.readAfter(env)
+	case protocol.OpGetReceipt:
+		return se.getReceipt(env)
+	case protocol.OpUnsubscribe:
+		return se.unsubscribe(env)
+	case protocol.OpUpdateCapabilities:
+		return se.updateCapabilities(env)
+	case protocol.OpRefreshAuth:
+		return se.refreshAuth(env)
+	}
+	return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "unknown operation " + env.Op})
+}
+
+func (se *session) initialize(env protocol.Envelope) error {
+	var in protocol.InitializeRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed initialize"})
+	}
+	if !slices.Contains(in.ProtocolVersions, protocol.Version) {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeUnsupportedVersion, Message: "this server speaks protocol version " + protocol.Version})
+	}
+	se.initialized = true
+	se.ephemeral.Store(in.WantsEphemeral())
+	se.clientKind = cleanKind(in.Client.Kind)
+	agreed := map[string]any{}
+	if se.ephemeral.Load() {
+		agreed[protocol.FeatureEphemeralFrames] = true
+	}
+	downgrades := []string{}
+	downgrades = append(downgrades, se.applySurfaces(in.Capabilities, agreed)...)
+	return se.reply(env.ID, protocol.InitializeResult{
+		ProtocolVersion:      protocol.Version,
+		ConversationVersions: []int{protocol.ConversationVersion},
+		Server:               protocol.ServerInfo{Name: "robotelos-protocol", Version: "0.1.0"},
+		Principal:            se.p.ID,
+		Capabilities:         protocol.ServerCapabilities{Limits: se.s.limits, Features: []string{protocol.FeatureEphemeralFrames}},
+		Agreed:               agreed,
+		Downgrades:           downgrades,
+		SessionExpiresAt:     se.expiryString(),
+	}, nil)
+}
+
+// applySurfaces sets what this connection is sent of widgets from what it reported, records the
+// agreement and returns the downgrades. A client that reported nothing about widgets is sent
+// everything, unless the server is strict.
+func (se *session) applySurfaces(caps json.RawMessage, agreed map[string]any) []string {
+	declared, renders := protocol.SurfaceSupport(caps)
+	if !declared && !se.s.strictCaps {
+		se.textSurfaces.Store(false)
+		return nil
+	}
+	se.textSurfaces.Store(!renders)
+	if renders {
+		agreed["surface_format"] = "a2ui/1.0"
+		return nil
+	}
+	agreed["surface_format"] = "none"
+	return []string{protocol.DowngradeSurfacesAsText}
+}
+
+// deliver turns a stored event into the event this connection is sent: its own command id on its
+// own commands, and widgets as text when it cannot render them.
+func (se *session) deliver(st store.StoredEvent) protocol.Event {
+	ev := eventFor(st, se.p.ID)
+	if se.textSurfaces.Load() {
+		ev = asText(ev)
+	}
+	return ev
+}
+
+func (se *session) updateCapabilities(env protocol.Envelope) error {
+	var in protocol.UpdateCapabilitiesRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed update_capabilities"})
+	}
+	was := se.textSurfaces.Load()
+	agreed := map[string]any{}
+	if se.ephemeral.Load() {
+		agreed[protocol.FeatureEphemeralFrames] = true
+	}
+	downgrades := append([]string{}, se.applySurfaces(in.Capabilities, agreed)...)
+	if res := (protocol.UpdateCapabilitiesResult{Agreed: agreed, Downgrades: downgrades}); !was || se.textSurfaces.Load() {
+		return se.reply(env.ID, res, nil)
+	}
+	// The connection could not render widgets and now can: what it holds of the surfaces was sent
+	// without them. It has to read the conversations again.
+	se.mu.Lock()
+	convs := make([]string, 0, len(se.subs))
+	for id := range se.subs {
+		convs = append(convs, id)
+	}
+	se.mu.Unlock()
+	for _, id := range convs {
+		body, _ := json.Marshal(protocol.ResnapshotRequired{ConversationID: id, Reason: protocol.ReasonCapabilitiesChanged})
+		_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+	}
+	return se.reply(env.ID, protocol.UpdateCapabilitiesResult{Agreed: agreed, Downgrades: downgrades}, nil)
+}
+
+// snapshotFrom builds the snapshot a reader sees from one read of the conversation: its
+// current state and the tail of its timeline.
+func (s *Server) snapshotFrom(convID string, d *snapRead, reader string, textSurfaces bool) protocol.Snapshot {
+	event := func(st store.StoredEvent) protocol.Event {
+		ev := eventFor(st, reader)
+		if textSurfaces {
+			ev = asText(ev)
+		}
+		return ev
+	}
+	snap := protocol.Snapshot{
+		Type:                "snapshot",
+		Cursor:              cursorAt(convID, d.head),
+		ConversationVersion: protocol.ConversationVersion,
+		State:               []protocol.Event{},
+		Timeline:            protocol.TimelinePage{Events: []protocol.Event{}},
+	}
+	for _, st := range d.state {
+		snap.State = append(snap.State, event(st))
+	}
+	for _, st := range d.tail {
+		snap.Timeline.Events = append(snap.Timeline.Events, event(st))
+	}
+	if d.olderBefore > 0 {
+		snap.Timeline.OlderToken = fmt.Sprintf("tok_%d", d.olderBefore)
+	}
+	return snap
+}
+
+// checkCursor tells whether a cursor can be resumed; otherwise it returns the
+// reason a resnapshot is required.
+func checkCursor(convID string, head uint64, cur protocol.Cursor) string {
+	switch {
+	case cur.ProjectionID != projectionID(convID):
+		return protocol.CodeCursorExpired
+	case cur.Epoch != protocol.DefaultEpoch:
+		return protocol.CodeEpochChanged
+	case cur.Sequence > head:
+		return protocol.CodeCursorExpired
+	}
+	return ""
+}
+
+func (se *session) subscribe(env protocol.Envelope) error {
+	var in protocol.SubscribeRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed subscribe"})
+	}
+	if limit := se.s.principals.maxSubs; limit > 0 {
+		se.mu.Lock()
+		_, followed := se.subs[in.ConversationID]
+		n := len(se.subs)
+		se.mu.Unlock()
+		if !followed && n >= limit {
+			se.s.metrics.Count(se.ctx, se.s.metrics.LimitRejections, 1, attr(telemetry.KeyReason, "subscriptions"))
+			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this connection already follows %d conversations; unsubscribe one first", limit)})
+		}
+	}
+	d, shared, err := se.s.snaps.do(se.ctx, in.ConversationID, func() (*snapRead, error) { return se.s.readSnap(se.s.ctx, in.ConversationID) })
+	if err != nil {
+		return se.reply(env.ID, nil, storeError(err))
+	}
+	res, start, refused := se.decideSubscribe(in, d)
+	if shared && (refused != nil || res.ResnapshotReason != "") {
+		// A refusal from a read that began before this request may be out of date: look again.
+		if d, err = se.s.readSnap(se.s.ctx, in.ConversationID); err != nil {
+			return se.reply(env.ID, nil, storeError(err))
+		}
+		res, start, refused = se.decideSubscribe(in, d)
+	}
+	if refused != nil {
+		return se.reply(env.ID, nil, storeError(refused))
+	}
+	// The response goes out before the subscription starts pushing, so a
+	// client sees the snapshot before the frames after it. Frames after the
+	// snapshot cannot be missed: they are read from the journal by position.
+	if err := se.reply(env.ID, res, nil); err != nil {
+		return err
+	}
+	se.startSub(in.ConversationID, start, res.UpToDate)
+	return nil
+}
+
+func (se *session) startSub(convID string, next uint64, upToDate bool) {
+	ctx, cancel := context.WithCancel(se.ctx)
+	se.mu.Lock()
+	if old, ok := se.subs[convID]; ok {
+		old()
+	}
+	se.subs[convID] = cancel
+	se.mu.Unlock()
+	se.s.metrics.Gauge(ctx, se.s.metrics.SubscriptionsActive, 1)
+	li := &listener{se: se, ctx: ctx}
+	se.s.listeners.add(convID, li)
+	if se.ephemeral.Load() && (se.s.presence != nil || se.s.bus != nil) {
+		go se.s.holdListener(ctx, se, convID)
+	}
+	go func() {
+		defer se.s.listeners.remove(convID, li)
+		defer se.s.metrics.Gauge(context.Background(), se.s.metrics.SubscriptionsActive, -1)
+		newSubscription(se, convID, next, upToDate).run(ctx)
+	}()
+}
+
+func (se *session) readAfter(env protocol.Envelope) error {
+	var in protocol.ReadAfterRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed read_after"})
+	}
+	limit := in.Limit
+	if limit <= 0 || limit > 200 {
+		limit = se.s.limits.PageSize
+	}
+	var res protocol.ReadAfterResult
+	err := se.s.store.View(se.s.ctx, in.ConversationID, func(r store.Reader) error {
+		if err := se.requireMember(r); err != nil {
+			return err
+		}
+		head := r.Head()
+		if reason := checkCursor(in.ConversationID, head, in.Cursor); reason != "" {
+			res = protocol.ReadAfterResult{Cursor: in.Cursor, ResnapshotReason: reason}
+			return nil
+		}
+		batch := r.Range(in.Cursor.Sequence, limit)
+		end := in.Cursor.Sequence + uint64(len(batch))
+		res = protocol.ReadAfterResult{Cursor: in.Cursor, More: end < head, UpToDate: end >= head}
+		for _, st := range batch {
+			cur := cursorAt(in.ConversationID, st.Seq)
+			res.Frames = append(res.Frames, protocol.Frame{Type: "frame", Cursor: cur, Event: se.deliver(st)})
+			res.Cursor = cur
+		}
+		return nil
+	})
+	if err != nil {
+		return se.reply(env.ID, nil, storeError(err))
+	}
+	return se.reply(env.ID, res, nil)
+}
+
+func (se *session) getReceipt(env protocol.Envelope) error {
+	var in protocol.GetReceiptRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil || in.Command.CommandID == "" {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed get_receipt"})
+	}
+	digest, err := protocol.CommandDigest(in.Command)
+	if err != nil {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: err.Error()})
+	}
+	rec, ok, err := se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID})
+	switch {
+	case err != nil:
+		return se.reply(env.ID, nil, storeError(err))
+	case !ok:
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeUnknownTarget, Message: "no receipt for this command"})
+	case rec.Digest != digest:
+		return se.reply(env.ID, conflictReceipt(in.Command), nil)
+	}
+	return se.reply(env.ID, rec.Receipt, nil)
+}
+
+func (se *session) unsubscribe(env protocol.Envelope) error {
+	var in protocol.UnsubscribeRequest
+	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
+		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed unsubscribe"})
+	}
+	se.mu.Lock()
+	if cancel, ok := se.subs[in.ConversationID]; ok {
+		cancel()
+		delete(se.subs, in.ConversationID)
+	}
+	se.mu.Unlock()
+	return se.reply(env.ID, struct{}{}, nil)
+}
+
+// cleanKind keeps a client's self-declared kind to a short, plain label before it is
+// stored in presence: letters, digits, dot, dash and underscore, at most 32 characters.
+func cleanKind(k string) string {
+	if len(k) > 32 {
+		return ""
+	}
+	for _, r := range k {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '-' && r != '_' {
+			return ""
+		}
+	}
+	return k
+}
+
+// decideSubscribe answers a subscribe from a read of the conversation: a snapshot, or a resume when the
+// cursor is good. It returns errUnknownConversation when the participant is not a member.
+func (se *session) decideSubscribe(in protocol.SubscribeRequest, d *snapRead) (res protocol.SubscribeResult, start uint64, refused error) {
+	if !d.isMember(se.p.ID) {
+		return res, 0, errUnknownConversation
+	}
+	reason := ""
+	if in.Cursor != nil {
+		reason = checkCursor(in.ConversationID, d.head, *in.Cursor)
+	}
+	if in.Cursor != nil && reason == "" {
+		res.Resumed = true
+		res.Cursor = in.Cursor
+		start = in.Cursor.Sequence
+	} else {
+		snap := se.s.snapshotFrom(in.ConversationID, d, se.p.ID, se.textSurfaces.Load())
+		res.Snapshot = &snap
+		res.ResnapshotReason = reason
+		if reason != "" {
+			se.s.metrics.Count(se.ctx, se.s.metrics.Resnapshots, 1, attr(telemetry.KeyReason, reason))
+		}
+		start = snap.Cursor.Sequence
+	}
+	res.UpToDate = start == d.head
+	return res, start, nil
+}

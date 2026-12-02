@@ -1,0 +1,532 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "name": "Test runs",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [
+            "robotelos-run"
+          ],
+          "type": "tags"
+        }
+      }
+    ]
+  },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_op) (rate(robotelos_request_duration_seconds_count[$__rate_interval]))",
+          "legendFormat": "{{robotelos_op}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Requests per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "By protocol error code.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "sum by (error_type) (rate(robotelos_request_duration_seconds_count{robotelos_result=\"error\"}[$__rate_interval]))",
+          "legendFormat": "{{error_type}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Failed requests per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(robotelos_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, robotelos_op) (rate(robotelos_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p99 {{robotelos_op}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Request duration",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_disposition) (rate(robotelos_commands_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_disposition}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Commands per second",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Event creation to the push on a stream.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(robotelos_stream_delivery_lag_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, robotelos_transport) (rate(robotelos_stream_delivery_lag_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p99 {{robotelos_transport}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Delivery lag",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "sum(rate(robotelos_journal_events_total[$__rate_interval]))",
+          "legendFormat": "robotelos_journal_events_total",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(robotelos_stream_frames_total[$__rate_interval]))",
+          "legendFormat": "robotelos_stream_frames_total",
+          "refId": "B"
+        }
+      ],
+      "title": "Journal events and stream frames",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_transport) (robotelos_connections_active)",
+          "legendFormat": "{{robotelos_transport}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(robotelos_subscriptions_active)",
+          "legendFormat": "robotelos_subscriptions_active",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(robotelos_feeds_active)",
+          "legendFormat": "robotelos_feeds_active",
+          "refId": "C"
+        }
+      ],
+      "title": "Connections and subscriptions",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_connections_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_auth_requests_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Connection attempts and authentication",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_direction) (rate(robotelos_transport_bytes_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_direction}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Transport bytes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Clients that fall behind.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_reason) (rate(robotelos_stream_resnapshots_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_reason}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (robotelos_reason) (rate(robotelos_feed_fallbacks_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_reason}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Resnapshots and feed fallbacks",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_state) (robotelos_turn_queue_depth)",
+          "legendFormat": "{{robotelos_state}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(robotelos_workers_active)",
+          "legendFormat": "robotelos_workers_active",
+          "refId": "B"
+        }
+      ],
+      "title": "Turn queue depth and busy workers",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "id": 12,
+      "targets": [
+        {
+          "expr": "max(robotelos_turn_queue_oldest_age_seconds)",
+          "legendFormat": "oldest",
+          "refId": "A"
+        }
+      ],
+      "title": "Age of the oldest queued turn",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      },
+      "id": 13,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(robotelos_turn_wait_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, robotelos_outcome) (rate(robotelos_turn_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{robotelos_outcome}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Turn wait and duration",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "id": 14,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_attempt) (rate(robotelos_turn_claims_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_attempt}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(robotelos_turn_dead_lettered_total[$__rate_interval]))",
+          "legendFormat": "robotelos_turn_dead_lettered_total",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(robotelos_turn_lease_lost_total[$__rate_interval]))",
+          "legendFormat": "robotelos_turn_lease_lost_total",
+          "refId": "C"
+        },
+        {
+          "expr": "sum by (robotelos_reason) (rate(robotelos_turn_faults_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_reason}}",
+          "refId": "D"
+        }
+      ],
+      "title": "Turn claims and failures",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Seen by the caller, retries included. Only from processes that use the client SDK and export.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 56
+      },
+      "id": 15,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, sum by (le, robotelos_op) (rate(robotelos_client_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p99 {{robotelos_op}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Client call duration",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 41,
+  "tags": [
+    "robotelos"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Robotelos delivery",
+  "uid": "robotelos-delivery"
+}

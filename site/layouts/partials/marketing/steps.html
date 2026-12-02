@@ -1,0 +1,19 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Steps in the diagram-design grammar (github.com/cathrynlavery/diagram-design, MIT): 3 to 7 stages on one rail,
+numbered, exactly one focal stage, a short description each and no arrows.
+Input: dict "items" (key, verb, short, url) "focal" (key) "label" (accessible name). */ -}}
+{{- $items := .items -}}
+{{- $focal := .focal -}}
+<ol class="steps" style="--n:{{ len $items }}" aria-label="{{ .label }}">
+  {{- range $i, $s := $items }}
+  <li class="steps__step{{ if eq $s.key $focal }} steps__step--focal{{ end }}">
+    <span class="steps__num">{{ printf "%02d" (add $i 1) }}</span>
+    <span class="steps__medallion" aria-hidden="true">{{ partial "marketing/step-icon.html" $s.key }}</span>
+    <h3 class="steps__title">{{ $s.verb }}</h3>
+    <p class="steps__text">{{ $s.short }}</p>
+    {{- with $s.url }}<a class="steps__link" href="{{ . | relURL }}">Learn more<span class="visually-hidden"> about {{ $s.verb }}</span> →</a>{{ end }}
+  </li>
+  {{- end }}
+</ol>

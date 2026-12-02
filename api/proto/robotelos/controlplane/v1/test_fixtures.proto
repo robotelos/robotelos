@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Personas stores account-owned simulated callers used by test runs.
+service Personas {
+  rpc ListPersonas(ListPersonasRequest) returns (ListPersonasResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/personas" };
+  }
+  rpc GetPersona(GetPersonaRequest) returns (Persona) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/personas/{persona_id}" };
+  }
+  rpc CreatePersona(CreatePersonaRequest) returns (Persona) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/personas" body: "*" };
+  }
+  rpc UpdatePersona(UpdatePersonaRequest) returns (Persona) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/personas/{persona_id}" body: "*" };
+  }
+  rpc DuplicatePersona(DuplicatePersonaRequest) returns (Persona) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/personas/{persona_id}:duplicate" };
+  }
+  rpc DeletePersona(DeletePersonaRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/personas/{persona_id}" };
+  }
+}
+
+// MockUsers stores account-owned synthetic identities for test runs.
+service MockUsers {
+  rpc ListMockUsers(ListMockUsersRequest) returns (ListMockUsersResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mock-users" };
+  }
+  rpc GetMockUser(GetMockUserRequest) returns (MockUser) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/mock-users/{mock_user_id}" };
+  }
+  rpc CreateMockUser(CreateMockUserRequest) returns (MockUser) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mock-users" body: "*" };
+  }
+  rpc UpdateMockUser(UpdateMockUserRequest) returns (MockUser) {
+    option (google.api.http) = { put: "/api/v1/accounts/{account_id}/mock-users/{mock_user_id}" body: "*" };
+  }
+  rpc DuplicateMockUser(DuplicateMockUserRequest) returns (MockUser) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/mock-users/{mock_user_id}:duplicate" };
+  }
+  rpc DeleteMockUser(DeleteMockUserRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/accounts/{account_id}/mock-users/{mock_user_id}" };
+  }
+}
+
+// PersonaSpeech says how a persona speaks. Every field is optional; zero means unset.
+message PersonaSpeech {
+  string style = 1 [(buf.validate.field).string.max_len = 64];
+  repeated string fillers = 2 [(buf.validate.field).repeated = { max_items: 64, items: { string: { max_len: 200 } } }];
+  repeated string self_corrections = 3 [(buf.validate.field).repeated = { max_items: 64, items: { string: { max_len: 200 } } }];
+  int32 pause_ms = 4 [(buf.validate.field).int32 = { gte: 0, lte: 10000 }];
+  double rate = 5 [(buf.validate.field).double = { gte: 0, lte: 1 }];
+}
+
+// PersonaSpec is the whole persona. An update replaces it: an empty field clears the stored value, except scope and
+// language, which keep it.
+message PersonaSpec {
+  string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 120 }];
+  string description = 2 [(buf.validate.field).string.max_len = 2000];
+  // team or personal. Empty creates a team persona and preserves scope on update.
+  string scope = 3 [(buf.validate.field).string = { in: ["", "team", "personal"] }];
+  // Empty creates an English persona and preserves the language on update.
+  string language = 4 [(buf.validate.field).string = { in: ["", "English", "German"] }];
+  // Empty tone, knowledge_level or emotional_state means unspecified.
+  string tone = 5 [(buf.validate.field).string = { in: ["", "Aggressive", "Professional", "Polite", "Direct"] }];
+  string knowledge_level = 6 [(buf.validate.field).string = { in: ["", "Beginner", "Intermediate", "Expert"] }];
+  string emotional_state = 7 [(buf.validate.field).string = { in: ["", "Frustrated", "Neutral", "Confused", "Impatient"] }];
+  repeated string behavior_modifiers = 8 [(buf.validate.field).repeated = { max_items: 64, items: { string: { max_len: 200 } } }];
+  string tts_voice = 9 [(buf.validate.field).string.max_len = 200];
+  string spoken_language = 10 [(buf.validate.field).string.max_len = 64];
+  repeated string traits = 11 [(buf.validate.field).repeated = { max_items: 64, items: { string: { max_len: 200 } } }];
+  PersonaSpeech speech = 12;
+}
+
+message Persona {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string scope = 4;
+  string owner_user_id = 5;
+  string language = 6;
+  string tone = 7;
+  string knowledge_level = 8;
+  string emotional_state = 9;
+  repeated string behavior_modifiers = 10;
+  string tts_voice = 11;
+  string spoken_language = 12;
+  int32 version = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+  repeated string traits = 16;
+  PersonaSpeech speech = 17;
+}
+
+message MockUserSpec {
+  string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 120 }];
+  string description = 2 [(buf.validate.field).string.max_len = 2000];
+  string user_id = 3 [(buf.validate.field).string = { min_len: 1, max_len: 256 }];
+  // account_member or customer. Empty creates an account_member and preserves the kind on update.
+  string actor_kind = 4 [(buf.validate.field).string = { in: ["", "account_member", "customer"] }];
+  // team or personal. Empty creates a team mock user and preserves scope on update.
+  string scope = 5 [(buf.validate.field).string = { in: ["", "team", "personal"] }];
+  string linked_auth_user_id = 6 [(buf.validate.field).string.max_len = 128];
+}
+
+message MockUser {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string user_id = 4;
+  string actor_kind = 5;
+  string scope = 6;
+  string owner_user_id = 7;
+  string linked_auth_user_id = 8;
+  int32 version = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}
+
+message ListPersonasRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string query = 2 [(buf.validate.field).string.max_len = 200];
+  string tone = 3;
+  string knowledge_level = 4;
+  string emotional_state = 5;
+  string behavior_modifier = 6;
+  string scope = 7 [(buf.validate.field).string = { in: ["", "team", "personal"] }];
+  int32 page_size = 8 [(buf.validate.field).int32.gte = 0];
+  string page_token = 9 [(buf.validate.field).string.max_len = 1024];
+  string order_by = 10 [(buf.validate.field).string.max_len = 200];
+}
+message ListPersonasResponse { repeated Persona personas = 1; string next_page_token = 2; int32 total_size = 3; }
+message GetPersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; }
+message CreatePersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; PersonaSpec spec = 2 [(buf.validate.field).required = true]; }
+message UpdatePersonaRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; PersonaSpec spec = 3 [(buf.validate.field).required = true]; optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1]; bool force = 5;
+}
+message DuplicatePersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; }
+message DeletePersonaRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1]; bool force = 4;
+}
+
+message ListMockUsersRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string query = 2 [(buf.validate.field).string.max_len = 200]; string scope = 3 [(buf.validate.field).string = { in: ["", "team", "personal"] }]; int32 page_size = 4 [(buf.validate.field).int32.gte = 0]; string page_token = 5 [(buf.validate.field).string.max_len = 1024]; string order_by = 6 [(buf.validate.field).string.max_len = 200]; }
+message ListMockUsersResponse { repeated MockUser mock_users = 1; string next_page_token = 2; int32 total_size = 3; }
+message GetMockUserRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string mock_user_id = 2 [(buf.validate.field).string.min_len = 1]; }
+message CreateMockUserRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; MockUserSpec spec = 2 [(buf.validate.field).required = true]; }
+message UpdateMockUserRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1]; string mock_user_id = 2 [(buf.validate.field).string.min_len = 1]; MockUserSpec spec = 3 [(buf.validate.field).required = true]; optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1]; bool force = 5;
+}
+message DuplicateMockUserRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string mock_user_id = 2 [(buf.validate.field).string.min_len = 1]; }
+message DeleteMockUserRequest {
+  option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1]; string mock_user_id = 2 [(buf.validate.field).string.min_len = 1]; optional int32 expected_version = 3 [(buf.validate.field).int32.gte = 1]; bool force = 4;
+}

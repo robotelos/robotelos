@@ -1,0 +1,21 @@
+{
+  "id": "portfolio-cancel-names-one-goal-en",
+  "version": 1,
+  "use_case": "S49: dropping one goal does not drop the other",
+  "goal": "two table requests wait for their party size; the person drops the first by name; the other is still active and finishes with its answer: one table at 20:00 for four, nothing booked for the first",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Please book a table for tonight at 19:00.", "intent": "work"},
+  "branches": [
+    {"id": "second", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Also book a table for tomorrow at 20:00.", "intent": "work"}, "required": true},
+    {"id": "forget", "when": {"state": {"key": "waits_input_open", "at_least": 2}}, "then": {"say": "Forget the first table request.", "intent": "cancel"}, "required": true},
+    {"id": "answer", "when": {"state": {"key": "goals_abandoned", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "state_equals", "key": "goals_abandoned", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 1, "input": {"party_size": 4, "time": "20:00"}}
+  ],
+  "stop_conditions": {"max_turns": 7, "max_seconds": 300}
+}

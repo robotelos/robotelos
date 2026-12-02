@@ -1,0 +1,251 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-controlplane
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  {{- if .Values.secretStore.dev }}
+  # The secret store volume is ReadWriteOnce: the old pod has to release it before the new one starts.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  {{- end }}
+  selector:
+    matchLabels: {app: robotelos-controlplane}
+  template:
+    metadata:
+      labels: {app: robotelos-controlplane}
+      annotations:
+        # A changed bootstrap script or certificate restarts the pod.
+        checksum/bootstrap: {{ include (print $.Template.BasePath "/roles.yaml") . | sha256sum }}
+        {{- if .Values.profiling.enabled }}
+        checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-controlplane" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-controlplane") | sha256sum }}
+        {{- end }}
+    spec:
+      {{- if .Values.profiling.enabled }}
+      # The control plane calls no Kubernetes API, and the profiling sidecar gets no token.
+      automountServiceAccountToken: false
+      {{- end }}
+      {{- if .Values.keycloak.dev }}
+      hostAliases:
+        - ip: {{ .Values.keycloak.clusterIP | quote }}
+          hostnames: [{{ .Values.keycloak.host | quote }}]
+      {{- end }}
+      {{- if .Values.secretStore.dev }}
+      # The control plane runs as a non-root user and writes the store.
+      securityContext:
+        fsGroup: 65532
+      {{- end }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, "until pg_isready -h robotelos-postgres -p 5432; do sleep 1; done"]
+        - name: migrate
+          image: {{ .Values.images.runtime }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [/migrate]
+          env:
+            - name: ROBOTELOS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+            - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"}
+        - name: bootstrap
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, /bootstrap/bootstrap.sh]
+          env:
+            - name: OWNER_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+            - name: WEB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: web-password}}
+            - name: CONTROL_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-password}}
+            - name: FLEET_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-password}}
+          volumeMounts:
+            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+      containers:
+        - name: controlplane
+          image: {{ default .Values.images.runtime .Values.images.controlPlane | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if not .Values.images.controlPlane }}
+          command: [/controlplane]
+          {{- end }}
+          env:
+            - {name: ROBOTELOS_CONTROLPLANE_ROLES, value: "accounts,reconciler,fleets"}
+            - {name: ROBOTELOS_WEB_HTTP_ADDR, value: ":8090"}
+            - name: ROBOTELOS_WEB_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: web-url}}
+            - {name: ROBOTELOS_WEB_OIDC_ISSUER, value: {{ include "robotelos.issuer" . | quote }}}
+            - {name: ROBOTELOS_WEB_OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }}}
+            - {name: ROBOTELOS_WEB_OIDC_CLIENT_SECRET, value: {{ .Values.oidc.clientSecret | quote }}}
+            - {name: ROBOTELOS_WEB_OIDC_REDIRECT_URL, value: {{ .Values.oidc.redirectURL | quote }}}
+            - {name: ROBOTELOS_WEB_COOKIE_SECURE, value: {{ .Values.oidc.cookieSecure | quote }}}
+            {{- if .Values.secretStore.dev }}
+            # The credential intake: the key, the directory and a development environment, together or not at all.
+            - {name: ROBOTELOS_WEB_CREDENTIAL_KEY_FILE, value: /etc/robotelos/credential-key/credential-key}
+            - {name: ROBOTELOS_WEB_SECRET_STORE_DIR, value: /var/lib/robotelos/secrets}
+            - {name: ROBOTELOS_ENVIRONMENT, value: development}
+            {{- end }}
+            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE, value: /etc/robotelos/token-signing/signing-key}
+            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER, value: robotelos-control}
+            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE, value: robotelos-gateway}
+            - name: ROBOTELOS_CONTROL_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-url}}
+            # The control plane enables fleet administration only with a list of administrators. They are user ids
+            # (known after their first sign-in); until you set platformAdmins, nobody administers fleets through the API.
+            - {name: ROBOTELOS_PLATFORM_ADMINS, value: {{ join "," (default (list "00000000-0000-0000-0000-000000000000") .Values.platformAdmins) | quote }}}
+            - name: ROBOTELOS_FLEET_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-url}}
+            - {name: ROBOTELOS_FLEET_GRPC_ADDR, value: ":8443"}
+            - {name: ROBOTELOS_FLEET_GRPC_TLS_CERT_FILE, value: /etc/robotelos/fleet-tls/tls.crt}
+            - {name: ROBOTELOS_FLEET_GRPC_TLS_KEY_FILE, value: /etc/robotelos/fleet-tls/tls.key}
+            {{- if .Values.profiling.enabled }}
+            # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
+            - {name: ROBOTELOS_CONTROLPLANE_DIAG_ADDR, value: "127.0.0.1:6060"}
+            {{- end }}
+            {{- with .Values.telemetry.endpoint }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.telemetry.metricExportInterval }}
+            - {name: OTEL_METRIC_EXPORT_INTERVAL, value: {{ . | quote }}}
+            {{- end }}
+            {{- if .Values.controlAPI.enabled }}
+            # The Control API for the CLI and the MCP server: bearer tokens, so always TLS.
+            - {name: ROBOTELOS_API_GRPC_ADDR, value: ":8444"}
+            - {name: ROBOTELOS_API_OIDC_AUDIENCE, value: robotelos-api}
+            - {name: ROBOTELOS_API_GRPC_TLS_CERT_FILE, value: /etc/robotelos/api-tls/tls.crt}
+            - {name: ROBOTELOS_API_GRPC_TLS_KEY_FILE, value: /etc/robotelos/api-tls/tls.key}
+            {{- end }}
+          ports:
+            - {name: web, containerPort: 8090}
+            - {name: fleet, containerPort: 8443}
+            {{- if .Values.controlAPI.enabled }}
+            - {name: api, containerPort: 8444}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: web}
+          livenessProbe:
+            httpGet: {path: /healthz, port: web}
+            initialDelaySeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: fleet-tls, mountPath: /etc/robotelos/fleet-tls, readOnly: true}
+            {{- if .Values.controlAPI.enabled }}
+            - {name: api-tls, mountPath: /etc/robotelos/api-tls, readOnly: true}
+            {{- end }}
+            - {name: token-signing, mountPath: /etc/robotelos/token-signing, readOnly: true}
+            {{- if .Values.secretStore.dev }}
+            - {name: credential-key, mountPath: /etc/robotelos/credential-key, readOnly: true}
+            - {name: secret-store, mountPath: /var/lib/robotelos/secrets}
+            {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - name: alloy
+          image: {{ .Values.profiling.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - run
+            - --storage.path=/var/lib/alloy/data
+            # Its own HTTP server has no authentication: loopback only.
+            - --server.http.listen-addr=127.0.0.1:12345
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: alloy-config, mountPath: /etc/alloy, readOnly: true}
+            - {name: alloy-data, mountPath: /var/lib/alloy/data}
+        {{- end }}
+      volumes:
+        - {name: bootstrap, configMap: {name: robotelos-bootstrap}}
+        - {name: fleet-tls, secret: {secretName: robotelos-fleet-tls}}
+        {{- if .Values.controlAPI.enabled }}
+        - {name: api-tls, secret: {secretName: {{ default "robotelos-api-tls" .Values.controlAPI.existingTLSSecret }}}}
+        {{- end }}
+        - {name: token-signing, secret: {secretName: robotelos-token-signing}}
+        {{- if .Values.secretStore.dev }}
+        - {name: credential-key, secret: {secretName: {{ default "robotelos-credential-key" .Values.existingCredentialKeySecret }}}}
+        - {name: secret-store, persistentVolumeClaim: {claimName: robotelos-secret-store}}
+        {{- end }}
+        {{- if .Values.profiling.enabled }}
+        - {name: alloy-config, configMap: {name: robotelos-controlplane-alloy}}
+        - {name: alloy-data, emptyDir: {}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-controlplane
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  selector: {app: robotelos-controlplane}
+  ports:
+    - {name: web, port: 8090, targetPort: web}
+    - {name: fleet, port: 8443, targetPort: fleet}
+---
+# What a data plane cluster dials. In a real installation this is a load balancer or an ingress; the kind
+# clusters reach it as a NodePort on a node's address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-fleet-endpoint
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector: {app: robotelos-controlplane}
+  ports:
+    - {name: fleet, port: 8443, targetPort: fleet, nodePort: {{ .Values.fleetEndpoint.nodePort }}}
+{{- if .Values.controlAPI.enabled }}
+---
+# The Control API from outside the cluster. In a real installation a load balancer or an ingress that passes
+# TLS through; the kind cluster maps the NodePort to the host.
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-control-api
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector: {app: robotelos-controlplane}
+  ports:
+    - {name: api, port: 8444, targetPort: api, nodePort: {{ .Values.controlAPI.nodePort }}}
+{{- end }}
+{{- if .Values.webAPI.nodePortEnabled }}
+{{- if not .Values.secretStore.dev }}
+{{- fail "webAPI.nodePortEnabled exposes the web port in cleartext and is for development only: with secretStore.dev=false set webAPI.nodePortEnabled=false" }}
+{{- end }}
+---
+# Development only: the control plane's web port in cleartext, where the CLI writes credentials. The kind
+# cluster maps it to 127.0.0.1.
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-web-api
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector: {app: robotelos-controlplane}
+  ports:
+    - {name: web, port: 8090, targetPort: web, nodePort: {{ .Values.webAPI.nodePort }}}
+{{- end }}
+{{- if .Values.profiling.enabled }}
+---
+# Development: the alloy sidecar reads the control plane's profiles over loopback and sends them to Pyroscope.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-controlplane-alloy
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+{{ include "robotelos.alloyConfig" (dict "service" "robotelos-controlplane" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-controlplane") | indent 4 }}
+{{- end }}

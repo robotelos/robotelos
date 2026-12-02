@@ -1,0 +1,16 @@
+{
+  "id": "typed",
+  "version": 1,
+  "use_case": "the person types over a long answer and the agent stops",
+  "goal": "the agent is quiet soon after the message is typed and answers it",
+  "persona": {"name": "Alice"},
+  "start": {"say": "Please tell me everything about the evening menu of the restaurant including the starters the soups the salads the main courses with meat the main courses with fish the vegetarian dishes the side orders the desserts the cheese board the wines by the glass the wines by the bottle the beers the soft drinks the coffee and the tea and also say which dishes contain nuts or milk or gluten and which of them the kitchen can prepare without these for a guest", "intent": "chat"},
+  "branches": [
+    {"id": "typed", "required": true, "when": {"after_agent_message": 1}, "then": {"type": "typed instead of spoken", "intent": "chat", "over": {"after_ms": 3000}}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "You said: typed instead of spoken"},
+    {"kind": "agent_quiet_within_ms", "n": 500}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 90, "quiet_ms": 1000}
+}

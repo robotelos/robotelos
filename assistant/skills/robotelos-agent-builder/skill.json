@@ -1,0 +1,7 @@
+{
+  "name": "robotelos-agent-builder",
+  "description": "Fetch when creating or updating agent definitions, linking prompts or skills, or creating agent releases.",
+  "channels": ["app", "web", "ivr"],
+  "modality": "both",
+  "tools": ["list_agents", "get_agent", "get_agent_draft", "get_agent_release", "list_agent_releases", "create_agent", "update_agent", "update_agent_draft", "create_agent_release", "delete_agent", "list_skills", "list_models", "list_prompts", "list_prompt_versions", "list_mcp_servers", "list_mcp_tools"]
+}

@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.keycloak.dev }}
+# Development only: start-dev, no persistent database, a published client secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-keycloak-realm
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  robotelos-realm.json: |
+{{ .Files.Get "files/robotelos-realm.json" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-keycloak
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-keycloak}
+  template:
+    metadata:
+      labels: {app: robotelos-keycloak}
+      annotations:
+        # A changed realm restarts Keycloak, which imports it again.
+        checksum/realm: {{ .Files.Get "files/robotelos-realm.json" | sha256sum }}
+    spec:
+      containers:
+        - name: keycloak
+          image: {{ .Values.keycloak.image }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: ["start-dev", "--import-realm"]
+          env:
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin}
+            - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: local-only-admin}
+            - {name: KC_HOSTNAME, value: "http://{{ .Values.keycloak.host }}:{{ .Values.keycloak.port }}"}
+            - {name: KC_HTTP_ENABLED, value: "true"}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - {name: realm, configMap: {name: robotelos-keycloak-realm}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-keycloak
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  clusterIP: {{ .Values.keycloak.clusterIP }}
+  selector: {app: robotelos-keycloak}
+  ports:
+    - {name: http, port: {{ .Values.keycloak.port }}, targetPort: http, nodePort: {{ .Values.keycloak.nodePort }}}
+{{- end }}

@@ -1,0 +1,6 @@
+go test fuzz v1
+string("ؤؤ00000000000000000000000000000000")
+string("0")
+string("0")
+float64(-31.5)
+rune('N')

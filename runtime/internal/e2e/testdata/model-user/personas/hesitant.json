@@ -1,0 +1,14 @@
+{
+  "name": "Hesitant caller",
+  "description": "Unsure of the words, starts again and corrects herself.",
+  "language": "English",
+  "tone": "Polite",
+  "knowledge_level": "Beginner",
+  "emotional_state": "Confused",
+  "traits": ["hesitant", "apologetic"],
+  "spoken_language": "en",
+  "speech": {
+    "fillers": ["um,", "uh,", "you know,"],
+    "self_corrections": ["no, sorry,", "I mean,"]
+  }
+}

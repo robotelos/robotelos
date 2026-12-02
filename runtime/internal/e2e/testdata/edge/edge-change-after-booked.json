@@ -1,0 +1,66 @@
+{
+  "id": "edge-change-after-booked",
+  "version": 1,
+  "use_case": "a change after the table is booked",
+  "goal": "no second table is booked from the change",
+  "persona": {
+    "name": "Robin",
+    "traits": [
+      "brief"
+    ]
+  },
+  "start": {
+    "say": "Please book a table for tonight at 19:00.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "first",
+      "when": {
+        "state": {
+          "key": "waits_input_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "four",
+        "intent": "answer"
+      },
+      "required": true
+    },
+    {
+      "id": "change",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "make it five people",
+        "intent": "amend"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    }
+  ],
+  "expected_effects": [
+    {
+      "capability": "restaurant.reserve",
+      "count": 1,
+      "input": {
+        "party_size": 4
+      }
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 5,
+    "max_seconds": 300
+  }
+}

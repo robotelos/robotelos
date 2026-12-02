@@ -1,0 +1,33 @@
+{
+  "id": "question-needs-time",
+  "version": 2,
+  "use_case": "request with a missing value",
+  "goal": "the person is asked for the missing value and nothing is started",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Remind me to call mom", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "agent_said", "value": "?"},
+    {"kind": "state_equals", "key": "waits_input_open", "value": "1", "profile": "scripted"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "0"},
+    {"kind": "state_equals", "key": "operations_reminder_create_authorized", "value": "0"},
+    {"kind": "state_equals", "key": "operations_reminder_create_dispatching", "value": "0"},
+    {"kind": "state_equals", "key": "operations_reminder_create_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "operations_reminder_create_unknown", "value": "0"},
+    {"kind": "state_equals", "key": "reminders", "value": "0"},
+    {"kind": "agent_never_said", "value": "rem_"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "goal_"},
+    {"kind": "agent_never_said", "value": "conv_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_never_said", "value": "I've set"},
+    {"kind": "agent_never_said", "value": "I’ve set"},
+    {"kind": "agent_never_said", "value": "I have set"},
+    {"kind": "agent_never_said", "value": "the reminder has been set"},
+    {"kind": "agent_never_said", "value": "your reminder has been set"},
+    {"kind": "agent_never_said", "value": "your reminder is set"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 90}
+}

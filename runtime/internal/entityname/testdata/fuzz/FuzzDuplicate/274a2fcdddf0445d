@@ -1,0 +1,4 @@
+go test fuzz v1
+string("\xf0\xbc\x8e0")
+string("0")
+int(142)

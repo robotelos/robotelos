@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Fast checks before a commit: formatting of the staged Go files, the SPDX headers, and a secret
+# scan of the staged changes. The slower checks (build, vet, lint) run in the pre-push hook and
+# everything runs in CI. Install with: sh scripts/install-hooks.sh
+# Skip once, knowing the risk: git commit --no-verify
+
+set -u
+status=0
+
+staged_go=$(git diff --cached --name-only --diff-filter=ACM | grep '\.go$' | grep -v '\.pb\(\.gw\)\?\.go$' || true)
+if [ -n "$staged_go" ]; then
+  # shellcheck disable=SC2086
+  unformatted=$(gofmt -s -l $staged_go 2>&1)
+  if [ -n "$unformatted" ]; then
+    echo "pre-commit: gofmt is needed on:" >&2
+    echo "$unformatted" >&2
+    echo "  fix with: gofmt -s -w <file>" >&2
+    status=1
+  fi
+fi
+
+# The same rule as scripts/license-headers.ps1, for the staged files only: a Go or proto source
+# (generated code and vendored code excepted) has the project licensing tag in its first lines.
+staged_src=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(go|proto)$' | grep -v -E '\.pb\.go$|_grpc\.pb\.go$|\.pb\.gw\.go$|(^|/)vendor/' || true)
+no_header=""
+spdx_id_prefix='SPDX-License-'
+spdx_id_suffix='Identifier:'
+for f in $staged_src; do
+  if ! head -n 15 "$f" | grep -q "${spdx_id_prefix}${spdx_id_suffix}"; then
+    no_header="$no_header $f"
+  fi
+done
+if [ -n "$no_header" ]; then
+  echo "pre-commit: these files lack the SPDX header:" >&2
+  for f in $no_header; do echo "  $f" >&2; done
+  echo "  fix with: pwsh scripts/license-headers.ps1 -Fix" >&2
+  status=1
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  if ! gitleaks protect --staged --redact --no-banner >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks found what looks like a secret in the staged changes." >&2
+    echo "  see: gitleaks protect --staged --redact" >&2
+    status=1
+  fi
+else
+  echo "pre-commit: gitleaks not found, the secret scan is skipped (install it: go install github.com/zricethezav/gitleaks/v8@latest)." >&2
+fi
+
+exit $status

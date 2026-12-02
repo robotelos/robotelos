@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: robotelos-control
+description: The Robotelos control plane and web UI, for the control plane namespace.
+type: application
+version: 0.1.0
+appVersion: "dev"

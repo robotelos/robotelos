@@ -1,0 +1,35 @@
+{{ define "main" -}}
+<div class="robotelos-home robotelos-marketing robotelos-home--premium">
+  <header class="marketing-hero marketing-hero--premium band--hero-midnight marketing-hero--mascot">
+    <div class="marketing-hero__inner band__inner">
+      <div class="marketing-hero__copy">
+      <p class="section-kicker eyebrow eyebrow--prompt">Resources</p>
+      <h1>Documentation, specs, and references</h1>
+      <p class="marketing-hero__lead">Everything you need to run Robotelos, build clients and operate agents.</p>
+      </div>
+      {{ partial "marketing/robotelos-gopher.html" (dict "pose" "search" "class" "gopher--hero" "eager" true) }}
+    </div>
+  </header>
+  <section class="band band--alt">
+    <div class="band__inner">
+      <div class="resource-grid">
+        {{- range .Site.Menus.resources -}}
+        {{- $href := .URL | relLangURL -}}
+        {{- $ext := hasPrefix .URL "http" -}}
+        <a class="resource-card" href="{{ if $ext }}{{ .URL }}{{ else }}{{ $href }}{{ end }}"
+           {{- if $ext }} target="_blank" rel="noopener"{{- end -}}>
+          <h3>{{ .Name }}</h3>
+          {{- with .Pre -}}<p>{{ . }}</p>{{- end -}}
+          <span class="product-card__cta">Open →</span>
+        </a>
+        {{- end -}}
+      </div>
+    </div>
+  </section>
+  <section class="band">
+    <div class="band__inner marketing-content">
+      {{ .Content }}
+    </div>
+  </section>
+</div>
+{{- end }}

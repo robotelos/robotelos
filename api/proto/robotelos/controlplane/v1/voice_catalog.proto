@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+import "google/api/annotations.proto";
+
+// VoiceCatalog serves platform reference voices to authenticated workspaces and
+// exposes curation operations to configured platform administrators only.
+service VoiceCatalog {
+  rpc ListSelectableVoices(ListSelectableVoicesRequest) returns (ListVoiceCatalogResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/voice-catalog/selectable" };
+  }
+  rpc ListVoiceCatalog(ListVoiceCatalogRequest) returns (ListVoiceCatalogResponse) {
+    option (google.api.http) = { get: "/api/v1/admin/voice-catalog" };
+  }
+  rpc SetVoiceCuration(SetVoiceCurationRequest) returns (SetVoiceCurationResponse) {
+    option (google.api.http) = { post: "/api/v1/admin/voice-catalog:curate" body: "*" };
+  }
+  rpc SyncVoiceCatalog(SyncVoiceCatalogRequest) returns (SyncVoiceCatalogResponse) {
+    option (google.api.http) = { post: "/api/v1/admin/voice-catalog:sync" body: "*" };
+  }
+}
+
+message VoiceCatalogEntry {
+  string id = 1;
+  string provider = 2;
+  string provider_voice_id = 3;
+  string display_name = 4;
+  repeated string languages = 5;
+  map<string, string> labels = 6;
+  string preview_url = 7;
+  bool is_curated = 8;
+  bool is_available = 9;
+  string synced_at = 10;
+}
+
+message ListSelectableVoicesRequest {
+  string account_id = 1;
+  string language = 2;
+}
+message ListVoiceCatalogRequest {}
+message ListVoiceCatalogResponse {
+  repeated VoiceCatalogEntry voices = 1;
+  string last_synced_at = 2;
+  // The URL a sync calls, shown read-only: a wrong base URL fails as a plain 401 that looks like a bad key.
+  string sync_endpoint = 3;
+}
+message SetVoiceCurationRequest {
+  repeated string voice_ids = 1;
+  bool is_curated = 2;
+}
+message SetVoiceCurationResponse {
+  int32 updated = 1;
+}
+message SyncVoiceCatalogRequest {}
+message SyncVoiceCatalogResponse {
+  string provider = 1;
+  int32 seen = 2;
+  int32 upserted = 3;
+  int32 withdrawn = 4;
+  string listing_coverage = 5;
+}

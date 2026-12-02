@@ -1,0 +1,26 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+<!doctype html>
+<html itemscope itemtype="http://schema.org/WebPage"
+    {{- with .Site.Language.LanguageDirection }} dir="{{ . }}" {{- end -}}
+    {{ with .Site.Language.Lang }} lang="{{ . }}" {{- end }} {{/**/ -}}
+    class="no-js">
+  <head>
+    {{ partial "head.html" . }}
+  </head>
+  {{- $marketing := or .IsHome (in (slice "platform" "solutions" "developers" "ecosystem" "enterprise" "community" "resources" "tour" "product") .Section) -}}
+  <body class="td-{{ .Kind }}{{ if $marketing }} robotelos-marketing-page{{ end }}{{ with .Page.Params.body_class }} {{ . }}{{ end }} robotelos-site">
+    <header class="robotelos-header">
+      {{ partial "navbar.html" . }}
+    </header>
+    <div class="container-fluid td-default td-outer">
+      <main role="main" class="td-main">
+        {{ block "main" . }}{{ end }}
+      </main>
+      {{ partial "footer.html" . }}
+    </div>
+    {{ partialCached "scripts.html" . }}
+  </body>
+</html>

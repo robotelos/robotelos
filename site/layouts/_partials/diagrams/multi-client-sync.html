@@ -1,0 +1,37 @@
+{{- /* Shared conversation state across laptop, phone, voice. */ -}}
+<svg class="dd dg multi-sync" viewBox="0 0 820 360" role="img" aria-labelledby="dd-multit dd-multid">
+  <title id="dd-multit">Multi-client synchronization</title>
+  <desc id="dd-multid">One authoritative conversation; events fan out to every subscribed client with cursor recovery.</desc>
+  {{ partial "diagrams/dd-styles.inc.html" (dict "id" "ddmulti") }}
+
+  <rect x="48" y="56" width="156" height="72" rx="8" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/>
+  <text x="126" y="88" fill="#fafafa" font-size="12" font-weight="600" text-anchor="middle">Laptop</text>
+  <text x="126" y="108" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">cursor 47</text>
+
+  <rect x="48" y="224" width="156" height="72" rx="8" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/>
+  <text x="126" y="256" fill="#fafafa" font-size="12" font-weight="600" text-anchor="middle">Mobile</text>
+  <text x="126" y="276" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">approval UI</text>
+
+  <rect x="616" y="140" width="156" height="72" rx="8" fill="#1a2035" stroke="rgba(165,180,252,0.35)"/>
+  <text x="694" y="172" fill="#fafafa" font-size="12" font-weight="600" text-anchor="middle">Voice</text>
+  <text x="694" y="192" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">handoff</text>
+
+  <g class="dg-pulse">
+    <rect x="288" y="118" width="244" height="124" rx="10" fill="rgba(20,184,166,0.12)" stroke="#14b8a6" stroke-width="1.2"/>
+  </g>
+  <text x="410" y="152" fill="#fafafa" font-size="13" font-weight="600" text-anchor="middle">Gateway</text>
+  <text x="410" y="172" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">one conversation id</text>
+  <text x="410" y="190" fill="#94a3b8" font-size="9" font-family="ui-monospace" text-anchor="middle">shared goal state</text>
+  <text x="410" y="208" fill="#5eead4" font-size="9" font-family="ui-monospace" text-anchor="middle">fan-out · replay</text>
+
+  <line x1="204" y1="92" x2="286" y2="140" stroke="#a5b4fc" stroke-width="1.2" marker-end="url(#ddmulti-arrow-link)"/>
+  <line x1="204" y1="260" x2="286" y2="200" stroke="#a5b4fc" stroke-width="1.2" marker-end="url(#ddmulti-arrow-link)"/>
+  <line x1="534" y1="180" x2="614" y2="176" stroke="#a5b4fc" stroke-width="1.2" marker-end="url(#ddmulti-arrow-link)"/>
+
+  <circle class="multi-sync__evt multi-sync__evt--1" cx="240" cy="110" r="4" fill="#a5b4fc"/>
+  <circle class="multi-sync__evt multi-sync__evt--2" cx="240" cy="228" r="4" fill="#14b8a6"/>
+  <circle class="multi-sync__evt multi-sync__evt--3" cx="572" cy="178" r="4" fill="#6558d3"/>
+
+  <rect x="288" y="268" width="244" height="44" rx="6" fill="rgba(101,88,211,0.12)" stroke="#6558d3"/>
+  <text x="410" y="296" fill="#a5b4fc" font-size="10" font-family="ui-monospace" text-anchor="middle">event 48 · event 49 · approval pending</text>
+</svg>

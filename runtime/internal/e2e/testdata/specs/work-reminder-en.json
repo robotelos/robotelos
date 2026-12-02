@@ -1,0 +1,23 @@
+{
+  "id": "work-reminder-en",
+  "version": 1,
+  "use_case": "reminder in English",
+  "goal": "a reminder is made and the person is told",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Remind me tomorrow at 9 to call mom", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 1},
+    {"kind": "state_equals", "key": "goals", "value": "1"},
+    {"kind": "state_equals", "key": "reminders", "value": "1"},
+    {"kind": "state_equals", "key": "operations_reminder_create_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "agent_never_said", "value": "rem_"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "goal_"},
+    {"kind": "agent_never_said", "value": "conv_"},
+    {"kind": "agent_never_said", "value": "f1"},
+    {"kind": "agent_never_said", "value": "f2"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 90}
+}
