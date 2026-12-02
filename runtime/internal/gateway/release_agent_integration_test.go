@@ -8,13 +8,17 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/robotelos/robotelos/faultkit/proxy"
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
@@ -31,12 +35,21 @@ type releaseRig struct {
 	data   *platformtest.DataDB
 	writer *releasestore.Writer
 	log    *releaseLog
+	sd     pgtest.Schema
+	// dataPx sits between the gateway and the data database when the rig was asked for it, else nil.
+	dataPx *proxy.Proxy
 }
 
 // releaseUser is a person of the token file.
 type releaseUser struct{ token, id, account string }
 
 func newReleaseRig(t *testing.T, users ...releaseUser) releaseRig {
+	t.Helper()
+	return newReleaseRigOn(t, false, users...)
+}
+
+// newReleaseRigOn is newReleaseRig that, with viaProxy, routes the gateway's data pool through a fault proxy.
+func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseRig {
 	t.Helper()
 	// The data database is created before the gateway starts: cleanups run last in, first out, so the
 	// gateway closes its pool before the database is dropped.
@@ -54,13 +67,23 @@ func newReleaseRig(t *testing.T, users ...releaseUser) releaseRig {
 	cfg.Agent = AgentGoal
 	cfg.Environment = "dev"
 	cfg.DataDatabaseURL = data.AppURL
+	var dataPx *proxy.Proxy
+	if viaProxy {
+		u, err := url.Parse(data.AppURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dataPx = proxy.New(t, u.Host)
+		u.Host = dataPx.Addr()
+		cfg.DataDatabaseURL = u.String()
+	}
 	cfg.Models = models.Config{OllamaURL: ollama.URL, Interpreter: models.Spec{Name: "fake"}, Narrator: models.Spec{Name: "fake"}}
 	g, err := Start(ctx(t), cfg, logger())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = g.Close() })
-	return releaseRig{g: g, data: data, writer: writer, log: log}
+	return releaseRig{g: g, data: data, writer: writer, log: log, sd: sd, dataPx: dataPx}
 }
 
 // addTokens adds users to the token file of config.
@@ -88,8 +111,14 @@ func addTokens(t *testing.T, path string, users []releaseUser) {
 // compileRelease compiles a goal_task release of agentID that runs the fake model with the instructions.
 func compileRelease(t *testing.T, agentID, instructions string) releases.Artifact {
 	t.Helper()
+	return compileReleaseWith(t, agentID, instructions, releases.Spec{})
+}
+
+// compileReleaseWith is compileRelease with the behaviour settings spec.
+func compileReleaseWith(t *testing.T, agentID, instructions string, spec releases.Spec) releases.Artifact {
+	t.Helper()
 	a, err := releases.Compile(releases.Source{
-		Agent: releases.AgentInfo{ID: agentID, Name: "support"}, Version: 1,
+		Agent: releases.AgentInfo{ID: agentID, Name: "support"}, Version: 1, Spec: spec,
 		Model:  releases.ModelRef{VersionID: uuid.NewString(), Provider: "ollama", Model: "fake"},
 		Prompt: &releases.PromptRef{VersionID: uuid.NewString(), Content: releaseMarker + " " + instructions},
 	})
@@ -253,4 +282,125 @@ func TestAReleasedAgentRefusesWhatItCannotServeAndDoesNotAskTheModel(t *testing.
 			t.Fatalf("the model was asked %d times for a refused turn", r.log.Count()-before)
 		}
 	})
+}
+
+// A release whose strategy this deployment cannot run is refused with a failed outcome, and the model is not asked.
+func TestAReleasedAgentRefusesAStrategyThisDeploymentCannotRun(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"react-user-token", "par_react_user", account}
+	r := newReleaseRig(t, u)
+	r.activate(t, account, agentID, 1, compileReleaseWith(t, agentID, "Answer.", releases.Spec{Strategy: "react"}))
+
+	before := r.log.Count()
+	got := refusal(t, r.open(t, u, agentID).say(t, "Hello?", protocol.TypeOutcome))
+	if got != "This release of the agent cannot run in this deployment." {
+		t.Fatalf("refusal = %q", got)
+	}
+	if r.log.Count() != before {
+		t.Fatalf("the model was asked %d times for a refused turn", r.log.Count()-before)
+	}
+}
+
+// With the data pool configured the goal agent still answers, and an id that names no agent is refused as an
+// unknown target (it is neither the goal agent nor a UUID).
+func TestTheGoalAgentStillAnswersWithTheDataPoolConfigured(t *testing.T) {
+	account := uuid.NewString()
+	u := releaseUser{"concierge-user-token", "par_concierge_user", account}
+	r := newReleaseRig(t, u)
+
+	reply := r.open(t, u, GoalAgentID).say(t, "How is your day going?", protocol.TypeMessage)
+	if !strings.Contains(string(reply.Content), "Hello from the goal agent.") {
+		t.Fatalf("the reply is not the goal agent's: %s", reply.Content)
+	}
+	if r.log.Count() != 0 {
+		t.Fatalf("the release model was asked %d times for the goal agent", r.log.Count())
+	}
+
+	rcp, err := connect(t, r.g, u.token).CreateConversation(ctx(t), protocol.NewID("cmd"), "no-such-agent", "Chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rcp.Disposition != protocol.Rejected || rcp.Error == nil || rcp.Error.Code != protocol.CodeUnknownTarget {
+		t.Fatalf("a name that is no agent: %+v", rcp)
+	}
+}
+
+// An outage of the data database is retried, not failed: while the path is cut the turn goes back to the queue
+// (releases grows, the model is not asked), and when the path is back the person gets the model's reply, never a
+// failed outcome.
+func TestAnOutageOfTheDataDatabaseIsRetriedNotFailed(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"outage-user-token", "par_outage_user", account}
+	r := newReleaseRigOn(t, true, u)
+	v1 := compileRelease(t, agentID, "Answer through the outage.")
+	r.activate(t, account, agentID, 1, v1)
+
+	// A first conversation proves the path works while it is healthy.
+	r.open(t, u, agentID).say(t, "Hello?", protocol.TypeMessage)
+	before := r.log.Count()
+
+	admin, err := pgx.Connect(ctx(t), r.sd.Admin) // the turns live in the engine schema, which the superuser sees
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+
+	// The new conversation is not pinned yet, so Admit must read the data database.
+	r.dataPx.Cut(20 * time.Second)
+	t.Cleanup(r.dataPx.Heal)
+	h := r.open(t, u, agentID)
+	if _, err := h.c.SendText(ctx(t), h.conv, protocol.NewID("cmd"), "Anybody there?"); err != nil {
+		t.Fatal(err)
+	}
+	var releasesSeen int
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if err := admin.QueryRow(ctx(t), `SELECT coalesce(max(releases), 0) FROM robotelos_agent_turns WHERE conversation_id = $1`, h.conv).Scan(&releasesSeen); err != nil {
+			t.Fatal(err)
+		}
+		if releasesSeen >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			var status string
+			var attempts int
+			_ = admin.QueryRow(ctx(t), `SELECT status, attempts FROM robotelos_agent_turns WHERE conversation_id = $1`, h.conv).Scan(&status, &attempts)
+			t.Fatalf("the turn was never given back to the queue while the data database was cut (status %s, attempts %d)", status, attempts)
+		}
+	}
+	if !r.dataPx.Active() {
+		t.Fatal("the cut ended before the turn was given back; the test did not see the outage")
+	}
+	if r.log.Count() != before {
+		t.Fatalf("the model was asked %d times while the data database was cut", r.log.Count()-before)
+	}
+	if releasesSeen >= 10 {
+		t.Fatalf("the turn used %d releases", releasesSeen)
+	}
+
+	r.dataPx.Heal()
+	for {
+		f, err := h.sub.Next(ctx(t))
+		if err != nil {
+			t.Fatalf("waiting for the reply after the outage: %v", err)
+		}
+		if f.Event.Sender == h.sender {
+			continue
+		}
+		if f.Event.Type == protocol.TypeOutcome {
+			t.Fatalf("the outage failed the turn: %s", f.Event.Content)
+		}
+		if f.Event.Type == protocol.TypeMessage {
+			if !strings.Contains(string(f.Event.Content), "Hello from the released agent.") {
+				t.Fatalf("the reply is not the model's: %s", f.Event.Content)
+			}
+			break
+		}
+	}
+	if p := r.pinOf(t, ctx(t), h.conv); p.digest != v1.Digest {
+		t.Fatalf("pin digest = %s, want %s", p.digest, v1.Digest)
+	}
+	var rows int
+	if err := r.data.Admin.QueryRow(ctx(t), `SELECT count(*) FROM conversation_releases WHERE conversation_id = $1`, h.conv).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("conversation_releases rows = %d (%v), want 1", rows, err)
+	}
 }

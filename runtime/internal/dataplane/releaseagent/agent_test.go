@@ -310,6 +310,7 @@ func TestDataPoolFailures(t *testing.T) {
 		{"pg shutdown", &pgconn.PgError{Code: "57P01"}, true},
 		{"pg too many connections", &pgconn.PgError{Code: "53300"}, true},
 		{"closed pool", puddle.ErrClosedPool, true},
+		{"connection closed under a transaction", fmt.Errorf("transaction: %w", pgconn.ErrConnClosed), true},
 		{"acquire from a closed pgx pool", acquireError(t, true), true},
 		{"acquire with no server", acquireError(t, false), true},
 		{"eof", io.ErrUnexpectedEOF, true},

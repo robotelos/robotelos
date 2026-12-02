@@ -208,6 +208,9 @@ func dataPoolDown(err error) bool {
 	if errors.Is(err, puddle.ErrClosedPool) { // a pgx pool that was closed: nothing can be acquired from it
 		return true
 	}
+	if errors.Is(err, pgconn.ErrConnClosed) { // the socket went away under a statement, for example a cut path
+		return true
+	}
 	if _, ok := errors.AsType[*pgconn.ConnectError](err); ok {
 		return true
 	}

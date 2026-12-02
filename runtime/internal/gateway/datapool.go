@@ -199,6 +199,10 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	if pool == nil {
 		return nil, nil
 	}
+	// A nil *models.Models in the Completer interface is not a nil interface, so releaseagent.New cannot see it.
+	if completer == nil {
+		return nil, errors.New("release agents need the models: none are configured")
+	}
 	reader, err := releasestore.NewReader(pool)
 	if err != nil {
 		return nil, fmt.Errorf("release reader: %w", err)

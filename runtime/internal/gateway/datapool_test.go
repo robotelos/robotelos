@@ -238,3 +238,16 @@ func TestReleaseResolverBuildsGuardedAgentsOverTheDataPool(t *testing.T) {
 		t.Fatal("a resolver without an environment must be refused")
 	}
 }
+
+// A nil *models.Models inside the Completer interface is not a nil interface, so the check of releaseagent.New
+// misses it; the resolver must refuse it at startup.
+func TestReleaseResolverRefusesMissingModels(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if f, err := releaseResolver(Config{Environment: "dev"}, pool, nil, memstore.New(), quiet()); err == nil || f != nil {
+		t.Fatalf("a resolver without models must be refused: %v %v", f != nil, err)
+	}
+}
