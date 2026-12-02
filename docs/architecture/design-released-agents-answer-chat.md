@@ -39,7 +39,7 @@ How:
 
 1. **Gateway resolves the agent id.** If the id is not one of the fixed agents, the server asks a resolver. The resolver admits the conversation (`configprovider.Provider.Admit`, environment from the gateway's configuration, `dev` in the nonprod install) and returns the agent for that conversation's pinned release. The first message of a conversation chooses and pins the release, later messages keep it, as `Admit` already does (`conversation_releases`).
 2. **A release agent** implements the protocol's `server.Agent` for one admitted release. Per turn it builds the model request from the release (instructions, personality, the conversation so far) and the reply streams back through the same path as `concierge`. The only record of which release a conversation ran on is its pin in `conversation_releases` (digest and variant); the turn itself carries no metadata.
-3. **The model** is resolved from the process's model configuration (`ROBOTELOS_MODELS_*`, Ollama in the kind install). The release names provider and model; if the process cannot serve that pair, the turn is refused with a clear message ("the model of this release is not available in this deployment"). A release with a non-empty `SecretRef` is refused the same way until credentials are designed (section 6).
+3. **The model** is resolved from the process's model configuration (`ROBOTELOS_MODELS_*`, Ollama in the kind install). The release names provider and model; if the process cannot serve that pair, the turn is refused with a clear message ("the model of this release is not available in this deployment"). The `SecretRef` of a release is ignored for provider `ollama` (exact, case-sensitive): the local server takes no credential, and the control plane writes a non-empty `SecretRef` on every model version, so refusing it would refuse every control-plane agent. A stored credential of an ollama model (for example an operator's auth proxy) is therefore dropped without notice. A release of any other provider with a non-empty `SecretRef` is refused the same way until credentials are designed (section 6).
 4. **Data database access.** The gateway gets a second pool on `robotelos_data` as a login that is a member of `robotelos_app` (new Helm secret key). That role can select from `serving_releases` and `compiled_releases` and select and insert on `conversation_releases` (the pin), all under row level security by account; it is not read-only, because the pin is written. No new migration is needed for the grants (checked in the migrations, not run).
 5. **Concierge stays.** The playground lists `concierge` and every released agent of the environment. Nothing changes for conversations with `concierge`.
 
@@ -55,7 +55,7 @@ Chat goes through the conversation protocol (MCoP) for every client, so the UI p
 |---|---|
 | No serving release for the agent in this environment | the turn fails with the message "this agent is not deployed here": `Reply` returns a failed turn with that text and no error, because any other error shows the person only "The agent could not answer." (`server.go:643-647`) |
 | Release is not `goal_task` | refused (`ErrUnsupportedStrategy`) |
-| Release has a `SecretRef`, or an unreadable field (`Config.Unreadable`) | refused, never run with a default |
+| Release of a provider other than `ollama` has a `SecretRef`, or has an unreadable field (`Config.Unreadable`) | refused, never run with a default (the `SecretRef` of an `ollama` model is ignored) |
 | Model server or data database down | the error wraps `server.ErrAgentUnavailable`: the turn is released and tried again, behind the same circuit breaker as `concierge` (`models.IsOutage`) |
 | Control plane down | still answers: only the data database is read (ADR 0013) |
 | Rollout moves while a conversation is open | the conversation keeps its pinned release |
@@ -64,7 +64,7 @@ Tests, first: (a) a scenario test with a scripted model and a release row in a t
 
 ## 6. Credentials and the model (open design)
 
-The release holds a reference, not a secret. The kind install has one process-wide model server, so this slice uses it and refuses what it cannot serve. A real design (a data-plane secret store, per-agent credentials, rotation) is a separate decision and is deferred.
+The release holds a reference, not a secret. The kind install has one process-wide model server, so this slice uses it and refuses what it cannot serve. For `ollama` the `SecretRef` is ignored (no credential is needed, and one stored on an ollama model is dropped without notice); for other providers a `SecretRef` is refused. A real design (a data-plane secret store, per-agent credentials, rotation) is a separate decision and is deferred.
 
 ## 7. Decisions needed from the owner
 

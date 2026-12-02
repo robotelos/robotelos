@@ -23,6 +23,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/releasestore"
+	cpmodels "github.com/robotelos/robotelos/runtime/internal/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/internal/models"
@@ -117,9 +118,17 @@ func compileRelease(t *testing.T, agentID, instructions string) releases.Artifac
 // compileReleaseWith is compileRelease with the behaviour settings spec.
 func compileReleaseWith(t *testing.T, agentID, instructions string, spec releases.Spec) releases.Artifact {
 	t.Helper()
+	return compileReleaseOf(t, agentID, instructions, spec, "ollama")
+}
+
+// compileReleaseOf is compileReleaseWith for a model of the provider. Like every release the control plane
+// writes, it carries the SecretRef of its model.
+func compileReleaseOf(t *testing.T, agentID, instructions string, spec releases.Spec, provider string) releases.Artifact {
+	t.Helper()
+	versionID := uuid.NewString()
 	a, err := releases.Compile(releases.Source{
 		Agent: releases.AgentInfo{ID: agentID, Name: "support"}, Version: 1, Spec: spec,
-		Model:  releases.ModelRef{VersionID: uuid.NewString(), Provider: "ollama", Model: "fake"},
+		Model:  releases.ModelRef{VersionID: versionID, Provider: provider, Model: "fake", SecretRef: cpmodels.SecretRefOf(uuid.NewString())},
 		Prompt: &releases.PromptRef{VersionID: uuid.NewString(), Content: releaseMarker + " " + instructions},
 	})
 	if err != nil {
@@ -294,6 +303,24 @@ func TestAReleasedAgentRefusesAStrategyThisDeploymentCannotRun(t *testing.T) {
 	before := r.log.Count()
 	got := refusal(t, r.open(t, u, agentID).say(t, "Hello?", protocol.TypeOutcome))
 	if got != "This release of the agent cannot run in this deployment." {
+		t.Fatalf("refusal = %q", got)
+	}
+	if r.log.Count() != before {
+		t.Fatalf("the model was asked %d times for a refused turn", r.log.Count()-before)
+	}
+}
+
+// A release of a provider other than ollama with a SecretRef is refused with a failed outcome, and the model is
+// not asked, because this deployment reads no credentials.
+func TestAReleasedAgentRefusesAProviderThatNeedsACredential(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"azure-user-token", "par_azure_user", account}
+	r := newReleaseRig(t, u)
+	r.activate(t, account, agentID, 1, compileReleaseOf(t, agentID, "Answer.", releases.Spec{}, "azure"))
+
+	before := r.log.Count()
+	got := refusal(t, r.open(t, u, agentID).say(t, "Hello?", protocol.TypeOutcome))
+	if got != "The model of this release is not available in this deployment." {
 		t.Fatalf("refusal = %q", got)
 	}
 	if r.log.Count() != before {

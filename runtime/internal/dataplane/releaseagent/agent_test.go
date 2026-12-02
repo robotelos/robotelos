@@ -208,7 +208,10 @@ func TestRefusalsAreFailedTurnsWithoutAnErrorOrAModelCall(t *testing.T) {
 		{name: "invalid conversation", account: account, err: fmt.Errorf("x: %w", split.ErrInvalidConversation), wantMsg: "cannot be used"},
 		{name: "digest", account: account, err: fmt.Errorf("x: %w", releasestore.ErrDigestMismatch), wantMsg: "integrity"},
 		{name: "unreadable", account: account, adm: withCfg(func(c *configprovider.Config) { c.Unreadable = []string{"tools[0]"} }), wantMsg: "settings"},
-		{name: "secret ref", account: account, adm: withCfg(func(c *configprovider.Config) { c.Model.SecretRef = "s" }), wantMsg: "model of this release"},
+		{name: "secret ref on azure", account: account, adm: withCfg(func(c *configprovider.Config) {
+			c.Model.Provider = models.ProviderAzure
+			c.Model.SecretRef = "secret://models/m1"
+		}), wantMsg: "model of this release"},
 		{name: "unknown provider", account: account, adm: withCfg(func(c *configprovider.Config) { c.Model.Provider = "Ollama" }), wantMsg: "model of this release"},
 		{name: "empty provider", account: account, adm: withCfg(func(c *configprovider.Config) { c.Model.Provider = "" }), wantMsg: "model of this release"},
 		{name: "dev account", account: "acct_1", wantMsg: "account", noAdmit: true},
@@ -235,6 +238,20 @@ func TestRefusalsAreFailedTurnsWithoutAnErrorOrAModelCall(t *testing.T) {
 				t.Error("Admit was called")
 			}
 		})
+	}
+}
+
+func TestASecretRefOfAnOllamaModelIsIgnored(t *testing.T) {
+	e := setup(t, account)
+	adm := goodAdmission()
+	adm.Config.Model.SecretRef = "secret://models/m1"
+	e.ad.adm = adm
+	turn, err := e.a.Reply(context.Background(), history())
+	if err != nil || turn.Outcome == "failed" || text(t, turn) != "hello there" {
+		t.Fatalf("turn %+v err %v", turn, err)
+	}
+	if e.co.calls.Load() != 1 || e.co.provider != "ollama" {
+		t.Errorf("model calls = %d provider %q", e.co.calls.Load(), e.co.provider)
 	}
 }
 

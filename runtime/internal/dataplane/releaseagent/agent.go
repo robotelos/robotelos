@@ -6,7 +6,8 @@
 // conversation so far, and answers with the text the model wrote.
 //
 // It does not run tools, skills, goals, tasks or engine runs, has no circuit breaker (the caller wraps the agent),
-// does not read secrets (a release with a SecretRef is refused), does not map the release's model parameters
+// does not read secrets (the SecretRef of an ollama model is ignored and dropped without notice, because the
+// local server takes no credential; a release of any other provider with a SecretRef is refused), does not map the release's model parameters
 // (temperature and the like are not sent in this slice), and does not log message text.
 package releaseagent
 
@@ -123,7 +124,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	switch {
 	case len(c.Unreadable) > 0:
 		return refuse(msgUnreadable), nil
-	case c.Model.SecretRef != "":
+	case c.Model.SecretRef != "" && c.Model.Provider != models.ProviderOllama:
+		// An ollama server takes no credential, so its SecretRef is ignored; any other provider needs the
+		// credential this slice cannot read.
 		return refuse(msgModel), nil
 	case c.Model.Provider != models.ProviderOllama && c.Model.Provider != models.ProviderAzure:
 		return refuse(msgModel), nil
