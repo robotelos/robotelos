@@ -8,6 +8,7 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"sync"
 	"time"
@@ -156,6 +157,12 @@ var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: 
 func (w *world) mcpMock() mcpWorld {
 	w.t.Helper()
 	handler, count := mcpmock.CountingHandler()
+	return w.mcpMockServing(handler, count)
+}
+
+// mcpMockServing is mcpMock for a handler of the test's own, with the count of its calls.
+func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int) mcpWorld {
+	w.t.Helper()
 	server := httptest.NewServer(handler)
 	w.t.Cleanup(server.Close)
 	policy, err := mcpclient.ParsePolicy(true, "localhost")
