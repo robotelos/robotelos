@@ -65,7 +65,7 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 			if d.IsDir() && d.Name() == "personas" {
 				return fs.SkipDir // personas, not specs
 			}
-			if d.IsDir() || !strings.HasSuffix(p, ".json") {
+			if d.IsDir() || !strings.HasSuffix(p, ".json") || d.Name() == "run-config.example.json" { // a run config, not a spec
 				return nil
 			}
 			rel, err := filepath.Rel(root, p)
