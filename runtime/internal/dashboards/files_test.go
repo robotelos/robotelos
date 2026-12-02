@@ -273,7 +273,8 @@ func TestComposeMountsTheFilesBesideTheImagesOwnProvisioning(t *testing.T) {
 	}
 }
 
-// Port 3300 is where the web console runs: it is a registered origin of the development realm.
+// Port 3300 is where the web console runs: it is a registered origin of the development realm. Grafana's own port
+// may appear only for Grafana's client (robotelos-grafana); on any other client it would let Grafana's origin sign in there.
 func TestGrafanaDoesNotTakeAConsoleOrigin(t *testing.T) {
 	realm, err := os.ReadFile(filepath.Join(deployDev, "keycloak", "robotelos-realm.json"))
 	if err != nil {
@@ -289,13 +290,58 @@ func TestGrafanaDoesNotTakeAConsoleOrigin(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Grafana must be published on loopback with a default port: %q", p)
 		}
-		if strings.Contains(string(realm), ":"+m[1]) {
-			t.Errorf("port %s is a registered origin of the development realm", m[1])
+		var doc realmClients
+		if err := json.Unmarshal(realm, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range clientsWithPort(doc, m[1]) {
+			t.Errorf("port %s is a registered origin of client %s of the development realm", m[1], id)
+		}
+		if !slices.ContainsFunc(doc.Clients, func(c realmClient) bool { return c.ClientID == grafanaClientID }) {
+			t.Errorf("the development realm has no client %s", grafanaClientID)
+		}
+		// The check must bite: the same port on the console's client is refused.
+		for i := range doc.Clients {
+			if doc.Clients[i].ClientID == "robotelos-web" {
+				doc.Clients[i].WebOrigins = append(slices.Clone(doc.Clients[i].WebOrigins), "http://127.0.0.1:"+m[1])
+			}
+		}
+		if got := clientsWithPort(doc, m[1]); !slices.Equal(got, []string{"robotelos-web"}) {
+			t.Errorf("Grafana's port on robotelos-web is found in clients %v, want [robotelos-web]", got)
 		}
 	}
 	if !found {
 		t.Error("Grafana is not published")
 	}
+}
+
+const grafanaClientID = "robotelos-grafana"
+
+type realmClient struct {
+	ClientID     string   `json:"clientId"`
+	RedirectURIs []string `json:"redirectUris"`
+	WebOrigins   []string `json:"webOrigins"`
+}
+
+type realmClients struct {
+	Clients []realmClient `json:"clients"`
+}
+
+// clientsWithPort lists the clients other than Grafana's that register the port in a redirect URI or a web origin.
+func clientsWithPort(doc realmClients, port string) []string {
+	var ids []string
+	for _, c := range doc.Clients {
+		if c.ClientID == grafanaClientID {
+			continue
+		}
+		for _, u := range slices.Concat(c.RedirectURIs, c.WebOrigins) {
+			if strings.HasPrefix(u, "http://127.0.0.1:"+port) && (len(u) == len("http://127.0.0.1:"+port) || u[len("http://127.0.0.1:"+port)] == '/') {
+				ids = append(ids, c.ClientID)
+				break
+			}
+		}
+	}
+	return ids
 }
 
 // The dashboards and the rules are provisioned separately: a folder name in both makes two folders

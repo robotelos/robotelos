@@ -46,6 +46,29 @@
       ]
     },
     {
+      "clientId": "robotelos-grafana",
+      "name": "Robotelos local Grafana",
+      "description": "Grafana's Sign in with Keycloak. Confidential, standard flow only; the secret is set when the cluster is installed, not here.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:3330/login/generic_oauth"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:3330"
+      ],
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email"
+      ]
+    },
+    {
       "clientId": "robotelos-cli",
       "name": "Robotelos CLI and MCP (local)",
       "description": "Public client for non-browser callers. Device authorization grant only; access tokens carry the robotelos-api audience.",
