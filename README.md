@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="site/static/design/brand/logo-wordmark-light.svg" alt="robotelos" width="176">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/static/design/brand/logo-wordmark-dark.svg">
+    <img src="site/static/design/brand/logo-wordmark-light.svg" alt="robotelos" width="176">
+  </picture>
   <br>
   <img src="design/robotelos/mascot-source/welcome.png" alt="The Robotelos Gopher waving" width="160">
 </p>

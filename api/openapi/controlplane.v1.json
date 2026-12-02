@@ -9263,6 +9263,10 @@
           },
           "lastSyncedAt": {
             "type": "string"
+          },
+          "syncEndpoint": {
+            "type": "string",
+            "description": "The URL a sync calls, shown read-only: a wrong base URL fails as a plain 401 that looks like a bad key."
           }
         }
       },
