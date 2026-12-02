@@ -16,12 +16,44 @@ ifeq ($(OS),Windows_NT)
 EXE := .exe
 endif
 
-.PHONY: binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+# The version of a build: one program computes it from git (scripts/buildversion, ADR 0037 decisions 13 and 14).
+# BUILDVERSION_OUT is computed on first use and never again in the same make run, so git is called once, and
+# not at all by a target that does not use VERSION, COMMIT, TREE_STATE, DATE or LDFLAGS. The status of the
+# program is checked right after $(shell): a make without .SHELLSTATUS (before 4.2) stops here instead of
+# building with an empty version. The program prints its own message on stderr, which $(shell) does not capture.
+BUILDVERSION ?= $(GO) run ./scripts/buildversion
+BUILDVERSION_OUT = $(eval BUILDVERSION_OUT := $(shell $(BUILDVERSION) -format make)$(if $(filter 0,$(.SHELLSTATUS)),,$(error the version computation failed (the message of the program is above, if it printed one), or this make is older than 4.2 and has no .SHELLSTATUS: install GNU Make 4.2 or newer)))$(BUILDVERSION_OUT)
+buildversion_get = $(patsubst $(1)=%,%,$(filter $(1)=%,$(BUILDVERSION_OUT)))
+comma := ,
+VERSION = $(call buildversion_get,VERSION)
+COMMIT = $(call buildversion_get,COMMIT)
+TREE_STATE = $(call buildversion_get,TREE_STATE)
+DATE = $(call buildversion_get,DATE)
+IMAGE_TAGS = $(subst $(comma), ,$(call buildversion_get,IMAGE_TAGS))
+CHART_VERSION = $(call buildversion_get,CHART_VERSION)
+CHART_OCI_TAG = $(call buildversion_get,CHART_OCI_TAG)
+IS_STABLE = $(call buildversion_get,IS_STABLE)
+IS_PUBLISHABLE = $(call buildversion_get,IS_PUBLISHABLE)
+VERSION_PKG := github.com/robotelos/robotelos/internal/version
+LDFLAGS = -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).TreeState=$(TREE_STATE) -X $(VERSION_PKG).Date=$(DATE)
+
+.PHONY: version binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+# Prints what the binaries are stamped with. IMAGE_TAGS and CHART_VERSION are empty for a dirty tree.
+version:
+	@echo "VERSION=$(VERSION)"
+	@echo "COMMIT=$(COMMIT)"
+	@echo "TREE_STATE=$(TREE_STATE)"
+	@echo "DATE=$(DATE)"
+	@echo "IMAGE_TAGS=$(IMAGE_TAGS)"
+	@echo "CHART_VERSION=$(CHART_VERSION)"
+	@echo "CHART_OCI_TAG=$(CHART_OCI_TAG)"
+	@echo "IS_STABLE=$(IS_STABLE)"
+	@echo "IS_PUBLISHABLE=$(IS_PUBLISHABLE)"
 binaries: $(addprefix binary-,$(APP_BINARIES))
 images: $(addprefix image-,$(APP_BINARIES))
 
 $(addprefix binary-,$(APP_BINARIES)): binary-%:
-	$(GO) build -mod=readonly -trimpath -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
+	$(GO) build -mod=readonly -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
 
 $(addprefix image-,$(APP_BINARIES)): image-%:
 	docker build --build-arg APP=$* --tag "$(IMAGE_PREFIX)/$*:$(IMAGE_TAG)" --file deploy/app/Dockerfile .

@@ -98,6 +98,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
       - uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27.4"
@@ -119,6 +121,17 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
+      - name: Build a binary with the computed version
+        run: |
+          make binary-robotelos
+          want="$(make --no-print-directory version | sed -n 's/^VERSION=//p')"
+          test -n "$want"
+          got="$(dist/robotelos --version)"
+          echo "$got"
+          case "$got" in
+            "robotelos $want "*) ;;
+            *) echo "dist/robotelos --version does not report $want"; exit 1 ;;
+          esac
 
   coverage:
     name: coverage floors

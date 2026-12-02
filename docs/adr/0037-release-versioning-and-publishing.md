@@ -71,6 +71,7 @@ What exists on `main` (read at `418aca1`):
 
     - The snapshot after a release raises the patch number, so it sorts after the release. The snapshot after a release candidate appends `.dev.N` instead: `0.2.0-dev.5` would sort before `0.2.0-rc.1` under Semantic Versioning, `0.2.0-rc.1.dev.5` sorts between `rc.1` and `rc.2`.
     - `+` is not allowed in an image tag, so the image tag uses `-`. Helm writes `+` as `_` in an OCI tag and reads it back.
+    - The short SHA is 7 characters, fixed by the program and not by git's own abbreviation. `Date` is the commit time in UTC (RFC 3339, `Z`). With no `+` in the version yet, the dirty marker is `+dirty` (`0.1.0+dirty`); otherwise `.dirty` is appended (`0.0.0-dev.12+abc1234.dirty`). A dirty tree has no image tags and no chart version, and the program reports `IS_PUBLISHABLE=false`. A shallow clone is refused with a message that names `fetch-depth: 0`.
     - `latest` and `X.Y` move only for a release without a pre-release part. A release candidate never moves them. `main` moves only for a snapshot of `main`.
     - Every image carries the OCI labels `org.opencontainers.image.source`, `.version`, `.revision`, `.created`, `.licenses` (`Apache-2.0`), `.title`.
 
