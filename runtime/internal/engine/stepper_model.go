@@ -23,10 +23,14 @@ func (e *Engine) dispatchStep(ctx context.Context, st *runState, o op, agent Age
 	if err := json.Unmarshal(o.Input, &in); err != nil {
 		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("decode the model step: %w", err), true)
 	}
+	toolResults, err := toolResultsOf(st, in.After)
+	if err != nil {
+		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("read the tool results: %w", err), true)
+	}
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 		modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
 		defer cancelModel()
-		res, err := e.cfg.StepModel.Step(modelCtx, StepRequest{AccountID: st.Account, Agent: agent, Text: st.Request.Text, History: st.Request.History, Step: in.Step, Final: in.Final})
+		res, err := e.cfg.StepModel.Step(modelCtx, StepRequest{AccountID: st.Account, Agent: agent, Text: st.Request.Text, History: st.Request.History, Step: in.Step, Final: in.Final, ToolResults: toolResults})
 		err = e.modelError(ctx, callCtx, modelCtx, err)
 		var result json.RawMessage
 		if err == nil {
@@ -56,6 +60,9 @@ type StepRequest struct {
 	Step      int
 	// History are the turns before Text, oldest first.
 	History []HistoryItem
+	// ToolResults are the settled tool calls the step follows, in the order of their keys. The text of
+	// a result is untrusted: it is data for the model, never part of the system frame.
+	ToolResults []ToolResult
 	// Final asks for an answer: a final step offers no tools.
 	Final bool
 }
@@ -71,4 +78,12 @@ type ToolRequest struct {
 	CallID string          `json:"call_id"`
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"input"`
+}
+
+// ToolResult is the settled result of one tool call, as the model asked for it.
+type ToolResult struct {
+	CallID  string
+	Name    string
+	IsError bool
+	Text    string
 }

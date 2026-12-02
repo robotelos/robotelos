@@ -4,6 +4,7 @@
 package steps
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,18 @@ func TestDecodeToolInputRefusesOtherFields(t *testing.T) {
 	} {
 		if _, err := DecodeToolInput([]byte(raw)); err == nil {
 			t.Errorf("%s: input %s was accepted", name, raw)
+		}
+	}
+}
+
+func TestToolOutputKeepsTheShapeOfAToolResult(t *testing.T) {
+	for want, out := range map[string]ToolOutput{
+		`{"text":"hello"}`:                     {Text: "hello"},
+		`{"is_error":true,"text":"it failed"}`: {IsError: true, Text: "it failed"},
+	} {
+		got, err := json.Marshal(out)
+		if err != nil || string(got) != want {
+			t.Errorf("marshal %+v = %s, %v; want %s", out, got, err, want)
 		}
 	}
 }

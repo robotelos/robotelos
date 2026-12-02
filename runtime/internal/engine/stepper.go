@@ -36,8 +36,8 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	// pauses a run whose answer went out. Sending gives the claim back (D3); settling by evidence
 	// goes on in this pass. An unfinished model step still waits for admission.
 	for _, o := range orderedOps(st) {
-		if o.Capability == steps.CapModelStep {
-			continue
+		if o.Capability == steps.CapModelStep || (o.Capability == steps.ToolKindMCP && o.State == steps.StateAuthorized) {
+			continue // a model step or a tool call is sent only after the agent is admitted
 		}
 		switch o.State {
 		case steps.StateAuthorized:
@@ -89,8 +89,9 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 		return true, e.createReactOp(ctx, st, op{Key: req.Key, Kind: "capability", Capability: steps.CapSay, Input: in}, "answer")
 	case steps.Stop:
 		return e.stopReact(ctx, st, req.Why, req.Why, req.Code)
+	case steps.Invoke:
+		return e.invokeTool(ctx, st, req)
 	default:
-		// A tool call is not carried out yet: the run stops and nothing is sent.
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}
 }

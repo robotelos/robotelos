@@ -8,11 +8,16 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"sync"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/engine"
 	"github.com/robotelos/robotelos/runtime/internal/goalagent"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpconn"
+	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/runtime/internal/mcptools"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/react"
 	"github.com/robotelos/robotelos/runtime/internal/steps"
@@ -20,8 +25,10 @@ import (
 
 // reactAgent is a release that runs react, with the given tools.
 func reactAgent(tools ...react.Tool) engine.Agent {
-	return engine.Agent{Digest: "sha256:rel", Strategy: steps.StrategyReact,
-		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", Tools: tools}}
+	return engine.Agent{
+		Digest: "sha256:rel", Strategy: steps.StrategyReact,
+		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", Tools: tools},
+	}
 }
 
 // reactEngine is an engine process that can run react: the platform's report, conversation.say,
@@ -110,3 +117,60 @@ func (s *ScriptedStepModel) Requests() []engine.StepRequest {
 	defer s.mu.Unlock()
 	return append([]engine.StepRequest(nil), s.requests...)
 }
+
+// sequenceStepModel answers the model steps one after the other: the nth call gets the nth answer,
+// built from the request, and the last answer repeats.
+type sequenceStepModel struct {
+	mu       sync.Mutex
+	answers  []func(engine.StepRequest) engine.StepResult
+	requests []engine.StepRequest
+}
+
+// Step implements engine.StepModel.
+func (s *sequenceStepModel) Step(_ context.Context, req engine.StepRequest) (engine.StepResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, req)
+	i := min(len(s.requests), len(s.answers)) - 1
+	return s.answers[i](req), nil
+}
+
+func (s *sequenceStepModel) Requests() []engine.StepRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]engine.StepRequest(nil), s.requests...)
+}
+
+// mcpWorld is a mock MCP server with the tool echo and the provider that reaches it for the
+// scenario's account, the concierge and the release sha256:rel.
+type mcpWorld struct {
+	provider engine.Provider
+	calls    func(tool string) int
+}
+
+const mcpServerID = "srv-1"
+
+// echoTool is the tool of the mock server as the release links it.
+var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true}
+
+func (w *world) mcpMock() mcpWorld {
+	w.t.Helper()
+	handler, count := mcpmock.CountingHandler()
+	server := httptest.NewServer(handler)
+	w.t.Cleanup(server.Close)
+	policy, err := mcpclient.ParsePolicy(true, "localhost")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	limits := mcpclient.Limits{Connect: 2 * time.Second, Operation: 5 * time.Second, Call: 5 * time.Second, MaxBytes: 1 << 20, MaxTools: 100}
+	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID}
+	connections := mcpconn.Static{key: {URL: server.URL + "/mcp", Transport: mcpclient.TransportStreamableHTTP}}
+	p, err := mcptools.NewProvider(mcpconn.NewRunner(connections, mcpclient.New(policy, limits)), "test", w.telemetry)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return mcpWorld{provider: p, calls: count}
+}
+
+// withTools registers the MCP provider as the tool provider of the engine.
+func (m mcpWorld) withTools(cfg *engine.Config) { cfg.Providers[steps.ToolKindMCP] = m.provider }

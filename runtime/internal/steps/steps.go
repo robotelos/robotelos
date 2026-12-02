@@ -162,3 +162,10 @@ func ParseModelKey(key string) (int, bool) {
 	}
 	return k, true
 }
+
+// ToolOutput is the result of a tool Operation: {"text":...}, or {"is_error":true,"text":...} when the
+// tool answered with an error. That is a result and not a failure of the call.
+type ToolOutput struct {
+	IsError bool   `json:"is_error,omitempty"`
+	Text    string `json:"text"`
+}
