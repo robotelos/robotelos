@@ -826,12 +826,12 @@ func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 	return e.setState(ctx, st, o, steps.StateAuthorized, "")
 }
 
-// dispatch sends an AUTHORIZED Operation. The state moves to DISPATCHING and the
-// attempt is counted before the call, in a commit fenced by the epoch, so a process
-// that lost the run cannot send; the result is recorded after the call.
-func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+// markDispatching moves an AUTHORIZED Operation to DISPATCHING and counts the attempt, in a commit
+// fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
+// Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
+func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
 	attempt := o.Attempt + 1
-	if err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
 			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
@@ -847,20 +847,25 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			return errStale
 		}
 		return nil
-	}); err != nil {
+	})
+	if err != nil {
+		return 0, err
+	}
+	return attempt, nil
+}
+
+// dispatch sends an AUTHORIZED Operation. The state moves to DISPATCHING and the
+// attempt is counted before the call, in a commit fenced by the epoch, so a process
+// that lost the run cannot send; the result is recorded after the call.
+func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+	attempt, err := e.markDispatching(ctx, st, o)
+	if err != nil {
 		return err
 	}
-	var result json.RawMessage
-	var err error
-	var refused bool
-	// A person who asks to stop must not wait for a slow call: while it is in flight, the run is
-	// watched for such a command, and the call is ended when one arrives.
-	opCtx, endSpan := e.tel.startOperation(ctx, st.ID, o, attempt)
-	callCtx, stopWatching := e.endOnStop(opCtx, st.ID)
-	defer stopWatching()
 	if o.Capability == steps.CapModelStep {
 		// A ReAct model step is asked only by dispatchStep: it is never sent to the planner. Failed
 		// for good, after the mark, so that the run is not released to try it again forever.
+		_, endSpan := e.tel.startOperation(ctx, st.ID, o, attempt)
 		endSpan("failed", errModelStepToPlanner)
 		return e.record(ctx, st, o, attempt, nil, errModelStepToPlanner, true)
 	}
@@ -869,55 +874,40 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		if o.Key == selectionKey {
 			kind = "select"
 		}
-		mr := ModelRequest{Kind: kind, Input: o.Input}
-		if e.cfg.Agents != nil && st.Request.AgentID != "" {
-			agent, aerr := e.cfg.Agents.Admit(callCtx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
-			if aerr != nil {
-				// Nothing was sent: the agent is not available to this conversation, which is an answer and not an unknown.
-				return e.record(ctx, st, o, attempt, nil, fmt.Errorf("admit the agent: %w", aerr), true)
+		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+			mr := ModelRequest{Kind: kind, Input: o.Input}
+			if e.cfg.Agents != nil && st.Request.AgentID != "" {
+				agent, aerr := e.cfg.Agents.Admit(callCtx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+				if aerr != nil {
+					// Nothing was sent: the agent is not available to this conversation, which is an answer and not an unknown.
+					return nil, false, &notSent{err: fmt.Errorf("admit the agent: %w", aerr)}
+				}
+				mr.Agent = &agent
 			}
-			mr.Agent = &agent
-		}
-		modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
-		defer cancelModel()
-		result, err = e.cfg.Model.Complete(modelCtx, mr)
-		err = e.modelError(ctx, callCtx, modelCtx, err)
-	} else {
-		p, ok := e.cfg.Providers[o.Capability]
-		if !ok {
-			return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
-		}
-		call := callFor(st, o, attempt)
+			modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
+			defer cancelModel()
+			result, err := e.cfg.Model.Complete(modelCtx, mr)
+			return result, false, e.modelError(ctx, callCtx, modelCtx, err)
+		}, e.recordModelCall)
+	}
+	p, ok := e.cfg.Providers[o.Capability]
+	if !ok {
+		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
+	}
+	call := callFor(st, o, attempt)
+	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 		if typed, ok := p.(OutcomeProvider); ok {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
-			var state, reason string
-			result, state, reason = interpretOutcome(outcome, providerErr)
-			refused, err = typedOutcomeError(state, reason)
-		} else {
-			// Compatibility path for existing synchronous capabilities. A
-			// successful legacy return is treated as the adapter's applied
-			// receipt; new effectful adapters should implement OutcomeProvider.
-			result, err = p.Invoke(callCtx, call)
+			result, state, reason := interpretOutcome(outcome, providerErr)
+			refused, err := typedOutcomeError(state, reason)
+			return result, refused, err
 		}
-	}
-	refused = refused || (err != nil && errors.Is(err, ErrRefused))
-	switch {
-	case refused:
-		endSpan("failed", err)
-	case err != nil:
-		endSpan("unknown", err)
-	default:
-		endSpan("succeeded", nil)
-	}
-	if h := e.cfg.Hooks.AfterDispatch; h != nil {
-		if herr := h(o.Key); herr != nil {
-			return herr
-		}
-	}
-	if o.Kind == "model" {
-		return e.recordModelCall(ctx, st, o, attempt, result, err, refused)
-	}
-	return e.record(ctx, st, o, attempt, result, err, refused)
+		// Compatibility path for existing synchronous capabilities. A
+		// successful legacy return is treated as the adapter's applied
+		// receipt; new effectful adapters should implement OutcomeProvider.
+		result, err := p.Invoke(callCtx, call)
+		return result, false, err
+	}, e.record)
 }
 
 // record writes an Operation's outcome. It is a fact: it is recorded whatever the
