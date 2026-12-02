@@ -225,3 +225,22 @@ jobs:
           # Pinned to the version that runs clean on this module with Go 1.27.
           version: v2.15.0
           args: --timeout=10m
+
+  # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
+  # job above failed or was cancelled, and a branch rule can require this one name instead of every job.
+  ready:
+    name: ready to merge
+    if: ${{ always() }}
+    needs: [web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results of the jobs
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "job results: ${RESULTS}"
+          if echo "${RESULTS}" | grep -Eq '"(failure|cancelled|skipped)"'; then
+            echo "A job did not succeed: not ready to merge." >&2
+            exit 1
+          fi
