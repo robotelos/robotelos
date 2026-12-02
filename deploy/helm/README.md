@@ -170,7 +170,12 @@ only the public key. The database has no volume: after a restart of `robotelos-c
 so that it migrates again.
 
 Without the engine the playground offers the **mock agent**, which echoes what you write; with it (below) the goal agent
-**concierge**. Either way, agents released in the control plane are not connected to the gateway and still do not answer.
+**concierge**. Agents released in the control plane answer only with `gateway.releasedAgents.environment` (off by
+default; `scripts/k8s-install.sh` sets `dev` with the engine). It needs `releaseStore.dev` and `engine.enabled`, and the chart
+refuses it with `engine.envFrom` or `gateway.externalConfig`. The gateway then reads the data database `robotelos_data` as
+`svc_gateway` (already a member of `robotelos_app`; no new login) through the key `data-url` of the Secret
+`robotelos-conversation-db` (`ROBOTELOS_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
+for the newest data migration before the gateway starts.
 `ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
 database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in
 it stay empty.

@@ -92,6 +92,7 @@ create_conversation_db_secret() { # kube context
   kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-conversation-db \
     --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
     --from-literal=app-password="${app}" --from-literal=app-url="postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
+    --from-literal=data-url="postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
     --from-literal=worker-password="${worker}" --from-literal=worker-url="postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
     --from-literal=engine-password="${engine_pw}" --from-literal=engine-url="postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable" \
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
@@ -219,6 +220,8 @@ up)
       gateway+=("${profiling[@]}")
       if [ "${engine}" = true ]; then
         gateway+=(--set engine.enabled=true --set "engine.models.ollamaURL=${ollama_url}" --set "engine.models.model=${engine_model}")
+        # Released agents answer chat: the gateway reads the data database that the release store creates, as environment dev.
+        gateway+=(--set gateway.releasedAgents.environment=dev)
       fi
     fi
     helm upgrade --install robotelos-data "${root}/deploy/helm/robotelos-data" --kube-context "${ctx}" \

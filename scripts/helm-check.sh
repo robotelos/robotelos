@@ -386,6 +386,40 @@ pass "engine.passLimit reaches the engine, and only when it is set"
 profiled robotelos-engine ROBOTELOS_ENGINE_DIAG_ADDR "${data}" engine.yaml "${eng_args[@]}"
 pass "with profiling.enabled the engine serves pprof on loopback only, to the same hardened sidecar"
 
+# Released agents in the gateway (docs/architecture/design-released-agents-answer-chat.md): off by default. With an
+# environment, the gateway reads the data database as svc_gateway, whose URL comes from the secret, never from the chart.
+for rendered in "${gw}" "${eng}" "${rs}"; do
+  has "${rendered}" 'ROBOTELOS_GATEWAY_DATA_URL|ROBOTELOS_GATEWAY_ENVIRONMENT|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
+done
+ra_args=("${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev)
+refuses() { # message, helm template arguments...
+  local want="$1" out; shift
+  if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "released agents render although: ${want}"; fi
+  has "${out}" "${want}" || fail "released agents are refused without the message '${want}': ${out}"
+}
+refuses 'gateway.releasedAgents.environment needs releaseStore.dev' "${eng_args[@]}" --set gateway.releasedAgents.environment=dev
+refuses 'gateway.releasedAgents.environment needs engine.enabled' "${gw_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev
+refuses 'gateway.releasedAgents.environment cannot be used with engine.envFrom' "${ra_args[@]}" --set 'engine.envFrom[0].secretRef.name=engine-settings'
+refuses 'gateway.releasedAgents.environment cannot be used with gateway.externalConfig' "${ra_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings'
+ra="$(helm template robotelos-data "${data}" "${ra_args[@]}")"
+ra_gw="$(helm template robotelos-data "${data}" "${ra_args[@]}" -s templates/gateway.yaml)"
+has "${ra_gw}" 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' || fail "gateway.releasedAgents.environment does not reach the gateway"
+grep -A1 -E 'name: ROBOTELOS_GATEWAY_DATA_URL$' <<<"${ra_gw}" | grep -q 'valueFrom: {secretKeyRef: {name: robotelos-conversation-db, key: data-url}}' || fail "the data database URL is not a secretKeyRef to data-url"
+has "${ra_gw}" 'postgres://' && fail "the chart holds a database URL as a literal"
+inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${ra_gw}" | tr '\n' ' ')"
+[ "${inits}" = "wait-for-database migrate logins wait-for-data-database " ] || fail "the gateway's init containers are '${inits}', not wait-for-database, migrate, logins, wait-for-data-database"
+wait="$(awk '/^        - name: wait-for-data-database$/{f=1;print;next} f && /^        - name: |^      containers:/{f=0} f' <<<"${ra_gw}")"
+for want in 'allowed_subject' 'serving_releases' 'key: data-url'; do
+  has "${wait}" "${want}" || fail "the wait for the data database lacks ${want}"
+done
+has "${ra}" '^kind: Secret' && fail "released agents add a Secret to the chart"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${ra}" || fail "released agents do not render valid Kubernetes"
+helm lint "${data}" "${ra_args[@]}" >/dev/null || fail "robotelos-data does not lint with released agents"
+sum_ra() { grep -E 'checksum/released-agents' <<<"$1" || true; }
+other="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=stg -s templates/gateway.yaml)"
+[ -n "$(sum_ra "${ra_gw}")" ] && [ "$(sum_ra "${ra_gw}")" != "$(sum_ra "${other}")" ] || fail "the checksum of the pod does not follow gateway.releasedAgents.environment"
+pass "released agents are off by default; set, the gateway reads the data database from the secret and waits for its newest migration"
+
 # The profiles dashboard goes with the profile senders: with none, the chart renders nothing of it.
 senderless="$(helm template robotelos-observability "${obs}" "${obs_args[@]}" --set-json 'profileSenders=[]')"
 dash() { awk '/^  name: robotelos-grafana-dashboards$/{f=1} /^---/{f=0} f' <<<"$1"; }

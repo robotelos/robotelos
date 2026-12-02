@@ -6,6 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 # Design: a released agent answers chat
 
 > Status: PROPOSED | 2026-12-02 | Not built. Verified against the code on `main` at 5bc2b81b: the gateway serves two fixed agents, and nothing that runs reads a serving release. Needs the owner's approval before any code (decisions in section 7).
+>
+> Update 2026-12-02: the Helm chart and the kind install now wire the data database access (`gateway.releasedAgents.environment`, secret key `data-url`, wait init container; checked by `scripts/helm-check.sh`, not yet by a live install). Section 3 point 4 says "a login that is a member of `robotelos_app` (new Helm secret key)": the login is the existing `svc_gateway`, reused with the same password as `app-url`, not a new login; only the key `data-url` is new.
 
 ## 1. Why
 
