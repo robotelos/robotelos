@@ -74,7 +74,7 @@ The release holds a reference, not a secret. The kind install has one process-wi
 
 ## 8. What is not verified
 
-The `Admit` and `RunTurn` code was read and is covered by its own tests, but it has never run in a binary. Whether the existing data-database roles can be given the narrow grants of section 3 without a new migration is not checked. The UI's behaviour on a refusal message is not checked.
+The `Admit` and `RunTurn` code was read and is covered by its own tests, but it has never run in a binary. Whether the existing data-database roles can be given the narrow grants of section 3 without a new migration is not checked. The UI's behaviour on a refusal message is not checked. Model parameters of a release (temperature and the like) are not mapped in this slice: the model is called with its name only.
 
 ## 9. How the server finds a release agent
 
