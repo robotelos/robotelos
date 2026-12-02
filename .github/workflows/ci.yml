@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A push to main must finish: the next merge would otherwise cancel the coverage job before it ends.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   web-e2e:
