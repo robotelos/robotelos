@@ -16,7 +16,8 @@ import (
 	"github.com/robotelos/robotelos/voice/agent/agenttest"
 )
 
-const waitFor = 3 * time.Second
+// waitFor is generous: the coverage run on a shared CI machine is slow, and a test only waits this long when it fails.
+const waitFor = 10 * time.Second
 
 func fast() agent.Timing {
 	return agent.Timing{
