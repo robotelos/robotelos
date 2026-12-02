@@ -209,7 +209,8 @@ func TestACapabilityErrorAfterShutdownIsNotRecorded(t *testing.T) {
 }
 
 // Characterization: an answer of a capability that arrives with the shutdown is lost: the effect may
-// have happened, and the row stays DISPATCHING for the next claim to settle as UNKNOWN.
+// have happened, and the row stays DISPATCHING (this test pins that; how a later claim settles it is
+// not checked here).
 func TestACapabilityAnswerAfterShutdownIsLost(t *testing.T) {
 	err := capabilityAfterShutdown(t, func(shutdown context.CancelFunc) (json.RawMessage, error) {
 		shutdown()
