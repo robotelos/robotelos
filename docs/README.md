@@ -55,7 +55,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md) |
 | Voice | [architecture/voice-e2e-plan.md](architecture/voice-e2e-plan.md), [architecture/voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | |
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
-| Release versioning, artifacts, publishing and snapshots (proposed; owner decisions 1 to 10 agreed) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Proposed) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
+| Release versioning, artifacts, publishing and snapshots (proposed; owner decisions 1 to 10 and 12 agreed; the manual release job amends decision 2) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Proposed) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
 | Documents and packages marked for deletion | [architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md](architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md) | |
 
 ## 3. All documents
@@ -117,7 +117,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0034](adr/0034-provided-agents.md) | Provided agents: one account's agent offered to every account (deferred, design open) | Accepted as direction | no |
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
-| [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (owner decisions 1 to 10 agreed) | Proposed | no |
+| [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (owner decisions 1 to 10 and 12 agreed) | Proposed | partly (R1) |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

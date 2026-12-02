@@ -7,7 +7,13 @@ package main
 import (
 	"os"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/app/cli"
 )
 
-func main() { os.Exit(cli.Execute()) }
+func main() {
+	if version.HandleFlag("robotelos", os.Args[1:], os.Stdout) {
+		return
+	}
+	os.Exit(cli.Execute())
+}

@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/internal/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evals"
@@ -74,7 +74,7 @@ func Start(ctx context.Context, c Config) (e2e.Report, error) {
 	job := c.Job
 	job.Format, job.CreatedAt, job.Specs, job.Statement = JobFormat, c.now().UTC(), digestsOf(c.Specs), c.Fresh
 	job.Driving = drivingDigests(c.Specs)
-	job.ToolVersion = cmp.Or(job.ToolVersion, toolVersion())
+	job.ToolVersion = cmp.Or(job.ToolVersion, version.Get().Version)
 	job.K, job.Profile, job.Evidence = max(c.Options.K, 1), c.Options.Profile, string(c.Options.Evidence)
 	job.QuietMS, job.FirstWaitMS, job.Channel = c.Options.Quiet.Milliseconds(), c.Options.FirstWait.Milliseconds(), "text"
 	job.Target.URL, job.Target.Transport, job.Target.Agent = c.Target.URL, c.Target.Transport, c.Target.Agent
@@ -267,13 +267,6 @@ func buildPlan(job Job) Plan {
 		}
 	}
 	return p
-}
-
-func toolVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

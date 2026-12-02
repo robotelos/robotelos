@@ -10,7 +10,7 @@ The decisions, the version formats and the artifact list are in ADR 0037 and are
 
 | Slice | What | Size | Needs | State |
 |---|---|---|---|---|
-| R1 | Version package, `--version` on every binary, `robotelos version` | M | owner OK for ADR decision 12 | not started |
+| R1 | Version package, `--version` on every binary, `robotelos version` | M | owner OK for ADR decision 12 | built, gate pending |
 | R2 | One version computation for Make, scripts and CI; stamped local builds | S | R1 | not started |
 | R3 | GoReleaser configuration, copy-only Dockerfiles, snapshot build in CI, nothing published | L | R1, R2, spikes R8.1, R8.4, R8.5 | not started |
 | R4 | Charts on per-binary images with tags from `appVersion`; chart packaging dry run | M | R3; owner OK for ADR decisions 16 to 18 | not started |
@@ -47,13 +47,13 @@ Every slice is done when all of these hold. They restate `AGENTS.md`; where they
 
 **Size** M. **Depends on** the owner's OK for ADR decision 12. **Test-first:** R1.1, R1.2, R1.3, R1.5, R1.6.
 
-- [ ] R1.1 Create `internal/version` (standard library only): variables `Version`, `Commit`, `TreeState`, `Date`; `Info` with lower-camel JSON tags; `Get()`; `String(name)`; `HandleFlag(name, args, w)`. Port it from the earlier draft (see "Resuming this work"); the module path differs, and compare its behaviour with ADR decision 12 before taking it over. Tests first: linker value wins over build info, build info wins over `dev`, a leading `v` is removed, the JSON field names, the one-line format, `HandleFlag` is true only for a sole `--version`.
-- [ ] R1.2 Stamp test: build a small `main` with `-ldflags -X ...` in a temporary directory, run it with `--version`, compare the line. It proves the variable paths in the linker flags are right, which a unit test cannot.
-- [ ] R1.3 Architecture test in `internal/architecture`: `internal/version` imports the standard library only.
-- [ ] R1.4 Call `version.HandleFlag` first in the six `cmd/*/main.go`. The compatibility entry points under `runtime/cmd` and `operator/cmd` stay as they are.
-- [ ] R1.5 Replace `version()` / `buildVersion()` in `runtime/app/controlplane`, `runtime/app/dataplane`, `runtime/app/cli` and `operator/app/fleetagent` with `version.Get().Version`. Log one line at start with `version` and `commit` in all five servers (control plane, data plane, fleet agent, operator, MCP server). Test per application that the line is written.
-- [ ] R1.6 `robotelos version [-o text|json]` in `runtime/app/cli`, with the existing `outputFlag` and `validateOutput`. Tests for both formats and for an unknown format. Update `runtime/app/cli/README.md`.
-- [ ] R1.7 The MCP server reports the build version in `serverInfo` of `initialize` instead of the literal `"v1"` (`runtime/internal/mcpapi/mcpapi.go`). Check first whether a client or a test depends on `"v1"`.
+- [x] R1.1 Create `internal/version` (standard library only): variables `Version`, `Commit`, `TreeState`, `Date`; `Info` with lower-camel JSON tags (`version`, `commit`, `treeState`, `buildDate`, `goVersion`, `platform`); `Get()` with an injected build-info reader in tests; `String(name)`; `HandleFlag(name, args, w)`; `Attrs()` for the startup log line. Precedence: linker value, then build info (`""` and `(devel)` count as unset), then `dev`; a leading `v` is removed. Tests first; coverage 100%.
+- [x] R1.2 Stamp test (`internal/version/stamp_test.go`): build the six real `cmd/*` binaries with `-buildvcs=false -ldflags -X ...` into a temporary directory, run each with `--version` in a minimal environment and compare the line; for the CLI also `version -o json`. A `main` in a temporary directory cannot import internal packages, so real binaries are built. Skipped with `-short`. It also tests R1.4.
+- [x] R1.3 Architecture test in `internal/architecture`: `internal/version` imports the standard library only.
+- [x] R1.4 Call `version.HandleFlag` first in the six `cmd/*/main.go`. The compatibility entry points under `runtime/cmd` and `operator/cmd` stay as they are. `runtime/cmd/migrate` gets no `--version` in R1 (deferred).
+- [x] R1.5 Replace the five private version functions (`runtime/app/controlplane`, `runtime/app/dataplane`, `runtime/app/cli`, `operator/app/fleetagent`, and `toolVersion()` in `runtime/internal/trials`) with `version.Get().Version`. All five servers (control plane, data plane, fleet agent, operator, MCP server) log one line at start with `version` and `commit`; the operator logs it before it looks for a Kubernetes configuration. A test per application checks the line.
+- [x] R1.6 `robotelos version [-o text|json]` in `runtime/app/cli`, with the existing `outputFlag` and `validateOutput`. Tests for both formats and for an unknown format. Update `runtime/app/cli/README.md`.
+- [x] R1.7 The MCP server reports the build version in `serverInfo` of `initialize` instead of the literal `"v1"` (`runtime/internal/mcpapi/mcpapi.go`). Check first whether a client or a test depends on `"v1"`. No client or test depended on `"v1"`.
 - [ ] R1.8 Report the coverage of `internal/version` and of the touched functions in the close-out.
 
 Parity (ADR decision 23):
@@ -150,30 +150,31 @@ Parity (ADR decision 23):
 
 ## R5. Publishing workflows and the first tags
 
-**Goal.** A push to `main` publishes snapshot images and charts. A pushed `v*` tag publishes a signed release. `v0.1.0-rc.1` and then `v0.1.0` exist.
+**Goal.** A push to `main` publishes snapshot images and charts. One click on the manual release job (or a pushed `v*` tag) publishes a signed release. `v0.1.0-rc.1` and then `v0.1.0` exist.
 
 **Why.** Snapshots come first on purpose: they exercise login, push, manifests and chart push on every merge, before a tag depends on them.
 
 **Size** L. **Depends on** R3, R4; spikes R8.2, R8.3, R8.6, R8.7. **Test-first:** none (workflows); each workflow is first run from a pull request that changes it, as `flake.yml` does, with pushing disabled.
 
-- [ ] R5.1 Owner, once: confirm that Actions may write packages in the organization; after the first push set each package to public and link it to the repository; add a tag rule that restricts `v*` to maintainers.
+- [ ] R5.1 Owner, once: confirm that Actions may write packages in the organization; after the first push set each package to public and link it to the repository; add a tag rule that restricts `v*` to maintainers, with the GitHub Actions app as a bypass actor so that the manual release job can create the tag; create the protected environment `release` with the maintainers as required reviewers.
 - [ ] R5.2 Make the gate callable: add `workflow_call` to `ci.yml` and `license.yml`, or have the release workflow require a successful `ci` run on the tagged commit. Decide by what is simpler to keep correct.
 - [ ] R5.3 `snapshot.yml`: on push to `main`, a nightly `schedule`, and `workflow_dispatch`. Permissions `contents: read`, `packages: write`, `id-token: write`. Steps: checkout with `fetch-depth: 0`; R2 program; buildx, cosign, syft; GHCR login (R8.3); `goreleaser release --snapshot --clean`; push each per-architecture image and join them into the tags `main`, `sha-<short>`, `<snapshot version with ->` (`docker buildx imagetools create`); sign each digest. Archives are uploaded as workflow artifacts.
 - [ ] R5.4 UI image in both workflows: `docker/build-push-action` with `ui/Dockerfile`, linux amd64 and arm64, the same tags and labels as the Go images, the version passed as a build argument and shown in the page footer. Decide between emulation and a native arm64 runner by measured build time.
 - [ ] R5.5 Charts in both workflows: `helm package` with the R2 version, `helm push oci://ghcr.io/robotelos/charts`, `cosign sign` of the pushed digest.
 - [ ] R5.6 Build provenance for images and archives (R8.6 settles the permission).
-- [ ] R5.7 `release.yml`: on push of tags `v*`. Refuse a tag that is not Semantic Versioning or whose commit is not on `main`. Run the gate (R5.2). Then `goreleaser release --clean` (archives, checksums, SBOMs, draft GitHub Release, the six Go images with version tags only, signatures by R8.2), the UI image, the charts with the `.tgz` attached to the release, provenance. Then the smoke test of R6. Then, only if it passed: publish the draft, and for a stable version move `latest` and `X.Y`.
+- [ ] R5.7 `release.yml` with two triggers that run the same steps (ADR decision 2): `workflow_dispatch` with the inputs `version` (for example `0.1.0` or `0.1.0-rc.1`) and `dry_run`, and push of tags `v*`. In the manual job: validate that `version` is Semantic Versioning and higher than the latest tag, that the commit is on `main`, and that `ci` passed on it; run the gate (R5.2); wait for the approval of the protected `release` environment; only then create and push the annotated tag `v<version>` (a failed later step leaves the tag, and the next version is used; a published version is never overwritten). With `dry_run` skip the tag and run `goreleaser release --snapshot --clean`, publishing nothing. A tag pushed with `GITHUB_TOKEN` starts no other workflow, so everything runs in this one run. In the tag-push path: refuse a tag that is not Semantic Versioning or whose commit is not on `main`. Run the gate (R5.2). Then `goreleaser release --clean` (archives, checksums, SBOMs, draft GitHub Release, the six Go images with version tags only, signatures by R8.2), the UI image, the charts with the `.tgz` attached to the release, provenance. Then the smoke test of R6. Then, only if it passed: publish the draft, and for a stable version move `latest` and `X.Y`.
 - [ ] R5.8 `retention.yml`: scheduled; deletes snapshot image and chart versions older than 30 days; never a version tag, `latest` or `main`. First run in dry-run mode and read the list. Not enabled before R8.7 is answered.
-- [ ] R5.9 Release procedure in `CONTRIBUTING.md` or `MAINTAINERS.md`: how to tag, what the workflow does, how to verify, what to do when the smoke test fails (delete the draft, fix, tag the next version; a published version is never overwritten).
+- [ ] R5.9 Release procedure in `CONTRIBUTING.md` or `MAINTAINERS.md`: how to start the release (the manual job, or a pushed tag), what the workflow does, how to verify, what to do when the smoke test fails (delete the draft, fix, tag the next version; a published version is never overwritten).
 - [ ] R5.10 Tag `v0.1.0-rc.1`. Check every row of the ADR's artifact table by hand once: download, checksum, `cosign verify`, `--version`, pull each image for both architectures, `helm pull` both charts. Record the result here.
 - [ ] R5.11 Tag `v0.1.0` after the release candidate was used through all three quickstart paths of R6.
 
 **Acceptance.**
 
 - After a merge to `main`: `docker pull ghcr.io/robotelos/robotelos-control-plane:main` works without login, on amd64 and arm64, and `--version` prints the snapshot version of that commit; `helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>` works.
-- After `v0.1.0-rc.1`: the GitHub Release is marked pre-release and holds the archives, `checksums.txt`, its signature, the SBOMs, both chart archives and the Compose file; `latest` does not exist or did not move; `cosign verify ghcr.io/robotelos/robotelos-control-plane:0.1.0-rc.1 --certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/tags/v' --certificate-oidc-issuer https://token.actions.githubusercontent.com` succeeds.
+- After `v0.1.0-rc.1`: the GitHub Release is marked pre-release and holds the archives, `checksums.txt`, its signature, the SBOMs, both chart archives and the Compose file; `latest` does not exist or did not move; `cosign verify ghcr.io/robotelos/robotelos-control-plane:0.1.0-rc.1 --certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(tags/v.*|heads/main)$' --certificate-oidc-issuer https://token.actions.githubusercontent.com` succeeds.
 - After `v0.1.0`: `latest` and `0.1` point to the digest of `0.1.0`.
-- A tag `v0.1.0` pushed on a commit whose gate fails publishes nothing.
+- A tag `v0.1.0` pushed on a commit whose gate fails publishes nothing, and neither does the manual job: it creates no tag when the gate or the approval fails.
+- The manual job with `dry_run` builds all artifacts, pushes nothing and creates no tag.
 
 **Verification.** The workflow runs themselves; the hand check of R5.10.
 
@@ -316,8 +317,8 @@ Each spike is a throwaway branch and at most half a day. The result is written i
 ## Resuming this work
 
 - Work happens on the branch `feat/release-and-binaries`, cut from `main` at `418aca1`, in a worktree of its own (`robotelos-release` next to the main checkout at the time of writing). This document and ADR 0037 are its first content.
-- An earlier, uncommitted draft exists outside this repository, in the owner's checkout of the predecessor repository (the one from before the rename, branch `feat/goal-manager`):
-  - `internal/version/version.go`, `version_test.go`, `stamp_test.go`: a first implementation of R1.1 and R1.2. Port it; the module path there is not `github.com/robotelos/robotelos`. It was not read for this plan.
+- An earlier, uncommitted draft exists outside this repository, in the owner's checkout of the predecessor repository (the one from before the rename, branch `feat/goal-manager`). R1 is built here and does not depend on it; it is kept as a reference only:
+  - `internal/version/version.go`, `version_test.go`, `stamp_test.go`: a first implementation of R1.1 and R1.2, now superseded by `internal/version` in this repository.
   - `docs/architecture/design-release-and-publishing.md`: the first design. Its ideas are in ADR 0037. Its parts about splitting CLI and server into binaries, about one combined chart and about image names are out of date: `main` already has six binaries and two charts.
   - The absolute path is not written here: a tracked file must not contain the retired product name (`internal/architecture/legacy_name_test.go`). The owner knows the location.
 - Nothing of that draft is in this repository. If the old checkout is gone, R1.1 is written from ADR decision 12 alone; nothing else depends on it.

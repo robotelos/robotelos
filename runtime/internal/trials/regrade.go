@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evals"
 )
@@ -225,7 +226,7 @@ func writeRegrade(ctx context.Context, c RegradeConfig, job Job, trials []regrad
 		now = c.Now
 	}
 	meta := RegradeMeta{
-		Format: regradeFormat, CreatedAt: now().UTC(), ToolVersion: toolVersion(),
+		Format: regradeFormat, CreatedAt: now().UTC(), ToolVersion: version.Get().Version,
 		Specs: digestsOf(graded), Driving: drivingDigests(graded), NotRegraded: []NotRegraded{},
 	}
 	runs := map[cell][]e2e.RunResult{}

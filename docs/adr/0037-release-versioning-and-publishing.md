@@ -1,7 +1,7 @@
 # ADR 0037: Release versioning and publishing
 
 - **Status:** Proposed, 2026-12-02. The points under "Decided by the owner" are decided and are not reopened here. Everything under "Decision (proposed)" needs the owner's agreement.
-- **Implemented:** no. Checked on 2026-12-02 at `418aca1`: the repository has no git tag, no `.goreleaser.yaml`, no `internal/version` package, and no workflow that publishes an image, a chart or a GitHub Release (`.github/workflows` holds `ci.yml`, `flake.yml`, `license.yml`, `site.yaml`).
+- **Implemented:** partly. Slice R1 (the version package, `--version` and `robotelos version`, decision 12) is built on the branch `feat/release-and-binaries`. Checked on 2026-12-02 at `418aca1`, before R1: the repository had no git tag, no `.goreleaser.yaml`, no `internal/version` package, and no workflow that publishes an image, a chart or a GitHub Release (`.github/workflows` holds `ci.yml`, `flake.yml`, `license.yml`, `site.yaml`).
 - **Date:** 2026-12-02
 - **Scope:** How a build gets its version, which artifacts a release consists of, where they are published, how snapshots of `main` differ from releases, and how artifacts are signed. Not the product's API versioning, not the release of an agent (the compiled release of ADR 0013), not the documentation site.
 - **Depends on:** [ADR 0008](0008-license-strategy.md), [ADR 0011](0011-two-servers-control-and-data-plane.md), [ADR 0013](0013-separate-control-plane-and-data-plane-databases.md), [ADR 0033](0033-monorepo-application-boundaries.md) (monorepo), [ADR 0034](0034-fleet-agent-and-operator-ownership.md) (fleet agent). Touches ADR 0033: see "Conflicts with accepted decisions".
@@ -11,7 +11,7 @@
 ## Decided by the owner (2026-12-02)
 
 1. **Registry.** GitHub Container Registry only. No Docker Hub, no Homebrew tap, no Scoop bucket for now.
-2. **Trigger.** A release is cut by pushing a git tag `vX.Y.Z` (or `vX.Y.Z-rc.N`). Nothing else creates a release.
+2. **Trigger.** A release is cut by a git tag `vX.Y.Z` (or `vX.Y.Z-rc.N`). There are two ways to make it, and both run the same workflow steps: **(a) the manual job (the normal way)**, a `workflow_dispatch` of `release.yml` with the inputs `version` and `dry_run`, which checks the version, runs the gate, waits for the approval of the protected `release` environment, creates the tag on the commit it runs on, and releases; **(b) pushing the tag by hand**, which stays supported. Nothing else creates a release. Amended 2026-12-02 on the owner's wish that releasing be one click. A tag created with the workflow's own `GITHUB_TOKEN` does not start another workflow, so the manual job tags and releases inside one workflow run. `dry_run` runs `goreleaser release --snapshot` and publishes nothing. Consequence for signatures: the signing identity of a manual release is the workflow at `refs/heads/main`, of a tag-push release `refs/tags/v...`; a `cosign verify` must accept both.
 3. **Visibility.** The repository, the images and the charts are public.
 4. **First release.** `v0.1.0`, preceded by `v0.1.0-rc.1`.
 5. **Version stamping follows Go practice** and the way Kubernetes (`component-base/version`, `hack/lib/version.sh`), Argo CD (`common/version.go`, `-X` flags, dirty marker) and Gardener (build flags, effective version) do it: variables in one package, set by the linker, never edited by hand.
@@ -45,12 +45,12 @@ What exists on `main` (read at `418aca1`):
 
 11. **One organization path.** Images are `ghcr.io/robotelos/<name>`, charts are `oci://ghcr.io/robotelos/charts/<chart>`. The organization equals the repository owner, so the workflow's `GITHUB_TOKEN` can push without a personal token. `ghcr.io/robotelos-ai/...` is corrected.
 
-12. **One version package: `internal/version`** at the repository root.
+12. **One version package: `internal/version`** at the repository root. *Agreed by the owner on 2026-12-02, when they approved starting slice R1 on this design; built in R1.*
     - Why this path: the root `internal/` directory is importable by every package of the module and by nothing outside it, and it already holds what several applications share (`internal/serviceconfig` is used by `runtime/` and `operator/`). The package imports the standard library only, so no rule of `internal/architecture` or of Depguard is touched. An architecture test pins that.
     - Variables `Version`, `Commit`, `TreeState`, `Date`, set with `-ldflags "-X github.com/robotelos/robotelos/internal/version.<Name>=<value>"`.
     - Fallback when the linker set nothing: `runtime/debug.ReadBuildInfo` (the module version, and the settings `vcs.revision`, `vcs.time`, `vcs.modified`), so `go install .../cmd/robotelos@v0.1.0` and a plain `go build` in a checkout still report something true. Last fallback: `dev`.
-    - `Info` with lower-camel JSON tags (`version`, `commit`, `treeState`, `date`, `goVersion`, `platform`); `Get() Info`.
-    - `String(name)` returns one line, for example `robotelos-control-plane 0.1.0 (commit abc1234, clean, built 2026-12-02T10:00:00Z, go1.27.4, linux/amd64)`.
+    - `Info` with lower-camel JSON tags (`version`, `commit`, `treeState`, `buildDate`, `goVersion`, `platform`); `Get() Info`. A module version of `""` or `(devel)` counts as "not set" (an image build without `.git` reports `(devel)`), and a leading `v` is removed from the version whether it came from the linker or from the build information. For a plain build `buildDate` is `vcs.time`, the commit time.
+    - `String(name)` returns one line, for example `robotelos-control-plane 0.1.0 (commit abc1234, built 2026-12-02T10:00:00Z, go1.27.4)`; a dirty tree adds `dirty, ` after the commit, and an unknown commit or date prints `unknown`. The platform is in the JSON only.
     - `HandleFlag(name, args, w) bool` prints that line when `--version` is the only argument. Every `cmd/*/main.go` calls it before `Execute()`, so a version query needs no configuration, no telemetry and no database. It handles only the sole argument, so it cannot collide with Cobra (CLI) or the operator's flag set.
     - Every server logs one line at start with `version` and `commit`, and passes the version to `otelsetup` as `service.version`. The private functions named in "Context" are removed.
     - `robotelos version [-o text|json]` prints the CLI's `Info`.
@@ -104,7 +104,7 @@ What exists on `main` (read at `418aca1`):
 
 20. **Snapshots.** Every push to `main` and a nightly schedule run `goreleaser release --snapshot`, then the workflow itself pushes the per-architecture images, joins them into multi-architecture tags, and pushes the charts with the snapshot version. A snapshot is not a GitHub Release; its archives are workflow artifacts. A scheduled job deletes snapshot images and charts older than 30 days and never touches a version tag, `latest` or `main`.
 
-21. **Signing and provenance.** cosign keyless (GitHub OIDC) signs every image digest, `checksums.txt` and every chart digest. SBOMs are generated for archives and images. Build provenance is attested for archives and images. The quickstart shows the `cosign verify` command with the expected identity (the release workflow of this repository on a `v*` tag).
+21. **Signing and provenance.** cosign keyless (GitHub OIDC) signs every image digest, `checksums.txt` and every chart digest. SBOMs are generated for archives and images. Build provenance is attested for archives and images. The quickstart shows the `cosign verify` command with the expected identity (the release workflow of this repository, at `refs/tags/v*` for a release made by pushing a tag, or at `refs/heads/main` for one made by the manual job; the command accepts both, see decision 2).
 
 22. **The CLI stops linking server code** (owner decision 9). `robotelos dev up` starts the released server binaries as child processes: it looks next to its own executable, then on `PATH`, and refuses a server whose major and minor version differ from its own. A transitive architecture test replaces the Depguard exemption of `dev.go`. Whether `robotelos db migrate` and `db rotate-epoch` also leave the CLI is an open question.
 
@@ -145,7 +145,7 @@ What exists on `main` (read at `418aca1`):
 5. Whether `dockers_v2` passes build arguments, so that one Dockerfile serves all Go images. If not, one small Dockerfile per image. Plan task R8.5.
 6. Whether build provenance attestation needs the permission `attestations: write` in addition to the three of owner decision 7. Plan task R8.6.
 7. Whether deleting old package versions with `actions/delete-package-versions` can remove the untagged per-architecture manifests of a tagged multi-architecture image. Plan task R8.7; the retention job is not switched on before this is answered.
-8. The previous implementation of `internal/version` (see the plan, "Resuming this work") was not read for this ADR; its behaviour is compared with decision 12 when it is ported.
+8. (Settled in R1.) R1 was written from decision 12 with an earlier draft as reference only; no statement here depends on that draft.
 
 ## Open
 
