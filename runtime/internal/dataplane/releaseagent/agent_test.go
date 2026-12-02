@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/puddle/v2"
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/protocol"
@@ -276,6 +278,25 @@ func TestACancelIsAPlainError(t *testing.T) {
 	}
 }
 
+// acquireError is what a real pgx pool returns for a pool that is closed or whose server is not there.
+func acquireError(t *testing.T, closed bool) error {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), "postgres://u:p@127.0.0.1:1/db?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closed {
+		pool.Close()
+	} else {
+		defer pool.Close()
+	}
+	_, err = pool.Acquire(context.Background())
+	if err == nil {
+		t.Fatal("acquire must fail")
+	}
+	return fmt.Errorf("acquire: %w", err)
+}
+
 func TestDataPoolFailures(t *testing.T) {
 	opErr := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
 	cases := []struct {
@@ -288,6 +309,9 @@ func TestDataPoolFailures(t *testing.T) {
 		{"pg connection class", &pgconn.PgError{Code: "08006"}, true},
 		{"pg shutdown", &pgconn.PgError{Code: "57P01"}, true},
 		{"pg too many connections", &pgconn.PgError{Code: "53300"}, true},
+		{"closed pool", puddle.ErrClosedPool, true},
+		{"acquire from a closed pgx pool", acquireError(t, true), true},
+		{"acquire with no server", acquireError(t, false), true},
 		{"eof", io.ErrUnexpectedEOF, true},
 		{"bad conn", driver.ErrBadConn, true},
 		{"permission denied", &pgconn.PgError{Code: "42501"}, false},

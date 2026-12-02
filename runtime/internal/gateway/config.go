@@ -40,6 +40,10 @@ type Config struct {
 	// WorkerDatabaseURL connects as the worker role (robotelos_worker), which claims
 	// agent turns across accounts and can reach nothing else.
 	WorkerDatabaseURL string
+	// DataDatabaseURL is optional. It connects to robotelos_data as a login that is a member of robotelos_app;
+	// with it the gateway also answers for released agents (an agent id that is a control-plane UUID). It is a
+	// secret: it is never logged and never part of an error. It needs Environment and the goal agent.
+	DataDatabaseURL string
 
 	HTTPAddr string // HTTP with SSE, WebSocket, /healthz and /readyz
 	GRPCAddr string // gRPC; empty disables it
@@ -211,6 +215,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		DatabaseURL:       getenv("ROBOTELOS_GATEWAY_DATABASE_URL"),
 		WorkerDatabaseURL: getenv("ROBOTELOS_GATEWAY_WORKER_DATABASE_URL"),
+		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
 		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
 		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
 		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
@@ -322,6 +327,14 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	if cfg.WorkerDatabaseURL == "" {
 		problems = append(problems, "ROBOTELOS_GATEWAY_WORKER_DATABASE_URL is required (the robotelos_worker role)")
+	}
+	if cfg.DataDatabaseURL != "" {
+		if cfg.Environment == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_DATA_URL needs ROBOTELOS_GATEWAY_ENVIRONMENT: a released agent runs in one environment")
+		}
+		if cfg.Agent != AgentGoal {
+			problems = append(problems, "ROBOTELOS_GATEWAY_DATA_URL needs ROBOTELOS_GATEWAY_AGENT=goal: released agents answer with the models of the goal agent")
+		}
 	}
 	hasJWT := cfg.JWTSecretFile != "" || cfg.JWTJWKSURL != ""
 	if cfg.TokensFile == "" && !hasJWT {

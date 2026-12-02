@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/puddle/v2"
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/protocol"
@@ -202,6 +203,9 @@ func dataPoolDown(err error) bool {
 		return false
 	}
 	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrConnDone) {
+		return true
+	}
+	if errors.Is(err, puddle.ErrClosedPool) { // a pgx pool that was closed: nothing can be acquired from it
 		return true
 	}
 	if _, ok := errors.AsType[*pgconn.ConnectError](err); ok {
