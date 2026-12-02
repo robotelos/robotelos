@@ -7,6 +7,7 @@ package scenarios
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -299,6 +300,178 @@ func TestATakeoverDuringAToolCallDoesNotRepeatTheCall(t *testing.T) {
 	}
 	if n := o.Count(toolCallsMetric, "robotelos.tool.kind", "mcp", "robotelos.outcome", "ok"); n != 1 {
 		t.Errorf("tool calls {mcp, ok} = %d, want 1", n)
+	}
+	checkEngine(t, w.admin)
+}
+
+// heldEcho is a mock server whose first call of echo is counted, signalled on inside and then held
+// until letGo or until the call's own context ends. The count is the number of calls that reached
+// the server.
+func heldEcho(t *testing.T, w *world) (mock mcpWorld, inside <-chan struct{}, letGo func()) {
+	t.Helper()
+	server := mcpmock.NewServer()
+	var mu sync.Mutex
+	var seen int
+	in := make(chan struct{})
+	release := make(chan struct{})
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && params.Name == "echo" {
+				mu.Lock()
+				seen++
+				first := seen == 1
+				mu.Unlock()
+				if first {
+					close(in)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	calls := func(tool string) int {
+		if tool != "echo" {
+			return 0
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	}
+	mock = w.mcpMockServing(mux, calls)
+	var once sync.Once
+	letGo = func() { once.Do(func() { close(release) }) }
+	t.Cleanup(letGo) // registered after the server's close, so it runs before it
+	return mock, in, letGo
+}
+
+// Shutdown while a tool call is in flight leaves the call DISPATCHING. The cancelled context ends the
+// call and the record fails at its first database step, because the capability path has no shutdown
+// check. Owner decision: that behaviour stays as it is. Tool operations use the capability path, and
+// the shutdown check of recordModelCall (which keeps a cut-off call from being recorded as an answer)
+// is not copied to it; a changed behaviour is a separate later change. A restarted engine does not
+// send the call again: it sets UNKNOWN and pauses the run. Nothing here claims what the server did
+// with the one call it received.
+func TestShutdownDuringAToolCallLeavesTheCallDispatching(t *testing.T) {
+	w := newWorld(t)
+	mock, inside, letGo := heldEcho(t, w)
+	writing := echoTool
+	writing.ReadOnly = false
+	w.agents = &fakeAgents{agent: reactAgent(writing)}
+	sm := echoThenAnswer("never posted")
+
+	ctxA, cancelA := context.WithCancel(w.ctx)
+	t.Cleanup(cancelA)
+	doneA := make(chan error, 1)
+	engineA := w.reactEngine("engine-A", engine.Hooks{}, sm, mock.withTools)
+	go func() { doneA <- engineA.Run(ctxA) }()
+
+	runID, convID := w.submitReact("Echo pong-42.")
+	select {
+	case <-inside:
+	case <-time.After(20 * time.Second):
+		t.Fatal("engine A never reached the tool call")
+	}
+	cancelA() // shutdown, with the call held at the server
+	select {
+	case err := <-doneA:
+		t.Logf("engine A ended with %v", err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("engine A did not stop after its context was cancelled")
+	}
+	letGo() // only after Run returned: the held call is not what ended the engine
+
+	if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "DISPATCHING/1" {
+		t.Fatalf("the tool call is %s after shutdown, want DISPATCHING/1", got)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2 AND result IS NULL`, runID, toolOpKey); n != 1 {
+		t.Errorf("the tool call holds a result after shutdown, want none")
+	}
+
+	w.start(w.reactEngine("engine-B", engine.Hooks{}, sm, mock.withTools))
+	w.eventually("the run to pause under engine B", func() bool { return w.runStatus(runID) == "PAUSED" })
+	if n := mock.calls("echo"); n != 1 {
+		t.Errorf("echo was called %d times after the restart, want the one before shutdown", n)
+	}
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "UNKNOWN" {
+		t.Errorf("the tool call is %s after the restart, want UNKNOWN", got)
+	}
+	if got := w.str(`SELECT pause_reason FROM robotelos_engine_runs WHERE run_id = $1`, runID); !strings.Contains(got, "cannot safely be repeated") {
+		t.Errorf("pause reason %q, want it to say the call cannot safely be repeated", got)
+	}
+	if n := w.messagesWith(convID, "never posted"); n != 0 {
+		t.Errorf("%d answers were posted, want none", n)
+	}
+	checkEngine(t, w.admin)
+}
+
+// A run that is cancelled while its tool intent is committed and unsent sends no call: abandon
+// cancels what was never sent.
+func TestACancelledRunSendsNoToolCall(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	writing := echoTool
+	writing.ReadOnly = false
+	w.agents = &fakeAgents{agent: reactAgent(writing)}
+	sm := echoThenAnswer("never posted")
+	a := w.start(w.reactEngine("engine-A", crashOnceAt(toolOpKey, false), sm, mock.withTools))
+
+	runID, convID := w.submitReact("Echo pong-42.")
+	w.crashed(a)
+	if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "AUTHORIZED/0" {
+		t.Fatalf("the tool call is %s at the crash, want AUTHORIZED/0", got)
+	}
+	if _, err := engine.RequestAbandon(w.ctx, w.appDB(), engine.AbandonRequest{
+		AccountID: alice.Account, ConversationID: convID, TriggerEventID: convID + "/2", Reason: "Forget it", RunID: runID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.start(w.reactEngine("engine-B", engine.Hooks{}, sm, mock.withTools))
+
+	w.eventually("the run to be cancelled", func() bool { return w.runStatus(runID) == "CANCELLED" })
+	if n := mock.calls("echo"); n != 0 {
+		t.Errorf("echo was called %d times, want never", n)
+	}
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "CANCELLED" {
+		t.Errorf("the tool call is %s, want CANCELLED", got)
+	}
+	if n := w.messagesWith(convID, "never posted"); n != 0 {
+		t.Errorf("%d answers were posted, want none", n)
+	}
+	checkEngine(t, w.admin)
+}
+
+// A run paused because its agent was refused, with a tool intent still unsent, is not resumed by an
+// engine that starts after admission works again: it stays PAUSED and sends nothing.
+func TestAPausedRunWithAToolIntentIsNotResumedByARestart(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	agents := &fakeAgents{agent: reactAgent(echoTool)}
+	w.agents = agents
+	sm := echoThenAnswer("never posted")
+	a := w.start(w.reactEngine("engine-A", crashOnceAt(toolOpKey, false), sm, mock.withTools))
+
+	runID, _ := w.submitReact("Echo pong-42.")
+	w.crashed(a)
+	agents.setErr(fmt.Errorf("no active release: %w", engine.ErrRefused))
+	w.start(w.reactEngine("engine-B", engine.Hooks{}, sm, mock.withTools))
+	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+
+	agents.setErr(nil)
+	w.start(w.reactEngine("engine-C", engine.Hooks{}, sm, mock.withTools))
+	time.Sleep(2 * time.Second) // many polls and several leases of the short setup
+	if got := w.runStatus(runID); got != "PAUSED" {
+		t.Errorf("the run is %s after a restart with admission allowed, want it still PAUSED", got)
+	}
+	if n := mock.calls("echo"); n != 0 {
+		t.Errorf("echo was called %d times, want never", n)
+	}
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "AUTHORIZED" {
+		t.Errorf("the tool call is %s, want AUTHORIZED and unsent", got)
 	}
 	checkEngine(t, w.admin)
 }
