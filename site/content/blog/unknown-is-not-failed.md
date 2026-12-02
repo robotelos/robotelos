@@ -64,7 +64,7 @@ The third row costs something real. You may have to change your evening plans wh
 
 ## What this takes in the engine
 
-None of this needs a clever model. It needs the request recorded before it is sent, an outcome field that can say "unknown", and a recovery step that asks the provider about the original request. In Robotelos an effect whose outcome is not known is recorded as `UNKNOWN`. It resolves only by evidence, and while it is open the execution waits instead of completing. The [execution model](/docs/concepts/execution-model/) describes the states.
+None of this needs a clever model. It needs the request recorded before it is sent, an outcome field that can say "unknown", and a recovery step that asks the provider about the original request. In Robotelos an effect whose outcome is not known is recorded as `UNKNOWN`. It resolves only by evidence, and while it is open the execution waits instead of completing. The [execution model](/docs/concepts/execution-model/) describes the states, and the first article shows the [ledger, the reconcile order and the tests](/blog/outlive-the-process/#how-robotelos-does-it) in code.
 
 I won't claim exactly-once effects. The most a sender can do is deliver at least once and make a repeat harmless where it controls the receiver. At a restaurant or a taxi operator, it does not. Only the provider's own contract says what a second request does, which is why the rule above starts with that contract.
 

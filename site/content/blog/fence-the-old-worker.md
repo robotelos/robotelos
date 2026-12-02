@@ -50,6 +50,8 @@ The release at 6:05 raises a related problem. Open work can meet a record the ne
 
 There are three honest options. Open work finishes under the version recorded with it. It moves to the new rules through a checked handover that preserves the meaning of the request, your approval and how to verify the result. Or it stays unresolved with a stated reason, for someone to check. The third option beats failing the booking and discarding what the system knows.
 
+The claim query, the epoch check and the tests that freeze and kill engine processes are shown [in code](/blog/outlive-the-process/#how-robotelos-does-it) in the first article.
+
 ## What to check in your own agent
 
 - Does every worker turn have a lease, and does every write carry the number it was granted?
