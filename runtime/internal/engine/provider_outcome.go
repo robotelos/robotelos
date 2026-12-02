@@ -15,7 +15,7 @@ import (
 // interpretOutcome maps provider evidence into the operation states already
 // supported by the durable ledger. PENDING is deliberately not representable
 // until the ledger gains a durable wait/correlation state.
-func interpretOutcome(outcome ProviderOutcome, transportErr error) (json.RawMessage, string, string) {
+func interpretOutcome(outcome ProviderOutcome, transportErr error) (json.RawMessage, steps.OpState, string) {
 	switch outcome.Status {
 	case OutcomeApplied:
 		if strings.TrimSpace(outcome.EvidenceReference) == "" || !json.Valid(outcome.Result) {
@@ -43,7 +43,7 @@ func interpretOutcome(outcome ProviderOutcome, transportErr error) (json.RawMess
 	}
 }
 
-func typedOutcomeError(state, reason string) (refused bool, err error) {
+func typedOutcomeError(state steps.OpState, reason string) (refused bool, err error) {
 	switch state {
 	case steps.StateSucceeded:
 		return false, nil

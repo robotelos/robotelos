@@ -146,7 +146,7 @@ type op struct {
 	Key, Kind, Capability string
 	Input                 json.RawMessage
 	Digest, IdemKey       string
-	State                 string
+	State                 steps.OpState
 	Attempt               int
 	DispatchEpoch         int64
 	Result                json.RawMessage
@@ -160,7 +160,7 @@ type runState struct {
 	GoalID                    string
 	CreatedAt                 time.Time
 	Plan                      *taskplanner.Plan
-	Status                    string
+	Status                    RunStatus
 	Epoch, Progress, FactSeq  int64
 	Ops                       map[string]op
 	// Abandon is the person's command to stop the run, while the engine is not finished with it.
@@ -797,7 +797,7 @@ func (e *Engine) advanceOp(ctx context.Context, st *runState, o op) error {
 // applies only if the Operation still has the state and the attempt o was loaded with: a
 // result recorded meanwhile (record is a fact and not fenced) or another attempt makes the
 // decision stale, and errStale makes process read the run again.
-func (e *Engine) setState(ctx context.Context, st *runState, o op, state, errText string) error {
+func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.OpState, errText string) error {
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations SET state = $3, error = $4, updated_at = now()
@@ -814,7 +814,7 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state, errTex
 		return nil
 	})
 	if err == nil && (state == steps.StateFailed || state == steps.StateUnknown || state == steps.StateCancelled) {
-		e.tel.operation(ctx, o.Capability, strings.ToLower(state))
+		e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
 	}
 	return err
 }
@@ -932,7 +932,7 @@ func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, re
 	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts)
 }
 
-func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
@@ -989,7 +989,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("engine: commit record: %w", err)
 	}
-	e.tel.operation(ctx, o.Capability, strings.ToLower(state))
+	e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
 	if abandoned {
 		e.tel.lateResult(ctx, o.Capability)
 	}
@@ -1056,7 +1056,8 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		outcome, evidenceFound, lookupErr := typed.LookupOutcome(ctx, callFor(st, o, o.Attempt))
 		found, err = evidenceFound, lookupErr
 		if found {
-			var state, reason string
+			var reason string
+			var state steps.OpState
 			result, state, reason = interpretOutcome(outcome, lookupErr)
 			switch state {
 			case steps.StateSucceeded:

@@ -27,14 +27,17 @@ const (
 // ToolKindMCP is the kind of a pinned MCP tool: it says which tool provider runs a call.
 const ToolKindMCP = "mcp"
 
+// OpState is the state of an operation in the ledger.
+type OpState string
+
 // Operation states the message set refers to.
 const (
-	StateAuthorized  = "AUTHORIZED"
-	StateDispatching = "DISPATCHING"
-	StateUnknown     = "UNKNOWN"
-	StateSucceeded   = "SUCCEEDED"
-	StateFailed      = "FAILED"
-	StateCancelled   = "CANCELLED"
+	StateAuthorized  OpState = "AUTHORIZED"
+	StateDispatching OpState = "DISPATCHING"
+	StateUnknown     OpState = "UNKNOWN"
+	StateSucceeded   OpState = "SUCCEEDED"
+	StateFailed      OpState = "FAILED"
+	StateCancelled   OpState = "CANCELLED"
 )
 
 // Codes of a settled call and of a stop.
@@ -65,7 +68,7 @@ type Invoke struct {
 
 // Settled is the outcome of a call that is not sent.
 type Settled struct {
-	State  string
+	State  OpState
 	Reason string
 }
 
@@ -101,7 +104,7 @@ type Ledger struct{ Ops []Op }
 type Op struct {
 	Key        string
 	Capability string
-	State      string
+	State      OpState
 	Attempt    int
 	Result     json.RawMessage
 }

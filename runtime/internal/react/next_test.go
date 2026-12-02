@@ -17,7 +17,7 @@ var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", Tools: []Tool{{
 	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000,
 }}}
 
-func op(key, capability, state, result string) steps.Op {
+func op(key, capability string, state steps.OpState, result string) steps.Op {
 	o := steps.Op{Key: key, Capability: capability, State: state, Attempt: 1}
 	if result != "" {
 		o.Result = json.RawMessage(result)
@@ -72,7 +72,7 @@ func TestStepTenComesAfterStepNine(t *testing.T) {
 }
 
 func TestAnUnfinishedOperationIsAdvancedFirst(t *testing.T) {
-	for _, state := range []string{steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown} {
+	for _, state := range []steps.OpState{steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown} {
 		check(t, []steps.Op{
 			model("m1", requests(call("c1", "add"), call("c2", "add"))),
 			op("m1/t0", steps.ToolKindMCP, state, ""),
@@ -131,7 +131,7 @@ func TestAFailedAnswerStopsTheRun(t *testing.T) {
 // A key is idempotent: issuing it again would loop, so a foreign Operation stops.
 // check compares the whole request, so no Invoke or Emit comes back.
 func TestAForeignOperationUnderAToolKeyStopsTheRun(t *testing.T) {
-	for _, state := range []string{steps.StateSucceeded, steps.StateFailed} {
+	for _, state := range []steps.OpState{steps.StateSucceeded, steps.StateFailed} {
 		check(t, []steps.Op{
 			model("m1", requests(call("c1", "add"))),
 			op("m1/t0", "planner", state, ""),
@@ -140,7 +140,7 @@ func TestAForeignOperationUnderAToolKeyStopsTheRun(t *testing.T) {
 }
 
 func TestAForeignOperationUnderTheSayKeyStopsTheRun(t *testing.T) {
-	for _, state := range []string{steps.StateSucceeded, steps.StateFailed} {
+	for _, state := range []steps.OpState{steps.StateSucceeded, steps.StateFailed} {
 		check(t, []steps.Op{
 			model("m1", `{"text":"a"}`),
 			op("r/say/m1", "planner", state, ""),

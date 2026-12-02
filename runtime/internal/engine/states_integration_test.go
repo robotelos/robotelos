@@ -78,10 +78,10 @@ func TestStateConstantsMatchTheDatabaseChecks(t *testing.T) {
 		goValues      []string
 	}{
 		{"robotelos_engine_operations", "state", []string{
-			steps.StateAuthorized, steps.StateDispatching, steps.StateSucceeded,
-			steps.StateFailed, steps.StateUnknown, steps.StateCancelled,
+			string(steps.StateAuthorized), string(steps.StateDispatching), string(steps.StateSucceeded),
+			string(steps.StateFailed), string(steps.StateUnknown), string(steps.StateCancelled),
 		}},
-		{"robotelos_engine_runs", "status", []string{runRunning, runCompleted, runPaused, runCancelled}},
+		{"robotelos_engine_runs", "status", []string{string(runRunning), string(runCompleted), string(runPaused), string(runCancelled)}},
 		{"robotelos_engine_waits", "kind", []string{waitKindInput, waitKindApproval}},
 		{"robotelos_engine_waits", "status", []string{
 			waitOpen, waitResolved, waitExpired, waitCancelled, waitSuperseded,

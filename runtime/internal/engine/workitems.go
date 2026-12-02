@@ -77,7 +77,8 @@ func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]Work
 	for rows.Next() {
 		var w WorkItem
 		var rank int
-		var runStatus, request, objective, goalStatus string
+		var runStatus RunStatus
+		var request, objective, goalStatus string
 		var planned bool
 		if err := rows.Scan(&w.RunID, &rank, &runStatus, &request, &objective, &goalStatus, &planned); err != nil {
 			return nil, fmt.Errorf("engine: scan a work item: %w", err)
