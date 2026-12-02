@@ -34,9 +34,9 @@ Robotelos is Apache-2.0 software. You can run the whole platform yourself, and a
 - **Your models and tools.** Model providers and MCP servers are registered per account, so an organization decides which ones its agents may reach.
 - **No lock-in.** The contracts are open: the Harness contract (protobuf), the Control API and the Robotelos Conversation Protocol. Execution hosts and transports are replaceable.
 
-Which of this is built today, and which is a plan, is stated in the [documentation index](docs/README.md).
+Which of this is built today, and which is a plan, is stated on the [status page](https://robotelos.dev/docs/overview/status/).
 
-The project is under active development. Some areas are prototypes or plans, and the repository does not yet describe a complete, supported production installation. The [documentation index](docs/README.md) distinguishes implemented behavior from target designs and historical notes.
+The project is under active development. Some areas are prototypes or plans, and the repository does not yet describe a complete, supported production installation. The [documentation](https://robotelos.dev/docs/) distinguishes implemented behavior from target designs and historical notes.
 
 ## What the platform provides
 
@@ -52,7 +52,7 @@ The project is under active development. Some areas are prototypes or plans, and
 
 The diagram shows the layers of one platform, from your infrastructure at the bottom to the clients at the top.
 
-See the [current architecture](docs/architecture/README.md) and [protocol implementation status](docs/architecture/protocol-slices.md) for what is implemented today, and the [roadmap](site/content/docs/project/roadmap.md) for what comes next.
+See the [architecture](https://robotelos.dev/docs/concepts/architecture/) and the [status page](https://robotelos.dev/docs/overview/status/) for what is implemented today, and the [roadmap](https://robotelos.dev/docs/project/roadmap/) for what comes next.
 
 ## How Robotelos runs a fleet of runtimes
 
@@ -217,7 +217,7 @@ The [API documentation](api/openapi/README.md) explains the generated OpenAPI sp
 - [Web application setup](ui/README.md)
 - [Local stack and deployment](deploy/helm/README.md)
 - [Contribution guide](CONTRIBUTING.md)
-- [Security guidance](site/content/docs/operate/security.md) and [how to report a vulnerability](SECURITY.md)
+- [Security guidance](https://robotelos.dev/docs/operate/security/) and [how to report a vulnerability](SECURITY.md)
 
 Found a problem or have an idea? Open an issue in the repository. For a change, please read the applicable `AGENTS.md` instructions and the relevant canonical documents first.
 
