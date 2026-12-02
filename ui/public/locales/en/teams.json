@@ -63,7 +63,7 @@
   "inviteMembersErrorMessage": "The invitations could not be created. Please retry.",
   "pendingInvitesHeading": "Pending Invites",
   "pendingInvitesDescription": "Review and manage the invitations that have not been used yet.",
-  "searchMembersPlaceholder": "Find a member",
+  "searchMembersPlaceholder": "Search members",
   "createTeamErrorHeading": "The project could not be created.",
   "createTeamErrorMessage": "Creating your project failed. Please retry.",
   "searchInvitations": "Search Invitations",

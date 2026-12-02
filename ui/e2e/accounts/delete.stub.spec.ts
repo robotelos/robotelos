@@ -17,6 +17,8 @@ test("personal account deletion confirms email against the Control API", async (
       response.request().method() === "DELETE" &&
       response.url().includes("/api/v1/users/me/personal-account"),
   );
+  // After the erase the page signs the person out: the hidden form posts to the logout route and leaves the page.
+  const logout = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/auth/logout");
   await page.getByTestId("confirm-delete-account-button").click();
   const response = await deleteResponse;
   expect(response.ok()).toBeTruthy();
@@ -24,5 +26,5 @@ test("personal account deletion confirms email against the Control API", async (
   const patch = calls.find((call) => call.method === "DELETE" && call.path === "/api/v1/users/me/personal-account");
   expect(patch?.body).toMatchObject({ confirmEmail: "alex@example.test" });
 
-  await expect(page.getByTestId("delete-account-logout-form")).toHaveAttribute("action", "/auth/logout");
+  await logout;
 });

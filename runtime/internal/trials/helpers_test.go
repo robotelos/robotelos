@@ -98,7 +98,7 @@ type feed struct {
 	release   chan struct{}
 	mu        sync.Mutex
 	body      string
-	onRequest func(n int32)
+	onRequest atomic.Pointer[func(n int32)] // set with setOnRequest: a request may still be in flight when a test changes it
 }
 
 func newFeed(t *testing.T) *feed {
@@ -106,8 +106,8 @@ func newFeed(t *testing.T) *feed {
 	f := &feed{arrived: make(chan struct{}, 8), release: make(chan struct{}), body: `[]`}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := f.reqs.Add(1)
-		if f.onRequest != nil {
-			f.onRequest(n)
+		if cb := f.onRequest.Load(); cb != nil {
+			(*cb)(n)
 		}
 		if n == f.hangOn.Load() {
 			f.arrived <- struct{}{}
@@ -304,4 +304,13 @@ func openConversation(t *testing.T, tg e2e.Target, id string) *robotelos.Convers
 		t.Fatal(err)
 	}
 	return conv
+}
+
+// setOnRequest sets the hook run on every request; nil removes it.
+func (f *feed) setOnRequest(fn func(n int32)) {
+	if fn == nil {
+		f.onRequest.Store(nil)
+		return
+	}
+	f.onRequest.Store(&fn)
 }

@@ -23,16 +23,13 @@ test("management shell exposes Robotelos violet CSS tokens (not cyan)", async ({
   expect(sidebarBg).toMatch(/0b1020|11 16 32/);
 });
 
-test("sidebar wordmark uses violet gradient text", async ({ page }) => {
+test("sidebar wordmark is the Robotelos logo image", async ({ page }) => {
   await stub(page, { rollouts: fleetBoard });
   await page.goto(`/workspace/${ACCOUNT}/deployments`);
   const wordmark = page.locator('[data-sidebar="header"] a').first();
   await expect(wordmark).toBeVisible();
-  await expect(wordmark).toContainText("ROBOTELOS");
-  const gradient = await wordmark.locator("span").last().evaluate((el) => {
-    const s = getComputedStyle(el);
-    return `${s.backgroundImage} ${s.color}`;
-  });
-  expect(gradient).toMatch(/gradient|transparent/i);
-  expect(gradient).not.toMatch(/22d3ee|06b6d4/i);
+  // The wordmark is a pair of SVG images (light and dark theme), named by their alt text.
+  await expect(wordmark.getByRole("img", { name: "robotelos" })).toBeVisible();
+  const sources = await wordmark.locator("img").evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+  expect(sources).toContain("/brand/logo-wordmark-dark.svg");
 });

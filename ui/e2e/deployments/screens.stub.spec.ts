@@ -137,7 +137,10 @@ test("every state has a sentence: no agents, a failing control plane, an unknown
 test("the project navigation has a Deployments entry that is current on the board", async ({ page }) => {
   await stub(page, { rollouts: fleetBoard });
   await page.goto(`/workspace/${ACCOUNT}/deployments`);
-  const link = page.locator("[data-sidebar=menu-button]", { hasText: "Deployments" });
-  await expect(link).toHaveAttribute("data-active", "true");
+  // The workspace menu groups Deployments and Fleets under "Distribution"; the entry of the area is current, and so is
+  // Deployments in the menu of the area.
+  const area = page.locator("[data-sidebar=menu-button]", { hasText: "Distribution" });
+  await expect(area).toHaveAttribute("data-active", "true");
   await expect(page.locator("[data-sidebar=menu-button]", { hasText: "Agents" })).toHaveAttribute("data-active", "false");
+  await expect(page.getByRole("link", { name: "Deployments" }).first()).toHaveAttribute("aria-current", "page");
 });
