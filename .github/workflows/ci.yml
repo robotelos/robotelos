@@ -25,14 +25,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # corepack must provide pnpm before setup-node reads its cache directory.
-      - name: Enable pnpm
-        run: corepack enable
       - uses: actions/setup-node@v7
         with:
           node-version: "20.19"
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
+      # No setup-node pnpm cache: it resolves the store from the repository root, where the installs in ui/ and
+      # sdk/ do not put it, and its post step then fails the job.
+      - name: Enable pnpm
+        run: corepack enable
       # The UI imports the TypeScript client of the Control API, whose dist/ is not committed; build it before the
       # UI install, which copies it into ui/node_modules.
       - name: Build the Control API client
