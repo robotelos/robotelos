@@ -6,6 +6,7 @@ package dashboards_test
 import (
 	"bytes"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -327,21 +328,53 @@ type realmClients struct {
 	Clients []realmClient `json:"clients"`
 }
 
-// clientsWithPort lists the clients other than Grafana's that register the port in a redirect URI or a web origin.
+// clientsWithPort lists the clients other than Grafana's that register the port in a redirect URI or a web origin, on
+// a loopback host (127.0.0.1 or localhost, which a browser treats alike). The URI is parsed: 33300 is not 3330.
 func clientsWithPort(doc realmClients, port string) []string {
 	var ids []string
 	for _, c := range doc.Clients {
 		if c.ClientID == grafanaClientID {
 			continue
 		}
-		for _, u := range slices.Concat(c.RedirectURIs, c.WebOrigins) {
-			if strings.HasPrefix(u, "http://127.0.0.1:"+port) && (len(u) == len("http://127.0.0.1:"+port) || u[len("http://127.0.0.1:"+port)] == '/') {
-				ids = append(ids, c.ClientID)
-				break
+		for _, raw := range slices.Concat(c.RedirectURIs, c.WebOrigins) {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") || u.Port() != port {
+				continue
 			}
+			ids = append(ids, c.ClientID)
+			break
 		}
 	}
 	return ids
+}
+
+// The check on Grafana's port must bite on every spelling of a loopback origin and must not trip on a longer port.
+func TestClientsWithPortMatchesLoopbackHostsAndWholePorts(t *testing.T) {
+	for _, tc := range []struct {
+		name, uri string
+		want      []string
+	}{
+		{"loopback address", "http://127.0.0.1:3330", []string{"c"}},
+		{"loopback address with a path", "http://127.0.0.1:3330/auth/callback", []string{"c"}},
+		{"localhost", "http://localhost:3330", []string{"c"}},
+		{"localhost with a wildcard path", "http://localhost:3330/*", []string{"c"}},
+		{"a longer port", "http://127.0.0.1:33300", nil},
+		{"a longer port on localhost", "http://localhost:33300/x", nil},
+		{"another port", "http://localhost:3300", nil},
+		{"another host", "http://example.test:3330", nil},
+		{"a host that only starts like it", "http://localhost.example.test:3330", nil},
+		{"no port", "http://localhost", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := realmClients{Clients: []realmClient{
+				{ClientID: grafanaClientID, RedirectURIs: []string{tc.uri}},
+				{ClientID: "c", WebOrigins: []string{tc.uri}},
+			}}
+			if got := clientsWithPort(doc, "3330"); !slices.Equal(got, tc.want) {
+				t.Errorf("clientsWithPort(%s) = %v, want %v", tc.uri, got, tc.want)
+			}
+		})
+	}
 }
 
 // The dashboards and the rules are provisioned separately: a folder name in both makes two folders

@@ -260,12 +260,14 @@ for realm in "${root}/deploy/dev/keycloak/robotelos-realm.json" "${control}/file
   client="$(awk '/"clientId": "robotelos-grafana"/{f=1} f&&/"clientId": "robotelos-cli"/{exit} f' "${realm}")"
   for want in '"publicClient": false' '"standardFlowEnabled": true' '"directAccessGrantsEnabled": false' \
     '"implicitFlowEnabled": false' '"serviceAccountsEnabled": false' '"http://127\.0\.0\.1:3330/login/generic_oauth"' \
-    '"http://127\.0\.0\.1:3330"' '"basic",' '"profile",'; do
+    '"http://127\.0\.0\.1:3330"' '"basic",' '"profile",' \
+    '^ +"email"$'; do
     has "${client}" "${want}" || fail "the realm's robotelos-grafana client has no ${want} (${realm})"
   done
   has "${client}" '"secret"' && fail "the realm holds a secret for robotelos-grafana"
+  grep -B1 '"clientId": "robotelos-grafana"' "${realm}" | grep -q '"id": "5a0e6c1b-0c2d-4f0a-9d11-0000000000b1",' || fail "the realm's robotelos-grafana client has no pinned id (${realm})"
 done
-pass "the development realm has the robotelos-grafana client: confidential, standard flow only, no secret"
+pass "the development realm has the robotelos-grafana client: confidential, standard flow only, the email scope, a pinned id (the install script sets the secret by it), no secret"
 for rendered in "${c}" "${gw}"; do
   has "${rendered}" 'OTEL_' && fail "a chart exports telemetry without being asked to"
 done
