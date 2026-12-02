@@ -148,6 +148,7 @@ type cliEnv struct {
 	mcp         *fakeMcpServers
 	agents      *fakeAgents
 	voices      *fakeVoices
+	personas    *fakePersonas
 	intake      *fakeIntake
 	getenv      func(string) string
 	deps        deps
@@ -181,6 +182,8 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	controlplanev1.RegisterAgentsServer(server, agents)
 	voices := &fakeVoices{}
 	controlplanev1.RegisterVoiceCatalogServer(server, voices)
+	personas := &fakePersonas{}
+	controlplanev1.RegisterPersonasServer(server, personas)
 	intake := newFakeIntake(t)
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -202,7 +205,7 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	}
 	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": testToken}
 	return &cliEnv{
-		credentials: credentials, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, voices: voices, intake: intake, config: config, address: listener.Addr().String(), getenv: func(k string) string { return values[k] },
+		credentials: credentials, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, voices: voices, personas: personas, intake: intake, config: config, address: listener.Addr().String(), getenv: func(k string) string { return values[k] },
 		deps: deps{store: cliauth.NewMemoryStore()},
 	}
 }

@@ -118,3 +118,13 @@ To measure the judge against people, label runs of stored reports and compare:
 - `robotelos test regrade DIR --baseline FILE` refuses such a job too, before it writes a regrade; `regrade` without `--baseline` still works.
 - `--baseline` refuses a report with the mark.
 - Jobs and reports written before the mark was stored carry none, so a cancelled one among them is not recognised by it.
+
+## Personas of your account
+
+`--persona account:NAME` plays every spec with the persona of that exact name in your account; `--persona account:hesitant,account:eager,as-written` mixes account personas, files and `as-written` in one list (`robotelos test run` only; `robotelos-e2e` refuses it).
+
+- The account is `--account ID`, else your active account (`robotelos account use`). The persona is read with the login of the CLI, once, before the target is contacted and before any job file is written; the connection is closed before the run. Nothing of the login goes into the job or the output.
+- The name must match exactly (case included). The server searches a part of a name or of a description, so `hesitant` does not find `very hesitant`. No match, or two (a team and a personal persona of one name that you can both see), is a usage error (exit 2); nothing is guessed. A missing right or an account you are not in is a usage error too. A persona called `as-written` cannot be used. A list cannot name an account persona whose name has a comma.
+- The stored persona becomes the same `PersonaSpec` a file has (id, owner, version, timestamps and scope dropped), checked like a file. Its digest is that of this spec, so team and personal copies of the same content have one digest.
+- `job.json` records `source` (`account`; `file` for files), `account_id`, `persona_id`, `version` and a `snapshot` of the spec. `resume` plays the snapshot, checks its digest and never asks the account or needs a login; a later edit of the stored persona does not change the job. `--account` is not a flag of `resume`; `--persona` may be repeated on `resume` only with the job's own entries. `diff` compares name and digest, so an edited persona is a different persona. A job written before this change (no `source`: a path is a file, none is `as-written`) still resumes.
+- `robotelos test regrade` reads names and digests from the job and needs neither the files nor the account.

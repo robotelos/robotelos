@@ -13,8 +13,11 @@ import (
 type MatrixPersona struct {
 	// Name is the persona's own name, or e2e.AsWritten.
 	Name string `json:"name"`
-	// Path is the persona file; empty: as-written. It is not compared: the digests are.
+	// Path is the persona file; empty: as-written, or a persona of an account. It is not compared: the digests are.
 	Path string `json:"path,omitempty"`
+	// AccountRef is set for a persona of an account, whose Name is the name that was asked for. A record with neither a source nor a
+	// Path is as-written.
+	AccountRef
 	// Specs is, by spec id, the persona file a spec is played with; a spec that is not in it is played with its inline persona.
 	Specs map[string]Persona `json:"specs,omitempty"`
 }
