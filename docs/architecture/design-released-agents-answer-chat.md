@@ -36,9 +36,9 @@ The goal of this slice: **a conversation with a released agent in `dev` answers 
 How:
 
 1. **Gateway resolves the agent id.** If the id is not one of the fixed agents, the server asks a resolver. The resolver admits the conversation (`configprovider.Provider.Admit`, environment from the gateway's configuration, `dev` in the nonprod install) and returns the agent for that conversation's pinned release. The first message of a conversation chooses and pins the release, later messages keep it, as `Admit` already does (`conversation_releases`).
-2. **A release agent** implements the protocol's `server.Agent` for one admitted release. Per turn it builds the model request from the release (instructions, personality, the conversation so far) and the reply streams back through the same path as `concierge`. The conversation records the release digest and variant it ran on.
+2. **A release agent** implements the protocol's `server.Agent` for one admitted release. Per turn it builds the model request from the release (instructions, personality, the conversation so far) and the reply streams back through the same path as `concierge`. The only record of which release a conversation ran on is its pin in `conversation_releases` (digest and variant); the turn itself carries no metadata.
 3. **The model** is resolved from the process's model configuration (`ROBOTELOS_MODELS_*`, Ollama in the kind install). The release names provider and model; if the process cannot serve that pair, the turn is refused with a clear message ("the model of this release is not available in this deployment"). A release with a non-empty `SecretRef` is refused the same way until credentials are designed (section 6).
-4. **Data database access.** The gateway gets a second pool on `robotelos_data` as a read-only login (new Helm secret key and grant). It reads only `serving_releases`, `compiled_releases` and writes `conversation_releases` (the pin), so the login needs insert on that table only.
+4. **Data database access.** The gateway gets a second pool on `robotelos_data` as a login that is a member of `robotelos_app` (new Helm secret key). That role can select from `serving_releases` and `compiled_releases` and select and insert on `conversation_releases` (the pin), all under row level security by account; it is not read-only, because the pin is written. No new migration is needed for the grants (checked in the migrations, not run).
 5. **Concierge stays.** The playground lists `concierge` and every released agent of the environment. Nothing changes for conversations with `concierge`.
 
 Not in this slice: tools and skills of a release, the `react` strategy, the engine acting for a release (`AgentAdmitter`), secrets, canary routing by claims beyond what `Admit` already does, production and Substrate.
@@ -51,10 +51,10 @@ Chat goes through the conversation protocol (MCoP) for every client, so the UI p
 
 | Case | Behaviour |
 |---|---|
-| No serving release for the agent in this environment | the turn is refused: "this agent is not deployed here" |
+| No serving release for the agent in this environment | the turn fails with the message "this agent is not deployed here": `Reply` returns a failed turn with that text and no error, because any other error shows the person only "The agent could not answer." (`server.go:643-647`) |
 | Release is not `goal_task` | refused (`ErrUnsupportedStrategy`) |
 | Release has a `SecretRef`, or an unreadable field (`Config.Unreadable`) | refused, never run with a default |
-| Model server down | the same circuit breaker as `concierge` (`models.IsOutage`) |
+| Model server or data database down | the error wraps `server.ErrAgentUnavailable`: the turn is released and tried again, behind the same circuit breaker as `concierge` (`models.IsOutage`) |
 | Control plane down | still answers: only the data database is read (ADR 0013) |
 | Rollout moves while a conversation is open | the conversation keeps its pinned release |
 
@@ -75,3 +75,7 @@ The release holds a reference, not a secret. The kind install has one process-wi
 ## 8. What is not verified
 
 The `Admit` and `RunTurn` code was read and is covered by its own tests, but it has never run in a binary. Whether the existing data-database roles can be given the narrow grants of section 3 without a new migration is not checked. The UI's behaviour on a refusal message is not checked.
+
+## 9. How the server finds a release agent
+
+The server looks an agent up in a fixed map at four places (creating a conversation, adding an agent, queueing replies, running a turn). Two of them run inside a store transaction that carries no account, so the lookup must do no I/O and must not use the caller's account (a guest from another account could be the caller). The proposal is a pure resolver: an agent id that is a UUID is a release agent, and the release agent admits the conversation inside `Reply`, using the conversation's own home account and its id from the event. A server without the resolver behaves as today.
