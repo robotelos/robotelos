@@ -143,11 +143,11 @@ keycloak_secret_verdict() { # secret
     "data-urlencode = \"client_secret=$1\"" | curl -K - -sS --max-time 20 || true)"
   case "${answer}" in
     *'"error":"unauthorized_client"'*'Invalid client'*) echo mismatch;;
-    *'"error":"unauthorized_client"'*) echo match;;
+    *'"error":"unauthorized_client"'*'not enabled to retrieve service account'*) echo match;;
     *) echo unknown;;
   esac
 }
-# Sets the secret on the client, trying for about 90 s (Keycloak may still be starting), and proves it.
+# Sets the secret on the client, trying up to 30 times, 3 s apart (Keycloak may still be starting; each try can take longer when it hangs), and proves it.
 keycloak_ensure_grafana_secret() { # secret
   local token code try
   for try in $(seq 1 30); do
@@ -278,7 +278,7 @@ up)
   if [ "${sso_on}" = true ]; then
     say "Grafana's sign-in with Keycloak (the secret of the client robotelos-grafana)"
     kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-keycloak --timeout=180s
-    keycloak_ensure_grafana_secret "${sso_secret}" || fail "Keycloak (${keycloak_url}) did not take the secret of the client robotelos-grafana in 90 s, or does not answer with it"
+    keycloak_ensure_grafana_secret "${sso_secret}" || fail "Keycloak (${keycloak_url}) did not take the secret of the client robotelos-grafana in 30 tries, or does not answer with it"
     pass "Keycloak holds the secret of the client robotelos-grafana"
     # Grafana reads the secret only when its pod starts: a pod of an earlier run with another secret needs a new start.
     if [ -n "${sso_secret_before}" ] && [ "${sso_secret_before}" != "${sso_secret}" ]; then
