@@ -174,6 +174,9 @@ func TestJobUsesTheWorkersURLWithoutAnAssignmentURL(t *testing.T) {
 func TestFinishedAndFailedJobsAreReported(t *testing.T) {
 	var n atomic.Int32
 	h := start(t, func(o *agent.Options) {
+		// The fast timings would drop the connection on a loaded runner, and the worker would then
+		// report on a new connection this test does not read.
+		o.Timing.PongTimeout, o.Timing.Assignment = 10*time.Second, 10*time.Second
 		o.Run = func(_ context.Context, _ *agent.Job) error {
 			switch n.Add(1) {
 			case 1:
