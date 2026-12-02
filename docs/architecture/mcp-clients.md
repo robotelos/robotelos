@@ -85,6 +85,20 @@ claude mcp add --transport http robotelos http://127.0.0.1:8791/mcp
 # then run /mcp in Claude Code and sign in to robotelos
 ```
 
+These commands are for a server that listens on loopback without TLS. The server of the local kind install
+(`scripts/k8s-install.sh up`) listens with TLS and a self-signed certificate, so a plain `http://` address fails with
+"Client sent an HTTP request to an HTTPS server". There, register the `https://` address and start the client with the
+certificate authority the install wrote:
+
+```text
+claude mcp remove robotelos
+claude mcp add --transport http robotelos https://127.0.0.1:8791/mcp
+# start Claude Code with NODE_EXTRA_CA_CERTS=<repository>/.k8s-install/mcp-ca.crt, then run /mcp and sign in
+```
+
+`add` does not overwrite an entry of the same name, hence the `remove`. The sign-in goes to Keycloak at
+`keycloak.robotelos.localhost:8081`, which the browser has to resolve (`*.localhost` names normally resolve to loopback).
+
 Each client registers itself on first use, opens the browser for sign-in and consent, and keeps its token. A client that
 registered shows up as a client of the realm in Keycloak (the platform administration page for MCP OAuth clients lists
 them).
