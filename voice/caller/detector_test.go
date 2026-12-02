@@ -12,8 +12,8 @@ import (
 	"github.com/robotelos/robotelos/voice/caller"
 )
 
-func loud(n int) []int16 {
-	p := make([]int16, n)
+func loud() []int16 {
+	p := make([]int16, 160)
 	for i := range p {
 		p[i] = 8000
 	}
@@ -27,7 +27,7 @@ func TestTheDetectorFindsWhenTheAgentStartedAndStoppedSpeaking(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		start := time.Now()
 		for time.Since(start) < 200*time.Millisecond {
-			d.Feed(loud(160), time.Now())
+			d.Feed(loud(), time.Now())
 			time.Sleep(10 * time.Millisecond)
 		}
 		for time.Since(start) < 600*time.Millisecond {
@@ -62,7 +62,7 @@ func TestTheDetectorReportsSilenceWithinTheWindow(t *testing.T) {
 
 func TestSpeechBeforeTheReferenceTimeDoesNotCount(t *testing.T) {
 	d := caller.NewDetector(1500, 50*time.Millisecond)
-	d.Feed(loud(160), time.Now()) // the agent still talking from the turn before
+	d.Feed(loud(), time.Now()) // the agent still talking from the turn before
 	time.Sleep(120 * time.Millisecond)
 	d.Feed(make([]int16, 160), time.Now())
 	_, ok, _ := d.Wait(t.Context(), time.Now(), 150*time.Millisecond)
@@ -82,7 +82,7 @@ func TestSpeechThatNeverEndsInTheWindowIsReportedAsFarAsItWent(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				d.Feed(loud(160), time.Now())
+				d.Feed(loud(), time.Now())
 				time.Sleep(10 * time.Millisecond)
 			}
 		}
@@ -107,7 +107,7 @@ func TestWaitingForTheAgentToSpeakReturnsTheStretchGoingOnOrTheNextOne(t *testin
 		d := caller.NewDetector(1500, time.Second)
 		start := time.Now().Add(-3 * time.Second)
 		for at := start; at.Before(time.Now()); at = at.Add(500 * time.Millisecond) {
-			d.Feed(loud(160), at)
+			d.Feed(loud(), at)
 		}
 		began := time.Now()
 		got, ok, err := d.AwaitSpeaking(t.Context(), 5*time.Second)
@@ -120,12 +120,12 @@ func TestWaitingForTheAgentToSpeakReturnsTheStretchGoingOnOrTheNextOne(t *testin
 	})
 	t.Run("the next one, not one that is over", func(t *testing.T) {
 		d := caller.NewDetector(1500, 100*time.Millisecond)
-		d.Feed(loud(160), time.Now().Add(-time.Second))
+		d.Feed(loud(), time.Now().Add(-time.Second))
 		next := make(chan time.Time, 1)
 		timer := time.AfterFunc(100*time.Millisecond, func() {
 			at := time.Now()
 			next <- at
-			d.Feed(loud(160), at)
+			d.Feed(loud(), at)
 		})
 		defer timer.Stop()
 		got, ok, err := d.AwaitSpeaking(t.Context(), 5*time.Second)

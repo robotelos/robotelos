@@ -239,7 +239,13 @@ func TestAMarkEndsWithTheCall(t *testing.T) {
 			srv := serveCaller(t, c)
 			status := make(chan int, 1)
 			go func() {
-				resp, err := http.Post(srv.URL+"/v1/calls/"+call.ID+"/mark", "application/json", bytes.NewBufferString(`{"after_ms":60000}`))
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/calls/"+call.ID+"/mark", bytes.NewBufferString(`{"after_ms":60000}`))
+				if err != nil {
+					status <- 0
+					return
+				}
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
 					status <- 0
 					return
