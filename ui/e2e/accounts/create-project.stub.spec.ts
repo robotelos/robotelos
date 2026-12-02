@@ -23,7 +23,7 @@ test("a project is created from the account selector and then opened", async ({ 
   await dialog.getByRole("button", { name: "Create the project" }).click();
 
   // The new project is created by name only, becomes the active one, and is opened.
-  await expect(page).toHaveURL(new RegExp(`/workspace/${CREATED}/deployments`));
+  await expect(page).toHaveURL(new RegExp(`/workspace/${CREATED}/agents`));
   expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/accounts", "POST /api/v1/users/me/active-account"]);
   expect(calls[0]!.body).toEqual({ name: "Contoso" });
   expect(calls[1]!.body).toEqual({ accountId: CREATED });
@@ -54,7 +54,7 @@ test("a refusal of the Control API is shown in the dialog, which stays open", as
   await dialog.getByLabel("Project name").fill("Contoso");
   await dialog.getByRole("button", { name: "Create the project" }).click();
 
-  await expect(dialog.getByText("Sorry, we couldn't create your Project.")).toBeVisible();
+  await expect(dialog.getByText("The project could not be created.")).toBeVisible();
   await expect(dialog.getByText("account could not be created")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/workspace/${ACCOUNT}/members`));
 });
@@ -66,7 +66,7 @@ test("in German the dialog speaks German", async ({ page, context, baseURL }) =>
 
   await openAccountSelector(page, "Projekt wechseln");
   await page.getByRole("button", { name: "Neues Projekt" }).click();
-  const dialog = page.getByRole("dialog", { name: "Projekt erstellen" });
+  const dialog = page.getByRole("dialog", { name: "Projekt einrichten" });
   await expect(dialog.getByLabel("Projektname")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeVisible();
 });
