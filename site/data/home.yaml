@@ -5,10 +5,11 @@
 # Maturity badges refer to keys in data/maturity.yaml.
 
 hero:
-  eyebrow: "Open-source cloud-native agent infrastructure"
-  title_lead: "Durable agents."
-  title_accent: "Connected experiences."
-  lead: "Build, run and connect AI agents that keep working across interruptions, devices and distributed environments."
+  eyebrow: "Open-source goal-driven agent infrastructure"
+  title_lead: "Goal-driven agents."
+  title_accent: "Durable. Connected."
+  lead: "Robotelos brings the way robots pursue goals to AI agents: plan the tasks, act, check what actually happened, adjust. The work keeps going across interruptions, devices and distributed environments."
+  name_note: { term: "Robotelos", text: "robotics + telos (τέλος), the ancient Greek word for goal or purpose. From robotics it takes plans, tasks, behavior and observed results; telos gives them a direction." }
   primary: { label: "Get Started", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Explore the Platform", url: "platform/" }
   status: "Pre-release"

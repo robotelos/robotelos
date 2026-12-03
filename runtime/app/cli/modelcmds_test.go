@@ -64,6 +64,9 @@ func (f *fakeModels) reset() {
 }
 
 func storedModel(id string) *controlplanev1.Model {
+	if id == "local-none" {
+		return &controlplanev1.Model{Id: id, Name: "local", ModelType: "chat", Provider: "ollama", ProviderModelId: "llama3", AuthStrategy: "none", IsActive: true, Version: 1}
+	}
 	cfg, _ := structpb.NewStruct(map[string]any{"baseURL": "https://x.test"})
 	window := int32(1000)
 	return &controlplanev1.Model{
@@ -550,5 +553,37 @@ func TestCredentialLinkPrintsOnlyTheAddressOnStandardOutput(t *testing.T) {
 	var body map[string]any
 	if err != nil || json.Unmarshal([]byte(raw), &body) != nil || body["secretRef"] != "secret://models/m1" || body["url"] == nil {
 		t.Fatalf("json = %s, err = %v", raw, err)
+	}
+}
+
+func TestCreateAcceptsOllamaWithNoneAndRefusesOtherPairingsBeforeAnyRPC(t *testing.T) {
+	e := newCLIEnv(t)
+	if _, stderr, err := e.run("model", "create", "a1", "--name", "local", "--provider", "ollama", "--provider-model-id", "llama3", "--auth-strategy", "none"); err != nil {
+		t.Fatalf("create ollama/none: %v (%s)", err, stderr)
+	}
+	if _, spec := e.models.snapshot(); spec == nil || spec.GetProvider() != "ollama" || spec.GetAuthStrategy() != "none" || spec.GetAuthConfig() != nil {
+		t.Fatalf("spec = %v, want ollama/none without an auth config", spec)
+	}
+	for name, pair := range map[string][2]string{"none with openai": {"openai", "none"}, "ollama with api_key": {"ollama", "api_key"}} {
+		e.models.reset()
+		_, _, err := e.run("model", "create", "a1", "--name", "n", "--provider", pair[0], "--provider-model-id", "x", "--auth-strategy", pair[1])
+		if err == nil || !strings.Contains(err.Error(), "ollama") {
+			t.Errorf("%s: err = %v, want a usage error naming ollama", name, err)
+		}
+		if got, _ := e.models.snapshot(); len(got) != 0 {
+			t.Errorf("%s reached the API: %v", name, got)
+		}
+	}
+}
+
+func TestSetCredentialRefusesAModelThatTakesNoCredentialBeforeTheIntake(t *testing.T) {
+	e := newCLIEnv(t)
+	e.with(map[string]string{"KEY": "sk-for-nothing"})
+	_, stderr, err := e.run("model", "set-credential", "a1", "local-none", "--credential-env", "KEY")
+	if err == nil || !strings.Contains(err.Error(), "takes no credential") || strings.Contains(err.Error()+stderr, "sk-for-nothing") {
+		t.Fatalf("set-credential for a none model = %v (%s), want a refusal that says so", err, stderr)
+	}
+	if hits, _ := e.intake.seen(); len(hits) != 0 {
+		t.Fatalf("the intake was reached: %v", hits)
 	}
 }

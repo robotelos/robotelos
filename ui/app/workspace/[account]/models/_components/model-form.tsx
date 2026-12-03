@@ -35,6 +35,7 @@ import {
   stringifyLabels,
 } from '~/components/labels/labels-field.utils';
 
+import { authStrategyForProvider } from '../_lib/model-form-state';
 import {
   canonicalizeAuthConfigForSubmit,
   getAuthConfigStringValue,
@@ -50,9 +51,10 @@ export interface ModelFormData {
     | 'google'
     | 'aws'
     | 'huggingface'
-    | 'cohere';
+    | 'cohere'
+    | 'ollama';
   model_id: string;
-  auth_strategy: 'api_key' | 'iam' | 'service_account' | 'oauth';
+  auth_strategy: 'api_key' | 'iam' | 'service_account' | 'oauth' | 'none';
   auth_config: Record<string, unknown>;
   labels?: Record<string, string>;
   is_active: boolean;
@@ -217,6 +219,10 @@ export function ModelForm({
                   setFormData((prev) => ({
                     ...prev,
                     provider: value as ModelFormData['provider'],
+                    auth_strategy: authStrategyForProvider(
+                      value,
+                      prev.auth_strategy,
+                    ) as ModelFormData['auth_strategy'],
                   }))
                 }
               >
@@ -230,6 +236,7 @@ export function ModelForm({
                   <SelectItem value="google">Google</SelectItem>
                   <SelectItem value="aws">AWS Bedrock</SelectItem>
                   <SelectItem value="cohere">Cohere</SelectItem>
+                  <SelectItem value="ollama">Ollama</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -354,64 +361,75 @@ export function ModelForm({
           <CardDescription>{t('authConfigDescription')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Ollama needs no credential and no URL: the server address is gateway configuration. */}
+          {formData.auth_strategy === 'none' && (
+            <p className="text-sm text-muted-foreground" id="no-credential-note">
+              {t('noCredentialNote')}
+            </p>
+          )}
+
           {/* API Key */}
-          <div className="space-y-2">
-            <Label htmlFor="apiKey">{t('apiKey')}</Label>
-            <div className="relative">
-              <Input
-                id="apiKey"
-                type={showApiKey ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={getAuthConfigValue('apiKey')}
-                onChange={(e) =>
-                  handleAuthConfigChange('apiKey', e.target.value)
-                }
-                placeholder={
-                  initialData ? t('apiKeyKeep', { defaultValue: 'Leave empty to keep the stored key' }) : 'sk-...'
-                }
-                required={!initialData}
-                className="pr-20"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="absolute top-1/2 right-1 -translate-y-1/2 text-xs"
-                onClick={() => setShowApiKey((prev) => !prev)}
-              >
-                {showApiKey
-                  ? t('hide', { defaultValue: 'Hide' })
-                  : t('show', { defaultValue: 'Show' })}
-              </Button>
+          {formData.auth_strategy !== 'none' && (
+            <div className="space-y-2">
+              <Label htmlFor="apiKey">{t('apiKey')}</Label>
+              <div className="relative">
+                <Input
+                  id="apiKey"
+                  type={showApiKey ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={getAuthConfigValue('apiKey')}
+                  onChange={(e) =>
+                    handleAuthConfigChange('apiKey', e.target.value)
+                  }
+                  placeholder={
+                    initialData ? t('apiKeyKeep', { defaultValue: 'Leave empty to keep the stored key' }) : 'sk-...'
+                  }
+                  required={!initialData}
+                  className="pr-20"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute top-1/2 right-1 -translate-y-1/2 text-xs"
+                  onClick={() => setShowApiKey((prev) => !prev)}
+                >
+                  {showApiKey
+                    ? t('hide', { defaultValue: 'Hide' })
+                    : t('show', { defaultValue: 'Show' })}
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Base URL (for proxies/gateways) */}
-          <div className="space-y-2">
-            <Label htmlFor="baseURL">{t('baseURL')}</Label>
-            <Input
-              id="baseURL"
-              type="url"
-              autoComplete="off"
-              value={getAuthConfigValue('baseURL')}
-              onChange={(e) =>
-                handleAuthConfigChange('baseURL', e.target.value, {
-                  removeIfEmpty: true,
-                })
-              }
-              placeholder={
-                formData.provider === 'azure'
-                  ? 'https://my-resource.openai.azure.com/openai/v1'
-                  : 'https://gateway.example.com/v1'
-              }
-            />
-            <p className="text-xs text-muted-foreground">
-              {t('baseURLHint', {
-                defaultValue:
-                  'Optional: Use to point to a proxy, gateway, or custom endpoint',
-              })}
-            </p>
-          </div>
+          {formData.provider !== 'ollama' && (
+            <div className="space-y-2">
+              <Label htmlFor="baseURL">{t('baseURL')}</Label>
+              <Input
+                id="baseURL"
+                type="url"
+                autoComplete="off"
+                value={getAuthConfigValue('baseURL')}
+                onChange={(e) =>
+                  handleAuthConfigChange('baseURL', e.target.value, {
+                    removeIfEmpty: true,
+                  })
+                }
+                placeholder={
+                  formData.provider === 'azure'
+                    ? 'https://my-resource.openai.azure.com/openai/v1'
+                    : 'https://gateway.example.com/v1'
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                {t('baseURLHint', {
+                  defaultValue:
+                    'Optional: Use to point to a proxy, gateway, or custom endpoint',
+                })}
+              </p>
+            </div>
+          )}
 
           {/* API mode (Chat Completions vs Responses) — only OpenAI/Azure expose
               both surfaces. The Responses API is required for reasoning models to

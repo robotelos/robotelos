@@ -75,7 +75,13 @@ const server = createServer((request, response) => {
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8");
-      const body = raw ? JSON.parse(raw) : {};
+      // A form post (the logout of a page that signed the person out) is not JSON; it must not stop this server.
+      let body = {};
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        return send(400, { code: 3, message: "the body is not JSON" });
+      }
       if (url.pathname === `/api/v1/accounts/${ACCOUNT}/prompts`) return send(200, { prompt: { id: "p-new", versionId: "pv-new" } });
       if (url.pathname === "/api/v1/users/me/personal-account" && request.method === "PATCH") {
         const personal = ACCOUNTS.find((account) => account.isPersonalAccount);
