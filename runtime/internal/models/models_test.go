@@ -132,6 +132,37 @@ func TestTheInterpreterGetsItsPromptTheRenderedTurnAndAnAnswerLimitedToItsSchema
 	}
 }
 
+// Only dates are open: the schema offers the day and not the time, so that the model cannot write a time to a date (which the engine refuses).
+func TestTheOllamaSchemaHasNoTimeWhileOnlyDatesAreOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields []interaction.OpenField
+		time   bool
+	}{
+		{"only a date", []interaction.OpenField{{Field: "date", Format: "date"}}, false},
+		{"a date beside a plain field", []interaction.OpenField{{Field: "date", Format: "date"}, {Field: "time"}}, true},
+		{"a local date-time", []interaction.OpenField{{Field: "at", Format: "local-date-time"}}, true},
+	} {
+		o := newOllama(t, interpretation)
+		m := open(t, o)
+		if _, err := m.Interpreter().Infer(context.Background(), interaction.Request{SystemPrompt: "s", TurnText: "t", OpenFields: tc.fields}); err != nil {
+			t.Fatal(err)
+		}
+		schema, _ := o.chat(t)["format"].(map[string]any)
+		acts, _ := schema["properties"].(map[string]any)["acts"].(map[string]any)
+		item, _ := acts["items"].(map[string]any)
+		values, _ := item["properties"].(map[string]any)["values"].(map[string]any)
+		value, _ := values["items"].(map[string]any)
+		props, _ := value["properties"].(map[string]any)
+		if _, has := props["time"]; has != tc.time {
+			t.Errorf("%s: time member %v, want %v", tc.name, has, tc.time)
+		}
+		if _, has := props["day"]; !has {
+			t.Errorf("%s: no day member", tc.name)
+		}
+	}
+}
+
 func TestTheNarratorGetsItsFactsAndAnAnswerLimitedToMessagesWithAsserts(t *testing.T) {
 	o := newOllama(t, `{"text":"Hi!","asserts":[{"kind":"REPLY","fact":"f1"}]}`)
 	m := open(t, o)
