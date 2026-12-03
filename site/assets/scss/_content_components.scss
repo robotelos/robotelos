@@ -773,7 +773,7 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
     box-shadow: none;
     justify-self: end;
     width: 100%;
-    max-width: 600px;
+    max-width: 740px;
   }
 
   .xp {
@@ -783,9 +783,21 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
     overflow: visible;
   }
 
+  // Hover or focus a layer: it lifts, the rest recede.
+  .xp-part {
+    transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.25s ease;
+    cursor: default;
+  }
+
+  @media (hover: hover) {
+    .xp:has(.xp-part:hover) .xp-part:not(:hover) { opacity: 0.38; }
+    .xp .xp-part:hover { transform: translateY(-8px); }
+    .xp .xp-part:hover .xp-label text[data-role="name"] { fill: #fff; }
+  }
+
   @media (max-width: 600px) {
-    .xp-label text { font-size: 24px; }
-    .xp-label .xp-mono { display: none; }
+    .xp-label text[data-role="name"] { font-size: 26px; }
+    .xp-label .xp-mono { font-size: 15px; }
   }
 
   .xp-mono,

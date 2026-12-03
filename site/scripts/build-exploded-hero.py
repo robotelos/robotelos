@@ -216,8 +216,8 @@ def build():
             f'<g class="xp-label" data-role="label">'
             f'<circle cx="{rx:g}" cy="{ly:g}" r="2" fill="{ACCENT if focal else STROKE}"/>'
             f'<line data-role="leader" x1="{rx + 6:g}" y1="{ly:g}" x2="{label_x - 12:g}" y2="{ly:g}" stroke="{accent}" stroke-width="0.8"/>'
-            f'<text data-role="name" x="{label_x}" y="{ly - 2:g}" fill="{INK}" font-size="16" font-weight="600">{name}</text>'
-            f'<text x="{label_x}" y="{ly + 15:g}" fill="{ACCENT if focal else MUTED}" class="xp-mono" font-size="10" letter-spacing="0.08em">{sub}</text>'
+            f'<text data-role="name" x="{label_x}" y="{ly - 4:g}" fill="{INK}" font-size="21" font-weight="600">{name}</text>'
+            f'<text x="{label_x}" y="{ly + 17:g}" fill="{ACCENT if focal else MUTED}" class="xp-mono" font-size="12" letter-spacing="0.03em">{sub}</text>'
             f"</g>"
         )
         body.append(
@@ -228,18 +228,18 @@ def build():
 
     # One bracket groups the three layers Robotelos provides.
     focal_ys = [iso(W, 0, zs[i] + PARTS[i][3] / 2)[1] for i, part in enumerate(PARTS) if part[4]]
-    bx = label_x + 222
+    bx = label_x + 246
     by0, by1 = min(focal_ys) - 24, max(focal_ys) + 26
     mid = (by0 + by1) / 2
     body.append(
         f'<g class="xp-bracket" data-role="bracket">'
         f'<path d="M{bx - 8:g} {by0:g} L{bx:g} {by0:g} L{bx:g} {by1:g} L{bx - 8:g} {by1:g}" fill="none" stroke="{ACCENT}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
-        f'<text x="{bx + 20:g}" y="{mid:g}" transform="rotate(90 {bx + 20:g} {mid:g})" text-anchor="middle" fill="{ACCENT}" class="xp-mono" font-size="12" font-weight="600" letter-spacing="0.2em">PROVIDED BY ROBOTELOS</text>'
+        f'<text x="{bx + 20:g}" y="{mid:g}" transform="rotate(90 {bx + 20:g} {mid:g})" text-anchor="middle" fill="{ACCENT}" class="xp-mono" font-size="13" font-weight="600" letter-spacing="0.2em">PROVIDED BY ROBOTELOS</text>'
         f"</g>"
     )
 
     x_min = OX - D - 24
-    x_max = label_x + 272 + 36
+    x_max = label_x + 300 + 36
     y_top = iso(0, 0, top_z + PARTS[-1][3])[1] - 32
     y_bot = iso(W, D, 0)[1] + 24
     vb = f"{x_min:g} {y_top:g} {x_max - x_min:g} {y_bot - y_top:g}"
