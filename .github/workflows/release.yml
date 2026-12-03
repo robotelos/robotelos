@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# The release workflow (ADR 0037, plan R5.7). This file holds the part that can be tested before it is merged (task W7a):
-# the dry run, and the gate that requires a green ci and license run on the commit. The real release job (preflight,
-# the `release` environment, the tag, GoReleaser without --snapshot, signing, smoke test, publishing) is NOT built yet
-# (W7b). Every action is pinned by commit; the comment names the version, which is the one ci.yml uses.
+# The release workflow (ADR 0037, plan R5.7). Jobs: the dry run, the gate that requires a green ci and license run on
+# the commit, the check of the protected environment, and the real release job (W7b2a: preflight, the `release`
+# environment, the tag, GoReleaser without --snapshot, signing, provenance). The real run ends with a DRAFT GitHub
+# release; nothing publishes it (the smoke test and the publish step are W7b2b, not built). Every action is pinned by
+# commit; the comment names the version. Nothing of the real release jobs ran yet: the first real run is the first
+# release candidate (plan R5.12).
 name: release
 
 on:
@@ -15,7 +17,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Build a snapshot and publish nothing (the real release is not built yet)"
+        description: "On: build a snapshot and publish nothing. Off: a real release (tag, images, signatures, a DRAFT GitHub release)"
         required: true
         type: boolean
         default: true
@@ -122,8 +124,169 @@ jobs:
             fi
           done
           exit "$failed"
-      - name: not-built-yet
-        if: ${{ !inputs.dry_run }}
+
+  # Only for a real release run from main. Fails unless the environment `release` has at least one required reviewer
+  # (plan R5.1): without one, the approval that guards the tag would be no approval. The condition is spelled out in
+  # full: on a pull request inputs.dry_run is empty, so `!inputs.dry_run` alone would be true there.
+  check-environment:
+    name: check the release environment
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require at least one required reviewer on the environment release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-check-environment.sh "$GITHUB_REPOSITORY"
+
+  # The real release (plan R5.7). Order: login -> flags -> preflight -> tag -> GoReleaser -> digests -> signatures ->
+  # provenance. It ends with a DRAFT release; nobody publishes it by hand (MAINTAINERS.md). A failure after the tag
+  # leaves the tag: the next version is used.
+  release:
+    name: release (tag, images, signatures)
+    needs: [gate, check-environment, dryrun]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # The tool setup of the job dryrun (release-env.sh runs scripts/buildversion with go run, the GoReleaser hook
+      # runs go-licenses, the sboms need syft), then cosign.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # The login comes BEFORE the preflight: its image check trusts a "not found" only from a logged-in docker.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Preflight
+        env:
+          GHCR_AUTHENTICATED: "true"
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-preflight.sh "$RELEASE_VERSION"
+      # The checkout keeps no credential, so the push gets a one-time header. It is masked before use. No --force: an
+      # existing tag makes the push fail. A tag pushed with GITHUB_TOKEN starts no other workflow.
+      - name: Create and push the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::error::the real release job is not built yet (W7b)"
-          exit 1
+          set -euo pipefail
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$header"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "v$RELEASE_VERSION" -m "Release v$RELEASE_VERSION" "$GITHUB_SHA"
+          git -c "http.extraheader=$header" push origin "refs/tags/v$RELEASE_VERSION"
+      # From here on a failure may have left a draft release or images; the cleanup step below removes the draft.
+      - name: start
+        id: start
+        run: echo "goreleaser_started=true" >> "$GITHUB_OUTPUT"
+      - name: GoReleaser release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_env="$(bash scripts/release-env.sh release "$RELEASE_VERSION")"
+          eval "$release_env"
+          goreleaser release --clean
+      - name: Digests of the six images
+        id: digests
+        run: |
+          set -euo pipefail
+          bash scripts/release-digests.sh --revision "$GITHUB_SHA" "$RELEASE_VERSION" > "$RUNNER_TEMP/digests.txt"
+          cat "$RUNNER_TEMP/digests.txt"
+          while IFS= read -r ref; do
+            name="${ref%@*}"
+            name="${name##*/}"
+            echo "$name=${ref#*@}" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/digests.txt"
+      # Signatures are made by digest, never by tag (ADR 0037, R8.2). UNVERIFIED arguments until the first run.
+      - name: Sign the images by digest
+        run: |
+          set -euo pipefail
+          while IFS= read -r ref; do
+            cosign sign --yes "$ref"
+          done < "$RUNNER_TEMP/digests.txt"
+      - name: Sign checksums.txt and attach the bundle to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
+          gh release upload "v$RELEASE_VERSION" dist/checksums.txt.sigstore.json
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-control-plane
+          subject-digest: ${{ steps.digests.outputs.robotelos-control-plane }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-data-plane
+          subject-digest: ${{ steps.digests.outputs.robotelos-data-plane }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-fleet-agent
+          subject-digest: ${{ steps.digests.outputs.robotelos-fleet-agent }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-operator
+          subject-digest: ${{ steps.digests.outputs.robotelos-operator }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-mcp-server
+          subject-digest: ${{ steps.digests.outputs.robotelos-mcp-server }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-migrate
+          subject-digest: ${{ steps.digests.outputs.robotelos-migrate }}
+          push-to-registry: true
+      # Deletes only a DRAFT of this version (never the tag, never a published release). See release-delete-draft.sh.
+      - name: Delete the draft release after a failure
+        if: (failure() || cancelled()) && steps.start.outputs.goreleaser_started == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+        run: bash scripts/release-delete-draft.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION"

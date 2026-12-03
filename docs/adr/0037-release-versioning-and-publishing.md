@@ -82,7 +82,7 @@ What exists on `main` (read at `418aca1`):
     |---|---|---|---|
     | CLI archive `robotelos_<version>_<os>_<arch>` | `robotelos`, `LICENSE`, third-party license texts | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64 | GitHub Release |
     | Server archive `robotelos-server_<version>_<os>_<arch>` | `robotelos-control-plane`, `robotelos-data-plane`, `robotelos-fleet-agent`, `robotelos-mcp-server`, `robotelos-migrate`, licenses | the same | GitHub Release |
-    | `checksums.txt`, its signature, SBOMs | | GoReleaser `checksum`, `signs`, `sboms` | GitHub Release |
+    | `checksums.txt`, its signature, SBOMs | | GoReleaser `checksum`, `sboms`; signed by a workflow step (decision 21) | GitHub Release |
     | Image `robotelos-control-plane` | the binary, licenses | GoReleaser `dockers_v2`, linux amd64 and arm64 | `ghcr.io/robotelos/robotelos-control-plane` |
     | Image `robotelos-data-plane` | the binary (roles `gateway`, `engine`, `dispatch`), licenses | the same | `ghcr.io/robotelos/robotelos-data-plane` |
     | Image `robotelos-fleet-agent` | the binary, licenses | the same | `ghcr.io/robotelos/robotelos-fleet-agent` |
@@ -106,7 +106,7 @@ What exists on `main` (read at `418aca1`):
 
 20. **Snapshots.** Every push to `main` and a nightly schedule run `goreleaser release --snapshot`, then the workflow itself pushes the per-architecture images, joins them into multi-architecture tags, and pushes the charts with the snapshot version. A snapshot is not a GitHub Release; its archives are workflow artifacts. A scheduled job deletes snapshot images and charts older than 30 days and never touches a version tag, `latest` or `main`.
 
-21. **Signing and provenance.** cosign keyless (GitHub OIDC) signs every image digest, `checksums.txt` and every chart digest. SBOMs are generated for archives and images. Build provenance is attested for archives and images. The quickstart shows the `cosign verify` command with the expected identity (the release workflow of this repository, at `refs/tags/v*` for a release made by pushing a tag, or at `refs/heads/main` for one made by the manual job; the command accepts both, see decision 2).
+21. **Signing and provenance.** cosign keyless (GitHub OIDC), run in workflow steps by digest after the push (not GoReleaser `signs`; amended 2026-12-03 with the owner's OK), signs every image digest, `checksums.txt` and every chart digest. SBOMs are generated for archives and images. Build provenance is attested for archives and images. The quickstart shows the `cosign verify` command with the expected identity (the release workflow of this repository, at `refs/tags/v*` for a release made by pushing a tag, or at `refs/heads/main` for one made by the manual job; the command accepts both, see decision 2).
 
 22. **The CLI stops linking server code** (owner decision 9). `robotelos dev up` starts the released server binaries as child processes: it looks next to its own executable, then on `PATH`, and refuses a server whose major and minor version differ from its own. A transitive architecture test replaces the Depguard exemption of `dev.go`. Whether `robotelos db migrate` and `db rotate-epoch` also leave the CLI is an open question.
 
@@ -142,7 +142,7 @@ What exists on `main` (read at `418aca1`):
 
 1. (Resolved 2026-12-03, R8.1.) `dockers_v2` builds linux/amd64 and linux/arm64 images from prebuilt binaries on a Linux runner without QEMU: in the CI log of job 144107525976 `docker buildx inspect --bootstrap` lists no linux/arm64 platform, and the arm64 images were built and their architecture inspected. Copy-only Dockerfiles need no emulation. The arm64 images were inspected, not run.
 1a. SBOMs. The archive SBOMs are proven in CI (`12 SBOM files for 12 archives`). Still open: image SBOMs. `.goreleaser.yaml` has none and snapshot mode adds no attestation, while decision 21 requires SBOMs for archives and images.
-2. The arguments of `docker_signs` for cosign keyless signing. Plan task R8.2.
+2. The arguments of `cosign sign` (by image digest) and `cosign sign-blob --bundle` in workflow steps, and the verify command in the smoke test. Amended 2026-12-03 with the owner's OK: signing runs in workflow steps after the push, not in GoReleaser `signs`/`docker_signs`, so every signature is made by digest. Plan task R8.2.
 3. The exact GHCR login step next to `goreleaser-action` (`docker/login-action` with `GITHUB_TOKEN` is assumed). Plan task R8.3.
 4. (Resolved 2026-12-03, R8.4.) A directory works in `extra_files`; see decision 17.
 5. (Resolved 2026-12-03, R8.5.) `dockers_v2` passes `build_args`, so one Dockerfile with `ARG APP` serves the single-binary images; see decision 16.
