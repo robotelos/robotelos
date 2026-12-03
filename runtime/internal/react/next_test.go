@@ -97,8 +97,11 @@ func TestTwoRequestsOfOneStepRunOneAfterTheOther(t *testing.T) {
 }
 
 func TestAToolThatIsNotListedIsSettledAndNeverSendable(t *testing.T) {
+	// The input holds what was asked for, so the settled Operation can show it; it holds no pin, so it cannot be sent.
 	check(t, []steps.Op{model("m1", requests(call("c1", "drop")))}, steps.Invoke{
 		Key: "m1/t0", Tool: steps.ToolKindMCP,
+		Input: json.RawMessage(`{"tool":{"kind":"","server_id":"","server_version_id":"","server":"","name":"drop","tool_version_id":""},` +
+			`"read_only":false,"timeout_ms":0,"agent_id":"","release_digest":"","arguments":{"a":2,"b":3},"call_id":"c1"}`),
 		Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
 	})
 }
@@ -107,8 +110,12 @@ func TestANameThatTwoToolsShareIsNotGuessed(t *testing.T) {
 	two := Spec{Tools: []Tool{spec.Tools[0], spec.Tools[0]}}
 	two.Tools[1].ServerID = "srv-2"
 	got, ok := Next(steps.Ledger{Ops: []steps.Op{model("m1", requests(call("c1", "add")))}}, two).(steps.Invoke)
-	if !ok || got.Local == nil || got.Input != nil {
-		t.Errorf("Next = %#v, want a settled call without input", got)
+	if !ok || got.Local == nil || got.Local.Reason != steps.ReasonNotLinked {
+		t.Fatalf("Next = %#v, want a settled call", got)
+	}
+	in, err := steps.DecodeToolInput(got.Input)
+	if err != nil || in.CallID != "c1" || in.Tool.Name != "add" || in.Tool.ServerID != "" || string(in.Arguments) != `{"a":2,"b":3}` {
+		t.Errorf("input %+v, %v: want the request and no pin", in, err)
 	}
 }
 

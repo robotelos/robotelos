@@ -117,6 +117,12 @@ func exchangesOf(results []engine.ToolResult, specs []ToolSpec) []ToolExchange {
 			out = append(out, ToolExchange{})
 		}
 		ex := &out[len(out)-1]
+		if r.Refused {
+			// Never sent: no tool id, because the name may be of no tool of the release.
+			ex.Requests = append(ex.Requests, ToolCall{CallID: r.CallID, Name: r.Name, Input: r.Input, Refused: true})
+			ex.Results = append(ex.Results, ToolResult{CallID: r.CallID, Name: r.Name, Output: outputOf(r), Refused: true})
+			continue
+		}
 		ex.Requests = append(ex.Requests, ToolCall{CallID: r.CallID, ToolID: idOf[r.Name], Name: r.Name, Input: r.Input})
 		ex.Results = append(ex.Results, ToolResult{CallID: r.CallID, ToolID: idOf[r.Name], Name: r.Name, Output: outputOf(r)})
 	}

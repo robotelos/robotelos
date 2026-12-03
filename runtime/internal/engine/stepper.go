@@ -110,7 +110,7 @@ type settled struct {
 func settledBefore(st *runState) []settled {
 	out := []settled{}
 	for _, o := range orderedOps(st) {
-		if o.State == steps.StateSucceeded && strings.HasPrefix(o.Key, "m") {
+		if (o.State == steps.StateSucceeded && strings.HasPrefix(o.Key, "m")) || neverSent(o) {
 			out = append(out, settled{OpKey: o.Key, ResultDigest: o.ResultDigest})
 		}
 	}

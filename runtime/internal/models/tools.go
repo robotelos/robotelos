@@ -30,6 +30,9 @@ type ToolCall struct {
 	ToolID string          `json:"tool_id"`
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"input"`
+	// Refused marks a request that the engine recorded without sending it. It is replayed as the model
+	// asked, whatever the name and the input: the tool may not exist and the input may be anything.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // ToolResult is a previously recorded result supplied by the engine on a later model step.
@@ -38,6 +41,8 @@ type ToolResult struct {
 	ToolID string          `json:"tool_id"`
 	Name   string          `json:"name"`
 	Output json.RawMessage `json:"output"`
+	// Refused marks the result of a request that was never sent. It needs no tool id.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // ToolExchange is one batch of requests and the matching results already recorded by the engine.
@@ -251,7 +256,8 @@ func buildToolMessages(req ToolModelRequest, toolByName map[string]ToolSpec) ([]
 		}
 		results := make(map[string]ToolResult, len(exchange.Results))
 		for _, result := range exchange.Results {
-			if result.CallID == "" || result.ToolID == "" || result.Name == "" || !json.Valid(result.Output) {
+			// A refused result needs no tool: the call was never sent, and the model may have named anything.
+			if result.CallID == "" || (!result.Refused && (result.ToolID == "" || result.Name == "")) || !json.Valid(result.Output) {
 				return nil, fmt.Errorf("models: tool history exchange %d has an invalid result", i)
 			}
 			if _, exists := results[result.CallID]; exists {
@@ -261,6 +267,20 @@ func buildToolMessages(req ToolModelRequest, toolByName map[string]ToolSpec) ([]
 		}
 		parts := make([]*ai.Part, 0, len(exchange.Requests))
 		for _, call := range exchange.Requests {
+			if call.Refused {
+				// Shown as asked: the name is not checked and the input is replayed only as far as it is an object.
+				result, matched := results[call.CallID]
+				if !matched || call.CallID == "" || !result.Refused || result.Name != call.Name {
+					return nil, fmt.Errorf("models: tool history exchange %d contains an unmatched result", i)
+				}
+				input := map[string]any{}
+				if err := json.Unmarshal(call.Input, &input); err != nil || input == nil {
+					input = map[string]any{}
+				}
+				parts = append(parts, ai.NewToolRequestPart(&ai.ToolRequest{Name: call.Name, Ref: call.CallID, Input: input}))
+				delete(results, call.CallID)
+				continue
+			}
 			spec, ok := toolByName[call.Name]
 			result, matched := results[call.CallID]
 			if !ok || !matched || call.CallID == "" || call.ToolID != spec.ID || result.ToolID != call.ToolID || result.Name != call.Name {

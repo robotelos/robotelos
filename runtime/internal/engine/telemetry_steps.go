@@ -29,7 +29,7 @@ func newReactSteps(m metric.Meter) metric.Int64Histogram {
 // newReactToolCalls creates robotelos.react.tool.calls.
 func newReactToolCalls(m metric.Meter) metric.Int64Counter {
 	c, _ := m.Int64Counter("robotelos.react.tool.calls",
-		metric.WithDescription("Tool calls of ReAct runs by kind and outcome (ok, error_result, unknown, refused); a call that is unknown and later succeeds counts twice, a cancelled call is not counted"),
+		metric.WithDescription("Tool calls of ReAct runs by kind and outcome (ok, error_result, unknown, refused, denied); denied is a call that was never sent and carries the reason (not_linked); a call that is unknown and later succeeds counts twice, a cancelled call is not counted"),
 		metric.WithUnit("{call}"))
 	return c
 }
@@ -59,6 +59,12 @@ func (t *telemetry) toolCall(ctx context.Context, capability string, state steps
 		return
 	}
 	t.toolCalls.Add(ctx, 1, attrs(obs.KeyToolKind.String(steps.ToolKindMCP), obs.KeyOutcome.String(outcome)))
+}
+
+// toolDenied counts a call that was never sent, with the reason it was settled for: a code of a closed
+// set. The caller counts it once, when its commit wrote the Operation. Never a tool name or an argument.
+func (t *telemetry) toolDenied(ctx context.Context, reason string) {
+	t.toolCalls.Add(ctx, 1, attrs(obs.KeyToolKind.String(steps.ToolKindMCP), obs.KeyOutcome.String("denied"), obs.KeyReason.String(reason)))
 }
 
 // runEnded records the end of a run, after the commit that ended it. For a ReAct run it also records

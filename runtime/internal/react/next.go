@@ -133,7 +133,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 func stop(why string) steps.Stop { return steps.Stop{Code: steps.StopInternal, Why: why} }
 
 // toolCall builds the call of one request. A name that is not exactly one tool of
-// the release is settled here and carries no input, so it cannot be sent.
+// the release is settled here and carries no pin, so it cannot be sent.
 func toolCall(key string, r request, spec Spec) steps.Invoke {
 	var tool Tool
 	found := 0
@@ -144,8 +144,11 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 		}
 	}
 	if found != 1 {
+		// The input holds what was asked for and no pin, so the settled Operation can show the request
+		// and nothing can send it.
+		input, _ := json.Marshal(steps.ToolInput{Tool: steps.ToolPin{Name: r.Name}, Arguments: r.Input, CallID: r.CallID})
 		return steps.Invoke{
-			Key: key, Tool: steps.ToolKindMCP,
+			Key: key, Tool: steps.ToolKindMCP, Input: input,
 			Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
 		}
 	}

@@ -39,6 +39,8 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT r.run_id || '/' || o.op_key || ' is ' || o.state
 			FROM robotelos_engine_runs r JOIN robotelos_engine_operations o USING (run_id)
 			WHERE r.status = 'COMPLETED' AND o.state <> 'SUCCEEDED' AND o.op_key NOT LIKE 'p/%'
+			  -- except a ReAct tool call that was settled without being sent: FAILED at attempt 0 with its refusal stored
+			  AND NOT (o.capability = 'mcp' AND o.state = 'FAILED' AND o.attempt = 0 AND o.result IS NOT NULL AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step
 			  -- (c/<8 hex>/<step>, the step from character 12) succeeded under another name
 			  AND NOT (o.state = 'CANCELLED' AND o.attempt = 0 AND EXISTS (
@@ -72,7 +74,9 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			WHERE state = 'SUCCEEDED' AND (result IS NULL OR result_digest IS NULL)`},
 		{"an Operation that did not succeed has a result digest", `
 			SELECT run_id || '/' || op_key || ' is ' || state FROM robotelos_engine_operations
-			WHERE state <> 'SUCCEEDED' AND result_digest IS NOT NULL`},
+			WHERE state <> 'SUCCEEDED' AND result_digest IS NOT NULL
+			  -- except a ReAct tool call that was settled without being sent
+			  AND NOT (capability = 'mcp' AND state = 'FAILED' AND attempt = 0 AND result IS NOT NULL)`},
 		{"a succeeded Operation was never dispatched (attempt 0)", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `

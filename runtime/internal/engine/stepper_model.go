@@ -89,5 +89,8 @@ type ToolResult struct {
 	// Step and Index are the numbers of the key m<Step>/t<Index> of the call.
 	Step, Index int
 	IsError     bool
-	Text        string
+	// Refused marks a call that was never sent. The tool and the arguments are what the model asked
+	// for: the tool may not exist, and the arguments may be anything.
+	Refused bool
+	Text    string
 }
