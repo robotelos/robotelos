@@ -92,11 +92,10 @@ func TestRefusesAnAddressThatIsNotLoopback(t *testing.T) {
 		}
 		_ = l.Close()
 	}
-	l, err := Start(":0", AllowRemote())
-	if err != nil {
+	// Checked without listening: a real wildcard socket makes Windows ask for firewall access.
+	if err := CheckAddr(":0", true); err != nil {
 		t.Fatalf("AllowRemote did not allow :0: %v", err)
 	}
-	_ = l.Close()
 }
 
 func TestRefusesAnAddressThatIsNotAnAddress(t *testing.T) {
