@@ -9,6 +9,7 @@ package obstest
 import (
 	"context"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -58,6 +59,16 @@ func (r *Recorder) Span(name string) (tracetest.SpanStub, bool) {
 		}
 	}
 	return tracetest.SpanStub{}, false
+}
+
+// A server span ends after the handler has answered, so a caller that has its answer may be a moment ahead of it:
+// WaitServerSpan waits up to two seconds for the span.
+func (r *Recorder) WaitServerSpan(name string) (tracetest.SpanStub, bool) {
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if s, ok := r.ServerSpan(name); ok || time.Now().After(deadline) {
+			return s, ok
+		}
+	}
 }
 
 // ServerSpan returns the first finished span of kind server with the name, and whether there is one.
