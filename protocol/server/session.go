@@ -166,14 +166,6 @@ func (se *session) requireMember(r store.Reader) error {
 	return nil
 }
 
-// cmp returns the first non-nil trace.
-func cmp(a, b *protocol.Trace) *protocol.Trace {
-	if a != nil {
-		return a
-	}
-	return b
-}
-
 func (se *session) handle(raw []byte) error {
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(raw)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "in"))
 	if len(raw) > se.s.limits.MaxMessageBytes {
@@ -189,9 +181,18 @@ func (se *session) handle(raw []byte) error {
 	// The request is a span of its own, a child of the caller's trace when the
 	// client sent one. It runs under the server's context, not the connection's:
 	// a disconnect never cancels a command that is being committed.
-	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, cmp(env.Trace, se.connTrace)), "robotelos.request "+env.Op,
+	merged := MergeTrace(env.Trace, se.connTrace)
+	spanAttrs := []attribute.KeyValue{telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)}
+	if merged != nil {
+		// The load run id goes on the request span only: not into attrs, which feeds the
+		// metrics, and not into a log field.
+		if id, ok := runIDOf(merged.Baggage); ok {
+			spanAttrs = append(spanAttrs, attribute.String(protocol.RunIDBaggageKey, id))
+		}
+	}
+	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, merged), "robotelos.request "+env.Op,
 		trace.WithSpanKind(trace.SpanKindServer),
-		trace.WithAttributes(telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)))
+		trace.WithAttributes(spanAttrs...))
 	started := time.Now()
 	se.reqErr = ""
 	attrs := []attribute.KeyValue{attr(telemetry.KeyOp, env.Op)}

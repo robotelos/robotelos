@@ -1032,7 +1032,7 @@ the pull request that delivers an item.
 - [ ] **ST12** signals (next after the open pull requests)
 - [ ] **ST13** fake model server and agent load
 - [ ] **ST14** pinned Grafana stack and dashboards as files
-- [ ] **ST15** judging a run and reporting findings: ST15a (the pure judge) built, not merged; ST15b: b1 built, review pending; b2 built, review pending; b3: 3a (accepting a baseline) built, review pending; 3b (confirming a slow timing) built, review pending; 3c (links, slowing on purpose) built, review pending, acceptance run open
+- [ ] **ST15** judging a run and reporting findings: ST15a (the pure judge), ST15b1 (run record), b2 (`-judge`) and b3 (3a accepting a baseline, 3b confirming a slow timing, 3c Grafana links and the devtools store delay, with a count limit of baseline max plus spread and `limit` as a number in the run record) are merged. Open: the acceptance run of 3c. The slowed build gives FAIL with a trace link; six unchanged runs giving PASS were not repeated since the count rule (the series before it gave 20 PASS and 4 FAIL, the FAILs in `reconnect-followers-2` counts and in two timings of `many-conversations-2` and `idle-connections-3`, the latter two unexplained)
 - [ ] **ST16** AI investigation
 
 Outside the slices:
