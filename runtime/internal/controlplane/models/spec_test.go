@@ -167,3 +167,49 @@ func TestTheSecretReferenceOfAModelIsStableAndNamesTheModel(t *testing.T) {
 		t.Fatal("a reference must be a secret:// reference")
 	}
 }
+
+// A local Ollama server takes no credential: auth strategy none belongs to provider ollama and to nothing else.
+func TestSpecNormalizePairsAuthStrategyNoneWithProviderOllama(t *testing.T) {
+	ollama := func(provider, auth string) Spec {
+		return Spec{Name: "local", Provider: provider, ProviderModelID: "llama3", AuthStrategy: auth}
+	}
+	for name, s := range map[string]Spec{
+		"none with openai":      ollama("openai", "none"),
+		"none with azure":       ollama("azure", "none"),
+		"ollama with api_key":   ollama("ollama", "api_key"),
+		"ollama with iam":       ollama("ollama", "iam"),
+		"ollama with oauth":     ollama("ollama", "oauth"),
+		"ollama without a kind": ollama("ollama", ""),
+	} {
+		if _, err := s.normalize(); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: normalize error = %v, want ErrInvalid", name, err)
+		}
+	}
+	// No base URL is required: the gateway takes the address of the Ollama server from its own configuration.
+	got, err := ollama("ollama", "none").normalize()
+	if err != nil {
+		t.Fatalf("ollama with none: %v", err)
+	}
+	if got.AuthConfig == nil {
+		t.Fatalf("auth config must be a non-nil map")
+	}
+	if _, err := (Spec{Name: "e", ModelType: "embedding", Provider: "ollama", ProviderModelID: "nomic", AuthStrategy: "none"}).normalize(); err != nil {
+		t.Fatalf("ollama embedding model: %v", err)
+	}
+}
+
+func TestCheckCredentialRefusesAnyValueForAuthStrategyNone(t *testing.T) {
+	for name, value := range map[string]string{
+		"a key":         "sk-key",
+		"a JSON object": `{"token":"x"}`,
+		"an empty one":  "",
+	} {
+		err := CheckCredential("none", []byte(value))
+		if !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: CheckCredential = %v, want ErrInvalid", name, err)
+		}
+		if err != nil && value != "" && strings.Contains(err.Error(), value) {
+			t.Errorf("%s: the refusal repeats the value: %v", name, err)
+		}
+	}
+}

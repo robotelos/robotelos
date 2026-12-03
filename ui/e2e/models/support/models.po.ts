@@ -72,6 +72,29 @@ export class ModelsPageObject {
     }
   }
 
+  /** Ollama has no credential and no URL: picking it hides both fields, and the model saves without a key. */
+  async createOllamaModel(data: { name: string; modelId: string }) {
+    await gotoAndWaitForPage({
+      page: this.page,
+      url: `${WORKSPACE_BASE}/models/new`,
+      urlPattern: workspaceRoutePattern('models\\/new'),
+      ready: this.page.locator('#name'),
+    });
+    await this.page.waitForTimeout(1_000);
+
+    await this.page.fill('#name', data.name);
+    await this.page.fill('#model_id', data.modelId);
+    await this.page.locator('#provider').click();
+    await this.page.getByRole('option', { name: 'Ollama' }).click();
+    await expect(this.page.locator('#apiKey')).toHaveCount(0);
+    await expect(this.page.locator('#baseURL')).toHaveCount(0);
+
+    await this.page.locator('button[type="submit"]').click();
+    await expect(this.page).toHaveURL(workspaceRoutePattern('models(?:\\?|$)'), {
+      timeout: 15_000,
+    });
+  }
+
   async openModelEditor(name: string) {
     await this.gotoFiltered(name);
 

@@ -103,7 +103,7 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 		if !isOwner(self) {
 			return deny("only an owner may add an agent")
 		}
-		spec, ok := s.agents[in.AgentID]
+		spec, ok := s.agent(in.AgentID)
 		if !ok {
 			return reject(cmd, protocol.CodeUnknownTarget, "unknown agent"), nil
 		}
