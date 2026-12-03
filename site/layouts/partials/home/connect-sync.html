@@ -1,0 +1,38 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Connect panel: three clients share one conversation record. Input: home.yaml activities.items[].visual.connect.
+Message i is sent by the clients whose `sends` list contains i; the others receive it. CSS windows in home_premium.scss
+(.conn) play the three messages in turn. Without animation the final state shows. */ -}}
+{{- $msgs := .messages }}
+{{- /* Message i leaves the sender at starts[i] and reaches every other client one second later, all at once. */ -}}
+{{- $starts := slice 0.4 2.8 5.2 }}
+<div class="conn" role="group" aria-label="Three clients share one conversation record">
+  <div class="conn__clients">
+    {{- range .clients }}
+    {{- $c := . }}
+    {{- $arr := slice }}
+    {{- range $i, $m := $msgs }}{{ $a := index $starts $i }}{{ if not (in $c.sends (add $i 1)) }}{{ $a = add $a 1.0 }}{{ end }}{{ $arr = $arr | append $a }}{{ end }}
+    <div class="conn__client conn__client--{{ .kind }}">
+      <div class="conn__screen">
+        <span class="conn__top"><span class="conn__name">{{ .name }}</span><span class="conn__seq" aria-hidden="true">{{ range $i, $m := $msgs }}<em class="conn__ev{{ if eq (add $i 1) (len $msgs) }} conn__ev--last{{ end }}" style="--d1:{{ index $arr $i }}s{{ if lt (add $i 1) (len $msgs) }};--d2:{{ index $arr (add $i 1) }}s{{ end }}">#{{ add $i 1 }}</em>{{ end }}</span></span>
+        <span class="conn__msg">
+          {{- range $i, $m := $msgs }}<em class="conn__ev{{ if eq (add $i 1) (len $msgs) }} conn__ev--last{{ end }}" style="--d1:{{ index $arr $i }}s{{ if lt (add $i 1) (len $msgs) }};--d2:{{ index $arr (add $i 1) }}s{{ end }}">{{ $m.short }}</em>{{ end }}
+        </span>
+      </div>
+      <i class="conn__line">
+        {{- range $i, $m := $msgs }}
+        {{- $n := add $i 1 }}
+        <u class="conn__pulse conn__pulse--{{ if in $c.sends $n }}dn{{ else }}up{{ end }}{{ $n }}"></u>
+        {{- end }}
+      </i>
+    </div>
+    {{- end }}
+  </div>
+  <div class="conn__record">
+    <p class="conn__rhead"><span>Event log</span><b>every client gets each event at once</b></p>
+    {{- range $i, $m := $msgs }}
+    <p class="conn__row w-r{{ add $i 1 }}"><b>#{{ add $i 1 }} {{ $m.who }}</b> {{ $m.text }}</p>
+    {{- end }}
+  </div>
+</div>

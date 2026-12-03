@@ -115,9 +115,12 @@ type Request struct {
 // Trace carries W3C trace context across the message layer, for transports with
 // no headers of their own (WebSocket, SSE messages, in-memory). It is optional;
 // a server that ignores it loses nothing but the link between traces.
+// Baggage is a W3C Baggage string. A server reads only the member
+// RunIDBaggageKey from it and ignores the rest.
 type Trace struct {
-	Traceparent string `json:"traceparent"`
+	Traceparent string `json:"traceparent,omitempty"`
 	Tracestate  string `json:"tracestate,omitempty"`
+	Baggage     string `json:"baggage,omitempty"`
 }
 
 // Response answers a Request with the same ID.

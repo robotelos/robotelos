@@ -14,14 +14,14 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/trials"
 )
 
-// flagPersona names a persona file that replaces the persona of every spec of the run.
+// flagPersona names a persona file, or account:<name>, that replaces the persona of every spec of the run.
 const flagPersona = "persona"
 
-// castPersonas loads the persona of every spec that has one, before the target is contacted: of the file of --persona, else of the spec's
-// persona_ref (refs, by spec id). A resume reads the files the job names and takes no other. It returns what the job records and the
-// resolver of the runner; both are nil when no spec has a persona.
-func castPersonas(c Config, specs []evals.Spec, refs map[string]string, flagged string) (map[string]trials.Persona, func(evals.Spec) (*controlplanev1.PersonaSpec, error), error) {
-	if flagged != "" {
+// castPersonas loads the persona of every spec that has one, before the target is contacted: of --persona (a file, or account:<name> as
+// read in acct), else of the spec's persona_ref (refs, by spec id). A resume reads the files the job names, or the snapshot of an account
+// persona, and takes no other. It returns what the job records and the resolver of the runner; both are nil when no spec has a persona.
+func castPersonas(c Config, specs []evals.Spec, refs map[string]string, flagged string, acct *accountSet) (map[string]trials.Persona, func(evals.Spec) (*controlplanev1.PersonaSpec, error), error) {
+	if flagged != "" && !isAccountEntry(flagged) { // an account entry is no path: it is not made absolute
 		abs, err := filepath.Abs(flagged)
 		if err != nil {
 			return nil, nil, fmt.Errorf("the persona file: %w", err)
@@ -32,22 +32,47 @@ func castPersonas(c Config, specs []evals.Spec, refs map[string]string, flagged 
 	record := map[string]trials.Persona{}
 	bySpec := map[string]*controlplanev1.PersonaSpec{}
 	for _, s := range specs {
-		path := refs[s.ID]
+		key := refs[s.ID] // the path of a file, or account:<name>
+		recorded, ok := c.jobPersonas[s.ID]
 		switch {
 		case c.resume:
-			recorded, ok := c.jobPersonas[s.ID]
-			if flagged != "" && flagged != recorded.Path {
-				return nil, nil, fmt.Errorf("the job has the persona file %q for spec %s, not %q", recorded.Path, s.ID, flagged)
+			if flagged != "" && flagged != personaKey(recorded) {
+				return nil, nil, fmt.Errorf("the job has the persona %q for spec %s, not %q", personaKey(recorded), s.ID, flagged)
 			}
 			if ok {
-				path = recorded.Path
+				key = personaKey(recorded)
 			}
 		case flagged != "":
-			path = flagged
+			key = flagged
 		}
-		if path == "" {
+		if key == "" {
 			continue
 		}
+		if isAccountEntry(key) {
+			name := accountName(key)
+			var (
+				p    *controlplanev1.PersonaSpec
+				ref  *e2e.PersonaRef
+				from trials.AccountRef
+			)
+			if c.resume {
+				var err error
+				if p, ref, err = fromSnapshot(name, recorded.AccountRef, recorded.Digest); err != nil {
+					return nil, nil, fmt.Errorf("the persona of spec %s: %w", s.ID, err)
+				}
+				from = recorded.AccountRef
+			} else {
+				a, found := acct.get(name)
+				if !found {
+					return nil, nil, fmt.Errorf("the persona of spec %s: account:%s was not read", s.ID, name)
+				}
+				p, ref, from = a.spec, &a.ref, a.account
+			}
+			record[s.ID] = trials.Persona{Name: ref.Name, Digest: ref.Digest, AccountRef: from}
+			bySpec[s.ID] = p
+			continue
+		}
+		path := key
 		p := files[path]
 		if p == nil {
 			var err error
@@ -60,7 +85,7 @@ func castPersonas(c Config, specs []evals.Spec, refs map[string]string, flagged 
 		if err != nil {
 			return nil, nil, err
 		}
-		record[s.ID] = trials.Persona{Name: ref.Name, Path: path, Digest: ref.Digest}
+		record[s.ID] = trials.Persona{Name: ref.Name, Path: path, Digest: ref.Digest, Source: trials.SourceFile}
 		bySpec[s.ID] = p
 	}
 	if len(record) == 0 {

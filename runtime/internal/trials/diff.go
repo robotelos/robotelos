@@ -35,6 +35,8 @@ type DiffResult struct {
 	// Unknown names the UNKNOWN trials of both sides. With any, the comparison is not a pass, whatever
 	// Regressions says: e2e.Compare does not count them.
 	Unknown []string
+	// Personas says, for each persona with a stored version, which version each side played; the versions are shown and never compared.
+	Personas []string
 }
 
 // side is one job as it takes part in a comparison.
@@ -75,7 +77,8 @@ func Diff(c DiffConfig) (DiffResult, error) {
 	}
 	return DiffResult{
 		BaseSource: base.source, Source: cur.source, Regressions: e2e.Compare(base.report, cur.report, c.Tolerance),
-		Unknown: append(unknownTrials("base "+c.Base, base), unknownTrials("compared "+c.Dir, cur)...),
+		Unknown:  append(unknownTrials("base "+c.Base, base), unknownTrials("compared "+c.Dir, cur)...),
+		Personas: personaVersions(base.job, cur.job),
 	}, nil
 }
 
@@ -261,4 +264,41 @@ func comparableSides(base, cur side) error {
 		return refuse("the jobs are not comparable: they were graded by different versions of the specs %s", strings.Join(changed, ", "))
 	}
 	return nil
+}
+
+// recordOf says where the persona of a job record came from, for a line of diff: the version of an account persona (taken from job.json;
+// "version not recorded" for a job written before it was), or "file" for a persona file.
+func recordOf(p Persona) string {
+	switch {
+	case p.Source == SourceAccount && p.Version > 0:
+		return "account version " + strconv.Itoa(int(p.Version))
+	case p.Source == SourceAccount:
+		return "account version not recorded"
+	default:
+		return "file"
+	}
+}
+
+// personaVersions lists, once for each persona and pair of records, what each side played, when at least one side played an account
+// persona. A job without a record for the persona (as-written without a persona file) is left out. It never decides comparability.
+func personaVersions(base, cur Job) []string {
+	var out []string
+	for _, name := range base.personaNames() {
+		for _, s := range base.Specs {
+			a, okA := base.personaFiles(name)[s.ID]
+			b, okB := cur.personaFiles(name)[s.ID]
+			if !okA || !okB || (a.Source != SourceAccount && b.Source != SourceAccount) {
+				continue
+			}
+			label := name
+			if label == "" {
+				label = a.Name
+			}
+			line := fmt.Sprintf("persona %s: base %s, compared %s", label, recordOf(a), recordOf(b))
+			if !slices.Contains(out, line) {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
 }

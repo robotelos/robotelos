@@ -1,0 +1,26 @@
+{
+  "format": "robotelos.run-config/1",
+  "target": {
+    "url": "ws://127.0.0.1:8080/v1/ws",
+    "transport": "ws",
+    "agent": "example-agent",
+    "inspect_url": "http://127.0.0.1:8080",
+    "effects_url": "http://127.0.0.1:8090",
+    "token_env": "ROBOTELOS_E2E_TOKEN"
+  },
+  "user_model": {
+    "name": "example-model:8b",
+    "url": "http://127.0.0.1:11434",
+    "seed": 7,
+    "budget": 4000,
+    "temperature": 0.5,
+    "prompt_file": "user-rules.txt"
+  },
+  "judge_model": {
+    "name": "example-model:8b",
+    "url": "http://127.0.0.1:11434"
+  },
+  "profile": "live",
+  "personas": ["as-written", "personas/polite.json"],
+  "k": 3
+}

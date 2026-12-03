@@ -1,4 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
+import { randomInt } from 'node:crypto';
 
 // The account the tests work in: the personal account of the signed-in user, which support/global-setup.ts
 // finds after the login (the slug of a workspace is the account id). The session itself
@@ -135,5 +136,5 @@ export const PROMPTS_NEW_LINK = 'prompts-new-link';
 export const RESOURCES_NEW_LINK = 'resources-new-link';
 
 export function createCrudName(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1_000)}`;
+  return `${prefix}-${Date.now()}-${randomInt(1_000)}`;
 }

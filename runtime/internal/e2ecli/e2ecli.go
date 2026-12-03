@@ -15,6 +15,7 @@ import (
 	"io"
 	neturl "net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,9 @@ type Config struct {
 	// VerifyTarget makes Run ask the target for its environment and effects mode first, and refuse
 	// what it must not run against. robotelos-e2e leaves it off and keeps trusting --environment.
 	VerifyTarget bool
+	// AccountPersonas reads the personas of an account for --persona account:NAME, with the login of the command line (see AccountLister).
+	// Nil in a program without a login: it refuses account:NAME.
+	AccountPersonas AccountLister
 
 	resume        bool                      // set by Resume: --job-dir continues the job instead of starting one
 	jobPromptFile string                    // set by Resume: the prompt file the job names; empty: it has the built-in rules
@@ -98,6 +102,7 @@ type runFlagSet interface {
 	Bool(string, bool, string) *bool
 	Float64(string, float64, string) *float64
 	Duration(string, time.Duration, string) *time.Duration
+	Set(string, string) error
 }
 
 func configureRun(fs runFlagSet, c Config, given func(string) bool, positional bool) Action {
@@ -146,13 +151,17 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 		userBudget    = fs.Int(flagUserBudget, 0, "the most characters of requests and answers of the model user in one trial; 0: no limit")
 		userPrompt    = fs.String(flagUserPrompt, "", "a UTF-8 file with behaviour rules for the model user in place of the built-in ones; the job records its path and digest, not its text; empty: "+envUserPrompt)
 		userTemp      = fs.Float64(flagUserTemperature, 0, "the temperature of the model user, 0 to 2; above 0 every repeat has its own seed, derived from --user-seed")
-		personaFile   = fs.String(flagPersona, "", "a persona file that replaces the persona of every spec, also of one with a persona_ref; or a comma-separated list of files and as-written, with each of which every spec runs --k times (needs --job-dir; only a program that verifies its target offers it)")
+		personaFile   = fs.String(flagPersona, "", "a persona that replaces the persona of every spec, also of one with a persona_ref: a file, or account:NAME for the persona of that exact name in your account (--account; read once with your login, and the job keeps a snapshot of it); or a comma-separated list of files, account:NAME entries and as-written, with each of which every spec runs --k times (needs --job-dir; a list cannot name a path or an account persona with a comma; only a program that verifies its target offers it)")
+		accountFlag   = fs.String(flagAccount, "", "the account whose persona an account:NAME entry of --persona names; empty: your active account (robotelos account use); not for resume")
 		judgeName     = fs.String(flagJudgeModel, "", "a model that judges the specs with a judge criterion (Ollama only); advisory, it changes no verdict; it is sent the reply text and the effect inputs; empty: "+envJudgeModel)
 		judgeURL      = fs.String(flagJudgeURL, "", "the address of the Ollama server of --judge-model, never the target; empty: "+envJudgeModelURL)
 	)
-	discoveryURL := new(string)
+	discoveryURL, configFile := new(string), new(string)
 	if c.VerifyTarget {
 		discoveryURL = fs.String("discovery-url", "", "the http address of the target's /.well-known/robotelos, for a gRPC target; the document must list the target's own address")
+		configFile = fs.String(flagConfig, "", "a JSON file (robotelos.run-config/1) with recurring settings of the run: target, user model, judge model, profile, personas, k. "+
+			"An argument beats the environment, which beats the file. The file holds no token; target.token_env must match ROBOTELOS_[A-Z0-9_]+. "+
+			"It is trusted like the command line: it chooses the address the token is sent to. test resume does not take it. Not ROBOTELOS_CONFIG")
 	}
 	return func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if positional {
@@ -177,6 +186,11 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 			}
 			return c.Codes.Usage
 		}
+		if *configFile != "" {
+			if err := applyRunConfig(fs, given, *configFile); err != nil {
+				return fail("%v", err)
+			}
+		}
 		user, userRulesText, err := userSettings(given, c, *userName, *userURL, *userPrompt, *userSeed, *userBudget, *userTemp)
 		if err != nil {
 			return fail("%v", err)
@@ -195,6 +209,10 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 		switch {
 		case personaGiven && !c.VerifyTarget:
 			return fail("--persona is for robotelos test run")
+		case *accountFlag != "" && !c.VerifyTarget:
+			return fail("--account is for robotelos test run")
+		case *accountFlag != "" && !slices.ContainsFunc(entries, isAccountEntry):
+			return fail("--account names the account of a persona given as account:NAME in --persona; there is none")
 		case personaGiven && *personaFile == "":
 			return fail("--persona needs a file")
 		case personaGiven && *sweep:
@@ -301,13 +319,26 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 		if err != nil {
 			return fail("%v", err)
 		}
+		var acct *accountSet
+		if !*sweep {
+			if acct, err = lookupAccountPersonas(ctx, c, *accountFlag, entries); err != nil {
+				if failed, ok := errors.AsType[*lookupFailed](err); ok {
+					_, _ = fmt.Fprintf(stderr, "%s: %v\n", c.Name, failed)
+					if ctx.Err() != nil && c.Codes.Cancelled >= 0 {
+						return c.Codes.Cancelled
+					}
+					return c.Codes.Error
+				}
+				return fail("%v", err)
+			}
+		}
 		var cast map[string]trials.Persona
 		var castList []trials.MatrixPersona
 		var resolvers map[string]personaResolver // of a matrix, by persona name
 		switch {
 		case *sweep:
 		case matrix:
-			if castList, resolvers, err = castMatrix(c, list, refs, entries); err != nil {
+			if castList, resolvers, err = castMatrix(c, list, refs, entries, acct); err != nil {
 				return fail("%v", err)
 			}
 		default:
@@ -315,10 +346,11 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 			if flagged == e2e.AsWritten {
 				flagged = "" // no persona file
 			}
-			if cast, opts.Persona, err = castPersonas(c, list, refs, flagged); err != nil {
+			if cast, opts.Persona, err = castPersonas(c, list, refs, flagged, acct); err != nil {
 				return fail("%v", err)
 			}
 		}
+		acct.describe(stdout)
 		started = true
 		if *jobDir != "" {
 			l, err := trials.Lock(*jobDir)

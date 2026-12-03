@@ -68,3 +68,32 @@ func TestEventAndCommandMappings(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestTraceIsOptionalAndMayCarryBaggage checks the trace member of a request: a
+// baggage-only trace is valid, so traceparent is not required.
+func TestRequestTraceIsOptionalAndMayCarryBaggage(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Properties map[string]any `json:"properties"`
+				Required   []string       `json:"required"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	tr := doc.Defs["Request"].Properties["trace"]
+	for _, k := range []string{"traceparent", "tracestate", "baggage"} {
+		if _, ok := tr.Properties[k]; !ok {
+			t.Errorf("trace lacks %q", k)
+		}
+	}
+	if len(tr.Required) != 0 {
+		t.Errorf("trace requires %v, want nothing", tr.Required)
+	}
+}

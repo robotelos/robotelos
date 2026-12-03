@@ -18,7 +18,12 @@ export async function proxyRobotelosRequest(request: Request): Promise<Response>
   }
 
   const upstreamOrigin = process.env.ROBOTELOS_WEB_API_URL ?? "http://127.0.0.1:8090";
-  const upstreamURL = new URL(`${incomingURL.pathname}${incomingURL.search}`, upstreamOrigin);
+  // Set the path on the upstream URL itself: resolving it against the upstream (new URL(path, base)) would let a path
+  // that starts with "//" name another host, and the request would carry the person's session cookie there.
+  const upstreamURL = new URL(upstreamOrigin);
+  upstreamURL.pathname = incomingURL.pathname;
+  upstreamURL.search = incomingURL.search;
+  if (upstreamURL.origin !== new URL(upstreamOrigin).origin) return forbidden();
   const headers = new Headers(request.headers);
   for (const name of forwardedHeaders) headers.delete(name);
 

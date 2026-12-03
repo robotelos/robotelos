@@ -502,6 +502,7 @@ func execute(ctx context.Context, c Config, job Job, plan Plan) (e2e.Report, err
 			if run.Verdict == evals.VerdictUnknown {
 				run.Persona = job.ref(t.Persona, t.SpecID) // the job says with what the attempt was made
 			}
+			job.withVersion(&run, t.Persona, t.SpecID)
 			key := cell{t.SpecID, t.Persona}
 			byCell[key] = append(byCell[key], run)
 		}

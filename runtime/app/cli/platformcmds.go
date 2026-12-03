@@ -289,6 +289,9 @@ const accountUsage = "account id; default: your active account (robotelos accoun
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// errNoActiveAccount is the user having no active account while no --account was given. robotelos test run maps it to a usage error.
+var errNoActiveAccount = errors.New("no account selected: pass --account or run `robotelos account use <account-id>`")
+
 // accountOf returns the account a command acts in: the flag, or the caller's active account.
 func accountOf(ctx context.Context, c platformClients, flagValue string) (string, error) {
 	if flagValue != "" {
@@ -299,7 +302,7 @@ func accountOf(ctx context.Context, c platformClients, flagValue string) (string
 		return "", err
 	}
 	if user.GetActiveAccountId() == "" {
-		return "", errors.New("no account selected: pass --account or run `robotelos account use <account-id>`")
+		return "", errNoActiveAccount
 	}
 	return user.GetActiveAccountId(), nil
 }
@@ -325,7 +328,7 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 }
 
 func versionArg(s string) (int32, error) {
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(s, 10, 32)
 	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("version must be a positive number, got %q", s)
 	}

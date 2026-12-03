@@ -19,6 +19,7 @@
 package trials
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -102,11 +103,30 @@ type Job struct {
 	UserModel
 }
 
-// Persona is the persona file a spec of a job is played with. Path is where resume reads it again; it is not compared: the digest is.
+// Persona sources of a job's records. A record without a source is of an older job: with a path it is a file, without one it is as-written.
+const (
+	SourceFile    = "file"
+	SourceAccount = "account"
+)
+
+// AccountRef says that a persona was read from an account, and holds the snapshot a resume plays it from: resume never asks the account
+// again. The snapshot is the compact JSON of the PersonaSpec as the run played it (personas.Snapshot); its digest is the record's digest.
+// Source is SourceFile for a persona file (the other fields are then empty) and empty in a job of an older version.
+type AccountRef struct {
+	Source    string          `json:"source,omitempty"`
+	AccountID string          `json:"account_id,omitempty"`
+	PersonaID string          `json:"persona_id,omitempty"`
+	Version   int32           `json:"version,omitempty"` // of the stored persona; not compared: the digest is
+	Snapshot  json.RawMessage `json:"snapshot,omitempty"`
+}
+
+// Persona is the persona a spec of a job is played with: a file (Path is where resume reads it again) or an account persona (AccountRef
+// holds what resume reads). Path and the version are not compared: the digest is.
 type Persona struct {
 	Name   string `json:"name"`
-	Path   string `json:"path"`
+	Path   string `json:"path,omitempty"`
 	Digest string `json:"digest"` // as e2e.PersonaRefOf makes it
+	AccountRef
 }
 
 // UserModel is the model user of a job. Seed and Temperature are pointers because 0 is a value of both. The caller sets it in Config.Job;

@@ -162,6 +162,7 @@ func regradeTrial(dir string, job Job, t PlanTrial, specs []evals.Spec) (out reg
 	if run.Verdict == evals.VerdictUnknown {
 		run.Persona = job.ref(t.Persona, t.SpecID)
 	}
+	job.withVersion(&run, t.Persona, t.SpecID)
 	run.Judge = nil // a regrade asks no model, and the answer given to the live run is not one about this grading
 	out = regradedTrial{id: t.ID, spec: t.SpecID, persona: t.Persona, run: run}
 	if len(st.unknown()) > 0 {
