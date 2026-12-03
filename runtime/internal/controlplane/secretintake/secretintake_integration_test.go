@@ -607,3 +607,21 @@ func TestTheIntakeRefusesToBeBuiltWithoutWhatItNeeds(t *testing.T) {
 		}
 	}
 }
+
+// A model with auth strategy none takes no credential: the intake refuses a value for its (never stored) reference.
+func TestAValueForAModelThatTakesNoCredentialIsRefused(t *testing.T) {
+	f, logs := newFixture(t)
+	local, err := f.models.Create(f.env.Ctx(), f.owner, models.Spec{Name: "local", Provider: "ollama", ProviderModelID: "llama3", AuthStrategy: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := models.SecretRefOf(local.ID)
+	status, body, _ := f.do(t, http.MethodPut, path(f.acct.ID, ref), f.owner.UserID, "sk-for-nothing")
+	if status != http.StatusBadRequest || strings.Contains(body, "sk-for-nothing") {
+		t.Fatalf("PUT = %d %s; want 400 without the value", status, body)
+	}
+	if ok, _ := f.store.Has(f.env.Ctx(), f.acct.ID, ref); ok {
+		t.Fatal("a value was stored for a model that takes no credential")
+	}
+	f.noTrace(t, logs, "sk-for-nothing")
+}

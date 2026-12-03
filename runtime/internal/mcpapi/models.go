@@ -121,9 +121,9 @@ type listModelsInput struct {
 type modelSpecInput struct {
 	Name            string            `json:"name" jsonschema:"the model name, unique within the account, up to 64 characters"`
 	ModelType       string            `json:"model_type,omitempty" jsonschema:"chat, embedding or image; chat when empty"`
-	Provider        string            `json:"provider" jsonschema:"openai, azure, anthropic, google, aws, huggingface or cohere"`
+	Provider        string            `json:"provider" jsonschema:"openai, azure, anthropic, google, aws, huggingface, cohere or ollama; ollama goes with auth_strategy none"`
 	ProviderModelID string            `json:"provider_model_id" jsonschema:"the provider model identifier, for example gpt-4.1"`
-	AuthStrategy    string            `json:"auth_strategy" jsonschema:"api_key, iam, service_account or oauth"`
+	AuthStrategy    string            `json:"auth_strategy" jsonschema:"api_key, iam, service_account, oauth or none; none goes with provider ollama only and takes no credential"`
 	AuthConfig      map[string]any    `json:"auth_config,omitempty" jsonschema:"non-secret settings such as a base URL or a deployment name"`
 	Labels          map[string]string `json:"labels,omitempty" jsonschema:"free labels"`
 	ContextWindow   *int32            `json:"context_window,omitempty" jsonschema:"the context window in tokens"`
@@ -145,9 +145,9 @@ type updateModelInput struct {
 	Force           bool              `json:"force,omitempty" jsonschema:"store the change on top of the model as it is now, whatever its version; only after a VERSION_CONFLICT was seen and the user chose to overwrite"`
 	Name            *string           `json:"name,omitempty" jsonschema:"a new name, unique within the account"`
 	ModelType       *string           `json:"model_type,omitempty" jsonschema:"chat, embedding or image"`
-	Provider        *string           `json:"provider,omitempty" jsonschema:"openai, azure, anthropic, google, aws, huggingface or cohere"`
+	Provider        *string           `json:"provider,omitempty" jsonschema:"openai, azure, anthropic, google, aws, huggingface, cohere or ollama; ollama goes with auth_strategy none"`
 	ProviderModelID *string           `json:"provider_model_id,omitempty" jsonschema:"the provider model identifier"`
-	AuthStrategy    *string           `json:"auth_strategy,omitempty" jsonschema:"api_key, iam, service_account or oauth"`
+	AuthStrategy    *string           `json:"auth_strategy,omitempty" jsonschema:"api_key, iam, service_account, oauth or none; none goes with provider ollama only and takes no credential"`
 	AuthConfig      map[string]any    `json:"auth_config,omitempty" jsonschema:"replaces the non-secret settings"`
 	Labels          map[string]string `json:"labels,omitempty" jsonschema:"replaces the labels; an empty object clears them"`
 	ContextWindow   *int32            `json:"context_window,omitempty" jsonschema:"the context window in tokens; 0 clears the limit"`
@@ -292,7 +292,7 @@ func addModelTools(server *mcp.Server, client controlplanev1.ModelsClient, logge
 			return c.DeleteModel(ctx, &controlplanev1.DeleteModelRequest{AccountId: in.AccountID, ModelId: in.ModelID, ExpectedVersion: expected, Force: in.Force})
 		})
 	add(server, client, logger, AuthoringToolForMethod["Models/CreateModelCredentialLink"],
-		"Set or rotate a model's credential. This tool never takes the credential, and neither does any other: the value must not pass through you. It returns the model's secret reference and a one-time link, valid for a few minutes, at which a person types the credential into a form. Give the link to the person who holds the credential and do not open it yourself. Using it stores the value in the secret store; the model, its versions and its releases do not change.", nil,
+		"Set or rotate a model's credential. This tool never takes the credential, and neither does any other: the value must not pass through you. It returns the model's secret reference and a one-time link, valid for a few minutes, at which a person types the credential into a form. Give the link to the person who holds the credential and do not open it yourself. Using it stores the value in the secret store; the model, its versions and its releases do not change. A model with auth_strategy none (provider ollama) takes no credential and the call is refused for it.", nil,
 		func(ctx context.Context, c controlplanev1.ModelsClient, in modelRefInput) (*controlplanev1.ModelCredentialLink, error) {
 			return c.CreateModelCredentialLink(ctx, &controlplanev1.CreateModelCredentialLinkRequest{AccountId: in.AccountID, ModelId: in.ModelID})
 		})

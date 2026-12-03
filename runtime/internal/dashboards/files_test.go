@@ -6,6 +6,7 @@ package dashboards_test
 import (
 	"bytes"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -273,7 +274,8 @@ func TestComposeMountsTheFilesBesideTheImagesOwnProvisioning(t *testing.T) {
 	}
 }
 
-// Port 3300 is where the web console runs: it is a registered origin of the development realm.
+// Port 3300 is where the web console runs: it is a registered origin of the development realm. Grafana's own port
+// may appear only for Grafana's client (robotelos-grafana); on any other client it would let Grafana's origin sign in there.
 func TestGrafanaDoesNotTakeAConsoleOrigin(t *testing.T) {
 	realm, err := os.ReadFile(filepath.Join(deployDev, "keycloak", "robotelos-realm.json"))
 	if err != nil {
@@ -289,12 +291,89 @@ func TestGrafanaDoesNotTakeAConsoleOrigin(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Grafana must be published on loopback with a default port: %q", p)
 		}
-		if strings.Contains(string(realm), ":"+m[1]) {
-			t.Errorf("port %s is a registered origin of the development realm", m[1])
+		var doc realmClients
+		if err := json.Unmarshal(realm, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range clientsWithPort(doc, m[1]) {
+			t.Errorf("port %s is a registered origin of client %s of the development realm", m[1], id)
+		}
+		if !slices.ContainsFunc(doc.Clients, func(c realmClient) bool { return c.ClientID == grafanaClientID }) {
+			t.Errorf("the development realm has no client %s", grafanaClientID)
+		}
+		// The check must bite: the same port on the console's client is refused.
+		for i := range doc.Clients {
+			if doc.Clients[i].ClientID == "robotelos-web" {
+				doc.Clients[i].WebOrigins = append(slices.Clone(doc.Clients[i].WebOrigins), "http://127.0.0.1:"+m[1])
+			}
+		}
+		if got := clientsWithPort(doc, m[1]); !slices.Equal(got, []string{"robotelos-web"}) {
+			t.Errorf("Grafana's port on robotelos-web is found in clients %v, want [robotelos-web]", got)
 		}
 	}
 	if !found {
 		t.Error("Grafana is not published")
+	}
+}
+
+const grafanaClientID = "robotelos-grafana"
+
+type realmClient struct {
+	ClientID     string   `json:"clientId"`
+	RedirectURIs []string `json:"redirectUris"`
+	WebOrigins   []string `json:"webOrigins"`
+}
+
+type realmClients struct {
+	Clients []realmClient `json:"clients"`
+}
+
+// clientsWithPort lists the clients other than Grafana's that register the port in a redirect URI or a web origin, on
+// a loopback host (127.0.0.1 or localhost, which a browser treats alike). The URI is parsed: 33300 is not 3330.
+func clientsWithPort(doc realmClients, port string) []string {
+	var ids []string
+	for _, c := range doc.Clients {
+		if c.ClientID == grafanaClientID {
+			continue
+		}
+		for _, raw := range slices.Concat(c.RedirectURIs, c.WebOrigins) {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") || u.Port() != port {
+				continue
+			}
+			ids = append(ids, c.ClientID)
+			break
+		}
+	}
+	return ids
+}
+
+// The check on Grafana's port must bite on every spelling of a loopback origin and must not trip on a longer port.
+func TestClientsWithPortMatchesLoopbackHostsAndWholePorts(t *testing.T) {
+	for _, tc := range []struct {
+		name, uri string
+		want      []string
+	}{
+		{"loopback address", "http://127.0.0.1:3330", []string{"c"}},
+		{"loopback address with a path", "http://127.0.0.1:3330/auth/callback", []string{"c"}},
+		{"localhost", "http://localhost:3330", []string{"c"}},
+		{"localhost with a wildcard path", "http://localhost:3330/*", []string{"c"}},
+		{"a longer port", "http://127.0.0.1:33300", nil},
+		{"a longer port on localhost", "http://localhost:33300/x", nil},
+		{"another port", "http://localhost:3300", nil},
+		{"another host", "http://example.test:3330", nil},
+		{"a host that only starts like it", "http://localhost.example.test:3330", nil},
+		{"no port", "http://localhost", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := realmClients{Clients: []realmClient{
+				{ClientID: grafanaClientID, RedirectURIs: []string{tc.uri}},
+				{ClientID: "c", WebOrigins: []string{tc.uri}},
+			}}
+			if got := clientsWithPort(doc, "3330"); !slices.Equal(got, tc.want) {
+				t.Errorf("clientsWithPort(%s) = %v, want %v", tc.uri, got, tc.want)
+			}
+		})
 	}
 }
 

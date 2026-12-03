@@ -370,3 +370,35 @@ func TestUpdateModelToolEmptyListsClearCapabilitiesAndLabels(t *testing.T) {
 		t.Fatalf("empty lists must clear capabilities and labels, got %v", spec)
 	}
 }
+
+func TestCreateModelToolPassesAnOllamaModelWithNoCredentialAndTheSchemaNamesThem(t *testing.T) {
+	h := newHarness(t)
+	session := h.connect(t, h.token(nil))
+	h.models.reset()
+	result := h.call(t, AuthoringToolForMethod["Models/CreateModel"], map[string]any{
+		"account_id": "a1", "name": "local", "provider": "ollama", "provider_model_id": "llama3", "auth_strategy": "none",
+	})
+	if result.IsError {
+		t.Fatalf("create_model: %+v", result)
+	}
+	if _, spec, _, _ := h.models.seen(); spec == nil || spec.GetProvider() != "ollama" || spec.GetAuthStrategy() != "none" || len(spec.GetAuthConfig().AsMap()) != 0 {
+		t.Fatalf("the service saw %v, want ollama/none with no auth config", spec)
+	}
+	listed, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		raw, _ := json.Marshal(tool.InputSchema)
+		switch tool.Name {
+		case "create_model", "update_model":
+			if !strings.Contains(string(raw), "ollama") || !strings.Contains(string(raw), "none") {
+				t.Errorf("the schema of %s does not name ollama and none: %s", tool.Name, raw)
+			}
+		case "set_model_credential":
+			if !strings.Contains(tool.Description, "auth_strategy none") {
+				t.Errorf("set_model_credential does not say a none model takes no credential: %s", tool.Description)
+			}
+		}
+	}
+}

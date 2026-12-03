@@ -143,6 +143,7 @@ type JobRequest struct {
 	mu       sync.Mutex
 	answered bool
 	accepted *AcceptArgs
+	assign   chan *livekit.JobAssignment // where the assignment of an accepted job arrives; made by Accept, so it exists whenever accepted does
 }
 
 // Accept takes the job. Only the first answer counts.
@@ -157,9 +158,11 @@ func (r *JobRequest) Accept(args AcceptArgs) {
 		args.Identity = "agent-" + r.Info.GetId()
 	}
 	r.accepted = &args
+	r.assign = make(chan *livekit.JobAssignment, 1)
+	assign := r.assign
 	r.mu.Unlock()
 	// The assignment can arrive at once, so it is awaited before the answer is sent.
-	r.w.expect(r.Info.GetId())
+	r.w.expect(r.Info.GetId(), assign)
 	attrs := map[string]string{}
 	maps.Copy(attrs, args.Attributes)
 	attrs[AttributeAgentName] = r.w.opts.AgentName
@@ -679,10 +682,10 @@ func (w *Worker) reportStatus(ctx context.Context) {
 	w.send(&livekit.WorkerMessage{Message: &livekit.WorkerMessage_UpdateWorker{UpdateWorker: &livekit.UpdateWorkerStatus{Status: &st, Load: float32(load)}}})
 }
 
-// expect registers an assignment the worker is about to ask for.
-func (w *Worker) expect(jobID string) {
+// expect registers an assignment the worker is about to ask for: it arrives on ch.
+func (w *Worker) expect(jobID string, ch chan *livekit.JobAssignment) {
 	w.mu.Lock()
-	w.pending[jobID] = make(chan *livekit.JobAssignment, 1)
+	w.pending[jobID] = ch
 	w.mu.Unlock()
 }
 
@@ -736,16 +739,14 @@ func (w *Worker) offer(a *livekit.AvailabilityRequest) {
 		}
 	}()
 	req.mu.Lock()
-	accepted := req.accepted
+	accepted, ch := req.accepted, req.assign
 	req.mu.Unlock()
 	if accepted == nil {
 		req.Reject() // no answer, or an answer of Reject: Reject is a no-op the second time
 		return
 	}
 
-	w.mu.Lock()
-	ch := w.pending[a.Job.Id]
-	w.mu.Unlock()
+	// ch is the one Accept made: an assignment that came in before this point is already in it.
 	var asg *livekit.JobAssignment
 	select {
 	case asg = <-ch:

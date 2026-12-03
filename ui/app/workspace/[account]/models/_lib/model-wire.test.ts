@@ -110,6 +110,17 @@ describe('toModelRow', () => {
   });
 });
 
+describe('toModelCredential for none', () => {
+  it('returns no credential even if a key is left in the form', () => {
+    expect(
+      toModelCredential({
+        name: 'o', provider: 'ollama', model_id: 'llama3', auth_strategy: 'none',
+        auth_config: { apiKey: 'leftover' }, is_active: true, model_type: 'chat', capabilities: [],
+      }),
+    ).toBeUndefined();
+  });
+});
+
 describe('toFormData', () => {
   it('fills the form without any secret and flags a missing credential', () => {
     const { form, needsCredential } = toFormData(apiModel);
@@ -121,6 +132,13 @@ describe('toFormData', () => {
 
   it('does not ask for a credential for a strategy that has none', () => {
     expect(toFormData({ ...apiModel, authStrategy: 'iam', hasCredential: false }).needsCredential).toBe(true);
+  });
+});
+
+describe('none strategy form data', () => {
+  it('never asks for a credential for an ollama model with strategy none', () => {
+    const none = { ...apiModel, provider: 'ollama', authStrategy: 'none', hasCredential: false };
+    expect(toFormData(none).needsCredential).toBe(false);
   });
 });
 

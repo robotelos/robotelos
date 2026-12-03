@@ -78,6 +78,29 @@ from outside the pod network does reach the login page: this machine, and the no
 network `kind`, whose pods appear with their node's address. There the password is what protects it. The traffic is
 cleartext HTTP. A cluster created before port 3330 was added has to be recreated.
 
+### Sign in with Keycloak
+
+Grafana's login page also has a **Sign in with Keycloak** button (Grafana's generic OAuth against the realm `robotelos` of
+the development Keycloak; `sso.enabled`, which `up` turns on). `admin@robotelos.ai` becomes Grafana Admin with the
+organization role Admin; every other account of the realm (for example `dev@robotelos.ai`) is a Viewer. The password login
+stays on.
+
+The realm file holds no secret for the client `robotelos-grafana`. `up` makes one (a local credential,
+`.k8s-install/grafana-sso.credential`), puts it into the Secret `robotelos-grafana-sso` before it installs the chart, and
+sets it on the client through Keycloak's admin API (a `PUT` of `{"clientId", "secret"}`; Keycloak 26.8.2 takes it). Running
+`up` again is safe. **The secret is lost when the Keycloak pod restarts**, because that Keycloak runs `start-dev
+--import-realm` without storage: run `scripts/k8s-install.sh up` again; `verify` says so when the two secrets differ.
+Grafana reads the secret only when its pod starts, so `up` restarts it when the Secret changed.
+
+The client's redirect address is fixed to `http://127.0.0.1:3330/login/generic_oauth`. With another
+`ROBOTELOS_GRAFANA_PORT`, `up` prints a notice and installs Grafana with the sign-in off (password login only).
+
+`verify` reads from the Deployment whether the sign-in is on; if so it checks that Keycloak holds the secret of the
+Secret and that `/login/generic_oauth` redirects to Keycloak's auth endpoint for the client. The Go test
+`TestInstallGrafanaSignsInWithKeycloak` (tags `integration k8sinstall`) signs both accounts in and checks their roles.
+Not verified: a full `up` and the test on the kind cluster (the pieces were run against a stand-alone Keycloak 26.8.2 and
+Grafana container outside Kubernetes).
+
 ### Profiles
 
 In the nonprod cluster the gateway, the control plane, the fleet agent and, where installed, the engine are profiled
@@ -170,7 +193,12 @@ only the public key. The database has no volume: after a restart of `robotelos-c
 so that it migrates again.
 
 Without the engine the playground offers the **mock agent**, which echoes what you write; with it (below) the goal agent
-**concierge**. Either way, agents released in the control plane are not connected to the gateway and still do not answer.
+**concierge**. Agents released in the control plane answer only with `gateway.releasedAgents.environment` (off by
+default; `scripts/k8s-install.sh` sets `dev` with the engine). It needs `releaseStore.dev` and `engine.enabled`, and the chart
+refuses it with `engine.envFrom` or `gateway.externalConfig`. The gateway then reads the data database `robotelos_data` as
+`svc_gateway` (already a member of `robotelos_app`; no new login) through the key `data-url` of the Secret
+`robotelos-conversation-db` (`ROBOTELOS_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
+for the newest data migration before the gateway starts.
 `ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
 database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in
 it stay empty.

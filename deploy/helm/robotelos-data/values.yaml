@@ -39,8 +39,8 @@ devDatabase:
   ownerSecret: ""
 
 # The conversation gateway of this fleet, with the development PostgreSQL. Without the engine it answers with the mock
-# agent only, which needs no model. Agents released in the control plane are not connected to it yet, with the engine
-# neither. For development and tests: the database keeps its data in the pod.
+# agent only, which needs no model. Agents released in the control plane answer only with releasedAgents below; the
+# database keeps its data in the pod. For development and tests.
 gateway:
   enabled: false
   image: ""
@@ -58,9 +58,17 @@ gateway:
   # The namespace of the web UI, the only caller admitted from outside this one.
   uiNamespace: robotelos-control
   # A secret you create in this namespace (the chart holds none), keys: owner-password, owner-url, app-password,
-  # app-url, worker-password, worker-url, and with engine.enabled engine-password, engine-url. The logins are svc_gateway,
+  # app-url, worker-password, worker-url, data-url (with releasedAgents; svc_gateway on robotelos_data, the same login and
+  # password as app-url), and with engine.enabled engine-password, engine-url. The logins are svc_gateway,
   # svc_gateway_worker and, for the engine, svc_engine_role on robotelos-conversation-db.
   databaseSecret: robotelos-conversation-db
+  # Released agents answer chat (docs/architecture/design-released-agents-answer-chat.md). Empty: off. Set to local, dev,
+  # stg or prod: the gateway reads the serving releases of that environment from robotelos_data through the secret key
+  # data-url (ROBOTELOS_GATEWAY_DATA_URL; the chart holds no URL) and waits for the newest data migration before it starts.
+  # Needs releaseStore.dev and engine.enabled without engine.envFrom, and does not combine with externalConfig: with
+  # external settings set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in envFrom yourself.
+  releasedAgents:
+    environment: ""
 
 # The engine, for development: with it the gateway serves the goal agent instead of the mock agent, and both use the
 # models below on an Ollama server. Needs gateway.enabled.
