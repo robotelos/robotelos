@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: a released agent answers chat
 
-> Status: BUILT on branch `feat/released-agents-chat` (2026-12-03). Verified by integration tests (`runtime/internal/gateway/release_agent_integration_test.go`); NOT yet verified on a live kind cluster (the install test `k8s_install_released_agent_test.go` is written, not run). Original proposal: 2026-12-02, checked against `main` at 5bc2b81b, where the gateway served two fixed agents and nothing that ran read a serving release.
+> Status: BUILT on branch `feat/released-agents-chat` (2026-12-03). Verified by integration tests (`runtime/internal/gateway/release_agent_integration_test.go`); Verified once on a live local kind install on 2026-12-03: `TestInstallReleasedAgentAnswersChatThroughTheGateway` passed (model `qwen3:8b` on a local Ollama, agent released and rolled out to `dev`, the conversation pinned to that release). One run on one machine; Linux, repeated runs and the full `make check` are not verified. Original proposal: 2026-12-02, checked against `main` at 5bc2b81b, where the gateway served two fixed agents and nothing that ran read a serving release.
 >
 > Update 2026-12-02: the Helm chart and the kind install now wire the data database access (`gateway.releasedAgents.environment`, secret key `data-url`, wait init container; checked by `scripts/helm-check.sh`, not yet by a live install). Section 3 point 4 says "a login that is a member of `robotelos_app` (new Helm secret key)": the login is the existing `svc_gateway`, reused with the same password as `app-url`, not a new login; only the key `data-url` is new.
 
@@ -60,13 +60,13 @@ Chat goes through the conversation protocol (MCoP) for every client, so the UI p
 | Control plane down | still answers: only the data database is read (ADR 0013) |
 | Rollout moves while a conversation is open | the conversation keeps its pinned release |
 
-Tests, first: (a) a scenario test with a scripted model and a release row in a test data database: the reply uses the release's instructions, the pin is recorded, a second conversation after a rollout step gets the new release while the first keeps the old; (b) refusals in the table above; (c) a Helm check for the read-only login and its grants; (d) an install test: create, release and roll out an agent through the Control API, chat with it through the UI, and assert the conversation's recorded digest is that release's. The model's wording is not asserted, only that a reply arrives from the pinned release.
+Tests, first: (a) a scenario test with a scripted model and a release row in a test data database: the reply uses the release's instructions, the pin is recorded, a second conversation after a rollout step gets the new release while the first keeps the old; (b) refusals in the table above; (c) a Helm check for the gateway login (`svc_gateway`) and its grants; (d) an install test: create, release and roll out an agent through the Control API, chat with it through the UI, and assert the conversation's recorded digest is that release's. The model's wording is not asserted, only that a reply arrives from the pinned release.
 
 ## 6. Credentials and the model (open design)
 
 The release holds a reference, not a secret. The kind install has one process-wide model server, so this slice uses it and refuses what it cannot serve. For `ollama` the `SecretRef` is ignored (no credential is needed, and one stored on an ollama model is dropped without notice); for other providers a `SecretRef` is refused. A real design (a data-plane secret store, per-agent credentials, rotation) is a separate decision and is deferred.
 
-## 7. Decisions needed from the owner
+## 7. Decisions (taken by the owner; the options as they were put)
 
 1. **Slice size:** start with the single-model-call agent (this document), or build the goal agent with the release's instructions and tools at once (larger, depends on capabilities of a release that are not wired)?
 2. **Data access:** the gateway reads `robotelos_data` directly with the login `svc_gateway`, a member of `robotelos_app` (proposed; not read-only, because the pin is written), or through a small service of the data plane?
