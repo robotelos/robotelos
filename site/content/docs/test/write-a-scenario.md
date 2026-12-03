@@ -188,13 +188,13 @@ The catalog is a manifest of scenarios. Each entry has an `id`, a `mechanism`, a
 PowerShell:
 
 ```powershell
-.\robotelos.exe test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787
+.\robotelos.exe test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 bash:
 
 ```bash
-./robotelos test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787
+./robotelos test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `runtime/internal`). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.
