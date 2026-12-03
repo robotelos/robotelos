@@ -55,6 +55,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md) |
 | Voice | [architecture/voice-e2e-plan.md](architecture/voice-e2e-plan.md), [architecture/voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | |
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
+| Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
 | Documents and packages marked for deletion | [architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md](architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md) | |
 
 ## 3. All documents
@@ -116,6 +117,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0034](adr/0034-provided-agents.md) | Provided agents: one account's agent offered to every account (deferred, design open) | Accepted as direction | no |
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
+| [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -157,6 +159,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [hybrid-control-plane-prd.md](architecture/hybrid-control-plane-prd.md) | TARGET | Requirements of the control plane: PostgreSQL authority, fleets, Kubernetes pools |
 | [hybrid-control-plane-implementation-plan.md](architecture/hybrid-control-plane-implementation-plan.md) | PLAN | Milestones M1 to M7 |
 | [canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) | PLAN | Canary and blue/green releases; slices 1 to 5b built |
+| [release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) | PLAN | Releases, snapshots and local installation: slices R1 to R8 with tasks; R1 to R3 done, R4 to R8 not started |
 | [multi-surface-operations.md](architecture/multi-surface-operations.md) | TARGET | One Control API for the web application, the CLI and the MCP server |
 | [typescript-control-api-sdk.md](architecture/typescript-control-api-sdk.md) | PLAN | TypeScript client of the Control API (`sdk/control-api-ts`); steps 2 to 4 built, the web app does not use it yet |
 | [stress-test-plan.md](architecture/stress-test-plan.md) | PROPOSED | Fuzz, race, load, soak and data-integrity checks for the Control API and the Conversation API |
