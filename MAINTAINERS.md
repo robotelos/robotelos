@@ -16,19 +16,24 @@ A maintainer may step down at any time by telling the other maintainers. Remove 
 
 ## Releasing
 
-The release procedure follows [ADR 0037](docs/adr/0037-release-versioning-and-publishing.md) and the plan [docs/architecture/release-and-publishing-plan.md](docs/architecture/release-and-publishing-plan.md) (R5). The dry run and the real release job are built (W7b2a); **the real release job has never run**: its first run is the first release candidate. The smoke test and the publishing step are not built (W7b2b).
+The release procedure follows [ADR 0037](docs/adr/0037-release-versioning-and-publishing.md) and the plan [docs/architecture/release-and-publishing-plan.md](docs/architecture/release-and-publishing-plan.md) (R5). The dry run, the real release job (W7b2a), the smoke test and the publishing step (W7b2b) are built; **none of the real jobs has ever run**: the first run is the first release candidate.
 
 ### A real release
 
-A real run (`dry_run` off, branch `main`) ends with a **DRAFT** GitHub release. **Never publish it by hand**: the smoke test that must pass first does not exist yet, so a published release would be unproven. Until the publish step is built, a draft is only for reading and for the checks of plan R5.10. To abandon a draft, delete only the draft (see the end of this section).
+A real run (`dry_run` off, branch `main`) now ends **published**: the job `release` makes a draft, the job `smoke` checks it, and the job `promote` publishes it. For a stable version `promote` also moves the tags `X.Y` and `latest` of the images; a release candidate never moves them. **Never publish a draft by hand**: only a draft that passed the smoke test may be published. The single approval is the one on the environment `release`; `smoke` and `promote` have no environment of their own.
 
 1. Start the workflow `release` on `main` with `version` and `dry_run` off. The jobs `dry run (snapshot)`, `gate` and `check the release environment` run first. The last one fails unless the environment `release` has at least one required reviewer (R5.1 below is a hard precondition; a `403` of its API call may mean that `GITHUB_TOKEN` cannot read environments, which is UNVERIFIED).
 2. The job `release` waits for the approval of the environment `release`.
 3. Order inside the job: tools, docker login to GHCR, preflight (with `GHCR_AUTHENTICATED=true` and `RELEASE_TOKEN_CAN_WRITE=true` set for that step), then the annotated tag `v<version>` (pushed with a masked one-time header, no `--force`), GoReleaser without `--snapshot` (version tag only on the images), digests of the six images with a revision label check, `cosign sign` per digest, `cosign sign-blob --bundle` for `checksums.txt` uploaded to the draft, build provenance for `checksums.txt` and each image.
 4. A step after GoReleaser started that fails or is cancelled deletes the draft of that version (`scripts/release-delete-draft.sh`). It never deletes the tag and never a published release. The lookup narrows a race, it is not atomic.
 5. A failed run costs a version: the tag and any pushed images stay, so release the next version (`rc.2`).
+6. The job `smoke` (`scripts/release-smoke.sh`) then checks the draft, the signatures, the provenance and the images by digest. Then the job `promote` (`scripts/release-promote.sh`) publishes the draft and, for a stable version, moves `X.Y` and `latest`.
 
-Not verified until the first real run (UNVERIFIED): the arguments of `cosign sign`, `cosign sign-blob --bundle` and `actions/attest-build-provenance` (and whether `attestations: write` is enough, plan R8.6); whether `GITHUB_TOKEN` with `actions: read` can read the environment protection rules; the draft lookup by `gh api --paginate .../releases` and `gh release upload` to a draft; the tag push by `http.extraheader` (and whether the preflight's `git ls-remote origin` needs a credential on a private repository, because the checkout keeps none); the image SBOMs and attestation (ADR decision 21; open).
+**When the smoke test fails:** the tag and the draft stay (the cleanup of the job `release` does not run for a failure of `smoke`), nothing is published, and `X.Y` and `latest` did not move. Open the log of the job `smoke` and read the failing check. Fix the cause (on `main`, by a normal change). Then delete the draft by hand: `gh release delete v<version> --yes` (without `--cleanup-tag`: the tag stays and the version number is spent). Then release the next version (for example `rc.2`). A published version is never overwritten.
+
+Deviation from plan R6.4: the smoke test does not install the charts on a kind cluster, because the charts are not published yet (plan R4 and R6). It checks the draft, the signatures, the provenance and the images only.
+
+Not verified until the first real run (UNVERIFIED): the jobs `smoke` and `promote` and their scripts never ran; the flags of `gh attestation verify` used by the smoke test; the `docker buildx imagetools create` call that moves `X.Y` and `latest`; the arguments of `cosign sign`, `cosign sign-blob --bundle` and `actions/attest-build-provenance` (and whether `attestations: write` is enough, plan R8.6); whether `GITHUB_TOKEN` with `actions: read` can read the environment protection rules; the draft lookup by `gh api --paginate .../releases` and `gh release upload` to a draft; the tag push by `http.extraheader` (and whether the preflight's `git ls-remote origin` needs a credential on a private repository, because the checkout keeps none); the image SBOMs and attestation (ADR decision 21; open).
 
 ### Start the manual job and the dry run
 
@@ -62,9 +67,9 @@ Not done until ticked here, in the change that does it.
 ### Notes for the release job
 
 - Built, not run: the job `release` runs only for `workflow_dispatch` on `refs/heads/main` with `dry_run` off, and uses the environment `release`, which must be limited to `main` and `v*` tags (R5.1) so that approval cannot be given on a feature branch.
-- `cosign verify` must accept both identities `refs/heads/main` (the workflow runs from main when it creates the tag) and `refs/tags/v*`: `--certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(tags/v.*|heads/main)$'`. Not run against a real signature yet.
+- `cosign verify` must accept both identities `refs/heads/main` (the workflow runs from main when it creates the tag) and `refs/tags/v*`: `--certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'`. The regexp must stay identical to the one in `scripts/release-smoke.sh`. Not run against a real signature yet.
 - Build provenance is requested with `attestations: write` (plan R8.6, open until a run shows it is enough).
-- Not built yet (W7b2b): the smoke test and the publish step. The anonymous smoke test needs public packages (R5.1). Until they are public, the first release candidate smoke test uses an authenticated pull.
+- Built, not run (W7b2b): the jobs `smoke` and `promote`. `smoke` has `contents: write` because a draft is visible only to a token with push access, and `packages: read` and `attestations: read` because signatures and images live in GHCR (private until R5.1). Its pull is authenticated; an anonymous smoke test needs public packages (R5.1).
 - A tag pushed with `GITHUB_TOKEN` starts no other workflow, so everything runs in the one manual run.
 
 If a release fails after the tag exists, the tag stays (plan R5.7): use the next version (for example `rc.2`); a published version is never overwritten. A failed run normally deletes its own draft (step "Delete the draft release after a failure"); if one is left, for example because that step failed too, delete only the draft with `gh release delete v<version> --yes` and do NOT add `--cleanup-tag`, which would delete the tag. Images already pushed under that version stay too; the next version does not reuse them.

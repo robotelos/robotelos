@@ -83,6 +83,8 @@ release-scripts-test:
 	bash scripts/release-digests_test.sh
 	bash scripts/release-check-environment_test.sh
 	bash scripts/release-delete-draft_test.sh
+	bash scripts/release-smoke_test.sh
+	bash scripts/release-promote_test.sh
 
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
 .PHONY: release-gate-test

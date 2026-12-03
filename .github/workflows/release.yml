@@ -3,10 +3,11 @@
 
 # The release workflow (ADR 0037, plan R5.7). Jobs: the dry run, the gate that requires a green ci and license run on
 # the commit, the check of the protected environment, and the real release job (W7b2a: preflight, the `release`
-# environment, the tag, GoReleaser without --snapshot, signing, provenance). The real run ends with a DRAFT GitHub
-# release; nothing publishes it (the smoke test and the publish step are W7b2b, not built). Every action is pinned by
-# commit; the comment names the version. Nothing of the real release jobs ran yet: the first real run is the first
-# release candidate (plan R5.12).
+# environment, the tag, GoReleaser without --snapshot, signing, provenance), then W7b2b: the job `smoke` (checks the
+# draft, signatures, provenance and images) and the job `promote` (publishes the draft; a stable version also moves
+# X.Y and latest, a release candidate never). The real run ends PUBLISHED when the smoke test passes; when it fails the
+# tag and the draft stay. Every action is pinned by commit; the comment names the version. Nothing of the real release
+# jobs ran yet: the first real run is the first release candidate (plan R5.12).
 name: release
 
 on:
@@ -17,7 +18,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "On: build a snapshot and publish nothing. Off: a real release (tag, images, signatures, a DRAFT GitHub release)"
+        description: "On: build a snapshot and publish nothing. Off: a real release (tag, images, signatures, a draft that is published after the smoke test)"
         required: true
         type: boolean
         default: true
@@ -147,7 +148,7 @@ jobs:
         run: bash scripts/release-check-environment.sh "$GITHUB_REPOSITORY"
 
   # The real release (plan R5.7). Order: login -> flags -> preflight -> tag -> GoReleaser -> digests -> signatures ->
-  # provenance. It ends with a DRAFT release; nobody publishes it by hand (MAINTAINERS.md). A failure after the tag
+  # provenance. It ends with a DRAFT release; the jobs smoke and promote publish it (nobody by hand). A failure after the tag
   # leaves the tag: the next version is used.
   release:
     name: release (tag, images, signatures)
@@ -156,6 +157,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: release
+    # For the jobs smoke and promote: the version, the commit and the six digest lines of the step digests.
+    outputs:
+      version: ${{ inputs.version }}
+      commit: ${{ github.sha }}
+      digests: ${{ steps.digests.outputs.all }}
     permissions:
       contents: write
       packages: write
@@ -235,6 +241,13 @@ jobs:
             name="${name##*/}"
             echo "$name=${ref#*@}" >> "$GITHUB_OUTPUT"
           done < "$RUNNER_TEMP/digests.txt"
+          # The six lines as one multi-line output for the jobs smoke and promote. The delimiter cannot occur in the
+          # data (the lines are image references). GitHub drops the final newline of the value.
+          {
+            echo "all<<RELEASE_DIGESTS_END_OF_DATA"
+            cat "$RUNNER_TEMP/digests.txt"
+            echo "RELEASE_DIGESTS_END_OF_DATA"
+          } >> "$GITHUB_OUTPUT"
       # Signatures are made by digest, never by tag (ADR 0037, R8.2). UNVERIFIED arguments until the first run.
       - name: Sign the images by digest
         run: |
@@ -290,3 +303,78 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TOKEN_CAN_WRITE: "true"
         run: bash scripts/release-delete-draft.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
+
+  # The smoke test (plan R5.14): verifies the draft, the signatures, the provenance and the images of the version.
+  # It does not run when `release` fails; when it fails itself, the draft and the tag stay for inspection (MAINTAINERS.md).
+  smoke:
+    name: smoke test
+    needs: release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No environment: the one approval is on the job release.
+    # contents: write, because a draft release is visible only to a token with push access. The signatures and the
+    # images live in GHCR (packages: read; they are private until R5.1 makes them public); attestations: read for
+    # the provenance check.
+    permissions:
+      contents: write
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The scripts read the git tags.
+          fetch-depth: 0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Smoke test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+        run: bash scripts/release-smoke.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION" "$RELEASE_COMMIT"
+
+  # Publishes the draft and moves the tags X.Y and latest (a stable version only; plan R5.14).
+  promote:
+    name: promote (publish)
+    needs: [release, smoke]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No environment: the single approval is on the job release and covers the whole run.
+    permissions:
+      contents: write
+      packages: write
+    # Never cancelled midway, and never two promotions at once.
+    concurrency:
+      group: release-promote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # release-promote.sh runs go run ./scripts/buildversion (the newest-version check).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+        run: bash scripts/release-promote.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION" "$RELEASE_COMMIT"
