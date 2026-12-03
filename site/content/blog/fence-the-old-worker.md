@@ -1,62 +1,83 @@
 ---
-title: "The old worker is still running"
-description: "A stalled worker looks exactly like a dead one. Leases and fencing epochs keep it from acting on a decision that is no longer true."
+title: "How to stop a stalled worker from acting on old news"
+description: "A stalled worker looks exactly like a dead one. Epochs and one locked row keep it from sending a decision that is no longer true."
 date: 2026-12-02
 author: "Robert Winkler"
 params:
-  kicker: "Durable execution · part 4"
+  kicker: "Durable execution"
   mascot: "shield"
   read_next:
-    - { label: "Let the model propose and let code decide", url: "blog/models-propose-code-decides/" }
+    - { label: "A lost reply is not a failed request", url: "blog/unknown-is-not-failed/" }
     - { label: "Read the execution model", url: "docs/concepts/execution-model/" }
-    - { label: "Start from the first article", url: "blog/outlive-the-process/" }
+    - { label: "Start from the overview", url: "blog/outlive-the-process/" }
 ---
 
-At 6:05 the release in the first article was a clean handover. The old worker stopped, and a new one took over.
+A worker is running your agent's booking. It stops responding. Is it dead, or only slow? From the outside you cannot tell. If you hand the work to a replacement and the old worker wakes up later, you now have two workers who both believe the work is theirs.
 
-Replay the same minute differently. The old worker does not stop. Its machine is overloaded, or its network link is cut, and it simply goes quiet. From the outside a stalled worker and a dead worker look the same.
+This article is about that situation: how Robotelos makes sure the old worker cannot send anything, and why a timeout alone does not do it. It assumes you know what a database lease is. Terms from Robotelos are explained as they come: a *run* is the engine's record of one piece of accepted work, and a *worker* is a process that advances runs.
 
 ## The stale decision
 
-The system cannot tell which one it has, so it gives every worker a time limit on its turn. That limit is a **lease**. When the lease runs out, the work goes to a replacement.
+The system gives every worker a time limit on its turn, a lease. When it runs out, another worker takes the run. Now replay the evening. Just before it stalled, the old worker decided to resend a table request that had timed out. At 6:08 you tell the agent you want German food instead, and a new worker records that. At 6:10 the old worker wakes up and carries out its decision, which was based on an evening that stopped being true two minutes ago. If the first request never arrived, the resend books an Italian table you no longer want.
 
-Just before it stalled, the old worker made a decision: the table request timed out, so send it again under the same key. At 6:08 your friend calls you back and suggests German food, and you agree. The one-table rule now holds any new booking until Piazza Verde is settled.
-
-At 6:10 the old worker wakes up and carries out its decision. It is working from a view of the evening that stopped being true two minutes ago. If the first request never arrived, the resend books an Italian table you no longer want.
-
-## A number that only goes up
-
-You cannot make stalls impossible, and you cannot make every decision safe to repeat. The practical answer is **fencing**. Each time the work changes hands, the new worker receives a higher number, often called a fencing token or epoch. The store refuses any write that carries an older number.
+A lease does not prevent this. The old worker does not know its lease ended, because it is stalled. Checking the clock before sending is not enough either, because it can stall again between the check and the send. The check has to be part of the write.
 
 {{< diagram name="fencing-sequence" caption="The old worker wakes with epoch 1. The database already knows about epoch 2 and refuses the write." >}}
 
-Fencing works because of the first rule in this series: record before acting. The old worker's first step at 6:10 is a write, because it must record "request sent, attempt 2" before it may send anything. That write is refused. The worker learns that its turn is over, and nothing goes out.
+## Epochs: a number that only goes up
+
+Each time a worker claims a run, the run's epoch increases by one, and every write the worker makes must carry the epoch it was given. A write with an older epoch is refused. Robotelos claims runs with one statement. The lease is judged by the database clock, so workers do not need synchronized clocks, and `SKIP LOCKED` lets several workers poll the same table without blocking each other:
+
+```sql
+UPDATE robotelos_engine_runs
+SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2)
+WHERE run_id = (
+    SELECT run_id FROM robotelos_engine_runs
+    WHERE status = 'RUNNING'
+      AND wake_at <= now()
+      AND (lease_until IS NULL OR lease_until < now())
+    ORDER BY wake_at LIMIT 1
+    FOR UPDATE SKIP LOCKED)
+RETURNING run_id, epoch;
+```
+
+(The real query also claims runs that have a pending command, such as a request to stop.) Every change to a run then goes through one commit function. It locks the run row and compares three numbers with the ones the worker read when it started:
+
+```go
+SELECT epoch, progress_version, fact_seq
+  FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE
+
+if epoch != st.Epoch { return errFenced }   // this worker no longer owns the run
+if decision && (progress != st.Progress || facts != st.FactSeq) {
+	return errStale                          // the world changed; decide again
+}
+```
+
+Because the lock and the comparison happen in one transaction, there is no gap between the check and the write.
+
+## Decisions are fenced, facts are not
+
+Two different errors come out of that function. `errFenced` means the worker's turn is over, and it walks away. `errStale` means the worker still owns the run, but a fact arrived after it started thinking, so it reads the state again and decides again.
+
+This is the difference between a *decision* and a *fact*. A decision, such as "resend the request", is fenced and checked against the facts it was based on. A fact, such as "the restaurant replied", is always recorded, against the attempt that produced it, and it increments `fact_seq`. That is why a genuine receipt carried by an old worker is not thrown away. Ownership says who may decide. A verified receipt says what happened outside the system.
+
+Sending is protected too. Before any provider call, the operation moves to `DISPATCHING` in a commit fenced by the epoch. A stale worker's first step at 6:10 is that write, it is refused, and nothing leaves the process.
+
+## How we test it
+
+`TestEngineFrozenPastItsLeaseIsFenced` reproduces the evening. One engine sends the booking and crashes. A second takes over, asks the provider for evidence and freezes at the moment between reading and committing. A third engine takes the run and finishes it. When the frozen engine wakes with a decision computed under an old epoch, the fence refuses it. The test asserts that the restaurant was called twice (the first epoch, and the retry under the same key) and not three times, and that the finished operation stays finished. Another test freezes a real process with `SIGSTOP`, resumes it and checks that it changes nothing. That one needs Linux or macOS and is skipped on Windows. The tests are in [fault_test.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/scenarios/fault_test.go).
 
 ## What fencing does not do
 
-I want to be precise about the limits, because this is where people overclaim.
+- **It narrows the window and does not close it.** A worker can pass the check, record its attempt and stall again before the request leaves, and a request already on its way cannot be called back. Only the provider can close that gap, by recognizing the key of a duplicate. That is why fencing and [idempotency keys](/blog/unknown-is-not-failed/) go together.
+- **It does not prove the restored state is consistent.** Fencing checks who writes. It does not check that what the writer read belongs together. I count that as an open question.
+- **It does not solve upgrades.** A new release can meet a run recorded by older code. Robotelos pins the capability versions a plan was admitted against and verifies the plan's digest when it loads it, so a run finishes under the version it was accepted with.
 
-**It narrows the window. It does not close it.** A worker can pass the check, record its attempt and stall again before the request leaves. A request already on its way when the work changes hands cannot be called back. Only the provider can close that gap, by recognizing the key of a duplicate or by accepting a cancellation.
+## Takeaways
 
-**It governs who may decide, not what counts as evidence.** Suppose the old worker comes back carrying Piazza Verde's genuine receipt for the original request. That receipt still tells the truth about the table. The current worker should check it against the request and use it. Ownership says who may make a new decision. A verified receipt says what happened outside the system.
+- Treat a stalled worker as alive until the store says otherwise.
+- Put the ownership check inside the write, in the same transaction, not before it.
+- Separate decisions, which must be fenced, from facts, which must be kept.
+- Test it by freezing and killing processes. A mock cannot show you the gap.
 
-**A decision is bound to the facts it read.** The old worker decided in an evening where you still wanted Italian food. A decision made on facts that have since changed is made again, even by the current worker. Robotelos' [execution model](/docs/concepts/execution-model/) draws the same line: a decision commit checks the epoch, the progress version and the fact sequence it was based on, while a result from an earlier attempt is still recorded against its own operation.
-
-**It does not prove the restored state is consistent.** A paper I cite in the book, a preprint and not peer reviewed, reports that a correctly restored checkpoint can resume an agent from states that never existed together. In my judgment fencing does not detect that, because it checks who writes, not whether what the writer read belongs together. I count that as an open question.
-
-## The same idea at the version level
-
-The release at 6:05 raises a related problem. Open work can meet a record the new release cannot read safely. If the new code would decide differently at a step the old code recorded, recovery quietly produces a state the old code never had.
-
-There are three honest options. Open work finishes under the version recorded with it. It moves to the new rules through a checked handover that preserves the meaning of the request, your approval and how to verify the result. Or it stays unresolved with a stated reason, for someone to check. The third option beats failing the booking and discarding what the system knows.
-
-The claim query, the epoch check and the tests that freeze and kill engine processes are shown [in code](/blog/outlive-the-process/#how-robotelos-does-it) in the first article.
-
-## What to check in your own agent
-
-- Does every worker turn have a lease, and does every write carry the number it was granted?
-- Is the first step of any action a write that a stale worker would lose?
-- Do you accept a genuine receipt from a worker whose turn has ended?
-- What happens to open work when you ship a release?
-
-Next: why the model should not be the one that decides. [Let the model propose and let code decide](/blog/models-propose-code-decides/).
+The engine is experimental today. The [execution model](/docs/concepts/execution-model/) describes the guarantees it aims for.
