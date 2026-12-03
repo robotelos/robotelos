@@ -25,7 +25,10 @@ The owner wants to integrate OpenMeter instead of building the usage ledger, rat
 | Event for a subject with no customer | Accepted (204), no error. It is not attributed to anyone. |
 | Batch ingest | `POST /api/v1/events` with `application/cloudevents-batch+json` answered 204; the sink counted the five events. |
 | Latency, idle system | Balance changed **0.26 s** (tenant) and **0.71 s** (user) after the post. |
-| Throughput, burst | 300 events posted in 0.42 s (about 700 per second accepted), but the sink drained them at **about 2 events per second**, 45 s in all. No event was lost or counted twice (final usage 425 = 120 + 5 + 300). The sink logged Kafka metadata timeouts at start. |
+| Throughput, quickstart settings | The quickstart sets `sink.minCommitCount: 1`, so the sink commits every event on its own: **2 to 3 events per second** (100 events took 37 to 50 s; 300 events took 45 s). No event was lost or counted twice (final usage 425 = 120 + 5 + 300). |
+| Throughput, batched sink | With `minCommitCount: 500` and `maxCommitWait: 2s` (the code defaults): 1,000 single posts visible in 1.5 s; 5,000 events in batches of 100 visible in 5.1 s (**about 975 per second**). A burst of 100 became visible after 1.2 to 2.2 s, the commit wait. |
+| Throughput, `maxCommitWait: 500ms` | One event became visible after **0.53 s**, five times in a row. 20,000 events in batches of 100 were accepted in 0.85 s and all visible after 29 s (**about 690 per second sustained**). |
+| Balance under load | 5,000 events (value 2 each) against an entitlement: usage 10,000 and balance 990,000 exact, 4.7 s after the first post (2 s commit wait). The balance worker kept up. |
 | Subject-level entitlements | The v1 routes (`/api/v1/subjects/{subject}/entitlements`) exist and are deprecated. Entitlements are per customer (`/api/v2/customers/{customer}/entitlements`). |
 | Billing in the open-source build | `credits.enabled` is on in the quickstart; billing profiles, apps and plans exist as APIs. Only a **sandbox** app is installed (it can invoice, calculate tax and "collect payment" without a real provider). Whether the Stripe app is in this build was not tested. |
 
@@ -33,7 +36,8 @@ The owner wants to integrate OpenMeter instead of building the usage ledger, rat
 
 - **Per-tenant and per-user balances and bills are possible**, as two customers per call. A tenant customer is created with the account; a user customer per user. Both are objects Robotelos must create and keep in step with its own accounts and users (a failure to create one must be visible and retried).
 - **There is no check-before-use.** A balance reflects processed events. A caller who must stop at the limit has to read `value` before the call and accept that in-flight calls overshoot. For a display and a soft limit this is fine.
-- **The drain rate is the risk.** About 2 events per second in this configuration, twice as many events as calls, would not carry a busy fleet. This may be the laptop, the Kafka timeouts or the sink's commit settings (`sink.minCommitCount`, `maxCommitWait`, `maxPollTimeout`); it must be measured on a realistic deployment before a decision, not guessed.
+- **The slow drain was the quickstart's setting, not OpenMeter.** `sink.minCommitCount: 1` commits each event separately. With batching (`minCommitCount: 500`, `maxCommitWait: 500ms`) the same single-node laptop stack sustained about 700 events per second and showed one event after 0.53 s. The price of batching is that a quiet period shows an event only after the commit wait, so `maxCommitWait` is the latency a user sees on the Usage page. At two events per model call this is about 350 model calls per second on one node, far above what one fleet's models can do; the production numbers must still be measured on a real deployment (several nodes, real Kafka, ClickHouse with its own disk).
+- **A test trap that is also a property:** two events with the same source and id inside the dedup window count once, even when sent minutes apart. The `source_key` must therefore be unique per call, and a retry of the same call must reuse it.
 - **Credits per model are not solved by OpenMeter alone.** A meter sums an event field. A weighting by model (our credit multipliers) must be applied before sending (the forwarder puts `credits` in the event) or modelled as one meter or feature per model group. The first keeps a small catalog in Robotelos.
 - **Tenant isolation is ours.** The self-hosted API needs no key and has no per-tenant authorization. Only the control plane may call it, and every read through the `Usage` service checks the caller's account before it asks for that customer.
 
@@ -56,7 +60,7 @@ Usage page / MCP / CLI  ->  Usage service (checks the account)  ->  OpenMeter va
 
 1. **Which user?** "User" can be the workspace member who uses the playground, or the end user who talks to an agent (a conversation participant). The data plane knows the participant, not the member. The answer decides what a user customer is.
 2. **Where does OpenMeter run?** One central instance for the control plane, or one per region. A central instance holds usage of all tenants; this needs an ADR about data protection (it holds account and user identifiers, no content).
-3. **Throughput.** Measure the sink on a production-shaped deployment and tune the commit settings before accepting the design.
+3. **Throughput.** Answered for one node: set `sink.minCommitCount` to 500 and `maxCommitWait` to 500 ms or less. Still to measure on a production-shaped deployment (several Kafka partitions, replicated ClickHouse) and with the forwarder's real event mix.
 4. **Stripe.** Check whether the Stripe app, Stripe invoicing and checkout are in the open-source build or only in Konnect.
 5. **Hard stop.** Decide whether a call must be refused at the limit (needs a pre-check and accepts overshoot) or only displayed.
 6. **Operations.** Kafka, ClickHouse and PostgreSQL per install, a beta release line with breaking changes, and an upgrade path must be accepted by whoever runs the platform.
