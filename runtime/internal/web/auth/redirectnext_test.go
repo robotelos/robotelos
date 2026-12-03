@@ -20,7 +20,7 @@ func TestRedirectToNextGoesOnlyToAPathOnThisSite(t *testing.T) {
 		"/ok\r\nSet-Cookie: a=b": "/",
 	} {
 		rec := httptest.NewRecorder()
-		redirectToNext(rec, httptest.NewRequest(http.MethodGet, "/auth/callback", nil), next)
+		redirectToNext(rec, httptest.NewRequest(http.MethodGet, "/auth/callback", http.NoBody), next)
 		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 			t.Errorf("next %q: %d to %q, want 303 to %q", next, rec.Code, rec.Header().Get("Location"), want)
 		}
