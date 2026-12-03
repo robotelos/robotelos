@@ -185,24 +185,66 @@ demo:
     - "You move between devices"
     - "Robotelos keeps working without you"
   steps:
-    - you: { icon: phone, where: "Phone · on the road", title: "Ask on your phone", text: "“Dinner with Anna tomorrow at 7. Italian, near the station.”" }
+    - you: { icon: voice, stage_icon: call, chip: "Call", where: "Phone · on the road", title: "Ask by voice call", text: "You call Robotelos while walking: “Dinner with Anna tomorrow at 7. Italian, near the station.”" }
       robotelos: { title: "Accepts the goal", text: "It now owes you a table and Anna an invitation, or an honest reason why there is none." }
       state: { label: "Accepted" }
-    - you: { icon: laptop, where: "Laptop · at home", title: "Carry on at your laptop", text: "The whole conversation is already there. You add: “Anna is vegetarian.”" }
-      robotelos: { title: "Keeps one conversation", text: "Phone and laptop read the same record. Nothing is copied between apps." }
+      screen: { device: phone, view: call }
+      call:
+        - { who: you, text: "Dinner with Anna tomorrow at 7. Italian, near the station." }
+        - { who: rt, text: "Got it. I'll find a table and invite Anna." }
+    - you: { icon: laptop, stage_icon: laptop, chip: "Laptop", where: "Laptop · at home", title: "Carry on in the app", text: "At home you open the app. The call is already there as a summary, with the goal and its tasks. You add: “Anna is vegetarian.”" }
+      robotelos: { title: "Keeps one record", text: "Call, phone and laptop read the same goal and tasks. Nothing is copied between apps." }
       state: { label: "Refining" }
-    - you: { icon: laptop, where: "Laptop · at home", title: "Approve the offer", text: "Piazza Verde, 7:30, vegetarian set menu €38. Yes." }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "Understand the request", tag: "Done", tone: ok }
+        - { label: "Find a vegetarian-friendly table", tag: "Running", tone: info }
+        - { label: "Get your approval", tag: "Queued" }
+        - { label: "Book the table", tag: "Queued" }
+        - { label: "Tell Anna", tag: "Queued" }
+      chat:
+        - { who: sys, text: "Call summary saved · 0:42" }
+        - { who: you, text: "Anna is vegetarian." }
+        - { who: rt, text: "Noted. Two places nearby have vegetarian menus." }
+    - you: { icon: laptop, stage_icon: approve, chip: "Approve", where: "Laptop · at home", title: "Approve the offer", text: "Robotelos asks before it books. You tap Approve on this exact offer: Piazza Verde, 7:30, vegetarian set menu €38." }
       robotelos: { title: "Ties the approval to this offer", text: "If the price or the time changes, your yes no longer applies." }
       state: { label: "Approved" }
-    - you: { icon: offline, where: "Phone · in your pocket", title: "Close the laptop and leave", text: "No device is open. You head for the station." }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "Understand the request", tag: "Done", tone: ok }
+        - { label: "Find a vegetarian-friendly table", tag: "Done", tone: ok }
+        - { label: "Get your approval", tag: "Waiting for you", tone: warn, flip: "Approved" }
+        - { label: "Book the table", tag: "Queued" }
+        - { label: "Tell Anna", tag: "Queued" }
+      chat:
+        - { who: rt, approval: { kicker: "Approval needed", title: "Book Piazza Verde?", detail: "Tomorrow 7:30 pm · vegetarian set menu · €38", done: "Approved by you · valid for this offer only" } }
+    - you: { icon: offline, stage_icon: pocket, chip: "Leave", where: "Phone · in your pocket", title: "Close the laptop and leave", text: "No device is open. You head for the station." }
       robotelos: { title: "Writes it down, then books", text: "The request is recorded before it is sent." }
       state: { label: "Recorded" }
-    - you: { icon: offline, where: "Phone · in the tunnel", title: "No signal on the train", text: "You notice nothing." }
+      screen: { device: pocket, view: lock }
+      notif: "Booking request recorded."
+    - you: { icon: offline, stage_icon: nosignal, chip: "Offline", where: "Phone · in the tunnel", title: "No signal on the train", text: "The app shows the last state it saw. You notice nothing." }
       robotelos: { tone: alert, title: "A server fails mid-booking", text: "The reply is lost. Robotelos asks the restaurant what happened instead of booking twice." }
       state: { label: "Unknown", tone: alert }
-    - you: { icon: phone, where: "Phone · on the way", title: "Check on your phone", text: "Table confirmed for two. Anna has accepted and is on her way too." }
+      screen: { device: phone, view: app, offline: true }
+      offline_note: "Offline · showing the last known state"
+      tasks:
+        - { label: "Find a vegetarian-friendly table", tag: "Done", tone: ok }
+        - { label: "Get your approval", tag: "Approved", tone: ok }
+        - { label: "Book the table", tag: "Recorded", tone: info }
+        - { label: "Tell Anna", tag: "Queued" }
+    - you: { icon: phone, stage_icon: arrive, chip: "Arrive", where: "Phone · on the way", title: "Check the app", text: "Back online, the app catches up. Table confirmed for two. Anna has accepted and is on her way too." }
       robotelos: { tone: done, title: "Settles it with evidence", text: "The restaurant's receipt, not the model's guess, closes the goal." }
       state: { label: "Settled", tone: done }
+      screen: { device: phone, view: app }
+      tasks:
+        - { label: "Find a vegetarian-friendly table", tag: "Done", tone: ok }
+        - { label: "Get your approval", tag: "Approved", tone: ok }
+        - { label: "Book the table", tag: "Confirmed", tone: ok }
+        - { label: "Tell Anna", tag: "Done", tone: ok }
+      chat:
+        - { who: sys, text: "Restaurant receipt received" }
+        - { who: rt, text: "Table for two confirmed at 7:30. Anna accepted. See you there!" }
   links:
     - { label: "Run it yourself", url: "docs/getting-started/quickstart/" }
     - { label: "How recovery works", url: "docs/concepts/execution-model/" }

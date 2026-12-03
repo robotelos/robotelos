@@ -132,6 +132,61 @@
     var bBar = story.querySelector("[data-story-bar]"), whereEl = story.querySelector("[data-story-where]");
     var bPrev = story.querySelector("[data-story-prev]"), bNext = story.querySelector("[data-story-next]"), bPlay = story.querySelector("[data-story-play]");
     var firstRender = true, cur = 0, playing = false, timer = null, STEP_MS = 3400, done = false;
+    // Device stage: each step has a prepared screen (a voice call, the app with its task list, a lock screen).
+    // The stage puts the current one into the current device frame.
+    var stage = story.querySelector("[data-story-stage]");
+    var stageUpdate = function () {};
+    if (stage) {
+      stage.hidden = false;
+      story.classList.add("has-stage");
+      var snaps = Array.prototype.slice.call(stage.querySelectorAll(".snap"));
+      var devBox = stage.querySelector("[data-stage-device]");
+      var frames = { phone: devBox.querySelector(".dev--phone"), laptop: devBox.querySelector(".dev--laptop"), pocket: devBox.querySelector(".dev--pocket") };
+      var q = function (sel) { return stage.querySelector(sel); };
+      var dots = Array.prototype.slice.call(stage.querySelectorAll(".stage__dot"));
+      var flipTimer = null;
+      dots.forEach(function (d) { d.addEventListener("click", function () { go(+d.dataset.go); setPlay(false); }); });
+      stageUpdate = function () {
+        var st = sSteps[cur], dev = st.dataset.device || "phone", offline = st.dataset.offline === "true";
+        devBox.dataset.stageDevice = dev;
+        devBox.classList.toggle("is-offline", offline);
+        Object.keys(frames).forEach(function (k) { frames[k].hidden = k !== dev; });
+        var where = st.dataset.where || "";
+        stage.querySelectorAll("[data-dev-where]").forEach(function (e) { e.textContent = where; });
+        var snap = snaps[cur];
+        var screen = frames[dev].querySelector("[data-dev-screen]");
+        var notif = frames.pocket.querySelector("[data-dev-notif]");
+        clearTimeout(flipTimer);
+        if (dev === "pocket") {
+          var n = snap.querySelector(".snap__notif");
+          notif.textContent = n ? n.textContent : ""; notif.hidden = !n;
+        } else if (screen) {
+          var copy = snap.cloneNode(true);
+          copy.removeAttribute("data-step");
+          screen.replaceChildren(copy);
+          // Human approval: the card waits for the tap, then the task and the card switch to Approved.
+          var card = copy.querySelector("[data-approval]");
+          if (card) {
+            var flip = function () {
+              card.classList.add("is-approved");
+              var tag = copy.querySelector("[data-flip]");
+              if (tag) { tag.textContent = tag.dataset.flip; tag.className = "tag tag--ok"; }
+            };
+            if (reduce) flip(); else flipTimer = setTimeout(flip, 1600);
+          }
+          screen.scrollTop = screen.scrollHeight;
+        }
+        var you = st.querySelector(".story__you"), rt = st.querySelector(".story__robotelos");
+        q("[data-stage-where]").textContent = where;
+        q("[data-stage-title]").textContent = you.querySelector("h3").textContent;
+        q("[data-stage-text]").textContent = you.querySelector("p:not(.story__where)").textContent;
+        q("[data-stage-rt-title]").textContent = rt.querySelector("h3").textContent.replace(/^Robotelos:\s*/, "");
+        q("[data-stage-rt-text]").textContent = rt.querySelector("p").textContent;
+        var rtBox = q("[data-stage-rt]");
+        rtBox.className = "stage__rt" + (rt.classList.contains("story__robotelos--alert") ? " is-alert" : rt.classList.contains("story__robotelos--done") ? " is-done" : "");
+        dots.forEach(function (d, k) { d.classList.toggle("is-current", k === cur); d.classList.toggle("is-past", k < cur); if (k === cur) d.setAttribute("aria-current", "step"); else d.removeAttribute("aria-current"); });
+      };
+    }
     var render = function () {
       sSteps.forEach(function (st, k) {
         st.classList.toggle("is-current", k === cur);
@@ -144,11 +199,12 @@
       chip.dataset.tone = st.dataset.tone || "";
       if (whereEl) whereEl.textContent = st.dataset.where || "";
       nEl.textContent = cur + 1;
+      stageUpdate();
       bBar.style.width = ((cur + 1) / sSteps.length * 100) + "%";
       bPrev.disabled = cur === 0;
       bNext.disabled = cur === sSteps.length - 1;
       // In the stacked (narrow) layout the current step can sit off screen; bring it into view.
-      if (window.matchMedia("(max-width: 1020px)").matches && !firstRender) {
+      if (!stage && window.matchMedia("(max-width: 1020px)").matches && !firstRender) {
         var r = st.getBoundingClientRect();
         if (r.top < 120 || r.bottom > window.innerHeight - 20) {
           st.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });

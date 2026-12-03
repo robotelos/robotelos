@@ -170,6 +170,71 @@
         </div>
         <div class="story__progress" aria-hidden="true"><i data-story-bar></i></div>
       </div>
+      {{- /* Device stage: one conversation that follows you from phone to laptop and back. Shown by home-scroll.js; the static board below is the no-JS version. */}}
+      <div class="stage" data-story-stage hidden>
+        <ol class="stage__strip" aria-label="Story steps">
+          {{- range $i, $s := $d.steps }}
+          <li><button type="button" class="stage__dot" data-go="{{ $i }}" aria-label="Step {{ add $i 1 }}: {{ $s.you.title }}">{{ partial "home/stage-icon.html" $s.you.stage_icon }}<span>{{ $s.you.chip }}</span></button></li>
+          {{- end }}
+        </ol>
+        <div class="stage__grid">
+          <div class="stage__device" data-stage-device="phone" role="img" aria-label="The conversation on the current device">
+            <div class="dev dev--phone"><i class="dev__notch"></i><p class="dev__bar"><span data-dev-where>Phone</span><b class="dev__net" data-dev-net>No signal</b></p><div class="dev__screen" data-dev-screen></div></div>
+            <div class="dev dev--laptop"><div class="dev__lid"><p class="dev__bar"><span data-dev-where>Laptop</span></p><div class="dev__screen" data-dev-screen></div></div><i class="dev__base"></i></div>
+            <div class="dev dev--pocket"><i class="dev__notch"></i><p class="dev__clock">17:42</p><p class="dev__lock" data-dev-where>In your pocket</p><div class="dev__notif" data-dev-notif></div></div>
+          </div>
+          <div class="stage__info">
+            <p class="stage__where" data-stage-where></p>
+            <h3 class="stage__title" data-stage-title></h3>
+            <p class="stage__text" data-stage-text></p>
+            <div class="stage__rt" data-stage-rt><h4 data-stage-rt-title></h4><p data-stage-rt-text></p></div>
+          </div>
+        </div>
+        <div class="stage__snaps" data-stage-snaps hidden>
+          {{- range $i, $s := $d.steps }}
+          <div class="snap snap--{{ $s.screen.view }}" data-step="{{ $i }}">
+            {{- if eq $s.screen.view "call" }}
+            <div class="call">
+              <p class="call__who">Robotelos</p>
+              <p class="call__time"><i></i>On a call · 0:23</p>
+              <div class="wave" aria-hidden="true">{{ range seq 24 }}<i></i>{{ end }}</div>
+              <div class="call__caps">
+                {{- range $s.call }}<p class="cap cap--{{ .who }}"><span>{{ if eq .who "you" }}You{{ else }}Robotelos{{ end }}</span>{{ .text }}</p>{{ end }}
+              </div>
+              <p class="call__goal">Goal created · saved to your app</p>
+            </div>
+            {{- else if eq $s.screen.view "lock" }}
+            <p class="snap__notif">{{ $s.notif }}</p>
+            {{- else }}
+            <div class="app">
+              <div class="app__head"><span class="app__goal">Dinner with Anna</span><b class="app__state{{ with $s.state.tone }} app__state--{{ . }}{{ end }}">{{ $s.state.label }}</b></div>
+              {{- with $s.offline_note }}<p class="app__offline">{{ . }}</p>{{ end }}
+              <ul class="app__tasks">
+                {{- range $s.tasks }}
+                <li><span>{{ .label }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}"{{ with .flip }} data-flip="{{ . }}"{{ end }}>{{ .tag }}</b></li>
+                {{- end }}
+              </ul>
+              <div class="app__chat">
+                {{- range $s.chat }}
+                {{- if .approval }}
+                <div class="approval" data-approval>
+                  <p class="approval__kicker">{{ .approval.kicker }}</p>
+                  <p class="approval__title">{{ .approval.title }}</p>
+                  <p class="approval__detail">{{ .approval.detail }}</p>
+                  <div class="approval__actions"><span class="abtn abtn--no">Decline</span><span class="abtn abtn--yes">Approve</span></div>
+                  <p class="approval__done">✓ {{ .approval.done }}</p>
+                </div>
+                {{- else }}
+                <p class="msg msg--{{ .who }}">{{ .text }}</p>
+                {{- end }}
+                {{- end }}
+              </div>
+            </div>
+            {{- end }}
+          </div>
+          {{- end }}
+        </div>
+      </div>
       <div class="story__acts" aria-hidden="true">
         {{- range $d.acts }}<p class="story__act">{{ . }}</p>{{ end }}
       </div>
@@ -182,7 +247,7 @@
         <ol class="story__steps">
           {{- range $i, $s := $d.steps }}
           {{- $off := eq $s.you.icon "offline" }}
-          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}" data-state="{{ $s.state.label }}" data-where="{{ $s.you.where }}"{{ with $s.state.tone }} data-tone="{{ . }}"{{ end }}
+          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}" data-state="{{ $s.state.label }}" data-where="{{ $s.you.where }}" data-device="{{ $s.screen.device }}"{{ if $s.screen.offline }} data-offline="true"{{ end }}{{ with $s.state.tone }} data-tone="{{ . }}"{{ end }}
             {{- if eq $i 0 }} data-act="{{ index $d.acts 0 }}"{{ else if eq $i $half }} data-act="{{ index $d.acts 1 }}"{{ end }}>
             <div class="story__you">
               <span class="story__num">{{ add $i 1 }}</span>
