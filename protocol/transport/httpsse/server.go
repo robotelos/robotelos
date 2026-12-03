@@ -255,8 +255,10 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "malformed request", http.StatusBadRequest)
 		return
 	}
-	if tp := r.Header.Get("traceparent"); tp != "" && env.Trace == nil {
-		env.Trace = &protocol.Trace{Traceparent: tp, Tracestate: r.Header.Get("tracestate")}
+	// The header is a default for a request that has no traceparent of its own. The envelope
+	// keeps its baggage; baggage is never read from a header.
+	if tp := r.Header.Get("traceparent"); tp != "" && (env.Trace == nil || env.Trace.Traceparent == "") {
+		env.Trace = server.MergeTrace(env.Trace, &protocol.Trace{Traceparent: tp, Tracestate: r.Header.Get("tracestate")})
 		if b, err := json.Marshal(env); err == nil {
 			body = b
 		}
