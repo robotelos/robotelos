@@ -42,21 +42,39 @@ jobs:
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          if ! files="$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[] | .filename, (.previous_filename // empty)')"; then
+          # One line per path: "F <path>" for a changed file, "P <path>" for the previous path of a rename.
+          if ! lines="$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[] | "F " + .filename, (if .previous_filename then "P " + .previous_filename else empty end)')"; then
             echo "could not list the changed files: coverage runs"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
+          if ! total="$(gh api "repos/${REPO}/pulls/${PR}" --jq '.changed_files')"; then
+            echo "could not read the number of changed files: coverage runs"
+            echo "code=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # The files API returns at most 3000 files. A shorter list than the pull request has is incomplete.
+          listed="$(printf '%s\n' "${lines}" | grep -c '^F ')"
+          if [ "${listed}" != "${total}" ]; then
+            echo "listed ${listed} of ${total} changed files: coverage runs"
+            echo "code=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           code=false
-          while IFS= read -r f; do
+          while IFS= read -r line; do
+            f="${line#? }"
             case "${f}" in
               .github/workflows/ci.yml) code=true ;;
-              *.md | docs/* | site/* | design/* | .github/*) ;;
+              docs/* | site/* | design/* | .github/*) ;;
+              # Any other file below the top level, Markdown included: Go embeds and reads some of it
+              # (runtime/internal/prompts embeds files/*.md).
+              */*) code=true ;;
+              *.md) ;;
               *) code=true ;;
             esac
-          done <<< "${files}"
+          done <<< "${lines}"
           echo "changed files:"
-          echo "${files}"
+          echo "${lines}"
           echo "code=${code}" >> "${GITHUB_OUTPUT}"
 
   web-e2e:
