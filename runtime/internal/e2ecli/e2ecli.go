@@ -98,6 +98,7 @@ type runFlagSet interface {
 	Bool(string, bool, string) *bool
 	Float64(string, float64, string) *float64
 	Duration(string, time.Duration, string) *time.Duration
+	Set(string, string) error
 }
 
 func configureRun(fs runFlagSet, c Config, given func(string) bool, positional bool) Action {
@@ -150,9 +151,12 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 		judgeName     = fs.String(flagJudgeModel, "", "a model that judges the specs with a judge criterion (Ollama only); advisory, it changes no verdict; it is sent the reply text and the effect inputs; empty: "+envJudgeModel)
 		judgeURL      = fs.String(flagJudgeURL, "", "the address of the Ollama server of --judge-model, never the target; empty: "+envJudgeModelURL)
 	)
-	discoveryURL := new(string)
+	discoveryURL, configFile := new(string), new(string)
 	if c.VerifyTarget {
 		discoveryURL = fs.String("discovery-url", "", "the http address of the target's /.well-known/robotelos, for a gRPC target; the document must list the target's own address")
+		configFile = fs.String(flagConfig, "", "a JSON file (robotelos.run-config/1) with recurring settings of the run: target, user model, judge model, profile, personas, k. "+
+			"An argument beats the environment, which beats the file. The file holds no token; target.token_env must match ROBOTELOS_[A-Z0-9_]+. "+
+			"It is trusted like the command line: it chooses the address the token is sent to. test resume does not take it. Not ROBOTELOS_CONFIG")
 	}
 	return func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if positional {
@@ -176,6 +180,11 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 				return c.Codes.Cancelled
 			}
 			return c.Codes.Usage
+		}
+		if *configFile != "" {
+			if err := applyRunConfig(fs, given, *configFile); err != nil {
+				return fail("%v", err)
+			}
 		}
 		user, userRulesText, err := userSettings(given, c, *userName, *userURL, *userPrompt, *userSeed, *userBudget, *userTemp)
 		if err != nil {
