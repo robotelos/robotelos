@@ -35,6 +35,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function withoutComments(html: string): string {
+  let previous: string;
+  let current = html;
+  do {
+    previous = current;
+    current = current.replace(/<!--[\s\S]*?-->/g, '');
+  } while (current !== previous);
+  return current;
+}
+
 describe('parseAcceptLanguageHeader', () => {
   const accepted = ['en', 'de'];
 
@@ -137,7 +147,7 @@ describe('I18nProvider', () => {
         <Greeting />
       </I18nProvider>,
     );
-    return (await new Response(prelude).text()).replace(/<!--.*?-->/g, '');
+    return withoutComments(await new Response(prelude).text());
   }
 
   it('renders its children once the translations are there, in the language of the settings', async () => {

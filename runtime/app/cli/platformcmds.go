@@ -325,7 +325,7 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 }
 
 func versionArg(s string) (int32, error) {
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(s, 10, 32)
 	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("version must be a positive number, got %q", s)
 	}
