@@ -12,7 +12,6 @@
 **Engineering purposeful autonomy.**
 
 [![ci](https://github.com/robotelos/robotelos/actions/workflows/ci.yml/badge.svg)](https://github.com/robotelos/robotelos/actions/workflows/ci.yml)
-[![codeql](https://github.com/robotelos/robotelos/actions/workflows/codeql.yml/badge.svg)](https://github.com/robotelos/robotelos/actions/workflows/codeql.yml)
 [![codecov](https://codecov.io/gh/robotelos/robotelos/graph/badge.svg)](https://codecov.io/gh/robotelos/robotelos)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/robotelos/robotelos/badge)](https://scorecard.dev/viewer/?uri=github.com/robotelos/robotelos)
 
