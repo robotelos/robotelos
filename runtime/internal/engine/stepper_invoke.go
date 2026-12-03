@@ -6,9 +6,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
+	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/react"
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
@@ -17,7 +20,7 @@ import (
 // registered under that kind. A call that react settled itself (an unknown tool) is recorded as FAILED
 // without being sent, and the pass goes on: the model is told at its next step. A settlement whose
 // reason has no text stops the run.
-func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke) (bool, error) {
+func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke, spec react.Spec) (bool, error) {
 	if req.Tool != steps.ToolKindMCP {
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}
@@ -27,6 +30,38 @@ func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke)
 			return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 		}
 		return true, e.insertSettledOp(ctx, st, req.Key, req.Input, req.Local.Reason, text)
+	}
+	// The call is linked. Two checks come before it is sent, in this order: the account may use
+	// tools at all, then the arguments fit the input schema of the tool.
+	if err := e.cfg.Policy.Authorize(ctx, st.Account, steps.ToolKindMCP); err != nil {
+		if !errors.Is(err, taskplanner.ErrNotAuthorized) {
+			// Nothing is written, so the decision is made again. Asking again is harmless: the
+			// policy is only read, and once the row exists its stored result wins.
+			return false, fmt.Errorf("engine: ask the policy about %s for %s: %w", steps.ToolKindMCP, st.ID, err)
+		}
+		return true, e.insertSettledOp(ctx, st, req.Key, req.Input, steps.ReasonNotAllowed, refusalText[steps.ReasonNotAllowed])
+	}
+	in, err := steps.DecodeToolInput(req.Input)
+	if err != nil {
+		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
+	}
+	var tool *react.Tool
+	for i := range spec.Tools {
+		if spec.Tools[i].Name == in.Tool.Name {
+			tool = &spec.Tools[i]
+			break
+		}
+	}
+	if tool == nil {
+		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
+	}
+	text, err := argumentRefusal(tool.InputSchema, in.Arguments)
+	switch {
+	case err != nil:
+		// A schema the engine cannot read is not the model's fault: nothing is sent.
+		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
+	case text != "":
+		return true, e.insertSettledOp(ctx, st, req.Key, req.Input, steps.ReasonInvalidArguments, text)
 	}
 	return true, e.createReactOp(ctx, st, op{Key: req.Key, Kind: "capability", Capability: steps.ToolKindMCP, Input: req.Input}, "tool_call")
 }

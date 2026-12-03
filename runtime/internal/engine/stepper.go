@@ -87,7 +87,7 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	case steps.Stop:
 		return e.stopReact(ctx, st, req.Why, req.Why, req.Code)
 	case steps.Invoke:
-		return e.invokeTool(ctx, st, req)
+		return e.invokeTool(ctx, st, req, *agent.React)
 	default:
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}

@@ -43,7 +43,11 @@ const (
 // Codes of a settled call and of a stop.
 const (
 	ReasonNotLinked = "not_linked"
-	StopInternal    = "INTERNAL"
+	// ReasonNotAllowed is a call the account may not make. ReasonInvalidArguments is a call whose
+	// arguments do not fit the input schema of the tool. The engine settles both; react does not.
+	ReasonNotAllowed       = "not_allowed"
+	ReasonInvalidArguments = "invalid_arguments"
+	StopInternal           = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.

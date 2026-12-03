@@ -18,7 +18,8 @@ import (
 // fixed: it names no tool, no argument and nothing a person or a model wrote. A reason that is not
 // listed cannot be settled.
 var refusalText = map[string]string{
-	steps.ReasonNotLinked: "this tool is not available",
+	steps.ReasonNotLinked:  "this tool is not available",
+	steps.ReasonNotAllowed: "this tool may not be used by this account",
 }
 
 // neverSent says whether an Operation is a tool call that was settled without being sent: it failed
