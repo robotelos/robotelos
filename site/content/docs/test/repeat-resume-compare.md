@@ -104,7 +104,7 @@ An attempt that has an `intent.json` and no `attempt.json` was started, and the 
 
 - A trial with an `UNKNOWN` attempt is `UNKNOWN` in `result.json`, whatever a later attempt finds. A retry is stored in its own directory and does not clear the old attempt.
 - Resume runs the trial again only if the target states that its effects are a sandbox, the attempt's deadline has passed, and the old conversation could be closed or its effects attributed to it. Otherwise the message says `stays UNKNOWN`, with the reason.
-- A job with an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a spec, a budget or a baseline check also failed. Do not report it as passed.
+- A job with an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a spec failed beyond the tolerance, a regression was found, or a budget ceiling was exceeded. Do not report it as passed.
 
 ## Grade a job again
 
@@ -125,7 +125,7 @@ The result goes to `DIR/regrades/N`. Exit codes match `test run`. Exit code 2 wr
 
 `diff` compares the latest regrade of each job, or `result.json` if a job has none. `--regrade N` compares `regrades/N` on each side that has it. The first line prints `baseline ... compared ...`.
 
-- Exit 0: no regression. Exit 1: a regression. Exit 2: the jobs cannot be compared or a run is missing. Exit 4: an `UNKNOWN` trial on either side. With an `UNKNOWN` trial and a regression, the exit code is 1.
+- Exit 0: no regression. Exit 1: a regression. Exit 2: the jobs cannot be compared or a run is missing. Exit 4: an `UNKNOWN` trial on either side. 4 wins over 1.
 - Jobs must measure the same thing: environment, effects mode, profile, channel, evidence, run count `k`, the specs that graded them and the persona of each spec. A job with a different `k` is refused.
 - A job whose `result.json` is marked cancelled is refused.
 

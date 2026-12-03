@@ -129,11 +129,11 @@ This page lists the facts of the scenario test commands. For steps, start with [
 | 5 | The run was cancelled. |
 | 6 | Another runner holds the job directory. |
 
-Never read 0 as success unless you also read the printed summary. A run with a baseline that has an `UNKNOWN` trial never exits 0. It exits 4, or 1 if something also failed.
+Never read 0 as success unless you also read the printed summary. A run with a baseline that has an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a spec, a regression or a budget also failed.
 
 | Command | Codes |
 |---|---|
-| `test diff` | 0 no regression, 1 regression, 2 not comparable or a run is missing, 4 an `UNKNOWN` trial on either side. With an `UNKNOWN` trial and a regression, the exit code is 1. |
+| `test diff` | 0 no regression, 1 regression, 2 not comparable or a run is missing, 4 an `UNKNOWN` trial on either side. 4 wins over 1. |
 | `test judge-agreement` | 0 the labels could be compared, 2 they could not. |
 | `test lint` | 0 no issue, 1 issues found, 2 a spec cannot be read or decoded, or wrong usage. |
 | `test controls` | 0 passed, 1 weak spec, 2 usage, 3 no cell proven by content, 4 error, 5 cancelled. |

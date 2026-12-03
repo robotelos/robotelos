@@ -164,7 +164,7 @@ If you have an earlier job directory, compare:
 ./robotelos test diff "$earlier_job" "$job"
 ```
 
-Exit 0 means no regression. Exit 1 means a regression. Exit 2 means the jobs cannot be compared (for example a different `k`). Exit 4 means an `UNKNOWN` trial, unless a regression also exists: then it is 1.
+Exit 0 means no regression. Exit 1 means a regression. Exit 2 means the jobs cannot be compared (for example a different `k`). Exit 4 means an `UNKNOWN` trial, and it wins over 1.
 
 ## Report back
 
