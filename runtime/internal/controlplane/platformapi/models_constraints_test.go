@@ -24,8 +24,11 @@ func TestAModelThatIsWellFormedPasses(t *testing.T) {
 	full.ModelType, full.ContextWindow, full.MaxOutputTokens = "embedding", &w, &w
 	full.Labels, full.Capabilities = map[string]string{"team": "a"}, []string{"vision", "pdf"}
 	for name, message := range map[string]proto.Message{
-		"create a bare model":    &controlplanev1.CreateModelRequest{AccountId: "a", Spec: validModel()},
-		"create a full model":    &controlplanev1.CreateModelRequest{AccountId: "a", Spec: full},
+		"create a bare model": &controlplanev1.CreateModelRequest{AccountId: "a", Spec: validModel()},
+		"create a full model": &controlplanev1.CreateModelRequest{AccountId: "a", Spec: full},
+		"an ollama model with no credential": &controlplanev1.CreateModelRequest{AccountId: "a", Spec: &controlplanev1.ModelSpec{
+			Name: "local", Provider: "ollama", ProviderModelId: "llama3", AuthStrategy: "none",
+		}},
 		"update with a version":  &controlplanev1.UpdateModelRequest{AccountId: "a", ModelId: "m", Spec: validModel(), ExpectedVersion: new(int32(1))},
 		"update forced":          &controlplanev1.UpdateModelRequest{AccountId: "a", ModelId: "m", Spec: validModel(), Force: true},
 		"archive with a version": &controlplanev1.ArchiveModelRequest{AccountId: "a", ModelId: "m", ExpectedVersion: new(int32(3))},

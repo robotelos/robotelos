@@ -61,6 +61,13 @@ type Model struct {
 	UpdatedAt time.Time
 }
 
+const (
+	// ProviderOllama is a local Ollama server; its models take AuthStrategyNone.
+	ProviderOllama = "ollama"
+	// AuthStrategyNone means the model has no credential and no secret reference.
+	AuthStrategyNone = "none"
+)
+
 // SecretRefPrefix starts the reference of every model's credential.
 const SecretRefPrefix = "secret://models/"
 
@@ -135,6 +142,11 @@ func (s Spec) checkProvider() error {
 	if s.Provider == "anthropic" && s.ModelType == "image" {
 		return core.Errorf(core.ErrInvalid, "provider anthropic has no image models; the model type is image")
 	}
+	// A local Ollama server takes no credential, so auth strategy none belongs to provider ollama and to nothing
+	// else. The auth config needs no base URL: the gateway takes the address of the server from its own settings.
+	if (s.AuthStrategy == AuthStrategyNone) != (s.Provider == ProviderOllama) {
+		return core.Errorf(core.ErrInvalid, "auth strategy %s goes with provider %s and no other; an Ollama server takes no credential", AuthStrategyNone, ProviderOllama)
+	}
 	// Azure serves a model under a deployment of a resource. Without the endpoint and the deployment name
 	// the request goes to a path Azure does not serve, and the symptom is no reply at all.
 	if s.Provider == "azure" {
@@ -151,6 +163,9 @@ func (s Spec) checkProvider() error {
 // line, for api_key, and a JSON object of the secret fields for the others. It runs at the credential intake, where
 // the value arrives. A refusal says what is wrong and never repeats the value.
 func CheckCredential(authStrategy string, value []byte) error {
+	if authStrategy == AuthStrategyNone {
+		return core.Errorf(core.ErrInvalid, "a model with auth strategy %s takes no credential", AuthStrategyNone)
+	}
 	value = bytes.TrimSpace(value)
 	switch {
 	case len(value) == 0:

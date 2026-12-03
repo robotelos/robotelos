@@ -169,6 +169,9 @@ func (s *modelsServer) CreateModelCredentialLink(ctx context.Context, r *control
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "CreateModelCredentialLink", err)
 	}
+	if m.AuthStrategy == models.AuthStrategyNone {
+		return nil, status.Error(codes.FailedPrecondition, "this model takes no credential (auth strategy none): there is nothing to type")
+	}
 	link, err := s.links.Issue(ctx, actor, m.SecretRef)
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "CreateModelCredentialLink", err)

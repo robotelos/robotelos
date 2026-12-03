@@ -28,3 +28,23 @@ profileSenders:
   - {namespace: robotelos-control, app: robotelos-controlplane}
   - {namespace: robotelos-data, app: robotelos-fleet-agent}
   - {namespace: robotelos-data, app: robotelos-engine}
+
+# Sign in with Keycloak (Grafana's generic OAuth, realm robotelos). Off by default: then Grafana keeps only its password
+# and its pod has no egress. Password login stays on either way. The secret is created outside the chart, in this
+# namespace, with the client secret of the realm's robotelos-grafana client under secretKey.
+sso:
+  enabled: false
+  # What the browser opens for Grafana; Grafana builds its redirect address from it.
+  rootURL: http://127.0.0.1:3330/
+  clientId: robotelos-grafana
+  secretName: robotelos-grafana-sso
+  secretKey: client-secret
+  # Keycloak of the robotelos-control chart (keycloak.host, port and clusterIP there; helm-check requires the same). The
+  # pod maps the name to the ClusterIP, as the control plane does, so that the issuer is one name for browser and pod.
+  keycloak:
+    host: keycloak.robotelos.localhost
+    port: 8081
+    clusterIP: 10.96.100.81
+    # Where its pods are, and the port a pod serves (the Service's port above maps to it): the network policy sees pods.
+    namespace: robotelos-control
+    podPort: 8080

@@ -210,3 +210,25 @@ func TestActiveShowsFaultsUntilTheyAreRecovered(t *testing.T) {
 		t.Fatal("the fault must be recovered after the trigger fired and the cut ended")
 	}
 }
+
+func TestCutAfterClientBytesMatchesAWordSplitAcrossTwoReads(t *testing.T) {
+	addr, received := counter(t)
+	p := proxy.New(t, addr)
+	p.CutAfterClientBytes("COMMIT", 50*time.Millisecond)
+	c := dial(t, p.Addr())
+	if _, err := c.Write([]byte("com")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c, 2*time.Second); err != nil {
+		t.Fatalf("a piece of the trigger must still be answered: %v", err)
+	}
+	if _, err := c.Write([]byte("mit")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c, 2*time.Second); err == nil {
+		t.Fatal("the reply to the statement that completed the trigger arrived")
+	}
+	if p.Triggered() != 1 || received.Load() != int64(len("commit")) {
+		t.Fatalf("triggered %d times, server received %d bytes", p.Triggered(), received.Load())
+	}
+}
