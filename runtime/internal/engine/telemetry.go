@@ -37,6 +37,8 @@ type telemetry struct {
 	reactSteps metric.Int64Histogram
 	// toolCalls is robotelos.react.tool.calls by tool kind and outcome.
 	toolCalls metric.Int64Counter
+	// reactStops is robotelos.react.stops by reason: a run stopped by the step limit.
+	reactStops metric.Int64Counter
 }
 
 func newTelemetry(p obs.Providers) *telemetry {
@@ -49,6 +51,7 @@ func newTelemetry(p obs.Providers) *telemetry {
 	return &telemetry{
 		reactSteps: newReactSteps(m),
 		toolCalls:  newReactToolCalls(m),
+		reactStops: newReactStops(m),
 		tracer:     p.TracerOf(obs.ScopeEngine),
 		duration:   d,
 		runs:       counter("robotelos.engine.runs", "Runs that ended, by outcome (completed, cancelled, paused)", "{run}"),

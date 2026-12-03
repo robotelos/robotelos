@@ -10,9 +10,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
-// finalModel is a succeeded model step whose frozen input marked it as the final one.
-func finalModel(key, result string) steps.Op {
-	o := model(key, result)
+// finalModel is the succeeded model step m3 (the step after a limit of two) whose frozen input marked it as the final one.
+func finalModel(result string) steps.Op {
+	o := model("m3", result)
 	o.Final = true
 	return o
 }
@@ -48,21 +48,21 @@ func TestAtTheLimitTheNextStepIsFinal(t *testing.T) {
 }
 
 func TestAFinalStepThatAnswersIsEmittedAndCompletes(t *testing.T) {
-	ops := []steps.Op{finalModel("m3", `{"text":"enough"}`)}
+	ops := []steps.Op{finalModel(`{"text":"enough"}`)}
 	checkWith(t, limit(2), ops, steps.Emit{Key: "r/say/m3", Text: "enough"})
 	ops = append(ops, op("r/say/m3", steps.CapSay, steps.StateSucceeded, `{}`))
 	checkWith(t, limit(2), ops, steps.Done{})
 }
 
 func TestAFinalStepThatAsksForAToolStops(t *testing.T) {
-	ops := []steps.Op{finalModel("m3", requests(call("c3", "add")))}
+	ops := []steps.Op{finalModel(requests(call("c3", "add")))}
 	want := steps.Stop{Code: steps.StopInternal, Why: "max_steps"}
 	checkWith(t, limit(2), ops, want)
 	checkWith(t, limit(2), ops, want)
 }
 
 func TestAFinalStepWithTextAndRequestsEmitsTheText(t *testing.T) {
-	ops := []steps.Op{finalModel("m3", `{"text":"enough","requests":[`+call("c3", "add")+`]}`)}
+	ops := []steps.Op{finalModel(`{"text":"enough","requests":[` + call("c3", "add") + `]}`)}
 	checkWith(t, limit(2), ops, steps.Emit{Key: "r/say/m3", Text: "enough"})
 }
 
@@ -71,7 +71,7 @@ func TestTheFinalStepIsTheFrozenOneNotTheSpecs(t *testing.T) {
 	ops := []steps.Op{model("m5", requests(call("c5", "add"))), toolDone("m5/t0")}
 	checkWith(t, limit(2), ops, steps.Model{Key: "m6", Step: 6, Final: true})
 	// A frozen final step stops even when the limit was raised afterwards.
-	frozen := []steps.Op{finalModel("m3", requests(call("c3", "add")))}
+	frozen := []steps.Op{finalModel(requests(call("c3", "add")))}
 	checkWith(t, limit(50), frozen, steps.Stop{Code: steps.StopInternal, Why: "max_steps"})
 }
 

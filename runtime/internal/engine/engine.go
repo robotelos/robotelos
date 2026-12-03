@@ -679,6 +679,10 @@ func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) e
 	})
 	if err == nil {
 		e.runEnded(ctx, st, "paused")
+		if code == stopMaxSteps && st.Request.Strategy == steps.StrategyReact {
+			// After the commit, and not in stopReact: a stop that is retried is counted when it is paused.
+			e.tel.reactStop(ctx, stopMaxSteps)
+		}
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String(code))
 	}
 	return err

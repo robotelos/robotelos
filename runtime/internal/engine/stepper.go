@@ -127,6 +127,9 @@ func (e *Engine) complete(ctx context.Context, st *runState) error {
 	})
 	if err == nil {
 		e.runEnded(ctx, st, "completed")
+		if forcedFinalAnswered(st) {
+			e.tel.reactStop(ctx, stopFinalForced)
+		}
 		e.logReact(ctx, st.ID, "", "completed", "")
 	}
 	return err

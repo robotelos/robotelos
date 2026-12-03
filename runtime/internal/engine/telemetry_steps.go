@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/metric"
@@ -116,4 +117,42 @@ func (e *Engine) stopRun(ctx context.Context, st *runState, code, reason, why st
 		return e.stopReact(ctx, st, code, reason, why)
 	}
 	return e.stop(ctx, st, code, reason, why)
+}
+
+// newReactStops creates robotelos.react.stops.
+func newReactStops(m metric.Meter) metric.Int64Counter {
+	c, _ := m.Int64Counter("robotelos.react.stops",
+		metric.WithDescription("ReAct runs stopped by the step limit, by reason (final_forced: the final step answered, max_steps: the run paused at the limit); counted after the commit, a crash between commit and count loses one count and never adds one"),
+		metric.WithUnit("{stop}"))
+	return c
+}
+
+// Reasons of robotelos.react.stops: a closed set.
+const (
+	stopFinalForced = "final_forced"
+	stopMaxSteps    = "max_steps"
+)
+
+// reactStop counts a stop of a ReAct run by the step limit. Never an id or a text.
+func (t *telemetry) reactStop(ctx context.Context, reason string) {
+	t.reactStops.Add(ctx, 1, attrs(obs.KeyReason.String(reason)))
+}
+
+// forcedFinalAnswered reports whether the answer that completed a ReAct run came from a final
+// step: the posted say key r/say/m<k> names the model step, and the flag is the one frozen in its
+// stored input.
+func forcedFinalAnswered(st *runState) bool {
+	for _, o := range reactView(st).Ops {
+		if o.Capability != steps.CapModelStep || !o.Final {
+			continue
+		}
+		k, err := strconv.Atoi(strings.TrimPrefix(o.Key, "m"))
+		if err != nil {
+			continue
+		}
+		if s, ok := st.Ops[steps.SayKey(k)]; ok && s.State == steps.StateSucceeded {
+			return true
+		}
+	}
+	return false
 }

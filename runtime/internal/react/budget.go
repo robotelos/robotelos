@@ -21,5 +21,5 @@ func nextModelStep(n int, exists map[string]steps.Op, spec Spec) steps.Request {
 	if _, taken := exists[steps.ModelKey(n)]; taken {
 		return stop(whyKeyConflict)
 	}
-	return steps.Model{Key: steps.ModelKey(n), Step: n, Final: n-1 >= spec.MaxSteps}
+	return steps.Model{Key: steps.ModelKey(n), Step: n, Final: n > spec.MaxSteps}
 }

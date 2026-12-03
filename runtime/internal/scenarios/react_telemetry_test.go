@@ -247,6 +247,9 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	if _, ok := o.Metric("robotelos.react.tool.calls"); ok {
 		t.Error("a goal run recorded robotelos.react.tool.calls")
 	}
+	if _, ok := o.Metric("robotelos.react.stops"); ok {
+		t.Error("a goal run recorded robotelos.react.stops")
+	}
 }
 
 // A paused run that goes on and stops for the same reason makes no new report: the new decision is

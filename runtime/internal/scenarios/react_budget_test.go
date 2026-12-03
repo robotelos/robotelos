@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 )
 
 // These tests pin the step limit: the step after the limit is final, offers no tools and its text
@@ -110,7 +111,9 @@ func TestAFinalStepWithTextAndRequestsIsPostedOnceAndCompletes(t *testing.T) {
 	answers := []func(engine.StepRequest) engine.StepResult{asksEcho, asksEcho, both}
 
 	t.Run("completes", func(t *testing.T) {
+		o := obstest.New(t)
 		w := newWorld(t)
+		w.telemetry = o.Providers
 		mock := w.mcpMock()
 		w.agents = &fakeAgents{agent: reactAgentWithLimit(2, echoTool)}
 		sm := &sequenceStepModel{answers: answers}
@@ -119,11 +122,15 @@ func TestAFinalStepWithTextAndRequestsIsPostedOnceAndCompletes(t *testing.T) {
 		runID, convID := w.submitReact("Echo pong-42.")
 
 		w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+		w.claimGivenBack(runID)
 		if n := w.messagesWith(convID, budgetAnswer); n != 1 {
 			t.Errorf("the answer was posted %d times, want once", n)
 		}
 		if n := mock.calls("echo"); n != 2 {
 			t.Errorf("echo was called %d times, want 2", n)
+		}
+		if n := stopsOf(o, "final_forced"); n != 1 {
+			t.Errorf("stops {final_forced} = %d, want 1", n)
 		}
 	})
 
@@ -178,7 +185,9 @@ func TestACrashWhilePostingTheForcedAnswerPostsOnce(t *testing.T) {
 }
 
 func TestAMaxStepsOfZeroStopsAsUnset(t *testing.T) {
+	o := obstest.New(t)
 	w := newWorld(t)
+	w.telemetry = o.Providers
 	mock := w.mcpMock()
 	w.agents = &fakeAgents{agent: reactAgentWithLimit(0, echoTool)}
 	sm := &sequenceStepModel{answers: []func(engine.StepRequest) engine.StepResult{says(budgetAnswer)}}
@@ -187,6 +196,11 @@ func TestAMaxStepsOfZeroStopsAsUnset(t *testing.T) {
 	runID, convID := w.submitReact("Echo pong-42.")
 
 	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+	w.claimGivenBack(runID)
+	// An unset limit is not the step limit: no stop is counted.
+	if _, ok := o.Metric(stopsMetric); ok {
+		t.Errorf("an unset limit recorded %s: %d", stopsMetric, o.Count(stopsMetric))
+	}
 	if n := len(sm.Requests()); n != 0 {
 		t.Errorf("the model was asked %d times, want never", n)
 	}
