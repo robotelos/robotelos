@@ -64,7 +64,7 @@ The fault the task names, in one sentence: **the order of a fallback is taken fr
 - Fallback (selector) semantics, first child first, are the standard of behavior trees (Colledanchise and Ögren, arXiv 1709.00084, as read for `DESIGN-DETERMINISTIC-PLANNING.md`, section 6.1; not read again here).
 - Models choose tools far better than they wire dependencies, most of all at 7B to 13B (TaskBench, arXiv 2311.18760, same source). That is the case for deriving the order in code and against a prompt-only fix.
 - Rasa CALM and Mantle have no construct for "X, or Y if X is not possible" (`learnings-rasa-and-planning.md`).
-- The predecessor asks the person after a partial failure (`compensate`, `retry`, `accept_partial`, `modify_plan`; `masaic-saas`, `apps/agent-runtime/src/mastra/server/partial-failure-decision-route.ts`, head read only). That is the model for point 4: an unclear first choice goes to the person, not to the next branch.
+- The predecessor asks the person after a partial failure (`compensate`, `retry`, `accept_partial`, `modify_plan`; the earlier implementation, `apps/agent-runtime/src/mastra/server/partial-failure-decision-route.ts`, head read only). That is the model for point 4: an unclear first choice goes to the person, not to the next branch.
 
 ## 9. Risks
 

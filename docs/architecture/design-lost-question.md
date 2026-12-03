@@ -64,7 +64,7 @@ Not a loss, for completeness: a new request while a step question is open starts
 
 - Classic Rasa names the outcome "this turn did not fill what was asked" and asks again (`rasa/core/actions/forms.py:413-427`), and Mantle keeps a pending confirmation through side talk; both from `learnings-rasa-and-planning.md` (in the main checkout, untracked; clone commit `60a3cff`). We keep the state in the engine and repeat from state, not from a template.
 - Constrained decoding removes a class of wrong outputs (ToolDec, cited in `DESIGN-DETERMINISTIC-PLANNING.md`, section 6.1; the paper was not read for this document).
-- The predecessor sweeps pending conversation interactions on a schedule and processes them again (`masaic-saas`, `apps/agent-runtime/src/worker/ingress/pending-conversation-interaction-sweeper.ts`; only the head of the file was read). Here the next turn plays that role; a sweeper is not proposed.
+- The predecessor sweeps pending conversation interactions on a schedule and processes them again (the earlier implementation, `apps/agent-runtime/src/worker/ingress/pending-conversation-interaction-sweeper.ts`; only the head of the file was read). Here the next turn plays that role; a sweeper is not proposed.
 
 ## 9. Risks
 
