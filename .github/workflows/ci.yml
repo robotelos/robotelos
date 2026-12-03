@@ -188,8 +188,8 @@ jobs:
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
-    # the time (about 8 minutes on a laptop). On a hosted runner the job took 27 to 39 minutes in December 2026:
-    # the tests of 169 packages add up to about 65 minutes of CPU time on 4 cores, and the gate adds 3. The timeout leaves headroom over the slowest run seen (40).
+    # the time (about 8 minutes on a laptop). On a hosted runner the job took 27 to 40 minutes in December 2026:
+    # the tests of 169 packages add up to about 65 minutes of CPU time on 4 cores, and the gate adds 3.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
