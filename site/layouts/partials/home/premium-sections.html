@@ -69,9 +69,9 @@
     <h2 id="thinking-title">{{ $t.title }}</h2>
     <p class="band__lead band__lead--center">{{ $t.lead }}</p>
 
-    <ol class="layers">
+    <ol class="layers" data-layers>
       {{- range $i, $l := $t.layers }}
-      <li class="layer layer--{{ $l.key }}">
+      <li class="layer layer--{{ $l.key }}" id="layer-{{ $l.key }}" data-layer="{{ $i }}">
         <p class="layer__step">Layer {{ add $i 1 }}</p>
         <h3 class="layer__name">{{ $l.name }}</h3>
         <p class="layer__question">{{ $l.question }}</p>
@@ -83,6 +83,23 @@
       </li>
       {{- end }}
     </ol>
+    {{- /* The selected layer drawn with the dinner goal from the story below. All three show without JS. */}}
+    <div class="layers-viz" data-layers-viz>
+      {{- range $i, $l := $t.layers }}
+      {{- with $l.viz }}
+      <figure class="layers-viz__panel" data-layer-panel="{{ $i }}" id="layer-panel-{{ $l.key }}">
+        <figcaption class="layers-viz__caption"><span class="layers-viz__kicker">Layer {{ add $i 1 }} · {{ $l.name }}</span> {{ .caption }}</figcaption>
+        <ul class="layers-viz__tree">
+          {{- range .nodes }}
+          <li class="lv-node lv-node--l{{ .level }}{{ with .state }} lv-node--{{ . }}{{ end }}"><span class="lv-node__tag">{{ .tag }}</span><span class="lv-node__label">{{ .label }}</span></li>
+          {{- end }}
+        </ul>
+        <p class="layers-viz__up"><span aria-hidden="true">↑</span> {{ .up }}</p>
+      </figure>
+      {{- end }}
+      {{- end }}
+      <p class="layers-viz__note">Illustrated with the dinner goal from the story below.</p>
+    </div>
     <p class="layers__loop"><span aria-hidden="true">↺</span> {{ $t.loop }}</p>
 
     <div class="layers__adds">

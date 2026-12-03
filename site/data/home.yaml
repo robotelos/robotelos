@@ -126,18 +126,43 @@ thinking:
       robot: "Deliver the parcel to floor 3 before 16:00."
       game: "Escort the player safely to the gate."
       robotelos: "A table at 7 and a taxi, tracked as two goals. Each can be paused or abandoned on its own."
+      viz:
+        caption: "The goal says what should be true, and when it is done."
+        up: "Reports to you: the goal is Settled only when the receipt arrives."
+        nodes:
+          - { level: 0, tag: "Goal", label: "Dinner with Anna, tomorrow 7 pm, Italian, near the station", state: active }
+          - { level: 1, tag: "Done when", label: "A table is confirmed and Anna has accepted" }
+          - { level: 1, tag: "Status", label: "Accepted. It can be paused or abandoned on its own." }
     - key: plan
       name: "Task Planner"
       question: "Which steps, in which order?"
       robot: "Pick up, take the lift, ride up, unload."
       game: "Main road first, then the bridge."
       robotelos: "The model proposes a plan. Code checks it against what you actually said, then compiles it."
+      viz:
+        caption: "The planner breaks the goal into steps. Code checks them against what you said."
+        up: "Reports up: task 3 is unknown, so the goal stays open and the plan waits."
+        nodes:
+          - { level: 0, tag: "Goal", label: "Dinner with Anna, tomorrow 7 pm" }
+          - { level: 1, tag: "Task 1", label: "Find a vegetarian-friendly table", state: ok }
+          - { level: 1, tag: "Task 2", label: "Get your approval for this offer", state: ok }
+          - { level: 1, tag: "Task 3", label: "Book the table", state: active }
+          - { level: 1, tag: "Task 4", label: "Tell Anna", state: idle }
     - key: tree
       name: "Behavior Tree"
       question: "What happens now, and what if it fails?"
       robot: "Door locked? Take the stairs."
       game: "Gate shut? Use the side passage, or wait."
       robotelos: "Runs one action at a time, waits for your approval and falls back to the next option."
+      viz:
+        caption: "The tree does one action at a time and falls back when one fails."
+        up: "Reports up: booking outcome Unknown. Nothing is booked twice."
+        nodes:
+          - { level: 0, tag: "Task 3", label: "Book the table", state: active }
+          - { level: 1, tag: "Action", label: "Record the request first", state: ok }
+          - { level: 1, tag: "Action", label: "Send it to the restaurant. The reply is lost.", state: fail }
+          - { level: 1, tag: "Fallback", label: "Ask the restaurant what happened", state: ok }
+          - { level: 1, tag: "Fallback", label: "Try the next restaurant, only if confirmed not booked", state: idle }
   loop: "Results flow back up. The plan changes only when the world does."
   adds_title: "What agents need that robots don't"
   adds:

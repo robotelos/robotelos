@@ -191,4 +191,54 @@
       sio.observe(story);
     }
   }
+  // 4. "Agents that pursue goals": the three layers as tabs, each drawn with the dinner goal.
+  //    One automatic pass while in view; any interaction ends it. Without JS all three panels show.
+  var lay = document.querySelector("[data-layers]");
+  var lvWrap = document.querySelector("[data-layers-viz]");
+  var lTabs = lay ? Array.prototype.slice.call(lay.querySelectorAll(".layer")) : [];
+  var lPanels = lvWrap ? Array.prototype.slice.call(lvWrap.querySelectorAll("[data-layer-panel]")) : [];
+  if (lay && lvWrap && lTabs.length && lTabs.length === lPanels.length) {
+    lay.classList.add("is-tabbed"); lvWrap.classList.add("is-tabbed");
+    lay.setAttribute("role", "tablist"); lay.setAttribute("aria-label", "The three layers");
+    var lCur = 0, lManual = reduce, lTimer = null, lStarted = false, LMS = 5200;
+    var lShow = function (i, focus) {
+      lCur = i;
+      lTabs.forEach(function (t, k) {
+        t.classList.toggle("is-selected", k === i);
+        t.setAttribute("aria-selected", k === i ? "true" : "false");
+        t.tabIndex = k === i ? 0 : -1;
+      });
+      lPanels.forEach(function (p, k) { p.classList.toggle("is-active", k === i); p.setAttribute("aria-hidden", k === i ? "false" : "true"); });
+      if (focus) lTabs[i].focus();
+    };
+    var lStop = function () { lManual = true; clearTimeout(lTimer); };
+    var lTick = function () {
+      if (lManual) return;
+      if (lCur < lTabs.length - 1) { lShow(lCur + 1); lTimer = setTimeout(lTick, LMS); }
+    };
+    lTabs.forEach(function (t, i) {
+      t.setAttribute("role", "tab");
+      t.setAttribute("aria-controls", lPanels[i].id);
+      lPanels[i].setAttribute("role", "tabpanel");
+      lPanels[i].setAttribute("aria-labelledby", t.id);
+      t.addEventListener("click", function () { lStop(); lShow(i); });
+      t.addEventListener("keydown", function (e) {
+        var n = lTabs.length, x = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") x = (i + 1) % n;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") x = (i + n - 1) % n;
+        else if (e.key === "Home") x = 0;
+        else if (e.key === "End") x = n - 1;
+        else if (e.key === "Enter" || e.key === " ") x = i;
+        if (x === null) return;
+        e.preventDefault(); lStop(); lShow(x, true);
+      });
+    });
+    lShow(0);
+    if (!lManual && "IntersectionObserver" in window) {
+      var lio = new IntersectionObserver(function (es) {
+        if (es[0].isIntersecting && !lStarted) { lStarted = true; lio.disconnect(); lTimer = setTimeout(lTick, LMS); }
+      }, { rootMargin: "-25% 0px -25% 0px", threshold: 0 });
+      lio.observe(lvWrap);
+    }
+  }
 })();
