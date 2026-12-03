@@ -136,6 +136,14 @@ jobs:
       # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
       - name: Unit and integration tests with coverage, checked against .testcoverage.yml
         run: make coverage
+      # Visibility only: the floors in .testcoverage.yml remain the gate. Pull requests from
+      # forks have no secret, so a failed upload must not fail the job.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: cover.out
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
 
   integration:
     name: integration (PostgreSQL via Testcontainers)
