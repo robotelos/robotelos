@@ -1,71 +1,94 @@
 ---
-title: "An unanswered request is not a failed one"
-description: "When a reply is lost, the honest status is unknown. How an agent recovers without booking two tables."
+title: "A lost reply is not a failed request"
+description: "Why an agent must record an unanswered call as unknown instead of retrying it, and how Robotelos reconciles it without booking two tables."
 date: 2026-12-02
 author: "Robert Winkler"
 params:
-  kicker: "Durable execution · part 2"
+  kicker: "Durable execution"
   mascot: "lost"
   read_next:
-    - { label: "Undo is a new action", url: "blog/undo-is-a-new-action/" }
+    - { label: "How to stop a stalled worker", url: "blog/fence-the-old-worker/" }
     - { label: "Read the execution model", url: "docs/concepts/execution-model/" }
-    - { label: "Start from the first article", url: "blog/outlive-the-process/" }
+    - { label: "Start from the overview", url: "blog/outlive-the-process/" }
 ---
 
-Your concierge sent the table request to Piazza Verde at 5:58. It is now 6:05, the worker that sent the request is gone, and nothing has come back. Your friend asks whether to meet you at the restaurant.
+Your agent sends a table request to a restaurant and the reply never arrives. The worker restarts. What should the agent believe?
 
-What should the concierge believe?
-
-Most retry code has two answers: it worked or it failed. This request has a third state that the code usually has no name for. The request went out, and the concierge cannot tell whether the restaurant acted on it. The outcome is **unknown**.
+Most retry code knows two answers: it worked, or it failed. This request has a third. It went out, and the agent cannot tell whether the restaurant acted on it. If you code that as "failed" and retry, you may book two tables. If you code it as "success", you may promise a table that does not exist. This article shows how Robotelos keeps the third answer alive and resolves it with evidence. It assumes you know what an idempotency key is and nothing about Robotelos.
 
 ## Two crashes that look the same
 
-Look at what the concierge saved before it called: the request, its operation key T-17 and the fact that it may have been sent. Now take two versions of the evening.
+Before it calls, the agent saves the request, its key `T-17` and the fact that it may have been sent. Then take two versions of the evening. In the first, the worker stopped just before it called the restaurant, so there is no reservation. In the second, the restaurant booked the table and the worker stopped before it saved the receipt.
 
-In the first, the worker stopped just before it called the restaurant. The restaurant has no reservation. In the second, the restaurant booked the table and the worker stopped before it saved the receipt.
+{{< diagram name="lost-reply" caption="The second version: the table is booked, and nobody who knows is listening." >}}
 
-{{< diagram name="lost-reply" caption="The second version of the evening: the table is booked, and nobody who knows is listening." >}}
+The saved records are identical in both. Sending the request again helps in the first and leaves you with two tables in the second. Nothing in the agent's own records can tell them apart, and a timeout does not help, because it says something about the agent's patience and nothing about the restaurant. The only way out is to ask the restaurant about the original request.
 
-The saved records are identical in both. Sending the request again might help in the first case and leaves you with two tables in the second. Nothing in the concierge's own records can tell the cases apart. Only the restaurant knows, which is why the first rule of recovery is to ask about the original request and not to send a new one.
+## What Robotelos records
 
-A deadline does not help either. The deadline that passed at 5:59 says something about the concierge's patience. It says nothing about what the restaurant did.
+Every call an agent makes is a row in an operation ledger. The row exists before anything is sent:
 
-## Four answers, four things to say
+```sql
+CREATE TABLE robotelos_engine_operations (
+    run_id           text NOT NULL,
+    op_key           text NOT NULL,   -- m<k> for a model call, c/<8 hex of the step identity>/<step key> for a capability
+    requested_digest text NOT NULL,   -- what was asked; the replay match
+    idempotency_key  text NOT NULL,   -- sent to the provider on every attempt
+    state            text NOT NULL CHECK (state IN
+        ('AUTHORIZED', 'DISPATCHING', 'SUCCEEDED', 'FAILED', 'UNKNOWN')),
+    attempt          integer NOT NULL DEFAULT 0,
+    dispatch_epoch   bigint  NOT NULL DEFAULT 0,  -- the epoch that last dispatched it
+    result           json,
+    PRIMARY KEY (run_id, op_key)
+);
+```
 
-I use four outcomes, and each one lets the concierge say something different. The names are from the book. They are not a standard.
+The idempotency key is the run id and the operation key joined by a slash. It belongs to the request, not to the attempt, so a resend uses the same key. The operation key is derived from what the step does: its key, its capability, the capability's version and a hash of its input. If you change the request ("German instead"), the step is a different step with a new key, and the old table still has an outcome to settle.
 
-{{< diagram name="evidence-to-reply" caption="The reply follows the evidence, not the timer. Only a matching receipt lets the concierge say the table is booked." >}}
+{{< diagram name="execution-states" caption="The states of one operation. UNKNOWN is never silently turned into success." >}}
 
-- **Applied.** A final receipt arrives and it matches the request you approved. The concierge can say the table is booked, and Maria's message can go out.
-- **Pending.** The restaurant says it is working on the request. "Still processing" is true, and the deadline moves.
-- **Not applied.** The restaurant closes the request in a way that means no booking was made, and the evidence covers every earlier attempt. Only now may the concierge consider another table.
-- **Unknown.** Nothing settles it. "I'm checking whether you have a table" is still an honest answer.
+Sending is three steps. A commit moves the row from `AUTHORIZED` to `DISPATCHING` and counts the attempt, and that commit is fenced, so a worker that lost the run cannot send. Then the provider is called with the idempotency key. Then the result is recorded and the row becomes `SUCCEEDED`, `FAILED` or `UNKNOWN`. A worker that dies in between leaves a row in `DISPATCHING`. That row is the evidence that a request may be in flight, and nobody has to remember anything.
 
-The hard case is the last one. A lookup that finds nothing may mean the request never arrived. It may also mean it arrived and has not reached the system the lookup searches. Treating "nothing found" as "not booked" is the shortest path to two tables. The safer path is to keep checking until a deadline, tell you the table is unconfirmed and book nothing else, and then ask you.
+## How an unknown outcome is resolved
 
-## The key belongs to the request, not to the attempt
+When a worker with a newer claim finds a capability call in `DISPATCHING`, it marks the row `UNKNOWN` and reconciles it. A model call is different: it has no effect on the world, so it is simply asked again. For a capability the engine goes down a ladder:
 
-To ask about a request, the concierge needs a label that both sides recognize. That is the operation key. Payment services have used this idea for years: the client creates one key per request it means to make once, reuses it on every retry, and the server returns the stored result when it sees the key again.
+{{< diagram name="resend-decision" caption="The provider's contract decides whether to resend, look first or wait." >}}
 
-Two details matter for agents:
+1. **Ask the provider.** If it has a record under the idempotency key, that record is the result, and the row becomes `SUCCEEDED` or `FAILED` from the evidence.
+2. **No evidence, and the capability is declared retry-safe.** The row returns to `AUTHORIZED` and is sent again under the same key.
+3. **No evidence, and it is not retry-safe.** The engine stops the run with the reason `unknown_outcome` and leaves the decision to a person. It does not guess.
 
-- A resend of T-17 is a second attempt under the same key. A new key would tell the restaurant it is a new request.
-- A changed request is a new request. If you switch to German food, the German restaurant gets a new key, and the Italian table still has an outcome to settle.
+Retry safety and the meaning of success are declared by the capability, next to its input schema:
 
-## Whether to resend depends on the provider
+```go
+func restaurantReserve() taskplanner.CapabilityDef {
+	return taskplanner.CapabilityDef{
+		ID: "restaurant.reserve", Version: "1",
+		InputSchema: /* date, time, party_size, restaurant_name; additionalProperties: false */,
+		Outputs:     []string{"status", "reservation_id"},
+		RetrySafe:   true,
+		Kind:        taskplanner.KindAction,
+		Outcome:     &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+	}
+}
+```
 
-A retry loop that eventually succeeds hides the uncertainty. It tells you the last attempt worked, not what the earlier ones did. Whether a resend is safe is a property of the provider's contract, so I write it down as a table and let every retry follow it.
+`RetrySafe: true` is a promise by the capability's author that the provider honors the key, so a repeat returns the same reservation. `Outcome` says the result counts as the promised effect only when `status` equals `"confirmed"`. Adapters that implement the typed outcome interface return evidence instead of a bare error, and the engine is strict about it: applied evidence wins over a transport error that came with it, and a malformed or ambiguous outcome never claims success. It becomes `UNKNOWN`.
 
-{{< diagram name="resend-decision" caption="After a lost reply, the provider's contract decides whether the concierge resends, looks first or waits." >}}
+## How we test it
 
-A lookup counts as reliable only when it is guaranteed to show any request of yours that the provider has accepted, and when its evidence covers every earlier attempt. Without both, "nothing found" belongs in the third row. Even with both, a request still on its way can arrive just after the lookup reported it absent.
+The tests kill processes. `TestEngineProcessKilledAfterTheProviderActed` starts an engine as a separate process, waits until the test restaurant has booked the table, and kills the process with `SIGKILL` before it records the result. Nothing survives in memory. A second engine takes the run when the lease expires, finds the row in `DISPATCHING` and resolves it from the provider's evidence. The test asserts one booking and one provider call: unknown was settled by evidence, not by sending again. Test hooks stop the engine between "the intent is committed" and "the provider was called", and between "the provider was called" and "the result is recorded". Those are the two gaps a recovery design has to survive. The test code is in [fault_test.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/scenarios/fault_test.go) and the engine in [engine.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/engine/engine.go).
 
-The third row costs something real. You may have to change your evening plans while the booking is still unclear. That is the trade-off, and I think it is the right one. A concierge that waits and tells you so is better than one that books twice and says everything is fine.
+## What this does not solve
 
-## What this takes in the engine
+- **Exactly-once.** Robotelos does not claim it. A sender can deliver at least once and make a repeat harmless where it controls the receiver. At a restaurant it does not, and only the provider's contract says what a second request does.
+- **A lookup that lags.** "Not found" may mean the request has not reached the system the lookup searches. A provider whose lookup is not read-your-writes should not be declared retry-safe. A request still on its way can also arrive just after a lookup reported it absent.
+- **Providers with neither.** With no key support and no reliable lookup, the honest outcome is a paused run and a person. That costs the person some waiting. I think it is the right trade against a double booking that was reported as success.
 
-None of this needs a clever model. It needs the request recorded before it is sent, an outcome field that can say "unknown", and a recovery step that asks the provider about the original request. In Robotelos an effect whose outcome is not known is recorded as `UNKNOWN`. It resolves only by evidence, and while it is open the execution waits instead of completing. The [execution model](/docs/concepts/execution-model/) describes the states.
+## Takeaways
 
-I won't claim exactly-once effects. The most a sender can do is deliver at least once and make a repeat harmless where it controls the receiver. At a restaurant or a taxi operator, it does not. Only the provider's own contract says what a second request does, which is why the rule above starts with that contract.
-
-The next article is about the other half of recovery: what to do when you have to take something back. [Undo is a new action](/blog/undo-is-a-new-action/).
+- Give "sent, outcome unknown" its own state, and do not let it collapse into success or failure.
+- Save the intent and the key before the call, and use the same key for every attempt.
+- Decide per provider whether a resend is safe, and write that decision down where the code can read it.
+- The engine is experimental today. The [execution model](/docs/concepts/execution-model/) describes the states, and [What you can use today](/platform/#maturity) tracks the maturity.
