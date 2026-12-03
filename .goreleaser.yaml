@@ -195,6 +195,11 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  # The installers are covered by checksums.txt (and so by its cosign signature). Each is uploaded under its file name
+  # (install.sh, install.ps1; no name_template). UNVERIFIED until a real run: a snapshot may skip these files.
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
 
 # Needs syft on PATH; a local run without it uses --skip=sbom (make release-snapshot does that by itself).
 sboms:
@@ -360,6 +365,11 @@ release:
     name: robotelos
   draft: true
   prerelease: auto
+  # The installers are attached to every release under the names install.sh and install.ps1 (ADR 0037 decision 21).
+  # UNVERIFIED until a real draft exists: a snapshot skips the release pipe, so only a real run proves this.
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
 
 changelog:
   # GitHub generates the notes, so that .github/release.yml applies.

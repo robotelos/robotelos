@@ -127,6 +127,8 @@ asset_names() {
   done
   echo checksums.txt
   echo checksums.txt.sigstore.json
+  echo install.sh
+  echo install.ps1
 }
 # release VERSION DRAFT [OMIT_ASSET]: one page with that release holding every asset except OMIT_ASSET.
 release() {
@@ -162,7 +164,7 @@ release 1.2.3 true
 run robotelos/robotelos 1.2.3 "$commit"
 check "happy path: succeeds" 0 "$code" "$out"
 [ "$(count '^gh api --paginate')" = 1 ] && pass "happy: one release listing" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^gh api -H')" = 26 ] && pass "happy: 26 assets downloaded (12 archives, 12 SBOMs, checksums, bundle)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
+[ "$(count '^gh api -H')" = 28 ] && pass "happy: 28 assets downloaded (12 archives, 12 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
 has 'sha256sum -c checksums.txt' && pass "happy: sha256sum -c checksums.txt" || bad "calls: $(cat "$FAKE_LOG")"
 has "cosign verify-blob --bundle checksums.txt.sigstore.json $oidc --certificate-identity-regexp $id_regexp checksums.txt" && pass "happy: verify-blob of checksums.txt with the bundle" || bad "calls: $(grep verify-blob "$FAKE_LOG")"
 for img in $images; do
@@ -202,6 +204,14 @@ release 1.2.3 true
 sed -i "/robotelos_1.2.3_linux_arm64.tar.gz$/d" "$FAKE_DIR/body.txt"
 run robotelos/robotelos 1.2.3 "$commit"
 check "archive missing from checksums.txt, SBOM line present: refused" 1 "$code" "$out" "does not list the archive"
+
+# An installer missing from checksums.txt must fail too: the signed checksums cover install.sh and install.ps1.
+for inst in install.sh install.ps1; do
+  release 1.2.3 true
+  sed -i "/  $inst\$/d" "$FAKE_DIR/body.txt"
+  run robotelos/robotelos 1.2.3 "$commit"
+  check "$inst missing from checksums.txt: refused" 1 "$code" "$out" "does not list the archive '$inst'"
+done
 
 # --- Every missing asset fails, naming it ---
 while IFS= read -r name; do

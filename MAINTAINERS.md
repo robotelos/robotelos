@@ -33,6 +33,10 @@ A real run (`dry_run` off, branch `main`) now ends **published**: the job `relea
 
 Deviation from plan R6.4: the smoke test does not install the charts on a kind cluster, because the charts are not published yet (plan R4 and R6). It checks the draft, the signatures, the provenance and the images only.
 
+Installers (plan R6.7): `scripts/install.sh` and `scripts/install.ps1` are attached to every release as `install.sh` and `install.ps1` (`release.extra_files` in `.goreleaser.yaml`) and listed in `checksums.txt` (`checksum.extra_files`), so the signed `checksums.txt` covers them. The smoke test therefore expects 28 assets in the draft: 12 archives, 12 SBOMs, `checksums.txt`, `checksums.txt.sigstore.json` and the two installers, and it checks the installers against `checksums.txt` like the archives.
+
+Not verified until the first real run (UNVERIFIED): `release.extra_files` and `checksum.extra_files` of `.goreleaser.yaml` (`goreleaser check` accepts them, but a snapshot skips the release pipe, so only a real draft shows that both files are attached under these names and listed in `checksums.txt`); the installers on macOS and Windows (CI covers Linux only).
+
 Not verified until the first real run (UNVERIFIED): the jobs `smoke` and `promote` and their scripts never ran; the flags of `gh attestation verify` used by the smoke test; the `docker buildx imagetools create` call that moves `X.Y` and `latest`; the arguments of `cosign sign`, `cosign sign-blob --bundle` and `actions/attest-build-provenance` (and whether `attestations: write` is enough, plan R8.6); whether `GITHUB_TOKEN` with `actions: read` can read the environment protection rules; the draft lookup by `gh api --paginate .../releases` and `gh release upload` to a draft; the tag push by `http.extraheader` (and whether the preflight's `git ls-remote origin` needs a credential on a private repository, because the checkout keeps none); the image SBOMs and attestation (ADR decision 21; open).
 
 ### Start the manual job and the dry run

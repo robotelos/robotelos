@@ -13,7 +13,8 @@
 #
 # Checks:
 #   1. the draft release holds the 12 archives (robotelos_ and robotelos-server_ for linux, darwin, windows on amd64
-#      and arm64), one .sbom.json per archive, checksums.txt and checksums.txt.sigstore.json
+#      and arm64), one .sbom.json per archive, checksums.txt, checksums.txt.sigstore.json and the installers install.sh and
+#      install.ps1: 28 assets
 #   2. the assets are downloaded into a fresh temporary directory (removed on exit; each by asset id, because a draft has
 #      no tag URL) and `sha256sum -c checksums.txt` passes
 #   3. cosign verify-blob --bundle of checksums.txt; cosign verify of each image digest; both with the identity of the
@@ -119,7 +120,7 @@ main() {
       done
     done
   done
-  required+=(checksums.txt checksums.txt.sigstore.json)
+  required+=(checksums.txt checksums.txt.sigstore.json install.sh install.ps1)
   for a in "${required[@]}"; do
     [ -n "${asset_id[$a]:-}" ] || fail "the draft release $tag has no asset '$a'"
     [[ "${asset_id[$a]}" =~ ^[0-9]+$ ]] || fail "asset '$a' has an unexpected id '${asset_id[$a]}'"
@@ -137,7 +138,7 @@ main() {
   cd "$dir" || fail "cannot enter $dir"
   for a in "${required[@]}"; do
     case "$a" in
-      *.sbom.json | checksums.txt | checksums.txt.sigstore.json) ;;
+      *.sbom.json | checksums.txt | checksums.txt.sigstore.json) ;; # the installers are checked like the archives
       *) awk -v n="$a" '$2 == n { found = 1 } END { exit !found }' checksums.txt || fail "checksums.txt does not list the archive '$a'" ;;
     esac
   done
