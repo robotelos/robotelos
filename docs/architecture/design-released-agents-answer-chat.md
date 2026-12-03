@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: a released agent answers chat
 
-> Status: PROPOSED | 2026-12-02 | Not built. Verified against the code on `main` at 5bc2b81b: the gateway serves two fixed agents, and nothing that runs reads a serving release. Needs the owner's approval before any code (decisions in section 7).
+> Status: BUILT on branch `feat/released-agents-chat` (2026-12-03). Verified by integration tests (`runtime/internal/gateway/release_agent_integration_test.go`); NOT yet verified on a live kind cluster (the install test `k8s_install_released_agent_test.go` is written, not run). Original proposal: 2026-12-02, checked against `main` at 5bc2b81b, where the gateway served two fixed agents and nothing that ran read a serving release.
 >
 > Update 2026-12-02: the Helm chart and the kind install now wire the data database access (`gateway.releasedAgents.environment`, secret key `data-url`, wait init container; checked by `scripts/helm-check.sh`, not yet by a live install). Section 3 point 4 says "a login that is a member of `robotelos_app` (new Helm secret key)": the login is the existing `svc_gateway`, reused with the same password as `app-url`, not a new login; only the key `data-url` is new.
 
@@ -69,7 +69,7 @@ The release holds a reference, not a secret. The kind install has one process-wi
 ## 7. Decisions needed from the owner
 
 1. **Slice size:** start with the single-model-call agent (this document), or build the goal agent with the release's instructions and tools at once (larger, depends on capabilities of a release that are not wired)?
-2. **Data access:** the gateway reads `robotelos_data` directly with a read-only login (proposed), or through a small service of the data plane?
+2. **Data access:** the gateway reads `robotelos_data` directly with the login `svc_gateway`, a member of `robotelos_app` (proposed; not read-only, because the pin is written), or through a small service of the data plane?
 3. **Environment:** nonprod serves `dev` only (proposed), or the gateway serves the environment named in its configuration?
 4. **Unsupported releases:** refuse (proposed) or fall back to `concierge`? A fallback hides a broken release, so refusal is proposed.
 5. **`react`:** after this slice, as its own step (ADR 0024), not part of it.
