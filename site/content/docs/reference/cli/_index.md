@@ -32,6 +32,7 @@ go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 | Administer fleets and runtime pools | `robotelos fleet`, `robotelos pool` | [Fleets and runtime pools](/docs/reference/cli/fleets/) |
 | Chat with an agent from a terminal | `robotelos-chat` | [robotelos-chat and gateway](/docs/reference/cli/chat-and-gateway/) |
 | Run the gateway on its own | `gateway` | [robotelos-chat and gateway](/docs/reference/cli/chat-and-gateway/) |
+| Run, lint and compare scenario tests | `robotelos test run`, `lint`, `resume`, `regrade`, `diff` | [Test and evaluate agents](/docs/test/) |
 
 ## Choosing the instance
 

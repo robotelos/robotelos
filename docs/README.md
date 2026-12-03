@@ -127,6 +127,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |
 | [design-date-fields-prompt.md](architecture/design-date-fields-prompt.md) | TARGET | New date instructions of the message interpreter (built in a branch, not merged; speed mark failed and accepted; live check done 2026-12-01) |
 | [design-partial-answers.md](architecture/design-partial-answers.md) | TARGET | The engine keeps the valid part of an answer to a question with several fields; time first, day second is not met |
+| [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
 | [interaction-reliability.md](architecture/interaction-reliability.md) | PROPOSED | Research on reliable turn interpretation |

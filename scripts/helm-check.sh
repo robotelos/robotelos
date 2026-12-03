@@ -205,6 +205,69 @@ for want in 'name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"' 'name: GF_SECURITY
 done
 [ "$(grep -c '^kind: Deployment' <<<"${o}")" = 1 ] || fail "the observability chart does not render exactly one deployment"
 pass "the observability chart renders Grafana with a password, no anonymous access, no egress and no Secret"
+# Sign in with Keycloak: off by default, and then nothing of it is rendered and Grafana's pod has no egress (the one
+# policy of the namespace has an empty egress list). With sso.enabled the browser and the pod use the realm's issuer
+# name; the pod maps it to Keycloak's ClusterIP, and a policy of its own admits Keycloak's pod port and nothing else.
+for not in GF_AUTH_GENERIC_OAUTH GF_SERVER_ROOT_URL hostAliases keycloak robotelos-grafana-sso; do
+  has "${o}" "${not}" && fail "without sso.enabled the observability chart renders ${not}"
+done
+[ "$(grep -c '^kind: NetworkPolicy' <<<"${o}")" = 1 ] || fail "without sso.enabled the observability chart renders more than one network policy"
+[ "$(grep -cE '^ +egress:' <<<"${o}")" = 1 ] && has "${o}" 'egress: \[\]' || fail "without sso.enabled Grafana's pod has egress"
+sso_args=("${obs_args[@]}" --set sso.enabled=true)
+sso="$(helm template robotelos-observability "${obs}" "${sso_args[@]}")"
+ssodeploy="$(helm template robotelos-observability "${obs}" "${sso_args[@]}" -s templates/grafana.yaml)"
+ssopolicy="$(helm template robotelos-observability "${obs}" "${sso_args[@]}" -s templates/networkpolicy.yaml)"
+oidc='http://keycloak.robotelos.localhost:8081/realms/robotelos/protocol/openid-connect'
+for want in 'name: GF_SERVER_ROOT_URL, value: "http://127\.0\.0\.1:3330/"' 'name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true"' \
+  'name: GF_AUTH_GENERIC_OAUTH_NAME, value: "Keycloak"' 'name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: "robotelos-grafana"' \
+  'name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET' 'secretKeyRef: \{name: robotelos-grafana-sso, key: client-secret\}' \
+  'name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid profile email"' \
+  "name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: \"${oidc}/auth\"" \
+  "name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: \"${oidc}/token\"" \
+  "name: GF_AUTH_GENERIC_OAUTH_API_URL, value: \"${oidc}/userinfo\"" \
+  "name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH, value: \"email == 'admin@robotelos\.ai' && 'GrafanaAdmin' \|\| 'Viewer'\"" \
+  'name: GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN, value: "true"' \
+  'name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT, value: "false"' \
+  'name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"' 'name: GF_SECURITY_ADMIN_PASSWORD' \
+  'hostAliases:' 'ip: "10\.96\.100\.81"' 'hostnames: \["keycloak\.robotelos\.localhost"\]'; do
+  has "${ssodeploy}" "${want}" || fail "sign in with Keycloak is incomplete: no ${want}"
+done
+has "${ssodeploy}" 'GF_AUTH_BASIC_ENABLED|GF_AUTH_DISABLE_LOGIN_FORM' && fail "sign in with Keycloak changes password login"
+has "${sso}" '^kind: Secret' && fail "the observability chart renders a Secret with sso.enabled"
+# The issuer's host, port and address are the control plane chart's: the pod and the browser must see one issuer.
+cval() { awk '/^keycloak:/{f=1;next} /^[^ #]/{f=0} f && $1 == "'"$1"':" {print $2}' "${control}/values.yaml"; }
+sval() { awk '/^sso:/{f=1;next} /^[^ #]/{f=0} f' "${obs}/values.yaml" | awk '/^  keycloak:/{g=1;next} /^  [^ ]/{g=0} g && $1 == "'"$1"':" {print $2}'; }
+for k in host port clusterIP; do
+  [ -n "$(cval "${k}")" ] && [ "$(sval "${k}")" = "$(cval "${k}")" ] || fail "sso.keycloak.${k} '$(sval "${k}")' is not keycloak.${k} '$(cval "${k}")' of robotelos-control"
+done
+[ "$(grep -c '^kind: NetworkPolicy' <<<"${ssopolicy}")" = 2 ] || fail "with sso.enabled the observability chart does not render exactly two network policies"
+egress_policy="$(awk 'BEGIN{RS="---\n"} /name: robotelos-grafana-sso-egress/' <<<"${ssopolicy}")"
+want_egress='spec:
+  podSelector: {matchLabels: {app: robotelos-grafana}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-control}}
+          podSelector: {matchLabels: {app: robotelos-keycloak}}
+      ports:
+        - {port: 8080, protocol: TCP}'
+[ "$(sed -n '/^spec:/,$p' <<<"${egress_policy}")" = "${want_egress}" ] || fail "Grafana's egress is not Keycloak's pod port alone: '${egress_policy}'"
+has "${egress_policy}" 'port: (53|8081)' && fail "Grafana's egress has DNS or the Service port, which Keycloak's pod does not serve"
+kubeconform -strict -summary - >/dev/null <<<"${sso}" || fail "sign in with Keycloak does not render valid Kubernetes"
+helm lint "${obs}" "${sso_args[@]}" >/dev/null || fail "robotelos-observability-dev does not lint with sso.enabled"
+pass "with sso.enabled Grafana signs in with Keycloak, maps its admin, and reaches Keycloak's pod port and nothing else"
+for realm in "${root}/deploy/dev/keycloak/robotelos-realm.json" "${control}/files/robotelos-realm.json"; do
+  client="$(awk '/"clientId": "robotelos-grafana"/{f=1} f&&/"clientId": "robotelos-cli"/{exit} f' "${realm}")"
+  for want in '"publicClient": false' '"standardFlowEnabled": true' '"directAccessGrantsEnabled": false' \
+    '"implicitFlowEnabled": false' '"serviceAccountsEnabled": false' '"http://127\.0\.0\.1:3330/login/generic_oauth"' \
+    '"http://127\.0\.0\.1:3330"' '"basic",' '"profile",' \
+    '^ +"email"$'; do
+    has "${client}" "${want}" || fail "the realm's robotelos-grafana client has no ${want} (${realm})"
+  done
+  has "${client}" '"secret"' && fail "the realm holds a secret for robotelos-grafana"
+  grep -B1 '"clientId": "robotelos-grafana"' "${realm}" | grep -q '"id": "5a0e6c1b-0c2d-4f0a-9d11-0000000000b1",' || fail "the realm's robotelos-grafana client has no pinned id (${realm})"
+done
+pass "the development realm has the robotelos-grafana client: confidential, standard flow only, the email scope, a pinned id (the install script sets the secret by it), no secret"
 for rendered in "${c}" "${gw}"; do
   has "${rendered}" 'OTEL_' && fail "a chart exports telemetry without being asked to"
 done
@@ -385,6 +448,40 @@ has "${limited}" 'name: ROBOTELOS_ENGINE_PASS_LIMIT, value: "45m"' || fail "engi
 pass "engine.passLimit reaches the engine, and only when it is set"
 profiled robotelos-engine ROBOTELOS_ENGINE_DIAG_ADDR "${data}" engine.yaml "${eng_args[@]}"
 pass "with profiling.enabled the engine serves pprof on loopback only, to the same hardened sidecar"
+
+# Released agents in the gateway (docs/architecture/design-released-agents-answer-chat.md): off by default. With an
+# environment, the gateway reads the data database as svc_gateway, whose URL comes from the secret, never from the chart.
+for rendered in "${gw}" "${eng}" "${rs}"; do
+  has "${rendered}" 'ROBOTELOS_GATEWAY_DATA_URL|ROBOTELOS_GATEWAY_ENVIRONMENT|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
+done
+ra_args=("${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev)
+refuses() { # message, helm template arguments...
+  local want="$1" out; shift
+  if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "released agents render although: ${want}"; fi
+  has "${out}" "${want}" || fail "released agents are refused without the message '${want}': ${out}"
+}
+refuses 'gateway.releasedAgents.environment needs releaseStore.dev' "${eng_args[@]}" --set gateway.releasedAgents.environment=dev
+refuses 'gateway.releasedAgents.environment needs engine.enabled' "${gw_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev
+refuses 'gateway.releasedAgents.environment cannot be used with engine.envFrom' "${ra_args[@]}" --set 'engine.envFrom[0].secretRef.name=engine-settings'
+refuses 'gateway.releasedAgents.environment cannot be used with gateway.externalConfig' "${ra_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings'
+ra="$(helm template robotelos-data "${data}" "${ra_args[@]}")"
+ra_gw="$(helm template robotelos-data "${data}" "${ra_args[@]}" -s templates/gateway.yaml)"
+has "${ra_gw}" 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' || fail "gateway.releasedAgents.environment does not reach the gateway"
+grep -A1 -E 'name: ROBOTELOS_GATEWAY_DATA_URL$' <<<"${ra_gw}" | grep -q 'valueFrom: {secretKeyRef: {name: robotelos-conversation-db, key: data-url}}' || fail "the data database URL is not a secretKeyRef to data-url"
+has "${ra_gw}" 'postgres://' && fail "the chart holds a database URL as a literal"
+inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${ra_gw}" | tr '\n' ' ')"
+[ "${inits}" = "wait-for-database migrate logins wait-for-data-database " ] || fail "the gateway's init containers are '${inits}', not wait-for-database, migrate, logins, wait-for-data-database"
+wait="$(awk '/^        - name: wait-for-data-database$/{f=1;print;next} f && /^        - name: |^      containers:/{f=0} f' <<<"${ra_gw}")"
+for want in 'allowed_subject' 'serving_releases' 'key: data-url'; do
+  has "${wait}" "${want}" || fail "the wait for the data database lacks ${want}"
+done
+has "${ra}" '^kind: Secret' && fail "released agents add a Secret to the chart"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${ra}" || fail "released agents do not render valid Kubernetes"
+helm lint "${data}" "${ra_args[@]}" >/dev/null || fail "robotelos-data does not lint with released agents"
+sum_ra() { grep -E 'checksum/released-agents' <<<"$1" || true; }
+other="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=stg -s templates/gateway.yaml)"
+[ -n "$(sum_ra "${ra_gw}")" ] && [ "$(sum_ra "${ra_gw}")" != "$(sum_ra "${other}")" ] || fail "the checksum of the pod does not follow gateway.releasedAgents.environment"
+pass "released agents are off by default; set, the gateway reads the data database from the secret and waits for its newest migration"
 
 # The profiles dashboard goes with the profile senders: with none, the chart renders nothing of it.
 senderless="$(helm template robotelos-observability "${obs}" "${obs_args[@]}" --set-json 'profileSenders=[]')"

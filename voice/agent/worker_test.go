@@ -561,3 +561,22 @@ func TestNewValidatesItsOptions(t *testing.T) {
 		}
 	}
 }
+
+// LiveKit may assign a job the moment the worker has answered, before the request function has even returned.
+func TestAssignmentThatArrivesBeforeTheRequestFunctionReturnsStillRunsTheJob(t *testing.T) {
+	h := start(t, func(o *agent.Options) {
+		o.Timing.Assignment = 2 * time.Second
+		o.Request = func(_ context.Context, r *agent.JobRequest) error {
+			r.Accept(agent.AcceptArgs{})
+			time.Sleep(300 * time.Millisecond) // the assignment comes in while the worker is still here
+			return nil
+		}
+	})
+	c := h.connect("w")
+	c.Offer(job("fast"), false)
+	c.Wait(waitFor, agenttest.Availability("fast"))
+	c.Assign(job("fast"), "", "t")
+	if got := h.gotJob(); got.Info.Id != "fast" {
+		t.Errorf("ran %s", got.Info.Id)
+	}
+}

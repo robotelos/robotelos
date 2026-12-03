@@ -222,7 +222,7 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 	}
 	var specs []AgentSpec
 	for _, ref := range in.Participants {
-		spec, ok := s.agents[ref.AgentID]
+		spec, ok := s.agent(ref.AgentID)
 		if !ok {
 			return reject(cmd, protocol.CodeUnknownTarget, "unknown agent"), nil
 		}
