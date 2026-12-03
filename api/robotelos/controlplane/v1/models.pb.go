@@ -36,11 +36,11 @@ type ModelSpec struct {
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// chat, embedding or image. Empty means chat, or the stored type on an update.
 	ModelType string `protobuf:"bytes,2,opt,name=model_type,json=modelType,proto3" json:"model_type,omitempty"`
-	// openai, azure, anthropic, google, aws, huggingface or cohere.
+	// openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none.
 	Provider string `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
 	// The provider's own identifier of the model, for example gpt-4.1.
 	ProviderModelId string `protobuf:"bytes,4,opt,name=provider_model_id,json=providerModelId,proto3" json:"provider_model_id,omitempty"`
-	// api_key, iam, service_account or oauth.
+	// api_key, iam, service_account, oauth or none. None means no credential and goes with provider ollama only.
 	AuthStrategy string `protobuf:"bytes,5,opt,name=auth_strategy,json=authStrategy,proto3" json:"auth_strategy,omitempty"`
 	// Non-secret settings such as a base URL or a deployment name.
 	AuthConfig      *structpb.Struct  `protobuf:"bytes,6,opt,name=auth_config,json=authConfig,proto3" json:"auth_config,omitempty"`
@@ -998,14 +998,14 @@ var File_robotelos_controlplane_v1_models_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_models_proto_rawDesc = "" +
 	"\n" +
-	"&robotelos/controlplane/v1/models.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc2\a\n" +
+	"&robotelos/controlplane/v1/models.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd0\a\n" +
 	"\tModelSpec\x12*\n" +
 	"\x04name\x18\x01 \x01(\tB\x16\xbaH\x13r\x11\x10\x01\x18@2\v^\\S(.*\\S)?$R\x04name\x12>\n" +
 	"\n" +
-	"model_type\x18\x02 \x01(\tB\x1f\xbaH\x1cr\x1aR\x00R\x04chatR\tembeddingR\x05imageR\tmodelType\x12]\n" +
-	"\bprovider\x18\x03 \x01(\tBA\xbaH>r<R\x06openaiR\x05azureR\tanthropicR\x06googleR\x03awsR\vhuggingfaceR\x06cohereR\bprovider\x12C\n" +
-	"\x11provider_model_id\x18\x04 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18\x80\x022\v^\\S(.*\\S)?$R\x0fproviderModelId\x12P\n" +
-	"\rauth_strategy\x18\x05 \x01(\tB+\xbaH(r&R\aapi_keyR\x03iamR\x0fservice_accountR\x05oauthR\fauthStrategy\x128\n" +
+	"model_type\x18\x02 \x01(\tB\x1f\xbaH\x1cr\x1aR\x00R\x04chatR\tembeddingR\x05imageR\tmodelType\x12e\n" +
+	"\bprovider\x18\x03 \x01(\tBI\xbaHFrDR\x06openaiR\x05azureR\tanthropicR\x06googleR\x03awsR\vhuggingfaceR\x06cohereR\x06ollamaR\bprovider\x12C\n" +
+	"\x11provider_model_id\x18\x04 \x01(\tB\x17\xbaH\x14r\x12\x10\x01\x18\x80\x022\v^\\S(.*\\S)?$R\x0fproviderModelId\x12V\n" +
+	"\rauth_strategy\x18\x05 \x01(\tB1\xbaH.r,R\aapi_keyR\x03iamR\x0fservice_accountR\x05oauthR\x04noneR\fauthStrategy\x128\n" +
 	"\vauth_config\x18\x06 \x01(\v2\x17.google.protobuf.StructR\n" +
 	"authConfig\x12a\n" +
 	"\x06labels\x18\a \x03(\v20.robotelos.controlplane.v1.ModelSpec.LabelsEntryB\x17\xbaH\x14\x9a\x01\x11\x10@\"\x06r\x04\x10\x01\x18@*\x05r\x03\x18\x80\x02R\x06labels\x123\n" +
