@@ -58,6 +58,41 @@ $(addprefix binary-,$(APP_BINARIES)): binary-%:
 $(addprefix image-,$(APP_BINARIES)): image-%:
 	docker build --build-arg APP=$* --tag "$(IMAGE_PREFIX)/$*:$(IMAGE_TAG)" --file deploy/app/Dockerfile .
 
+# A local release build with nothing pushed (ADR 0037, plan R3.8): `goreleaser release --snapshot --clean` with the
+# values of scripts/buildversion, then scripts/release-verify.sh. IMAGE_TAG_1 to IMAGE_TAG_4 are the four words of
+# IMAGE_TAGS and are always set (empty when unused; GoReleaser drops an empty tag). On a dirty tree IMAGE_TAGS is
+# empty (ADR 0037, decision 14), and only this target gives IMAGE_TAG_1 a local fallback: VERSION with + as -.
+# Without syft on PATH the SBOMs are skipped. Without goreleaser on PATH the pinned version is run with go run.
+# Needs Docker and bash (git bash on Windows).
+GORELEASER_VERSION ?= v2.20.3
+# The environment GoReleaser reads (.goreleaser.yaml), shared by release-snapshot and release-check.
+RELEASE_ENV = export VERSION='$(VERSION)' COMMIT='$(COMMIT)' TREE_STATE='$(TREE_STATE)' DATE='$(DATE)' IMAGE_TAG_1='$(if $(strip $(IMAGE_TAGS)),$(word 1,$(IMAGE_TAGS)),$(subst +,-,$(VERSION)))' IMAGE_TAG_2='$(word 2,$(IMAGE_TAGS))' IMAGE_TAG_3='$(word 3,$(IMAGE_TAGS))' IMAGE_TAG_4='$(word 4,$(IMAGE_TAGS))'
+
+# `goreleaser check` of .goreleaser.yaml with the same environment (plan R3.7). It can fail in a clone without a git remote.
+.PHONY: release-check
+release-check:
+	@set -e; \
+	$(RELEASE_ENV); \
+	if command -v goreleaser >/dev/null 2>&1; then \
+		goreleaser check; \
+	else \
+		$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) check; \
+	fi
+
+.PHONY: release-snapshot
+release-snapshot:
+	@set -e; \
+	$(RELEASE_ENV); \
+	echo "release-snapshot: VERSION=$$VERSION image tags: '$$IMAGE_TAG_1' '$$IMAGE_TAG_2' '$$IMAGE_TAG_3' '$$IMAGE_TAG_4'"; \
+	skip=""; sbom=1; \
+	if ! command -v syft >/dev/null 2>&1; then echo "release-snapshot: syft is not on PATH, skipping the SBOMs"; skip="--skip=sbom"; sbom=0; fi; \
+	if command -v goreleaser >/dev/null 2>&1; then \
+		goreleaser release --snapshot --clean $$skip; \
+	else \
+		$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean $$skip; \
+	fi; \
+	RELEASE_REQUIRE_SBOM=$$sbom bash scripts/release-verify.sh
+
 # On Windows Testcontainers does not find Docker reliably without being told: with DOCKER_HOST unset it falls back to a
 # search whose only Windows candidate is a rootless-socket lookup that always fails, and it reports that failure
 # ("rootless Docker is not supported on Windows") when many test packages start at once. The named pipe of Docker

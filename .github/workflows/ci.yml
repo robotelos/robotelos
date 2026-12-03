@@ -239,12 +239,52 @@ jobs:
           version: v2.15.0
           args: --timeout=10m
 
+  # A snapshot release build with nothing published (ADR 0037, plan R3.7): GoReleaser builds the archives, the SBOMs
+  # and the six images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
+  # no secrets, no upload.
+  release-build:
+    name: release build (snapshot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@v4.4.1
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@v0.24.4
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      # Records whether the runner has QEMU/binfmt handlers (plan R8.1: "without QEMU" is read from this log).
+      - name: Record binfmt and buildx state
+        run: |
+          ls /proc/sys/fs/binfmt_misc || true
+          docker buildx inspect --bootstrap
+      - name: Check the GoReleaser configuration
+        run: make release-check
+      # Builds, then runs scripts/release-verify.sh, which also counts one SBOM per archive (syft is on PATH here).
+      - name: Snapshot release build
+        run: make release-snapshot
+
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
   # job above failed or was cancelled, and a branch rule can require this one name instead of every job.
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint]
+    needs: [web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
