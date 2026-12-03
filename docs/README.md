@@ -185,6 +185,14 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
 | [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b and V3c not built) |
 | [design-one-e2e-runner.md](architecture/design-one-e2e-runner.md) | TARGET | One end-to-end solution for voice and text: the scenario runner (slices 1 to 3 built) |
+| [design-keep-after-refusal.md](architecture/design-keep-after-refusal.md) | DRAFT (issues 39 and 41) | A refused answer drops only the refused values; the narrator is told what was kept |
+| [design-lost-question.md](architecture/design-lost-question.md) | DRAFT (issues 38 and 40) | Paths on which an open question is lost, and how each is closed |
+| [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
+| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47) | Order and handover of fallback choices |
+| [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43) | Day and time of one local-date-time field given in two messages |
+| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
+| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
+| [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
 
