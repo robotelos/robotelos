@@ -111,6 +111,27 @@ To measure the judge against people, label runs of stored reports and compare:
 
 `report` is relative to the labels file, `run` counts from 1, `persona` (optional) names the persona of the run in a report of a persona matrix (`"as-written"` or the persona's name) and `human` is `PASS` (no unsupported claim) or `FAIL`. The command prints the observed agreement, Cohen's kappa, the false passes and false fails, and counts `UNKNOWN` and `NOT_JUDGED` apart. It refuses duplicate labels, unknown runs, a label without `persona` for a spec that the report holds more than once, a `persona` the report does not hold for the spec (a report without a matrix holds none, also not `as-written`), runs without a judge result and mixed judge models or rubric versions. It gates nothing.
 
+## Run config file
+
+`robotelos test run --config FILE` reads recurring settings from a JSON file, so that a run does not repeat a dozen flags. `runtime/internal/e2ecli/testdata/run-config.example.json` is a complete example with fake values; it names files you provide yourself (`user-rules.txt`, `personas/polite.json`), which the repository does not contain. An entry of `personas` that starts with `account:` is not a file: it is passed as it is, and is read from the account where that is supported.
+
+```json
+{"format": "robotelos.run-config/1",
+ "target": {"url": "", "transport": "", "discovery_url": "", "agent": "", "inspect_url": "", "effects_url": "", "token_env": ""},
+ "user_model": {"name": "", "url": "", "seed": 7, "budget": 4000, "temperature": 0.5, "prompt_file": ""},
+ "judge_model": {"name": "", "url": ""},
+ "profile": "", "personas": ["as-written", "persona.json"], "k": 3}
+```
+
+- Every key but `format` is optional. An empty string is absent; a number is absent only when the key is missing (`"seed": 0` is a seed). The fields are the flags `--url`, `--transport`, `--discovery-url`, `--agent`, `--inspect-url`, `--effects-url`, `--token-env`, `--user-model`, `--user-model-url`, `--user-seed`, `--user-budget`, `--user-temperature`, `--user-prompt-file`, `--judge-model`, `--judge-model-url`, `--profile`, `--persona` (the entries joined with a comma, so one entry is `--persona FILE`) and `--k`. Nothing else is read from it: not `--out`, `--baseline`, `--store`, `--suite`, the tolerances, budgets, the specs or catalog, the voice channel or `--parallel` and `--quiet`.
+- The file is strict: an unknown, wrongly cased or duplicate key at any level (keys are lower case), a `format` other than the one above, a second JSON value after the first, a file over 64 KiB or one that is not a regular file is refused. `personas` needs at least one entry and no entry holds a comma.
+- **Precedence: argument, then environment, then file, then default.** A file value is used only when the flag is not on the command line. For `user_model.name`, `user_model.url`, `user_model.prompt_file`, `judge_model.name` and `judge_model.url`, which have an environment variable (`ROBOTELOS_E2E_USER_MODEL`, `..._USER_MODEL_URL`, `..._USER_PROMPT_FILE`, `ROBOTELOS_E2E_JUDGE_MODEL`, `..._JUDGE_MODEL_URL`), the file value is skipped when that variable is not empty. A file value then counts as given for every later check (`judge_model` with `--sweep` is refused as `--judge-model` is). Those checks name the flags, not the file.
+- A relative `user_model.prompt_file` and a relative persona entry (not `as-written`) are relative to the directory of the config file, not to the working directory. A relative persona entry is refused when that directory holds a comma, because the entries are joined with commas.
+- **The file holds no token or other secret**, only `target.token_env`, the name of the variable that holds the token. From the file it must match `ROBOTELOS_[A-Z0-9_]+`, so a file cannot name an unrelated variable such as a cloud credential; `--token-env` on the command line stays unrestricted. The file reader's own messages name the file and the field and never repeat a value. Every address in the file (`target.url`, `discovery_url`, `inspect_url`, `effects_url`, the model URLs) is refused when it holds a user name, password, query or fragment, so a later message that shows an address, as the flags do, cannot show a credential. `discovery_url` is checked like `inspect_url`.
+- **A run config is trusted input, like the command line**: it still chooses the target address the token is sent to, also `inspect_url` and `effects_url`. Take a config file only from a source you trust.
+- `robotelos test resume` refuses `--config`: the job holds what it was started with.
+- It is unrelated to `ROBOTELOS_CONFIG`, which names the CLI context file.
+
 ## Cancelled runs
 
 - A cancel that leaves a run unmade or cut short marks the report with `"cancelled": true`, also in `DIR/result.json` of a job. A run that had already ended, also with its own error, and judge work that a cancel cut do not mark it. A cancel while the judge model or the user model opens exits `robotelos test` with the code of a cancelled run (5).

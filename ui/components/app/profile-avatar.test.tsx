@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import { ProfileAvatar } from './profile-avatar';
 
-const letter = (html: string) => html.replace(/<[^>]+>/g, '');
+const letter = (html: string) => {
+  let previous: string;
+  let current = html;
+  do {
+    previous = current;
+    current = current.replace(/<[^>]+>/g, '');
+  } while (current !== previous);
+  return current;
+};
 
 describe('ProfileAvatar', () => {
   it('shows the first letter of the display name, in upper case', () => {

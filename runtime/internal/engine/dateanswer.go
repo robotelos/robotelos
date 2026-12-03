@@ -59,8 +59,11 @@ func composeDates(o Obligation, a ObligationAnswer, def taskplanner.CapabilityDe
 			continue
 		}
 		doubt = doubt || dayInDoubt(said, o.knownDay(ask), def)
-		// A string of digits, dashes and colons always encodes.
-		out.Values[ask.Field] = json.RawMessage(`"` + value + `"`)
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return ObligationAnswer{}, false, fmt.Errorf("encode the date of %q: %w", ask.Field, err)
+		}
+		out.Values[ask.Field] = encoded
 	}
 	if len(fault.Faults) > 0 {
 		return ObligationAnswer{}, false, fault

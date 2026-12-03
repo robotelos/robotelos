@@ -3,7 +3,7 @@
 
 import { type APIRequestContext, type Page, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,7 +32,7 @@ export interface ApiModel {
   secretRef?: string;
 }
 
-export const unique = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+export const unique = () => `${Date.now().toString(36)}${randomInt(1000)}`;
 
 /** Runs a query as the database owner, which is not bound by row level security, and returns its output. */
 export function sql(query: string): string {
