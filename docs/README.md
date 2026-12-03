@@ -174,6 +174,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [mcp-clients.md](architecture/mcp-clients.md) | IMPLEMENTED | Using the Robotelos MCP server from Claude or Codex |
 | [account-identity.md](architecture/account-identity.md) | IMPLEMENTED | Login, accounts, memberships, invitations |
 | [ui-independence.md](architecture/ui-independence.md) | IMPLEMENTED | Record of how the web UI became independent of its starter kit; known visual differences |
+| [tenant-usage-spike-m0.md](architecture/tenant-usage-spike-m0.md) | PLAN | Spike M0 of the tenant usage design: does every model call reach the telemetry seam; findings |
 | [web-ui-status.md](architecture/web-ui-status.md) | PLAN | Where the web UI stands, and its open tasks |
 | [web-slices-on-control-plane.md](architecture/web-slices-on-control-plane.md) | PLAN | The web slices on the control plane; steps 2 to 6a done |
 | [admin-ui-plan.md](architecture/admin-ui-plan.md) | PLAN | Platform administration pages; backlog of the eight routes not yet in `ui/app/admin` |
