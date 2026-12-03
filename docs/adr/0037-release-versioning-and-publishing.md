@@ -62,13 +62,14 @@ What exists on `main` (read at `418aca1`):
 
     | Build | Git state | `Version` | Image tags | Chart version (OCI tag) |
     |---|---|---|---|---|
-    | Release | tag `v0.1.0` | `0.1.0` | `0.1.0`, `0.1`, `latest`, `sha-abc1234` | `0.1.0` |
-    | Release candidate | tag `v0.2.0-rc.1` | `0.2.0-rc.1` | `0.2.0-rc.1`, `sha-abc1234` | `0.2.0-rc.1` |
+    | Release | tag `v0.1.0` | `0.1.0` | `0.1.0` pushed by the release; the promote step adds `0.1` and `latest` after the smoke test (decision 19) | `0.1.0` |
+    | Release candidate | tag `v0.2.0-rc.1` | `0.2.0-rc.1` | `0.2.0-rc.1` | `0.2.0-rc.1` |
     | Snapshot of `main` after a release | `v0.1.0-12-gabc1234` | `0.1.1-dev.12+abc1234` | `main`, `sha-abc1234`, `0.1.1-dev.12-abc1234` | `0.1.1-dev.12+abc1234` (`0.1.1-dev.12_abc1234`) |
     | Snapshot of `main` after a release candidate | `v0.2.0-rc.1-5-gabc1234` | `0.2.0-rc.1.dev.5+abc1234` | `main`, `sha-abc1234`, `0.2.0-rc.1.dev.5-abc1234` | `0.2.0-rc.1.dev.5+abc1234` (`..._abc1234`) |
     | Before the first tag | no tag, N commits on the branch | `0.0.0-dev.N+abc1234` | as a snapshot | as a snapshot |
     | Uncommitted changes | dirty tree | the above with `.dirty` appended to the build metadata; `TreeState` is `dirty` | never published | never published |
 
+    - Release images carry only the exact version tag and no `sha-` tag: a release candidate and its final release can sit on one commit, so a sha tag would be overwritten. The commit is in the image label `org.opencontainers.image.revision`. `scripts/buildversion` still computes `sha-`, `X.Y` and `latest` for a tagged commit (it describes the commit); `scripts/release-env.sh release` keeps only the exact version, and `scripts/release-env.sh snapshot` passes the computed tags through, so a snapshot workflow must not push `latest` or the version tag on a tagged `main` head.
     - The snapshot after a release raises the patch number, so it sorts after the release. The snapshot after a release candidate appends `.dev.N` instead: `0.2.0-dev.5` would sort before `0.2.0-rc.1` under Semantic Versioning, `0.2.0-rc.1.dev.5` sorts between `rc.1` and `rc.2`.
     - `+` is not allowed in an image tag, so the image tag uses `-`. Helm writes `+` as `_` in an OCI tag and reads it back.
     - The short SHA is 7 characters, fixed by the program and not by git's own abbreviation. `Date` is the commit time in UTC (RFC 3339, `Z`). With no `+` in the version yet, the dirty marker is `+dirty` (`0.1.0+dirty`); otherwise `.dirty` is appended (`0.0.0-dev.12+abc1234.dirty`). A dirty tree has no image tags and no chart version, and the program reports `IS_PUBLISHABLE=false`. A shallow clone is refused with a message that names `fetch-depth: 0`.

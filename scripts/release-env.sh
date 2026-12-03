@@ -8,9 +8,10 @@
 #   snapshot             VERSION, COMMIT, TREE_STATE, DATE and IMAGE_TAG_1..4 as the Makefile variable RELEASE_ENV maps
 #                        them, by position: IMAGE_TAG_n is the n-th word of IMAGE_TAGS; on a dirty tree (IMAGE_TAGS is
 #                        empty) IMAGE_TAG_1 is VERSION with + written as -.
-#   release <version>    The same variables for the tag v<version>, mapped by VALUE: IMAGE_TAG_1 is the exact version,
-#                        IMAGE_TAG_2 is sha-<first 7 characters of the commit>, IMAGE_TAG_3 and IMAGE_TAG_4 are empty
-#                        (X.Y and latest are never pushed by GoReleaser). The tag must point at HEAD and the tree must
+#   release <version>    The same variables for the tag v<version>: IMAGE_TAG_1 is the exact version and IMAGE_TAG_2 to 4 are
+#                        empty. There is no sha tag on a release: an rc and its final release can sit on one commit, so it
+#                        would be overwritten (the commit is in the image labels). X.Y and latest are added by the promote
+#                        step after the smoke test (plan R5.0, ADR 0037 decision 19). The tag must point at HEAD and the tree must
 #                        be clean. Also exports GORELEASER_CURRENT_TAG=v<version>.
 #
 # Nothing is printed when the script fails. BUILDVERSION is the command that computes the version (default:
@@ -75,7 +76,7 @@ mode_release() {
   case "$want" in
     v*) die "give the version without the leading v: '$want'" ;;
   esac
-  local out version commit tree_state date tags short sha_tag="" exact=""
+  local out version commit tree_state date tags exact=""
   # shellcheck disable=SC2086
   out="$($BUILDVERSION -tag "v$want")" || die "buildversion refused the tag v$want (it must exist and point at HEAD)"
   version="$(bv_field VERSION "$out")"
@@ -85,15 +86,12 @@ mode_release() {
   tags="$(bv_field IMAGE_TAGS "$out")"
   [ "$version" = "$want" ] || die "buildversion computed version '$version' for tag v$want"
   [ "$tree_state" = "clean" ] || die "the working tree is $tree_state: a release needs a clean tree"
-  short="${commit:0:7}"
   local tag
   for tag in $tags; do
     [ "$tag" = "$version" ] && exact="$tag"
-    [ "$tag" = "sha-$short" ] && sha_tag="$tag"
   done
   [ -n "$exact" ] || die "image tags '$tags' do not contain the version $version"
-  [ -n "$sha_tag" ] || die "image tags '$tags' do not contain sha-$short"
-  emit "$version" "$commit" "$tree_state" "$date" "$exact" "$sha_tag" "" ""
+  emit "$version" "$commit" "$tree_state" "$date" "$exact" "" "" ""
   printf "export GORELEASER_CURRENT_TAG='v%s'\n" "$version"
 }
 

@@ -80,6 +80,7 @@ release-env-print:
 release-scripts-test:
 	bash scripts/release-env_test.sh
 	bash scripts/release-preflight_test.sh
+	bash scripts/release-digests_test.sh
 
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
 .PHONY: release-gate-test

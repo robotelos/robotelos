@@ -41,9 +41,9 @@ sha="$(git -C "$work/stable" rev-parse HEAD)"
 run_env "$work/stable" release 0.1.0
 check "stable tag: exit code" 0 "$code" "$err"
 [ "$(value VERSION)" = "0.1.0" ] && [ "$(value COMMIT)" = "$sha" ] && [ "$(value TREE_STATE)" = "clean" ] && [ "$(value IMAGE_TAG_1)" = "0.1.0" ] &&
-  [ "$(value IMAGE_TAG_2)" = "sha-${sha:0:7}" ] && [ -z "$(value IMAGE_TAG_3)" ] && [ -z "$(value IMAGE_TAG_4)" ] &&
+  [ -z "$(value IMAGE_TAG_2)" ] && [ -z "$(value IMAGE_TAG_3)" ] && [ -z "$(value IMAGE_TAG_4)" ] &&
   [ "$(value GORELEASER_CURRENT_TAG)" = "v0.1.0" ] && [[ "$(value DATE)" == 20*Z ]] &&
-  pass "stable tag: no X.Y and no latest, tags by value" || bad "stable tag: values: $out"
+  pass "stable tag: only the exact version tag (no sha, no X.Y, no latest)" || bad "stable tag: values: $out"
 run_env "$work/stable" snapshot
 check "snapshot on a stable tag: exit code" 0 "$code" "$err"
 [ "$(value IMAGE_TAG_1)" = "0.1.0" ] && [ "$(value IMAGE_TAG_2)" = "0.1" ] && [ "$(value IMAGE_TAG_3)" = "latest" ] && [ "$(value IMAGE_TAG_4)" = "sha-${sha:0:7}" ] &&
@@ -55,8 +55,8 @@ gitq -C "$work/rc" tag -a -m rc v0.1.0-rc.1
 sha="$(git -C "$work/rc" rev-parse HEAD)"
 run_env "$work/rc" release 0.1.0-rc.1
 check "rc tag: exit code" 0 "$code" "$err"
-[ "$(value IMAGE_TAG_1)" = "0.1.0-rc.1" ] && [ "$(value IMAGE_TAG_2)" = "sha-${sha:0:7}" ] && [ -z "$(value IMAGE_TAG_3)" ] && [ -z "$(value IMAGE_TAG_4)" ] &&
-  pass "rc tag: tags by value" || bad "rc tag: values: $out"
+[ "$(value IMAGE_TAG_1)" = "0.1.0-rc.1" ] && [ -z "$(value IMAGE_TAG_2)" ] && [ -z "$(value IMAGE_TAG_3)" ] && [ -z "$(value IMAGE_TAG_4)" ] &&
+  pass "rc tag: only the exact version tag" || bad "rc tag: values: $out"
 
 # rc.1 (annotated) and 0.1.0 (lightweight) on one commit: each request gets its own version.
 new_repo "$work/both"

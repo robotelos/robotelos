@@ -24,6 +24,12 @@ on:
 
 permissions: {}
 
+# One release per version at a time, never cancelled midway: the manual run (input version, written as the tag name
+# v<version>) and a tag push (ref name v<version>) of the same version share one group. A pull request gets its own.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # A snapshot release build with nothing published: the same steps as the job release-build of ci.yml. It runs on both
   # triggers, has no `release` environment, no secret and no write permission.
