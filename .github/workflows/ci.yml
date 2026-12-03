@@ -132,6 +132,12 @@ jobs:
             "robotelos $want "*) ;;
             *) echo "dist/robotelos --version does not report $want"; exit 1 ;;
           esac
+      - name: Test the release path gate
+        run: make release-gate-test
+      # Every main package for every system and architecture of .goreleaser.yaml (read from it), built and discarded.
+      # Always runs, so that a pull request that the release-build gate skips still proves the cross-build.
+      - name: Cross-build the release binaries
+        run: bash scripts/release-crossbuild.sh
 
   coverage:
     name: coverage floors
@@ -252,31 +258,46 @@ jobs:
           persist-credentials: false
           # The version comes from the tags (scripts/buildversion); a shallow clone has none.
           fetch-depth: 0
+      # The job always runs, so that `ready` never sees `skipped`; this step decides whether the steps below run.
+      # A push to main always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      - name: Decide whether to build
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/release-gate.sh "$EVENT_NAME"
       - uses: actions/setup-go@v7.1.0
+        if: steps.gate.outputs.build == 'true'
         with:
           go-version: "1.27.4"
       - uses: goreleaser/goreleaser-action@v7.3.0
+        if: steps.gate.outputs.build == 'true'
         with:
           distribution: goreleaser
           version: v2.20.3
           install-only: true
       - uses: docker/setup-buildx-action@v4.4.1
+        if: steps.gate.outputs.build == 'true'
       # Pinned explicitly: the action would otherwise install its own default syft.
       - uses: anchore/sbom-action/download-syft@v0.24.4
+        if: steps.gate.outputs.build == 'true'
         with:
           syft-version: v1.57.2
       # The same version as license.yml; the GoReleaser hook runs it once per binary.
       - name: Install go-licenses
+        if: steps.gate.outputs.build == 'true'
         run: go install github.com/google/go-licenses/v2@v2.0.1
-      # Records whether the runner has QEMU/binfmt handlers (plan R8.1: "without QEMU" is read from this log).
+      # Records whether the runner has QEMU/binfmt handlers (plan R8.1, answered from this log: it has none).
       - name: Record binfmt and buildx state
+        if: steps.gate.outputs.build == 'true'
         run: |
           ls /proc/sys/fs/binfmt_misc || true
           docker buildx inspect --bootstrap
       - name: Check the GoReleaser configuration
+        if: steps.gate.outputs.build == 'true'
         run: make release-check
       # Builds, then runs scripts/release-verify.sh, which also counts one SBOM per archive (syft is on PATH here).
       - name: Snapshot release build
+        if: steps.gate.outputs.build == 'true'
         run: make release-snapshot
 
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any

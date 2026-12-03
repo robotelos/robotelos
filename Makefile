@@ -67,6 +67,16 @@ $(addprefix image-,$(APP_BINARIES)): image-%:
 GORELEASER_VERSION ?= v2.20.3
 # The environment GoReleaser reads (.goreleaser.yaml), shared by release-snapshot and release-check.
 RELEASE_ENV = export VERSION='$(VERSION)' COMMIT='$(COMMIT)' TREE_STATE='$(TREE_STATE)' DATE='$(DATE)' IMAGE_TAG_1='$(if $(strip $(IMAGE_TAGS)),$(word 1,$(IMAGE_TAGS)),$(subst +,-,$(VERSION)))' IMAGE_TAG_2='$(word 2,$(IMAGE_TAGS))' IMAGE_TAG_3='$(word 3,$(IMAGE_TAGS))' IMAGE_TAG_4='$(word 4,$(IMAGE_TAGS))'
+# The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
+.PHONY: release-gate-test
+release-gate-test:
+	bash scripts/release-gate_test.sh
+
+# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result (CI job test).
+.PHONY: release-crossbuild
+release-crossbuild:
+	bash scripts/release-crossbuild.sh
+
 
 # `goreleaser check` of .goreleaser.yaml with the same environment (plan R3.7). It can fail in a clone without a git remote.
 .PHONY: release-check
