@@ -57,24 +57,6 @@ def three_records():
     d.render()
 
 
-def evidence_to_reply():
-    d = D("evidence-to-reply", "ddev", 800, 336, "What the concierge can honestly say",
-          "A request with no receipt starts as unknown. A matching receipt makes it applied, a still-processing reply makes it pending, a definitive refusal that covers every attempt makes it not applied, and anything else stays unknown.")
-    d.node(20, 124, 190, 88, "No receipt yet", ["request sent, reply lost", "outcome unknown"], eyebrow="start", focal=True)
-    rows = [
-        ("APPLIED", "“Your table for two at seven is booked.”", "evidence: a matching final receipt"),
-        ("PENDING", "“The restaurant is still processing it.”", "evidence: the provider says it is working"),
-        ("NOT_APPLIED", "“No table was made. I can offer another.”", "evidence: closure covering every attempt"),
-        ("UNKNOWN", "“I'm checking. Nothing else is booked.”", "no evidence: nothing found, or no lookup"),
-    ]
-    ys = [16, 94, 172, 250]
-    for y, (code, say, ev) in zip(ys, rows):
-        d.node(330, y, 450, 66, say, [ev], eyebrow=code, focal=(code == "UNKNOWN"), dashed=(code == "UNKNOWN"), title_size=11)
-        d.arrow([(210, 168), (270, 168), (270, y + 33), (330, y + 33)], kind=("accent" if code != "UNKNOWN" else "default"), dashed=(code == "UNKNOWN"))
-    d.note(400, 326, "“Not found” is not evidence. It may mean the request has not arrived yet.", size=10, italic=True)
-    d.render()
-
-
 def resend_decision():
     d = D("resend-decision", "ddrd", 800, 324, "Whether to resend after a lost reply",
           "After a request goes unanswered, the provider's contract decides what to do. If it honors operation keys, resend with the same key. If it has a reliable lookup, look first. If it offers neither, do not resend.")
@@ -158,34 +140,14 @@ def propose_then_admit():
     d.render()
 
 
-def durability_rungs():
-    d = D("durability-rungs", "dddr", 800, 268, "How much durability a request needs",
-          "Three rungs: a status row with an outbox, current records with an event history, and a workflow engine. Each covers a failure the rung below leaves open. Use the lowest rung that covers the request.")
-    xs = row_x(3, 232, 44, 800)
-    rungs = [
-        ("rung 1", "Status row + outbox", ["covers: request recorded", "and sent after a crash", "open: order of events,", "waits and timers"], False),
-        ("rung 2", "Records + event history", ["covers: order of decisions,", "rebuilt state, saved proposals", "open: waits and recovery", "are code you write"], True),
-        ("rung 3", "Workflow engine", ["covers: tested timers,", "retries and progress", "open: versioning of live", "work; one more system"], False),
-    ]
-    for i, (x, (ey, t, s, f)) in enumerate(zip(xs, rungs)):
-        d.node(x, 24, 232, 132, t, s, eyebrow=ey, focal=f)
-        if i < 2:
-            d.arrow([(x + 232, 90), (xs[i + 1], 90)])
-    d.note(xs[0] + 116, 190, "one booking, one effect", size=10)
-    d.note(xs[1] + 116, 190, "a dinner with waits and changes", size=10)
-    d.note(xs[2] + 116, 190, "when you would rather buy it", size=10)
-    d.note(400, 248, "Use the lowest rung that covers the failures of the request.", size=10, italic=True)
-    d.render()
-
-
 if __name__ == "__main__":
-    for fn in [lost_reply, three_records, evidence_to_reply, resend_decision, compensation_order, fencing_sequence, propose_then_admit, durability_rungs]:
+    for fn in [lost_reply, three_records, resend_decision, compensation_order, fencing_sequence, propose_then_admit]:
         fn()
     if dd.errors:
         print("\n".join(dd.errors))
         sys.exit(1)
     # Write LF line endings and UTF-8 on every platform, like the committed diagrams.
-    for fn in [lost_reply, three_records, evidence_to_reply, resend_decision, compensation_order, fencing_sequence, propose_then_admit, durability_rungs]:
+    for fn in [lost_reply, three_records, resend_decision, compensation_order, fencing_sequence, propose_then_admit]:
         path = os.path.join(dd.OUT, fn.__name__.replace("_", "-") + ".html")
         with open(path, encoding="utf-8", newline="") as f:
             text = f.read().replace("\r\n", "\n")

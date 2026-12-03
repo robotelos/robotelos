@@ -175,7 +175,7 @@ Legend for the verdict: **A** = take A's, **B** = take B's, **both** = both are 
 | `name` | `text`, unique per account | `varchar(64) CHECK length>0`, unique per account | both unique; add B's `CHECK`. |
 | `description` | yes | no | A. |
 | `model_type`, `labels`, `is_active`, `current_version_id`, `updated_by` | no | yes | B, add. |
-| Version `provider` | free text | `CHECK IN (openai, azure, anthropic, google, aws, huggingface, cohere)` | B's list as a `CHECK ... NOT VALID` or in `.proto`; new providers are a migration. |
+| Version `provider` | free text | `CHECK IN (openai, azure, anthropic, google, aws, huggingface, cohere)` | B's list as a `CHECK ... NOT VALID` or in `.proto`; new providers are a migration. Later addition: `ollama`, which pairs only with auth strategy `none` (no credential, no `secret_ref`; the server address is gateway configuration), see [models-slice.md](models-slice.md). |
 | Version model id | `model` | `provider_model_id` | keep A's `model` (the compiler and fixtures use it); B's service maps to it. |
 | Version config | `parameters jsonb` (object) | `auth_strategy`, `auth_config`, `context_window`, `max_output_tokens`, `capabilities[]` | both: add B's columns, keep `parameters`. B's `NOT NULL`s need defaults or A's `platformtest` builder changes (it inserts only `provider, model`). |
 | Secret | `secret_ref` | `credential_ciphertext`, `credential_key_id` | both (2.6). |

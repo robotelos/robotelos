@@ -12,6 +12,7 @@ The gateway reads its configuration from the environment at startup and validate
 |---|---|---|
 | `ROBOTELOS_GATEWAY_DATABASE_URL` | required | PostgreSQL connection as `robotelos_app` |
 | `ROBOTELOS_GATEWAY_WORKER_DATABASE_URL` | required | PostgreSQL connection as `robotelos_worker` |
+| `ROBOTELOS_GATEWAY_DATA_URL` | unset | Optional. PostgreSQL connection to `robotelos_data` as a member of `robotelos_app`. Set it and the gateway also answers for released agents (an agent id that is a control-plane UUID). Needs `ROBOTELOS_GATEWAY_ENVIRONMENT` and the goal agent. It is a secret and never appears in a log or an error. The gateway does not start when the database is down, its role bypasses row level security (unless `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` is set) or its schema is not migrated. `/readyz` does not check it |
 | `ROBOTELOS_GATEWAY_TOKENS_FILE` | required | Path to the bearer-token file (JSON). Tokens must be at least 8 characters |
 | `ROBOTELOS_GATEWAY_HTTP_ADDR` | `:8787` | SSE, WebSocket, `/healthz` and `/readyz` |
 | `ROBOTELOS_GATEWAY_GRPC_ADDR` | `:8788` | gRPC listener; `off` disables it |

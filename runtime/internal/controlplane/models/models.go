@@ -438,7 +438,9 @@ func (s *Service) setActive(ctx context.Context, actor core.Actor, modelID strin
 // versions (and with it any release built from that agent version): archive the model instead.
 func (s *Service) Delete(ctx context.Context, actor core.Actor, modelID string, opts ...Option) error {
 	o := optionsOf(opts)
-	var ref string
+	// The reference is always the model's own, not the current version's: a model moved from api_key to none holds no
+	// reference now, but the credential of its earlier versions may still be in the store. Deleting it is idempotent.
+	ref := SecretRefOf(modelID)
 	err := core.InTx(ctx, s.pool, actor, core.PermModelsManage, func(ctx context.Context, tx pgx.Tx) error {
 		version, err := lock(ctx, tx, modelID)
 		if err != nil {
@@ -451,7 +453,6 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, modelID string, 
 		if err != nil {
 			return err
 		}
-		ref = m.SecretRef
 		// The versions of a model are immutable and go only with the model: the guard on them looks for this setting.
 		// What an agent version pins fails on its RESTRICT key, whatever the setting says.
 		if _, err := tx.Exec(ctx, `SELECT set_config('robotelos.deleting_model', $1, true)`, modelID); err != nil {
@@ -487,12 +488,18 @@ func insertVersion(ctx context.Context, tx pgx.Tx, actor core.Actor, modelID str
 	if err != nil {
 		return err
 	}
+	// A model with no credential holds no reference: secret_ref is NULL, which the database requires of auth strategy none.
+	var secretRef *string
+	if spec.AuthStrategy != AuthStrategyNone {
+		ref := SecretRefOf(modelID)
+		secretRef = &ref
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO ai_model_versions (id, account_id, ai_model_id, version, provider, provider_model_id, auth_strategy, auth_config,
 		                               context_window, max_output_tokens, capabilities, secret_ref, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)`,
 		uuid.NewString(), actor.AccountID, modelID, version, spec.Provider, spec.ProviderModelID, spec.AuthStrategy, cfg,
-		spec.ContextWindow, spec.MaxOutputTokens, spec.Capabilities, SecretRefOf(modelID), actor.UserID)
+		spec.ContextWindow, spec.MaxOutputTokens, spec.Capabilities, secretRef, actor.UserID)
 	if err != nil {
 		return fmt.Errorf("insert model version: %w", err)
 	}

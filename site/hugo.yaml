@@ -127,6 +127,11 @@ menu:
       url: "/docs/deploy/"
       pre: "Gateways, fleets and gradual releases"
       weight: 6
+    - name: "Test and evaluate agents"
+      parent: developers
+      url: "/docs/test/"
+      pre: "Scenario specs, personas and verdicts"
+      weight: 7
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"

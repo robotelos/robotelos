@@ -14,6 +14,9 @@
         <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">GitHub</a>
       </div>
       <p class="hero__trust"><span class="hero__status">{{ $h.hero.status }}</span> {{ $h.hero.note }} <a href="{{ $h.hero.note_link.url | relURL }}">{{ $h.hero.note_link.label }} →</a></p>
+      {{- with $h.hero.name_note }}
+      <p class="hero__name"><strong>{{ .term }}</strong> = {{ .text }}</p>
+      {{- end }}
     </div>
     <figure class="hero__visual hero__visual--xp">
       {{ partial "diagrams/exploded-robotelos.html" . }}

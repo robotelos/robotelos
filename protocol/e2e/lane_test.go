@@ -28,8 +28,11 @@ func laneDialer(t *testing.T, srv *server.Server, fault func(serverEnd *lanetest
 		t.Helper()
 		la, lb := lanetest.Pair(1200)
 		fault(lb)
-		go func() { _ = srv.Serve(context.Background(), lane.New(lb, lane.Options{}), p) }()
-		c := client.New(lane.New(la, lane.Options{}))
+		// Keepalives on both ends, as the voice gateway runs a lane: a packet lost at the end of a burst shows no gap
+		// until the next packet, and without one the follower waits for a frame that is never coming.
+		opts := lane.Options{KeepAlive: 20 * time.Millisecond}
+		go func() { _ = srv.Serve(context.Background(), lane.New(lb, opts), p) }()
+		c := client.New(lane.New(la, opts))
 		t.Cleanup(func() { _ = c.Close() })
 		return c
 	}

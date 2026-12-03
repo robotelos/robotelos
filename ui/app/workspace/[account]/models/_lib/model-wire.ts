@@ -80,6 +80,8 @@ function secretsOf(data: WriteAiModel): Record<string, string> {
 
 /** The value to write to the credential intake, or undefined when the form held none (an update then keeps the stored one). */
 export function toModelCredential(data: WriteAiModel): string | undefined {
+  // none (ollama) has no credential: a key left over in the form must not reach the intake.
+  if (data.auth_strategy === 'none') return undefined;
   return credentialFrom(data.auth_strategy, secretsOf(data));
 }
 
@@ -174,7 +176,7 @@ export function toFormData(model: ApiModel): { form: ModelFormData; configVersio
       capabilities: (model.capabilities ?? []) as ModelFormData['capabilities'],
     },
     configVersion: model.version,
-    needsCredential: !model.hasCredential,
+    needsCredential: model.authStrategy !== 'none' && !model.hasCredential,
   };
 }
 

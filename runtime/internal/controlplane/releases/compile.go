@@ -77,7 +77,7 @@ type ModelRef struct {
 	Provider   string
 	Model      string
 	Parameters map[string]any
-	// AuthStrategy says how the runtime authenticates to the provider (api_key, iam, service_account or oauth).
+	// AuthStrategy says how the runtime authenticates to the provider (api_key, iam, service_account, oauth or none; none means no credential).
 	AuthStrategy string
 	// AuthConfig holds the settings of that, such as a base URL or a deployment name. It never holds a secret: a value
 	// under a key that names one is refused.
@@ -85,7 +85,7 @@ type ModelRef struct {
 	ContextWindow   *int
 	MaxOutputTokens *int
 	Capabilities    []string
-	// SecretRef points to the credential in the secret store; empty if none is needed. The value is never in a release,
+	// SecretRef points to the credential in the secret store; empty if none is needed (auth strategy none). The value is never in a release,
 	// and a rotation changes the value behind the reference, not the release.
 	SecretRef string
 }

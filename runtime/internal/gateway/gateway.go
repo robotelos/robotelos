@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/server/serve"
@@ -31,6 +33,7 @@ type Gateway struct {
 	logger   *slog.Logger
 	appDB    *sql.DB
 	workerDB *sql.DB
+	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
 	store    *postgres.Store
 	server   *server.Server
 	bus      *postgres.Bus
@@ -60,6 +63,14 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
 	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB}
+	if cfg.DataDatabaseURL != "" {
+		// Fails closed, like the application database: a gateway told to serve released agents that cannot
+		// reach their data does not start.
+		if g.dataPool, err = openDataPool(ctx, cfg.DataDatabaseURL, cfg.MaxConns); err != nil {
+			g.closePools()
+			return nil, fmt.Errorf("data database: %w", err)
+		}
+	}
 	if err := g.preflight(ctx, cfg); err != nil {
 		g.closePools()
 		return nil, err
@@ -73,7 +84,15 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	// Live frames (progress) reach clients on every gateway process: who listens is kept in
 	// robotelos_presence, and frames travel over PostgreSQL NOTIFY.
 	g.bus = postgres.NewBus(appDB, "", postgres.WithBusListener(g.notifier))
-	specs, err := agents(ctx, cfg, g.store, appDB, logger)
+	specs, ms, err := agents(ctx, cfg, g.store, appDB, logger)
+	if err != nil {
+		_ = g.bus.Close()
+		_ = g.store.Close()
+		g.notifier.Close()
+		g.closePools()
+		return nil, err
+	}
+	resolve, err := releaseResolver(cfg, g.dataPool, ms, g.store, logger)
 	if err != nil {
 		_ = g.bus.Close()
 		_ = g.store.Close()
@@ -92,7 +111,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
-		Agents: specs,
+		Agents: specs, Resolve: resolve,
 	})
 	if err != nil {
 		_ = g.bus.Close()
@@ -165,16 +184,17 @@ func openPool(ctx context.Context, url string, conns int) (*sql.DB, error) {
 // preflight refuses to start where the gateway would run unsafely or not at all,
 // and says why in words a person can act on.
 func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
-	var user string
-	var super, bypass bool
-	err := g.appDB.QueryRowContext(ctx,
-		`SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user`).Scan(&user, &super, &bypass)
-	if err != nil {
-		return fmt.Errorf("check the application role: %w", err)
+	if err := checkRole(ctx, sqlQuerier{g.appDB}, "application", cfg.AllowUnsafeDatabaseRole); err != nil {
+		return err
 	}
-	if (super || bypass) && !cfg.AllowUnsafeDatabaseRole {
-		return fmt.Errorf("the database role %q bypasses row level security (superuser: %v, bypassrls: %v), so tenants are not separated; "+
-			"connect as a member of robotelos_app instead (see db/README.md), or set ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE=true for a local experiment", user, super, bypass)
+	if g.dataPool != nil {
+		q := poolQuerier{g.dataPool}
+		if err := checkRole(ctx, q, "data", cfg.AllowUnsafeDatabaseRole); err != nil {
+			return err
+		}
+		if err := checkDataSchema(ctx, q); err != nil {
+			return err
+		}
 	}
 	var version sql.NullString
 	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
@@ -189,6 +209,9 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 func (g *Gateway) closePools() {
 	_ = g.appDB.Close()
 	_ = g.workerDB.Close()
+	if g.dataPool != nil {
+		g.dataPool.Close()
+	}
 }
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
