@@ -134,7 +134,7 @@ plus the conversation's agent turns that are `ENQUEUED` or `CLAIMED`. Paused and
 
 - Part A: `--persona <file>` for a run, or `persona_ref` in a spec (owner approved 2026-11-27: a relative path into the `personas/` folder beside the spec file; it starts with `personas/`, has no `..` and is not absolute; spec walkers skip `personas` folders). Flag before `persona_ref` before the spec's inline persona. The chosen persona replaces the spec's persona as a whole; `customer` stays the spec's. The file has the shape `robotelos persona create --spec-file` takes. The model-played user gets every field in its prompt and the speech effects; a scripted user gets only the speech effects (values protected), and the lint says the other fields have no effect there; voice also takes the voice and spoken language. The job records name, path and digest; `resume` re-reads and refuses a change, `diff` refuses different personas. Two or three English example personas in testdata.
 - Part B: `--persona as-written,a,b -k 3`, one report row per persona with pass rate, interval and the fall against `as-written`, and `--user-temperature` (at temperature 0 the repeats send the same requests).
-- Part C: `--persona account:<name>` read with the CLI login; name and version in the job.
+- Part C (built): `--persona account:<name>` read with the CLI login; name, version and a snapshot in the job.
 - Not in it: hand-written `variants`; MCP and `ui/` (test runs exist only in the CLI; recorded exception to the parity rule).
 
 *Built (2026-11-27, part A):*
@@ -145,7 +145,7 @@ plus the conversation's agent turns that are `ENQUEUED` or `CLAIMED`. Paused and
 - `robotelos test lint` fails a `persona_ref` that does not load and notes, for a spec without `user`, persona fields that have no effect (all but `name`, `speech`, and `tts_voice` and `spoken_language`, which a voice run takes).
 - Two examples in `runtime/internal/e2e/testdata/model-user/personas/`.
 
-**Not built:** part C (`account:<name>`). Not tried against a live model or a real voice call. (Part B is below.)
+*Built (part C, `account:<name>`):* `robotelos test run --persona account:NAME` (also in a list with files and `as-written`) reads the persona of that exact name from the account (`--account`, else the active account) with the CLI login, once, before the target is contacted and before a job is written. The lookup is client-side: `ListPersonas` with the name as query, all pages, then an exact name filter; none is a usage error, two (team and personal of one name) is refused as ambiguous, a missing right or account is a usage error. The persona becomes a `PersonaSpec` without id, owner, version, timestamps and scope; its digest is `PersonaRefOf` of that. `job.json` records `source`, `account_id`, `persona_id`, `version` and a `snapshot`; `resume` plays the snapshot, never asks the account, and refuses `--account`. Equality on resume uses `account:NAME` as key, not a path; jobs without `source` read as before. No Control API change, no new permission. `diff` prints the version each side played for an account persona and does not compare it. Not tried against a live model or a real voice call. (Part B is below.)
 
 *Built (2026-11-30, part B).*
 
