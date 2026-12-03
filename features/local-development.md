@@ -171,3 +171,13 @@ No HTTP handler uses the provider yet; the control plane only dials Substrate at
 - The integration test assumes `ResumeActor` returns a `RUNNING` state before the next `Inspect`. If Substrate reports `RESUMING`, relax that assertion.
 - Execution IDs are limited to 28 bytes because Substrate actor names are DNS labels and the adapter hex-encodes the ID.
 - Principals are not qualified by issuer in Substrate; use a dedicated ServiceAccount for Robotelos (see Substrate's authorization guide).
+
+## Grafana sign-in with Keycloak (kind installation)
+
+`scripts/k8s-install.sh up` turns on a **Sign in with Keycloak** button on Grafana's login page (`http://127.0.0.1:3330`).
+`admin@robotelos.ai` becomes Grafana Admin, other accounts of the development realm are Viewers; the password login
+(`admin`, `.k8s-install/grafana-admin.credential`) still works. `up` sets the client secret in Keycloak through its admin
+API on every run. The secret is lost when the Keycloak pod restarts (it has no storage): run `scripts/k8s-install.sh up`
+again; `verify` fails with that advice. With a `ROBOTELOS_GRAFANA_PORT` other than 3330 the redirect address cannot match,
+so `up` prints a notice and leaves the sign-in off. Details: `deploy/helm/README.md`. Not verified: a full `up` on the
+kind clusters; the admin API calls and the sign-in were exercised against stand-alone Keycloak and Grafana containers.

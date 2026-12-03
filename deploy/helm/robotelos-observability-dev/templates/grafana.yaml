@@ -43,6 +43,12 @@ spec:
         checksum/files: {{ printf "%s%s%s%s" (.Files.Get "files/dashboards.yaml") (.Files.Get "files/alert-rules.yaml") (.Files.Glob "files/dashboards/*.json").AsConfig (ternary (.Files.Get "files/profiling/profiles.json") "" (not (empty .Values.profileSenders))) | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.sso.enabled }}
+      # The issuer is one name for the browser and the pod: *.localhost reaches the node there, Keycloak's ClusterIP here.
+      hostAliases:
+        - ip: {{ .Values.sso.keycloak.clusterIP | quote }}
+          hostnames: [{{ .Values.sso.keycloak.host | quote }}]
+      {{- end }}
       containers:
         - name: otel-lgtm
           image: {{ .Values.image }}
@@ -52,11 +58,28 @@ spec:
             - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
             - name: GF_SECURITY_ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.adminSecret }}, key: admin-password}}
-            # The pod has no way out (networkpolicy.yaml): nothing to download or report.
+            # The pod has no way out (networkpolicy.yaml), except to Keycloak with sso.enabled: nothing to download or report.
             - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
             - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            {{- if .Values.sso.enabled }}
+            {{- $oidc := printf "http://%s:%v/realms/robotelos/protocol/openid-connect" .Values.sso.keycloak.host .Values.sso.keycloak.port }}
+            # Sign in with Keycloak beside the password. Everyone is a Viewer, the one administrator is admin@robotelos.ai.
+            - {name: GF_SERVER_ROOT_URL, value: {{ .Values.sso.rootURL | quote }}}
+            - {name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true"}
+            - {name: GF_AUTH_GENERIC_OAUTH_NAME, value: "Keycloak"}
+            - {name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: {{ .Values.sso.clientId | quote }}}
+            - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.sso.secretName }}, key: {{ .Values.sso.secretKey }}}}
+            - {name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: "openid profile email"}
+            - {name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: "{{ $oidc }}/auth"}
+            - {name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: "{{ $oidc }}/token"}
+            - {name: GF_AUTH_GENERIC_OAUTH_API_URL, value: "{{ $oidc }}/userinfo"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH, value: "email == 'admin@robotelos.ai' && 'GrafanaAdmin' || 'Viewer'"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN, value: "true"}
+            - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT, value: "false"}
+            {{- end }}
           ports:
             - {name: grafana, containerPort: 3000}
             - {name: otlp-grpc, containerPort: 4317}
