@@ -4,6 +4,7 @@
 package react
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -54,11 +55,51 @@ func TestAFinalStepThatAnswersIsEmittedAndCompletes(t *testing.T) {
 	checkWith(t, limit(2), ops, steps.Done{})
 }
 
-func TestAFinalStepThatAsksForAToolStops(t *testing.T) {
+// settledFinalCall is the call the engine settles locally for request i of the final step m3, named name.
+func settledFinalCall(i int, callID, name string) steps.Invoke {
+	input, _ := json.Marshal(steps.ToolInput{
+		Tool: steps.ToolPin{Name: name}, Arguments: json.RawMessage(`{"a":2,"b":3}`), CallID: callID,
+	})
+	return steps.Invoke{
+		Key: steps.ToolKey(3, i), Tool: steps.ToolKindMCP, Input: input,
+		Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNoToolsInFinalStep},
+	}
+}
+
+func TestAFinalStepThatAsksForAToolSettlesItThenStops(t *testing.T) {
 	ops := []steps.Op{finalModel(requests(call("c3", "add")))}
-	want := steps.Stop{Code: steps.StopInternal, Why: "max_steps"}
+	want := settledFinalCall(0, "c3", "add")
 	checkWith(t, limit(2), ops, want)
 	checkWith(t, limit(2), ops, want)
+	ops = append(ops, op("m3/t0", steps.ToolKindMCP, steps.StateFailed, `{"text":"x","is_error":true}`))
+	stopped := steps.Stop{Code: steps.StopInternal, Why: "max_steps"}
+	checkWith(t, limit(2), ops, stopped)
+	checkWith(t, limit(2), ops, stopped)
+}
+
+func TestEveryRequestOfAFinalStepIsSettledBeforeTheStop(t *testing.T) {
+	ops := []steps.Op{finalModel(requests(call("c3", "add"), call("c4", "delete_all")))}
+	checkWith(t, limit(2), ops, settledFinalCall(0, "c3", "add"))
+	ops = append(ops, op("m3/t0", steps.ToolKindMCP, steps.StateFailed, `{}`))
+	checkWith(t, limit(2), ops, settledFinalCall(1, "c4", "delete_all"))
+	ops = append(ops, op("m3/t1", steps.ToolKindMCP, steps.StateFailed, `{}`))
+	checkWith(t, limit(2), ops, steps.Stop{Code: steps.StopInternal, Why: "max_steps"})
+}
+
+func TestAFinalStepRequestCarriesNoPinEvenForAReleaseToolName(t *testing.T) {
+	got, ok := Next(steps.Ledger{Ops: []steps.Op{finalModel(requests(call("c3", "add")))}}, limit(2)).(steps.Invoke)
+	if !ok || got.Local == nil || got.ReadOnly {
+		t.Fatalf("got %#v, want a Local Invoke", got)
+	}
+	in, err := steps.DecodeToolInput(got.Input)
+	if err != nil || in.Tool.ServerID != "" || in.Tool.ToolVersionID != "" || in.Tool.Kind != "" {
+		t.Errorf("the input carries a pin: %+v, %v", in, err)
+	}
+}
+
+func TestAForeignOperationUnderAFinalToolKeyStopsTheRun(t *testing.T) {
+	ops := []steps.Op{finalModel(requests(call("c3", "add"))), op("m3/t0", steps.CapSay, steps.StateSucceeded, `{}`)}
+	checkWith(t, limit(2), ops, steps.Stop{Code: steps.StopInternal, Why: "operation_key_conflict"})
 }
 
 func TestAFinalStepWithTextAndRequestsEmitsTheText(t *testing.T) {
@@ -72,7 +113,7 @@ func TestTheFinalStepIsTheFrozenOneNotTheSpecs(t *testing.T) {
 	checkWith(t, limit(2), ops, steps.Model{Key: "m6", Step: 6, Final: true})
 	// A frozen final step stops even when the limit was raised afterwards.
 	frozen := []steps.Op{finalModel(requests(call("c3", "add")))}
-	checkWith(t, limit(50), frozen, steps.Stop{Code: steps.StopInternal, Why: "max_steps"})
+	checkWith(t, limit(50), frozen, settledFinalCall(0, "c3", "add"))
 }
 
 func TestAPostedAnswerCompletesWithAnEmptySpec(t *testing.T) {

@@ -170,7 +170,7 @@ func TestAReactRunCountsItsStepsAndLeaksNoText(t *testing.T) {
 	for k := 1; k <= 10; k++ {
 		want = append(want, fmt.Sprintf("m%d|model_step|", k), fmt.Sprintf("m%d/t0|tool_refused|not_linked", k))
 	}
-	want = append(want, "m11|model_step|", "r/stop/internal|stop|max_steps")
+	want = append(want, "m11|model_step|", "m11/t0|tool_refused|no_tools_in_final_step", "r/stop/internal|stop|max_steps")
 	if got := stopped.decisions(run2); !slices.Equal(got, want) {
 		t.Errorf("decisions of a stop %q, want %q", got, want)
 	}

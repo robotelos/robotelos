@@ -47,7 +47,10 @@ const (
 	// arguments do not fit the input schema of the tool. The engine settles both; react does not.
 	ReasonNotAllowed       = "not_allowed"
 	ReasonInvalidArguments = "invalid_arguments"
-	StopInternal           = "INTERNAL"
+	// ReasonNoToolsInFinalStep is a tool request of the final model step, which offers no tools.
+	// React settles it itself, so it is never sent.
+	ReasonNoToolsInFinalStep = "no_tools_in_final_step"
+	StopInternal             = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.

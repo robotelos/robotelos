@@ -354,7 +354,7 @@ func TestAReactRunThatAsksForAnUnknownToolSendsNothing(t *testing.T) {
 	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
 	// Each call is settled without being sent and told to the model; the model keeps asking, so the run
 	// pauses at the step limit (ten steps offer tools, the eleventh is the final one).
-	const want = "m1:SUCCEEDED,m1/t0:FAILED,m10:SUCCEEDED,m10/t0:FAILED,m11:SUCCEEDED,m2:SUCCEEDED,m2/t0:FAILED,m3:SUCCEEDED,m3/t0:FAILED,m4:SUCCEEDED,m4/t0:FAILED,m5:SUCCEEDED,m5/t0:FAILED,m6:SUCCEEDED,m6/t0:FAILED,m7:SUCCEEDED,m7/t0:FAILED,m8:SUCCEEDED,m8/t0:FAILED,m9:SUCCEEDED,m9/t0:FAILED,r/stop/internal:SUCCEEDED"
+	const want = "m1:SUCCEEDED,m1/t0:FAILED,m10:SUCCEEDED,m10/t0:FAILED,m11:SUCCEEDED,m11/t0:FAILED,m2:SUCCEEDED,m2/t0:FAILED,m3:SUCCEEDED,m3/t0:FAILED,m4:SUCCEEDED,m4/t0:FAILED,m5:SUCCEEDED,m5/t0:FAILED,m6:SUCCEEDED,m6/t0:FAILED,m7:SUCCEEDED,m7/t0:FAILED,m8:SUCCEEDED,m8/t0:FAILED,m9:SUCCEEDED,m9/t0:FAILED,r/stop/internal:SUCCEEDED"
 	if got := w.opsOf(runID); got != want {
 		t.Errorf("operations %s, want %s", got, want)
 	}

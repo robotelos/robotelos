@@ -142,7 +142,7 @@ Reason codes of a settled `FAILED` (closed set): `not_linked`, `out_of_scope`, `
 5. It holds requests: take the first `i` without a terminal outcome, in order. Gate it (3.9). Denied or invalid: settled `FAILED`. `fetch_skill`: settled. Needs approval and none resolved: `Yield`. Otherwise `Invoke`. Tool calls of one step run one after the other.
 6. All requests terminal: if `k < maxSteps`, `Model{m<k+1>}`; if `k == maxSteps`, `Model{m<k+1>, Final:true}`.
 7. A final step that returns requests: settle each as `no_tools_in_final_step`, then stop with code `max_steps`.
-   *Departure (2026-12-03, approved by the owner, task 7):* task 7 only stops with `max_steps`; settling each request as `no_tools_in_final_step` is deferred to task 8. In a final step non-empty text wins over requests: the text is posted and the run completes, and the requests are ignored.
+   In a final step non-empty text wins over requests: the text is posted, the run completes, and the requests are ignored (approved by the owner, 2026-12-03). Settled requests are stored as `FAILED` at attempt 0 with a fixed refusal text and are never sent (task 8). No model reads that text, because the run pauses at `max_steps`.
 
 A `FAILED` tool Operation is a tool result for the model, never a reason to stop.
 

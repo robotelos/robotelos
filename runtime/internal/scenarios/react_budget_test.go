@@ -75,8 +75,7 @@ func TestAtTheStepLimitTheModelAnswersWithoutTools(t *testing.T) {
 	}
 }
 
-// This pins today's behaviour: the requests of a final step are not settled. Task 8 will settle them
-// as no_tools_in_final_step.
+// The requests of a final step are settled as no_tools_in_final_step and never sent; then the run pauses.
 func TestAToolRequestInTheFinalStepEndsTheRunWithAReport(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
@@ -93,8 +92,11 @@ func TestAToolRequestInTheFinalStepEndsTheRunWithAReport(t *testing.T) {
 	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = 'r/stop/internal'`, runID); got != "SUCCEEDED" {
 		t.Errorf("the stop report is %q, want SUCCEEDED", got)
 	}
-	if got := w.opsOf(runID); got != "m1:SUCCEEDED,m1/t0:SUCCEEDED,m2:SUCCEEDED,m2/t0:SUCCEEDED,m3:SUCCEEDED,r/stop/internal:SUCCEEDED" {
-		t.Errorf("operations %s, want no m3/t0 and no m4", got)
+	if got := w.opsOf(runID); got != "m1:SUCCEEDED,m1/t0:SUCCEEDED,m2:SUCCEEDED,m2/t0:SUCCEEDED,m3:SUCCEEDED,m3/t0:FAILED,r/stop/internal:SUCCEEDED" {
+		t.Errorf("operations %s, want m3/t0 settled and no m4", got)
+	}
+	if got := w.str(`SELECT attempt || '|' || error FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = 'm3/t0'`, runID); got != "0|no_tools_in_final_step" {
+		t.Errorf("the final-step call is %q, want 0|no_tools_in_final_step", got)
 	}
 	if n := mock.calls("echo"); n != 2 {
 		t.Errorf("echo was called %d times, want 2 and none for the final step", n)
@@ -239,8 +241,8 @@ func TestTheFinalFlagSurvivesARestartWithAHigherLimit(t *testing.T) {
 			t.Errorf("request %d (step %d) has final %v, want %v", i, r.Step, r.Final, want)
 		}
 	}
-	if got := w.opsOf(runID); got != "m1:SUCCEEDED,m1/t0:SUCCEEDED,m2:SUCCEEDED,m2/t0:SUCCEEDED,m3:SUCCEEDED,r/stop/internal:SUCCEEDED" {
-		t.Errorf("operations %s, want no m3/t0", got)
+	if got := w.opsOf(runID); got != "m1:SUCCEEDED,m1/t0:SUCCEEDED,m2:SUCCEEDED,m2/t0:SUCCEEDED,m3:SUCCEEDED,m3/t0:FAILED,r/stop/internal:SUCCEEDED" {
+		t.Errorf("operations %s, want m3/t0 settled", got)
 	}
 	if n := mock.calls("echo"); n != 2 {
 		t.Errorf("echo was called %d times, want 2", n)
@@ -248,4 +250,33 @@ func TestTheFinalFlagSurvivesARestartWithAHigherLimit(t *testing.T) {
 	if got := w.pauseReason(runID); got != "max_steps" {
 		t.Errorf("pause reason %q, want max_steps", got)
 	}
+}
+
+// The engine dies after the final-step call was settled and before the stop: the restarted engine
+// does not record or count the call again, and the stop is counted once.
+func TestARestartAfterAFinalStepCallWasSettledCountsItOnce(t *testing.T) {
+	o := obstest.New(t)
+	w := newWorld(t)
+	w.telemetry = o.Providers
+	mock := w.mcpMock()
+	w.agents = &fakeAgents{agent: reactAgentWithLimit(2, echoTool)}
+	sm := &sequenceStepModel{answers: []func(engine.StepRequest) engine.StepResult{asksEcho}}
+	a := w.start(w.reactEngine("engine-A", crashOnceAt("m3/t0", false), sm, mock.withTools))
+
+	runID, _ := w.submitReact("Echo pong-42.")
+	w.crashed(a)
+	w.start(w.reactEngine("engine-B", engine.Hooks{}, sm, mock.withTools))
+	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+	w.claimGivenBack(runID)
+
+	if n := o.Count(toolCallsMetric, "robotelos.tool.kind", "mcp", "robotelos.outcome", "denied", "robotelos.reason", "no_tools_in_final_step"); n != 1 {
+		t.Errorf("tool calls {mcp, denied, no_tools_in_final_step} = %d over both engines, want 1", n)
+	}
+	if n := stopsOf(o, "max_steps"); n != 1 {
+		t.Errorf("stops {max_steps} = %d, want 1", n)
+	}
+	if n := mock.calls("echo"); n != 2 {
+		t.Errorf("echo was called %d times, want 2", n)
+	}
+	checkEngine(t, w.admin)
 }
