@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -23,6 +24,46 @@ import (
 // turn and every other prompt (the narrator's) with a reply that relies on the user's message.
 func fakeOllama(t *testing.T, interpreterCalls, narratorCalls *atomic.Int64) *httptest.Server {
 	t.Helper()
+	return fakeOllamaWithReleases(t, interpreterCalls, narratorCalls, nil)
+}
+
+// releaseLog records the calls a released agent makes to the fake model server.
+type releaseLog struct {
+	mu      sync.Mutex
+	systems []string
+}
+
+func (l *releaseLog) add(system string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.systems = append(l.systems, system)
+}
+
+// Count is the number of release calls so far.
+func (l *releaseLog) Count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.systems)
+}
+
+// Latest is the system message of the latest release call.
+func (l *releaseLog) Latest() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.systems) == 0 {
+		return ""
+	}
+	return l.systems[len(l.systems)-1]
+}
+
+// releaseMarker is in the instructions of every release the tests compile, so that the fake tells a
+// release call from the interpreter's and the narrator's prompts.
+const releaseMarker = "RELEASE-MARKER"
+
+// fakeOllamaWithReleases is fakeOllama that also answers a release call (a system message with the
+// marker) with plain text and records its system message in log (when not nil).
+func fakeOllamaWithReleases(t *testing.T, interpreterCalls, narratorCalls *atomic.Int64, log *releaseLog) *httptest.Server {
+	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -35,7 +76,10 @@ func fakeOllama(t *testing.T, interpreterCalls, narratorCalls *atomic.Int64) *ht
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			answer := `{"text":"Hello from the goal agent.","asserts":[{"kind":"REPLY","fact":"f1"}]}`
-			if len(body.Messages) > 0 && strings.Contains(body.Messages[0].Content, "classify one finalized user turn") {
+			if log != nil && len(body.Messages) > 0 && strings.Contains(body.Messages[0].Content, releaseMarker) {
+				log.add(body.Messages[0].Content)
+				answer = "Hello from the released agent."
+			} else if len(body.Messages) > 0 && strings.Contains(body.Messages[0].Content, "classify one finalized user turn") {
 				interpreterCalls.Add(1)
 				answer = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"SOCIAL"}]}`
 			} else {

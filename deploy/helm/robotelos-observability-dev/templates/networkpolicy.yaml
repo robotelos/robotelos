@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
-# Nothing leaves this namespace. In come the telemetry and the profiles of the named pods, and people from outside the pod network
+# Nothing leaves this namespace, except with sso.enabled: Grafana's pod then reaches Keycloak (second policy below). In come the telemetry and the profiles of the named pods, and people from outside the pod network
 # to Grafana; no pod reaches Grafana.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -33,3 +33,23 @@ spec:
             except: [{{ required "podCIDR is required: the cluster's pod network, which must not reach Grafana" .Values.podCIDR | quote }}]
       ports:
         - {port: 3000, protocol: TCP}
+{{- if .Values.sso.enabled }}
+---
+{{- /* Policies add up: the policy above stays, and this one opens one way out for Grafana's pod alone. */}}
+# Grafana's sign in with Keycloak: its token and userinfo requests go to Keycloak's pods, on the port a pod serves
+# (not the Service's), and nowhere else. The name is mapped by hostAliases, so there is no DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-grafana-sso-egress
+  labels: {app.kubernetes.io/part-of: robotelos}
+spec:
+  podSelector: {matchLabels: {app: robotelos-grafana}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.sso.keycloak.namespace }}}}
+          podSelector: {matchLabels: {app: robotelos-keycloak}}
+      ports:
+        - {port: {{ .Values.sso.keycloak.podPort }}, protocol: TCP}
+{{- end }}

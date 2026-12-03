@@ -79,12 +79,12 @@ message ModelSpec {
   string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^\\S(.*\\S)?$"}];
   // chat, embedding or image. Empty means chat, or the stored type on an update.
   string model_type = 2 [(buf.validate.field).string = {in: ["", "chat", "embedding", "image"]}];
-  // openai, azure, anthropic, google, aws, huggingface or cohere.
-  string provider = 3 [(buf.validate.field).string = {in: ["openai", "azure", "anthropic", "google", "aws", "huggingface", "cohere"]}];
+  // openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none.
+  string provider = 3 [(buf.validate.field).string = {in: ["openai", "azure", "anthropic", "google", "aws", "huggingface", "cohere", "ollama"]}];
   // The provider's own identifier of the model, for example gpt-4.1.
   string provider_model_id = 4 [(buf.validate.field).string = {min_len: 1, max_len: 256, pattern: "^\\S(.*\\S)?$"}];
-  // api_key, iam, service_account or oauth.
-  string auth_strategy = 5 [(buf.validate.field).string = {in: ["api_key", "iam", "service_account", "oauth"]}];
+  // api_key, iam, service_account, oauth or none. None means no credential and goes with provider ollama only.
+  string auth_strategy = 5 [(buf.validate.field).string = {in: ["api_key", "iam", "service_account", "oauth", "none"]}];
   // Non-secret settings such as a base URL or a deployment name.
   google.protobuf.Struct auth_config = 6;
   map<string, string> labels = 7 [(buf.validate.field).map = {

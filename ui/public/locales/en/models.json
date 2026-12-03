@@ -91,5 +91,6 @@
   "project": "Project ID",
   "customHeaders": "Custom Headers",
   "customHeadersHint": "Add custom headers for gateway authentication",
-  "addHeader": "Add Header"
+  "addHeader": "Add Header",
+  "noCredentialNote": "Ollama needs no credential. The server address comes from the gateway configuration, so there is no URL to enter here."
 }
