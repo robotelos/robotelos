@@ -105,6 +105,10 @@ func (t *Transport) call(op byte, req proto.Message, resp proto.Message) error {
 	if err != nil {
 		return fmt.Errorf("encode request: %w", err)
 	}
+	// The module refuses a frame above the limit; saying so here also bounds the size computed for the frame below.
+	if len(payload) > harness.StdioMaxFrame {
+		return fmt.Errorf("request of %d bytes exceeds limit", len(payload))
+	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
