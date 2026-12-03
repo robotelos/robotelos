@@ -133,7 +133,7 @@ Never read 0 as success unless you also read the printed summary. A run with a b
 
 | Command | Codes |
 |---|---|
-| `test diff` | 0 no regression, 1 regression, 2 not comparable or a run is missing, 4 an `UNKNOWN` trial on either side. 4 wins over 1. |
+| `test diff` | 0 no regression, 1 regression, 2 not comparable or a run is missing, 4 an `UNKNOWN` trial on either side. With an `UNKNOWN` trial and a regression, the exit code is 1. |
 | `test judge-agreement` | 0 the labels could be compared, 2 they could not. |
 | `test lint` | 0 no issue, 1 issues found, 2 a spec cannot be read or decoded, or wrong usage. |
 | `test controls` | 0 passed, 1 weak spec, 2 usage, 3 no cell proven by content, 4 error, 5 cancelled. |
