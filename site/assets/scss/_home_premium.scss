@@ -1125,3 +1125,159 @@ html {
 
   .layer__examples { display: block; }
 }
+
+// ---------- Homepage scroll enhancements (assets/js/home-scroll.js) ----------
+
+// Platform activities: steps rail + detail panel, a tab widget once home-scroll.js runs.
+.activity-detail {
+  position: relative;
+  display: grid;                       // tabbed panels share one cell, so the box never changes height
+  max-width: 920px;
+  margin: 36px auto 0;
+  padding: 32px 36px 28px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--robotelos-ink, #0f172a);
+  overflow: hidden;
+
+  &__panel { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 36px; align-items: center; }
+  &__panel + &__panel { margin-top: 28px; padding-top: 28px; border-top: 1px solid rgba(15, 23, 42, 0.1); }
+  &__kicker { margin: 0 0 8px; font: 600 12px/1 var(--robotelos-font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--robotelos-violet); }
+  .robotelos-home & h3, h3 { margin: 0 0 10px; font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; color: var(--robotelos-ink, #0f172a); }
+  .robotelos-home & p, p { margin: 0 0 16px; color: #475569; }
+
+  &__visual { border: 1px solid #26304d; border-radius: 10px; background: #10162b; padding: 14px; color: #dfe3f0; }
+  &__vlabel { display: flex; justify-content: space-between; margin: 0 0 10px !important; font: 11px var(--robotelos-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: #94a0ba !important; }
+  &__visual ul { margin: 0; padding: 0; list-style: none; }
+  &__visual li { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; padding: 9px 11px; border: 1px solid #26304d; border-radius: 7px; background: #171d32; font-size: 13.5px; }
+  &__visual li:last-child { margin-bottom: 0; }
+  &__visual .tag { flex: none; padding: 2px 8px; border: 1px solid #3a4466; border-radius: 99px; font: 600 10.5px var(--robotelos-font-mono); color: #94a0ba; }
+  &__visual .tag--ok { color: #2dd4bf; border-color: rgba(20, 184, 166, 0.45); }
+  &__visual .tag--warn { color: #fbbf6b; border-color: rgba(251, 191, 107, 0.45); }
+  &__visual .tag--info { color: var(--robotelos-periwinkle); border-color: rgba(165, 180, 252, 0.45); }
+
+  // Progress walk (JS only)
+  .activity-progress { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: rgba(15, 23, 42, 0.08); i { display: block; height: 100%; width: 0; background: var(--robotelos-violet); } }
+  &.is-playing:not(.is-manual) .activity-progress i { animation: activity-fill 6s linear forwards; }
+  &.is-paused .activity-progress i { animation-play-state: paused; }
+  &.is-manual .activity-progress i { width: 100%; opacity: 0.35; }
+
+  &.is-tabbed &__panel { opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s; }
+  &.is-tabbed &__panel.is-active { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  &.is-tabbed &__panel + &__panel { margin: 0; padding: 0; border: 0; }
+}
+@keyframes activity-fill { from { width: 0; } to { width: 100%; } }
+
+#platform.is-tabbed .steps__step { cursor: pointer; transition: transform 0.2s ease; }
+#platform.is-tabbed .steps__step:hover { transform: translateY(-3px); }
+#platform.is-tabbed .steps__step.is-selected { transform: translateY(-4px); }
+#platform.is-tabbed .steps__step:not(.is-selected) .steps__title { opacity: 0.75; }
+#platform.is-tabbed .steps__link { display: none; }          // the panel carries the call to action
+#platform .steps__step:focus-visible { outline: 2px solid var(--robotelos-violet); outline-offset: 4px; border-radius: 8px; }
+
+@media (max-width: 720px) {
+  .activity-detail { padding: 24px 20px 20px; &__panel { grid-template-columns: 1fr; gap: 20px; } }
+  // The rail becomes a compact four-way switch so the panel sits right under the choice.
+  #platform.is-tabbed .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0; max-width: none; margin-top: 28px;
+    &::before { top: 38px; bottom: auto; left: 12%; right: 12%; width: auto; height: 1px; } }
+  #platform.is-tabbed .steps__step { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  #platform.is-tabbed .steps__text, #platform.is-tabbed .steps__num { display: none; }
+  #platform.is-tabbed .steps__medallion { grid-row: auto; width: 48px; height: 48px; }
+  #platform.is-tabbed .steps__title { margin: 8px 0 0; font-size: 14px; }
+}
+
+// ---------- Story playback (home-scroll.js) ----------
+.story__player {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px 20px;
+  margin-bottom: 22px; padding: 12px 16px; border: 1px solid rgba(165, 180, 252, 0.2); border-radius: 12px; background: rgba(15, 23, 42, 0.6);
+  &[hidden] { display: none; }
+}
+.story__state { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #aab4cf; }
+.story__state-label { font: 600 11px/1 var(--robotelos-font-mono, ui-monospace, monospace); letter-spacing: 0.1em; text-transform: uppercase; color: var(--story-act-one, #a5b4fc); }
+.story__state-chip { padding: 3px 12px; border: 1px solid rgba(165, 180, 252, 0.5); border-radius: 99px; font: 600 12px var(--robotelos-font-mono, ui-monospace, monospace); color: #fff; transition: background 0.3s, border-color 0.3s, color 0.3s;
+  &[data-tone="alert"] { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.7); color: #fcd34d; }
+  &[data-tone="done"] { background: rgba(20, 184, 166, 0.16); border-color: rgba(20, 184, 166, 0.7); color: #5eead4; } }
+.story__state { flex-wrap: wrap; row-gap: 6px; }
+.story__state-label--device { margin-left: 10px; color: var(--story-act-two, #5eead4); }
+.story__where-chip { padding: 3px 12px; border: 1px solid rgba(94, 234, 212, 0.45); border-radius: 99px; font: 600 12px var(--robotelos-font-mono, ui-monospace, monospace); color: #fff; }
+.story__where { margin: 0 0 4px !important; font: 600 10.5px/1.3 var(--robotelos-font-mono, ui-monospace, monospace) !important; letter-spacing: 0.08em; text-transform: uppercase; color: var(--story-act-one, #a5b4fc) !important; }
+.story__step.is-act-two .story__where { color: var(--story-act-two, #5eead4) !important; }
+.story__controls { display: flex; align-items: center; gap: 8px; }
+.story__btn { width: 34px; height: 34px; border: 1px solid rgba(165, 180, 252, 0.35); border-radius: 50%; background: transparent; color: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+  &:hover:not(:disabled) { background: rgba(165, 180, 252, 0.16); }
+  &:disabled { opacity: 0.35; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--robotelos-periwinkle); outline-offset: 2px; }
+  &--play { background: var(--robotelos-violet); border-color: var(--robotelos-violet); font-size: 13px; } }
+.story__count { margin-left: 6px; font: 12px var(--robotelos-font-mono, ui-monospace, monospace); color: #94a0ba; }
+.story__progress { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: rgba(165, 180, 252, 0.15); overflow: hidden;
+  i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--story-act-one, #a5b4fc), var(--story-act-two, #5eead4)); transition: width 0.5s ease; } }
+
+.story.is-interactive {
+  .story__step { cursor: pointer; transition: opacity 0.4s ease, transform 0.4s ease; }
+  .story__step.is-future { opacity: 0.32; }
+  .story__step.is-past { opacity: 0.8; }
+  .story__step.is-current { transform: translateY(-4px); }
+  .story__step.is-current .story__robotelos { box-shadow: 0 0 0 2px rgba(165, 180, 252, 0.55), 0 14px 30px rgba(11, 16, 32, 0.5); }
+  .story__step.is-current .story__robotelos--alert { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.7), 0 14px 30px rgba(11, 16, 32, 0.5); }
+  .story__step.is-current .story__robotelos--done { box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.75), 0 14px 30px rgba(11, 16, 32, 0.5); }
+  .story__step.is-current .story__you { border-color: rgba(165, 180, 252, 0.6); }
+  .story__step.is-future .story__node { background: #0b1020; box-shadow: none; animation: none; opacity: 0.5; }
+  .story__step.is-current .story__node { transform: translate(-50%, -50%) scale(1.45); background: var(--story-act-one); }
+  .story__step.is-current.is-act-two .story__node { background: var(--story-act-two); }
+  .story__step.is-future .story__thread::before { opacity: 0.25; }
+  .story__node { animation: none !important; }
+}
+@media (max-width: 560px) { .story__player { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .story.is-interactive .story__step, .story__progress i { transition: none; } .story.is-interactive .story__step.is-current { transform: none; } }
+
+// Scroll-expanding film. Static (headline, then player) unless JS adds .is-scrolly.
+.why-video {
+  --p: 0;
+  position: relative;
+  padding: 72px 20px;
+  background: var(--robotelos-midnight);
+  color: #f4f5f9;
+
+  &__stage { max-width: 1100px; margin: 0 auto; }
+  &__title { margin: 0 0 28px; text-align: center; font-size: clamp(34px, 6vw, 72px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 700; color: inherit; }
+  &__slot { display: none; }
+  &__player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #2b3453; border-radius: 14px; background: #0f1530; }
+  &__player video, &__poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  &__poster { display: grid; place-items: center; background: radial-gradient(circle at 25% 25%, #3b3590, #0b1020 65%); }
+  &__poster[hidden] { display: none; }
+  &__label { position: absolute; bottom: 12%; left: 0; right: 0; text-align: center; font-weight: 700; font-size: clamp(18px, 3vw, 36px); letter-spacing: -0.02em; }
+  &__play { width: 60px; height: 60px; border: 0; border-radius: 50%; background: #fff; color: #0b1020; display: grid; place-items: center; cursor: pointer; }
+  &__play:disabled { cursor: default; opacity: 0.9; }
+  &__bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 14px; padding: 12px 18px; font: 12px var(--robotelos-font-mono); color: #dfe3f0; background: linear-gradient(transparent, rgba(0, 0, 0, 0.65)); }
+  &__caption { margin-left: auto; opacity: 0.8; }
+
+  &.is-scrolly {
+    height: 360vh;
+    padding: 0;
+    .why-video__stage { position: sticky; top: 0; height: 100vh; max-width: none; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    // Grid with equal side columns keeps the thumbnail slot on the exact centre where the player starts.
+    .why-video__title { position: absolute; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.28em; margin: 0; white-space: nowrap; width: 100%; padding: 0 2vw;
+      &::before, &::after { content: none; display: none; }
+      > :nth-child(1) { grid-column: 1; text-align: right; }
+      > :nth-child(2) { grid-column: 2; }
+      > :nth-child(3) { grid-column: 3; text-align: left; } font-size: clamp(30px, 6.4vw, 88px); opacity: calc(1 - var(--p) * 2.2); }
+    .why-video__slot { display: inline-block; width: clamp(150px, 13vw, 220px); height: clamp(84px, 7.4vw, 124px); }
+    .why-video__player {
+      position: absolute; left: 50%; top: 50%; aspect-ratio: auto; transform: translate(-50%, -50%);
+      border-radius: calc(14px * (1 - var(--p)));
+      width: calc(clamp(150px, 13vw, 220px) + (100vw - clamp(150px, 13vw, 220px)) * var(--p));
+      height: calc(clamp(84px, 7.4vw, 124px) + (100vh - clamp(84px, 7.4vw, 124px)) * var(--p));
+    }
+    .why-video__bar, .why-video__label { opacity: var(--p); }
+  }
+}
+@media (max-width: 700px) {
+  .why-video.is-scrolly { height: 260vh; }
+  .why-video__caption { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-detail__panel { transition: none !important; }
+  .activity-progress i { animation: none !important; }
+  #platform.is-tabbed .steps__step { transition: none; }
+}

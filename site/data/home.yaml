@@ -45,6 +45,14 @@ why:
     - "Creating an AI agent is becoming easier. Running it reliably in the real world is still a distributed systems problem."
     - "Connections drop. Processes fail. Users switch devices. Tasks take time. Approvals arrive later. A booking service stops replying at exactly the wrong moment."
     - "Robotelos brings these concerns together so you can build intelligent applications instead of rebuilding the same infrastructure for every agent."
+  # Scroll-expanding film band above this section. Leave src empty to show the poster only;
+  # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
+  video:
+    title_lead: "Why Robotelos"
+    title_tail: "exists?"
+    src: ""
+    poster: ""
+    caption: "Placeholder poster. Add a film in site/static/ and set why.video.src."
   venn_caption: "Many agent stacks combine two of the three, and each overlap is missing the third. Robotelos is built for all three at once."
   story_link: { label: "Why I built Robotelos: lessons from robotics and game AI", url: "blog/outlive-the-process/" }
 
@@ -60,24 +68,52 @@ activities:
       title: "Turn ideas into intelligent agents."
       text: "Define agents declaratively, pin models and prompts, and serve your own agent next to the built-in one."
       url: "developers/"
+      visual:
+        label: "agents/concierge.yaml"
+        rows:
+          - { text: "model: pinned, provider per account", tag: "Pinned" }
+          - { text: "instructions: book a table, keep people informed", tag: "Prompt" }
+          - { text: "tool: restaurant.book (external effect)", tag: "Tool", tone: info }
+          - { text: "approval: required before booking", tag: "Policy", tone: ok }
     - key: run
       verb: "Run"
       short: "Record progress before acting. Recover after a restart."
       title: "Execute reliably."
       text: "Record progress before acting, recover after a restart, and report an unanswered request as unknown instead of guessing."
       url: "platform/#durable"
+      visual:
+        label: "execution ledger"
+        rows:
+          - { text: "Request recorded before it is sent", tag: "Ledger", tone: ok }
+          - { text: "Server failed, reply lost", tag: "Failure", tone: warn }
+          - { text: "Asked the provider what happened", tag: "UNKNOWN", tone: warn }
+          - { text: "Receipt received, goal settled", tag: "Settled", tone: ok }
     - key: connect
       verb: "Connect"
       short: "One conversation, followed from every device."
       title: "Interact everywhere."
       text: "Follow one conversation from a browser, a phone and a terminal at once. Each client resumes where it stopped."
       url: "platform/#connect"
+      visual:
+        label: "one conversation"
+        rows:
+          - { text: "Laptop: “Table for two at 7…”", tag: "Browser", tone: info }
+          - { text: "Phone: approve Piazza Verde, €38", tag: "Phone", tone: info }
+          - { text: "Terminal: goal in progress", tag: "CLI", tone: info }
+          - { text: "Every client reads the same record", tag: "Shared", tone: ok }
     - key: operate
       verb: "Operate"
       short: "One control plane. Fleets out to the edge."
       title: "Stay in control."
       text: "Roll out versions from one control plane to fleets in any region, data centre or site. Each fleet runs on its own and catches up when the link returns."
       url: "platform/#fleets"
+      visual:
+        label: "fleets"
+        rows:
+          - { text: "Control Plane: desired state v12", tag: "Desired" }
+          - { text: "eu-west pulled v12", tag: "In sync", tone: ok }
+          - { text: "factory-edge link down, running alone", tag: "Offline", tone: warn }
+          - { text: "factory-edge link back, caught up", tag: "Synced", tone: ok }
 
 thinking:
   kicker: "Learned from robotics and game AI"
@@ -117,25 +153,31 @@ thinking:
 demo:
   kicker: "Signature experience"
   title: "Start anywhere. Continue everywhere."
-  lead: "One evening, three devices and a server that fails at the worst moment. The goal lives in Robotelos, not in a browser tab, so it survives all of it."
-  goal: "Table for two at 7 pm, Italian, near the station"
+  lead: "You ask on your phone on the road, carry on at the laptop at home, and finish on your phone on the way to the restaurant. In between, a server fails at the worst moment. The goal lives in Robotelos, not in a browser tab, so it survives all of it."
+  goal: "Dinner with Anna tomorrow at 7 pm, Italian, near the station"
   note: "An illustrated scenario, not a recording of a live run."
   acts:
     - "You move between devices"
     - "Robotelos keeps working without you"
   steps:
-    - you: { icon: laptop, title: "Ask on your laptop", text: "“Table for two at 7, Italian, near the station.”" }
-      robotelos: { title: "Accepts the goal", text: "It now owes you a table, or an honest reason why there is none." }
-    - you: { icon: voice, title: "Keep talking on a call", text: "Two places are full. You allow a short walk." }
-      robotelos: { title: "Keeps one conversation", text: "Every device reads the same record. Nothing is copied between apps." }
-    - you: { icon: phone, title: "Approve on your phone", text: "Piazza Verde, set menu €38. Yes." }
-      robotelos: { title: "Ties the approval to this offer", text: "If the price changes, your yes no longer applies." }
-    - you: { icon: offline, title: "Close everything", text: "No device is connected." }
+    - you: { icon: phone, where: "Phone · on the road", title: "Ask on your phone", text: "“Dinner with Anna tomorrow at 7. Italian, near the station.”" }
+      robotelos: { title: "Accepts the goal", text: "It now owes you a table and Anna an invitation, or an honest reason why there is none." }
+      state: { label: "Accepted" }
+    - you: { icon: laptop, where: "Laptop · at home", title: "Carry on at your laptop", text: "The whole conversation is already there. You add: “Anna is vegetarian.”" }
+      robotelos: { title: "Keeps one conversation", text: "Phone and laptop read the same record. Nothing is copied between apps." }
+      state: { label: "Refining" }
+    - you: { icon: laptop, where: "Laptop · at home", title: "Approve the offer", text: "Piazza Verde, 7:30, vegetarian set menu €38. Yes." }
+      robotelos: { title: "Ties the approval to this offer", text: "If the price or the time changes, your yes no longer applies." }
+      state: { label: "Approved" }
+    - you: { icon: offline, where: "Phone · in your pocket", title: "Close the laptop and leave", text: "No device is open. You head for the station." }
       robotelos: { title: "Writes it down, then books", text: "The request is recorded before it is sent." }
-    - you: { icon: offline, title: "Still offline", text: "You notice nothing." }
+      state: { label: "Recorded" }
+    - you: { icon: offline, where: "Phone · in the tunnel", title: "No signal on the train", text: "You notice nothing." }
       robotelos: { tone: alert, title: "A server fails mid-booking", text: "The reply is lost. Robotelos asks the restaurant what happened instead of booking twice." }
-    - you: { icon: done, title: "Come back anywhere", text: "Table confirmed, on laptop and phone." }
+      state: { label: "Unknown", tone: alert }
+    - you: { icon: phone, where: "Phone · on the way", title: "Check on your phone", text: "Table confirmed for two. Anna has accepted and is on her way too." }
       robotelos: { tone: done, title: "Settles it with evidence", text: "The restaurant's receipt, not the model's guess, closes the goal." }
+      state: { label: "Settled", tone: done }
   links:
     - { label: "Run it yourself", url: "docs/getting-started/quickstart/" }
     - { label: "How recovery works", url: "docs/concepts/execution-model/" }

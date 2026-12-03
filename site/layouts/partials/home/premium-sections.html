@@ -43,6 +43,8 @@
 
 {{ partial "home/jump-nav.html" . }}
 
+{{ partial "home/why-video.html" . }}
+
 <section class="band band--paper" id="why-robotelos">
   <div class="band__inner feature-row">
     <div class="feature-row__copy">
@@ -105,6 +107,29 @@
     <h2 class="h2--ink">{{ $h.activities.title }}</h2>
     <p class="band__lead band__lead--center band__lead--ink">{{ $h.activities.lead }}</p>
     {{ partial "marketing/steps.html" (dict "items" $h.activities.items "focal" $h.activities.focal "label" "Platform activities") }}
+    {{- /* Detail of the selected activity. Without JS every panel shows; home-scroll.js makes this a tab widget. */}}
+    <div class="activity-detail" data-activity-detail>
+      {{- range $i, $a := $h.activities.items }}
+      <article class="activity-detail__panel" data-activity="{{ $i }}" id="activity-panel-{{ $a.key }}">
+        <div class="activity-detail__copy">
+          <p class="activity-detail__kicker">{{ printf "%02d" (add $i 1) }} · {{ $a.verb }}</p>
+          <h3>{{ $a.title }}</h3>
+          <p>{{ $a.text }}</p>
+          {{- with $a.url }}<a class="btn btn--primary" href="{{ . | relURL }}">Learn more about {{ $a.verb }} →</a>{{ end }}
+        </div>
+        {{- with $a.visual }}
+        <div class="activity-detail__visual" role="img" aria-label="Illustration: {{ .label }}">
+          <p class="activity-detail__vlabel"><span>{{ .label }}</span><span>illustrative</span></p>
+          <ul>
+            {{- range .rows }}
+            <li><span>{{ .text }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}">{{ .tag }}</b></li>
+            {{- end }}
+          </ul>
+        </div>
+        {{- end }}
+      </article>
+      {{- end }}
+    </div>
   </div>
 </section>
 
@@ -116,7 +141,18 @@
     <h2 id="demo-title">{{ $d.title }}</h2>
     <p class="band__lead band__lead--center">{{ $d.lead }}</p>
 
-    <div class="story" style="--story-steps: {{ len $d.steps }}">
+    <div class="story" style="--story-steps: {{ len $d.steps }}" data-story>
+      {{- /* Playback bar: shown by home-scroll.js. Without JS the whole story reads as one static board. */}}
+      <div class="story__player" data-story-player hidden>
+        <p class="story__state" aria-live="polite"><span class="story__state-label">Goal status</span> <b class="story__state-chip" data-story-state>{{ (index $d.steps 0).state.label }}</b> <span class="story__state-label story__state-label--device">Where you are</span> <b class="story__where-chip" data-story-where>{{ (index $d.steps 0).you.where }}</b></p>
+        <div class="story__controls" role="group" aria-label="Story playback">
+          <button type="button" class="story__btn" data-story-prev aria-label="Previous step">‹</button>
+          <button type="button" class="story__btn story__btn--play" data-story-play aria-label="Pause">❚❚</button>
+          <button type="button" class="story__btn" data-story-next aria-label="Next step">›</button>
+          <span class="story__count"><span data-story-n>1</span> / {{ len $d.steps }}</span>
+        </div>
+        <div class="story__progress" aria-hidden="true"><i data-story-bar></i></div>
+      </div>
       <div class="story__acts" aria-hidden="true">
         {{- range $d.acts }}<p class="story__act">{{ . }}</p>{{ end }}
       </div>
@@ -129,11 +165,12 @@
         <ol class="story__steps">
           {{- range $i, $s := $d.steps }}
           {{- $off := eq $s.you.icon "offline" }}
-          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}"
+          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}" data-state="{{ $s.state.label }}" data-where="{{ $s.you.where }}"{{ with $s.state.tone }} data-tone="{{ . }}"{{ end }}
             {{- if eq $i 0 }} data-act="{{ index $d.acts 0 }}"{{ else if eq $i $half }} data-act="{{ index $d.acts 1 }}"{{ end }}>
             <div class="story__you">
               <span class="story__num">{{ add $i 1 }}</span>
               {{ partial "home/story-icon.html" $s.you.icon }}
+              {{- with $s.you.where }}<p class="story__where">{{ . }}</p>{{ end }}
               <h3>{{ $s.you.title }}</h3>
               <p>{{ $s.you.text }}</p>
             </div>
