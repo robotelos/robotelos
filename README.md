@@ -164,9 +164,10 @@ The signed `checksums.txt` lists the installers and the archives, so the `sha256
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.
 
-You need Docker, kind, kubectl, Helm, Go, and GNU Make. From the repository root, run:
+You need Docker, kind, kubectl, Helm, Go, GoReleaser, and GNU Make. From the repository root, run:
 
 ```sh
+make release-snapshot
 make k8s-install-up
 make k8s-install-verify
 ```

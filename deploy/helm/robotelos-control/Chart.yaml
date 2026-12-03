@@ -4,5 +4,6 @@ apiVersion: v2
 name: robotelos-control
 description: The Robotelos control plane and web UI, for the control plane namespace.
 type: application
-version: 0.1.0
-appVersion: "dev"
+# Placeholders (valid SemVer): packaging sets both, helm package --version X --app-version X.
+version: 0.0.0-dev
+appVersion: "0.0.0-dev"

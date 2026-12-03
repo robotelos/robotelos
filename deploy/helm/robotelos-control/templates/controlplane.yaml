@@ -29,6 +29,7 @@ spec:
       # The control plane calls no Kubernetes API, and the profiling sidecar gets no token.
       automountServiceAccountToken: false
       {{- end }}
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       {{- if .Values.keycloak.dev }}
       hostAliases:
         - ip: {{ .Values.keycloak.clusterIP | quote }}
@@ -45,9 +46,8 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           command: [sh, -c, "until pg_isready -h robotelos-postgres -p 5432; do sleep 1; done"]
         - name: migrate
-          image: {{ .Values.images.runtime }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [/migrate]
           env:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
@@ -69,11 +69,8 @@ spec:
             - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
       containers:
         - name: controlplane
-          image: {{ default .Values.images.runtime .Values.images.controlPlane | quote }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.controlPlane) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          {{- if not .Values.images.controlPlane }}
-          command: [/controlplane]
-          {{- end }}
           env:
             - {name: ROBOTELOS_CONTROLPLANE_ROLES, value: "accounts,reconciler,fleets"}
             - {name: ROBOTELOS_WEB_HTTP_ADDR, value: ":8090"}
