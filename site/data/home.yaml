@@ -69,12 +69,14 @@ activities:
       text: "Define agents declaratively, pin models and prompts, and serve your own agent next to the built-in one."
       url: "developers/"
       visual:
-        label: "agents/concierge.yaml"
+        label: "agents/assistant.yaml"
+        goal: { name: "Schedule an appointment", from: "Not started", to: "Agent ready" }
+        step: "Step 1 of the dinner story: you ask, and the agent you defined takes over."
         rows:
-          - { text: "model: pinned, provider per account", tag: "Pinned" }
-          - { text: "instructions: book a table, keep people informed", tag: "Prompt" }
-          - { text: "tool: restaurant.book (external effect)", tag: "Tool", tone: info }
-          - { text: "approval: required before booking", tag: "Policy", tone: ok }
+          - { text: "model: OpenAI, Anthropic or another provider", tag: "Model" }
+          - { text: "instructions: find a free slot, confirm before booking", tag: "Instructions" }
+          - { text: "tools: calendar, search, booking (external effect)", tag: "Tools", tone: info }
+          - { text: "skills: reusable know-how, such as scheduling or planning an evening", tag: "Skills", tone: ok }
     - key: run
       verb: "Run"
       short: "Record progress before acting. Recover after a restart."
@@ -82,12 +84,14 @@ activities:
       text: "Record progress before acting, recover after a restart, and report an unanswered request as unknown instead of guessing."
       url: "platform/#durable"
       visual:
-        label: "execution ledger"
+        label: "run: book the table"
+        goal: { from: "Running", to: "Settled" }
+        step: "Step 4 of the dinner story: you are offline on the way."
         rows:
-          - { text: "Request recorded before it is sent", tag: "Ledger", tone: ok }
-          - { text: "Server failed, reply lost", tag: "Failure", tone: warn }
-          - { text: "Asked the provider what happened", tag: "UNKNOWN", tone: warn }
-          - { text: "Receipt received, goal settled", tag: "Settled", tone: ok }
+          - { text: "Plan: find options, get approval, book, tell Anna", tag: "Plan", tone: info }
+          - { text: "Tasks: one step at a time, each can be retried", tag: "Tasks", tone: info }
+          - { text: "Behavior Tree: if the restaurant is full, try the next", tag: "Behavior", tone: info }
+          - { text: "Ledger: recorded before sending, a lost reply stays UNKNOWN until the receipt", tag: "Ledger", tone: ok }
     - key: connect
       verb: "Connect"
       short: "One conversation, followed from every device."
@@ -96,11 +100,13 @@ activities:
       url: "platform/#connect"
       visual:
         label: "one conversation"
+        goal: { from: "Waiting", to: "Approved" }
+        step: "Steps 1 to 3 of the dinner story: phone, laptop, phone."
         rows:
-          - { text: "Laptop: “Table for two at 7…”", tag: "Browser", tone: info }
-          - { text: "Phone: approve Piazza Verde, €38", tag: "Phone", tone: info }
-          - { text: "Terminal: goal in progress", tag: "CLI", tone: info }
-          - { text: "Every client reads the same record", tag: "Shared", tone: ok }
+          - { text: "Phone: “Dinner with Anna tomorrow, Italian”", tag: "Phone", tone: info }
+          - { text: "Laptop at home: three options, pick one", tag: "Browser", tone: info }
+          - { text: "Phone: approve the booking, 2 people", tag: "Approve", tone: info }
+          - { text: "Every device reads the same record", tag: "Shared", tone: ok }
     - key: operate
       verb: "Operate"
       short: "One control plane. Fleets out to the edge."
@@ -108,13 +114,14 @@ activities:
       text: "Roll out versions from one control plane to fleets in any region, data centre or site. Each fleet runs on its own and catches up when the link returns."
       url: "platform/#fleets"
       visual:
-        label: "fleets"
+        label: "fleets that run the dinner agent"
+        goal: { from: "Offline", to: "Caught up" }
+        step: "Step 5 of the dinner story: the link drops and returns."
         rows:
           - { text: "Control Plane: desired state v12", tag: "Desired" }
           - { text: "eu-west pulled v12", tag: "In sync", tone: ok }
-          - { text: "factory-edge link down, running alone", tag: "Offline", tone: warn }
-          - { text: "factory-edge link back, caught up", tag: "Synced", tone: ok }
-
+          - { text: "Edge site loses its link and keeps running", tag: "Offline", tone: warn }
+          - { text: "Link returns, the edge catches up", tag: "Synced", tone: ok }
 thinking:
   kicker: "Learned from robotics and game AI"
   title: "Agents that pursue goals, not just prompts."

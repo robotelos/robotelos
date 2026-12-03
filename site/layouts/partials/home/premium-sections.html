@@ -137,11 +137,15 @@
         {{- with $a.visual }}
         <div class="activity-detail__visual" role="img" aria-label="Illustration: {{ .label }}">
           <p class="activity-detail__vlabel"><span>{{ .label }}</span><span>illustrative</span></p>
+          {{- with .goal }}
+          <p class="activity-detail__goal"><span>Goal: {{ .name | default "Dinner with Anna" }}</span><b class="goal-chip"><i>{{ .from }}</i><i>{{ .to }}</i></b></p>
+          {{- end }}
           <ul>
             {{- range .rows }}
             <li><span>{{ .text }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}">{{ .tag }}</b></li>
             {{- end }}
           </ul>
+          {{- with .step }}<a class="activity-detail__story" href="#demo">{{ . }} See it play →</a>{{ end }}
         </div>
         {{- end }}
       </article>
@@ -201,7 +205,7 @@
               <div class="call__caps">
                 {{- range $s.call }}<p class="cap cap--{{ .who }}"><span>{{ if eq .who "you" }}You{{ else }}Robotelos{{ end }}</span>{{ .text }}</p>{{ end }}
               </div>
-              <p class="call__goal">Goal created · saved to your app</p>
+              <p class="call__goal">Goal created</p>
             </div>
             {{- else if eq $s.screen.view "lock" }}
             <p class="snap__notif">{{ $s.notif }}</p>

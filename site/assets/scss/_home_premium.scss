@@ -1157,6 +1157,40 @@ html {
   &__visual .tag--warn { color: #fbbf6b; border-color: rgba(251, 191, 107, 0.45); }
   &__visual .tag--info { color: var(--robotelos-periwinkle); border-color: rgba(165, 180, 252, 0.45); }
 
+  // The dinner goal ties each panel to the story below.
+  &__goal { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 10px !important; padding: 8px 11px; border-radius: 7px; background: rgba(101, 88, 211, 0.18); font-size: 13px; font-weight: 600; color: #dfe3f0 !important; }
+  .goal-chip { position: relative; display: inline-grid; flex: none; padding: 2px 10px; border-radius: 99px; border: 1px solid rgba(20, 184, 166, 0.5); font: 600 10.5px var(--robotelos-font-mono); color: #2dd4bf; i { grid-area: 1 / 1; font-style: normal; text-align: center; } i:first-child { color: #fbbf6b; } i:last-child { opacity: 0; } }
+  &__story { display: block; margin-top: 12px; font-size: 12.5px; color: var(--robotelos-periwinkle) !important; text-decoration: none; &:hover { text-decoration: underline; } }
+  @media (prefers-reduced-motion: no-preference) {
+    &.is-tabbed &__panel.is-active .goal-chip i:first-child { animation: chip-out 0.3s ease 2.2s both; }
+    &.is-tabbed &__panel.is-active .goal-chip i:last-child { animation: chip-in 0.4s ease 2.2s both; }
+  }
+  @media (prefers-reduced-motion: reduce) { .goal-chip i:first-child { display: none; } .goal-chip i:last-child { opacity: 1; } }
+  &:not(.is-tabbed) .goal-chip i:first-child { display: none; }
+  &:not(.is-tabbed) .goal-chip i:last-child { opacity: 1; }
+
+  // Each panel plays its rows like a short log when it becomes active: one line at a time,
+  // the last one settles with a pulse. Left bars carry the tone of the row.
+  &__visual li { position: relative; border-left-width: 3px; border-left-color: #3a4466; }
+  &__visual li:has(.tag--ok) { border-left-color: rgba(20, 184, 166, 0.8); }
+  &__visual li:has(.tag--warn) { border-left-color: rgba(251, 191, 107, 0.85); }
+  &__visual li:has(.tag--info) { border-left-color: rgba(165, 180, 252, 0.8); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &.is-tabbed &__panel.is-active &__visual li {
+      animation: activity-row 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+      animation-delay: calc(0.25s + var(--i, 0) * 0.55s);
+    }
+    &.is-tabbed &__panel.is-active &__visual li:last-child .tag {
+      animation: activity-settle 1.6s ease-out both;
+      animation-delay: calc(0.25s + var(--i, 0) * 0.55s + 0.3s);
+    }
+    &.is-tabbed &__panel.is-active &__visual li:nth-child(1) { --i: 0; }
+    &.is-tabbed &__panel.is-active &__visual li:nth-child(2) { --i: 1; }
+    &.is-tabbed &__panel.is-active &__visual li:nth-child(3) { --i: 2; }
+    &.is-tabbed &__panel.is-active &__visual li:nth-child(4) { --i: 3; }
+  }
+
   // Progress walk (JS only)
   .activity-progress { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: rgba(15, 23, 42, 0.08); i { display: block; height: 100%; width: 0; background: var(--robotelos-violet); } }
   &.is-playing:not(.is-manual) .activity-progress i { animation: activity-fill 6s linear forwards; }
@@ -1167,7 +1201,11 @@ html {
   &.is-tabbed &__panel.is-active { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
   &.is-tabbed &__panel + &__panel { margin: 0; padding: 0; border: 0; }
 }
+@keyframes chip-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes chip-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes activity-fill { from { width: 0; } to { width: 100%; } }
+@keyframes activity-row { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes activity-settle { 0% { box-shadow: 0 0 0 0 rgba(20, 184, 166, 0.7); } 100% { box-shadow: 0 0 0 12px rgba(20, 184, 166, 0); } }
 
 #platform.is-tabbed .steps__step { cursor: pointer; transition: transform 0.2s ease; }
 #platform.is-tabbed .steps__step:hover { transform: translateY(-3px); }
