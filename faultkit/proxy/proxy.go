@@ -142,12 +142,18 @@ func (p *Proxy) Heal() {
 	p.mu.Unlock()
 }
 
-func (p *Proxy) fire(chunk []byte) {
+// fire checks a client chunk (with the end of the one before it) for the armed trigger and returns the bytes to keep for the next check.
+func (p *Proxy) fire(chunk []byte) []byte {
 	p.mu.Lock()
 	tr := p.trigger
-	if tr == nil || !bytes.Contains(bytes.ToLower(chunk), tr.match) {
+	if tr == nil {
 		p.mu.Unlock()
-		return
+		return nil
+	}
+	if !bytes.Contains(bytes.ToLower(chunk), tr.match) {
+		p.mu.Unlock()
+		keep := min(len(tr.match)-1, len(chunk))
+		return append([]byte(nil), chunk[len(chunk)-keep:]...)
 	}
 	p.trigger = nil
 	p.mu.Unlock()
@@ -157,6 +163,7 @@ func (p *Proxy) fire(chunk []byte) {
 		p.Cut(0) // closes every connection
 		p.dropReplies.Store(false)
 	})
+	return nil
 }
 
 func (p *Proxy) accept() {
@@ -192,19 +199,22 @@ func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
 	defer p.wg.Done()
 	defer func() { _ = dst.Close(); _ = src.Close() }()
 	buf := make([]byte, 32*1024)
+	var tail []byte // the end of the previous client chunk, so a trigger split across two reads still matches
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
 			if d := time.Duration(p.latency.Load()); d > 0 {
 				time.Sleep(d)
 			}
+			if !fromServer {
+				// Arm the fault before the bytes go on: once the server has them its reply can come back at any moment,
+				// and it must already be dropped by then.
+				tail = p.fire(append(tail, buf[:n]...))
+			}
 			if !fromServer || !p.dropReplies.Load() {
 				if _, werr := dst.Write(buf[:n]); werr != nil {
 					return
 				}
-			}
-			if !fromServer {
-				p.fire(buf[:n])
 			}
 		}
 		if err != nil {

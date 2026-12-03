@@ -52,7 +52,7 @@ func TestEveryCallToTheControlAPIIsATraceThatContinuesTheCallersTrace(t *testing
 	}
 	root.End()
 
-	server1, ok := rec.ServerSpan("robotelos.controlplane.v1.Accounts/ListAccounts")
+	server1, ok := rec.WaitServerSpan("robotelos.controlplane.v1.Accounts/ListAccounts")
 	if !ok {
 		t.Fatalf("no server span for the call; spans: %v", rec.Spans())
 	}
@@ -70,7 +70,7 @@ func TestACallThatFailsAuthenticationStillShowsAsASpanWithItsStatus(t *testing.T
 	if _, err := client.ListAccounts(context.Background(), &controlplanev1.ListAccountsRequest{}); err == nil {
 		t.Fatal("an unauthenticated call succeeded")
 	}
-	span, ok := rec.ServerSpan("robotelos.controlplane.v1.Accounts/ListAccounts")
+	span, ok := rec.WaitServerSpan("robotelos.controlplane.v1.Accounts/ListAccounts")
 	if !ok {
 		t.Fatalf("a refused call left no span; spans: %v", rec.Spans())
 	}
