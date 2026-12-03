@@ -113,7 +113,7 @@ To measure the judge against people, label runs of stored reports and compare:
 
 ## Run config file
 
-`robotelos test run --config FILE` reads recurring settings from a JSON file, so that a run does not repeat a dozen flags. `run-config.example.json` in this directory is a complete example with fake values; it names files you provide yourself (`user-rules.txt`, `personas/polite.json`), which are not part of this directory.
+`robotelos test run --config FILE` reads recurring settings from a JSON file, so that a run does not repeat a dozen flags. `runtime/internal/e2ecli/testdata/run-config.example.json` is a complete example with fake values; it names files you provide yourself (`user-rules.txt`, `personas/polite.json`), which the repository does not contain. An entry of `personas` that starts with `account:` is not a file: it is passed as it is, and is read from the account where that is supported.
 
 ```json
 {"format": "robotelos.run-config/1",

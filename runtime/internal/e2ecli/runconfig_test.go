@@ -287,7 +287,7 @@ func TestARunByConfigFileEqualsTheSameRunByFlags(t *testing.T) {
 }
 
 func TestTheExampleRunConfigParses(t *testing.T) {
-	path := filepath.Join("..", "e2e", "testdata", "model-user", "run-config.example.json")
+	path := filepath.Join("testdata", "run-config.example.json")
 	rc, err := readRunConfig(path)
 	if err != nil {
 		t.Fatal(err)
@@ -427,4 +427,17 @@ func TestPrecedenceThroughTheProductionFlagSet(t *testing.T) {
 			t.Errorf("a field without an environment variable keeps the file's value: %d", j.Budget)
 		}
 	})
+}
+
+// An entry that starts with account: names a persona of the account, not a file: the config reader must not join it to the directory.
+func TestAnAccountPersonaOfTheFileIsKeptAsWritten(t *testing.T) {
+	path := runConfigFile(t, `{"format":"robotelos.run-config/1","personas":["account:Hesitant caller","as-written","p.json"]}`)
+	fs, given := configFlags()
+	if err := applyRunConfig(fs, given, path); err != nil {
+		t.Fatal(err)
+	}
+	want := "account:Hesitant caller,as-written," + filepath.Join(filepath.Dir(path), "p.json")
+	if got := fs.Lookup(flagPersona).Value.String(); got != want {
+		t.Errorf("--persona = %q, want %q", got, want)
+	}
 }

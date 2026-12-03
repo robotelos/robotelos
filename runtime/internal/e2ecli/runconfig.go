@@ -292,7 +292,7 @@ func (rc runConfig) settings(dir string) ([]runSetting, error) {
 		entries := make([]string, len(rc.Personas))
 		for i, p := range rc.Personas {
 			entries[i] = p
-			if p != e2e.AsWritten {
+			if p != e2e.AsWritten && !strings.HasPrefix(p, runConfigAccountPrefix) { // as-written and a persona of the account are not files
 				if !filepath.IsAbs(p) && strings.Contains(dir, ",") {
 					return nil, errors.New("personas: a relative entry cannot be joined with a comma when the directory of the config file holds a comma; use an absolute path or move the file")
 				}
@@ -337,3 +337,6 @@ func nextToken(dec *json.Decoder) (json.Token, error) {
 	}
 	return t, nil
 }
+
+// runConfigAccountPrefix starts an entry of personas that names a persona of the account (--persona account:NAME); it is not a file name.
+const runConfigAccountPrefix = "account:"
