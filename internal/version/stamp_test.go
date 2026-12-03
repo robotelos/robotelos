@@ -30,16 +30,22 @@ func TestLinkerStampReachesEveryBinary(t *testing.T) {
 		"-X " + pkg + "TreeState=dirty",
 		"-X " + pkg + "Date=2026-01-02T03:04:05Z",
 	}, " ")
-	for _, name := range []string{
-		"robotelos", "robotelos-control-plane", "robotelos-data-plane",
-		"robotelos-fleet-agent", "robotelos-operator", "robotelos-mcp-server",
-	} {
+	packages := map[string]string{
+		"robotelos":               "./cmd/robotelos",
+		"robotelos-control-plane": "./cmd/robotelos-control-plane",
+		"robotelos-data-plane":    "./cmd/robotelos-data-plane",
+		"robotelos-fleet-agent":   "./cmd/robotelos-fleet-agent",
+		"robotelos-operator":      "./cmd/robotelos-operator",
+		"robotelos-mcp-server":    "./cmd/robotelos-mcp-server",
+		"robotelos-migrate":       "./runtime/cmd/migrate",
+	}
+	for name, pkgPath := range packages {
 		t.Run(name, func(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), name)
 			if runtime.GOOS == "windows" {
 				bin += ".exe"
 			}
-			build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-ldflags", ldflags, "-o", bin, "./cmd/"+name)
+			build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-ldflags", ldflags, "-o", bin, pkgPath)
 			build.Dir = filepath.Join("..", "..")
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)

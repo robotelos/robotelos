@@ -1,11 +1,11 @@
 # ADR 0037: Release versioning and publishing
 
 - **Status:** Proposed, 2026-12-02. The points under "Decided by the owner" are decided and are not reopened here. Everything under "Decision (proposed)" needs the owner's agreement.
-- **Implemented:** partly. Slice R1 (the version package, `--version` and `robotelos version`, decision 12) is built on the branch `feat/release-and-binaries`. Checked on 2026-12-02 at `418aca1`, before R1: the repository had no git tag, no `.goreleaser.yaml`, no `internal/version` package, and no workflow that publishes an image, a chart or a GitHub Release (`.github/workflows` holds `ci.yml`, `flake.yml`, `license.yml`, `site.yaml`).
+- **Implemented:** partly. Slices R1 (the version package, `--version` and `robotelos version`, decision 12) and R2, and R3 partly (R3.1 spikes, R3.3 Dockerfiles, R3.6 Dockerfile rule test, R3.9 dependabot), are built on the branch `feat/release-and-binaries`; the spikes were run on 2026-12-03. Checked on 2026-12-02 at `418aca1`, before R1: the repository had no git tag, no `.goreleaser.yaml`, no `internal/version` package, and no workflow that publishes an image, a chart or a GitHub Release (`.github/workflows` holds `ci.yml`, `flake.yml`, `license.yml`, `site.yaml`).
 - **Date:** 2026-12-02
 - **Scope:** How a build gets its version, which artifacts a release consists of, where they are published, how snapshots of `main` differ from releases, and how artifacts are signed. Not the product's API versioning, not the release of an agent (the compiled release of ADR 0013), not the documentation site.
 - **Depends on:** [ADR 0008](0008-license-strategy.md), [ADR 0011](0011-two-servers-control-and-data-plane.md), [ADR 0013](0013-separate-control-plane-and-data-plane-databases.md), [ADR 0033](0033-monorepo-application-boundaries.md) (monorepo), [ADR 0034](0034-fleet-agent-and-operator-ownership.md) (fleet agent). Touches ADR 0033: see "Conflicts with accepted decisions".
-- **Evidence:** the code and build files named in "Context" were read on 2026-12-02, not run. The statements about GoReleaser v2, cosign and GitHub come from the owner's research pass of 2026-12-02; the ones that were not confirmed are listed under "Not verified".
+- **Evidence:** the code and build files named in "Context" were read on 2026-12-02, not run. The statements about GoReleaser v2, cosign and GitHub come from the owner's research pass of 2026-12-02; the ones that were not confirmed are listed under "Not verified". Update 2026-12-03: R1, R2 and R3 partly (R3.1, R3.3, R3.6, R3.9) are done, and the spikes R8.1, R8.4 and R8.5 were run (results in the plan, R8 table); the two Dockerfiles of decisions 16 and 17 were built on linux/amd64 and linux/arm64 and checked by hand with `--version` and the image contents.
 - **Plan and tasks:** [architecture/release-and-publishing-plan.md](../architecture/release-and-publishing-plan.md).
 
 ## Decided by the owner (2026-12-02)
@@ -95,9 +95,9 @@ What exists on `main` (read at `418aca1`):
 
     Not released in `v0.1.0`: the harness image (`deploy/harness`, "Not built or run in CI yet" by its own header), the voice gateway (`voice/Dockerfile`, built with cgo, so it cannot follow rule 6 without a cross toolchain), the console (`apps/console`), the chart `robotelos-observability-dev` (development only), and a CLI image.
 
-16. **One image per binary; the combined runtime image is retired.** The image name is the binary name, which is what `make image-%` and the chart overrides already assume. The release Dockerfile only copies: a pinned distroless base (`gcr.io/distroless/static-debian12:nonroot` by digest), `ARG TARGETPLATFORM`, `COPY $TARGETPLATFORM/<binary>`, the license directory, `USER nonroot`, `ENTRYPOINT`. The charts move from `images.runtime` with a `command:` per container to one image per container. `deploy/app/Dockerfile` stays for local builds until the local scripts use the release path; `deploy/runtime/Dockerfile` and `deploy/gateway/Dockerfile` are deleted when nothing refers to them.
+16. **One image per binary; the combined runtime image is retired.** The image name is the binary name, which is what `make image-%` and the chart overrides already assume. The release Dockerfile only copies: a pinned distroless base (`gcr.io/distroless/static-debian12:nonroot` by digest), `ARG TARGETPLATFORM`, `COPY $TARGETPLATFORM/<binary>`, the license directory, `USER nonroot`, `ENTRYPOINT`. The entrypoint of every image is the fixed path `/usr/local/bin/app`: the Dockerfiles `COPY $TARGETPLATFORM/<binary>` to it, because `ENTRYPOINT` cannot use an `ARG`. No `ENV` and no `EXPOSE` are kept (the charts set the environment). A test (`internal/architecture/release_dockerfile_test.go`) holds the Dockerfiles to an allowlist of instructions. The charts move from `images.runtime` with a `command:` per container to one image per container. `deploy/app/Dockerfile` stays for local builds until the local scripts use the release path; `deploy/runtime/Dockerfile` and `deploy/gateway/Dockerfile` are deleted when nothing refers to them.
 
-17. **Migrations get their own image and binary name.** `runtime/cmd/migrate` is built as `robotelos-migrate`. How the SQL reaches the image is open until the spike on `extra_files` (plan task R8.4). Fallback that needs no `extra_files`: embed all three chains in the migrate binary and select one by a setting; `db/embed.go` already embeds two of them.
+17. **Migrations get their own image and binary name.** `runtime/cmd/migrate` is built as `robotelos-migrate`. R8.4 is answered (spike of 2026-12-03): a directory works in `extra_files`, so the migrate image copies the three chains directly, `db/migrations` to `/migrations/app`, `db/control/migrations` to `/migrations/control` and `db/data/migrations` to `/migrations/data`. The embed fallback (all three chains inside the binary, one selected by a setting) is not needed.
 
 18. **Charts.** Chart `version` and `appVersion` are set at package time and are equal. Each image value is `registry` / `repository` : `tag`, with `tag` empty by default and falling back to `.Chart.AppVersion`; an optional digest wins over the tag. The registry is one value, so a mirror is one override.
 
@@ -139,11 +139,11 @@ What exists on `main` (read at `418aca1`):
 
 ## Not verified
 
-1. `dockers_v2` builds a multi-architecture image from prebuilt binaries without QEMU when the Dockerfile only copies (the documentation does not mention QEMU). Plan task R8.1.
+1. `dockers_v2` builds a multi-architecture image from prebuilt binaries without QEMU: untested on a Linux runner without `setup-qemu-action` (the spike of 2026-12-03 ran on Windows with Docker Desktop, see plan R8.1).
 2. The arguments of `docker_signs` for cosign keyless signing. Plan task R8.2.
 3. The exact GHCR login step next to `goreleaser-action` (`docker/login-action` with `GITHUB_TOKEN` is assumed). Plan task R8.3.
-4. Whether `extra_files` can carry a directory (licenses, migrations). Plan task R8.4.
-5. Whether `dockers_v2` passes build arguments, so that one Dockerfile serves all Go images. If not, one small Dockerfile per image. Plan task R8.5.
+4. (Resolved 2026-12-03, R8.4.) A directory works in `extra_files`; see decision 17.
+5. (Resolved 2026-12-03, R8.5.) `dockers_v2` passes `build_args`, so one Dockerfile with `ARG APP` serves the single-binary images; see decision 16.
 6. Whether build provenance attestation needs the permission `attestations: write` in addition to the three of owner decision 7. Plan task R8.6.
 7. Whether deleting old package versions with `actions/delete-package-versions` can remove the untagged per-architecture manifests of a tagged multi-architecture image. Plan task R8.7; the retention job is not switched on before this is answered.
 8. (Settled in R1.) R1 was written from decision 12 with an earlier draft as reference only; no statement here depends on that draft.
