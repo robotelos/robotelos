@@ -28,7 +28,7 @@ import (
 func reactAgent(tools ...react.Tool) engine.Agent {
 	return engine.Agent{
 		Digest: "sha256:rel", Strategy: steps.StrategyReact,
-		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", Tools: tools},
+		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", MaxSteps: 10, Tools: tools},
 	}
 }
 

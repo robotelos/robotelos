@@ -107,6 +107,8 @@ type Op struct {
 	State      OpState
 	Attempt    int
 	Result     json.RawMessage
+	// Final is the frozen flag of a model step: it was asked for without tools.
+	Final bool
 }
 
 // ToolPin is the frozen identity of the tool a call runs.

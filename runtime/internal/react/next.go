@@ -15,6 +15,8 @@ type Spec struct {
 	AgentID       string `json:"agent_id"`
 	ReleaseDigest string `json:"release_digest"`
 	Tools         []Tool `json:"tools"`
+	// MaxSteps is the number of model steps that may offer tools; the caller sets it, there is no default here.
+	MaxSteps int `json:"max_steps"`
 }
 
 // Tool holds the frozen pins of one tool of the release.
@@ -76,7 +78,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 		}
 	}
 	if k == 0 {
-		return modelStep(1, exists)
+		return nextModelStep(1, exists, spec)
 	}
 	if latest.State != steps.StateSucceeded {
 		return stop(whyModelFailed)
@@ -86,6 +88,14 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 		return stop(whyModelUnreadable)
 	}
 
+	// The final step offers no tools: its text is the answer, and requests without text end the run.
+	// The flag is the frozen one, so a limit changed after the step was asked for decides nothing.
+	if latest.Final && len(res.Requests) > 0 {
+		if res.Text == "" {
+			return stop(whyMaxSteps)
+		}
+		res.Requests = nil
+	}
 	if len(res.Requests) > 0 {
 		for i, r := range res.Requests {
 			// Unfinished Operations were handled above: one that exists is settled.
@@ -98,7 +108,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 				return stop(whyKeyConflict)
 			}
 		}
-		return modelStep(k+1, exists)
+		return nextModelStep(k+1, exists, spec)
 	}
 	if res.Text == "" {
 		return stop(whyModelUnreadable)
@@ -114,15 +124,6 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 	default:
 		return stop(whyAnswerFailed)
 	}
-}
-
-// modelStep asks for model step k. Every model step up to the latest was counted, so a
-// key that exists already belongs to another capability: asking for it again would loop.
-func modelStep(k int, exists map[string]steps.Op) steps.Request {
-	if _, taken := exists[steps.ModelKey(k)]; taken {
-		return stop(whyKeyConflict)
-	}
-	return steps.Model{Key: steps.ModelKey(k), Step: k}
 }
 
 func stop(why string) steps.Stop { return steps.Stop{Code: steps.StopInternal, Why: why} }

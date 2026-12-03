@@ -22,10 +22,7 @@ import (
 // a dispatch was recorded, so process gives the claim back after every call; a commit that bumps
 // no fact sequence goes on in this pass, because the release would leave the run without a wake.
 func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
-	view := steps.Ledger{}
-	for _, o := range orderedOps(st) {
-		view.Ops = append(view.Ops, steps.Op{Key: o.Key, Capability: o.Capability, State: o.State, Attempt: o.Attempt, Result: o.Result})
-	}
+	view := reactView(st)
 	// A run whose answer was posted is done whatever its agent is now: the release reaches only
 	// tool calls, so the decision needs none, and a refusal that arrives now changes nothing.
 	if _, done := react.Next(view, react.Spec{}).(steps.Done); done {
@@ -133,4 +130,21 @@ func (e *Engine) complete(ctx context.Context, st *runState) error {
 		e.logReact(ctx, st.ID, "", "completed", "")
 	}
 	return err
+}
+
+// reactView is the ledger react.Next decides from. A model step carries the final flag frozen in
+// its stored input; an input that cannot be read leaves the flag false.
+func reactView(st *runState) steps.Ledger {
+	view := steps.Ledger{}
+	for _, o := range orderedOps(st) {
+		v := steps.Op{Key: o.Key, Capability: o.Capability, State: o.State, Attempt: o.Attempt, Result: o.Result}
+		if o.Capability == steps.CapModelStep {
+			var in stepInput
+			if json.Unmarshal(o.Input, &in) == nil {
+				v.Final = in.Final
+			}
+		}
+		view.Ops = append(view.Ops, v)
+	}
+	return view
 }

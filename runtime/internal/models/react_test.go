@@ -34,7 +34,7 @@ func releasedAgent() engine.Agent {
 		Digest: "sha256:release-digest", Variant: "stable", Provider: "azure", Model: "release-model",
 		Parameters: map[string]any{"temperature": 1.5}, SecretRef: "secret-ref-1",
 		Instructions: "You book tables.", Personality: "Be brief.", Strategy: steps.StrategyReact,
-		React: &react.Spec{AgentID: "agent-id-1", ReleaseDigest: "sha256:release-digest", Tools: []react.Tool{{
+		React: &react.Spec{AgentID: "agent-id-1", ReleaseDigest: "sha256:release-digest", MaxSteps: 10, Tools: []react.Tool{{
 			ServerID: "server-id-1", ServerVersionID: "server-version-1", Server: "calendar", Name: "add_entry",
 			ToolVersionID: "tool-version-1", TimeoutMS: 1000,
 		}}},

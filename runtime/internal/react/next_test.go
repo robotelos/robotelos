@@ -12,7 +12,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
-var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", Tools: []Tool{{
+var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", MaxSteps: 10, Tools: []Tool{{
 	ServerID: "srv-1", ServerVersionID: "srv-v1", Server: "calc", Name: "add",
 	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000,
 }}}
