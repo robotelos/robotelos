@@ -96,17 +96,22 @@ activities:
       verb: "Connect"
       short: "One conversation, followed from every device."
       title: "Interact everywhere."
-      text: "Follow one conversation from a browser, a phone and a terminal at once. Each client resumes where it stopped."
+      text: "Follow one conversation from a browser, a phone and a watch at once. Each client resumes where it stopped."
       url: "platform/#connect"
       visual:
         label: "one conversation"
         goal: { from: "Waiting", to: "Approved" }
         step: "Steps 1 to 3 of the dinner story: phone, laptop, phone."
-        rows:
-          - { text: "Phone: “Dinner with Anna tomorrow, Italian”", tag: "Phone", tone: info }
-          - { text: "Laptop at home: three options, pick one", tag: "Browser", tone: info }
-          - { text: "Phone: approve the booking, 2 people", tag: "Approve", tone: info }
-          - { text: "Every device reads the same record", tag: "Shared", tone: ok }
+        connect:
+          clients:
+            - { name: "Phone", kind: "phone", sends: [1, 3] }
+            - { name: "Laptop", kind: "laptop", sends: [2] }
+            - { name: "Watch", kind: "watch", sends: [] }
+          messages:
+            - { who: "Phone", short: "Dinner with Anna, Italian", text: "“Dinner with Anna tomorrow, Italian”" }
+            - { who: "Laptop", short: "Pick Piazza Verde, 7:30", text: "Picks Piazza Verde at 7:30 from three options" }
+            - { who: "Phone", short: "Approved ✓", text: "Approves the booking for two" }
+
     - key: operate
       verb: "Operate"
       short: "One control plane. Fleets out to the edge."
@@ -114,14 +119,17 @@ activities:
       text: "Roll out versions from one control plane to fleets in any region, data centre or site. Each fleet runs on its own and catches up when the link returns."
       url: "platform/#fleets"
       visual:
-        label: "fleets that run the dinner agent"
-        goal: { from: "Offline", to: "Caught up" }
+        label: "fleet sync"
+        goal: { from: "Rolling out", to: "All in sync" }
         step: "Step 5 of the dinner story: the link drops and returns."
-        rows:
-          - { text: "Control Plane: desired state v12", tag: "Desired" }
-          - { text: "eu-west pulled v12", tag: "In sync", tone: ok }
-          - { text: "Edge site loses its link and keeps running", tag: "Offline", tone: warn }
-          - { text: "Link returns, the edge catches up", tag: "Synced", tone: ok }
+        fleet:
+          old: "v11"
+          new: "v12"
+          nodes:
+            - { name: "eu-west" }
+            - { name: "us-east" }
+          edge: { name: "factory-edge", offline: "12 tasks done offline", back: "12 results uploaded" }
+
 thinking:
   kicker: "Learned from robotics and game AI"
   title: "Agents that pursue goals, not just prompts."

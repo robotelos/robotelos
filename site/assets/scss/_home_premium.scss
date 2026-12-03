@@ -1492,3 +1492,131 @@ html {
   .activity-progress i { animation: none !important; }
   #platform.is-tabbed .steps__step { transition: none; }
 }
+
+// ---------- Operate: fleet sync animation (partials/home/fleet-sync.html) ----------
+
+.activity-detail__visual .fleet {
+  --fl-line: rgba(165, 180, 252, 0.45);
+  display: grid;
+  gap: 0;
+  margin-top: 4px;
+
+  em { font-style: normal; }
+  &__cp { display: flex; justify-content: space-between; gap: 8px; padding: 8px 11px; border: 1px solid rgba(165, 180, 252, 0.5); border-radius: 7px; background: rgba(101, 88, 211, 0.22); font-size: 12.5px; b { font: 600 11px var(--robotelos-font-mono); color: var(--robotelos-periwinkle); } }
+  &__nodes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  &__node { display: grid; justify-items: center; }
+  &__line { position: relative; display: block; width: 2px; height: 30px; background: var(--fl-line);
+    s { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-decoration: none; padding: 0 3px; border-radius: 4px; background: #10162b; font-size: 11px; font-weight: 700; color: #fbbf6b; opacity: 0; }
+  }
+  &__pulse { position: absolute; left: 50%; top: 0; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--robotelos-periwinkle); box-shadow: 0 0 8px var(--robotelos-periwinkle); opacity: 0; }
+  &__pulse--req { width: 10px; height: 10px; margin-left: -5px; box-sizing: border-box; background: #10162b; border: 2px solid #fbbf6b; box-shadow: none; }
+  &__pulse--res { background: #2dd4bf; box-shadow: 0 0 8px #2dd4bf; }
+  &__node--edge &__line { background-image: none; }
+  &__box { display: grid; gap: 4px; width: 100%; padding: 8px; border: 1px solid #26304d; border-left: 3px solid rgba(20, 184, 166, 0.8); border-radius: 7px; background: #171d32; text-align: left; }
+  &__node--edge &__box { border-left-color: rgba(251, 191, 107, 0.85); }
+  &__name { font: 600 11px var(--robotelos-font-mono); color: #dfe3f0; overflow-wrap: anywhere; }
+  &__ver { display: grid; font: 600 12px var(--robotelos-font-mono); color: var(--robotelos-periwinkle); }
+  &__state { display: grid; font-size: 11px; color: #94a0ba; .is-ok { color: #2dd4bf; } .is-warn { color: #fbbf6b; } }
+  &__note { display: grid; min-height: 2.6em; font-size: 10.5px; line-height: 1.25; color: #94a0ba; }
+  &__caption { display: grid; margin: 12px 0 0 !important; min-height: 2.7em; font-size: 12.5px; color: #dfe3f0 !important; }
+  &__ver em, &__state em, &__note em, &__caption em { grid-area: 1 / 1; }
+
+  // Resting state (no animation, or panel not playing): everything has settled.
+  .w-to20, .w-to30, .w-to77, .w-30to65 { opacity: 0; }
+  .w-from20, .w-from65, .w-from77 { opacity: 1; }
+  &__caption .w-from65 { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-detail.is-tabbed .activity-detail__panel.is-active .fleet {
+    .w-to20, .w-from20, .w-to30, .w-30to65, .w-from65, .w-to77, .w-from77, .fleet__pulse, s { animation-duration: 8s; animation-fill-mode: both; animation-timing-function: linear; }
+    .w-to20 { animation-name: fl-to20; }
+    .w-from20 { animation-name: fl-from20; }
+    .w-to30 { animation-name: fl-to30; }
+    .w-30to65 { animation-name: fl-30to65; }
+    .w-from65 { animation-name: fl-from65; }
+    .w-to77 { animation-name: fl-to77; }
+    .w-from77 { animation-name: fl-from77; }
+    .fleet__node:not(.fleet__node--edge) .fleet__pulse--req { animation-name: fl-req-a; }
+    .fleet__node:not(.fleet__node--edge) .fleet__pulse--res { animation-name: fl-res-a; }
+    .fleet__node--edge .fleet__pulse--req { animation-name: fl-req-b; }
+    .fleet__node--edge .fleet__pulse--res { animation-name: fl-res-b; }
+  }
+}
+
+@keyframes fl-to20 { 0%, 19% { opacity: 1; } 20%, 100% { opacity: 0; } }
+@keyframes fl-from20 { 0%, 19% { opacity: 0; } 20%, 100% { opacity: 1; } }
+@keyframes fl-to30 { 0%, 29% { opacity: 1; } 30%, 100% { opacity: 0; } }
+@keyframes fl-30to65 { 0%, 29% { opacity: 0; } 30%, 64% { opacity: 1; } 65%, 100% { opacity: 0; } }
+@keyframes fl-from65 { 0%, 64% { opacity: 0; } 65%, 100% { opacity: 1; } }
+@keyframes fl-to77 { 0%, 76% { opacity: 1; } 77%, 100% { opacity: 0; } }
+@keyframes fl-from77 { 0%, 76% { opacity: 0; } 77%, 100% { opacity: 1; } }
+// Pull: the fleet asks (hollow ring travels up to the Control Plane), the Control Plane answers (solid dot travels down).
+@keyframes fl-req-a { 0%, 4% { top: 22px; opacity: 0; } 5% { opacity: 1; } 12% { top: 0; opacity: 1; } 13%, 100% { top: 0; opacity: 0; } }
+@keyframes fl-res-a { 0%, 13% { top: 0; opacity: 0; } 14% { opacity: 1; } 20% { top: 22px; opacity: 1; } 21%, 100% { top: 22px; opacity: 0; } }
+@keyframes fl-req-b { 0%, 63% { top: 22px; opacity: 0; } 64% { opacity: 1; } 70% { top: 0; opacity: 1; } 71%, 100% { top: 0; opacity: 0; } }
+@keyframes fl-res-b { 0%, 71% { top: 0; opacity: 0; } 72% { opacity: 1; } 77% { top: 22px; opacity: 1; } 78%, 100% { top: 22px; opacity: 0; } }
+
+// The Operate chip flips when the edge has caught up, not after the first rows.
+@media (prefers-reduced-motion: no-preference) {
+  .activity-detail.is-tabbed #activity-panel-operate.is-active .goal-chip i:first-child { animation-delay: 6.3s; }
+  .activity-detail.is-tabbed #activity-panel-operate.is-active .goal-chip i:last-child { animation-delay: 6.3s; }
+}
+
+// ---------- Connect: three clients, one record (partials/home/connect-sync.html) ----------
+
+.activity-detail__visual .conn {
+  display: grid;
+  margin-top: 4px;
+
+  em { font-style: normal; }
+  &__clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  &__client { display: grid; justify-items: center; }
+  &__screen { display: grid; gap: 5px; align-content: start; width: 100%; min-height: 78px; padding: 8px; border: 1px solid #3a4466; border-radius: 8px; background: #171d32; }
+  &__client--phone &__screen { width: 82%; border-radius: 14px; border-width: 2px; }
+  &__client--watch &__screen { width: 70%; border-radius: 18px; border-width: 3px; background: #0b1020; text-align: center; }
+  &__client--watch &__msg { font-size: 10.5px; }
+  &__top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  &__seq { display: grid; font: 700 10px var(--robotelos-font-mono); color: #2dd4bf; em { grid-area: 1 / 1; opacity: 0; } em:last-child { opacity: 1; } }
+  &__name { font: 600 10.5px var(--robotelos-font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: #94a0ba; }
+  &__msg { display: grid; font-size: 11.5px; line-height: 1.3; color: #dfe3f0; min-height: 3.9em; }
+  &__msg em, &__row { grid-area: 1 / 1; }
+  &__msg em { opacity: 0; }
+  &__msg em:last-child { opacity: 1; }
+  &__client--phone &__msg em { padding: 4px 7px; border-radius: 9px; background: rgba(101, 88, 211, 0.4); }
+  &__line { position: relative; display: block; width: 2px; height: 30px; background: rgba(165, 180, 252, 0.4); }
+  &__pulse { position: absolute; left: 50%; top: 0; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--robotelos-periwinkle); box-shadow: 0 0 8px var(--robotelos-periwinkle); opacity: 0; }
+
+  &__record { display: grid; gap: 5px; padding: 9px 11px; border: 1px solid rgba(165, 180, 252, 0.5); border-radius: 8px; background: rgba(101, 88, 211, 0.2); }
+  &__rhead { display: flex; justify-content: space-between; gap: 8px; margin: 0 !important; font: 600 10.5px var(--robotelos-font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--robotelos-periwinkle) !important; b { color: #2dd4bf; font-weight: 600; } }
+  &__row { margin: 0 !important; font-size: 12.5px; color: #dfe3f0 !important; b { color: var(--robotelos-periwinkle); font-weight: 600; } }
+}
+.activity-detail__visual .conn__record .conn__row { grid-area: auto; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .activity-detail.is-tabbed .activity-detail__panel.is-active .conn {
+    .conn__row, .conn__pulse { animation-duration: 8s; animation-fill-mode: both; animation-timing-function: linear; }
+    // One animation per message: it shows when the event arrives and fades out when the next one arrives.
+    .conn__ev { animation: cn-life calc(var(--d2) - var(--d1)) linear var(--d1) both; }
+    .conn__ev--last { animation: cn-show 0.3s ease var(--d1) both; }
+    .w-r1 { animation-name: cn-r1; }
+    .w-r2 { animation-name: cn-r2; }
+    .w-r3 { animation-name: cn-r3; }
+    @for $i from 1 through 3 {
+      .conn__pulse--dn#{$i} { animation-name: cn-dn-#{$i}; }
+      .conn__pulse--up#{$i} { animation-name: cn-up-#{$i}; }
+    }
+  }
+  .activity-detail.is-tabbed #activity-panel-connect.is-active .goal-chip i { animation-delay: 6.6s; }
+}
+
+@keyframes cn-show { from { opacity: 0; transform: scale(1.25); } to { opacity: 1; transform: none; } }
+@keyframes cn-life { 0% { opacity: 0; transform: scale(1.25); } 10% { opacity: 1; transform: none; } 94% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cn-r1 { 0%, 4% { opacity: 0; transform: translateY(6px); } 7%, 100% { opacity: 1; transform: none; } }
+@keyframes cn-r2 { 0%, 34% { opacity: 0; transform: translateY(6px); } 37%, 100% { opacity: 1; transform: none; } }
+@keyframes cn-r3 { 0%, 64% { opacity: 0; transform: translateY(6px); } 67%, 100% { opacity: 1; transform: none; } }
+@each $i, $s in (1: 5, 2: 35, 3: 65) {
+  // Sender: the message travels down from the client to the record. Others: it travels up from the record.
+  @keyframes cn-dn-#{$i} { 0%, #{$s}% { top: 0; opacity: 0; } #{$s + 1}% { opacity: 1; } #{$s + 5}% { top: 22px; opacity: 1; } #{$s + 6}%, 100% { top: 22px; opacity: 0; } }
+  @keyframes cn-up-#{$i} { 0%, #{$s + 5}% { top: 22px; opacity: 0; } #{$s + 6}% { opacity: 1; } #{$s + 11}% { top: 0; opacity: 1; } #{$s + 12}%, 100% { top: 0; opacity: 0; } }
+}

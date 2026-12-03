@@ -1,0 +1,33 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Fleet sync animation for the Operate panel. Input: home.yaml activities.items[].visual.fleet.
+Each state is a stacked span; CSS windows (home_premium.scss, .fleet) show them in turn while the panel is active.
+Without animation the final state shows: everything synced. */ -}}
+<div class="fleet" role="group" aria-label="Fleet sync: the Control Plane publishes {{ .new }}; {{ .edge.name }} goes offline, keeps running and catches up">
+  <div class="fleet__cp"><span>Control Plane</span><b>desired state {{ .new }}</b></div>
+  <div class="fleet__nodes">
+    {{- range .nodes }}
+    <div class="fleet__node">
+      <i class="fleet__line"><u class="fleet__pulse fleet__pulse--req"></u><u class="fleet__pulse fleet__pulse--res"></u></i>
+      <div class="fleet__box">
+        <span class="fleet__name">{{ .name }}</span>
+        <span class="fleet__ver"><em class="w-to20">{{ $.old }}</em><em class="w-from20">{{ $.new }}</em></span>
+        <span class="fleet__state"><em class="w-to20">Pulling {{ $.new }}</em><em class="w-from20 is-ok">In sync</em></span>
+      </div>
+    </div>
+    {{- end }}
+    {{- with .edge }}
+    <div class="fleet__node fleet__node--edge">
+      <i class="fleet__line"><u class="fleet__pulse fleet__pulse--req"></u><u class="fleet__pulse fleet__pulse--res"></u><s class="w-30to65" aria-hidden="true">✕</s></i>
+      <div class="fleet__box">
+        <span class="fleet__name">{{ .name }}</span>
+        <span class="fleet__ver"><em class="w-to77">{{ $.old }}</em><em class="w-from77">{{ $.new }}</em></span>
+        <span class="fleet__state"><em class="w-to30">Running</em><em class="w-30to65 is-warn">Offline</em><em class="w-from65 is-ok">Pulled</em></span>
+        <span class="fleet__note"><em class="w-30to65">{{ .offline }}</em><em class="w-from65">{{ .back }}</em></span>
+      </div>
+    </div>
+    {{- end }}
+  </div>
+  <p class="fleet__caption"><em class="w-to30">The Control Plane holds {{ .new }}. Each fleet asks for it and pulls it.</em><em class="w-30to65">The link drops. The edge keeps running on its own.</em><em class="w-from65">The link returns. The edge pulls {{ .new }} and catches up.</em></p>
+</div>

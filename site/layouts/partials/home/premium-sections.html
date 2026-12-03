@@ -140,11 +140,17 @@
           {{- with .goal }}
           <p class="activity-detail__goal"><span>Goal: {{ .name | default "Dinner with Anna" }}</span><b class="goal-chip"><i>{{ .from }}</i><i>{{ .to }}</i></b></p>
           {{- end }}
+          {{- with .fleet }}
+          {{ partial "home/fleet-sync.html" . }}
+          {{- else with .connect }}
+          {{ partial "home/connect-sync.html" . }}
+          {{- else }}
           <ul>
             {{- range .rows }}
             <li><span>{{ .text }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}">{{ .tag }}</b></li>
             {{- end }}
           </ul>
+          {{- end }}
           {{- with .step }}<a class="activity-detail__story" href="#demo">{{ . }} See it play →</a>{{ end }}
         </div>
         {{- end }}
