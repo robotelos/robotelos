@@ -24,8 +24,15 @@
 #      exactly the prefix `<name> <version> (commit <first 7 of the commit>, built `. A dirty build prints `dirty, `
 #      there (internal/version/version.go) and fails. <name> is robotelos for the CLI and the image name for an image.
 #   6. docker buildx imagetools inspect lists linux/amd64 and linux/arm64 for each image
+#   7. SBOM attestations: the platform digests of each image come from `docker buildx imagetools inspect <ref> --format
+#      '{{json .Manifest}}'` (parsed with jq; only linux/amd64 and linux/arm64 entries count, any other entry is ignored;
+#      exactly one of each). For each of the 12 platform digests `cosign verify-attestation --type spdxjson` with the
+#      same issuer and identity as above must print in-toto statements (JSON lines with a base64 `payload`) whose subject
+#      digest equals that platform digest, with `predicate.spdxVersion` and at least one entry in `predicate.packages`.
+#      jq and base64 are called by name; without jq the script fails (no other JSON parser is used).
 # UNVERIFIED until a real run: the asset download through the API, the SBOM names (GoReleaser default
-# <archive>.sbom.json), the Platform lines of imagetools inspect, and every cosign and attestation argument.
+# <archive>.sbom.json), the Platform lines of imagetools inspect, the JSON of `{{json .Manifest}}`, the output shape of
+# cosign verify-attestation, and every cosign and attestation argument.
 # Tested by scripts/release-smoke_test.sh (make release-scripts-test).
 set -uo pipefail
 
@@ -35,6 +42,7 @@ OIDC_ISSUER="https://token.actions.githubusercontent.com"
 IDENTITY_REGEXP='^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'
 ATTEST_REPO="robotelos/robotelos"
 ATTEST_SIGNER="robotelos/robotelos/.github/workflows/release.yml"
+PLATFORM_FILTER='.manifests[]? | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | "\(.platform.architecture) \(.digest)"'
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
 
@@ -188,6 +196,38 @@ main() {
     done
   done
   echo "release-smoke: ok: platforms"
+
+  # --- 7. SBOM attestations of each platform digest ---
+  command -v jq >/dev/null 2>&1 || fail "jq is not on PATH (it reads the manifest list and the attestations)"
+  local listing2 arch pd hex stmt payload n
+  for img in $IMAGES; do
+    ref="${DIGEST_REF[$img]}"
+    out="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>&1)" || fail "docker buildx imagetools inspect $ref --format failed: $out"
+    listing2="$(jq -r "$PLATFORM_FILTER" <<<"$out" 2>&1)" || fail "cannot read the manifest list of $ref: $listing2"
+    for arch in amd64 arm64; do
+      pd="$(awk -v a="$arch" '$1 == a { print $2; n++ } END { if (n != 1) exit 1 }' <<<"${listing2//$'\r'/}")" || fail "$ref does not list exactly one linux/$arch manifest"
+      [[ "$pd" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$ref lists a linux/$arch manifest with the digest '$pd'"
+      hex="${pd#sha256:}"
+      out="$(cosign verify-attestation --type spdxjson --certificate-oidc-issuer "$OIDC_ISSUER" --certificate-identity-regexp "$IDENTITY_REGEXP" "${ref%@*}@$pd")" ||
+        fail "cosign verify-attestation of ${ref%@*}@$pd (linux/$arch) failed"
+      n=0
+      while IFS= read -r line; do
+        line="${line%$'\r'}"
+        [ -n "$line" ] || continue
+        n=$((n + 1))
+        payload="$(jq -r '.payload // empty' <<<"$line" 2>/dev/null)" && [ -n "$payload" ] || fail "an attestation of $img linux/$arch has no payload"
+        stmt="$(base64 -d <<<"$payload" 2>/dev/null)" || fail "the payload of an attestation of $img linux/$arch is not base64"
+        jq -e --arg d "$hex" '[.subject[]?.digest.sha256] | index($d) != null' <<<"$stmt" >/dev/null 2>&1 ||
+          fail "the in-toto subject of the SBOM attestation of $img linux/$arch is not $pd"
+        jq -e '(.predicate.spdxVersion | type) == "string" and (.predicate.spdxVersion | length) > 0' <<<"$stmt" >/dev/null 2>&1 ||
+          fail "the SBOM attestation of $img linux/$arch has no predicate.spdxVersion"
+        jq -e '(.predicate.packages | type) == "array" and (.predicate.packages | length) > 0' <<<"$stmt" >/dev/null 2>&1 ||
+          fail "the SBOM attestation of $img linux/$arch has no entry in predicate.packages"
+      done <<<"$out"
+      [ "$n" -ge 1 ] || fail "no attestation printed for $img linux/$arch ($pd)"
+    done
+  done
+  echo "release-smoke: ok: SBOM attestations"
   echo "release-smoke: PASS: $tag"
 }
 

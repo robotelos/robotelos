@@ -17,6 +17,12 @@ trap 'rm -rf "$work"' EXIT
 require_filter_runner
 echo "release-smoke_test: filter runner branch: $FILTER_BRANCH"
 export FILTER_RUN_STR="${FILTER_RUN[*]}"
+# `go run` per call is slow: build the pinned gojq once.
+if [ "$FILTER_BRANCH" = "go run gojq" ]; then
+  gojq_exe="$work/gojq$(go env GOEXE)"
+  GOBIN="$work/gobin" go install "$GOJQ_PINNED" && mv "$work/gobin/gojq$(go env GOEXE)" "$gojq_exe" && FILTER_RUN_STR="$gojq_exe"
+  export FILTER_RUN_STR
+fi
 
 script="$here/release-smoke.sh"
 fakebin="$work/fakebin"
@@ -53,7 +59,26 @@ cat >"$fakebin/cosign" <<'FAKE'
 #!/usr/bin/env bash
 echo "cosign $*" >>"$FAKE_LOG"
 [ -z "${FAKE_FAIL_ON:-}" ] || [[ "cosign $*" != *"$FAKE_FAIL_ON"* ]] || { echo "cosign: failed" >&2; exit 1; }
+if [ "$1" = verify-attestation ]; then # one DSSE envelope per line; the in-toto statement is base64 in "payload"
+  ref="${@: -1}"
+  hex="${ref##*@sha256:}"
+  subject="$hex"
+  [ "${FAKE_ATT_MODE:-ok}" != wrongsubject ] || subject="$(printf '%064d' 0 | tr 0 f)"
+  spdx='"spdxVersion":"SPDX-2.3",'
+  [ "${FAKE_ATT_MODE:-ok}" != nospdx ] || spdx=""
+  packages='"packages":[{"name":"libc"}]'
+  [ "${FAKE_ATT_MODE:-ok}" != nopackages ] || packages='"packages":[]'
+  [ "${FAKE_ATT_MODE:-ok}" != nopackagesfield ] || packages='"files":[]'
+  [ "${FAKE_ATT_MODE:-ok}" != emptyout ] || exit 0
+  stmt="{\"_type\":\"https://in-toto.io/Statement/v0.1\",\"subject\":[{\"name\":\"x\",\"digest\":{\"sha256\":\"$subject\"}}],\"predicateType\":\"https://spdx.dev/Document\",\"predicate\":{$spdx$packages}}"
+  printf '{"payloadType":"application/vnd.in-toto+json","payload":"%s","signatures":[]}\n' "$(printf '%s' "$stmt" | base64 | tr -d '\n')"
+fi
 exit 0
+FAKE
+cat >"$fakebin/jq" <<'FAKE'
+#!/usr/bin/env bash
+# shellcheck disable=SC2086
+exec $FILTER_RUN_STR "$@"
 FAKE
 cat >"$fakebin/sha256sum" <<'FAKE'
 #!/usr/bin/env bash
@@ -89,6 +114,25 @@ if [ "$1" = run ]; then # docker run --rm <ref> --version
   exit 0
 fi
 if [ "$1 $2 $3" = "buildx imagetools inspect" ]; then
+  if [[ "$*" == *--format* ]]; then # the JSON of the index (platform digests)
+    ref="$4"
+    c="${ref##*@sha256:}"
+    c="${c:0:1}"
+    amd="sha256:$(printf "%063d" 0 | tr 0 a)$c"
+    arm="sha256:$(printf "%063d" 0 | tr 0 b)$c"
+    junk="sha256:$(printf "%064d" 0 | tr 0 "$c")"
+    m_amd="{\"digest\":\"$amd\",\"platform\":{\"architecture\":\"amd64\",\"os\":\"linux\"}}"
+    m_arm="{\"digest\":\"$arm\",\"platform\":{\"architecture\":\"arm64\",\"os\":\"linux\",\"variant\":\"v8\"}}"
+    m_att="{\"digest\":\"$junk\",\"platform\":{\"architecture\":\"unknown\",\"os\":\"unknown\"}}"
+    case "${FAKE_MANIFEST_MODE:-normal}" in
+      normal) list="$m_att,$m_amd,$m_arm" ;;
+      noarm) list="$m_att,$m_amd" ;;
+      *) list="$m_amd,$m_arm" ;;
+    esac
+    printf "{\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":[%s]}
+" "$list"
+    exit 0
+  fi
   printf 'Name:      %s\nMediaType: application/vnd.oci.image.index.v1+json\n\nManifests:\n' "${@: -1}"
   for p in $FAKE_PLATFORMS; do printf '  Name:      %s@sha256:1\n  Platform:  %s\n\n' "${@: -1}" "$p"; done
   exit 0
@@ -146,7 +190,7 @@ release() {
 reset_fakes() {
   export FAKE_PLATFORMS="linux/amd64 linux/arm64 linux/s390x"
   export FAKE_CLI_OUT="robotelos $FAKE_VERSION (commit $FAKE_COMMIT7, built 2026-12-03T00:00:00Z, go1.26.0)"
-  unset FAKE_FAIL_ON FAKE_DIRTY_IMAGE FAKE_RENAMED_IMAGE
+  unset FAKE_FAIL_ON FAKE_DIRTY_IMAGE FAKE_RENAMED_IMAGE FAKE_ATT_MODE FAKE_MANIFEST_MODE
 }
 run() {
   : >"$FAKE_LOG"
@@ -237,6 +281,8 @@ fails=(
   "FAKE_FAIL_ON=tar -xzf|extraction"
   "FAKE_FAIL_ON=docker run|docker run"
   "FAKE_FAIL_ON=imagetools inspect|inspect"
+  "FAKE_FAIL_ON=verify-attestation|SBOM attestation"
+  "FAKE_FAIL_ON=--format|platform digest listing"
 )
 for f in "${fails[@]}"; do
   reset_fakes
@@ -280,6 +326,35 @@ for p in "linux/amd64" "linux/arm64" "linux/arm64/v8 darwin/amd64" "linux/amd64-
 done
 FAKE_PLATFORMS="linux/arm64 linux/amd64" run robotelos/robotelos 1.2.3 "$commit"
 check "both platforms in any order pass" 0 "$code" "$out"
+
+# --- The SBOM attestations of both platform digests of each image ---
+for img in $images; do
+  ref="$(grep "/$img@" <<<"$good_digests")"
+  repo="${ref%@*}"
+  c="${ref##*@sha256:}"
+  c="${c:0:1}"
+  for l in a b; do
+    pd="sha256:$(printf "%063d" 0 | tr 0 "$l")$c"
+    has "docker buildx imagetools inspect $ref --format {{json .Manifest}}" || bad "no JSON inspect of $img"
+    has "cosign verify-attestation --type spdxjson --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp $id_regexp $repo@$pd" && pass "sbom: verify-attestation $img $pd" || bad "calls: $(grep verify-attestation "$FAKE_LOG" | grep "$img")"
+  done
+done
+[ "$(count "^cosign verify-attestation")" = 12 ] && pass "sbom: 12 verify-attestation calls" || bad "calls: $(count "^cosign verify-attestation")"
+reset_fakes
+release 1.2.3 true
+for mode in wrongsubject nospdx nopackages nopackagesfield emptyout; do
+  FAKE_ATT_MODE="$mode" run robotelos/robotelos 1.2.3 "$commit"
+  case "$mode" in
+    wrongsubject) want="subject" ;;
+    nospdx) want="spdxVersion" ;;
+    nopackages | nopackagesfield) want="packages" ;;
+    emptyout) want="no attestation" ;;
+  esac
+  check "SBOM attestation $mode: fails" 1 "$code" "$out" "$want"
+done
+FAKE_MANIFEST_MODE=noarm run robotelos/robotelos 1.2.3 "$commit"
+check "no linux/arm64 entry in the index JSON: fails" 1 "$code" "$out" "linux/arm64"
+reset_fakes
 
 # --- Inputs: nothing is called before they are valid ---
 for g in "" false yes True 1; do

@@ -255,6 +255,13 @@ jobs:
           while IFS= read -r ref; do
             cosign sign --yes "$ref"
           done < "$RUNNER_TEMP/digests.txt"
+      # Signed SPDX SBOMs: one cosign attestation per platform digest (ADR 0037 decision 21), made after the push and
+      # the signatures. Uses the permissions packages: write and id-token: write of this job (keyless).
+      # UNVERIFIED until the first run: the cosign attest flags, the syft registry: scheme and the ghcr credentials.
+      - name: Attest the SBOMs per platform digest
+        env:
+          IMAGE_DIGESTS: ${{ steps.digests.outputs.all }}
+        run: bash scripts/release-sbom.sh
       - name: Sign checksums.txt and attach the bundle to the draft
         env:
           GH_TOKEN: ${{ github.token }}

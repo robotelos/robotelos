@@ -83,6 +83,7 @@ release-scripts-test:
 	bash scripts/release-digests_test.sh
 	bash scripts/release-check-environment_test.sh
 	bash scripts/release-delete-draft_test.sh
+	bash scripts/release-sbom_test.sh
 	bash scripts/release-smoke_test.sh
 	bash scripts/release-promote_test.sh
 	bash scripts/install_test.sh
@@ -146,7 +147,7 @@ test-integration:
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
 # Install Robotelos with its two Helm charts on two kind clusters (control plane and prod data plane) and check it.
-# See deploy/helm/README.md. Needs Docker, kind, kubectl, helm and go.
+# See deploy/helm/README.md. Needs Docker, kind, kubectl, helm and go, and the images from `make release-snapshot`.
 # Lint and validate the Helm charts and check the separation of the namespaces; no cluster needed.
 helm-check:
 	scripts/helm-check.sh
