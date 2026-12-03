@@ -125,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
     # the time (about 8 minutes on a laptop, plus 2 for the floors).
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
