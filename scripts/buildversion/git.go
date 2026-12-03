@@ -16,15 +16,25 @@ import (
 )
 
 // collectFacts asks git in dir (the current directory when empty) for the Facts.
-func collectFacts(ctx context.Context, dir string) (Facts, error) {
+// With a tag, the version is that of the tag: git describe looks at that tag only, and Compute refuses the facts when the
+// tag is not on HEAD.
+func collectFacts(ctx context.Context, dir, tag string) (Facts, error) {
 	var f Facts
+	match := "v*"
+	if tag != "" {
+		// The tag is a glob for git describe: only a plain version tag may reach it.
+		if _, _, err := parseTag(tag); err != nil {
+			return f, err
+		}
+		match, f.Tag = tag, tag
+	}
 	shallow, err := gitOutput(ctx, dir, "rev-parse", "--is-shallow-repository")
 	if err != nil {
 		return f, err
 	}
 	f.Shallow = shallow == "true"
 
-	describe, err := gitOutput(ctx, dir, "describe", "--tags", "--match", "v*", "--long")
+	describe, err := gitOutput(ctx, dir, "describe", "--tags", "--match", match, "--long")
 	switch {
 	case err == nil:
 		f.Describe = describe
@@ -80,4 +90,13 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), errors.New(msg))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// listTags returns every tag that matches v*, one entry per tag.
+func listTags(ctx context.Context, dir string) ([]string, error) {
+	out, err := gitOutput(ctx, dir, "tag", "--list", "v*")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
 }

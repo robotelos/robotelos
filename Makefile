@@ -67,6 +67,20 @@ $(addprefix image-,$(APP_BINARIES)): image-%:
 GORELEASER_VERSION ?= v2.20.3
 # The environment GoReleaser reads (.goreleaser.yaml), shared by release-snapshot and release-check.
 RELEASE_ENV = export VERSION='$(VERSION)' COMMIT='$(COMMIT)' TREE_STATE='$(TREE_STATE)' DATE='$(DATE)' IMAGE_TAG_1='$(if $(strip $(IMAGE_TAGS)),$(word 1,$(IMAGE_TAGS)),$(subst +,-,$(VERSION)))' IMAGE_TAG_2='$(word 2,$(IMAGE_TAGS))' IMAGE_TAG_3='$(word 3,$(IMAGE_TAGS))' IMAGE_TAG_4='$(word 4,$(IMAGE_TAGS))'
+# Prints the values of RELEASE_ENV, one NAME=value line each; scripts/release-env_test.sh compares them with
+# `scripts/release-env.sh snapshot`, which gives the same values by the same mapping (plan R5.0).
+.PHONY: release-env-print
+release-env-print:
+	@set -e; \
+	$(RELEASE_ENV); \
+	printf '%s=%s\n' VERSION "$$VERSION" COMMIT "$$COMMIT" TREE_STATE "$$TREE_STATE" DATE "$$DATE" IMAGE_TAG_1 "$$IMAGE_TAG_1" IMAGE_TAG_2 "$$IMAGE_TAG_2" IMAGE_TAG_3 "$$IMAGE_TAG_3" IMAGE_TAG_4 "$$IMAGE_TAG_4"
+
+# The tests of the release scripts (scripts/release-env.sh, scripts/release-preflight.sh). Needs bash, git, go and make.
+.PHONY: release-scripts-test
+release-scripts-test:
+	bash scripts/release-env_test.sh
+	bash scripts/release-preflight_test.sh
+
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
 .PHONY: release-gate-test
 release-gate-test:

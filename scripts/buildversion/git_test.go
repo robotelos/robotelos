@@ -43,7 +43,7 @@ func newRepo(t *testing.T, commits int) string {
 
 func resultOf(t *testing.T, dir string) Result {
 	t.Helper()
-	f, err := collectFacts(t.Context(), dir)
+	f, err := collectFacts(t.Context(), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func resultOf(t *testing.T, dir string) Result {
 
 func TestCollectFactsWithoutATag(t *testing.T) {
 	dir := newRepo(t, 3)
-	f, err := collectFacts(t.Context(), dir)
+	f, err := collectFacts(t.Context(), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestCollectFactsIgnoresTagsThatAreNotVersions(t *testing.T) {
 func TestCollectFactsRefusesATagThatIsNotSemver(t *testing.T) {
 	dir := newRepo(t, 1)
 	git(t, dir, "tag", "v1.2")
-	f, err := collectFacts(t.Context(), dir)
+	f, err := collectFacts(t.Context(), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestCollectFactsUntrackedFilesCountEvenWhenGitConfigHidesThem(t *testing.T)
 func TestCollectFactsDetachedHeadHasNoBranch(t *testing.T) {
 	dir := newRepo(t, 2)
 	git(t, dir, "checkout", "-q", "--detach")
-	f, err := collectFacts(t.Context(), dir)
+	f, err := collectFacts(t.Context(), dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestShallowCloneFailsAndNamesFetchDepth(t *testing.T) {
 	src := newRepo(t, 3)
 	git(t, src, "tag", "v0.1.0")
 	dst := cloneShallow(t, src)
-	f, err := collectFacts(t.Context(), dst)
+	f, err := collectFacts(t.Context(), dst, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,65 @@ func TestCollectFactsOutsideARepositoryFails(t *testing.T) {
 	requireGit(t)
 	dir := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
-	if _, err := collectFacts(t.Context(), dir); err == nil {
+	if _, err := collectFacts(t.Context(), dir, ""); err == nil {
 		t.Fatal("no error outside a repository")
+	}
+}
+
+func TestCollectFactsWithTagPicksThatTagWhenTwoTagsShareACommit(t *testing.T) {
+	dir := newRepo(t, 2)
+	git(t, dir, "tag", "-a", "-m", "rc", "v0.1.0-rc.1")
+	git(t, dir, "tag", "v0.1.0")
+	for tag, want := range map[string]string{"v0.1.0": "0.1.0", "v0.1.0-rc.1": "0.1.0-rc.1"} {
+		f, err := collectFacts(t.Context(), dir, tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := Compute(f)
+		if err != nil || r.Version != want {
+			t.Fatalf("tag %s: %+v %v", tag, r, err)
+		}
+	}
+}
+
+func TestCollectFactsWithTagRefusesATagThatIsNotOnHead(t *testing.T) {
+	dir := newRepo(t, 1)
+	git(t, dir, "tag", "v0.1.0")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "more")
+	for _, tag := range []string{"v0.1.0", "v0.9.9"} {
+		f, err := collectFacts(t.Context(), dir, tag)
+		if err == nil {
+			_, err = Compute(f)
+		}
+		if err == nil || !strings.Contains(err.Error(), "tag "+tag+" is not on HEAD") {
+			t.Fatalf("tag %s: error %v", tag, err)
+		}
+	}
+}
+
+func TestCollectFactsWithTagRefusesWhatIsNotAVersionTag(t *testing.T) {
+	dir := newRepo(t, 1)
+	for _, tag := range []string{"0.1.0", "v*", "v1.2", "--all"} {
+		if _, err := collectFacts(t.Context(), dir, tag); err == nil || !strings.Contains(err.Error(), "Semantic Versioning") {
+			t.Fatalf("tag %q: error %v", tag, err)
+		}
+	}
+}
+
+func TestListTags(t *testing.T) {
+	dir := newRepo(t, 1)
+	git(t, dir, "tag", "v0.1.0")
+	git(t, dir, "tag", "-a", "-m", "rc", "v0.1.0-rc.1")
+	git(t, dir, "tag", "nightly")
+	tags, err := listTags(t.Context(), dir)
+	if err != nil || len(tags) != 2 {
+		t.Fatalf("tags %v err %v", tags, err)
+	}
+	empty := newRepo(t, 1)
+	if tags, err := listTags(t.Context(), empty); err != nil || len(tags) != 0 {
+		t.Fatalf("no tags: %v %v", tags, err)
+	}
+	if _, err := listTags(t.Context(), t.TempDir()); err == nil {
+		t.Fatal("outside a repository")
 	}
 }

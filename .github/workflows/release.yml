@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The release workflow (ADR 0037, plan R5.7). This file holds the part that can be tested before it is merged (task W7a):
+# the dry run, and the gate that requires a green ci and license run on the commit. The real release job (preflight,
+# the `release` environment, the tag, GoReleaser without --snapshot, signing, smoke test, publishing) is NOT built yet
+# (W7b). Every action is pinned by commit; the comment names the version, which is the one ci.yml uses.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release without the leading v, for example 0.1.0 or 0.1.0-rc.1"
+        required: true
+        type: string
+      dry_run:
+        description: "Build a snapshot and publish nothing (the real release is not built yet)"
+        required: true
+        type: boolean
+        default: true
+  # A pull request that changes a build file proves the dry run (scripts/release-gate.sh); it never releases.
+  pull_request:
+
+permissions: {}
+
+jobs:
+  # A snapshot release build with nothing published: the same steps as the job release-build of ci.yml. It runs on both
+  # triggers, has no `release` environment, no secret and no write permission.
+  dryrun:
+    name: dry run (snapshot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # A manual run always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      - name: Decide whether to build
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/release-gate.sh "$EVENT_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.build == 'true'
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        if: steps.gate.outputs.build == 'true'
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        if: steps.gate.outputs.build == 'true'
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - name: Check the GoReleaser configuration
+        if: steps.gate.outputs.build == 'true'
+        run: make release-check
+      - name: Snapshot release build
+        if: steps.gate.outputs.build == 'true'
+        run: make release-snapshot
+
+  # Only for a manual run. Requires that the commit is on main and that its ci and license runs succeeded (plan R5.2).
+  gate:
+    name: gate (main, ci and license green)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require the branch main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The release runs from refs/heads/main only; this run is on '$REF'. Start it from main."
+            exit 1
+          fi
+      # Only runs of the events `push` on main count: ci.yml and license.yml run on push to main only, and a run of a
+      # pull request is for another commit (the merge commit). The newest COMPLETED run must have succeeded; none, or a
+      # cancelled one, fails closed. license.yml cancels runs in progress when a newer push arrives, so an old commit
+      # can have only a cancelled run.
+      - name: Require a successful ci and license run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          failed=0
+          for workflow in ci.yml license.yml; do
+            runs="$(gh run list --workflow "$workflow" --branch main --event push --commit "$GITHUB_SHA" --limit 20 --json conclusion,status,url)" || {
+              echo "::error::Cannot list the runs of $workflow (gh run list failed)."
+              failed=1
+              continue
+            }
+            conclusion="$(jq -r '[.[] | select(.status == "completed")][0].conclusion // "none"' <<<"$runs")"
+            url="$(jq -r '[.[] | select(.status == "completed")][0].url // ""' <<<"$runs")"
+            echo "$workflow on $GITHUB_SHA: newest completed run: $conclusion $url"
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::No successful completed run of $workflow for $GITHUB_SHA on main (newest completed: $conclusion). If a flaky job failed, open the run and use 'Re-run failed jobs', then start this workflow again. If there is no completed run, or it was cancelled, push a new commit to main or re-run the run, and release from that commit."
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: not-built-yet
+        if: ${{ !inputs.dry_run }}
+        run: |
+          echo "::error::the real release job is not built yet (W7b)"
+          exit 1

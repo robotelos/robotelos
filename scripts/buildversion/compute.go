@@ -26,6 +26,7 @@ type Facts struct {
 	Commit     string    // full commit SHA (40 hex digits)
 	CommitTime time.Time // commit time of HEAD
 	Branch     string    // current branch, empty on a detached HEAD
+	Tag        string    // the tag the version was requested for (-tag); empty when the version follows HEAD
 }
 
 // Result is every value that is derived from the Facts.
@@ -69,6 +70,11 @@ func Compute(f Facts) (Result, error) {
 
 	var version string
 	exact, stable := false, false
+	if f.Tag != "" {
+		if f.NoTag || !strings.HasPrefix(f.Describe, f.Tag+"-0-g") {
+			return Result{}, fmt.Errorf("tag %s is not on HEAD", f.Tag)
+		}
+	}
 	switch {
 	case f.NoTag:
 		version = fmt.Sprintf("0.0.0-dev.%d+%s", f.Count, short)
@@ -191,4 +197,122 @@ func (r Result) MakeWords() string {
 		words = append(words, f.Key+"="+strings.ReplaceAll(f.Value, " ", ","))
 	}
 	return strings.Join(words, " ") + "\n"
+}
+
+// semver is a parsed Semantic Version without build metadata.
+type semver struct {
+	core [3]string
+	pre  []string // the dot separated pre-release identifiers; empty for a final version
+}
+
+// parseVersion parses a version without the leading v. Build metadata is refused: a release version has none.
+func parseVersion(version string) (semver, error) {
+	core, pre, err := parseTag("v" + version)
+	if err != nil {
+		return semver{}, err
+	}
+	v := semver{core: core}
+	if pre != "" {
+		v.pre = strings.Split(pre, ".")
+	}
+	return v, nil
+}
+
+// comparePrecedence orders two versions by the precedence rules of semver.org, section 11: it returns -1, 0 or 1.
+func comparePrecedence(a, b semver) int {
+	for i := range a.core {
+		if c := compareNumeric(a.core[i], b.core[i]); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case len(a.pre) == 0 && len(b.pre) == 0:
+		return 0
+	case len(a.pre) == 0:
+		return 1 // a final version is higher than any of its pre-releases
+	case len(b.pre) == 0:
+		return -1
+	}
+	for i := 0; i < len(a.pre) && i < len(b.pre); i++ {
+		if c := compareIdentifier(a.pre[i], b.pre[i]); c != 0 {
+			return c
+		}
+	}
+	return compareInt(len(a.pre), len(b.pre))
+}
+
+func compareInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// compareNumeric compares two digit strings without leading zeros, of any length (no overflow).
+func compareNumeric(a, b string) int {
+	if c := compareInt(len(a), len(b)); c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
+}
+
+// compareIdentifier compares two pre-release identifiers: numeric ones numerically, and lower than alphanumeric
+// ones; alphanumeric ones in ASCII order.
+func compareIdentifier(a, b string) int {
+	an, bn := isNumeric(a), isNumeric(b)
+	switch {
+	case an && bn:
+		return compareNumeric(a, b)
+	case an:
+		return -1
+	case bn:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+func isNumeric(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// notNewerError says that the version is not higher than an existing tag. It is not a failure to ask: the caller
+// maps it to its own exit status.
+type notNewerError struct{ msg string }
+
+func (e *notNewerError) Error() string { return e.msg }
+
+// checkNewerThanTags returns nil only when version is higher than every tag in tags except the tag v<version> itself
+// (a rerun after a half finished release must not be refused by its own tag). A tag that is not Semantic Versioning
+// fails closed with an ordinary error, not a notNewerError.
+func checkNewerThanTags(version string, tags []string) error {
+	v, err := parseVersion(version)
+	if err != nil {
+		return err
+	}
+	for _, tag := range tags {
+		if tag == "v"+version {
+			continue
+		}
+		core, pre, err := parseTag(tag)
+		if err != nil {
+			return err
+		}
+		other := semver{core: core}
+		if pre != "" {
+			other.pre = strings.Split(pre, ".")
+		}
+		// Equal precedence cannot happen for a different tag name (no build metadata, no leading zeros), but it would be refused too.
+		if comparePrecedence(v, other) <= 0 {
+			return &notNewerError{fmt.Sprintf("version %s is not higher than %s", version, tag)}
+		}
+	}
+	return nil
 }
