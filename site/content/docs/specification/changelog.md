@@ -25,6 +25,7 @@ Changes that add optional fields or event types, and that older clients can igno
 ## Additions within version 1
 
 - The discovery document may carry two optional fields, `environment` (`local`, `dev`, `stg` or `prod`) and `effects_mode` (`sandbox` or `real`). A server that does not set them leaves them out, which means it does not state them.
+- The request `trace` object may carry `baggage`, a W3C baggage string. A server reads only the member `robotelos.load.run.id` (see [Base protocol](/docs/specification/base-protocol/)). `trace.traceparent` is now optional, so a trace may carry only `baggage`. An older server that selects one whole trace per request may ignore the connection's `traceparent` for a request that has only `baggage`.
 
 ## Next steps
 

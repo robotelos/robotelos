@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -124,3 +125,42 @@ func (s *Server) observeStore() {
 }
 
 func attr(k attribute.Key, v string) attribute.KeyValue { return k.String(v) }
+
+// MergeTrace combines the trace of a request with the default trace of its connection. The
+// traceparent and its tracestate come together from the request when it has a traceparent, and
+// from the connection otherwise; a tracestate without a traceparent is dropped. Baggage comes
+// from the request only. It returns nil when nothing is left.
+func MergeTrace(req, conn *protocol.Trace) *protocol.Trace {
+	var out protocol.Trace
+	switch {
+	case req != nil && req.Traceparent != "":
+		out.Traceparent, out.Tracestate = req.Traceparent, req.Tracestate
+	case conn != nil && conn.Traceparent != "":
+		out.Traceparent, out.Tracestate = conn.Traceparent, conn.Tracestate
+	}
+	if req != nil {
+		out.Baggage = req.Baggage
+	}
+	if out == (protocol.Trace{}) {
+		return nil
+	}
+	return &out
+}
+
+// runIDOf returns the load run id carried by a baggage string. Only the member
+// protocol.RunIDBaggageKey is read, and only a valid value counts; a string that is too long,
+// malformed or without the member yields false, and the call goes on.
+func runIDOf(bag string) (string, bool) {
+	if bag == "" || len(bag) > protocol.MaxBaggageBytes {
+		return "", false
+	}
+	b, err := baggage.Parse(bag)
+	if err != nil {
+		return "", false
+	}
+	m := b.Member(protocol.RunIDBaggageKey)
+	if m.Key() == "" || !protocol.ValidRunID(m.Value()) {
+		return "", false
+	}
+	return m.Value(), true
+}
