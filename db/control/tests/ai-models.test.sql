@@ -15,7 +15,7 @@
 
 BEGIN;
 
-SELECT plan(65);
+SELECT plan(74);
 
 -- Structure --------------------------------------------------------------------------------------
 
@@ -122,6 +122,42 @@ SELECT lives_ok(
      VALUES ('00000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1',
              3, 'openai', 'gpt-4.1', 'secret://models/00000000-0000-0000-0000-0000000000c1') $$,
   'a reference to a secret is stored');
+-- A local Ollama server takes no credential (migration 20261203090000): provider ollama pairs with auth strategy none,
+-- and nothing else does.
+SELECT lives_ok(
+  $$ INSERT INTO ai_model_versions (id, ai_model_id, account_id, version, provider, provider_model_id, auth_strategy)
+     VALUES ('00000000-0000-0000-0000-0000000000d9', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1',
+             4, 'ollama', 'llama3', 'none') $$,
+  'an ollama model with no credential is stored');
+SELECT is((SELECT secret_ref FROM ai_model_versions WHERE id = '00000000-0000-0000-0000-0000000000d9'), NULL,
+  'a none model holds no secret reference');
+SELECT throws_ok(
+  $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id, auth_strategy, secret_ref)
+     VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 5, 'ollama', 'llama3', 'none',
+             'secret://models/00000000-0000-0000-0000-0000000000c1') $$,
+  '23514', NULL, 'a none model with a secret reference is refused');
+SELECT throws_ok(
+  $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id, auth_strategy)
+     VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 5, 'openai', 'x', 'none') $$,
+  '23514', NULL, 'auth strategy none is refused for a provider other than ollama');
+SELECT throws_ok(
+  $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id, auth_strategy)
+     VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 5, 'ollama', 'llama3', 'api_key') $$,
+  '23514', NULL, 'an ollama model with an api_key is refused');
+SELECT throws_ok(
+  $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id)
+     VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 5, 'ollama', 'llama3') $$,
+  '23514', NULL, 'an ollama model that takes the api_key default is refused');
+SELECT throws_ok(
+  $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id, auth_strategy)
+     VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000b1', 5, 'ollama', 'llama3', 'oauth') $$,
+  '23514', NULL, 'an ollama model with oauth is refused');
+SELECT is((SELECT count(*)::int FROM pg_constraint WHERE conrelid = 'ai_model_versions'::regclass
+            AND conname IN ('ai_model_versions_provider_check', 'ai_model_versions_auth_strategy_check')), 0,
+  'the unnamed inline provider and auth strategy checks are gone');
+SELECT is((SELECT count(*)::int FROM pg_constraint WHERE conrelid = 'ai_model_versions'::regclass
+            AND conname IN ('ai_model_versions_provider_valid', 'ai_model_versions_auth_strategy_valid', 'ai_model_versions_none_pairs_ollama')), 3,
+  'the provider, auth strategy and pairing checks exist');
 SELECT throws_ok(
   $$ INSERT INTO ai_model_versions (ai_model_id, account_id, version, provider, provider_model_id)
      VALUES ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b1', 2, 'openai', 'x') $$,
@@ -166,7 +202,7 @@ SELECT is_empty('SELECT 1 FROM ai_model_versions', 'without an account the appli
 SELECT set_config('robotelos.account_id', '00000000-0000-0000-0000-0000000000b1', true);
 SELECT set_config('robotelos.user_id', '00000000-0000-0000-0000-0000000000a1', true);
 SELECT results_eq('SELECT name::text FROM ai_models', $$ VALUES ('gpt'::text) $$, 'account one sees only its own model');
-SELECT is((SELECT count(*)::int FROM ai_model_versions), 3, 'account one sees only its own versions');
+SELECT is((SELECT count(*)::int FROM ai_model_versions), 4, 'account one sees only its own versions');
 
 SELECT lives_ok(
   $$ INSERT INTO ai_models (id, account_id, name, model_type)

@@ -91,5 +91,6 @@
   "project": "Projekt-ID",
   "customHeaders": "Benutzerdefinierte Header",
   "customHeadersHint": "Fügen Sie benutzerdefinierte Header für die Gateway-Authentifizierung hinzu",
-  "addHeader": "Header hinzufügen"
+  "addHeader": "Header hinzufügen",
+  "noCredentialNote": "Ollama braucht keine Zugangsdaten. Die Serveradresse kommt aus der Gateway-Konfiguration, daher gibt es hier keine URL einzugeben."
 }

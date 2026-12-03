@@ -9,16 +9,18 @@ export const AiModelProviderSchema = z.enum([
   'aws',
   'huggingface',
   'cohere',
+  'ollama',
 ]);
 export const AiModelAuthStrategySchema = z.enum([
   'api_key',
   'iam',
   'service_account',
   'oauth',
+  'none',
 ]);
 export const AiModelTypeSchema = z.enum(['chat', 'embedding', 'image']);
 
-export const AiModelSchema = z.object({
+const AiModelBaseSchema = z.object({
   name: z
     .string()
     .min(1, 'Name is required')
@@ -51,10 +53,24 @@ export const AiModelSchema = z.object({
   capabilities: z.array(z.enum(MODEL_CAPABILITIES)).prefault([]),
 });
 
+/**
+ * The strategy 'none' (no credential) is valid only with ollama, and ollama only with 'none':
+ * the same rule the Control API enforces.
+ */
+function pairsProviderWithStrategy(m: { provider: string; auth_strategy: string }) {
+  return (m.provider === 'ollama') === (m.auth_strategy === 'none');
+}
+const PAIRING_MESSAGE = {
+  message: 'Auth strategy none is valid only with the ollama provider, and ollama only with none',
+  path: ['auth_strategy'],
+};
+
+export const AiModelSchema = AiModelBaseSchema.refine(pairsProviderWithStrategy, PAIRING_MESSAGE);
+
 export type AiModel = z.infer<typeof AiModelSchema>;
 
-export const WriteAiModelSchema = AiModelSchema.extend({
+export const WriteAiModelSchema = AiModelBaseSchema.extend({
   id: z.string().guid().optional(),
-});
+}).refine(pairsProviderWithStrategy, PAIRING_MESSAGE);
 
 export type WriteAiModel = z.infer<typeof WriteAiModelSchema>;
