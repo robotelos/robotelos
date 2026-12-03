@@ -502,7 +502,7 @@ func TestAFileNamedLikeAnAccountEntryIsReadAsAFile(t *testing.T) {
 	f := &fakeAccount{id: "acct-1"}
 	job := filepath.Join(t.TempDir(), "job")
 	args := userArgs(t, url, mixedSpecs(t), modelFlags("--job-dir", job, "--user-seed", "7", "--persona", "./account:x")...)
-	if code, out := m.runAccount(f, args...); code != 1 {
+	if code, out := m.runAccount(f, args...); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	if len(f.calls) != 0 {
