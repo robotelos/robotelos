@@ -28,6 +28,10 @@ type Tool struct {
 	ToolVersionID   string `json:"tool_version_id"`
 	ReadOnly        bool   `json:"read_only"`
 	TimeoutMS       int64  `json:"timeout_ms"`
+	// InputSchema and Description are what the model is offered. The release does not carry them
+	// yet: task 11 fills them.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	Description string          `json:"description,omitempty"`
 }
 
 // Why codes of a stop.

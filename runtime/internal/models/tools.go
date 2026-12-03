@@ -54,9 +54,12 @@ type ToolModelRequest struct {
 	Messages []Message      `json:"messages,omitempty"`
 	Tools    []ToolSpec     `json:"tools"`
 	History  []ToolExchange `json:"history,omitempty"`
+	// NoTools asks for an answer: no tool is offered. The specs of Tools still check and replay History.
+	NoTools bool `json:"no_tools,omitempty"`
 }
 
-// ToolModelResponse contains either model text or tool requests, never both by design.
+// ToolModelResponse holds the model text, the tool requests, or both: a model may say something and ask
+// for a tool in one answer.
 type ToolModelResponse struct {
 	Text     string     `json:"text,omitempty"`
 	Requests []ToolCall `json:"requests,omitempty"`
@@ -79,6 +82,7 @@ type toolStep struct {
 	messages   []*ai.Message
 	digest     string
 	round      int
+	noTools    bool
 }
 
 // prepareTools builds the request of a step. An error means that nothing was sent.
@@ -87,7 +91,7 @@ func (m *Models) prepareTools(req ToolModelRequest) (toolStep, error) {
 		return toolStep{}, err
 	}
 	toolByName := make(map[string]ToolSpec, len(req.Tools))
-	toolRefs := make([]ai.ToolRef, 0, len(req.Tools))
+	var toolRefs []ai.ToolRef
 	for _, spec := range req.Tools {
 		if spec.ID == "" || spec.Name == "" {
 			return toolStep{}, errors.New("models: tool id and name are required")
@@ -103,6 +107,9 @@ func (m *Models) prepareTools(req ToolModelRequest) (toolStep, error) {
 			return toolStep{}, fmt.Errorf("models: tool %q schema: %w", spec.Name, err)
 		}
 		toolByName[spec.Name] = spec
+		if req.NoTools {
+			continue
+		}
 		// The callback is intentionally unreachable for RequestTools: the generation
 		// option below returns requests instead of executing registered tool actions.
 		toolRefs = append(toolRefs, ai.NewTool[any, any](spec.Name, spec.Description,
@@ -120,12 +127,13 @@ func (m *Models) prepareTools(req ToolModelRequest) (toolStep, error) {
 		Messages []Message      `json:"messages,omitempty"`
 		Prompt   string         `json:"prompt"`
 		History  []ToolExchange `json:"history,omitempty"`
-	}{req.Messages, req.Prompt, req.History})
+		NoTools  bool           `json:"no_tools,omitempty"`
+	}{req.Messages, req.Prompt, req.History, req.NoTools})
 	if err != nil {
 		return toolStep{}, fmt.Errorf("models: encode the ReAct conversation: %w", err)
 	}
 	digest := requestDigest(m.cfg.DigestKey, m.cfg.ReAct, req.System, string(conversation), req.Tools)
-	return toolStep{toolByName: toolByName, toolRefs: toolRefs, messages: messages, digest: digest, round: len(req.History)}, nil
+	return toolStep{toolByName: toolByName, toolRefs: toolRefs, messages: messages, digest: digest, round: len(req.History), noTools: req.NoTools}, nil
 }
 
 // sendTools asks the ReAct model once. On Azure it goes through the plugin that never retries.
@@ -159,18 +167,25 @@ func (m *Models) sendTools(ctx context.Context, step toolStep) (ToolModelRespons
 	if resp == nil {
 		return ToolModelResponse{}, fmt.Errorf("models: ReAct step with %s returned no response", m.cfg.ReAct.Name)
 	}
-	return m.normalizeToolResponse(resp, step.toolByName, step.round)
+	return m.normalizeToolResponse(resp, step)
 }
 
-func (m *Models) normalizeToolResponse(resp *ai.ModelResponse, toolByName map[string]ToolSpec, round int) (ToolModelResponse, error) {
+func (m *Models) normalizeToolResponse(resp *ai.ModelResponse, step toolStep) (ToolModelResponse, error) {
 	parts := resp.ToolRequests()
 	if len(parts) == 0 {
 		return ToolModelResponse{Text: resp.Text()}, nil
 	}
-	result := ToolModelResponse{Requests: make([]ToolCall, 0, len(parts))}
+	result := ToolModelResponse{Text: resp.Text(), Requests: make([]ToolCall, 0, len(parts))}
 	seenCallIDs := make(map[string]struct{}, len(parts))
 	for i, part := range parts {
-		call, err := m.validateToolRequest(part, toolByName, round, i)
+		var call ToolCall
+		var err error
+		if step.noTools {
+			// Nothing was offered: a request is not checked against the tools, the caller decides what it means.
+			call, err = unvalidatedToolRequest(part, step.toolByName, step.round, i)
+		} else {
+			call, err = m.validateToolRequest(part, step.toolByName, step.round, i)
+		}
 		if err != nil {
 			return ToolModelResponse{}, err
 		}
@@ -181,6 +196,29 @@ func (m *Models) normalizeToolResponse(resp *ai.ModelResponse, toolByName map[st
 		result.Requests = append(result.Requests, call)
 	}
 	return result, nil
+}
+
+// unvalidatedToolRequest returns a request of the model as it is, with the id of the tool when the name is known.
+func unvalidatedToolRequest(part *ai.Part, toolByName map[string]ToolSpec, round, partIndex int) (ToolCall, error) {
+	if part == nil || part.ToolRequest == nil {
+		return ToolCall{}, errors.New("models: Genkit returned an empty tool request")
+	}
+	request := part.ToolRequest
+	input, err := json.Marshal(request.Input)
+	if err != nil {
+		return ToolCall{}, fmt.Errorf("models: encode input for tool %q: %w", request.Name, err)
+	}
+	return ToolCall{CallID: callIDOf(request, round, partIndex), ToolID: toolByName[request.Name].ID, Name: request.Name, Input: input}, nil
+}
+
+// callIDOf is the id the provider gave the call. Ollama omits provider call ids, so the id is relative to
+// the round and the position: it is stable when a model step is reconstructed, and durable operation
+// identity remains owned by the engine.
+func callIDOf(request *ai.ToolRequest, round, partIndex int) string {
+	if request.Ref != "" {
+		return request.Ref
+	}
+	return fmt.Sprintf("tool-call-%d-%d", round, partIndex)
 }
 
 func decodeToolSchema(raw json.RawMessage) (map[string]any, error) {
@@ -286,12 +324,5 @@ func (m *Models) validateToolRequest(part *ai.Part, toolByName map[string]ToolSp
 	if issues := inputschema.Validate(schema, input); len(issues) != 0 {
 		return ToolCall{}, fmt.Errorf("models: Genkit returned invalid input for tool %q: %v", request.Name, issues)
 	}
-	callID := request.Ref
-	if callID == "" {
-		// Ollama omits provider call ids. This execution-relative id is stable
-		// when a model step is reconstructed; durable operation identity remains
-		// owned by the engine.
-		callID = fmt.Sprintf("tool-call-%d-%d", round, partIndex)
-	}
-	return ToolCall{CallID: callID, ToolID: spec.ID, Name: spec.Name, Input: input}, nil
+	return ToolCall{CallID: callIDOf(request, round, partIndex), ToolID: spec.ID, Name: spec.Name, Input: input}, nil
 }

@@ -171,3 +171,21 @@ type ToolOutput struct {
 	IsError bool   `json:"is_error,omitempty"`
 	Text    string `json:"text"`
 }
+
+// ParseToolKey returns the model step number k and the call number i of a tool key m<k>/t<i>. Calls are
+// ordered by these numbers: as strings, m10/t0 sorts before m2/t0.
+func ParseToolKey(key string) (k, i int, ok bool) {
+	model, call, found := strings.Cut(key, "/t")
+	if !found {
+		return 0, 0, false
+	}
+	k, ok = ParseModelKey(model)
+	if !ok {
+		return 0, 0, false
+	}
+	i, err := strconv.Atoi(call)
+	if err != nil || i < 0 || key != ToolKey(k, i) {
+		return 0, 0, false
+	}
+	return k, i, true
+}

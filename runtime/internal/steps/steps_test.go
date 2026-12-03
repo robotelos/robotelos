@@ -59,3 +59,14 @@ func TestToolOutputKeepsTheShapeOfAToolResult(t *testing.T) {
 		}
 	}
 }
+
+func TestParseToolKey(t *testing.T) {
+	if k, i, ok := ParseToolKey(ToolKey(12, 3)); !ok || k != 12 || i != 3 {
+		t.Errorf("ParseToolKey(m12/t3) = %d, %d, %v", k, i, ok)
+	}
+	for _, key := range []string{"", "m1", "m0/t0", "m1/t", "m1/t-1", "m1/t01", "m01/t0", "m1/x0", "r/say/m1", "m1/t0/t1", "x1/t0"} {
+		if k, i, ok := ParseToolKey(key); ok {
+			t.Errorf("ParseToolKey(%q) = %d, %d, true", key, k, i)
+		}
+	}
+}

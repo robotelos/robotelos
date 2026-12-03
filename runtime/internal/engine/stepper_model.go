@@ -82,8 +82,12 @@ type ToolRequest struct {
 
 // ToolResult is the settled result of one tool call, as the model asked for it.
 type ToolResult struct {
-	CallID  string
-	Name    string
-	IsError bool
-	Text    string
+	CallID string
+	Name   string
+	// Input are the arguments of the call, as the stored Operation holds them.
+	Input json.RawMessage
+	// Step and Index are the numbers of the key m<Step>/t<Index> of the call.
+	Step, Index int
+	IsError     bool
+	Text        string
 }

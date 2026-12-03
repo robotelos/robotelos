@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
@@ -23,7 +24,7 @@ func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke)
 }
 
 // toolResultsOf reads the settled tool calls a model step follows. Their digests are covered by the
-// step input already; the text is read from the stored results. An Operation that is no tool call
+// step input already; the text is read from the stored results. They are returned in the numeric order of their keys. An Operation that is no tool call
 // or has no readable result is left out: the model is never given what was not recorded.
 func toolResultsOf(st *runState, after []settled) ([]ToolResult, error) {
 	var out []ToolResult
@@ -40,7 +41,18 @@ func toolResultsOf(st *runState, after []settled) ([]ToolResult, error) {
 		if err := json.Unmarshal(o.Result, &res); err != nil {
 			return nil, fmt.Errorf("decode the result of %s: %w", o.Key, err)
 		}
-		out = append(out, ToolResult{CallID: in.CallID, Name: in.Tool.Name, IsError: res.IsError, Text: res.Text})
+		k, i, ok := steps.ParseToolKey(o.Key)
+		if !ok {
+			return nil, fmt.Errorf("the key %s of a tool call is unreadable", o.Key)
+		}
+		out = append(out, ToolResult{CallID: in.CallID, Name: in.Tool.Name, Input: in.Arguments, Step: k, Index: i, IsError: res.IsError, Text: res.Text})
 	}
+	// The keys are ordered by their numbers: as strings, m10 sorts before m2.
+	sort.SliceStable(out, func(a, b int) bool {
+		if out[a].Step != out[b].Step {
+			return out[a].Step < out[b].Step
+		}
+		return out[a].Index < out[b].Index
+	})
 	return out, nil
 }
