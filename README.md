@@ -228,3 +228,5 @@ Robotelos is available under the Apache License, version 2.0. See [LICENSE](LICE
 ## Citing Robotelos
 
 For academic work, use the GitHub **Cite this repository** action, which reads [CITATION.cff](CITATION.cff). The project metadata includes the citation details.
+
+<!-- ci skip-path test, not for merge -->
