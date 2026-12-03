@@ -129,7 +129,7 @@ This page lists the facts of the scenario test commands. For steps, start with [
 | 5 | The run was cancelled. |
 | 6 | Another runner holds the job directory. |
 
-Never read 0 as success unless you also read the printed summary. A run with a baseline that has an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a spec, a regression or a budget also failed.
+Never read 0 as success unless you also read the printed summary. A run with a baseline that has an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a regression or a failed budget is found as well.
 
 | Command | Codes |
 |---|---|

@@ -104,7 +104,7 @@ An attempt that has an `intent.json` and no `attempt.json` was started, and the 
 
 - A trial with an `UNKNOWN` attempt is `UNKNOWN` in `result.json`, whatever a later attempt finds. A retry is stored in its own directory and does not clear the old attempt.
 - Resume runs the trial again only if the target states that its effects are a sandbox, the attempt's deadline has passed, and the old conversation could be closed or its effects attributed to it. Otherwise the message says `stays UNKNOWN`, with the reason.
-- A job with an `UNKNOWN` trial never exits 0. It exits 4, or 1 when a spec failed beyond the tolerance, a regression was found, or a budget ceiling was exceeded. Do not report it as passed.
+- A job with an `UNKNOWN` trial never exits 0. It exits 4. It exits 1 instead when a spec failed (with a baseline: when a regression was found), or a budget ceiling was exceeded. Do not report it as passed.
 
 ## Grade a job again
 
@@ -142,7 +142,7 @@ A baseline is an earlier report written with `--out`. Give it to a later run:
   --job-dir "$job" --baseline baseline.json
 ```
 
-The run prints `no regression against the baseline` or one `REGRESSION: ...` line per finding. A regression gives exit code 1. A run with an `UNKNOWN` trial never gives exit code 0, whatever the baseline says. It gives 4, or 1 when a regression was also found. A baseline of a cancelled run is refused.
+The run prints `no regression against the baseline` or one `REGRESSION: ...` line per finding. A regression gives exit code 1. A run with an `UNKNOWN` trial never gives exit code 0, whatever the baseline says. It gives 4, or 1 when a regression was found or a budget ceiling was exceeded. A baseline of a cancelled run is refused.
 
 To keep reports instead of naming files, use a store. A store keeps every report under a suite name, the profile with the environment, and the channel:
 
