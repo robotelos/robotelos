@@ -32,6 +32,13 @@ func reactAgent(tools ...react.Tool) engine.Agent {
 	}
 }
 
+// reactAgentWithLimit is reactAgent with a step limit of n.
+func reactAgentWithLimit(n int, tools ...react.Tool) engine.Agent {
+	a := reactAgent(tools...)
+	a.React.MaxSteps = n
+	return a
+}
+
 // reactEngine is an engine process that can run react: the platform's report, conversation.say,
 // the restaurant and the given step model, which may be nil.
 func (w *world) reactEngine(owner string, hooks engine.Hooks, sm engine.StepModel, configure ...func(*engine.Config)) *engine.Engine {
