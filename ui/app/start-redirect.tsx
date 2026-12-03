@@ -40,7 +40,7 @@ export function StartRedirect({ fallback }: { fallback: ReactNode }) {
         if (meResponse.ok && listResponse.ok) {
           const account = startAccount((await meResponse.json()) as Me, (await listResponse.json()) as Accounts);
           if (account && active) {
-            window.location.replace('/home');
+            window.location.replace(`/workspace/${account}/deployments`);
             return;
           }
         }

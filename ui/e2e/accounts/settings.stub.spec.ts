@@ -14,7 +14,7 @@ test("the project settings show the name and what identifies the project, and sa
   await expect(page.getByLabel("Project name")).toHaveValue("Northwind");
   await expect(page.getByLabel("Project name")).toHaveAttribute("readonly", "");
   await expect(page.getByRole("button", { name: "Update Project" })).toBeDisabled();
-  await expect(page.getByText("Renaming a Project is not available yet.")).toBeVisible();
+  await expect(page.getByText("Projects cannot be renamed yet. The name is fixed when the project is created.")).toBeVisible();
   await expect(page.locator("[data-test=project-slug]")).toHaveText("northwind");
   await expect(page.locator("[data-test=project-id]")).toHaveText(ACCOUNT);
 });
@@ -36,7 +36,7 @@ test("the personal settings are reached from the profile menu", async ({ page })
   await page.getByTestId("account-dropdown-settings").click();
   await page.goto(`/workspace/${PERSONAL}/settings/account`);
   await expect(page.getByTestId("account-display-name")).toHaveValue("Alex Example");
-  await expect(page.getByText("Choose your preferred language")).toBeVisible();
+  await expect(page.getByText("Pick the language of the interface")).toBeVisible();
 });
 
 test("in German", async ({ page, context, baseURL }) => {
@@ -44,8 +44,8 @@ test("in German", async ({ page, context, baseURL }) => {
   await stub(page);
   await page.goto(`/workspace/${ACCOUNT}/settings`);
   await expect(page.getByLabel("Projektname")).toHaveValue("Northwind");
-  await expect(page.getByText("Ein Projekt kann noch nicht umbenannt werden.")).toBeVisible();
+  await expect(page.getByText("Projekte lassen sich noch nicht umbenennen. Der Name wird beim Anlegen festgelegt.")).toBeVisible();
   await page.goto(`/workspace/${PERSONAL}/settings/account`);
   await expect(page.getByTestId("account-display-name")).toHaveValue("Alex Example");
-  await expect(page.getByText("Wählen Sie Ihre bevorzugte Sprache")).toBeVisible();
+  await expect(page.getByText("Wählen Sie die Sprache der Oberfläche")).toBeVisible();
 });

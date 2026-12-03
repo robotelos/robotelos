@@ -98,7 +98,7 @@ func TestInstallCanaryIsReadyWithItsSplit(t *testing.T) {
 	}
 	s.must(http.MethodPost, base+"/agents", map[string]any{"name": "canary-" + suffix, "spec": map[string]any{"model_version_id": modelVersion}}, &created)
 	agent := base + "/agents/" + created.Agent.ID
-	s.must(http.MethodPost, agent+"/versions", map[string]any{"expected_revision": 0}, nil)
+	s.must(http.MethodPost, agent+"/releases", map[string]any{"expected_revision": 0}, nil)
 	rollout := agent + "/environments/dev/rollout"
 	pointer := func() string {
 		return installDataSQL(t, installControlContext, fmt.Sprintf(
@@ -108,7 +108,7 @@ func TestInstallCanaryIsReadyWithItsSplit(t *testing.T) {
 	s.must(http.MethodPut, rollout, map[string]any{"spec": map[string]any{"version": 1}}, nil)
 	installReady(s, rollout, "v1")
 
-	// A second version: a version is created only when the draft changed.
+	// A second release: a release is created only when the draft changed.
 	var draft struct {
 		Revision string `json:"revision"`
 	}
@@ -116,7 +116,7 @@ func TestInstallCanaryIsReadyWithItsSplit(t *testing.T) {
 	s.must(http.MethodPut, agent+"/draft", map[string]any{
 		"expected_revision": draft.Revision, "spec": map[string]any{"model_version_id": modelVersion, "temperature": 0.3},
 	}, &draft)
-	s.must(http.MethodPost, agent+"/versions", map[string]any{"expected_revision": draft.Revision}, nil)
+	s.must(http.MethodPost, agent+"/releases", map[string]any{"expected_revision": draft.Revision}, nil)
 
 	s.must(http.MethodPut, rollout, map[string]any{"spec": map[string]any{"version": 2, "strategy": map[string]any{
 		"type": "canary", "steps": []map[string]any{{"percent": 20}},

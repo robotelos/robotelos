@@ -31,7 +31,7 @@ export class AccountPageObject {
 
   async updateName(name: string) {
     await this.#saveField("account-display-name", name, () =>
-      this.#page.getByRole("button", { name: "Update Profile" }).click(),
+      this.#page.locator('[data-test="update-account-name-form"] button[type="submit"]').click(),
     );
   }
 
