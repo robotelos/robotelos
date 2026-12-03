@@ -1389,6 +1389,9 @@
         "trace": {
           "additionalProperties": false,
           "properties": {
+            "baggage": {
+              "type": "string"
+            },
             "traceparent": {
               "type": "string"
             },
@@ -1396,9 +1399,6 @@
               "type": "string"
             }
           },
-          "required": [
-            "traceparent"
-          ],
           "type": [
             "null",
             "object"

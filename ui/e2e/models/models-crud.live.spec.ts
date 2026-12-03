@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { ModelsPageObject } from './support/models.po';
 
@@ -24,6 +24,22 @@ test.describe('Workspace models CRUD', () => {
     await models.expectVisible(nextName);
     await models.openModelEditor(nextName);
     await models.expectEditorBaseUrl(nextBase);
+  });
+
+  test('user can create an ollama model without a credential', async ({
+    page,
+  }) => {
+    const models = new ModelsPageObject(page);
+    await models.setup();
+
+    const name = models.generateName('ollama-model');
+    await models.createOllamaModel({ name, modelId: 'llama3.2' });
+
+    await models.expectVisible(name);
+    // A model without a credential would show the missing-credential alert;
+    // an ollama model must not.
+    await models.openModelEditor(name);
+    await expect(page.getByTestId('needs-credential')).toHaveCount(0);
   });
 
   test('user can declare model capabilities and read them back', async ({

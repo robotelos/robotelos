@@ -63,6 +63,7 @@ A new migration goes in the chain whose tables it changes: `robotelos db migrate
 | `20261124130000_platform_member_role.sql` | `robotelos_platform_update_member_role`: a platform administrator changes the role of a member of a team account; the primary owner keeps the owner role; audited with both roles; pgTAP: `db/control/tests/platform-member-role.test.sql` |
 | `20261124140000_platform_account_delete.sql` | `robotelos_platform_delete_account`: a platform administrator deletes a team account that owns nothing (typed slug; personal accounts refused; an account that owns resources is refused with what it owns); the deletion is kept in the platform audit trail (account_id NULL); pgTAP: `db/control/tests/platform-account-delete.test.sql` |
 | `20261126100000_persona_schema_extension.sql` | Personas get `traits` and a `speech` JSON object; `tone`, `knowledge_level` and `emotional_state` may be empty (unspecified) and default to it; `German` joins `English`; pgTAP: `db/control/tests/test-fixtures.test.sql` |
+| `20261203090000_model_provider_ollama.sql` | Provider `ollama` and auth strategy `none` for models: the four provider and auth strategy checks of `ai_model_versions` are replaced, and a pairing check allows `none` only with `ollama` (and the reverse) and only with no secret reference; pgTAP: `db/control/tests/ai-models.test.sql` |
 
 ### Commands
 

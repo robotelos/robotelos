@@ -92,6 +92,7 @@ create_conversation_db_secret() { # kube context
   kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-conversation-db \
     --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
     --from-literal=app-password="${app}" --from-literal=app-url="postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
+    --from-literal=data-url="postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
     --from-literal=worker-password="${worker}" --from-literal=worker-url="postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
     --from-literal=engine-password="${engine_pw}" --from-literal=engine-url="postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable" \
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
@@ -108,6 +109,71 @@ create_release_db_secret() { # kube context, fleet
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
 }
 hash_of() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
+
+# Grafana's sign-in with Keycloak. The realm's client robotelos-grafana has no secret in the realm file. `up` makes one
+# (a local credential), keeps it in the Secret robotelos-grafana-sso for Grafana's pod, and sets it on the client through
+# Keycloak's admin API. That Keycloak is a development one (start-dev, no storage): when its pod restarts the secret is
+# gone, and `up` sets it again. The admin account is the one the control plane chart gives it (templates/keycloak.yaml).
+keycloak_url="http://127.0.0.1:${keycloak_port}"
+keycloak_issuer="http://keycloak.robotelos.localhost:${keycloak_port}/realms/robotelos"
+keycloak_admin_user=admin
+keycloak_admin_password=local-only-admin
+grafana_client_id=5a0e6c1b-0c2d-4f0a-9d11-0000000000b1 # the "id" of the client in both realm files
+grafana_sso_secret=robotelos-grafana-sso
+# The admin token, valid for about a minute, so one is fetched for each use. Token and body travel on curl's stdin.
+keycloak_admin_token() {
+  printf '%s\n' "url = \"${keycloak_url}/realms/master/protocol/openid-connect/token\"" 'data-urlencode = "grant_type=password"' \
+    'data-urlencode = "client_id=admin-cli"' "data-urlencode = \"username=${keycloak_admin_user}\"" \
+    "data-urlencode = \"password=${keycloak_admin_password}\"" |
+    curl -K - -sS --max-time 20 | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+}
+keycloak_set_grafana_secret() { # admin token, secret -> the HTTP status (204 when Keycloak took it)
+  printf '%s\n' "header = \"Authorization: Bearer $1\"" 'header = "Content-Type: application/json"' 'request = "PUT"' \
+    "url = \"${keycloak_url}/admin/realms/robotelos/clients/${grafana_client_id}\"" \
+    "data = \"{\\\"clientId\\\":\\\"robotelos-grafana\\\",\\\"secret\\\":\\\"$2\\\"}\"" |
+    curl -K - -sS --max-time 20 -o /dev/null -w '%{http_code}'
+}
+# Whether Keycloak holds this secret for the client: a client_credentials request, answered by the JSON `error`. The client
+# has no service account, so with the right secret Keycloak says unauthorized_client ("not enabled to retrieve service
+# account"); with a wrong one it says unauthorized_client too (Keycloak 26.8.2, with HTTP 401 for both), and only the
+# description tells them apart ("Invalid client or Invalid client credentials"). Prints match, mismatch or unknown.
+keycloak_secret_verdict() { # secret
+  local answer
+  answer="$(printf '%s\n' "url = \"${keycloak_url}/realms/robotelos/protocol/openid-connect/token\"" \
+    'data-urlencode = "grant_type=client_credentials"' 'data-urlencode = "client_id=robotelos-grafana"' \
+    "data-urlencode = \"client_secret=$1\"" | curl -K - -sS --max-time 20 || true)"
+  case "${answer}" in
+    *'"error":"unauthorized_client"'*'Invalid client'*) echo mismatch;;
+    *'"error":"unauthorized_client"'*'not enabled to retrieve service account'*) echo match;;
+    *) echo unknown;;
+  esac
+}
+# Sets the secret on the client, trying up to 30 times, 3 s apart (Keycloak may still be starting; each try can take longer when it hangs), and proves it.
+keycloak_ensure_grafana_secret() { # secret
+  local token code try
+  for try in $(seq 1 30); do
+    token="$(keycloak_admin_token || true)"
+    if [ -n "${token}" ]; then
+      code="$(keycloak_set_grafana_secret "${token}" "$1" || true)"
+      if [ "${code}" = 204 ] && [ "$(keycloak_secret_verdict "$1")" = match ]; then return 0; fi
+    fi
+    sleep 3
+  done
+  return 1
+}
+# The Secret of Grafana's pod, with the secret in stringData on stdin: no file, no process list.
+apply_grafana_sso_secret() { # secret
+  printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' "  name: ${grafana_sso_secret}" "  namespace: ${obs_ns}" 'type: Opaque' \
+    'stringData:' "  client-secret: \"$1\"" | kubectl --context "${ctx_nonprod}" apply -f - >/dev/null
+}
+grafana_sso_secret_in_cluster() { # empty when there is none
+  kubectl --context "${ctx_nonprod}" -n "${obs_ns}" get secret "${grafana_sso_secret}" -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true
+}
+# Whether Grafana's Deployment has the sign-in on, read from the cluster.
+grafana_sso_enabled() {
+  [ "$(kubectl --context "${ctx_nonprod}" -n "${obs_ns}" get deploy robotelos-grafana \
+    -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="GF_AUTH_GENERIC_OAUTH_ENABLED")].value}' 2>/dev/null || true)" = true ]
+}
 
 # Whether a pod of the nonprod cluster reaches the model server and the server holds the model. The pod is removed again;
 # it is given 3 minutes to start (a first run pulls its image) and ends at the latest after 4.
@@ -126,7 +192,7 @@ psql_owner() { kubectl --context "${ctx_nonprod}" -n "${control_ns}" exec robote
 
 case "${1:-}" in
 up)
-  need docker; need kind; need kubectl; need helm; need go; need openssl
+  need docker; need kind; need kubectl; need helm; need go; need openssl; need curl
   previous="$(kubectl config current-context 2>/dev/null || true)"
   trap 'if [ -n "${previous}" ]; then kubectl config use-context "${previous}" >/dev/null 2>&1 || true; fi' EXIT
 
@@ -173,8 +239,24 @@ up)
   create_grafana_secret "${ctx_nonprod}"
   pod_cidr="$(kubectl --context "${ctx_nonprod}" -n kube-system get configmap kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | awk '/podSubnet:/{print $2}')"
   [ -n "${pod_cidr}" ] || fail "${ctx_nonprod}: no pod network found in kubeadm-config"
+  # Sign in with Keycloak. The redirect address of the realm's client is fixed (port 3330), so another port means no sign-in.
+  # The secret is made and put into its Secret before the chart, so that Grafana's pod finds it; Keycloak's Service, with
+  # the fixed ClusterIP the chart maps its name to (inside kind's service network), is created later with the control plane.
+  sso=()
+  sso_on=false
+  if [ "${grafana_port}" = 3330 ]; then
+    svc_cidr="$(kubectl --context "${ctx_nonprod}" -n kube-system get configmap kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | awk '/serviceSubnet:/{print $2}')"
+    case "${svc_cidr}" in 10.96.*) ;; *) fail "${ctx_nonprod}: the service network is '${svc_cidr}', which does not hold Keycloak's fixed address 10.96.100.81";; esac
+    sso_on=true
+    sso_secret="$(credential grafana-sso)"
+    sso_secret_before="$(grafana_sso_secret_in_cluster)"
+    apply_grafana_sso_secret "${sso_secret}"
+    sso=(--set sso.enabled=true)
+  else
+    echo "NOTICE: ROBOTELOS_GRAFANA_PORT=${grafana_port}: Grafana's sign-in with Keycloak stays off (its redirect address has port 3330); sign in with the password"
+  fi
   helm upgrade --install robotelos-observability "${root}/deploy/helm/robotelos-observability-dev" --kube-context "${ctx_nonprod}" \
-    --namespace "${obs_ns}" --wait --timeout 15m --set "podCIDR=${pod_cidr}"
+    --namespace "${obs_ns}" --wait --timeout 15m --set "podCIDR=${pod_cidr}" ${sso[@]+"${sso[@]}"}
   # Where the control plane and the gateway export to; metrics every 5 s, so that a person sees them soon.
   telemetry=(--set "telemetry.endpoint=http://robotelos-otlp.${obs_ns}.svc:4318" --set-string telemetry.metricExportInterval=5000)
 
@@ -194,6 +276,17 @@ up)
     --set "ui.origin=http://127.0.0.1:${ui_port}" --set "oidc.redirectURL=http://127.0.0.1:${ui_port}/auth/callback" \
     --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" \
     --set "fleets[1].name=prod" --set "fleets[1].class=prod" --set "fleets[1].credentialHash=$(hash_of "${tok_prod}")"
+  if [ "${sso_on}" = true ]; then
+    say "Grafana's sign-in with Keycloak (the secret of the client robotelos-grafana)"
+    kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-keycloak --timeout=180s
+    keycloak_ensure_grafana_secret "${sso_secret}" || fail "Keycloak (${keycloak_url}) did not take the secret of the client robotelos-grafana in 30 tries, or does not answer with it"
+    pass "Keycloak holds the secret of the client robotelos-grafana"
+    # Grafana reads the secret only when its pod starts: a pod of an earlier run with another secret needs a new start.
+    if [ -n "${sso_secret_before}" ] && [ "${sso_secret_before}" != "${sso_secret}" ]; then
+      kubectl --context "${ctx_nonprod}" -n "${obs_ns}" rollout restart deploy/robotelos-grafana >/dev/null
+      kubectl --context "${ctx_nonprod}" -n "${obs_ns}" rollout status deploy/robotelos-grafana --timeout=180s
+    fi
+  fi
   kubectl --context "${ctx_nonprod}" -n "${control_ns}" get secret robotelos-fleet-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"${state}/ca.crt"
   kubectl --context "${ctx_nonprod}" -n "${control_ns}" get secret robotelos-api-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"${state}/api-ca.crt"
 
@@ -219,6 +312,8 @@ up)
       gateway+=("${profiling[@]}")
       if [ "${engine}" = true ]; then
         gateway+=(--set engine.enabled=true --set "engine.models.ollamaURL=${ollama_url}" --set "engine.models.model=${engine_model}")
+        # Released agents answer chat: the gateway reads the data database that the release store creates, as environment dev.
+        gateway+=(--set gateway.releasedAgents.environment=dev)
       fi
     fi
     helm upgrade --install robotelos-data "${root}/deploy/helm/robotelos-data" --kube-context "${ctx}" \
@@ -244,6 +339,9 @@ up)
   say "ready"
   echo "UI:       http://127.0.0.1:${ui_port}   (sign in as admin@robotelos.ai, password RobotelosLocal-Admin1!; development users only)"
   echo "Grafana:  http://127.0.0.1:${grafana_port}   (user admin; the password is in ${state}/grafana-admin.credential)"
+  if [ "${sso_on}" = true ]; then
+    echo "          or the button Keycloak on its login page (admin@robotelos.ai becomes Grafana Admin, any other account Viewer); the secret is lost when Keycloak's pod restarts: run up again"
+  fi
   profiled_engine=""
   [ "${engine}" != true ] || profiled_engine=", robotelos-engine"
   echo "Profiles: Grafana, Explore, data source Pyroscope, services robotelos-gateway, robotelos-controlplane, robotelos-fleet-agent${profiled_engine} (nonprod only)"
@@ -327,6 +425,27 @@ verify)
   say "Grafana"
   kubectl --context "${ctx_nonprod}" -n "${obs_ns}" wait --for=condition=Available deploy/robotelos-grafana --timeout=120s >/dev/null || fail "Grafana is not available"
   pass "Grafana is available"
+  # Whether the sign-in is on is read from the Deployment, not from this shell's environment.
+  if grafana_sso_enabled; then
+    secret="$(grafana_sso_secret_in_cluster)"
+    [ -n "${secret}" ] || fail "Grafana's sign-in with Keycloak is on, but ${obs_ns} has no secret ${grafana_sso_secret}: re-run scripts/k8s-install.sh up"
+    case "$(keycloak_secret_verdict "${secret}")" in
+      match) ;;
+      mismatch) fail "Keycloak does not hold the secret of Grafana's client (a Keycloak that restarted has lost it): re-run scripts/k8s-install.sh up";;
+      *) fail "Keycloak (${keycloak_url}) gave no usable answer for the client robotelos-grafana";;
+    esac
+    pass "the secret in ${grafana_sso_secret} is the one Keycloak holds for the client robotelos-grafana"
+    # Grafana's login page is a single page application with no button in its HTML: its own address starts the sign-in.
+    answer="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:${grafana_port}/login/generic_oauth" || true)"
+    location="$(sed 's/%3A/:/g; s/%2F/\//g' <<<"${answer#* }")"
+    [ "${answer%% *}" = 302 ] || fail "GET /login/generic_oauth on Grafana answered ${answer%% *}, not 302"
+    case "${location}" in "${keycloak_issuer}/protocol/openid-connect/auth?"*) ;; *) fail "Grafana's sign-in redirects to '${location%%\?*}', not to Keycloak's auth endpoint";; esac
+    case "${location}" in *"client_id=robotelos-grafana"*) ;; *) fail "Grafana's sign-in redirect has no client_id=robotelos-grafana";; esac
+    case "${location}" in *"redirect_uri=http://127.0.0.1:3330/login/generic_oauth"*) ;; *) fail "Grafana's sign-in redirect has no redirect_uri=http://127.0.0.1:3330/login/generic_oauth";; esac
+    pass "Grafana's /login/generic_oauth redirects to Keycloak's auth endpoint for the client robotelos-grafana"
+  else
+    echo "note: Grafana's sign-in with Keycloak is off (password login only)"
+  fi
   # Addresses, not names: a probe that cannot resolve a name would count as blocked.
   grafana_ip="$(kubectl --context "${ctx_nonprod}" -n "${obs_ns}" get svc robotelos-grafana -o jsonpath='{.spec.clusterIP}')"
   otlp_ip="$(kubectl --context "${ctx_nonprod}" -n "${obs_ns}" get svc robotelos-otlp -o jsonpath='{.spec.clusterIP}')"

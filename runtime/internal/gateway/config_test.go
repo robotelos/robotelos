@@ -479,3 +479,34 @@ func TestTargetStatementIsOptionalAndValidated(t *testing.T) {
 		}
 	}
 }
+
+const dataURL = "postgres://robotelos_agent:s3cr3t-pw@data-db/robotelos_data"
+
+func TestDataURLIsOptionalAndOffByDefault(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.DataDatabaseURL != "" {
+		t.Fatalf("unset must stay off: %q %v", cfg.DataDatabaseURL, err)
+	}
+}
+
+func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
+	e := valid()
+	e["ROBOTELOS_GATEWAY_DATA_URL"] = dataURL
+	_, err := LoadConfig(env(e))
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_ENVIRONMENT") {
+		t.Fatalf("a data URL without an environment must be refused: %v", err)
+	}
+	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
+	cfg, err := LoadConfig(env(e))
+	if err != nil || cfg.DataDatabaseURL != dataURL || cfg.Environment != "dev" {
+		t.Fatalf("valid: %+v %v", cfg, err)
+	}
+	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
+	_, err = LoadConfig(env(e))
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_DATA_URL") || !strings.Contains(err.Error(), "goal") {
+		t.Fatalf("a data URL with the mock agent must be refused: %v", err)
+	}
+	if strings.Contains(err.Error(), "s3cr3t-pw") {
+		t.Fatalf("the error must not echo the URL: %v", err)
+	}
+}

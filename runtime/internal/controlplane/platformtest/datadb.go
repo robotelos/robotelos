@@ -35,6 +35,8 @@ type DataDB struct {
 	// WriterURL connects as robotelos_release_writer. A process outside the test (the fleet agent
 	// binary) uses it; it carries the test database's credentials and works only against it.
 	WriterURL string
+	// AppURL connects as robotelos_app, for a process under test (the gateway's data pool) that opens its own pool.
+	AppURL string
 	// Writer is as robotelos_release_writer: the distributor's role, which adds releases and moves pointers.
 	Writer *pgxpool.Pool
 	// App is as robotelos_app: admission, bound to one account by robotelos.account_id.
@@ -45,7 +47,11 @@ type DataDB struct {
 
 // NewDataDB creates a new database in the test PostgreSQL, applies the data chain and opens a
 // pool per role. The database is dropped when the test ends.
-func NewDataDB(tb testing.TB) *DataDB {
+func NewDataDB(tb testing.TB) *DataDB { return NewDataDBIn(tb, DataMigrationsDir) }
+
+// NewDataDBIn is NewDataDB for a test in a package at another depth: migrationsDir is the path of
+// db/data/migrations seen from that package.
+func NewDataDBIn(tb testing.TB, migrationsDir string) *DataDB {
 	tb.Helper()
 	base := pgtest.BaseURL(tb)
 	name := "data_" + pgtestRandom(tb)
@@ -71,7 +77,7 @@ func NewDataDB(tb testing.TB) *DataDB {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	db := pgtest.OpenDB(tb, admin, 2)
-	migrations, err := migrate.LoadDir(DataMigrationsDir)
+	migrations, err := migrate.LoadDir(migrationsDir)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -80,7 +86,7 @@ func NewDataDB(tb testing.TB) *DataDB {
 	}
 	as := func(role string) string { return pgtest.WithParams(tb, admin, "options", "-c role="+role) }
 	return &DataDB{
-		T: tb, Name: name, WriterURL: as("robotelos_release_writer"), Admin: openPool(tb, admin, 4),
+		T: tb, Name: name, WriterURL: as("robotelos_release_writer"), AppURL: as("robotelos_app"), Admin: openPool(tb, admin, 4),
 		Writer: openPool(tb, as("robotelos_release_writer"), 8), App: openPool(tb, as("robotelos_app"), 8), Engine: openPool(tb, as("robotelos_engine"), 8),
 	}
 }
