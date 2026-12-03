@@ -995,6 +995,17 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
   }
 
   .hero__copy .hero__trust { margin-top: 20px; }
+  .hero__copy .hero__name {
+    max-width: 52ch;
+    margin: 18px 0 0;
+    padding-left: 14px;
+    border-left: 2px solid var(--robotelos-violet);
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--mk-text-muted);
+
+    strong { color: var(--mk-text); font-weight: 600; }
+  }
 
   .product-card__tag { display: inline-block; margin-bottom: 10px; }
 

@@ -2,6 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 {{- if .Values.gateway.enabled }}
 {{- if and .Values.gateway.externalConfig (not .Values.gateway.envFrom) }}{{ fail "gateway.envFrom must provide external service settings" }}{{ end }}
+{{- $ra := .Values.gateway.releasedAgents.environment }}
+{{- if $ra }}
+{{- if not .Values.releaseStore.dev }}{{ fail "gateway.releasedAgents.environment needs releaseStore.dev: released agents are read from the data database, which only releaseStore.dev creates in the development PostgreSQL" }}{{ end }}
+{{- if not .Values.engine.enabled }}{{ fail "gateway.releasedAgents.environment needs engine.enabled: released agents run with the models the engine settings name" }}{{ end }}
+{{- if .Values.engine.envFrom }}{{ fail "gateway.releasedAgents.environment cannot be used with engine.envFrom: the gateway would serve the mock agent, which the gateway refuses with a data database URL" }}{{ end }}
+{{- if .Values.gateway.externalConfig }}{{ fail "gateway.releasedAgents.environment cannot be used with gateway.externalConfig: the chart sets no environment variables of the gateway then, set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in gateway.envFrom" }}{{ end }}
+{{- end }}
 {{- if not .Values.gateway.externalConfig }}
 apiVersion: v1
 kind: ConfigMap
@@ -42,6 +49,9 @@ spec:
       annotations:
         {{- if not .Values.gateway.externalConfig }}
         checksum/logins: {{ ternary (printf "%s with engine" .Values.gateway.databaseSecret) .Values.gateway.databaseSecret .Values.engine.enabled | sha256sum }}
+        {{- with $ra }}
+        checksum/released-agents: {{ printf "released agents in %s" . | sha256sum }}
+        {{- end }}
         {{- end }}
         {{- if .Values.profiling.enabled }}
         checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-gateway" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-gateway") | sha256sum }}
@@ -80,6 +90,21 @@ spec:
             {{- end }}
           volumeMounts:
             - {name: logins, mountPath: /logins, readOnly: true}
+        {{- if $ra }}
+        # The gateway reads the data database as svc_gateway, which the init container above created. The fleet agent creates
+        # and migrates that database: wait for the newest migration, the column of 20261119180000_serving_allowed_subject.sql.
+        - name: wait-for-data-database
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              until [ "$(psql -X -At "$DATA_URL" -c "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.serving_releases') AND attname = 'allowed_subject' AND NOT attisdropped" 2>/dev/null)" = 1 ]; do sleep 2; done
+          env:
+            - name: DATA_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: data-url}}
+        {{- end }}
       {{- end }}
       containers:
         - name: gateway
@@ -104,6 +129,11 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
             - name: ROBOTELOS_GATEWAY_WORKER_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: worker-url}}
+            {{- with $ra }}
+            - name: ROBOTELOS_GATEWAY_DATA_URL
+              valueFrom: {secretKeyRef: {name: {{ $.Values.gateway.databaseSecret }}, key: data-url}}
+            - {name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: {{ . | quote }}}
+            {{- end }}
             - {name: ROBOTELOS_GATEWAY_JWT_JWKS_URL, value: {{ required "gateway.jwksURL is required: where the control plane publishes the public key of its conversation tokens" .Values.gateway.jwksURL | quote }}}
             - {name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: {{ .Values.gateway.tokenIssuer }}}
             - {name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}

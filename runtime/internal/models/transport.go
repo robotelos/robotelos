@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type schemaKey struct{}
@@ -42,6 +43,10 @@ func (t schemaTransport) send(r *http.Request) (*http.Response, error) {
 			return nil, fmt.Errorf("models: send the request: %w", err)
 		}
 		return nil, fmt.Errorf("models: send the request: %w: %w", ErrProviderUnavailable, err)
+	}
+	if modelMissing(r, resp) {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("models: the model server answered 404 to the chat request: %w", ErrModelNotServed)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		_ = resp.Body.Close()
@@ -75,4 +80,14 @@ func (t schemaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.Header.Set("Content-Length", strconv.Itoa(len(raw)))
 	r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
 	return t.send(r)
+}
+
+// modelMissing reports whether resp says the model of a chat request does not exist: both Ollama (unknown
+// model) and Azure OpenAI (unknown deployment) answer 404 to the chat request itself. A 404 for any other
+// request says nothing about the model.
+func modelMissing(r *http.Request, resp *http.Response) bool {
+	if resp.StatusCode != http.StatusNotFound || r.Method != http.MethodPost {
+		return false
+	}
+	return r.URL.Path == "/api/chat" || strings.HasSuffix(r.URL.Path, "/chat/completions")
 }

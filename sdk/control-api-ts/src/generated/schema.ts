@@ -2589,6 +2589,8 @@ export interface components {
         v1ListVoiceCatalogResponse: {
             voices?: components["schemas"]["v1VoiceCatalogEntry"][];
             lastSyncedAt?: string;
+            /** @description The URL a sync calls, shown read-only: a wrong base URL fails as a plain 401 that looks like a bad key. */
+            syncEndpoint?: string;
         };
         /** @description McpBinding is how a server is reached in one environment. */
         v1McpBinding: {
@@ -2892,11 +2894,11 @@ export interface components {
             name?: string;
             /** @description chat, embedding or image. Empty means chat, or the stored type on an update. */
             modelType?: string;
-            /** @description openai, azure, anthropic, google, aws, huggingface or cohere. */
+            /** @description openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none. */
             provider?: string;
             /** @description The provider's own identifier of the model, for example gpt-4.1. */
             providerModelId?: string;
-            /** @description api_key, iam, service_account or oauth. */
+            /** @description api_key, iam, service_account, oauth or none. None means no credential and goes with provider ollama only. */
             authStrategy?: string;
             /** @description Non-secret settings such as a base URL or a deployment name. */
             authConfig?: {

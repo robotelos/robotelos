@@ -113,9 +113,9 @@ type modelFlags struct {
 func (m *modelFlags) register(flags *pflag.FlagSet) {
 	flags.Var(&m.name, "name", "the model name, unique within the account")
 	flags.Var(&m.modelType, "type", "chat, embedding or image")
-	flags.Var(&m.provider, "provider", "openai, azure, anthropic, google, aws, huggingface or cohere")
+	flags.Var(&m.provider, "provider", "openai, azure, anthropic, google, aws, huggingface, cohere or ollama (ollama goes with --auth-strategy none)")
 	flags.Var(&m.providerModelID, "provider-model-id", "the provider's own model identifier")
-	flags.Var(&m.authStrategy, "auth-strategy", "api_key, iam, service_account or oauth")
+	flags.Var(&m.authStrategy, "auth-strategy", "api_key, iam, service_account, oauth or none (none goes with --provider ollama and takes no credential)")
 	flags.Var(&m.authConfig, "auth-config", "non-secret settings as a JSON object")
 	flags.Var(&m.contextWindow, "context-window", "the context window in tokens; 0 clears the limit")
 	flags.Var(&m.maxOutputTokens, "max-output-tokens", "the largest output in tokens; 0 clears the limit")
@@ -319,6 +319,9 @@ func buildModelCreate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		}
 		if err := flags.validate(); err != nil {
 			return nil, err
+		}
+		if (flags.authStrategy.value == "none") != (flags.provider.value == "ollama") {
+			return nil, errors.New("--auth-strategy none goes with --provider ollama and no other: an Ollama server takes no credential")
 		}
 		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
 			spec := &controlplanev1.ModelSpec{}
@@ -530,6 +533,9 @@ func buildModelSetCredential(cmd *cobra.Command) argumentBuilder[platformInvocat
 			m, err := c.Models.GetModel(ctx, &controlplanev1.GetModelRequest{AccountId: positional[0], ModelId: positional[1]})
 			if err != nil {
 				return err
+			}
+			if m.GetAuthStrategy() == "none" {
+				return fmt.Errorf("model %s takes no credential (auth strategy none): there is nothing to set", m.GetName())
 			}
 			if err := c.Intake.Put(ctx, positional[0], m.GetSecretRef(), value); err != nil {
 				return err

@@ -624,3 +624,66 @@ func TestNewRequiresAPool(t *testing.T) {
 		t.Fatal("New accepted no pool")
 	}
 }
+
+func ollamaSpec(name string) models.Spec {
+	return models.Spec{Name: name, Provider: "ollama", ProviderModelID: "llama3", AuthStrategy: "none"}
+}
+
+func TestAnOllamaModelWithNoCredentialHoldsNoReference(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	m, err := f.svc.Create(ctx, f.owner, ollamaSpec("local"))
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if m.SecretRef != "" || m.HasCredential || m.Provider != "ollama" || m.AuthStrategy != "none" {
+		t.Fatalf("created = %+v, want no secret reference and no credential", m)
+	}
+	if n := f.env.Count(`SELECT count(*) FROM ai_model_versions WHERE ai_model_id = $1 AND secret_ref IS NULL`, m.ID); n != 1 {
+		t.Fatalf("%d versions store a NULL secret_ref, want 1", n)
+	}
+	got, err := f.svc.Get(ctx, f.reporter, m.ID)
+	if err != nil || got.SecretRef != "" || got.HasCredential {
+		t.Fatalf("Get = %+v, %v; want no secret reference", got, err)
+	}
+	// Saving what is stored makes no new version.
+	same, err := f.svc.Update(ctx, f.owner, m.ID, specOf(got), models.ExpectVersion(got.Version))
+	if err != nil || same.Version != got.Version || !same.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Fatalf("an unchanged save = %+v, %v; want no change", same, err)
+	}
+	if n := f.versions(m.ID); n != 1 {
+		t.Fatalf("an unchanged save left %d versions, want 1", n)
+	}
+	// A pairing the service refuses is refused before the database sees it.
+	bad := ollamaSpec("bad")
+	bad.AuthStrategy = "api_key"
+	if _, err := f.svc.Create(ctx, f.owner, bad); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("ollama with api_key = %v, want ErrInvalid", err)
+	}
+	if err := f.svc.Delete(ctx, f.owner, m.ID, models.Force()); err != nil {
+		t.Fatalf("Delete of a none model: %v", err)
+	}
+}
+
+func TestMovingAModelFromApiKeyToNoneAndDeletingItLeavesNoSecret(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	m := f.create(t, "gpt")
+	if err := f.secrets.Put(ctx, f.acct.ID, m.SecretRef, []byte("sk-x")); err != nil {
+		t.Fatal(err)
+	}
+	ref := m.SecretRef
+	moved, err := f.svc.Update(ctx, f.owner, m.ID, ollamaSpec("gpt"), models.ExpectVersion(m.Version))
+	if err != nil {
+		t.Fatalf("Update to none: %v", err)
+	}
+	if moved.Version != 2 || moved.SecretRef != "" || moved.HasCredential {
+		t.Fatalf("moved = %+v, want version 2 without a reference", moved)
+	}
+	if err := f.svc.Delete(ctx, f.owner, m.ID, models.ExpectVersion(moved.Version)); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if ok, _ := f.secrets.Has(ctx, f.acct.ID, ref); ok {
+		t.Fatal("the credential of the earlier api_key version outlived the model")
+	}
+}

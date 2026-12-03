@@ -20,18 +20,18 @@ import (
 // GoalAgentID is the id under which clients address the goal agent.
 const GoalAgentID = "concierge"
 
-// agents returns the agents the gateway serves. The goal agent interprets every turn with a
+// agents returns the agents the gateway serves and the models it opened (nil for the mock). The goal agent interprets every turn with a
 // model, has the narrator write every reply and submits runs to the engine; it never falls
 // back to a script. The mock is served only when the configuration asks for it by name.
-func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *sql.DB, logger *slog.Logger) ([]server.AgentSpec, error) {
+func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *sql.DB, logger *slog.Logger) ([]server.AgentSpec, *models.Models, error) {
 	if cfg.Agent == AgentMock || cfg.Agent == "" {
 		return []server.AgentSpec{{
 			ID: "mock", Version: "1", Display: "Mock agent", Agent: mockagent.Agent{Delay: cfg.MockAgentDelay},
-		}}, nil
+		}}, nil, nil
 	}
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
-		return nil, fmt.Errorf("open the models of the goal agent: %w", err)
+		return nil, nil, fmt.Errorf("open the models of the goal agent: %w", err)
 	}
 	agent, _, err := compose.Agent(compose.AgentConfig{
 		Conversations: conversations, DB: appDB, AgentID: GoalAgentID,
@@ -39,9 +39,9 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 		Capabilities: capabilityIDs(cfg),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build the goal agent: %w", err)
+		return nil, nil, fmt.Errorf("build the goal agent: %w", err)
 	}
-	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger)}}, nil
+	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger)}}, ms, nil
 }
 
 // guard puts a circuit breaker in front of the goal agent. Its models run on a server that can be down;

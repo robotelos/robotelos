@@ -21,7 +21,8 @@ export type AiProvider =
   | 'google'
   | 'aws'
   | 'huggingface'
-  | 'cohere';
+  | 'cohere'
+  | 'ollama';
 
 /** The `metadata` key a tenant sets to override inference. */
 export const VISION_INPUT_METADATA_KEY = 'supportsVisionInput';
