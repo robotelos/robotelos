@@ -9817,7 +9817,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "openai, azure, anthropic, google, aws, huggingface or cohere."
+            "description": "openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none."
           },
           "providerModelId": {
             "type": "string",
@@ -9825,7 +9825,7 @@
           },
           "authStrategy": {
             "type": "string",
-            "description": "api_key, iam, service_account or oauth."
+            "description": "api_key, iam, service_account, oauth or none. None means no credential and goes with provider ollama only."
           },
           "authConfig": {
             "type": "object",

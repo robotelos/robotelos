@@ -63,18 +63,22 @@ test("the page reads again by itself every 30 seconds, on Refresh now and when t
   await stub(page, { fleets: [connected], reads });
   await page.goto(`/workspace/${ACCOUNT}/fleets`);
   await expect(page.getByRole("row", { name: /^us:/ })).toBeVisible();
-  expect(reads.fleets).toBe(1);
+  // The development server may read twice while it compiles and mounts the page (effects run again), so count from the
+  // reading the page has settled on, not from zero.
+  await page.waitForLoadState("networkidle");
+  const first = reads.fleets;
+  expect(first).toBeGreaterThanOrEqual(1);
 
   await page.clock.runFor(31_000);
-  await expect.poll(() => reads.fleets).toBe(2);
+  await expect.poll(() => reads.fleets).toBe(first + 1);
 
   // A reading that is old when the window gets the focus again is read again.
   await page.clock.runFor(12_000);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => reads.fleets).toBe(3);
+  await expect.poll(() => reads.fleets).toBe(first + 2);
 
   await page.getByRole("button", { name: "Refresh now" }).click();
-  await expect.poll(() => reads.fleets).toBe(4);
+  await expect.poll(() => reads.fleets).toBe(first + 3);
 });
 
 test.describe("in German", () => {

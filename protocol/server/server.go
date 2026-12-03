@@ -69,9 +69,15 @@ type Principal struct {
 // Config configures a Server.
 type Config struct {
 	Agents []AgentSpec
-	Limits protocol.Limits // zero value selects protocol.DefaultLimits
-	Now    func() time.Time
-	Logger *slog.Logger
+	// Resolve finds an agent that Agents does not list. It is asked only when the fixed set misses,
+	// at every place the server looks an agent up: creating a conversation, adding an agent,
+	// queueing replies and running a turn. It must be pure and fast: no I/O, and it gets no
+	// account, because two of those places run inside a store transaction and the caller's
+	// account must never decide which agent an id names. Nil means only Agents exist.
+	Resolve func(agentID string) (AgentSpec, bool)
+	Limits  protocol.Limits // zero value selects protocol.DefaultLimits
+	Now     func() time.Time
+	Logger  *slog.Logger
 	// StrictCapabilities follows the proposal to the letter (section 9.2, rule 1): what a client
 	// does not report it cannot do, so a client that says nothing about widgets is sent the plain
 	// text only. The default is the older behaviour: such a client is sent everything.
@@ -156,12 +162,13 @@ type Config struct {
 
 // Server is an MCoP server.
 type Server struct {
-	agents map[string]AgentSpec
-	limits protocol.Limits
-	now    func() time.Time
-	log    *slog.Logger
-	ttl    time.Duration
-	store  store.Store
+	agents  map[string]AgentSpec
+	resolve func(agentID string) (AgentSpec, bool)
+	limits  protocol.Limits
+	now     func() time.Time
+	log     *slog.Logger
+	ttl     time.Duration
+	store   store.Store
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
@@ -206,12 +213,13 @@ type Server struct {
 // New returns a Server.
 func New(cfg Config) (*Server, error) {
 	s := &Server{
-		agents: map[string]AgentSpec{},
-		limits: cfg.Limits,
-		now:    cfg.Now,
-		log:    cfg.Logger,
-		ttl:    cfg.ObligationTTL,
-		store:  cfg.Store,
+		agents:  map[string]AgentSpec{},
+		resolve: cfg.Resolve,
+		limits:  cfg.Limits,
+		now:     cfg.Now,
+		log:     cfg.Logger,
+		ttl:     cfg.ObligationTTL,
+		store:   cfg.Store,
 
 		strictCaps: cfg.StrictCapabilities,
 	}
@@ -305,6 +313,19 @@ func New(cfg Config) (*Server, error) {
 		go s.worker(i)
 	}
 	return s, nil
+}
+
+// agent finds an agent by id: the fixed set first, then the resolver.
+func (s *Server) agent(id string) (AgentSpec, bool) {
+	if spec, ok := s.agents[id]; ok {
+		return spec, true
+	}
+	if s.resolve != nil {
+		if spec, ok := s.resolve(id); ok && spec.Agent != nil {
+			return spec, true
+		}
+	}
+	return AgentSpec{}, false
 }
 
 // Close cancels running agents and waits for them.
@@ -462,7 +483,7 @@ func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender
 		if m.Kind != "agent" || m.Membership != "join" || id == sender {
 			continue
 		}
-		if _, ok := s.agents[m.AgentID]; !ok || !shouldReply(kind, id, mentions) {
+		if _, ok := s.agent(m.AgentID); !ok || !shouldReply(kind, id, mentions) {
 			continue
 		}
 		tx.EnqueueTurn(store.Turn{
@@ -569,7 +590,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	}()
 	go s.heartbeat(ctx, cancel, owner, t.ConversationID, t.ID)
 
-	spec, ok := s.agents[t.AgentID]
+	spec, ok := s.agent(t.AgentID)
 	if !ok {
 		s.log.Error("turn for an agent this server does not run", "agent", t.AgentID, "turn", t.ID)
 		return // the lease expires; a server that has the agent can take it

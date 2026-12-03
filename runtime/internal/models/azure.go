@@ -141,6 +141,10 @@ func (t outageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		return nil, fmt.Errorf("models: send the request: %w: %w", ErrProviderUnavailable, err)
 	}
+	if modelMissing(r, resp) {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("models: the model server answered 404 to the chat request: %w", ErrModelNotServed)
+	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("models: the model server answered %d: %w", resp.StatusCode, ErrProviderUnavailable)

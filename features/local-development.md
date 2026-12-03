@@ -54,6 +54,10 @@ The database migrations were rewritten once with the Robotelos names, and the ru
 
 The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes. It does not attach volumes of earlier development setups automatically; those volumes remain on disk.
 
+### Released agents in the kind install
+
+`scripts/k8s-install.sh up` with the engine (`engine=true`) installs the nonprod gateway with `gateway.releasedAgents.environment=dev`. The script adds the key `data-url` to the Secret `robotelos-conversation-db` (login `svc_gateway`, the same password as `app-url`, database `robotelos_data`); the chart sets `ROBOTELOS_GATEWAY_DATA_URL` from it and `ROBOTELOS_GATEWAY_ENVIRONMENT=dev`. The gateway pod waits in an init container until the data database has the newest data migration (the column `serving_releases.allowed_subject`), which the nonprod fleet agent creates and applies. Without the engine the gateway keeps the fixed agents only. Verify with `bash scripts/helm-check.sh`; the live install is not part of that check.
+
 ### pgTAP database unit tests
 
 See also `db/README.md` for the migration rules and the roles.
@@ -167,3 +171,13 @@ No HTTP handler uses the provider yet; the control plane only dials Substrate at
 - The integration test assumes `ResumeActor` returns a `RUNNING` state before the next `Inspect`. If Substrate reports `RESUMING`, relax that assertion.
 - Execution IDs are limited to 28 bytes because Substrate actor names are DNS labels and the adapter hex-encodes the ID.
 - Principals are not qualified by issuer in Substrate; use a dedicated ServiceAccount for Robotelos (see Substrate's authorization guide).
+
+## Grafana sign-in with Keycloak (kind installation)
+
+`scripts/k8s-install.sh up` turns on a **Sign in with Keycloak** button on Grafana's login page (`http://127.0.0.1:3330`).
+`admin@robotelos.ai` becomes Grafana Admin, other accounts of the development realm are Viewers; the password login
+(`admin`, `.k8s-install/grafana-admin.credential`) still works. `up` sets the client secret in Keycloak through its admin
+API on every run. The secret is lost when the Keycloak pod restarts (it has no storage): run `scripts/k8s-install.sh up`
+again; `verify` fails with that advice. With a `ROBOTELOS_GRAFANA_PORT` other than 3330 the redirect address cannot match,
+so `up` prints a notice and leaves the sign-in off. Details: `deploy/helm/README.md`. Not verified: a full `up` on the
+kind clusters; the admin API calls and the sign-in were exercised against stand-alone Keycloak and Grafana containers.

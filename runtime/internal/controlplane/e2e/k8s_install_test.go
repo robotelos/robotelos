@@ -157,18 +157,15 @@ func realmPassword(t *testing.T, username string) string {
 	return ""
 }
 
-var loginAction = regexp.MustCompile(`<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"`)
-
-// signIn does what a browser does: opens the UI's sign-in, follows it to Keycloak, posts the development
-// user's credentials and follows the redirect back, which leaves the UI's session cookie in the jar.
-func signIn(t *testing.T, ui, username string) *installSession {
+// newInstallClient is a browser's HTTP client: a fresh cookie jar, redirects followed, and *.localhost as loopback.
+func newInstallClient(t *testing.T) *http.Client {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	client := &http.Client{
+	return &http.Client{
 		Jar:     jar,
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
@@ -182,6 +179,15 @@ func signIn(t *testing.T, ui, username string) *installSession {
 			},
 		},
 	}
+}
+
+var loginAction = regexp.MustCompile(`<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"`)
+
+// signIn does what a browser does: opens the UI's sign-in, follows it to Keycloak, posts the development
+// user's credentials and follows the redirect back, which leaves the UI's session cookie in the jar.
+func signIn(t *testing.T, ui, username string) *installSession {
+	t.Helper()
+	client := newInstallClient(t)
 	loginReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ui+"/auth/login", http.NoBody)
 	if err != nil {
 		t.Fatal(err)

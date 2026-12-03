@@ -28,6 +28,8 @@ func FuzzCheckCredential(f *testing.F) {
 	f.Add("aws", "")
 	f.Add("api_key", "\x00")
 	f.Add("api_key", "\xff\xfe")
+	f.Add("none", "sk-123")
+	f.Add("none", "{\"a\":1}")
 	f.Fuzz(func(t *testing.T, strategy, value string) {
 		marked := []byte(secretMarker + value)
 		err := CheckCredential(strategy, marked)
@@ -79,6 +81,9 @@ func FuzzNormalize(f *testing.F) {
 	f.Add("m", "chat", "azure", "d", "api_key", `{"baseURL":"https://x.test","deploymentName":"d"}`, "b,a")
 	f.Add("m", "chat", "azure", "d", "api_key", `{"baseURL":5}`, "")
 	f.Add("", "", "", "", "", "null", "\x00,é")
+	f.Add("local", "", "ollama", "llama3", "none", "{}", "")
+	f.Add("local", "", "ollama", "llama3", "api_key", "{}", "")
+	f.Add("local", "", "openai", "gpt-4.1", "none", "{}", "")
 	f.Fuzz(func(t *testing.T, name, modelType, provider, providerModel, auth, authConfig, capabilities string) {
 		var cfg map[string]any
 		if json.Unmarshal([]byte(authConfig), &cfg) != nil {

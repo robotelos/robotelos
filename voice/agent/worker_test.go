@@ -16,12 +16,13 @@ import (
 	"github.com/robotelos/robotelos/voice/agent/agenttest"
 )
 
-const waitFor = 10 * time.Second // a ceiling, not a delay: a loaded CI runner under -race needs more than 3s
+// waitFor is generous: the coverage run on a shared CI machine is slow, and a test only waits this long when it fails.
+const waitFor = 10 * time.Second
 
 func fast() agent.Timing {
 	return agent.Timing{
 		Ping: 40 * time.Millisecond, PongTimeout: 150 * time.Millisecond, Status: 30 * time.Millisecond,
-		Registration: 300 * time.Millisecond, Assignment: 300 * time.Millisecond,
+		Registration: 300 * time.Millisecond, Assignment: 10 * time.Second,
 		RetryStep: 10 * time.Millisecond, RetryMax: 20 * time.Millisecond, Write: 2 * time.Second,
 	}
 }
@@ -272,12 +273,13 @@ func TestMaxJobsRejectsTheNext(t *testing.T) {
 }
 
 func TestAssignmentThatNeverComesLeavesNothingBehind(t *testing.T) {
-	h := start(t, nil)
+	// The other tests wait long for an assignment, because a loaded CI machine can be slow to send it; this one needs it to expire.
+	h := start(t, func(o *agent.Options) { o.Timing.Assignment = time.Second })
 	c := h.connect("w")
 	c.Offer(job("late"), false)
 	c.Wait(waitFor, agenttest.Availability("late"))
-	time.Sleep(400 * time.Millisecond) // longer than the assignment timeout
-	c.Assign(job("late"), "", "t")     // too late: unknown now
+	time.Sleep(1200 * time.Millisecond) // longer than the assignment timeout
+	c.Assign(job("late"), "", "t")      // too late: unknown now
 	h.noJob(100 * time.Millisecond)
 	c.Offer(job("next"), false) // the worker still works
 	c.Wait(waitFor, agenttest.Availability("next"))
@@ -560,5 +562,24 @@ func TestNewValidatesItsOptions(t *testing.T) {
 		if _, err := agent.New(o); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+// LiveKit may assign a job the moment the worker has answered, before the request function has even returned.
+func TestAssignmentThatArrivesBeforeTheRequestFunctionReturnsStillRunsTheJob(t *testing.T) {
+	h := start(t, func(o *agent.Options) {
+		o.Timing.Assignment = 2 * time.Second
+		o.Request = func(_ context.Context, r *agent.JobRequest) error {
+			r.Accept(agent.AcceptArgs{})
+			time.Sleep(300 * time.Millisecond) // the assignment comes in while the worker is still here
+			return nil
+		}
+	})
+	c := h.connect("w")
+	c.Offer(job("fast"), false)
+	c.Wait(waitFor, agenttest.Availability("fast"))
+	c.Assign(job("fast"), "", "t")
+	if got := h.gotJob(); got.Info.Id != "fast" {
+		t.Errorf("ran %s", got.Info.Id)
 	}
 }

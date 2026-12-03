@@ -1,65 +1,96 @@
 ---
-title: "Undo is a new action"
-description: "An agent cannot roll back a reservation. It can only ask for a new action that offsets the old one, so the order of the plan matters."
+title: "Do the step nobody can undo last"
+description: "An agent cannot roll back a booking or a sent message. How Robotelos orders a plan by what can still be taken back, and holds a step until the recorded outcome of the one before."
 date: 2026-12-02
 author: "Robert Winkler"
 params:
-  kicker: "Durable execution · part 3"
+  kicker: "Planning"
   mascot: "boxes"
   read_next:
-    - { label: "The old worker is still running", url: "blog/fence-the-old-worker/" }
-    - { label: "Read about approvals", url: "docs/concepts/approvals/" }
-    - { label: "Start from the first article", url: "blog/outlive-the-process/" }
+    - { label: "Approvals that cannot go stale", url: "blog/approvals-that-cannot-go-stale/" }
+    - { label: "Read about goals and planning", url: "docs/concepts/goals-and-planning/" }
+    - { label: "Start from the overview", url: "blog/outlive-the-process/" }
 ---
 
-You switch to German food after the Piazza Verde table is confirmed. Or you decide to walk the fourteen minutes and ask the concierge to cancel the taxi.
+An agent books a table and a taxi, and then tells your friend Maria that dinner is on. Then the restaurant refuses the booking. You can cancel the taxi, perhaps for a fee. You cannot cancel the message.
 
-In a database, you would roll back. Here there is nothing to roll back. The restaurant made the reservation in its own system, and the taxi operator holds its own booking. The concierge can only ask for a new action that offsets the old one.
+In a database you would roll back. Here there is nothing to roll back: the restaurant made the reservation in its own system, and the message has left. The best an agent can do afterwards is ask for a new action that offsets the old one. This article is about the cheaper move, which is to order the plan so that the step nobody can take back runs only after the steps that might still fail. It shows how Robotelos does that with plain data and a sequence, without asking the model to remember the rule.
 
-## Sagas, and the word that matters
+## Undo is a new action
 
-The idea is old. In 1987 Hector Garcia-Molina and Kenneth Salem proposed writing a long-lived database transaction as a saga: a sequence of smaller transactions, each paired with a compensating transaction that undoes it from a semantic point of view.
-
-The important word is *semantic*. A compensation does not restore the world to how it was. It produces a new state that the parties accept as close enough. Cancelling the table does not make it as if you never booked. It leaves a cancelled booking, and sometimes a fee.
-
-## Not everything can be offset
-
-For the evening, the differences are stark.
-
-| Effect | Can it be offset? | What offsetting costs or leaves behind |
-|---|---|---|
-| Quote or availability lookup | Nothing to offset | Nothing |
-| Taxi booked for 6:40 | Usually, by cancelling | A cancellation fee, or a refusal after the operator's cut-off |
-| Table at Piazza Verde | Usually, by cancelling | A late-cancellation fee at some restaurants, and a record that you booked and cancelled |
-| Voice message to Maria | No | Only a second message correcting the first, and Maria may already be on her way |
-
-A compensating action is itself an action. It can fail, as when the taxi operator refuses a cancellation after its cut-off. It can cost money, and a fee you have not seen is a decision you have not made. It can be impossible, as with Maria. And other people may act on the intermediate state: if Maria has set off for the restaurant, cancelling the table does not bring her home.
-
-## Two ways to live with this
-
-The first way is to compensate well. A cancellation is a request of its own, so it follows every rule from the previous article. It gets its own operation key, it can end unknown just as the booking did, and the concierge must look for evidence of the outcome before it says the taxi is cancelled. If a fee is involved, the cancellation may need its own Approve button.
-
-The second way is to need compensation less.
+The idea of compensation is old. In 1987 Hector Garcia-Molina and Kenneth Salem proposed writing a long-lived transaction as a saga: smaller steps, each paired with a compensating step that undoes it from a semantic point of view. The word that matters is *semantic*. A compensation does not restore the world. It produces a new state that the parties accept as close enough, and it can fail, cost money or be impossible.
 
 {{< diagram name="compensation-order" caption="Steps that nobody can take back go after the steps that might still fail." >}}
 
-Put the steps nobody can take back after the steps that might still fail. Ask for approval before effects that carry fees. Prefer providers that offer a tentative hold. This is why the concierge in the first article held Maria's message until the table was confirmed. The taxi does not wait, because a taxi can be cancelled. The message does wait, because a message cannot.
+A cancellation is therefore an action in its own right. It needs its own permission, because a fee you have not seen is a decision you have not made. It needs its own key, because it can end unknown like any booking. And it needs evidence that it worked. The most useful single lesson from the saga idea is to need compensation less.
 
-If I had to keep one lesson from the saga idea for people designing agents, it would be this ordering rule.
+## How Robotelos orders the work
 
-## Stopping is not cancelling
+A plan in Robotelos is data that code validates. Each step names a capability, its input, the steps it depends on, and the facts it produces. This is a trimmed example:
 
-Suppose you say, "Forget dinner, we'll get takeaway." The concierge records the cancellation and stops starting new steps. It drops the timers that served only the cancelled goals, and it asks for compensation where effects already exist. It cannot cancel the past. The table request already sent to the restaurant still has an outcome to settle, and if you have a reservation, cancelling it is a new action.
+```json
+{
+  "goal": {
+    "statement": "A table for two at seven, then a taxi to it",
+    "criteria": [
+      { "key": "table_booked", "fact": "table.status", "op": "equals", "value": "confirmed" },
+      { "key": "taxi_booked",  "fact": "taxi.status",  "op": "equals", "value": "confirmed" }
+    ]
+  },
+  "steps": [
+    { "key": "book_table", "capability": "restaurant.reserve", "input": { "...": "..." },
+      "dependsOn": [], "produces": { "table.status": "status" } },
+    { "key": "book_taxi", "capability": "taxi.book", "input": { "...": "..." },
+      "dependsOn": ["book_table"], "produces": { "taxi.status": "status" } }
+  ]
+}
+```
 
-Killing the worker process is not cancellation either. It is a crash, and a durable engine will faithfully resume the work you wanted stopped. Cancellation has to be recorded as work.
+Three mechanisms make the order real instead of advisory.
 
-## What to check in your own agent
+**Steps are sorted by dependency and run as a sequence.** The compiler orders steps topologically and rejects cycles and unknown dependencies. The Behavior Tree is a sequence of one region per step, and a sequence starts the next child only after the previous one has succeeded. It remembers its position from the operation outcomes alone, so after a crash it needs no memory of its own:
 
-- Does every irreversible step come after the steps that can still fail?
-- Does a cancellation have its own key, its own permission and its own evidence?
-- Can a cancellation end in "unknown", and does your status say so?
-- When a fee appears, does the person see it before they have agreed to it?
+```go
+case Sequence:
+	for _, c := range n.Children {
+		d, err := eval(t, c, outcomes, path)
+		if d.Status != Success {
+			return d, nil // running, or failed: later children do not start
+		}
+	}
+	return Decision{Status: Success}, nil
+```
 
-That is the design rule I follow in Robotelos: undo is not a feature, it is more work. It needs the same [approvals](/docs/concepts/approvals/), the same records and the same care as the original action.
+**Success means the promised outcome, not a reply.** A step counts as succeeded when its operation is `SUCCEEDED`, and a capability declares what that means. For `restaurant.reserve`, the result must have `status` equal to `"confirmed"`. A well-formed but unconfirmed reply does not release the next step, and a [lost reply](/blog/unknown-is-not-failed/) leaves the operation `UNKNOWN`, which holds everything behind it.
 
-Next: what happens when the old worker is not dead, only slow. [The old worker is still running](/blog/fence-the-old-worker/).
+**The goal reads facts, not the model's words.** Goal criteria are evaluated against recorded facts with three values: true, false and unknown. Unknown never becomes false, and a fact that has not been observed is not a fact that failed. The goal is achieved only when every criterion is true:
+
+```go
+func (e Evaluation) Satisfied() bool {
+	for _, r := range e.Results {
+		if r.Truth != True { return false }
+	}
+	return len(e.Results) > 0
+}
+```
+
+After a restart with the taxi confirmed and the table unresolved, the taxi criterion is true and the table criterion is unknown, whatever a model might say. A plan that finishes while a criterion is not true is stopped with `criteria_unsatisfied` instead of being reported as done.
+
+Effects that carry consequences also wait for a person. A capability can declare `RequiresApproval`, and the compiler puts a wait in front of every step that uses it. See [Approvals that cannot go stale](/blog/approvals-that-cannot-go-stale/).
+
+## Stopping is recorded work
+
+When you say "forget dinner", the application records an `ABANDON` command and the engine decides what it means. It stops starting new steps. A result that arrives afterwards still goes into the ledger, because the effect did happen, but it changes no fact of the goal. Killing the worker is not cancellation. It is a crash, and a durable engine will faithfully resume the work you wanted stopped.
+
+## What Robotelos does not do yet
+
+- **No automatic compensation.** The built-in capabilities have no cancellation. When one exists, it will be a capability like the others, with its own approval, its own key and its own recorded outcome. The design rule is that undo is more work, not a special case.
+- **One step at a time.** The tree is a sequence. A plan in which the taxi proceeds while the table waits is not what runs today. That costs time and buys simplicity.
+- **Small plans.** The goal strategy handles plans of up to three steps today and is experimental. [What you can use today](/platform/#maturity) tracks it.
+
+## Takeaways
+
+- List what each step can undo, and sort the plan so irreversible steps come last.
+- Gate a step on the recorded outcome of the one before, and define success as the promised result.
+- Evaluate goals on facts with an explicit "unknown", so a missing fact is never read as a failure or a success.
+- Treat stop and cancel as recorded work with their own evidence.

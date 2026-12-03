@@ -354,3 +354,36 @@ func TestAReleaseCarriesTheReferenceOfTheModelsCredentialAndNeverTheValue(t *tes
 		t.Fatalf("after a rotation: %v, %v", again, err)
 	}
 }
+
+func TestAModelWithNoCredentialIsStoredAndHasNoCredentialLink(t *testing.T) {
+	a := newAPI(t)
+	acct, owner := a.tn.Account.ID, a.tn.Owner.UserID
+	m, err := a.models.CreateModel(as(owner), &controlplanev1.CreateModelRequest{
+		AccountId: acct,
+		Spec:      &controlplanev1.ModelSpec{Name: "local", Provider: "ollama", ProviderModelId: "llama3", AuthStrategy: "none"},
+	})
+	if err != nil {
+		t.Fatalf("CreateModel ollama/none: %v", err)
+	}
+	if m.GetProvider() != "ollama" || m.GetAuthStrategy() != "none" || m.GetSecretRef() != "" || m.GetHasCredential() {
+		t.Fatalf("model = %v, want ollama/none with no reference and no credential", m)
+	}
+	_, err = a.models.CreateModelCredentialLink(as(owner), &controlplanev1.CreateModelCredentialLinkRequest{AccountId: acct, ModelId: m.GetId()})
+	if code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "no credential") {
+		t.Fatalf("a link for a none model = %v, want FailedPrecondition saying it takes no credential", err)
+	}
+	_, err = a.models.CreateModel(as(owner), &controlplanev1.CreateModelRequest{
+		AccountId: acct,
+		Spec:      &controlplanev1.ModelSpec{Name: "wrong", Provider: "ollama", ProviderModelId: "llama3", AuthStrategy: "api_key"},
+	})
+	if code(err) != codes.InvalidArgument {
+		t.Fatalf("ollama with api_key = %v, want InvalidArgument", err)
+	}
+	_, err = a.models.CreateModel(as(owner), &controlplanev1.CreateModelRequest{
+		AccountId: acct,
+		Spec:      &controlplanev1.ModelSpec{Name: "wrong2", Provider: "openai", ProviderModelId: "gpt", AuthStrategy: "none"},
+	})
+	if code(err) != codes.InvalidArgument {
+		t.Fatalf("openai with none = %v, want InvalidArgument", err)
+	}
+}

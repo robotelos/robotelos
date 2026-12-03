@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type AiProvider,
   VISION_INPUT_ACCEPT_ATTRIBUTE,
   formatTokenCount,
   isSupportedVisionInputMimeType,
@@ -9,6 +10,16 @@ import {
   supportsImageGeneration,
   supportsVisionInput,
 } from './model.js';
+
+describe('ollama provider', () => {
+  it('is an AiProvider; infers no vision, but explicit metadata wins', () => {
+    const provider: AiProvider = 'ollama';
+    expect(supportsVisionInput({ provider, modelId: 'llama3' })).toBe(false);
+    expect(
+      supportsVisionInput({ provider, modelId: 'llava', metadata: { supportsVisionInput: true } }),
+    ).toBe(true);
+  });
+});
 
 describe('vision input capability', () => {
   it('treats explicit metadata as authoritative in both directions', () => {
