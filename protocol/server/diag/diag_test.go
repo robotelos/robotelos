@@ -98,6 +98,24 @@ func TestRefusesAnAddressThatIsNotLoopback(t *testing.T) {
 	}
 }
 
+// Start must hand AllowRemote to the address check. 192.0.2.1 (TEST-NET-1) is not a local address, so the
+// listen call fails without opening a socket: the error shows which side of the check Start stopped on.
+func TestStartPassesAllowRemoteToTheAddressCheck(t *testing.T) {
+	const addr = "192.0.2.1:0"
+	_, err := Start(addr)
+	if err == nil || !strings.Contains(err.Error(), "not a loopback address") {
+		t.Fatalf("without AllowRemote: got %v, want the loopback refusal", err)
+	}
+	l, err := Start(addr, AllowRemote())
+	if err == nil {
+		_ = l.Close() // this host owns 192.0.2.1; the option was honored
+		return
+	}
+	if strings.Contains(err.Error(), "not a loopback address") {
+		t.Fatalf("AllowRemote was not passed to the address check: %v", err)
+	}
+}
+
 func TestRefusesAnAddressThatIsNotAnAddress(t *testing.T) {
 	for _, addr := range []string{"", "nonsense", "127.0.0.1", "127.0.0.1:port"} {
 		if l, err := Start(addr); err == nil {
