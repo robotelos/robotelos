@@ -4,18 +4,28 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"golang.org/x/oauth2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/internal/cliauth"
+	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/runtime/internal/e2ecli"
 	"github.com/robotelos/robotelos/runtime/internal/trials"
 )
 
@@ -142,5 +152,114 @@ func TestAccountPersonaLookupFailuresMapToExitCodes(t *testing.T) {
 				t.Error("a job was written")
 			}
 		})
+	}
+}
+
+func TestNoActiveAccountAndNoAccountFlagIsAUsageErrorThatNamesTheFix(t *testing.T) {
+	e := newCLIEnv(t)
+	e.api.noActive = true
+	job := filepath.Join(t.TempDir(), "job")
+	code, out := testRunAccount(t, e, "--persona", "account:x", "--job-dir", job)
+	if code != 2 || !strings.Contains(out, "robotelos account use") || !strings.Contains(out, "--account") {
+		t.Fatalf("exit %d, want 2 naming the fix:\n%s", code, out)
+	}
+	if _, err := os.Stat(job); err == nil {
+		t.Error("a job was written")
+	}
+	// With --account the active account is not needed.
+	e.personas.personas = []*controlplanev1.Persona{accountPersona("x", "Polite")}
+	if code, out := testRunAccount(t, e, "--persona", "account:x", "--account", "acct-7", "--job-dir", job); code != 0 {
+		t.Fatalf("--account: exit %d:\n%s", code, out)
+	}
+}
+
+func TestNoActiveAccountIsASentinelAndOtherCommandsKeepTheirMessage(t *testing.T) {
+	e := newCLIEnv(t)
+	e.api.noActive = true
+	_, _, err := e.run("get", "agents")
+	if err == nil || !strings.Contains(err.Error(), "no account selected") || errors.Is(err, e2ecli.ErrAccountUsage) {
+		t.Errorf("%v", err)
+	}
+	if !errors.Is(errNoActiveAccount, errNoActiveAccount) || errNoActiveAccount.Error() != "no account selected: pass --account or run `robotelos account use <account-id>`" {
+		t.Errorf("%v", errNoActiveAccount)
+	}
+}
+
+// timeoutError is a net.Error that says it timed out.
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+func TestSessionOpenFailuresAreUsageExceptNetworkAndDeadlineErrors(t *testing.T) {
+	unknownAuthority := x509.UnknownAuthorityError{}
+	for name, c := range map[string]struct {
+		err   error
+		usage bool
+	}{
+		"not logged in":      {cliauth.ErrNotLoggedIn, true},
+		"session expired":    {cliauth.ErrSessionExpired, true},
+		"no context":         {cliconfig.ErrNoContext, true},
+		"keychain":           {errors.New("keyring: secret service unavailable"), true},
+		"unknown authority":  {&url.Error{Op: "Get", URL: "https://idp/.well-known", Err: unknownAuthority}, true},
+		"bad certificate":    {&url.Error{Op: "Get", URL: "https://idp/", Err: x509.CertificateInvalidError{Reason: x509.Expired}}, true},
+		"host name":          {&url.Error{Op: "Get", URL: "https://idp/", Err: x509.HostnameError{Host: "idp"}}, true},
+		"tls verification":   {&url.Error{Op: "Get", URL: "https://idp/", Err: &tls.CertificateVerificationError{Err: unknownAuthority}}, true},
+		"unsupported scheme": {&url.Error{Op: "Get", URL: "ftp://idp/", Err: errors.New("unsupported protocol scheme \"ftp\"")}, true},
+		"dns":                {&url.Error{Op: "Get", URL: "https://idp/", Err: &net.DNSError{Err: "no such host", Name: "idp"}}, false},
+		"timeout":            {&url.Error{Op: "Get", URL: "https://idp/", Err: timeoutError{}}, false},
+		"connection refused": {&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, false},
+		"deadline":           {fmt.Errorf("discover: %w", context.DeadlineExceeded), false},
+		"cancelled":          {fmt.Errorf("discover: %w", context.Canceled), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := sessionFailure(fmt.Errorf("context %q: %w", "prod", c.err))
+			if errors.Is(got, e2ecli.ErrAccountUsage) != c.usage || !errors.Is(got, c.err) {
+				t.Errorf("usage %v, want %v: %v", errors.Is(got, e2ecli.ErrAccountUsage), c.usage, got)
+			}
+		})
+	}
+}
+
+// loginRun runs test run with the account persona and the login context "prod", whose token source answers with err.
+func loginRun(t *testing.T, ctx context.Context, err error, cancel context.CancelFunc) (int, string) {
+	t.Helper()
+	l := newLoginEnv(t)
+	l.deps.tokenSource = func(context.Context, cliauth.Config, cliauth.Store, string) (oauth2.TokenSource, error) {
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
+	t.Setenv("ROBOTELOS_E2E_TOKEN", "secret-token")
+	dir := t.TempDir()
+	writeSpec(t, dir, "a.json", specJSON("a", passCrit, ""))
+	job := filepath.Join(t.TempDir(), "job")
+	args := []string{"--context", "prod", "test", "run", dir, "--url", startTarget(t), "--transport", "ws", "--agent", "mock", "--quiet", "150ms", "--persona", "account:x", "--job-dir", job}
+	var out, errOut bytes.Buffer
+	runErr := runWith(ctx, args, &out, &errOut, l.getenv, l.deps)
+	var msg strings.Builder
+	code := exitStatus(runErr, &msg)
+	if _, statErr := os.Stat(job); statErr == nil {
+		t.Error("a job was written")
+	}
+	return code, errOut.String() + out.String() + msg.String()
+}
+
+func TestSessionOpenFailuresMapToExitCodesThroughTheCommand(t *testing.T) {
+	if code, out := loginRun(t, context.Background(), cliauth.ErrNotLoggedIn, nil); code != 2 || !strings.Contains(out, "robotelos login") {
+		t.Errorf("not logged in: exit %d:\n%s", code, out)
+	}
+	if code, out := loginRun(t, context.Background(), &url.Error{Op: "Get", URL: "https://idp/", Err: x509.UnknownAuthorityError{}}, nil); code != 2 {
+		t.Errorf("unknown authority: exit %d:\n%s", code, out)
+	}
+	if code, out := loginRun(t, context.Background(), &url.Error{Op: "Get", URL: "https://idp/", Err: timeoutError{}}, nil); code != 4 {
+		t.Errorf("timeout: exit %d:\n%s", code, out)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if code, out := loginRun(t, ctx, fmt.Errorf("discover: %w", context.Canceled), cancel); code != 5 {
+		t.Errorf("cancelled: exit %d:\n%s", code, out)
 	}
 }

@@ -65,11 +65,12 @@ func (j Job) ref(persona, specID string) *e2e.PersonaRef {
 	if !ok {
 		return nil
 	}
-	return &e2e.PersonaRef{Name: p.Name, Digest: p.Digest}
+	return &e2e.PersonaRef{Name: p.Name, Digest: p.Digest, Version: p.Version}
 }
 
+// samePersona compares name and digest only: the version of a stored persona is shown, not compared (the digest is what the run played).
 func samePersona(a, b *e2e.PersonaRef) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+	return (a == nil) == (b == nil) && (a == nil || (a.Name == b.Name && a.Digest == b.Digest))
 }
 
 // ofPersona names the persona of a matrix in a message; empty without a matrix.
@@ -88,4 +89,15 @@ func (j Job) resultsByCell(runs map[cell][]e2e.RunResult) []e2e.SpecResult {
 		out[i] = e2e.SpecResult{ID: c.spec, Persona: c.persona, Runs: runs[c]}
 	}
 	return out
+}
+
+// withVersion gives a run's persona record the version the job stored for it, when the job's record is the same persona (name and digest).
+// A stored result.json of a run holds none: the run knows the persona spec, not the version it was read at.
+func (j Job) withVersion(run *e2e.RunResult, persona, specID string) {
+	if run.Persona == nil {
+		return
+	}
+	if ref := j.ref(persona, specID); ref != nil && samePersona(run.Persona, ref) {
+		run.Persona.Version = ref.Version
+	}
 }

@@ -141,7 +141,9 @@ func castMatrix(c Config, specs []evals.Spec, refs map[string]string, entries []
 						return nil, nil, fmt.Errorf("the persona of spec %s: %w", s.ID, err)
 					}
 				}
-				m.Specs[s.ID] = trials.Persona{Name: ref.Name, Digest: ref.Digest, Source: trials.SourceAccount}
+				rec := trials.Persona{Name: ref.Name, Digest: ref.Digest}
+				rec.Source, rec.Version = trials.SourceAccount, m.Version
+				m.Specs[s.ID] = rec
 				bySpec[s.ID] = p
 				continue
 			}

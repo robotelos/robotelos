@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -148,8 +149,8 @@ func TestAMixedListOfAccountPersonasFilesAndAsWrittenRunsAndIsRecorded(t *testin
 			t.Errorf("%s: %+v, want digest %s", spec, rec, hesitantRef.Digest)
 		}
 	}
-	if p := r.Specs[4].Runs[0].Persona; p == nil || *p != hesitantRef {
-		t.Errorf("the run records %+v, want %+v", p, hesitantRef)
+	if want := (e2e.PersonaRef{Name: hesitantRef.Name, Digest: hesitantRef.Digest, Version: 3}); r.Specs[4].Runs[0].Persona == nil || *r.Specs[4].Runs[0].Persona != want {
+		t.Errorf("the run records %+v, want %+v (the version of the stored persona is shown)", r.Specs[4].Runs[0].Persona, hesitantRef)
 	}
 	if job.Matrix[2].Source != trials.SourceFile || job.Matrix[2].Path != s.polite || len(job.Matrix[2].Snapshot) != 0 {
 		t.Errorf("a file: %+v", job.Matrix[2])
@@ -465,5 +466,152 @@ func TestTheKeyOfARecordIsStableAcrossOldAndNewJobs(t *testing.T) {
 	}
 	if got := personaKey(trials.Persona{}); got != "" {
 		t.Errorf("%q", got)
+	}
+}
+
+// A value that only looks like an account entry is a path: ./account:x names a file called "account:x" in the current directory. The
+// prefix rule is of the start of the value, so this applies to --persona only.
+func TestADotSlashPathWithTheAccountPrefixIsNotAnAccountEntry(t *testing.T) {
+	for _, value := range []string{"./account:x", "./account:x,./account:y", "dir/account:x"} {
+		entries, _ := personaList(value)
+		for _, e := range entries {
+			if isAccountEntry(e) {
+				t.Errorf("%q: %q is taken as an account entry", value, e)
+			}
+		}
+	}
+	if entries, list := personaList("./account:x"); list || !slices.Equal(entries, []string{"./account:x"}) {
+		t.Errorf("%v %v", entries, list)
+	}
+	f := &fakeAccount{id: "acct-1"}
+	set, err := lookupAccountPersonas(context.Background(), Config{AccountPersonas: f.list}, "", []string{"./account:x"})
+	if set != nil || err != nil || len(f.calls) != 0 {
+		t.Errorf("the account is asked for a path: %v %v %+v", set, err, f.calls)
+	}
+}
+
+func TestAFileNamedLikeAnAccountEntryIsReadAsAFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("NTFS reads account:x as the alternate data stream x of a file named account, so no file can be called account:x")
+	}
+	url, _ := startStating(t, "local", "sandbox")
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "account:x"), `{"name":"x","tone":"Direct"}`)
+	t.Chdir(dir)
+	m := &matrixModel{}
+	f := &fakeAccount{id: "acct-1"}
+	job := filepath.Join(t.TempDir(), "job")
+	args := userArgs(t, url, mixedSpecs(t), modelFlags("--job-dir", job, "--user-seed", "7", "--persona", "./account:x")...)
+	if code, out := m.runAccount(f, args...); code != 1 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("the account was asked: %+v", f.calls)
+	}
+	if p := jobOf(t, job).Personas["echo"]; p.Name != "x" || p.Source == trials.SourceAccount {
+		t.Errorf("%+v", p)
+	}
+}
+
+// dropVersions removes the version of every persona record of a job.json, as a job written before the version was shown has none.
+func dropVersions(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, "job.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	var walk func(any)
+	walk = func(n any) {
+		switch x := n.(type) {
+		case map[string]any:
+			if _, ok := x["account_id"]; ok || x["source"] == "account" {
+				delete(x, "version")
+			}
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	if raw, err = json.Marshal(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheVersionOfAnAccountPersonaIsShownInTheReportAndByDiffButNeverCompared(t *testing.T) {
+	s := newMatrix(t)
+	m := &matrixModel{}
+	f := &fakeAccount{id: "acct-1", personas: []*controlplanev1.Persona{stored("hesitant", "Polite")}} // version 3
+	list := "account:hesitant,as-written"
+	base := filepath.Join(t.TempDir(), "base")
+	if code, out := m.runAccount(f, s.args(t, list, "--job-dir", base, "--user-seed", "7")...); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	// The same content saved again as version 4 has the same digest.
+	f.personas[0].Version = 4
+	next := filepath.Join(t.TempDir(), "next")
+	if code, out := m.runAccount(f, s.args(t, list, "--job-dir", next, "--user-seed", "7")...); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	var versions []int
+	var digests []string
+	for _, dir := range []string{base, next} {
+		var rep struct {
+			Specs []struct {
+				Persona string `json:"persona"`
+				Runs    []struct {
+					Persona *struct {
+						Digest  string `json:"digest"`
+						Version int    `json:"version"`
+					} `json:"persona"`
+				} `json:"runs"`
+			} `json:"specs"`
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "result.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatal(err)
+		}
+		for _, sp := range rep.Specs {
+			if sp.Persona == "hesitant" {
+				versions = append(versions, sp.Runs[0].Persona.Version)
+				digests = append(digests, sp.Runs[0].Persona.Digest)
+				break
+			}
+		}
+	}
+	if !slices.Equal(versions, []int{3, 4}) || len(digests) != 2 || digests[0] != digests[1] {
+		t.Fatalf("report versions %v digests %v", versions, digests)
+	}
+	code, out := m.diff(base, next)
+	if code != 0 || !strings.Contains(out, "no regression") {
+		t.Fatalf("a new version of the same content is comparable: exit %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, "persona hesitant: base account version 3, compared account version 4") {
+		t.Errorf("the versions are not shown:\n%s", out)
+	}
+	if strings.Contains(out, "as-written:") {
+		t.Errorf("a persona without a record is not listed:\n%s", out)
+	}
+
+	// An old record has no version: it still compares equal, and the output says so.
+	dropVersions(t, base)
+	code, out = m.diff(base, next)
+	if code != 0 || !strings.Contains(out, "base account version not recorded, compared account version 4") {
+		t.Errorf("an old job: exit %d:\n%s", code, out)
 	}
 }

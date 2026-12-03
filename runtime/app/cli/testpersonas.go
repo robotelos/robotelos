@@ -5,8 +5,11 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,14 +29,16 @@ const maxPersonaPages = 1000
 // caller picks the exact name), and closes the connection before the run starts. explicit is the value of --context, read when called.
 func accountPersonaLister(getenv func(string) string, explicit *string, d deps) e2ecli.AccountLister {
 	return func(ctx context.Context, account string, names []string) (e2ecli.AccountLookup, error) {
-		usage := func(err error) error { return fmt.Errorf("%w: %w", e2ecli.ErrAccountUsage, err) }
 		s, ctx, cancel, err := openSession(ctx, getenv, *explicit, d)
 		if err != nil {
-			return e2ecli.AccountLookup{}, usage(err)
+			return e2ecli.AccountLookup{}, sessionFailure(err)
 		}
 		defer cancel()
 		defer s.closeAll()
 		id, err := accountOf(ctx, platformClients{Accounts: controlplanev1.NewAccountsClient(s.conn)}, account)
+		if errors.Is(err, errNoActiveAccount) {
+			return e2ecli.AccountLookup{}, fmt.Errorf("%w: %w", e2ecli.ErrAccountUsage, err)
+		}
 		if err != nil {
 			return e2ecli.AccountLookup{}, fromAPI(err, "find the account")
 		}
@@ -72,4 +77,31 @@ func fromAPI(err error, what string) error {
 		return fmt.Errorf("%s: %w", what, apiError(err))
 	}
 	return fmt.Errorf("%s: %w", what, err)
+}
+
+// sessionFailure maps a failure to open the session. What the person can fix is a usage error: no login or an expired one, no context,
+// a keychain that cannot be read, a certificate that is not trusted (checked first: a url.Error that wraps one also looks like a network
+// error). Only a network error or a deadline of the identity provider discovery is an error of the run, and so is a cancel (exit 5 once
+// the context is done). Limit: a refresh that fails while the Control API is called reaches here as codes.Unauthenticated, which
+// fromAPI keeps as usage: it cannot be told apart from a login the provider refused.
+func sessionFailure(err error) error {
+	var (
+		unknownAuthority x509.UnknownAuthorityError
+		invalid          x509.CertificateInvalidError
+		hostname         x509.HostnameError
+		verification     *tls.CertificateVerificationError
+	)
+	if errors.As(err, &unknownAuthority) || errors.As(err, &invalid) || errors.As(err, &hostname) || errors.As(err, &verification) {
+		return fmt.Errorf("%w: %w", e2ecli.ErrAccountUsage, err)
+	}
+	var (
+		opError  *net.OpError
+		dnsError *net.DNSError
+		timeout  interface{ Timeout() bool }
+	)
+	if errors.As(err, &opError) || errors.As(err, &dnsError) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		(errors.As(err, &timeout) && timeout.Timeout()) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", e2ecli.ErrAccountUsage, err)
 }

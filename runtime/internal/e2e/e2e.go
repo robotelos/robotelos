@@ -271,6 +271,9 @@ type RunResult struct {
 type PersonaRef struct {
 	Name   string `json:"name"`
 	Digest string `json:"digest"` // sha256 of the deterministic protobuf encoding, in hex
+	// Version is the version of the stored persona of an account persona, set only from the job record (trials.Job.withVersion) so that a report shows it.
+	// It is not part of the persona: PersonaRefOf leaves it 0, and no comparison (the digests of a spec, diff) looks at it. An old report has none.
+	Version int32 `json:"version,omitempty"`
 }
 
 // PersonaRefOf is the name and digest a run and a job record of p.
