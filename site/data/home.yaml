@@ -8,8 +8,8 @@ hero:
   eyebrow: "Open-source goal-driven agent infrastructure"
   title_lead: "Goal-driven agents."
   title_accent: "Durable. Connected."
-  lead: "Robotelos gives an AI agent a goal to pursue, not just a prompt to answer. It plans the tasks, checks them before they act, and keeps the work going across interruptions, devices and distributed environments."
-  name_note: { term: "Robotelos", text: "robotics + telos (τέλος), the ancient Greek word for goal or purpose. Robotics supplies the design; telos gives the agent its direction." }
+  lead: "Robotelos brings the way robots pursue goals to AI agents: plan the tasks, act, check what actually happened, adjust. The work keeps going across interruptions, devices and distributed environments."
+  name_note: { term: "Robotelos", text: "robotics + telos (τέλος), the ancient Greek word for goal or purpose. From robotics it takes plans, tasks, behavior and observed results; telos gives them a direction." }
   primary: { label: "Get Started", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Explore the Platform", url: "platform/" }
   status: "Pre-release"
