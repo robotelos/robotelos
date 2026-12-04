@@ -29,7 +29,9 @@ The direction is that everything is a file you apply with `robotelos apply -f`, 
 
 ## Way 1: the web console
 
-The console walks you through everything with forms. The screenshots below come from a local installation.
+The console walks you through everything with forms. Click through the short tour first, then follow the steps. The screenshots come from a local installation.
+
+{{< ui-tour >}}
 
 1. **Sign in.** Open the console and continue with your identity provider. Your first sign-in creates a personal account. Teams use shared accounts, called projects, which you create or join by invitation.
 

@@ -2387,3 +2387,21 @@
 .dg-bar button:hover, .dg-bar button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
 .dg-bar .dg-count { font-size: .75rem; color: #71717a; margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .dg-node rect, .dg-figure .dg-node { transition: none; } }
+
+// Console tour: screenshots with a highlighted area, stepped by script. Without script every step shows as a figure.
+.ui-tour { margin: 1.5rem 0; outline: none; }
+.ui-tour__shot { position: relative; border: 1px solid rgba(250,250,250,.28); border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 4px rgba(250,250,250,.05), 0 12px 32px rgba(0,0,0,.5); }
+.ui-tour__shot img { display: block; width: 100%; height: auto; margin: 0; border: 0; box-shadow: none; border-radius: 0; }
+.ui-tour__hl { display: none; position: absolute; border: 2px solid #22d3ee; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.55), 0 0 18px rgba(34,211,238,.6); pointer-events: none; transition: all .25s; }
+.ui-tour.is-live .ui-tour__hl { display: block; }
+.ui-tour__step { margin: 0 0 1.25rem; }
+.ui-tour.is-live .ui-tour__step { margin: 0; }
+.ui-tour figcaption { margin-top: .6rem; color: #d4d4d8; font-size: .95rem; }
+.ui-tour__bar { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; }
+.ui-tour__bar > button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .25rem .8rem; cursor: pointer; }
+.ui-tour__bar > button:hover, .ui-tour__bar > button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.ui-tour__dots { display: flex; gap: .35rem; margin-left: .6rem; }
+.ui-tour__dots button { width: .6rem; height: .6rem; padding: 0; border-radius: 50%; border: 1px solid rgba(250,250,250,.4); background: transparent; cursor: pointer; }
+.ui-tour__dots button.is-on { background: #22d3ee; border-color: #22d3ee; }
+.ui-tour__pos { margin-left: auto; font-size: .8rem; color: #71717a; }
+@media (prefers-reduced-motion: reduce) { .ui-tour__hl { transition: none; } }
