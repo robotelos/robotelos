@@ -17,7 +17,7 @@ import (
 
 // The engine role serves its probes and its profiles while it runs, and neither after it stopped.
 func TestTheEngineRoleServesProbesAndProfilesWhileItRuns(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	m := engineEnv()
 	m["ROBOTELOS_ENGINE_DATABASE_URL"], m["ROBOTELOS_ENGINE_APP_DATABASE_URL"] = sd.Engine, sd.App
 	health, profiles := freeAddr(t), freeAddr(t)
@@ -41,7 +41,7 @@ func TestTheEngineRoleServesProbesAndProfilesWhileItRuns(t *testing.T) {
 }
 
 func TestTheEngineRoleDoesNotStartWhenItsHealthAddressIsInUse(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	m := engineEnv()
 	m["ROBOTELOS_ENGINE_DATABASE_URL"], m["ROBOTELOS_ENGINE_APP_DATABASE_URL"] = sd.Engine, sd.App
 	m["ROBOTELOS_ENGINE_HTTP_ADDR"] = takenAddr(t)

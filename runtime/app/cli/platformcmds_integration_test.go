@@ -61,7 +61,7 @@ type cliHarness struct {
 
 func newCLIHarness(t *testing.T) *cliHarness {
 	t.Helper()
-	s := stack.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	s := stack.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
 	if err != nil {
 		t.Fatal(err)

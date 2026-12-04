@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // The address of the Keycloak that scripts/k8s-install.sh maps to the host.
@@ -158,7 +159,7 @@ func TestInstallCLIReachesTheControlAPIAndWritesACredential(t *testing.T) {
 	account := accounts.Accounts[0].ID
 	token := deviceToken(t, "admin@robotelos.ai")
 
-	creds, err := credentials.NewClientTLSFromFile(envOr("ROBOTELOS_INSTALL_API_CA", "../../../../.k8s-install/api-ca.crt"), "")
+	creds, err := credentials.NewClientTLSFromFile(envOr("ROBOTELOS_INSTALL_API_CA", repo.Path(t, ".k8s-install", "api-ca.crt")), "")
 	if err != nil {
 		t.Fatalf("the CA of the Control API: %v", err)
 	}

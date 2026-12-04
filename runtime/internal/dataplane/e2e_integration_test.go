@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/runtime/internal/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evals"
@@ -40,7 +41,7 @@ func runSpecsWith(t *testing.T, modelEnv map[string]string, o e2e.Options) e2e.R
 
 func loadGoalSpecs(t *testing.T, profile string) []evals.Spec {
 	t.Helper()
-	dir := "../e2e/testdata/specs"
+	dir := repo.Path(t, "runtime", "internal", "e2e", "testdata", "specs")
 	override := os.Getenv("ROBOTELOS_E2E_SPECS")
 	if override != "" {
 		dir = override
@@ -50,7 +51,7 @@ func loadGoalSpecs(t *testing.T, profile string) []evals.Spec {
 		t.Fatal(err)
 	}
 	if profile == evals.ProfileLive && override == "" {
-		extra, err := e2e.LoadSpecs("../e2e/testdata/live-invalid-input")
+		extra, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "e2e", "testdata", "live-invalid-input"))
 		if err != nil {
 			t.Fatal(err)
 		}

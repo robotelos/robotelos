@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -148,8 +150,8 @@ func TestLoadTokens(t *testing.T) {
 // RequiredSchemaVersion must be the newest migration, or the gateway would start
 // on a schema that lacks something it uses.
 func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
-	engine, err := filepath.Glob("../../../db/migrations/*.sql")
-	control, err2 := filepath.Glob("../../../db/control/migrations/*.sql")
+	engine, err := filepath.Glob(repo.Path(t, "db", "migrations", "*.sql"))
+	control, err2 := filepath.Glob(repo.Path(t, "db", "control", "migrations", "*.sql"))
 	files := append(engine, control...)
 	if err != nil || err2 != nil || len(engine) == 0 || len(control) == 0 {
 		t.Fatalf("migrations: %v %v %v %v", files, err, err2, len(control))

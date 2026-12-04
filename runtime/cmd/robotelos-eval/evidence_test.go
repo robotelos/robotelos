@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // A run against a live model is L3 evidence, and every run says whether it passed.
@@ -18,9 +20,9 @@ func TestEveryTargetWritesItsEvidenceLevelAndTheVerdictOfEveryRun(t *testing.T) 
 	url := server(t, &ans)
 	dir := t.TempDir()
 	for target, data := range map[string]string{
-		"interpreter": "../../internal/evalkit/testdata/interpreter.json",
-		"narrator":    "../../internal/evalkit/testdata/narrator.json",
-		"planner":     "../../internal/evalkit/testdata/planner.json",
+		"interpreter": repo.Path(t, "runtime", "internal", "evalkit", "testdata", "interpreter.json"),
+		"narrator":    repo.Path(t, "runtime", "internal", "evalkit", "testdata", "narrator.json"),
+		"planner":     repo.Path(t, "runtime", "internal", "evalkit", "testdata", "planner.json"),
 	} {
 		out := filepath.Join(dir, target+".json")
 		exec(t, target, "--url", url, "--model", "fake", "--data", data, "--set", "dev", "--out", out)
@@ -38,7 +40,7 @@ func TestTheGraderReportsNameTechnicalErrorsAndUnrunnableRuns(t *testing.T) {
 	var ans atomic.Value
 	ans.Store("not json at all")
 	url := server(t, &ans)
-	_, out := exec(t, "narrator", "--url", url, "--model", "fake", "--data", "../../internal/evalkit/testdata/narrator.json", "--set", "dev")
+	_, out := exec(t, "narrator", "--url", url, "--model", "fake", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "narrator.json"), "--set", "dev")
 	if !strings.Contains(out, "technical errors") && !strings.Contains(out, "unusable") {
 		t.Errorf("%s", out)
 	}

@@ -23,8 +23,6 @@ import (
 // call, engine B claims the run and loads the Operation, A records its result, and only then B
 // decides on what it loaded. B's change of state must not overwrite A's result.
 
-const staleMigrations = "../../../db/migrations"
-
 type staleCatalog map[string]taskplanner.CapabilityDef
 
 func (c staleCatalog) Lookup(id string) (taskplanner.CapabilityDef, bool) {
@@ -82,7 +80,7 @@ func newStaleRig(t *testing.T) *staleRig {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), staleMigrations)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	r := &staleRig{t: t, ctx: ctx, admin: pgtest.OpenDB(t, sch.Admin, 2), provider: &staleProvider{}}
 	id, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
 		AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it",

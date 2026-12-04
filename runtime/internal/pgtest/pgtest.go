@@ -29,12 +29,15 @@ import (
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 )
 
-// MigrationsDir is the path of db/migrations seen from a test in a package that is
-// four levels below the repository root (runtime/internal/x/y).
-const MigrationsDir = "../../../../db/migrations"
+// MigrationsDir is the absolute path of db/migrations.
+func MigrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "migrations")
+}
 
 // envURL names a database of the caller; Run exports it for child processes.
 const envURL = "ROBOTELOS_TEST_DATABASE_URL"
@@ -215,7 +218,7 @@ func EmptySchema(t testing.TB, base string) string {
 // NewSchema creates a private schema, applies every migration in it and returns
 // URLs for the superuser and for the two application roles. Each call is isolated
 // from every other, and nothing outside the schema is touched. migrationsDir is
-// where the *.sql files are (MigrationsDir for the packages four levels deep).
+// where the *.sql files are (MigrationsDir(t) for the engine chain).
 func NewSchema(t testing.TB, base, migrationsDir string) Schema {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

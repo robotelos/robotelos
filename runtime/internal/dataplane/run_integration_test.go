@@ -24,8 +24,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testkit"
 )
 
-const migrationsDir = "../../../db/migrations" // two levels below runtime/, three below the root
-
 const token = "dataplane-test-token"
 
 func freeAddr(t *testing.T) string {
@@ -40,7 +38,7 @@ func freeAddr(t *testing.T) string {
 
 func gatewayEnv(t *testing.T, roles, httpAddr string) map[string]string {
 	t.Helper()
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	tokens := filepath.Join(t.TempDir(), "tokens.json")
 	body := fmt.Sprintf(`{"tokens":{%q:{"id":"par_dp","account":"acct_dp","display":"DP"}}}`, token)
 	if err := os.WriteFile(tokens, []byte(body), 0o600); err != nil {

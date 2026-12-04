@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 
 	"github.com/robotelos/robotelos/api/robotelos/execution"
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch"
 	"github.com/robotelos/robotelos/runtime/internal/execution/hosts/substrate"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
@@ -60,7 +60,7 @@ func TestSubstrateExecutionEndToEnd(t *testing.T) {
 			t.Errorf("close PostgreSQL store: %v", err)
 		}
 	})
-	if err := store.Migrate(ctx, filepath.Join("..", "..", "..", "..", "db", "migrations")); err != nil {
+	if err := store.Migrate(ctx, repo.Path(t, "db", "migrations")); err != nil {
 		t.Fatal(err)
 	}
 

@@ -30,7 +30,7 @@ const (
 
 func sayStore(t *testing.T) (*postgres.Store, *obstest.Observer) {
 	t.Helper()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), "../../../db/migrations")
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	obs := obstest.New(t)
 	st := postgres.New(pgtest.OpenDB(t, sch.App, 4), postgres.WithTelemetry(obs.Providers.Meter, obs.Providers.Tracer))
 	t.Cleanup(func() { _ = st.Close() })

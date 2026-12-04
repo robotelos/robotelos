@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // assistantToolName finds what reads as a tool name in the prose of the assistant. fetch_skill, the
@@ -29,7 +31,7 @@ func TestTheAssistantFilesNameOnlyRegisteredTools(t *testing.T) {
 		registered[tool.Name] = true
 	}
 
-	root := filepath.Join("..", "..", "..", "assistant")
+	root := repo.Path(t, "assistant")
 	read := func(path string) string {
 		t.Helper()
 		content, err := os.ReadFile(path)

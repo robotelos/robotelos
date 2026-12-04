@@ -34,12 +34,15 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-// MigrationsDir is db/migrations seen from a package that is four levels below the
-// repository root (runtime/internal/controlplane/x).
-const MigrationsDir = "../../../../db/migrations"
+// MigrationsDir is the absolute path of db/migrations.
+func MigrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "migrations")
+}
 
 // Env is one isolated, migrated schema and the pools to reach it.
 type Env struct {
@@ -63,7 +66,7 @@ type config struct {
 	maxConns      int32
 }
 
-// WithMigrationsDir names another migrations directory (for a package at another depth).
+// WithMigrationsDir names another migrations directory (for a chain other than db/migrations).
 func WithMigrationsDir(dir string) Option { return func(c *config) { c.migrationsDir = dir } }
 
 // WithMaxConns sets the pool size of each role (default 8). Load tests raise it.
@@ -77,7 +80,7 @@ func Run(m *testing.M) int { return pgtest.Run(m) }
 // New creates a private schema with every migration applied and opens a pool per role.
 func New(t testing.TB, opts ...Option) *Env {
 	t.Helper()
-	cfg := config{migrationsDir: MigrationsDir, maxConns: 8}
+	cfg := config{migrationsDir: MigrationsDir(t), maxConns: 8}
 	for _, o := range opts {
 		o(&cfg)
 	}

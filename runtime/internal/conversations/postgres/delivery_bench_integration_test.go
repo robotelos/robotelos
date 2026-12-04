@@ -92,7 +92,7 @@ func newPgRig(tb testing.TB, base string, followers int, opts ...Option) *pgRig 
 	ctx, cancel := context.WithCancel(context.Background())
 	tb.Cleanup(cancel)
 	r := &pgRig{tb: tb, ctx: ctx, counter: &stmtCounter{}, followers: followers, signal: make(chan struct{}, 1)}
-	r.sd = pgtest.NewSchema(tb, base, pgtest.MigrationsDir)
+	r.sd = pgtest.NewSchema(tb, base, pgtest.MigrationsDir(tb))
 	r.reader = sdkmetric.NewManualReader()
 	opts = append(opts, WithTelemetry(sdkmetric.NewMeterProvider(sdkmetric.WithReader(r.reader)), nil))
 	r.st = r.newStore(opts...)

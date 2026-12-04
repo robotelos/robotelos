@@ -24,15 +24,23 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const (
-	engineDir  = "../../../db/migrations"
-	controlDir = "../../../db/control/migrations"
-	dataDir    = "../../../db/data/migrations"
-)
+func engineDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "migrations")
+}
+func controlDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "control", "migrations")
+}
+func dataDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "data", "migrations")
+}
 
 // externalServer is true when the caller named a database; the tests then skip, because they
 // drop roles of the whole cluster.
@@ -132,7 +140,7 @@ func roleNames(t *testing.T, admin *sql.DB) map[string]bool {
 
 func gatewayChain(t *testing.T) []migrate.Migration {
 	t.Helper()
-	ms, err := migrate.LoadDirs(engineDir, controlDir)
+	ms, err := migrate.LoadDirs(engineDir(t), controlDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +149,7 @@ func gatewayChain(t *testing.T) []migrate.Migration {
 
 func dataChain(t *testing.T) []migrate.Migration {
 	t.Helper()
-	ms, err := migrate.LoadDir(dataDir)
+	ms, err := migrate.LoadDir(dataDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,8 +253,8 @@ func TestAMigrationSurvivesTheRoleBeingCreatedByAnUncommittedSession(t *testing.
 		waiter func(*testing.T) []migrate.Migration
 		roles  []string // what must exist afterwards
 	}{
-		{"control chain holds, fleet agent chain waits", controlDir + "/20261115100000_control_roles.sql", dataChain, []string{"robotelos_app", "robotelos_engine"}},
-		{"fleet agent chain holds, gateway chain waits", dataDir + "/20261118090000_release_store.sql", gatewayChain, []string{"robotelos_app", "robotelos_engine", "robotelos_worker"}},
+		{"control chain holds, fleet agent chain waits", controlDir(t) + "/20261115100000_control_roles.sql", dataChain, []string{"robotelos_app", "robotelos_engine"}},
+		{"fleet agent chain holds, gateway chain waits", dataDir(t) + "/20261118090000_release_store.sql", gatewayChain, []string{"robotelos_app", "robotelos_engine", "robotelos_worker"}},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

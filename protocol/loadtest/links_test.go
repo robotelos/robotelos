@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const storeSpan = "robotelos.store.{robotelos_store_operation}"
@@ -382,7 +384,7 @@ func TestTheTraceBlockIsValidatedAndNotHashed(t *testing.T) {
 }
 
 func TestTheCommittedStoreQueriesDeclareTheirTraces(t *testing.T) {
-	set, err := LoadQueries([]byte(readFile(t, "../../stress/queries.json")))
+	set, err := LoadQueries([]byte(readFile(t, repo.Path(t, "stress", "queries.json"))))
 	if err != nil {
 		t.Fatal(err)
 	}

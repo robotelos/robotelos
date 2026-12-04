@@ -29,8 +29,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const migrationsDir = "../../../db/migrations" // the gateway package is three levels below the root
-
 func config(t *testing.T, sd pgtest.Schema) Config {
 	t.Helper()
 	type entry struct{ ID, Account, Display string }
@@ -110,7 +108,7 @@ func ctx(t *testing.T) context.Context {
 // The gateway chats with a real PostgreSQL over all three transports, as the
 // role that row level security binds, and refuses to run on an unsafe database.
 func TestGatewayServesChatOnPostgres(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), config(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +198,7 @@ func connect(t *testing.T, g *Gateway, token string) *client.Client {
 // A database role that can bypass row level security would void the tenant
 // separation, so the gateway will not start on it.
 func TestGatewayRefusesAnUnsafeDatabaseRole(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.DatabaseURL = sd.Admin // the superuser
 	_, err := Start(ctx(t), cfg, logger())
@@ -219,7 +217,7 @@ func TestGatewayRefusesAnUnsafeDatabaseRole(t *testing.T) {
 func TestGatewayRefusesAnOldSchema(t *testing.T) {
 	base := pgtest.BaseURL(t)
 	empty := pgtest.EmptySchema(t, base) // no migrations at all
-	cfg := config(t, pgtest.NewSchema(t, base, migrationsDir))
+	cfg := config(t, pgtest.NewSchema(t, base, pgtest.MigrationsDir(t)))
 	cfg.DatabaseURL, cfg.WorkerDatabaseURL = empty, empty
 	cfg.AllowUnsafeDatabaseRole = true
 	_, err := Start(ctx(t), cfg, logger())
@@ -235,7 +233,7 @@ func TestGatewayConformsOnPostgres(t *testing.T) {
 	for _, tr := range []string{dial.WebSocket, dial.GRPC} {
 		t.Run(tr, func(t *testing.T) {
 			conformance.Run(t, func(t *testing.T) conformance.Target {
-				sd := pgtest.NewSchema(t, base, migrationsDir)
+				sd := pgtest.NewSchema(t, base, pgtest.MigrationsDir(t))
 				// The gateway reaches PostgreSQL through a proxy that the fault scenarios
 				// break: no fault code in the gateway.
 				faults := newWireFaults(t, base)
@@ -262,7 +260,7 @@ func TestGatewayConformsOnPostgres(t *testing.T) {
 
 // A stop signal drains the gateway: open streams end and Shutdown returns.
 func TestGatewayShutsDownGracefully(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), config(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)
