@@ -42,6 +42,7 @@
     next.addEventListener("click", function () { show(cur + 1); });
     root.tabIndex = 0;
     root.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") e.stopPropagation();
       if (e.key === "ArrowRight") { e.preventDefault(); show(cur + 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); show(cur - 1); }
     });
