@@ -164,6 +164,17 @@ sh install.sh
 
 The signed `checksums.txt` lists the installers and the archives, so the `sha256sum` line checks `install.sh` against the signature. The installer then verifies the archive the same way. `latest` resolves to a stable release only: to install a pre-release, pass its version as shown above. While only a pre-release exists, `releases/latest/download` has nothing to serve, so fetch the installer from `releases/download/v0.1.0-rc.1/` instead (the same file names).
 
+## Try a snapshot
+
+> **Not available yet.** The snapshot workflow is built but has never run, and its packages are private until the maintainer makes them public (see `MAINTAINERS.md`, "Snapshots"). The commands below work only after that.
+
+After a merge to `main`, snapshot images and Helm charts are published to GHCR. A snapshot is not a release.
+
+```sh
+docker pull ghcr.io/robotelos/robotelos-control-plane:main
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>   # the newest version tag of the package on GitHub; it starts with 0.0.0-dev
+```
+
 ## Try the web application locally
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.

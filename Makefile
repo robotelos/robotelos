@@ -86,6 +86,9 @@ release-scripts-test:
 	bash scripts/release-sbom_test.sh
 	bash scripts/release-smoke_test.sh
 	bash scripts/release-promote_test.sh
+	bash scripts/snapshot-publish_test.sh
+	bash scripts/snapshot-charts_test.sh
+	bash scripts/snapshot-smoke_test.sh
 	bash scripts/install_test.sh
 
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.

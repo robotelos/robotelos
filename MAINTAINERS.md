@@ -79,3 +79,22 @@ Not done until ticked here, in the change that does it.
 - A tag pushed with `GITHUB_TOKEN` starts no other workflow, so everything runs in the one manual run.
 
 If a release fails after the tag exists, the tag stays (plan R5.7): use the next version (for example `rc.2`); a published version is never overwritten. A failed run normally deletes its own draft (step "Delete the draft release after a failure"); if one is left, for example because that step failed too, delete only the draft with `gh release delete v<version> --yes` and do NOT add `--cleanup-tag`, which would delete the tag. Images already pushed under that version stay too; the next version does not reuse them.
+
+## Snapshots
+
+BUILT, NEVER RUN. `.github/workflows/snapshot.yml` publishes a snapshot of `main` to GHCR after a push to `main`, nightly, and on a manual run on `main` (plan R5.3, R5.5). A snapshot is not a release: it never carries `latest`, `X.Y` or a release version, and a tagged head or a dirty tree publishes nothing (the scripts act only when the version contains `+` and the tree is clean).
+
+- Images (six, `ghcr.io/robotelos/<image>`), multi-architecture (amd64 and arm64): `main`, `sha-<short>` and the snapshot version with `+` written `-` (for example `0.0.0-dev.17-31af28a`). As an implementation detail, the per-architecture source tags `<snapshot tag>-amd64` and `<snapshot tag>-arm64` (the local GoReleaser tags) are pushed as well, and nothing else.
+- Charts: `oci://ghcr.io/robotelos/charts/robotelos-control` and `.../robotelos-data` at the snapshot version (`0.0.0-dev.17+31af28a`). The OCI tag that `helm push` makes of the `+` is UNVERIFIED.
+- Pull and install locally:
+
+```sh
+docker pull ghcr.io/robotelos/robotelos-control-plane:main
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>
+helm pull oci://ghcr.io/robotelos/charts/robotelos-data --version <snapshot version>
+```
+
+- After the first run, set every new package (six images, two charts) to public and link it to the repository (package settings on GitHub). Until then the job `verify` fails with "set the package to public (MAINTAINERS.md)"; that is the expected state of the first run and must not be masked.
+- Signing identity of snapshots: `https://github.com/robotelos/robotelos/.github/workflows/snapshot.yml@refs/heads/main` (issuer `https://token.actions.githubusercontent.com`). The release identity (`release.yml`) and the regexp of `scripts/release-smoke.sh`, `install.sh` and `install.ps1` are not widened: those verify releases only.
+- Artifacts: the archives and `checksums.txt` of the snapshot build are kept as workflow artifacts for 14 days. Retention of old snapshot tags (R5.8), the UI image and provenance are not done.
+- UNVERIFIED until the first run: the GHCR login with the workflow token, keyless signing, the push of GoReleaser's local tags, `helm push` of a `+` version, anonymous pulls. The first run is a `workflow_dispatch` of `snapshot.yml` on `main`.
