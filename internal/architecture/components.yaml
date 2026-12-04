@@ -110,6 +110,7 @@ components:
   - name: rt-shared
     paths:
       - runtime/internal/admission
+      - runtime/internal/intakegrant
       - runtime/internal/selector
       - runtime/internal/migrate
       - runtime/internal/obs
