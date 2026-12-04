@@ -45,7 +45,7 @@ In plain steps, admission does this for one proposal: it runs the validation aga
 
 Inputs get the same treatment. A capability's input format names every field with a type, such as a date, and does not allow extra fields. A step whose values are still the planner's placeholders waits for you with an explicit step that waits for your input, so a step is never sent with a value nobody gave.
 
-## The model is never asked twice
+## A recorded answer is never asked for again
 
 Recovery is where models cause quiet damage. If a restarted worker asked the model for the plan again, it might get a different one and present it as the old one. Robotelos records each model call in the same ledger as every other operation, under a key like `m1`. A call whose result was recorded is never asked again. A call that was in flight when the worker died had no effect on the world, so it is simply asked again. The stored plan, not a fresh answer, is what recovery reads. Goal criteria are evaluated by code over recorded facts, and a wrong spoken "confirmed" cannot release a step that waits for a recorded outcome.
 

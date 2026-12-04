@@ -26,11 +26,11 @@ There is a second, quieter failure. A "yes" is a sentence, and a sentence means 
 
 ## A wait is a row
 
-When a step needs approval, the engine writes a row to its waits table with its kind (`APPROVAL`, or `INPUT` for a question), its status, an expiry and the step it belongs to. Nothing sleeps. The status moves through `OPEN` to `RESOLVED`, `EXPIRED`, `CANCELLED` or `SUPERSEDED`. A default approval lapses after 30 minutes. A conversation has at most one open approval at a time, which the database enforces with a unique index. Read it line by line: it is one index over the conversation id, and it applies only to rows that are open approvals. A second open approval in the same conversation cannot be inserted.
+When a step needs approval, the engine writes a row to its waits table with its kind (`APPROVAL`, or `INPUT` for a question), its status, an expiry and the step it belongs to. Nothing sleeps. The status moves through `OPEN` to `RESOLVED`, `EXPIRED`, `CANCELLED` or `SUPERSEDED`. An approval lapses after a time the operator sets, 30 minutes by default. Each approval point of a run can have at most one open approval, which the database enforces with a unique index. Read it line by line: it is one index over the run and the approval point in its plan, and it applies only to rows that are open approvals. A second open approval for the same point of the same run cannot be inserted. Two different goals in one conversation are two runs, so each can wait for its own yes at the same time.
 
 ```sql
 CREATE UNIQUE INDEX robotelos_engine_waits_one_open_approval
-    ON robotelos_engine_waits (conversation_id) WHERE status = 'OPEN' AND kind = 'APPROVAL';
+    ON robotelos_engine_waits (run_id, node_key) WHERE status = 'OPEN' AND kind = 'APPROVAL';
 ```
 
 When a worker has nothing left to do, it releases the run and sets `wake_at` to the earliest open expiry. If nothing else arrives, a worker picks the run up when the approval lapses, so expiry is handled as work and not forgotten. The wait id is derived from the run, the node and a counter, so asking again is a new row and the old one stays as history.
@@ -41,7 +41,7 @@ An approval carries a fingerprint. It is a hash of the identity of the step: the
 
 Take the taxi. If the quoted fare is part of the step's input, then when the quote moves from 18 to 22 the step has a new fingerprint, and the old approval no longer speaks for it. The engine closes it and asks again in a new row, so your tap on the old card counts for nothing and the booking stays on hold. If someone only revises a different part of the plan, the step is the same step, and you are not asked a second time. The same identity names the operation in the ledger, so a step that was already sent is not sent again.
 
-At the protocol level, the obligation your client shows carries an id, a version, an expiry and a digest of the capability id, the contract version and the effective arguments. The server checks that the sender may answer, that the obligation is open with the expected version, that it has not expired and that the digest matches. A late or duplicate answer is `STALE`, and an answer after expiry is `REJECTED`. Buttons carry only the obligation id and the choice, never the digest.
+There are two layers, and they check the same idea at different places. Inside the engine, the *fingerprint* above binds the yes to a step. At the conversation protocol, which your app or phone speaks, the question you see is an *obligation*: something a participant must answer, here an approval. It carries an id, a version, an expiry and a *digest* of the capability, its contract version and the exact arguments. The engine's fingerprint decides whether the step may run. The protocol's digest decides whether your tap was about what you were shown. The server checks that the sender may answer, that the obligation is open with the expected version, that it has not expired and that the digest matches. A late or duplicate answer is `STALE`, and an answer after expiry is `REJECTED`. An answer command can carry the digest of what the client showed. A button in a rendered card carries only the obligation id and the choice, so for a button the version check does the protecting.
 
 ## The engine decides what a yes means
 
