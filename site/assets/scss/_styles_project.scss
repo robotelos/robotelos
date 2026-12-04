@@ -10,6 +10,21 @@
 @import "nav_overrides";
 @import "content_components";
 
+// Keep the generated API explorer within the same readable column as the docs.
+.control-api-explorer {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.control-api-explorer .swagger-ui {
+  font-family: inherit;
+}
+
+.control-api-explorer .swagger-ui .wrapper {
+  max-width: none;
+  padding: 0;
+}
+
 // ---------- colour tokens ----------
 
 [data-bs-theme="dark"] {

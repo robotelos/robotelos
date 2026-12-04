@@ -342,3 +342,10 @@ module:
   imports:
     - path: github.com/google/docsy
       disable: false
+    - path: github.com/hugomods/swagger-ui
+      disable: false
+  mounts:
+    - source: static
+      target: static
+    - source: ../api/openapi/controlplane.v1.json
+      target: static/openapi/controlplane.v1.json
