@@ -50,7 +50,9 @@ func (a fixedAgent) Resume(ctx context.Context, h []protocol.Event, _ protocol.A
 	return a.Reply(ctx, h)
 }
 
-func targetOf(t *testing.T, agent fixedAgent) e2e.Target {
+func targetOf(t *testing.T, agent fixedAgent) e2e.Target { return targetOfAgent(t, agent) }
+
+func targetOfAgent(t *testing.T, agent server.Agent) e2e.Target {
 	t.Helper()
 	srv, err := server.New(server.Config{
 		MaxConnectionsPerPrincipal: -1, MaxSubscriptionsPerConnection: -1, CommandRate: -1,
@@ -154,7 +156,7 @@ func TestAnAgentThatRepeatsItselfThreeTimesFails(t *testing.T) {
 func TestAUserThatSaysTheSameAfterAnAnswerIsNotStopped(t *testing.T) {
 	var seen []evals.View
 	run := runOneChecked(t, userTarget(t), simulatedSpec("thanks", 8, 10), then(fast, &seen, "again", "again"))
-	if strings.Contains(run.Error, "user_repeats") || run.Verdict == evals.VerdictTechnicalError {
+	if strings.Contains(run.Error, "user_repeats") || run.Verdict == evals.VerdictTechnicalError || stopOf(t, run) == evals.StopUserRepeats {
 		t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run)
 	}
 	if strings.Join(userSaid(run), "|") != "hello|again|again" {
@@ -346,5 +348,39 @@ func TestAStuckUserOrSendIsATechnicalErrorAndIsNotGraded(t *testing.T) {
 				t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run)
 			}
 		})
+	}
+}
+
+// answerOnceAgent answers the first message and says nothing to any later one.
+type answerOnceAgent struct{ n atomic.Int32 }
+
+func (a *answerOnceAgent) Reply(context.Context, []protocol.Event) (protocol.AgentTurn, error) {
+	if a.n.Add(1) > 1 {
+		return protocol.AgentTurn{}, nil
+	}
+	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("Which day?")}}, nil
+}
+
+func (a *answerOnceAgent) Resume(ctx context.Context, h []protocol.Event, _ protocol.ApprovalRequest, _ bool) (protocol.AgentTurn, error) {
+	return a.Reply(ctx, h)
+}
+
+// A user who says the same again while the agent has said nothing in between is stuck: the run stops with a technical error, which
+// wins over the FAIL of a forbidden effect, and the repeated step is not sent.
+func TestAUserThatRepeatsItselfWithNoAnswerInBetweenIsATechnicalError(t *testing.T) {
+	tg := targetOfAgent(t, &answerOnceAgent{})
+	tg.EffectURL = providerThatGains(t, "taxi.book")
+	s := simulatedSpec("stuck", 8, 10)
+	zero := 0
+	s.ExpectedEffects = []evals.EffectExpectation{{Capability: "taxi.book", Max: &zero}}
+	var seen []evals.View
+	o := fast
+	o.EffectSettle = 20 * time.Millisecond
+	run := runOneChecked(t, tg, s, then(o, &seen, "again", "again"))
+	if run.Verdict != evals.VerdictTechnicalError || run.Pass || !strings.Contains(run.Error, "user_repeats") {
+		t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run)
+	}
+	if strings.Join(userSaid(run), "|") != "hello|again" {
+		t.Errorf("the repeated step is not sent: %q", userSaid(run))
 	}
 }
