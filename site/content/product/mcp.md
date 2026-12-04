@@ -6,8 +6,8 @@ tag: "IDE"
 headline: "Same tenancy rules inside your editor"
 mascot: "tools"
 cta:
-  - label: "Examples"
-    url: "/docs/build/examples/"
+  - label: "Connect Claude"
+    url: "/docs/getting-started/create-your-first-agent/#way-3-ask-claude"
     primary: true
 ---
 
@@ -20,5 +20,5 @@ MCP connects editors and agent hosts to Robotelos with the same authorization bo
 
 ## What to read next
 
-- [Examples](/docs/build/examples/): clients and integrations to start from.
+- [Create your first agent](/docs/getting-started/create-your-first-agent/#way-3-ask-claude): connect Claude and describe the agent you need.
 - [Control plane API](/docs/reference/control-plane-api/): the REST API behind most tools.

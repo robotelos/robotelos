@@ -10,7 +10,7 @@ cta:
     url: "/docs/reference/cli/"
     primary: true
   - label: "Example"
-    url: "/docs/build/examples/cli/"
+    url: "/docs/getting-started/chat-from-a-terminal/"
 ---
 
 The `robotelos` CLI offers the same operations as the Control API. Use it in CI, in runbooks, or whenever you would rather work in a terminal.
@@ -24,4 +24,4 @@ The `robotelos` CLI offers the same operations as the Control API. Use it in CI,
 ## What to read next
 
 - [CLI reference](/docs/reference/cli/): commands and flags.
-- [CLI example](/docs/build/examples/cli/): a short script to start from.
+- [Chat from a terminal](/docs/getting-started/chat-from-a-terminal/): a short script to start from.

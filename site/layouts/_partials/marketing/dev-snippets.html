@@ -6,7 +6,7 @@ Tabbed code samples. Each one is copied from a page that runs it end to end;
 change the source page and this partial together.
   cli  -> content/docs/getting-started/quickstart.md
   yaml -> content/docs/operate/ship-an-agent.md
-  go   -> content/docs/build/examples/client-sdk.md
+  mcp  -> content/docs/getting-started/create-your-first-agent.md
 Pass a string prefix for unique element ids.
 */ -}}
 {{- $id := . | default "dev" -}}
@@ -17,8 +17,8 @@ Pass a string prefix for unique element ids.
   </div>
   <div class="dev-tabs__labels" role="tablist" aria-label="Code samples">
     <button type="button" role="tab" id="{{ $id }}-tab-cli" class="dev-tabs__label is-active" data-dev-tab="cli" data-dev-source-label="From the Quickstart" aria-selected="true" aria-controls="{{ $id }}-panel-cli">1 · Run locally</button>
-    <button type="button" role="tab" id="{{ $id }}-tab-go" class="dev-tabs__label" data-dev-tab="go" data-dev-source-label="From the Client SDK example" aria-selected="false" aria-controls="{{ $id }}-panel-go">2 · Connect your app</button>
-    <button type="button" role="tab" id="{{ $id }}-tab-yaml" class="dev-tabs__label" data-dev-tab="yaml" data-dev-source-label="From Ship an agent" aria-selected="false" aria-controls="{{ $id }}-panel-yaml">3 · Define an agent</button>
+    <button type="button" role="tab" id="{{ $id }}-tab-mcp" class="dev-tabs__label" data-dev-tab="mcp" data-dev-source-label="From Create your first agent" aria-selected="false" aria-controls="{{ $id }}-panel-mcp">3 · Ask Claude</button>
+    <button type="button" role="tab" id="{{ $id }}-tab-yaml" class="dev-tabs__label" data-dev-tab="yaml" data-dev-source-label="From Ship an agent" aria-selected="false" aria-controls="{{ $id }}-panel-yaml">2 · Define an agent</button>
   </div>
   <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code>git clone {{ site.Params.github_repo }}.git
 cd robotelos
@@ -46,20 +46,12 @@ robotelos apply -f support.yaml
 robotelos apply -f version.yaml       # kind: AgentRelease
 robotelos apply -f rollout-dev.yaml   # kind: AgentRollout, version: 1
 robotelos get rollout support/dev</code></pre>
-  <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-go" role="tabpanel" aria-labelledby="{{ $id }}-tab-go" data-dev-panel="go"><code>// Against the server from the Server SDK example.
-c, err := dial.Client(ctx, dial.Options{
-	Transport: dial.WebSocket,
-	URL:       "ws://127.0.0.1:8787/v1/ws",
-	Token:     "demo-alice",
-})
-if err != nil {
-	log.Fatal(err)
-}
-defer c.Close()
+  <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-mcp" role="tabpanel" aria-labelledby="{{ $id }}-tab-mcp" data-dev-panel="mcp"><code># connect Claude Code to the Robotelos MCP server, then sign in with /mcp
+claude mcp add --transport http robotelos http://127.0.0.1:8791/mcp
 
-rcp, err := c.CreateConversation(ctx, protocol.NewID("cmd"), "mock", "hello")
-sub, err := c.Subscribe(ctx, rcp.ConversationID, nil)
-
-// "run" makes the mock agent ask for an approval first.
-_, err = c.SendText(ctx, rcp.ConversationID, protocol.NewID("cmd"), "run ls -la")</code></pre>
+# then say what you need, in plain language:
+#   "Create a support agent called support-triage for our team, using our
+#    default model and the prompt called support. Limit it to 20 steps."
+#   "Add the ticket server, but only its search tool."
+#   "Make a test version I can try in dev."</code></pre>
 </div>
