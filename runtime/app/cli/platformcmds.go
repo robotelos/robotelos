@@ -716,20 +716,46 @@ func buildPoolDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 // buildFleetEvents lists what one fleet reported, including what concerns the fleet itself (its pools and its connection).
 // It is for the platform's administrators; an account reads the events about its own releases with get fleet-events.
 func buildFleetEvents(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	output := commandOutput(cmd, "fleet events <fleet-id> [-o text|json]", 1)
+	var page listFlags
+	output := commandOutput(cmd, "fleet events <fleet-id> [--page-size N] [--page-token T] [--all] [-o text|json]", 1)
+	page.registerPaging(cmd.Flags(), maxEventPageSize)
 	return func(positional []string) (platformInvocation, error) {
 		format, err := output()
 		if err != nil {
 			return nil, err
 		}
+		size, err := page.pageSizeOr(defaultEventPageSize)
+		if err != nil {
+			return nil, err
+		}
 		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			list, err := c.Fleets.ListFleetEventsOfFleet(ctx, &controlplanev1.ListFleetEventsOfFleetRequest{FleetId: positional[0], PageSize: 50})
+			got, err := readPagesAdvice(page.all, page.token.value, eventsAdvice, func(token string) (pageResult[*controlplanev1.FleetEvent], error) {
+				list, err := c.Fleets.ListFleetEventsOfFleet(ctx, &controlplanev1.ListFleetEventsOfFleetRequest{FleetId: positional[0], PageSize: size, PageToken: token})
+				return pageResult[*controlplanev1.FleetEvent]{rows: list.GetEvents(), next: list.GetNextPageToken()}, err
+			})
 			if err != nil {
 				return err
 			}
-			return emit(stdout, format, list, func(w io.Writer) error { return writeFleetEvents(w, list.GetEvents()) })
+			return emitFleetEvents(stdout, format, got)
 		}, nil
 	}
+}
+
+const (
+	// defaultEventPageSize is the page of audit and fleet events when --page-size is not given.
+	defaultEventPageSize = 50
+	eventsAdvice         = "follow --page-token by hand"
+)
+
+// emitFleetEvents prints the pages read of a list of fleet events: the table and, when the list goes on, how to continue.
+func emitFleetEvents(stdout io.Writer, format string, got pageResult[*controlplanev1.FleetEvent]) error {
+	list := &controlplanev1.ListFleetEventsResponse{Events: got.rows, NextPageToken: got.next}
+	return emit(stdout, format, list, func(w io.Writer) error {
+		if err := writeFleetEvents(w, list.GetEvents()); err != nil {
+			return err
+		}
+		return pageFooterNoTotal(w, len(list.GetEvents()), list.GetNextPageToken())
+	})
 }
 
 func writeFleetEvents(w io.Writer, events []*controlplanev1.FleetEvent) error {

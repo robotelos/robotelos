@@ -579,23 +579,26 @@ type getter struct {
 	// needs describes the name the kind takes: "", "agent", "agent/environment", "agent/version" or "id".
 	needs string
 	build func(name string) (func(ctx context.Context, c platformClients, acct string, stdout io.Writer, format string) error, error)
+	// paged is set for the kinds that take --page-size, --page-token and --all, and replaces build; every other kind
+	// refuses those flags instead of ignoring them.
+	paged func(name string, page *listFlags) (reader, error)
 }
 
 var getters = map[string]getter{
-	"agents":       {"", getAgents},
-	"audit":        {"?agent", getAudit},
-	"fleet-events": {"?agent", getFleetEvents},
-	"fleets":       {"", getFleets},
-	"agent":        {"agent", getAgent},
-	"draft":        {"agent", getDraft},
-	"releases":     {"agent", getReleases},
-	"release":      {"agent/version", getRelease},
-	"environments": {"", getEnvironments},
-	"rollout":      {"agent/environment", getRollout},
-	"rollouts":     {"agent", getRollouts},
-	"revisions":    {"agent/environment", getRevisions},
-	"promotion":    {"id", getPromotion},
-	"promotions":   {"agent", getPromotions},
+	"agents":       {needs: "", build: getAgents},
+	"audit":        {needs: "?agent", paged: getAudit},
+	"fleet-events": {needs: "?agent", paged: getFleetEvents},
+	"fleets":       {needs: "", build: getFleets},
+	"agent":        {needs: "agent", build: getAgent},
+	"draft":        {needs: "agent", build: getDraft},
+	"releases":     {needs: "agent", build: getReleases},
+	"release":      {needs: "agent/version", build: getRelease},
+	"environments": {needs: "", build: getEnvironments},
+	"rollout":      {needs: "agent/environment", build: getRollout},
+	"rollouts":     {needs: "agent", build: getRollouts},
+	"revisions":    {needs: "agent/environment", build: getRevisions},
+	"promotion":    {needs: "id", build: getPromotion},
+	"promotions":   {needs: "agent", build: getPromotions},
 }
 
 // getKinds lists every kind name `robotelos get` accepts.
@@ -608,13 +611,33 @@ func getKinds() []string {
 	return kinds
 }
 
+// maxEventPageSize is what the server takes per page of audit and fleet events.
+const maxEventPageSize = 200
+
+// pagedKinds lists the kinds that page, for the usage error of the others.
+func pagedKinds() []string {
+	var kinds []string
+	for _, k := range getKinds() {
+		if getters[k].paged != nil {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
+}
+
 func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	flags := cmd.Flags()
 	output := outputFlag(flags)
+	var page listFlags
+	page.registerPaging(flags, maxEventPageSize)
+	// One command serves every kind, so the help of the page flags names the kinds that take them.
+	for _, name := range []string{"page-size", "page-token", "all"} {
+		flags.Lookup(name).Usage += " (" + strings.Join(pagedKinds(), " and ") + " only)"
+	}
 	account := flags.String("account", "", accountUsage)
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
-			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [-o text|json]")
+			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--page-size N] [--page-token T] [--all] [-o text|json]")
 		}
 		if err := validateOutput(*output); err != nil {
 			return nil, err
@@ -639,7 +662,21 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			}
 			return nil, fmt.Errorf("get %s needs a name: %s", positional[0], g.needs)
 		}
-		run, err := g.build(name)
+		var run reader
+		var err error
+		if g.paged != nil {
+			if _, err := page.pageSize(); err != nil {
+				return nil, err
+			}
+			run, err = g.paged(name, &page)
+		} else {
+			for _, f := range []string{"page-size", "page-token", "all"} {
+				if flags.Changed(f) {
+					return nil, fmt.Errorf("get %s does not page: --%s is for get %s", positional[0], f, strings.Join(pagedKinds(), " and get "))
+				}
+			}
+			run, err = g.build(name)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1128,22 +1165,28 @@ func buildCanI(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 }
 
 // getAudit lists the trail of the account, or of one agent, newest first.
-func getAudit(name string) (reader, error) {
+func getAudit(name string, page *listFlags) (reader, error) {
 	return func(ctx context.Context, c platformClients, acct string, stdout io.Writer, format string) error {
-		req := &controlplanev1.ListAuditEventsRequest{AccountId: acct, PageSize: 50}
-		if name != "" {
-			id, err := agentOf(ctx, c, acct, name)
-			if err != nil {
-				return err
-			}
-			req.AgentId = id
-		}
-		list, err := c.Audit.ListAuditEvents(ctx, req)
+		size, err := page.pageSizeOr(defaultEventPageSize)
 		if err != nil {
 			return err
 		}
+		agent := ""
+		if name != "" {
+			if agent, err = agentOf(ctx, c, acct, name); err != nil {
+				return err
+			}
+		}
+		got, err := readPagesAdvice(page.all, page.token.value, eventsAdvice, func(token string) (pageResult[*controlplanev1.AuditEvent], error) {
+			list, err := c.Audit.ListAuditEvents(ctx, &controlplanev1.ListAuditEventsRequest{AccountId: acct, AgentId: agent, PageSize: size, PageToken: token})
+			return pageResult[*controlplanev1.AuditEvent]{rows: list.GetEvents(), next: list.GetNextPageToken()}, err
+		})
+		if err != nil {
+			return err
+		}
+		list := &controlplanev1.ListAuditEventsResponse{Events: got.rows, NextPageToken: got.next}
 		return emit(stdout, format, list, func(w io.Writer) error {
-			return table(w, "TIME\tACTOR\tACTION\tRESOURCE\tTRACE", func(t *tabwriter.Writer) {
+			if err := table(w, "TIME\tACTOR\tACTION\tRESOURCE\tTRACE", func(t *tabwriter.Writer) {
 				for _, e := range list.GetEvents() {
 					actor := e.GetActorUserId()
 					if len(actor) > 8 {
@@ -1155,28 +1198,36 @@ func getAudit(name string) (reader, error) {
 					}
 					_, _ = fmt.Fprintf(t, "%s\t%s\t%s\t%s/%s\t%s\n", formatTime(e.GetCreateTime()), orDash(actor), e.GetAction(), e.GetResourceType(), shortID(e.GetResourceId()), orDash(trace))
 				}
-			})
+			}); err != nil {
+				return err
+			}
+			return pageFooterNoTotal(w, len(list.GetEvents()), list.GetNextPageToken())
 		})
 	}, nil
 }
 
 // getFleetEvents lists what the fleets reported about the account's releases, or about one agent's, newest first. It is
 // not the audit trail: these are transitions made by machines and kept for weeks.
-func getFleetEvents(name string) (reader, error) {
+func getFleetEvents(name string, page *listFlags) (reader, error) {
 	return func(ctx context.Context, c platformClients, acct string, stdout io.Writer, format string) error {
-		req := &controlplanev1.ListFleetEventsRequest{AccountId: acct, PageSize: 50}
-		if name != "" {
-			id, err := agentOf(ctx, c, acct, name)
-			if err != nil {
-				return err
-			}
-			req.AgentId = id
-		}
-		list, err := c.FleetEvents.ListFleetEvents(ctx, req)
+		size, err := page.pageSizeOr(defaultEventPageSize)
 		if err != nil {
 			return err
 		}
-		return emit(stdout, format, list, func(w io.Writer) error { return writeFleetEvents(w, list.GetEvents()) })
+		agent := ""
+		if name != "" {
+			if agent, err = agentOf(ctx, c, acct, name); err != nil {
+				return err
+			}
+		}
+		got, err := readPagesAdvice(page.all, page.token.value, eventsAdvice, func(token string) (pageResult[*controlplanev1.FleetEvent], error) {
+			list, err := c.FleetEvents.ListFleetEvents(ctx, &controlplanev1.ListFleetEventsRequest{AccountId: acct, AgentId: agent, PageSize: size, PageToken: token})
+			return pageResult[*controlplanev1.FleetEvent]{rows: list.GetEvents(), next: list.GetNextPageToken()}, err
+		})
+		if err != nil {
+			return err
+		}
+		return emitFleetEvents(stdout, format, got)
 	}, nil
 }
 

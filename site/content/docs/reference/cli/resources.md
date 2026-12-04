@@ -42,9 +42,9 @@ Names `get` accepts:
 | `get rollout AGENT/ENV`, `get rollouts AGENT` | The desired state and status in one environment, or in all of them |
 | `get revisions AGENT/ENV` | Every generation of a rollout, newest first |
 | `get promotion ID`, `get promotions AGENT` | Promotions |
-| `get audit [AGENT]` | The audit trail of the account, or of one agent (needs `audit.read`): who decided what, kept long. |
+| `get audit [AGENT]` | The audit trail of the account, or of one agent (needs `audit.read`): who decided what, kept long. Shows 50 entries; `--page-size N` (200 at most), `--page-token T` and `--all` reach the rest, and a footer names the token of the next page. |
 | `get fleets` | The fleets granted to your account: whether each is connected (heard from in the last 30 seconds), when it was last seen, its agent version, your releases by phase and its ready pools (needs `deployments.read`). |
-| `get fleet-events [AGENT]` | What the fleets reported about your releases, newest first: applied, ready, degraded, the split applied (needs `deployments.read`). Made by machines and kept for 90 days; it is not the audit trail. |
+| `get fleet-events [AGENT]` | What the fleets reported about your releases, newest first: applied, ready, degraded, the split applied (needs `deployments.read`). Made by machines and kept for 90 days; it is not the audit trail. Pages like `get audit`: `--page-size`, `--page-token`, `--all`. |
 
 Each kind has one name, singular for one thing and plural for a list. The compiled artifact is part of a release and is shown only when one release is read.
 
