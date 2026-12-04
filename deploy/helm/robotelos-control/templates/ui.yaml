@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
+{{- if .Values.ui.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,9 +14,10 @@ spec:
     metadata:
       labels: {app: robotelos-ui}
     spec:
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       containers:
         - name: ui
-          image: {{ .Values.images.ui }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.ui) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             - {name: ROBOTELOS_WEB_API_URL, value: "http://robotelos-controlplane:8090"}
@@ -42,3 +44,4 @@ spec:
   selector: {app: robotelos-ui}
   ports:
     - {name: http, port: 3000, targetPort: http, nodePort: {{ .Values.ui.nodePort }}}
+{{- end }}

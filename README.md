@@ -122,13 +122,67 @@ Because every frame carries its own cursor, a client never skips a position or a
 
 For more detail, see [multiple clients](https://robotelos.dev/docs/concepts/multi-client/) and [approvals](https://robotelos.dev/docs/concepts/approvals/).
 
+## Install the CLI
+
+> **Not available yet.** This section describes a release that does not exist: `v0.1.0` is not published, so the commands below fail until it is. The installers (`scripts/install.sh`, `scripts/install.ps1`) are covered by tests against local test releases, not by a real release. The macOS and Windows paths are UNVERIFIED in CI, and so are the release downloads, because no real release exists.
+
+Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/robotelos/robotelos/releases/latest/download/install.sh | sh
+# a specific version, a pre-release too:
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/robotelos/robotelos/releases/latest/download/install.sh | sh -s -- --version 0.1.0-rc.1
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1 | iex
+# a specific version:
+& ([scriptblock]::Create((irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1))) -Version 0.1.0-rc.1
+```
+
+The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\robotelos\bin` (Windows). They need no `sudo` and edit no shell profile, so add that directory to your `PATH` if it is not there.
+
+What the installer verifies:
+
+- **sha256, always.** It compares the archive with its entry in `checksums.txt` and installs nothing on a mismatch.
+- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced.
+
+The installer does not verify itself. Running `curl | sh` trusts what the download returns, over HTTPS. To check first, download the installer, the checksums and the signature, verify them, and only then run it:
+
+```sh
+base=https://github.com/robotelos/robotelos/releases/latest/download
+curl --proto '=https' --tlsv1.2 -fsSLO "$base/install.sh" -O "$base/checksums.txt" -O "$base/checksums.txt.sigstore.json"
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$' \
+  checksums.txt
+grep ' install.sh$' checksums.txt | sha256sum -c -   # on macOS: ... | shasum -a 256 -c -
+sh install.sh
+```
+
+The signed `checksums.txt` lists the installers and the archives, so the `sha256sum` line checks `install.sh` against the signature. The installer then verifies the archive the same way. `latest` resolves to a stable release only: to install a pre-release, pass its version as shown above. While only a pre-release exists, `releases/latest/download` has nothing to serve, so fetch the installer from `releases/download/v0.1.0-rc.1/` instead (the same file names).
+
+## Try a snapshot
+
+> **Not available yet.** The snapshot workflow is built but has never run, and its packages are private until the maintainer makes them public (see `MAINTAINERS.md`, "Snapshots"). The commands below work only after that.
+
+After a merge to `main`, snapshot images and Helm charts are published to GHCR. A snapshot is not a release.
+
+```sh
+docker pull ghcr.io/robotelos/robotelos-control-plane:main
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>   # the newest version tag of the package on GitHub; it starts with 0.0.0-dev
+```
+
 ## Try the web application locally
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.
 
-You need Docker, kind, kubectl, Helm, Go, and GNU Make. From the repository root, run:
+You need Docker, kind, kubectl, Helm, Go, GoReleaser, and GNU Make. From the repository root, run:
 
 ```sh
+make release-snapshot
 make k8s-install-up
 make k8s-install-verify
 ```

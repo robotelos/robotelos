@@ -34,10 +34,11 @@ What keeps them apart:
 
 ## Try it on two kind clusters
 
-You need Docker, `kind`, `kubectl`, `helm` and `go`. From the repository root:
+You need Docker, `kind`, `kubectl`, `helm`, `go` and GoReleaser (for the snapshot images). From the repository root:
 
 ```bash
-make k8s-install-up        # build the images, create the clusters, install both charts (about 6 minutes the first time)
+make release-snapshot       # build the six per-binary images locally (the install fails with this hint when they are missing)
+make k8s-install-up        # build the UI image, create the clusters, install both charts (about 6 minutes the first time)
 make k8s-install-verify    # check it (see below)
 make k8s-install-down      # delete both clusters
 ```
@@ -282,13 +283,22 @@ certificate and `mcp.publicURL`.
 
 ## Independent application images
 
-Use `make image-robotelos-mcp-server` and set `mcp.image` to use that image with
-the MCP Deployment. Set `images.controlPlane` to the `robotelos-control-plane` image
-to use its standalone build. Init migrations use `images.runtime`.
+Both charts name every image they own through one helper and one `image` block, with one image per binary
+(`robotelos-control-plane`, `robotelos-mcp-server`, `robotelos-migrate`, `robotelos-data-plane`,
+`robotelos-fleet-agent`, `robotelos-operator`, `robotelos-ui`). `image.registry` (default `ghcr.io/robotelos`) moves all
+of them, for example to a mirror. `image.tag` is the tag of all of them; empty, it is the chart's `appVersion` with `+`
+replaced by `-`. Each component (`image.dataPlane`, `image.fleetAgent`, `image.operator`, `image.migrate` in the data chart;
+`image.controlPlane`, `image.mcpServer`, `image.migrate` and `image.ui` in the control chart) may set `repository`, a `tag`
+that wins over `image.tag`, or a `digest` that wins over both (`<registry>/<repository>@<digest>`). `imagePullSecrets` lists
+the registry Secrets of every pod. The old keys `images.runtime`, `images.controlPlane`, `images.ui`, `images.operator`,
+`images.fleetAgent`, `mcp.image`, `gateway.image` and `engine.image` are gone. The third-party images (`images.postgres`,
+`keycloak.image`, `profiling.image`) and `images.pullPolicy` stay.
 
-The Data Plane binary can run the Gateway and Engine in separate Deployments.
-Build `make image-robotelos-data-plane` and select it with `gateway.image` or
-`engine.image`. Enable the Engine with `engine.enabled=true` and supply its
+The release images have a fixed entrypoint, so no pod sets a `command` for them. The data plane image runs the role that
+`ROBOTELOS_DATAPLANE_ROLES` names, and the migrate init containers set `ROBOTELOS_MIGRATIONS_DIR` explicitly.
+`make release-snapshot` builds the images locally for the kind installation.
+
+The Data Plane binary can run the Gateway and Engine in separate Deployments, both from `image.dataPlane`. Enable the Engine with `engine.enabled=true` and supply its
 settings through `engine.envFrom`. For a Gateway with externally provisioned
 backing services, set `gateway.enabled=true`, `gateway.externalConfig=true` and
 `gateway.envFrom`. Both roles accept `volumes` and `volumeMounts` for file-based
