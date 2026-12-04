@@ -6,6 +6,10 @@ aliases:
   - /docs/examples/server-sdk/
 ---
 
+{{% alert title="You usually do not need this page" color="info" %}}
+To create and run an agent, use the [web console, the command line or Claude through the MCP server](/docs/getting-started/create-your-first-agent/). This page is for developers who write Go code against Robotelos.
+{{% /alert %}}
+
 This program uses the Go server SDK (`protocol/server` and `protocol/server/serve`). It registers two agents: the built-in deterministic `mock` agent and a small `echo` agent that you write. Clients from the [Client SDK example](/docs/build/examples/client-sdk/) or the [terminal chat](/docs/build/examples/cli/) can talk to either.
 
 ## The program

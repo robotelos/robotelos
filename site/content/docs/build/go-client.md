@@ -6,6 +6,10 @@ aliases:
   - /docs/guides/go-client/
 ---
 
+{{% alert title="You usually do not need this page" color="info" %}}
+To create and run an agent, use the [web console, the command line or Claude through the MCP server](/docs/getting-started/create-your-first-agent/). This page is for developers who write Go code against Robotelos.
+{{% /alert %}}
+
 The `protocol/client` package is the Go client SDK. It works over any transport the server offers, and the same code runs in tests and in applications.
 
 ## Connect

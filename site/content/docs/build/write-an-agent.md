@@ -6,6 +6,10 @@ aliases:
   - /docs/guides/write-an-agent/
 ---
 
+{{% alert title="You usually do not need this page" color="info" %}}
+To create and run an agent, use the [web console, the command line or Claude through the MCP server](/docs/getting-started/create-your-first-agent/). This page is for developers who write Go code against Robotelos.
+{{% /alert %}}
+
 An agent plugs into the conversation server through a two-method port. The server calls it when a participant sends a message, and again when an approval is answered.
 
 ## The port

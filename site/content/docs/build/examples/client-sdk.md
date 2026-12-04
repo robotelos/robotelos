@@ -6,6 +6,10 @@ aliases:
   - /docs/examples/client-sdk/
 ---
 
+{{% alert title="You usually do not need this page" color="info" %}}
+To create and run an agent, use the [web console, the command line or Claude through the MCP server](/docs/getting-started/create-your-first-agent/). This page is for developers who write Go code against Robotelos.
+{{% /alert %}}
+
 This program uses the Go client SDK (`protocol/client`) to do the whole round trip against a running server. It needs the server from the [Server SDK example](/docs/build/examples/server-sdk/), or the local stack from [Chat from a terminal](/docs/build/examples/cli/).
 
 ## The program
