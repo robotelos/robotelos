@@ -1,18 +1,28 @@
 {{- /*
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
-The console tour: screenshots only, steps from data/console_tour.yaml. Used by the shortcode and the /tour page.
+The console tour: screenshots and two text panels, steps from data/console_tour.yaml. No backend.
+Optional dict keys: end_url and end_label turn the last "Next" into a link. Used by the shortcode and the /tour page.
 */ -}}
-{{- /* Usage: {{< ui-tour >}}. Steps come from data/console_tour.yaml. Screenshots only; no backend. Works without JS as a list of figures. */ -}}
 {{- $t := site.Data.console_tour -}}
 {{- $js := resources.Get "js/ui-tour.js" | minify | fingerprint -}}
-<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}">
+<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}"{{ with .end_url }} data-end-url="{{ . | relURL }}"{{ end }}{{ with .end_label }} data-end-label="{{ . }}"{{ end }}>
   {{ range $i, $s := $t.steps }}
-  <figure class="ui-tour__step" data-box="{{ delimit $s.box "," }}">
-    <div class="ui-tour__shot">
-      <img src="{{ $s.image }}" alt="{{ $s.title }}" loading="{{ if eq $i 0 }}eager{{ else }}lazy{{ end }}" width="{{ $t.width }}" height="{{ $t.height }}">
-    </div>
+  {{- $kind := $s.kind | default "shot" }}
+  <figure class="ui-tour__step ui-tour__step--{{ $kind }}"{{ if eq $kind "shot" }} data-box="{{ delimit $s.box "," }}"{{ end }} data-title="{{ $s.title }}">
     <figcaption><strong>{{ $s.title }}.</strong> {{ $s.text }}</figcaption>
+    {{ if eq $kind "shot" -}}
+    <div class="ui-tour__shot"><div class="ui-tour__zoom">
+      <img src="{{ $s.image }}" alt="{{ $s.title }}" loading="{{ if eq $i 0 }}eager{{ else }}lazy{{ end }}" width="{{ $t.width }}" height="{{ $t.height }}">
+    </div></div>
+    {{- else if eq $kind "file" -}}
+    <div class="ui-tour__panel"><pre><code>{{ $s.code }}</code></pre>{{ with $s.command }}<p class="ui-tour__cmd"><span aria-hidden="true">$</span> <code>{{ . }}</code></p>{{ end }}</div>
+    {{- else if eq $kind "chat" -}}
+    <div class="ui-tour__panel ui-tour__chat">
+      {{- range $s.messages }}<p class="ui-tour__msg ui-tour__msg--{{ lower .who }}"><span class="ui-tour__who">{{ .who }}</span>{{ .text }}</p>{{ end -}}
+      <p class="ui-tour__note">Illustration</p>
+    </div>
+    {{- end }}
   </figure>
   {{ end }}
 </div>

@@ -28,7 +28,7 @@ You can do this in three ways. All three change the same thing, so you can start
 | Claude through the MCP server | You want to say what you need in plain language | An MCP client such as Claude Code, and the Robotelos MCP server |
 
 {{% alert title="Prefer to look first?" color="info" %}}
-Take the [console tour](/tour/#tour-console): eight screenshots, from the project to a healthy rollout, with nothing to install.
+Take the [console tour](/tour/#tour-console): a click-through from the project to a healthy rollout, with nothing to install.
 {{% /alert %}}
 
 ## What you need first
