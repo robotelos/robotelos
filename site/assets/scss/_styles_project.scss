@@ -2370,3 +2370,20 @@
 
 // Brand overrides must load last (legacy .robotelos-home cyan rules above).
 @import "brand_unified";
+
+// Interactive docs diagrams: hover or focus a node to read what it is; the script adds a caption and a step-through bar.
+.dg-node { outline: none; cursor: pointer; }
+.dg-node rect { transition: fill .15s, stroke .15s; }
+.dg-figure:has(.dg-node:hover, .dg-node:focus, .dg-node.is-on) .dg-node:not(:hover):not(:focus):not(.is-on) { opacity: .45; transition: opacity .15s; }
+.dg-node:hover rect:first-child,
+.dg-node:focus rect:first-child,
+.dg-node.is-on rect:first-child { stroke: #22d3ee; stroke-opacity: 1; fill: rgba(6, 182, 212, 0.14); }
+.dg-node:focus-visible rect:first-child { stroke-width: 2; }
+.dg-node.is-on { animation: none; }
+.dg-tip { margin: .5rem 0 0; min-height: 2.6em; font-size: .9rem; color: #d4d4d8; }
+.dg-tip:empty::before { content: "Hover, focus or step through the boxes to read what each one does."; color: #71717a; }
+.dg-bar { display: flex; gap: .5rem; align-items: center; margin-top: .4rem; }
+.dg-bar button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .2rem .7rem; font-size: .8rem; cursor: pointer; }
+.dg-bar button:hover, .dg-bar button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.dg-bar .dg-count { font-size: .75rem; color: #71717a; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .dg-node rect, .dg-figure .dg-node { transition: none; } }

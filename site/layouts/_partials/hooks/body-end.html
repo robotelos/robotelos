@@ -8,3 +8,5 @@ SPDX-License-Identifier: Apache-2.0
 <script src="{{ $navLayout.RelPermalink }}" defer></script>
 <script src="{{ $navDropdownHover.RelPermalink }}" defer></script>
 <script src="{{ $jump.RelPermalink }}" defer></script>
+{{- $dgSteps := resources.Get "js/diagram-steps.js" | minify | fingerprint }}
+<script src="{{ $dgSteps.RelPermalink }}" defer></script>
