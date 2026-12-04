@@ -35,7 +35,7 @@ func openFrom(t *testing.T, g *Gateway, origin string) error {
 // A web app on another origin can open a socket to the gateway only if the configuration lists
 // its origin.
 func TestGatewayAcceptsTheConfiguredOriginsOnly(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.AllowedOrigins = []string{"app.example.com"}
 	g, err := Start(ctx(t), cfg, logger())
@@ -56,7 +56,7 @@ func TestGatewayAcceptsTheConfiguredOriginsOnly(t *testing.T) {
 
 // With nothing configured a cross origin page is refused, as before.
 func TestGatewayRefusesCrossOriginPagesByDefault(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), config(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)

@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // componentsFile is the declarative description of the package layout.
@@ -274,7 +276,7 @@ func reportList(t *testing.T, what string, items []string) {
 }
 
 func TestComponentsDeclareTheDependencyGraph(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := repo.Path(t)
 	cfg, err := loadComponentConfig(componentsFile)
 	if err != nil {
 		t.Fatal(err)

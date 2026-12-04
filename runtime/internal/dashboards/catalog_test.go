@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/internal/repo"
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
@@ -180,7 +181,7 @@ func catalog(t *testing.T) map[string]bool {
 // dashboards refuse its metrics without saying why, so the list is checked against the sources.
 func TestTheCatalogCoversEveryPackageThatCreatesInstruments(t *testing.T) {
 	creates := regexp.MustCompile(`\.(Int64|Float64)(Observable)?(Counter|UpDownCounter|Histogram|Gauge)\(`)
-	root := filepath.Join("..", "..", "..")
+	root := repo.Path(t)
 	var found []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

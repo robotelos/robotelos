@@ -15,7 +15,7 @@ import (
 )
 
 func TestRotatingTheEpochChangesItAndWakesEveryFleetAndNeedsConfirmation(t *testing.T) {
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), "../../../db/migrations")
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	db := pgtest.OpenDB(t, schema.Admin, 2)
 	var before string
 	if err := db.QueryRow(`SELECT epoch::text FROM control_epoch`).Scan(&before); err != nil {

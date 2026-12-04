@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // These tests check an installation made by scripts/k8s-install.sh: the two Helm charts on two kind
@@ -123,11 +125,7 @@ type installSession struct {
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
-	dir, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	return repo.Path(t)
 }
 
 // realmPassword reads a development user's password from the realm file that the chart imports.

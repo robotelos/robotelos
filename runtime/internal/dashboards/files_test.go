@@ -16,10 +16,14 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
 )
 
-const deployDev = "../../../deploy/dev"
+func deployDev(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "deploy", "dev")
+}
 
 // query is one PromQL expression of a dashboard panel or an alert rule.
 type query struct{ where, datasource, expr string }
@@ -40,7 +44,7 @@ type dashboard struct {
 
 func readDashboards(t *testing.T) []dashboard {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(deployDev, "grafana", "dashboards", "*.json"))
+	files, err := filepath.Glob(filepath.Join(deployDev(t), "grafana", "dashboards", "*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +97,7 @@ func queries(t *testing.T) []query {
 			}
 		}
 	}
-	b, err := os.ReadFile(filepath.Join(deployDev, "grafana", "provisioning", "alert-rules.yaml"))
+	b, err := os.ReadFile(filepath.Join(deployDev(t), "grafana", "provisioning", "alert-rules.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +196,7 @@ func TestTheTelemetryTestCoversEveryMetricADashboardOrRuleAsksFor(t *testing.T) 
 			}
 		}
 	}
-	e2e, err := os.ReadFile("../gateway/telemetry_e2e_test.go")
+	e2e, err := os.ReadFile(repo.Path(t, "runtime", "internal", "gateway", "telemetry_e2e_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +226,7 @@ type service struct {
 
 func grafanaService(t *testing.T) service {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(deployDev, "docker-compose.yaml"))
+	b, err := os.ReadFile(filepath.Join(deployDev(t), "docker-compose.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +245,7 @@ func TestTheGrafanaStackIsOnePinnedImage(t *testing.T) {
 	if image != dashboards.Image {
 		t.Errorf("compose runs %q, dashboards.Image is %q", image, dashboards.Image)
 	}
-	e2e, err := os.ReadFile("../gateway/telemetry_e2e_test.go")
+	e2e, err := os.ReadFile(repo.Path(t, "runtime", "internal", "gateway", "telemetry_e2e_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +281,7 @@ func TestComposeMountsTheFilesBesideTheImagesOwnProvisioning(t *testing.T) {
 // Port 3300 is where the web console runs: it is a registered origin of the development realm. Grafana's own port
 // may appear only for Grafana's client (robotelos-grafana); on any other client it would let Grafana's origin sign in there.
 func TestGrafanaDoesNotTakeAConsoleOrigin(t *testing.T) {
-	realm, err := os.ReadFile(filepath.Join(deployDev, "keycloak", "robotelos-realm.json"))
+	realm, err := os.ReadFile(filepath.Join(deployDev(t), "keycloak", "robotelos-realm.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +386,7 @@ func TestClientsWithPortMatchesLoopbackHostsAndWholePorts(t *testing.T) {
 func TestTheAlertRulesHaveAFolderOfTheirOwn(t *testing.T) {
 	folders := map[string]int{}
 	for _, name := range []string{"alert-rules.yaml", "dashboards.yaml"} {
-		b, err := os.ReadFile(filepath.Join(deployDev, "grafana", "provisioning", name))
+		b, err := os.ReadFile(filepath.Join(deployDev(t), "grafana", "provisioning", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -402,11 +406,14 @@ func TestTheAlertRulesHaveAFolderOfTheirOwn(t *testing.T) {
 }
 
 // chart is the development chart of the kind installation.
-const chart = "../../../deploy/helm/robotelos-observability-dev"
+func chart(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "deploy", "helm", "robotelos-observability-dev")
+}
 
 // The kind installation runs the same stack with the same files as the local one.
 func TestTheChartRunsThePinnedImageWithCopiesOfTheFiles(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(chart, "values.yaml"))
+	b, err := os.ReadFile(filepath.Join(chart(t), "values.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +428,7 @@ func TestTheChartRunsThePinnedImageWithCopiesOfTheFiles(t *testing.T) {
 		"provisioning/alert-rules.yaml": "files/alert-rules.yaml",
 		"provisioning/dashboards.yaml":  "files/dashboards.yaml",
 	}
-	for _, pattern := range []string{filepath.Join(deployDev, "grafana", "dashboards", "*.json"), filepath.Join(chart, "files", "dashboards", "*.json")} {
+	for _, pattern := range []string{filepath.Join(deployDev(t), "grafana", "dashboards", "*.json"), filepath.Join(chart(t), "files", "dashboards", "*.json")} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) != 3 {
 			t.Fatalf("want three dashboards in %s, found %d (%v)", pattern, len(files), err)
@@ -431,11 +438,11 @@ func TestTheChartRunsThePinnedImageWithCopiesOfTheFiles(t *testing.T) {
 		}
 	}
 	for source, copied := range copies {
-		want, err := os.ReadFile(filepath.Join(deployDev, "grafana", source))
+		want, err := os.ReadFile(filepath.Join(deployDev(t), "grafana", source))
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := os.ReadFile(filepath.Join(chart, copied))
+		got, err := os.ReadFile(filepath.Join(chart(t), copied))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -446,7 +453,7 @@ func TestTheChartRunsThePinnedImageWithCopiesOfTheFiles(t *testing.T) {
 }
 
 func TestTheChartMountsTheFilesBesideTheImagesOwnProvisioning(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(chart, "templates", "grafana.yaml"))
+	b, err := os.ReadFile(filepath.Join(chart(t), "templates", "grafana.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

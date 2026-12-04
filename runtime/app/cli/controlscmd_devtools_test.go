@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evals"
 )
@@ -246,7 +247,7 @@ func TestControlsOverTheRepositorySpecsCompleteWithoutATechnicalError(t *testing
 		t.Skip("runs every control over every repository spec")
 	}
 	start := time.Now()
-	code, out := controls(t, filepath.Join("..", "..", "internal", "e2e", "testdata", "specs"))
+	code, out := controls(t, repo.Path(t, "runtime", "internal", "e2e", "testdata", "specs"))
 	took := time.Since(start)
 	t.Logf("exit %d in %s\n%s", code, took.Round(time.Second), out)
 	if took > 120*time.Second {

@@ -148,7 +148,7 @@ func TestTelemetryReachesGrafana(t *testing.T) {
 	}
 	t.Cleanup(flush)
 
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), config(t, sd), tel.Logger)
 	if err != nil {
 		t.Fatal(err)
