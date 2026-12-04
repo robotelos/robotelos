@@ -152,7 +152,106 @@ def fleets():
     return svg("Control plane and fleets", "A control plane at the top; fleets in two regions pull the desired state, while an edge fleet works offline.", b)
 
 
-for name, fn in [("durable-execution", durable), ("goal-orchestration", orchestrate), ("multi-client-sync", connect), ("distributed-fleets", fleets)]:
+
+def title(t, sub):
+    return text(360, 44, t, 18, TEXT, 700) + text(360, 66, sub, 13, MUTED)
+
+
+def label(x, y, s, color=MUTED, anchor="start"):
+    return text(x, y, s, 11, color, 700, anchor, 'letter-spacing=".1em"')
+
+
+def assistant():
+    b = title("An evening arranged in one conversation", "Three goals, any device, nothing guessed")
+    devs = [("Laptop", "asks for a table", 30), ("Phone", "approves, one by one", 260), ("Later", "asks where things stand", 490)]
+    for n, sub, x in devs:
+        b += box(x, 92, 200, 62, r=12, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(x + 100, 120, n, 16, TEXT, 700) + text(x + 100, 140, sub, 12, MUTED)
+        b += line(f"M{x + 100} 154 V186", VIOLET, True)
+    b += box(30, 188, 660, 56, r=14, fill=TEAL + "14", stroke=TEAL, sw=1.8) + label(360, 210, "ONE PERSISTENT CONVERSATION", TEAL, "middle") + text(360, 232, "messages, approvals and goals stay in one record", 13)
+    goals = [("Table for two", "UNKNOWN", "reply lost, checking", AMBER, 30), ("Taxi", "CONFIRMED", "operator receipt", GREEN, 260), ("Message to Maria", "ON HOLD", "waits for the table", MUTED, 490)]
+    for n, st, sub, c, x in goals:
+        b += line(f"M{x + 100} 244 V278", c, False)
+        b += box(x, 280, 200, 110, r=14, stroke=c, sw=1.8) + text(x + 100, 312, n, 16, TEXT, 700) + chip(x + 50, 324, st, c, 100) + text(x + 100, 372, sub, 12, MUTED)
+    b += f'<circle cx="130" cy="324" r="0"/>'
+    b += text(360, 418, "A table that might exist is never booked twice", 13, MUTED)
+    return svg("Persistent AI assistant", "A laptop, a phone and a later check-in share one conversation with three goals in different states.", b)
+
+
+def customer():
+    b = title("One customer journey", "The case follows the customer, not the channel")
+    steps = [("Chat", "reports a double charge", 40), ("Voice", "continues the same case", 270), ("Mobile", "approves the tariff offer", 500)]
+    b += line("M130 130 H590", LINE, False, False, 3)
+    for n, sub, x in steps:
+        cx = x + 90
+        b += f'<circle cx="{cx}" cy="130" r="14" fill="{VIOLET}" fill-opacity=".25" stroke="{VIOLET}" stroke-width="2.5"/>'
+        b += box(x, 164, 180, 62, r=12, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(cx, 190, n, 16, TEXT, 700) + text(cx, 210, sub, 12, MUTED)
+        b += line(f"M{cx} 226 V262", VIOLET, True)
+    b += box(30, 264, 660, 130, r=16, fill=TEAL + "14", stroke=TEAL, sw=1.8) + label(52, 290, "ONE CASE · SHARED OPEN WORK", TEAL)
+    b += box(52, 304, 300, 66, r=10) + text(202, 330, "Double charge", 15, TEXT, 700) + chip(152, 340, "under review", AMBER, 100)
+    b += box(368, 304, 300, 66, r=10) + text(518, 330, "Tariff switch", 15, TEXT, 700) + chip(418, 340, "confirmed for the 1st", GREEN, 200)
+    b += text(360, 414, "Only the account holder can approve the switch", 13, MUTED)
+    return svg("Omnichannel customer service", "Chat, voice and mobile all read one case with a disputed charge under review and a confirmed tariff switch.", b)
+
+
+def voice():
+    b = title("A call is short. The work is not.", "Fast path in front, durable work behind")
+    b += box(30, 100, 130, 70, r=14, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(95, 130, "Caller", 16, TEXT, 700) + text(95, 152, "asks for a table", 12, MUTED)
+    b += label(220, 100, "HOT PATH · MILLISECONDS", TEAL)
+    b += box(200, 112, 170, 58, r=12, stroke=TEAL, fill=TEAL + "14", sw=1.8) + text(285, 138, "Voice gateway", 15, TEXT, 700) + text(285, 157, "speech and presence", 12, MUTED)
+    b += box(420, 100, 270, 70, r=14, stroke=TEAL, sw=1.8) + text(555, 126, "Call screen", 14, TEXT, 700) + box(470, 136, 170, 26, r=13, fill=TEAL, stroke=TEAL) + text(555, 154, "Approve table", 13, BG, 700)
+    b += line("M160 135 H196", TEAL) + line("M370 141 H416", TEAL)
+    b += f'<path d="M545 214 V250" stroke="{LINE}" stroke-width="2" stroke-dasharray="4 6"/>'
+    b += text(360, 214, "call ends", 12, RED, 600, "end", 'transform="translate(-20,0)"')
+    b += f'<path d="M30 226 H690" stroke="{RED}" stroke-opacity=".5" stroke-dasharray="5 6" stroke-width="2"/>'
+    b += label(30, 262, "DURABLE PATH · MINUTES OR DAYS", AMBER)
+    b += box(30, 274, 660, 116, r=16, stroke=AMBER, fill=AMBER + "10", sw=1.8)
+    items = [("Goal accepted", GREEN, 60), ("Waiting for restaurant", AMBER, 250), ("Report on call-back", VIOLET, 440)]
+    for t, c, x in items:
+        b += box(x, 308, 180, 52, r=10, stroke=c, fill=PANEL) + text(x + 90, 339, t, 12.5, TEXT, 600)
+    b += line("M240 334 H248", MUTED) + line("M430 334 H438", MUTED)
+    b += text(360, 414, "The call can hang up. The goal keeps running in the engine.", 13, MUTED)
+    return svg("Voice AI and telecommunications", "A fast voice path with a call screen, and a durable path that keeps working after the call ends.", b)
+
+
+def automation():
+    b = title("Replace a booking without double-booking", "Plan, check, ask, recover")
+    steps = [("Request", "switch Italian to German", VIOLET), ("Plan", "model proposes, code checks", TEAL), ("Behavior Tree", "looks up the old request first", TEAL), ("Approval", "cancellation fee", AMBER), ("Recovery", "worker restarts", RED), ("Done", "one table, receipts", GREEN)]
+    for i, (n, sub, c) in enumerate(steps):
+        x = 24 + i * 112
+        b += box(x, 108, 100, 112, r=12, stroke=c, sw=1.8) + text(x + 50, 136, n, 13, TEXT, 700)
+        words = sub.split(" ")
+        mid = (len(words) + 1) // 2
+        b += text(x + 50, 160, " ".join(words[:mid]), 11, MUTED) + text(x + 50, 176, " ".join(words[mid:]), 11, MUTED)
+        b += f'<circle cx="{x + 50}" cy="202" r="6" fill="{c}"' + (' class="pulse"' if n == "Approval" else "") + "/>"
+        if i:
+            b += line(f"M{x - 12} 164 H{x - 2}", MUTED)
+    b += box(30, 252, 320, 130, r=14) + label(50, 278, "WHY NOT RETRY?") + text(190, 312, "The old request may still apply.", 14, TEXT, 600) + text(190, 336, "The new booking waits until its", 13, MUTED) + text(190, 356, "outcome is known.", 13, MUTED)
+    b += box(370, 252, 320, 130, r=14, stroke=GREEN, fill=GREEN + "10", sw=1.8) + label(390, 278, "AFTER THE RESTART", GREEN) + text(530, 312, "The replacement rebuilds from", 14, TEXT, 600) + text(530, 336, "the record and continues under", 13, MUTED) + text(530, 356, "the same operation keys.", 13, MUTED)
+    b += text(360, 414, "Waiting for the approval does not hold a worker", 13, MUTED)
+    return svg("Long-running agentic automation", "A booking swap flows through plan, approval and recovery without booking twice.", b)
+
+
+def enterprise():
+    b = title("From draft to production across teams", "One foundation for every team")
+    teams = [("Product team A", 30), ("Product team B", 260), ("Platform team", 490)]
+    for n, x in teams:
+        b += box(x, 90, 200, 52, r=12, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(x + 100, 121, n, 15, TEXT, 700)
+        b += line(f"M{x + 100} 142 V170", VIOLET, True)
+    b += box(30, 172, 660, 80, r=16, stroke=BLUE, fill=BLUE + "1a", sw=1.8) + label(360, 196, "CONTROL PLANE", BLUE, "middle")
+    for t, x in [("Immutable versions", 60), ("Evaluate", 270), ("Promote with canary", 450)]:
+        w = 190 if x != 270 else 150
+        b += box(x, 206, 200 if x == 450 else w, 32, r=8) + text(x + (100 if x == 450 else w / 2), 227, t, 13)
+    fl = [("dev", GREEN, 30), ("production EU", TEAL, 260), ("factory edge", AMBER, 490)]
+    for n, c, x in fl:
+        b += line(f"M{x + 100} 252 V282", c, True)
+        b += box(x, 284, 200, 62, r=14, stroke=c, sw=1.8) + text(x + 100, 310, n, 15, TEXT, 700) + text(x + 100, 331, "Fleet Agent pulls and verifies", 12, MUTED)
+    b += box(30, 366, 660, 40, r=12, stroke=RED, fill=RED + "10") + text(360, 391, "Row-level security per account · every change records who made it", 13, TEXT, 500)
+    return svg("Internal enterprise agent platforms", "Several teams ship through one control plane to dev, production and edge fleets, with security applied throughout.", b)
+
+
+for name, fn in [("durable-execution", durable), ("goal-orchestration", orchestrate), ("multi-client-sync", connect), ("distributed-fleets", fleets),
+                 ("story-persistent-assistant", assistant), ("story-customer-journey", customer), ("story-voice-multimodal", voice),
+                 ("story-agentic-automation", automation), ("story-enterprise-platform", enterprise)]:
     with open(os.path.join(OUT, f"{name}-dark.svg"), "w") as f:
         f.write(fn())
     print("wrote", name)
