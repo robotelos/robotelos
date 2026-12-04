@@ -2370,3 +2370,38 @@
 
 // Brand overrides must load last (legacy .robotelos-home cyan rules above).
 @import "brand_unified";
+
+// Interactive docs diagrams: hover or focus a node to read what it is; the script adds a caption and a step-through bar.
+.dg-node { outline: none; cursor: pointer; }
+.dg-node rect { transition: fill .15s, stroke .15s; }
+.dg-figure:has(.dg-node:hover, .dg-node:focus, .dg-node.is-on) .dg-node:not(:hover):not(:focus):not(.is-on) { opacity: .45; transition: opacity .15s; }
+.dg-node:hover rect:first-child,
+.dg-node:focus rect:first-child,
+.dg-node.is-on rect:first-child { stroke: #22d3ee; stroke-opacity: 1; fill: rgba(6, 182, 212, 0.14); }
+.dg-node:focus-visible rect:first-child { stroke-width: 2; }
+.dg-node.is-on { animation: none; }
+.dg-tip { margin: .5rem 0 0; min-height: 2.6em; font-size: .9rem; color: #d4d4d8; }
+.dg-tip:empty::before { content: "Hover, focus or step through the boxes to read what each one does."; color: #71717a; }
+.dg-bar { display: flex; gap: .5rem; align-items: center; margin-top: .4rem; }
+.dg-bar button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .2rem .7rem; font-size: .8rem; cursor: pointer; }
+.dg-bar button:hover, .dg-bar button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.dg-bar .dg-count { font-size: .75rem; color: #71717a; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .dg-node rect, .dg-figure .dg-node { transition: none; } }
+
+// Console tour: screenshots with a highlighted area, stepped by script. Without script every step shows as a figure.
+.ui-tour { margin: 1.5rem 0; outline: none; }
+.ui-tour__shot { position: relative; border: 1px solid rgba(250,250,250,.28); border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 4px rgba(250,250,250,.05), 0 12px 32px rgba(0,0,0,.5); }
+.ui-tour__shot img { display: block; width: 100%; height: auto; margin: 0; border: 0; box-shadow: none; border-radius: 0; }
+.ui-tour__hl { display: none; position: absolute; border: 2px solid #22d3ee; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.55), 0 0 18px rgba(34,211,238,.6); pointer-events: none; transition: all .25s; }
+.ui-tour.is-live .ui-tour__hl { display: block; }
+.ui-tour__step { margin: 0 0 1.25rem; }
+.ui-tour.is-live .ui-tour__step { margin: 0; }
+.ui-tour figcaption { margin-top: .6rem; color: #d4d4d8; font-size: .95rem; }
+.ui-tour__bar { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; }
+.ui-tour__bar > button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .25rem .8rem; cursor: pointer; }
+.ui-tour__bar > button:hover, .ui-tour__bar > button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.ui-tour__dots { display: flex; gap: .35rem; margin-left: .6rem; }
+.ui-tour__dots button { width: .6rem; height: .6rem; padding: 0; border-radius: 50%; border: 1px solid rgba(250,250,250,.4); background: transparent; cursor: pointer; }
+.ui-tour__dots button.is-on { background: #22d3ee; border-color: #22d3ee; }
+.ui-tour__pos { margin-left: auto; font-size: .8rem; color: #71717a; }
+@media (prefers-reduced-motion: reduce) { .ui-tour__hl { transition: none; } }
