@@ -8,7 +8,7 @@
     <p class="band__lead band__lead--ink band__lead--center">{{ $d.overview.lead }}</p>
     <div class="use-case-grid">
       {{- range $d.overview.points }}
-      <a class="use-case-grid__link" href="{{ .url }}"><h3>{{ .title }}</h3><p>{{ .text }}</p></a>
+      <a class="use-case-grid__link" href="{{ .url }}"><h3>{{ .title }}</h3><p>{{ .text }}</p><span class="use-case-grid__more" aria-hidden="true">Learn more →</span></a>
       {{- end }}
     </div>
   </div>
@@ -23,8 +23,11 @@
       <h2{{ if $ink }} class="h2--ink"{{ end }}>{{ $s.title }}</h2>
       <p class="band__lead{{ if $ink }} band__lead--ink{{ end }}">{{ $s.lead }}</p>
       <ul class="tick-list{{ if $ink }} tick-list--ink{{ end }}">
-        {{- range $s.points }}<li>{{ . }}</li>{{ end }}
+        {{- range $s.points }}<li><strong>{{ .lead }}</strong> {{ .text }}</li>{{ end }}
       </ul>
+      {{- with $s.story }}
+      <p class="story-note"><span class="story-note__tag">In the dinner story</span>{{ . }}</p>
+      {{- end }}
       <p class="fineprint">{{ $s.caveat }}</p>
       <p class="maturity-row">
         {{- range $s.maturity -}}

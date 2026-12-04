@@ -26,6 +26,13 @@ scenario:
       text: "Receives the tariff offer as an interactive surface and approves it. The approval is accepted only from the account holder."
     - who: "The platform"
       text: "Confirms the tariff switch for the first of next month while the disputed charge stays under review, because the two do not depend on each other."
+fit:
+  yes:
+    - "Customers switch between chat, voice and mobile in one case."
+    - "Some requests need the account holder's approval, and others must proceed on their own."
+    - "An agent on any channel must see the same open work, not a summary."
+  no:
+    - "You need a ticketing system of record. Robotelos holds conversations and work, and does not replace your CRM."
 capabilities:
   - name: "Shared conversation state"
     text: "Every channel is a client of one conversation with a contiguous, replayable history."
