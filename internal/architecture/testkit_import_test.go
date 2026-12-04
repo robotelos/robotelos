@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const testkitPackage = "github.com/robotelos/robotelos/runtime/internal/testkit"
@@ -18,7 +20,7 @@ const testkitPackage = "github.com/robotelos/robotelos/runtime/internal/testkit"
 // TestOnlyTestFilesImportTestkit keeps test helpers out of production code: only _test.go files
 // may import runtime/internal/testkit.
 func TestOnlyTestFilesImportTestkit(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := repo.Path(t)
 	skip := map[string]bool{".git": true, ".worktrees": true, "vendor": true, "node_modules": true, "testdata": true}
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

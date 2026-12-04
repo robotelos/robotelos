@@ -7,7 +7,13 @@ package main
 import (
 	"os"
 
+	"github.com/robotelos/robotelos/internal/version"
 	controlplaneapp "github.com/robotelos/robotelos/runtime/app/controlplane"
 )
 
-func main() { os.Exit(controlplaneapp.Execute()) }
+func main() {
+	if version.HandleFlag("robotelos-control-plane", os.Args[1:], os.Stdout) {
+		return
+	}
+	os.Exit(controlplaneapp.Execute())
+}

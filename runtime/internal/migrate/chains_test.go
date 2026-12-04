@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 func put(t *testing.T, dir, name string) {
@@ -116,15 +118,15 @@ func TestCreateFailsWhenTheChainDirectoryDoesNotExist(t *testing.T) {
 // a version can exist in only one of them. A branch that adds a migration to one chain while another adds the same
 // timestamp to the other fails here, not when the first database is built.
 func TestTheChainsOfTheRepositoryShareNoVersion(t *testing.T) {
-	all, err := LoadInstance("../../../db/migrations")
+	all, err := LoadInstance(repo.Path(t, "db", "migrations"))
 	if err != nil {
 		t.Fatalf("the engine and control chains of the repository cannot be merged: %v", err)
 	}
-	engine, err := LoadDir("../../../db/migrations")
+	engine, err := LoadDir(repo.Path(t, "db", "migrations"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	control, err := LoadDir("../../../db/control/migrations")
+	control, err := LoadDir(repo.Path(t, "db", "control", "migrations"))
 	if err != nil {
 		t.Fatal(err)
 	}

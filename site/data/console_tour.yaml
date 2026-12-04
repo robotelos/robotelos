@@ -1,0 +1,36 @@
+# Console tour: prepared screenshots, no running service. box is x, y, width, height in pixels of the 1360 x 820 image.
+width: 1360
+height: 820
+steps:
+  - image: /images/create-agent/2-new-project.png
+    title: "Start with a project"
+    text: "A project gathers your agents and the people who build them. Everything you create afterwards belongs to the project that is selected."
+    box: [425, 286, 510, 248]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "A wizard with five steps"
+    text: "Identity, model, prompt, skills and review. You can go back to any step before you save."
+    box: [385, 145, 475, 38]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "Name the agent"
+    text: "Lowercase letters, digits and hyphens. The scope decides who can see it: team agents are visible to the whole workspace."
+    box: [393, 308, 830, 62]
+  - image: /images/create-agent/5-agent-review.png
+    title: "Review, then save"
+    text: "Nothing is created until you save. Saving creates the agent together with its first release."
+    box: [393, 308, 500, 205]
+  - image: /images/create-agent/6-agent-created.png
+    title: "The agent points at a prompt version"
+    text: "The prompt is shown read-only with its version, so editing the prompt later does not change this agent silently."
+    box: [561, 321, 750, 196]
+  - image: /images/create-agent/7-releases.png
+    title: "A release is a frozen copy"
+    text: "Release v1 is published and has a digest. The working draft stays editable and every saved change is tracked against it."
+    box: [536, 362, 800, 70]
+  - image: /images/create-agent/8-deploy-dev.png
+    title: "Deploying is a file you apply (an AgentRollout)"
+    text: "Nothing runs in dev until a rollout is applied. The console shows the command, so the console and the command line stay consistent."
+    box: [313, 308, 990, 50]
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "After the rollout: running and healthy"
+    text: "Once the rollout file is applied, the Deployments board shows release v1 in dev as synced and healthy on its fleet. Production stays not deployed until you promote it, which needs evidence and an approval."
+    box: [561, 645, 215, 80]

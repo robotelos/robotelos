@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/executions"
+	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
 	"github.com/robotelos/robotelos/runtime/internal/platform/httpserver"

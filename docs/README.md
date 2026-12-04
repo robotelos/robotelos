@@ -125,6 +125,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | Document | Class | Role |
 |---|---|---|
 | [monorepo-migration.md](architecture/monorepo-migration.md) | PLAN | Application entry points, module consolidation, and dependency enforcement |
+| [repository-structure-plan.md](architecture/repository-structure-plan.md) | PLAN | Component layout by deployment unit and architecture rules in one place |
 | [monorepo-handover.md](architecture/monorepo-handover.md) | IMPLEMENTED | Coding-agent handover and outstanding verification |
 | [engine-and-harness.md](architecture/engine-and-harness.md) | TARGET | The line between engine and harness; how the goal path runs in the processes (section 6 is built) |
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |

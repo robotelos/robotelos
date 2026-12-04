@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // fuzzTarget is one Fuzz function, or one Makefile entry, in the form moduleDir:pkg:Name[:tags].
@@ -34,7 +36,7 @@ func (f fuzzTarget) String() string {
 // listed in FUZZ_TARGETS of the Makefile, with the build tag of its file, and that no entry names a
 // function that does not exist. A fuzz target in no list never runs beyond its seeds.
 func TestEveryFuzzTargetIsInAMakeTarget(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := repo.Path(t)
 	found := map[string]fuzzTarget{}
 	for _, f := range fuzzFunctions(t, root, ".") {
 		found[f.String()] = f

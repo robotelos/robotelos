@@ -35,7 +35,7 @@ type sqlFixture struct {
 
 func newSQLFixture(t *testing.T) sqlFixture {
 	t.Helper()
-	env := platformtest.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	env := platformtest.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	return sqlFixture{o: obstest.New(t), url: env.Schema.Admin, ctx: ctx}

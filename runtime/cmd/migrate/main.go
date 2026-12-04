@@ -13,11 +13,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
 )
 
 func main() {
+	if version.HandleFlag("robotelos-migrate", os.Args[1:], os.Stdout) {
+		return
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

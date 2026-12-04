@@ -47,13 +47,13 @@ Code paths below are repository-relative. "Unverified" means not read or not run
 | API client with an IdP token | Bearer token verified against the provider | `runtime/internal/controlplane/bearerauth/bearerauth.go` |
 | API client with a Control API token | Signed by the control plane; lifetime 5 minutes, a verifier accepts up to 10 plus 5 s leeway; carries account, role, scopes | `runtime/internal/controlplane/apiaccess/apiaccess.go:36-42` |
 | Conversation client | Conversation token for the gateway, 5 minutes | `runtime/internal/controlplane/conversationaccess/issuer.go:23` |
-| Engine calling the Control API for a person | Signed delegation assertion per attempt (account, subject, run, operation, scopes, command id), at most 2 minutes | `runtime/internal/controlplane/delegation/delegation.go:41,62-66`; [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) |
+| Engine calling the Control API for a person | Signed delegation assertion per attempt (account, subject, run, operation, scopes, command id), at most 2 minutes | `runtime/internal/domain/delegation/delegation.go:41,62-66`; [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) |
 | Fleet agent | mTLS, client certificate required | `runtime/internal/controlplane/server/fleets.go:126-145` |
 | Person entering a secret | One-time link; only its hash is stored | `runtime/internal/controlplane/secretintake/secretintake.go:119-126,210-228` |
 | Voice worker | HS256 grant, 2 minutes by default, single use through a replay store that is process-local by default. No non-test importer of the package was found: built, not wired | `voice/agent/grant/grant.go:97-165` |
 | Service account, API key | None found. ADR 0007 decision 7 (Proposed) says Robotelos would issue them | |
 
-The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apiidentity/principal.go`).
+The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentity/principal.go`).
 
 ### 1.2 Authorization as built
 

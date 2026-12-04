@@ -22,7 +22,7 @@ func TestSettlingTheSameCallTwiceCountsOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	o := obstest.New(t)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), staleMigrations)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sch.Admin, 2)
 	runID, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
 		AccountID: "acct_1", ConversationID: "conv_settle", TriggerEventID: "evt_settle", Text: "call the tool",

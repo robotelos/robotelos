@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/catalog"
 )
 
@@ -103,7 +104,7 @@ func TestTheCommittedCatalogMatchesTheSpecsAndTestsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errs := c.Verify(os.DirFS("..")); len(errs) > 0 {
+	if errs := c.Verify(os.DirFS(repo.Path(t, "runtime", "internal"))); len(errs) > 0 {
 		for _, e := range errs {
 			t.Error(e)
 		}
@@ -123,7 +124,7 @@ func TestVerifyNamesWhatIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var all []string
-	for _, e := range c.Verify(os.DirFS("..")) {
+	for _, e := range c.Verify(os.DirFS(repo.Path(t, "runtime", "internal"))) {
 		all = append(all, e.Error())
 	}
 	joined := strings.Join(all, "\n")

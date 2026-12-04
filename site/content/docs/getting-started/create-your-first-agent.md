@@ -2,6 +2,19 @@
 title: "Create your first agent"
 description: "Create an agent in the web console, with the robotelos command line, or by asking Claude in plain language through the Robotelos MCP server."
 weight: 3
+aliases:
+  - /docs/build/
+  - /docs/build/write-an-agent/
+  - /docs/build/go-client/
+  - /docs/build/examples/
+  - /docs/build/examples/client-sdk/
+  - /docs/build/examples/server-sdk/
+  - /docs/examples/
+  - /docs/examples/client-sdk/
+  - /docs/examples/server-sdk/
+  - /docs/guides/write-an-agent/
+  - /docs/guides/go-client/
+  - /docs/reference/agent-api/
 ---
 
 An agent in Robotelos is a named thing with one editable **draft**: which model it uses, which prompt, which tools and skills, and how many steps it may take. You do not write a program to create one. You describe it, and the platform keeps the description, freezes it into a numbered **version** when you publish, and runs that version in an **environment** such as `dev` or `prod`.
@@ -13,6 +26,10 @@ You can do this in three ways. All three change the same thing, so you can start
 | The web console | You want to click through and see what exists | A running console and an account to sign in with |
 | The command line, with `robotelos apply -f` | You want agents in Git and in CI | The `robotelos` command and a signed-in context |
 | Claude through the MCP server | You want to say what you need in plain language | An MCP client such as Claude Code, and the Robotelos MCP server |
+
+{{% alert title="Prefer to look first?" color="info" %}}
+Take the [console tour](/tour/#tour-console): eight screenshots, from the project to a healthy rollout, with nothing to install.
+{{% /alert %}}
 
 ## What you need first
 
@@ -29,7 +46,9 @@ The direction is that everything is a file you apply with `robotelos apply -f`, 
 
 ## Way 1: the web console
 
-The console walks you through everything with forms. The screenshots below come from a local installation.
+The console walks you through everything with forms. Click through the short tour first, then follow the steps. The screenshots come from a local installation.
+
+{{< ui-tour >}}
 
 1. **Sign in.** Open the console and continue with your identity provider. Your first sign-in creates a personal account. Teams use shared accounts, called projects, which you create or join by invitation.
 
@@ -41,7 +60,9 @@ The console walks you through everything with forms. The screenshots below come 
 
 3. **Add a model and a prompt** under *Resources*. For a model you choose the provider, the model id and, if the provider needs one, a credential. For a prompt you give it a name and write its content. The prompt is the instructions the agent starts from.
 
-   ![The prompt editor, with the instructions of a support agent typed in.](/images/create-agent/3-prompt.png)
+   ![The AI Models list with one model, its provider, model id and status.](/images/create-agent/3a-models.png)
+
+   ![The Prompts list with the support prompt, its scope and its version.](/images/create-agent/3-prompt.png)
 
 4. **Create the agent.** Under *Agents*, choose *Create agent*. A five-step wizard asks for the identity (a name in lowercase letters, digits and hyphens, a description, a scope and a category), the model, the prompt, optional skills, and then shows a review.
 
@@ -61,7 +82,11 @@ The console walks you through everything with forms. The screenshots below come 
 
    ![The deployment page for the dev environment, saying nothing is deployed and showing the command to apply a rollout file.](/images/create-agent/8-deploy-dev.png)
 
-7. **Talk to it.** Once an agent is deployed, *Agent Playground* lists it and lets you chat.
+   After you apply the rollout file, the same page shows the release as synced and healthy on its fleet.
+
+   ![The deployments board after the rollout, with release v1 synced and healthy in dev and production not deployed.](/images/create-agent/9-deployed-dev.png)
+
+7. **Talk to it.** *Agent Playground* is a chat window for deployed agents. In the current development installation the agents it offers come from a setting of the console (`NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS`), not from your rollouts, so a new agent does not appear there by itself. To chat with yours today, use `robotelos-chat` as in the [Quickstart](/docs/getting-started/quickstart/).
 
 The console needs a control plane, an identity provider and a database. A full local setup is described in the README of the `ui/` folder of the repository. It is not yet one command.
 

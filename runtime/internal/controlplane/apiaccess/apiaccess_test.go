@@ -22,9 +22,9 @@ import (
 	protocolauth "github.com/robotelos/robotelos/protocol/server/auth"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiaccess"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/conversationaccess"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/signingkeys"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const (

@@ -13,3 +13,88 @@ Maintainers are added by the existing maintainers after sustained, good-quality 
 ## Stepping down
 
 A maintainer may step down at any time by telling the other maintainers. Remove the entry from this file in the same change.
+
+## Releasing
+
+The release procedure follows [ADR 0037](docs/adr/0037-release-versioning-and-publishing.md) and the plan [docs/architecture/release-and-publishing-plan.md](docs/architecture/release-and-publishing-plan.md) (R5). The dry run, the real release job (W7b2a), the smoke test and the publishing step (W7b2b) are built; **none of the real jobs has ever run**: the first run is the first release candidate.
+
+### A real release
+
+A real run (`dry_run` off, branch `main`) now ends **published**: the job `release` makes a draft, the job `smoke` checks it, and the job `promote` publishes it. For a stable version `promote` also moves the tags `X.Y` and `latest` of the images; a release candidate never moves them. **Never publish a draft by hand**: only a draft that passed the smoke test may be published. The single approval is the one on the environment `release`; `smoke` and `promote` have no environment of their own.
+
+1. Start the workflow `release` on `main` with `version` and `dry_run` off. The jobs `dry run (snapshot)`, `gate` and `check the release environment` run first. The last one fails unless the environment `release` has at least one required reviewer (R5.1 below is a hard precondition; a `403` of its API call may mean that `GITHUB_TOKEN` cannot read environments, which is UNVERIFIED).
+2. The job `release` waits for the approval of the environment `release`.
+3. Order inside the job: tools, docker login to GHCR, preflight (with `GHCR_AUTHENTICATED=true` and `RELEASE_TOKEN_CAN_WRITE=true` set for that step), then the annotated tag `v<version>` (pushed with a masked one-time header, no `--force`), GoReleaser without `--snapshot` (version tag only on the images), digests of the six images with a revision label check, `cosign sign` per digest, `cosign sign-blob --bundle` for `checksums.txt` uploaded to the draft, build provenance for `checksums.txt` and each image.
+4. A step after GoReleaser started that fails or is cancelled deletes the draft of that version (`scripts/release-delete-draft.sh`). It never deletes the tag and never a published release. The lookup narrows a race, it is not atomic.
+5. A failed run costs a version: the tag and any pushed images stay, so release the next version (`rc.2`).
+6. The job `smoke` (`scripts/release-smoke.sh`) then checks the draft, the signatures, the provenance and the images by digest. Then the job `promote` (`scripts/release-promote.sh`) publishes the draft and, for a stable version, moves `X.Y` and `latest`.
+
+**When the smoke test fails:** the tag and the draft stay (the cleanup of the job `release` does not run for a failure of `smoke`), nothing is published, and `X.Y` and `latest` did not move. Open the log of the job `smoke` and read the failing check. Fix the cause (on `main`, by a normal change). Then delete the draft by hand: `gh release delete v<version> --yes` (without `--cleanup-tag`: the tag stays and the version number is spent). Then release the next version (for example `rc.2`). A published version is never overwritten.
+
+Deviation from plan R6.4: the smoke test does not install the charts on a kind cluster, because the charts are not published yet (plan R4 and R6). It checks the draft, the signatures, the provenance and the images only.
+
+Installers (plan R6.7): `scripts/install.sh` and `scripts/install.ps1` are attached to every release as `install.sh` and `install.ps1` (`release.extra_files` in `.goreleaser.yaml`) and listed in `checksums.txt` (`checksum.extra_files`), so the signed `checksums.txt` covers them. The smoke test therefore expects 28 assets in the draft: 12 archives, 12 SBOMs, `checksums.txt`, `checksums.txt.sigstore.json` and the two installers, and it checks the installers against `checksums.txt` like the archives.
+
+Not verified until the first real run (UNVERIFIED): `release.extra_files` and `checksum.extra_files` of `.goreleaser.yaml` (`goreleaser check` accepts them, but a snapshot skips the release pipe, so only a real draft shows that both files are attached under these names and listed in `checksums.txt`); the installers on macOS and Windows (CI covers Linux only).
+
+Not verified until the first real run (UNVERIFIED): the jobs `smoke` and `promote` and their scripts never ran; the flags of `gh attestation verify` used by the smoke test; the `docker buildx imagetools create` call that moves `X.Y` and `latest`; the arguments of `cosign sign`, `cosign sign-blob --bundle` and `actions/attest-build-provenance` (and whether `attestations: write` is enough, plan R8.6); whether `GITHUB_TOKEN` with `actions: read` can read the environment protection rules; the draft lookup by `gh api --paginate .../releases` and `gh release upload` to a draft; the tag push by `http.extraheader` (and whether the preflight's `git ls-remote origin` needs a credential on a private repository, because the checkout keeps none); the image SBOMs (ADR decision 21, plan R5.15): the flags of `syft` with the `registry:` scheme, `cosign attest --type spdxjson` and `cosign verify-attestation`, and `--provenance=false` in `dockers_v2`.
+
+SBOMs: the archives carry GoReleaser SBOMs. Each of the six images has a signed SPDX SBOM attestation per platform digest (linux/amd64 and linux/arm64, 12 in all), made by `scripts/release-sbom.sh` after the push; the smoke test verifies them. To read one: `cosign verify-attestation --type spdxjson --certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/robotelos/<image>@<platform-digest>` (the SBOM is in the `payload` field, base64, under `.predicate`). The platform digests are listed by `docker buildx imagetools inspect ghcr.io/robotelos/<image>:<version>`. Not verified (UNVERIFIED): this command and the listing format.
+
+### Start the manual job and the dry run
+
+1. Open Actions, workflow `release`, `Run workflow`. Choose the branch `main` (any other branch fails the gate).
+2. Enter `version` without the leading `v`, for example `0.1.0-rc.1` or `0.1.0`. Leave `dry_run` on (the default).
+3. The job `dry run (snapshot)` builds every archive, SBOM and image with GoReleaser `--snapshot` and runs `scripts/release-verify.sh`. It has no secret, no write permission and pushes nothing. The same job runs on a pull request that changes a build file (`scripts/release-gate.sh` decides), so a change to `release.yml` is proven before the merge.
+4. The job `gate` requires, for the commit of the run, a completed successful run of `ci.yml` and of `license.yml` (event `push` on `main`; the newest completed run counts). With `dry_run` on, nothing else runs and nothing is created; with it off, the jobs of "A real release" follow.
+
+Requirements of the gate (plan R5.2): the run is on `refs/heads/main`; `ci.yml` and `license.yml` both have a successful run for that exact commit. Both workflows run on push events to `main` only for this check; runs of pull requests do not count. `license.yml` cancels a run in progress when a newer push arrives, so an older commit may have only a cancelled run. That fails closed. Fix it by opening the run and using "Re-run all jobs" (or "Re-run failed jobs" after a flaky job), or by pushing a new commit to `main` and releasing from that one.
+
+The checks that run before a real release are in `scripts/release-preflight.sh [--tag-push] <version>` (every check fails closed). Manual mode: ref is `refs/heads/main`, SemVer, the tag exists neither locally nor on origin, the version is higher than every other `v*` tag, HEAD is an ancestor of `origin/main`. Tag-push mode (`--tag-push`): `GITHUB_REF` is exactly `refs/tags/v<version>`, the peeled commit of the tag is the same locally, on origin and HEAD, it is an ancestor of `origin/main`, and the version is higher than every other `v*` tag. Both modes then check that none of the six images `ghcr.io/robotelos/robotelos-{control-plane,data-plane,fleet-agent,operator,mcp-server,migrate}:<version>` exists, and that no GitHub release, published or draft, exists for `v<version>`. `scripts/release-digests.sh [--revision <commit>] <version>` prints the six `image@sha256:` references. The job `release` calls the preflight, the digests and `release-env.sh` (never run yet). `scripts/release-env.sh release <version>` prints the GoReleaser environment for the tag: only the exact version tag (no sha tag; `X.Y` and `latest` are added by the promote step after the smoke test). All are tested by `make release-scripts-test`.
+
+Environment variables the preflight needs, which the workflow must set (without them the check refuses):
+
+- `GHCR_AUTHENTICATED=true`: set by the workflow after `docker/login-action` for GHCR. The login must come before the preflight. An anonymous "not found" is not trusted for a private package.
+- `RELEASE_TOKEN_CAN_WRITE=true`: set in the job where `contents: write` is granted. GitHub lists draft releases only to a token with push access; without it a draft would be invisible and the check could pass wrongly. An empty list with the flag means "no release".
+- `GITHUB_REPOSITORY`: set by GitHub.
+
+**First release, UNVERIFIED:** what GHCR answers for a package that does not exist yet is not verified. `NAME_UNKNOWN` and `denied` are treated as "cannot tell" and fail, which can block the very first release `0.1.0` (no package exists before the first push). Verify it once before the first release: log in with a token that may read packages and run `docker buildx imagetools inspect ghcr.io/robotelos/robotelos-control-plane:0.0.0-none`. If the answer is a clear "not found" (`manifest unknown`, `404`), nothing is needed. If it is `NAME_UNKNOWN` or `denied`, record the exact text here and add it to `image_absent` in `scripts/release-preflight.sh` with a test, only for the packages that do not exist yet; do not weaken the check for existing packages.
+
+### One-time settings of the repository owner (plan R5.1)
+
+Not done until ticked here, in the change that does it.
+
+- [ ] Actions may write packages in the organization.
+- [x] R5.1 Environment `release` (done 2026-12-03 with `gh api`): the required reviewer is the owner (`RobWin`, self-approval allowed because there is one maintainer); deployments are limited to the branch `main` (the manual job runs on `main`; a `v*` tag policy is not set because the tag-push fallback is not built). The job `check the release environment` refuses a real release if the reviewers are missing.
+- [x] Tag ruleset `release tags are immutable` for `v*` (done 2026-12-03, ruleset id 28672825): blocks update, deletion and non-fast-forward; repository admins may bypass. Creation is NOT restricted: the API refused the GitHub Actions app as a bypass actor ("must be part of the ruleset source or owner organization"), so a creation rule would also block the workflow's own tag push. The fallback of this item applies: the approval of the environment `release` alone gates tag creation.
+- [ ] After the first push, set every package to public and link it to the repository (default visibility is private). Anonymous pulls and the anonymous smoke test depend on this.
+- [ ] Allowed actions: restrict to GitHub-owned actions plus the pinned third-party actions that the workflows use (`goreleaser/goreleaser-action`, `docker/*` (setup-buildx-action, login-action), `anchore/sbom-action`, `sigstore/cosign-installer`, and GitHub's `actions/attest-build-provenance`), and require full-length commit SHAs.
+
+### Notes for the release job
+
+- Built, not run: the job `release` runs only for `workflow_dispatch` on `refs/heads/main` with `dry_run` off, and uses the environment `release`, which must be limited to `main` and `v*` tags (R5.1) so that approval cannot be given on a feature branch.
+- `cosign verify` must accept both identities `refs/heads/main` (the workflow runs from main when it creates the tag) and `refs/tags/v*`: `--certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'`. The regexp must stay identical to the one in `scripts/release-smoke.sh`. Not run against a real signature yet.
+- Build provenance is requested with `attestations: write` (plan R8.6, open until a run shows it is enough).
+- Built, not run (W7b2b): the jobs `smoke` and `promote`. `smoke` has `contents: write` because a draft is visible only to a token with push access, and `packages: read` and `attestations: read` because signatures and images live in GHCR (private until R5.1). Its pull is authenticated; an anonymous smoke test needs public packages (R5.1).
+- A tag pushed with `GITHUB_TOKEN` starts no other workflow, so everything runs in the one manual run.
+
+If a release fails after the tag exists, the tag stays (plan R5.7): use the next version (for example `rc.2`); a published version is never overwritten. A failed run normally deletes its own draft (step "Delete the draft release after a failure"); if one is left, for example because that step failed too, delete only the draft with `gh release delete v<version> --yes` and do NOT add `--cleanup-tag`, which would delete the tag. Images already pushed under that version stay too; the next version does not reuse them.
+
+## Snapshots
+
+BUILT, NEVER RUN. `.github/workflows/snapshot.yml` publishes a snapshot of `main` to GHCR after a push to `main`, nightly, and on a manual run on `main` (plan R5.3, R5.5). A snapshot is not a release: it never carries `latest`, `X.Y` or a release version, and a tagged head or a dirty tree publishes nothing (the scripts act only when the version contains `+` and the tree is clean).
+
+- Images (six, `ghcr.io/robotelos/<image>`), multi-architecture (amd64 and arm64): `main`, `sha-<short>` and the snapshot version with `+` written `-` (for example `0.0.0-dev.17-31af28a`). As an implementation detail, the per-architecture source tags `<snapshot tag>-amd64` and `<snapshot tag>-arm64` (the local GoReleaser tags) are pushed as well, and nothing else.
+- Charts: `oci://ghcr.io/robotelos/charts/robotelos-control` and `.../robotelos-data` at the snapshot version (`0.0.0-dev.17+31af28a`). The OCI tag that `helm push` makes of the `+` is UNVERIFIED.
+- Pull and install locally:
+
+```sh
+docker pull ghcr.io/robotelos/robotelos-control-plane:main
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>
+helm pull oci://ghcr.io/robotelos/charts/robotelos-data --version <snapshot version>
+```
+
+- After the first run, set every new package (six images, two charts) to public and link it to the repository (package settings on GitHub). Until then the job `verify` fails with "set the package to public (MAINTAINERS.md)"; that is the expected state of the first run and must not be masked.
+- Signing identity of snapshots: `https://github.com/robotelos/robotelos/.github/workflows/snapshot.yml@refs/heads/main` (issuer `https://token.actions.githubusercontent.com`). The release identity (`release.yml`) and the regexp of `scripts/release-smoke.sh`, `install.sh` and `install.ps1` are not widened: those verify releases only.
+- Artifacts: the archives and `checksums.txt` of the snapshot build are kept as workflow artifacts for 14 days. Retention of old snapshot tags (R5.8), the UI image and provenance are not done.
+- UNVERIFIED until the first run: the GHCR login with the workflow token, keyless signing, the push of GoReleaser's local tags, `helm push` of a `+` version, anonymous pulls. The first run is a `workflow_dispatch` of `snapshot.yml` on `main`.

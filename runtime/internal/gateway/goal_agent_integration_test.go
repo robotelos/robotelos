@@ -99,7 +99,7 @@ func fakeOllamaWithReleases(t *testing.T, interpreterCalls, narratorCalls *atomi
 func TestTheGatewayServesTheGoalAgentAndNotTheMock(t *testing.T) {
 	var interp, narr atomic.Int64
 	ollama := fakeOllama(t, &interp, &narr)
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.Agent = AgentGoal
 	cfg.Models = models.Config{OllamaURL: ollama.URL, Interpreter: models.Spec{Name: "fake"}, Narrator: models.Spec{Name: "fake"}}

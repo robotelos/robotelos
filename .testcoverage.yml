@@ -32,9 +32,9 @@ override:
     threshold: 18
   - path: ^runtime/internal/platform/httpserver$
     threshold: 94
-  - path: ^runtime/internal/controlplane/dispatch$
+  - path: ^runtime/internal/dataplane/dispatch$
     threshold: 72
-  - path: ^runtime/internal/controlplane/executions$
+  - path: ^runtime/internal/domain/executions$
     threshold: 75
   - path: ^harness/internal$
     threshold: 97

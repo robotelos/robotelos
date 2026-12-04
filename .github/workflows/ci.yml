@@ -83,10 +83,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20.19"
       # No setup-node pnpm cache: it resolves the store from the repository root, where the installs in ui/ and
@@ -118,13 +118,13 @@ jobs:
     name: protobuf generation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
-      - uses: bufbuild/buf-action@v1
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
         with:
           version: "1.75.0"
           setup_only: true
@@ -135,7 +135,7 @@ jobs:
           # Both grpc-gateway plugins are pinned to the grpc-gateway version in go.mod.
           go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.34.0
           go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@v2.34.0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20.17"
       - name: Lint and verify generated code
@@ -155,10 +155,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Check formatting
@@ -179,6 +181,42 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
+      - name: Build a binary with the computed version
+        run: |
+          make binary-robotelos
+          want="$(make --no-print-directory version | sed -n 's/^VERSION=//p')"
+          test -n "$want"
+          got="$(dist/robotelos --version)"
+          echo "$got"
+          case "$got" in
+            "robotelos $want "*) ;;
+            *) echo "dist/robotelos --version does not report $want"; exit 1 ;;
+          esac
+      - name: Test the release path gate
+        run: make release-gate-test
+      # The version rules of scripts/buildversion run in the Go tests above; this runs the bash tests of the release scripts
+      # (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a fake docker.
+      - name: Test the release scripts
+        run: make release-scripts-test
+
+  # The cross-build of every release binary used to be the last step of `test`; with the race-detector tests it
+  # exceeded that job's 25 minutes (CI run 47335061706). A job of its own runs in parallel with its own limit.
+  release-crossbuild:
+    name: release cross-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      # Every main package for every system and architecture of .goreleaser.yaml (read from it), built and discarded.
+      # Always runs, so that a pull request that the release-build gate skips still proves the cross-build.
+      - name: Cross-build the release binaries
+        run: bash scripts/release-crossbuild.sh
 
   coverage:
     name: coverage floors
@@ -192,10 +230,10 @@ jobs:
     # the tests of 169 packages add up to about 65 minutes of CPU time on 4 cores, and the gate adds 3.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
@@ -204,7 +242,7 @@ jobs:
       # Visibility only: the floors in .testcoverage.yml remain the gate. Pull requests from
       # forks have no secret, so a failed upload must not fail the job.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
         with:
           files: cover.out
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -215,10 +253,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
@@ -231,10 +269,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Install native libraries
@@ -253,10 +291,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Worker and room tests against a LiveKit server
@@ -269,10 +307,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Install govulncheck
@@ -285,26 +323,81 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       # Build from source so the linter understands the module Go version.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           install-mode: goinstall
           # Pinned to the version that runs clean on this module with Go 1.27.
           version: v2.15.0
           args: --timeout=10m
 
+  # A snapshot release build with nothing published (ADR 0037, plan R3.7): GoReleaser builds the archives, the SBOMs
+  # and the six images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
+  # no secrets, no upload.
+  release-build:
+    name: release build (snapshot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # The job always runs, so that `ready` never sees `skipped`; this step decides whether the steps below run.
+      # A push to main always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      - name: Decide whether to build
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/release-gate.sh "$EVENT_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.build == 'true'
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        if: steps.gate.outputs.build == 'true'
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        if: steps.gate.outputs.build == 'true'
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      # Records whether the runner has QEMU/binfmt handlers (plan R8.1, answered from this log: it has none).
+      - name: Record binfmt and buildx state
+        if: steps.gate.outputs.build == 'true'
+        run: |
+          ls /proc/sys/fs/binfmt_misc || true
+          docker buildx inspect --bootstrap
+      - name: Check the GoReleaser configuration
+        if: steps.gate.outputs.build == 'true'
+        run: make release-check
+      # Builds, then runs scripts/release-verify.sh, which also counts one SBOM per archive (syft is on PATH here).
+      - name: Snapshot release build
+        if: steps.gate.outputs.build == 'true'
+        run: make release-snapshot
+
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
   # job above failed or was cancelled, and a branch rule can require this one name instead of every job.
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

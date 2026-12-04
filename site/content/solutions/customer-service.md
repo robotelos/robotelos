@@ -53,8 +53,8 @@ architecture:
     - { label: "Approvals", url: "docs/concepts/approvals/" }
     - { label: "Transports", url: "docs/specification/transports/" }
 next:
-  label: "Try the client SDK example"
-  url: "docs/build/examples/client-sdk/"
-  text: "Connect a program to a conversation, answer an approval and print the reply."
+  label: "Create your first agent"
+  url: "docs/getting-started/create-your-first-agent/"
+  text: "In the web console, with the robotelos command, or by asking Claude."
 related: [voice, persistent-assistants]
 ---

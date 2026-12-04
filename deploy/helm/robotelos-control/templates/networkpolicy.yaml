@@ -23,7 +23,9 @@ spec:
 {{- end }}
     - ports:
         - {port: 8443, protocol: TCP}
+{{- if .Values.ui.enabled }}
         - {port: 3000, protocol: TCP}
+{{- end }}
 {{- if .Values.controlAPI.enabled }}
         - {port: 8444, protocol: TCP}
 {{- end }}

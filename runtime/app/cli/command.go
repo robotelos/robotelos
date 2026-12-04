@@ -45,7 +45,7 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	root.Long = root.Short + "\n\n" + environmentUsage
+	root.Long = root.Short + "\n\nPrint the build with 'robotelos --version' (one line) or 'robotelos version [-o text|json]'.\n\n" + environmentUsage
 	explicit := new(string)
 	root.PersistentFlags().Func("context", "use Robotelos context `NAME` for this command", func(name string) error {
 		if strings.TrimSpace(name) == "" {
@@ -89,6 +89,7 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	add("logout", func(_ context.Context, args []string, out, _ io.Writer) error {
 		return logoutCommand(args, out, getenv, *explicit, d)
 	})
+	add("version", versionCommand(commandPath(root, "version")))
 	addContextCommands(root, getenv, explicit)
 	dev := commandPath(root, "dev")
 	dev.Long = devUsage

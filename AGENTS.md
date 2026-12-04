@@ -17,7 +17,8 @@ Run from the repository root.
 - Full gate: `make check` (runs `fmt-check`, `generate-check`, `build`, `coverage`, `vet`, `lint`). CI runs `make coverage` on every pull request and on pushes to `main`, so the local run is required only for changes to shared code, generated code, the Makefile or the gate itself. For any other change, run `go vet` and the tests of the packages you touched, report those commands and their results, and cite the CI result for the full gate.
 - A local `make check` that fails in packages the change does not touch, while those packages pass when run alone, is machine load, not a result of the change. Say so in the report and do not claim the full gate passed.
 - Shared git hooks (`.githooks/`: gofmt, SPDX headers and a secret scan before a commit; build, vet and lint before a push): `make hooks` once per clone. They do not replace `make check`.
-- Windows without make: `./scripts/check.ps1` (fmt, build, test, vet, lint)
+- Windows without make: `./scripts/check.ps1` (fmt, build, binaries into `dist/`, test, vet, lint)
+- Build version: `make version` prints `VERSION`, `COMMIT`, `TREE_STATE`, `DATE`, `IMAGE_TAGS`, `CHART_VERSION` from the git tags (`scripts/buildversion`, ADR 0037); `make binary-<name>` stamps it and needs the full history (`fetch-depth: 0` in CI). A build without Make (`go build`, `go install`) reports only the fallback of `debug.ReadBuildInfo`.
 - Platform tests: `go test ./...`
 - Console Go tests: `go test ./apps/console/...`
 - Benchmarks of the delivery path: `make bench-save NAME=before`, then after the change `make bench-save NAME=after` and `make bench-compare OLD=before NEW=after`. Windows: `scripts/bench.ps1`. A change that claims a speed-up cites the `benchstat` result. See `docs/architecture/benchmarks.md`.

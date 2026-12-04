@@ -110,12 +110,12 @@ menu:
     - name: "CLI and SDKs"
       parent: developers
       url: "/developers/#sdks"
-      pre: "robotelos CLI, Go client and server SDKs"
+      pre: "robotelos CLI and MCP server"
       weight: 3
-    - name: "Examples"
+    - name: "Create your first agent"
       parent: developers
-      url: "/docs/build/examples/"
-      pre: "Complete programs you can run"
+      url: "/docs/getting-started/create-your-first-agent/"
+      pre: "Console, command line or Claude"
       weight: 4
     - name: "API and protocol reference"
       parent: developers
@@ -245,9 +245,9 @@ menu:
       url: "/docs/specification/"
       pre: "Protocol, transports, security, conformance"
       weight: 2
-    - name: "Examples"
-      url: "/docs/build/examples/"
-      pre: "Client SDK, server SDK, CLI walkthrough"
+    - name: "Create your first agent"
+      url: "/docs/getting-started/create-your-first-agent/"
+      pre: "Console, command line or Claude"
       weight: 3
     - name: "Product map (docs)"
       url: "/docs/overview/surfaces/"
@@ -341,4 +341,6 @@ module:
     min: 0.170.0
   imports:
     - path: github.com/google/docsy
+      disable: false
+    - path: github.com/hugomods/swagger-ui
       disable: false
