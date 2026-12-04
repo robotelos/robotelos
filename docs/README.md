@@ -176,6 +176,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [account-identity.md](architecture/account-identity.md) | IMPLEMENTED | Login, accounts, memberships, invitations |
 | [ui-independence.md](architecture/ui-independence.md) | IMPLEMENTED | Record of how the web UI became independent of its starter kit; known visual differences |
 | [tenant-usage-and-billing.md](architecture/tenant-usage-and-billing.md) | PLAN | Tenant usage and billing on the OpenMeter data model: usage outbox, report, forwarder, allowances, then plans, subscriptions and invoices (design, slices, tasks) |
+| [tenant-usage-and-billing-plan.md](architecture/tenant-usage-and-billing-plan.md) | PLAN | Implementation plan for tenant usage and billing: corrections to the design, slices S1 to S8, the S1 task list, test architecture, tracks, pull requests, risks, open questions |
 | [tenant-usage-spike-m0.md](architecture/tenant-usage-spike-m0.md) | PLAN | Spike M0 of the tenant usage design: does every model call reach the telemetry seam; findings |
 | [tenant-usage-spike-openmeter.md](architecture/tenant-usage-spike-openmeter.md) | PLAN | OpenMeter spike results: dedup, tenant and user balances, latency, drain rate, open questions |
 | [web-ui-status.md](architecture/web-ui-status.md) | PLAN | Where the web UI stands, and its open tasks |
