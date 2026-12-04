@@ -50,7 +50,10 @@ func (a fixedAgent) Resume(ctx context.Context, h []protocol.Event, _ protocol.A
 	return a.Reply(ctx, h)
 }
 
-func targetOf(t *testing.T, agent fixedAgent) e2e.Target { return targetOfAgent(t, agent) }
+func targetOf(t *testing.T, agent fixedAgent) e2e.Target {
+	t.Helper()
+	return targetOfAgent(t, agent)
+}
 
 func targetOfAgent(t *testing.T, agent server.Agent) e2e.Target {
 	t.Helper()
