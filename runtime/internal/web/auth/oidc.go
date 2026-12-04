@@ -285,10 +285,11 @@ func clearFlowCookies(w http.ResponseWriter, secure bool) {
 // next back from a cookie, which the browser can change, so it is checked again here, where it is used.
 func redirectToNext(w http.ResponseWriter, r *http.Request, next string) {
 	next = safeNextPath(next)
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
-		next = "/"
+	if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.HasPrefix(next, "/\\") {
+		http.Redirect(w, r, next, http.StatusSeeOther)
+		return
 	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // safeNextPath returns next when it is a path on this site, and "/" otherwise. Browsers drop tabs and line breaks inside a
