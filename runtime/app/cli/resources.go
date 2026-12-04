@@ -630,6 +630,10 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	output := outputFlag(flags)
 	var page listFlags
 	page.registerPaging(flags, maxEventPageSize)
+	// One command serves every kind, so the help of the page flags names the kinds that take them.
+	for _, name := range []string{"page-size", "page-token", "all"} {
+		flags.Lookup(name).Usage += " (" + strings.Join(pagedKinds(), " and ") + " only)"
+	}
 	account := flags.String("account", "", accountUsage)
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
