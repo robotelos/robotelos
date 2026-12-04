@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/dial"
@@ -236,7 +237,7 @@ func startAuthoringStack(t *testing.T, opts ...func(*authoringOptions)) *authori
 
 	// The data plane, with its own database, and a conversation token whose participant is the control-plane user.
 	modelURL, calls := modelstest.Server(t, scriptFor(o, tn.Deps.ModelVersionID))
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
 	tokens := filepath.Join(t.TempDir(), "tokens.json")
 	participant := "par_" + tn.Developer.UserID
@@ -290,7 +291,7 @@ func (s *authoringStack) reader(t *testing.T) *e2e.HTTPAgentDraftReader {
 
 func loadBillingSpec(t *testing.T, s *authoringStack) []evals.Spec {
 	t.Helper()
-	specs, err := e2e.LoadSpecs("../../e2e/testdata/authoring")
+	specs, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "e2e", "testdata", "authoring"))
 	if err != nil {
 		t.Fatal(err)
 	}

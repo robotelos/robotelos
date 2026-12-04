@@ -16,11 +16,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const migrationsDir = "../../../db/migrations"
-
 func reminders(t *testing.T) (*capabilities.Reminders, pgtest.Schema) {
 	t.Helper()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	r, err := capabilities.NewReminders(pgtest.OpenDB(t, sch.Engine, 4), "Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)

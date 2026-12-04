@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 func TestTheWindowOfARunIsAtLeastAMinuteAndEvaluatedOneExportIntervalLater(t *testing.T) {
@@ -76,7 +78,7 @@ func TestAnUnknownExceptedScenarioIsRefused(t *testing.T) {
 }
 
 func TestTheCommittedQueries(t *testing.T) {
-	set, err := LoadQueries([]byte(readFile(t, "../../stress/queries.json")))
+	set, err := LoadQueries([]byte(readFile(t, repo.Path(t, "stress", "queries.json"))))
 	if err != nil {
 		t.Fatal(err)
 	}

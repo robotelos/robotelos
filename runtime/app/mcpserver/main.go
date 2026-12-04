@@ -25,6 +25,7 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/client/apiclient"
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
 )
 
@@ -41,6 +42,7 @@ func Execute() int {
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
+	logger.Info("MCP server starting", version.Attrs()...)
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		return err

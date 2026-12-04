@@ -72,7 +72,7 @@ func checkList(ctx context.Context, t *testing.T, sch pgtest.Schema, table, colu
 func TestStateConstantsMatchTheDatabaseChecks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), staleMigrations)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cases := []struct {
 		table, column string
 		goValues      []string

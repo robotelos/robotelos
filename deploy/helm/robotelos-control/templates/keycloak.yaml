@@ -27,6 +27,7 @@ spec:
         # A changed realm restarts Keycloak, which imports it again.
         checksum/realm: {{ .Files.Get "files/robotelos-realm.json" | sha256sum }}
     spec:
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       containers:
         - name: keycloak
           image: {{ .Values.keycloak.image }}

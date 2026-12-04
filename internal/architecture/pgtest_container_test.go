@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const postgresContainerModule = "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -18,7 +20,7 @@ const postgresContainerModule = "github.com/testcontainers/testcontainers-go/mod
 // imports the Testcontainers postgres module starts its own container and bypasses runtime/internal/pgtest,
 // which shares one container and honours ROBOTELOS_TEST_DATABASE_URL.
 func TestOnlyPgtestStartsPostgresContainers(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := repo.Path(t)
 	pgtestDir := filepath.Join(root, "runtime", "internal", "pgtest")
 	skip := map[string]bool{".git": true, ".worktrees": true, "vendor": true, "node_modules": true, "testdata": true}
 	checked := 0

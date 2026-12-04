@@ -101,7 +101,7 @@ func startConversation(t *testing.T, g *Gateway, identity string) error {
 // The end user's token in X-Auth-Identity is verified, and its configured claims are written onto the
 // conversation it starts, in PostgreSQL, by the server.
 func TestTheEndUsersClaimsAreRecordedOnTheConversationItStarts(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), identityConfig(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestTheEndUsersClaimsAreRecordedOnTheConversationItStarts(t *testing.T) {
 
 // A connection without an identity token is a direct caller, and its conversation carries no labels.
 func TestAConnectionWithoutAnIdentityTokenIsADirectCaller(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), identityConfig(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestAConnectionWithoutAnIdentityTokenIsADirectCaller(t *testing.T) {
 
 // Without claims configured the header is not read at all.
 func TestTheIdentityHeaderIsIgnoredWhenNoClaimsAreConfigured(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := identityConfig(t, sd)
 	cfg.JWTLabelClaims = nil
 	g, err := Start(ctx(t), cfg, logger())

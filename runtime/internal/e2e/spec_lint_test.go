@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/evals"
 )
 
@@ -43,7 +44,7 @@ var knownDebt = map[string]bool{
 }
 
 func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
+	root := repo.Path(t)
 	dirs := []string{
 		"runtime/internal/e2e/testdata/specs",
 		"runtime/internal/e2e/testdata/edge",

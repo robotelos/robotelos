@@ -128,6 +128,7 @@
 
   const chapterIds = [
     "tour-control-plane",
+    "tour-console",
     "tour-stack",
     "tour-pipeline",
     "tour-govern",

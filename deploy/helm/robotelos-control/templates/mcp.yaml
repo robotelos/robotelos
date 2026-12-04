@@ -51,6 +51,7 @@ spec:
       labels: {app: robotelos-mcp}
     spec:
       automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       {{- if .Values.keycloak.dev }}
       hostAliases:
         - ip: {{ .Values.keycloak.clusterIP | quote }}
@@ -58,11 +59,8 @@ spec:
       {{- end }}
       containers:
         - name: mcp
-          image: {{ default .Values.images.runtime .Values.mcp.image | quote }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.mcpServer) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          {{- if not .Values.mcp.image }}
-          command: [/mcp]
-          {{- end }}
           env:
             - {name: ROBOTELOS_MCP_HTTP_ADDR, value: ":8791"}
             - {name: ROBOTELOS_MCP_PUBLIC_URL, value: {{ .Values.mcp.publicURL | quote }}}

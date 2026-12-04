@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Snapshot publishing (ADR 0037 decision 14, plan R5.3 and R5.5): after a push to main, a nightly run or a manual run
+# on main, the six images and the two Helm charts of that commit are published to GHCR as a snapshot, never as a
+# release. Images: the multi-architecture tags main, sha-<short> and the snapshot version (+ written as -). Charts:
+# oci://ghcr.io/robotelos/charts at the snapshot version. A tagged main head (0.1.0, 0.1.0-rc.1) or a dirty tree is not
+# a snapshot: the scripts publish nothing and exit 0. No pull_request trigger: the CI job release-build already builds
+# the snapshot on pull requests, and make release-scripts-test runs the tests of the scripts.
+#
+# BUILT, NEVER RUN. UNVERIFIED until the first run (a workflow_dispatch on main after the pull request merges): the login
+# to ghcr.io with the workflow token (plan R8.3), keyless cosign signatures (R8.2), the push of GoReleaser's local
+# per-architecture tags, `helm push` of a version with +, and anonymous pulls (the packages are private until the owner
+# makes them public, MAINTAINERS.md; the job verify fails until then, and that is expected). The helm on ubuntu-latest is
+# not pinned. Every action is pinned by commit; the comment names the version.
+name: snapshot
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# One snapshot per ref at a time, never cancelled midway: a half-pushed tag set is worse than a late one.
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: build and publish the snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      snapshot: ${{ steps.version.outputs.snapshot }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # A manual run on another ref must not publish anything.
+      - name: Require the branch main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Snapshots are published from refs/heads/main only; this run is on '$REF'."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # The tool setup of the job dryrun in release.yml, then cosign.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Show the tool versions
+        run: |
+          helm version
+          cosign version
+          docker version --format '{{.Client.Version}}'
+      - name: Compute the version
+        id: version
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *+* && "$TREE_STATE" == clean ]]; then
+            echo "snapshot=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::VERSION=$VERSION is not a snapshot (a tagged head or a dirty tree): nothing is published."
+          fi
+      # The same command as the job dryrun in release.yml.
+      - name: Snapshot release build
+        run: make release-snapshot
+      # After the build, so that no write token sits in the Docker config while the build hooks run.
+      # UNVERIFIED (plan R8.3): the workflow token may push to ghcr.io.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push the images
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          PUSH=true bash scripts/snapshot-publish.sh > "$RUNNER_TEMP/image-digests.txt"
+          cat "$RUNNER_TEMP/image-digests.txt"
+      # Signatures are made by digest, never by tag. UNVERIFIED (plan R8.2). The identity is
+      # https://github.com/robotelos/robotelos/.github/workflows/snapshot.yml@refs/heads/main
+      - name: Sign the images by digest
+        run: |
+          set -euo pipefail
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            cosign sign --yes "$ref"
+          done < "$RUNNER_TEMP/image-digests.txt"
+      - name: Push the charts
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          PUSH=true bash scripts/snapshot-charts.sh > "$RUNNER_TEMP/chart-digests.txt"
+          cat "$RUNNER_TEMP/chart-digests.txt"
+      - name: Sign the charts by digest
+        run: |
+          set -euo pipefail
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            cosign sign --yes "$ref"
+          done < "$RUNNER_TEMP/chart-digests.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snapshot-archives
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          retention-days: 14
+          if-no-files-found: error
+
+  # Anonymous, read-only: no login. Fails with "set the package to public (MAINTAINERS.md)" while a package is private.
+  # That is the expected state of the first run; the failure must not be masked.
+  verify:
+    name: verify the published snapshot without a login
+    needs: publish
+    if: needs.publish.outputs.snapshot == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Check the images and charts
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: bash scripts/snapshot-smoke.sh

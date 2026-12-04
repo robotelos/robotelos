@@ -37,7 +37,7 @@ func inspectGet(t *testing.T, base, token string) (int, string) {
 // With the inspection on, a caller with a token counts what their account has set in motion in a
 // conversation; without a token, or with one that is not known, nothing is answered.
 func TestTheGatewayServesCountsOfAConversationToAuthenticatedCallersOnly(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.Inspect = true
 	g, err := Start(ctx(t), cfg, logger())
@@ -60,7 +60,7 @@ func TestTheGatewayServesCountsOfAConversationToAuthenticatedCallersOnly(t *test
 
 // Off by default: the route does not exist, so a gateway that nobody asked to inspect shows nothing.
 func TestTheInspectionIsNotThereUnlessTheOperatorSwitchedItOn(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	g, err := Start(ctx(t), config(t, sd), logger())
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ What exists (VERIFIED):
 | AgentExecution | `robotelos_engine_runs` (one run, one to one with a goal today) | `run_id` |
 | Plan | JSON in `robotelos_engine_runs.plan`; earlier revisions in `robotelos_engine_plan_revisions` | `run_id`, `plan_revision` |
 | Task | **not stored**: a step of the plan; its state is computed from the Operations of the run by `behavior.Next(tree, outcomes)` after `Lower(plan)` | step key in the plan; `taskplanner.StepIdentity` |
-| AgentOperation and Effect | one row in `robotelos_engine_operations` per `(run_id, op_key)`; `kind` is `model` or `capability` | `(run_id, op_key)`; `idempotency_key = run_id/op_key` (`engine.go`, `insertOp`) |
+| AgentOperation and Effect | one row in `robotelos_engine_operations` per `(run_id, op_key)`; `kind` is `model` or `capability` | `(run_id, op_key)`; `idempotency_key = run_id/op_key`; for a step of a capability (`c/...`) `conversation_id/op_key/<input digest>`, so that the same request in a later run of the conversation is one external operation (`engine.go`, `idemKeyFor`) |
 | Fact (a result a later step or a criterion reads) | `robotelos_facts`, `source` = `run_id/op_key` | `(account_id, scope_kind, scope_id, key)` |
 | Wait, obligation, command | `robotelos_engine_waits`, `robotelos_engine_commands` | `wait_id`; command id |
 

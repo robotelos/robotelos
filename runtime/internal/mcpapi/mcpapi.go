@@ -34,6 +34,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
+	"github.com/robotelos/robotelos/internal/version"
 )
 
 // ToolForMethod maps every RPC of the Accounts service to its MCP tool. The
@@ -195,7 +196,7 @@ type tokenInput struct {
 }
 
 func newServer(client controlplanev1.AccountsClient, models controlplanev1.ModelsClient, prompts controlplanev1.PromptsClient, skills controlplanev1.SkillsClient, mcpServers controlplanev1.McpServersClient, agents controlplanev1.AgentsClient, personas controlplanev1.PersonasClient, mockUsers controlplanev1.MockUsersClient, channels controlplanev1.ChannelsClient, voices controlplanev1.VoiceCatalogClient, rollouts controlplanev1.AgentRolloutsClient, logger *slog.Logger) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "robotelos", Version: "v1"}, &mcp.ServerOptions{
+	server := mcp.NewServer(&mcp.Implementation{Name: "robotelos", Version: version.Get().Version}, &mcp.ServerOptions{
 		Instructions: "Robotelos account and project management. Every tool acts as the signed-in user.",
 	})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}

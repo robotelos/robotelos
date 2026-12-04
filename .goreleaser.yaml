@@ -1,0 +1,406 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# GoReleaser configuration (ADR 0037, plan R3). Run it through `make release-snapshot`, which sets the environment
+# variables below from scripts/buildversion: VERSION, COMMIT, TREE_STATE, DATE and IMAGE_TAG_1 to IMAGE_TAG_4
+# (the four image tags, empty when unused; GoReleaser drops a tag that renders empty).
+# A snapshot (--snapshot) builds local images and pushes nothing; a release is a draft.
+# OPEN (plan R5): a run without --snapshot pushes every image with ALL four tags of IMAGE_TAG_1 to IMAGE_TAG_4,
+# including X.Y and `latest`. That conflicts with ADR 0037 decision 19 (`latest` moves only after the smoke test).
+# R5 must withhold X.Y and `latest` from the push run (version tag only) and move them after the smoke test.
+version: 2
+
+project_name: robotelos
+
+snapshot:
+  # The snapshot version is the one of scripts/buildversion, so that {{ .Version }} equals the linker value.
+  version_template: "{{ .Env.VERSION }}"
+
+before:
+  hooks:
+    # Third-party license texts into build/licenses/<app>/ (outside dist/, which GoReleaser owns).
+    - bash scripts/release-licenses.sh
+
+builds:
+  - id: robotelos
+    main: ./cmd/robotelos
+    binary: robotelos
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-control-plane
+    main: ./cmd/robotelos-control-plane
+    binary: robotelos-control-plane
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-data-plane
+    main: ./cmd/robotelos-data-plane
+    binary: robotelos-data-plane
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-fleet-agent
+    main: ./cmd/robotelos-fleet-agent
+    binary: robotelos-fleet-agent
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-mcp-server
+    main: ./cmd/robotelos-mcp-server
+    binary: robotelos-mcp-server
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-migrate
+    main: ./runtime/cmd/migrate
+    binary: robotelos-migrate
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  - id: robotelos-operator
+    main: ./cmd/robotelos-operator
+    binary: robotelos-operator
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: cli
+    ids: [robotelos]
+    name_template: "robotelos_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+      - src: build/licenses/robotelos/third-party
+        dst: third-party
+  - id: server
+    ids: [robotelos-control-plane, robotelos-data-plane, robotelos-fleet-agent, robotelos-mcp-server, robotelos-migrate]
+    name_template: "robotelos-server_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+      - src: build/licenses/robotelos-control-plane/third-party
+        dst: third-party/robotelos-control-plane
+      - src: build/licenses/robotelos-data-plane/third-party
+        dst: third-party/robotelos-data-plane
+      - src: build/licenses/robotelos-fleet-agent/third-party
+        dst: third-party/robotelos-fleet-agent
+      - src: build/licenses/robotelos-mcp-server/third-party
+        dst: third-party/robotelos-mcp-server
+      - src: build/licenses/robotelos-migrate/third-party
+        dst: third-party/robotelos-migrate
+
+checksum:
+  name_template: checksums.txt
+  # The installers are covered by checksums.txt (and so by its cosign signature). Each is uploaded under its file name
+  # (install.sh, install.ps1; no name_template). UNVERIFIED until a real run: a snapshot may skip these files.
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
+
+# Needs syft on PATH; a local run without it uses --skip=sbom (make release-snapshot does that by itself).
+sboms:
+  - id: archives
+    artifacts: archive
+
+dockers_v2:
+  - id: robotelos-control-plane
+    ids: [robotelos-control-plane]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-control-plane
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-control-plane
+    labels:
+      org.opencontainers.image.title: robotelos-control-plane
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-control-plane
+  - id: robotelos-data-plane
+    ids: [robotelos-data-plane]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-data-plane
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-data-plane
+    labels:
+      org.opencontainers.image.title: robotelos-data-plane
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-data-plane
+  - id: robotelos-fleet-agent
+    ids: [robotelos-fleet-agent]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-fleet-agent
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-fleet-agent
+    labels:
+      org.opencontainers.image.title: robotelos-fleet-agent
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-fleet-agent
+  - id: robotelos-operator
+    ids: [robotelos-operator]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-operator
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-operator
+    labels:
+      org.opencontainers.image.title: robotelos-operator
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-operator
+  - id: robotelos-mcp-server
+    ids: [robotelos-mcp-server]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-mcp-server
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-mcp-server
+    labels:
+      org.opencontainers.image.title: robotelos-mcp-server
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-mcp-server
+  - id: robotelos-migrate
+    ids: [robotelos-migrate]
+    dockerfile: deploy/release/Dockerfile.migrate
+    images:
+      - ghcr.io/robotelos/robotelos-migrate
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    labels:
+      org.opencontainers.image.title: robotelos-migrate
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-migrate
+      - db/migrations
+      - db/control/migrations
+      - db/data/migrations
+
+release:
+  github:
+    owner: robotelos
+    name: robotelos
+  draft: true
+  prerelease: auto
+  # The installers are attached to every release under the names install.sh and install.ps1 (ADR 0037 decision 21).
+  # UNVERIFIED until a real draft exists: a snapshot skips the release pipe, so only a real run proves this.
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
+
+changelog:
+  # GitHub generates the notes, so that .github/release.yml applies.
+  use: github-native

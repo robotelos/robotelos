@@ -17,12 +17,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const migrationsDir = "../../../db/migrations"
-
 // world seeds two accounts with one conversation each, and returns a reader as the application.
 func world(t *testing.T) (inspect.Reader, func(string, ...any)) {
 	t.Helper()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sch.Admin, 2)
 	exec := func(q string, a ...any) {
 		t.Helper()
@@ -38,7 +36,7 @@ func world(t *testing.T) (inspect.Reader, func(string, ...any)) {
 	}
 	exec(`UPDATE robotelos_engine_runs SET goal_id = 'g1' WHERE run_id = 'run_a1'`)
 	exec(`UPDATE robotelos_engine_runs SET goal_id = 'g2' WHERE run_id = 'run_a2'`)
-	exec(`INSERT INTO robotelos_reminders (reminder_id, account_id, idempotency_key, text, remind_at, zone) VALUES ('rem_1', 'acct_1', 'run_a1/c/x', 'x', now(), 'UTC'), ('rem_2', 'acct_2', 'run_b1/c/x', 'x', now(), 'UTC')`)
+	exec(`INSERT INTO robotelos_reminders (reminder_id, account_id, idempotency_key, text, remind_at, zone) VALUES ('rem_1', 'acct_1', 'run_a1/c/x', 'x', now(), 'UTC'), ('rem_2', 'acct_2', 'run_b1/c/x', 'x', now(), 'UTC'), ('rem_3', 'acct_1', 'conv_a/c/x/0123456789ab', 'x', now(), 'UTC')`)
 	exec(`INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at) VALUES ('w1', 'acct_1', 'conv_a', 'run_a1', 'INPUT', 'RESOLVED', 'x', '{}', 1, now()), ('w2', 'acct_1', 'conv_a', 'run_a1', 'INPUT', 'OPEN', 'x', '{}', 2, now() + interval '1 hour')`)
 	exec(`INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at) VALUES ('w3', 'acct_1', 'conv_a', 'run_a1', 'APPROVAL', 'CANCELLED', 'x', '{}', 1, now())`)
 	exec(`UPDATE robotelos_engine_runs SET plan_revision = 2 WHERE run_id = 'run_a1'`)
@@ -59,7 +57,7 @@ func TestAConversationIsCountedWithItsGoalsRunsRemindersWaitsAndCommands(t *test
 	want := map[string]int{
 		"runs": 3, "runs_running": 1, "runs_completed": 1, "runs_paused": 0, "runs_cancelled": 1,
 		"goals": 2, "goals_proposed": 0, "goals_active": 0, "goals_blocked": 0, "goals_suspended": 0, "goals_achieved": 1, "goals_abandoned": 1,
-		"reminders": 1, "waits_open": 1, "waits_resolved": 1, "waits_cancelled": 1,
+		"reminders": 2, "waits_open": 1, "waits_resolved": 1, "waits_cancelled": 1,
 		"waits_approval_open": 0, "waits_approval_resolved": 0, "waits_approval_cancelled": 1, "plan_revisions": 1,
 		"waits_input_open": 1, "waits_input_resolved": 1, "waits_input_cancelled": 0,
 		// which goal is in which state: the refs are those of OpenWorkItems (the order of the runs of the conversation)

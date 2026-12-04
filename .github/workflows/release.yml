@@ -1,0 +1,387 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The release workflow (ADR 0037, plan R5.7). Jobs: the dry run, the gate that requires a green ci and license run on
+# the commit, the check of the protected environment, and the real release job (W7b2a: preflight, the `release`
+# environment, the tag, GoReleaser without --snapshot, signing, provenance), then W7b2b: the job `smoke` (checks the
+# draft, signatures, provenance and images) and the job `promote` (publishes the draft; a stable version also moves
+# X.Y and latest, a release candidate never). The real run ends PUBLISHED when the smoke test passes; when it fails the
+# tag and the draft stay. Every action is pinned by commit; the comment names the version. Nothing of the real release
+# jobs ran yet: the first real run is the first release candidate (plan R5.12).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release without the leading v, for example 0.1.0 or 0.1.0-rc.1"
+        required: true
+        type: string
+      dry_run:
+        description: "On: build a snapshot and publish nothing. Off: a real release (tag, images, signatures, a draft that is published after the smoke test)"
+        required: true
+        type: boolean
+        default: true
+  # A pull request that changes a build file proves the dry run (scripts/release-gate.sh); it never releases.
+  pull_request:
+
+permissions: {}
+
+# One release per version at a time, never cancelled midway: the manual run (input version, written as the tag name
+# v<version>) and a tag push (ref name v<version>) of the same version share one group. A pull request gets its own.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # A snapshot release build with nothing published: the same steps as the job release-build of ci.yml. It runs on both
+  # triggers, has no `release` environment, no secret and no write permission.
+  dryrun:
+    name: dry run (snapshot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # A manual run always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      - name: Decide whether to build
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/release-gate.sh "$EVENT_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.build == 'true'
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        if: steps.gate.outputs.build == 'true'
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        if: steps.gate.outputs.build == 'true'
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - name: Check the GoReleaser configuration
+        if: steps.gate.outputs.build == 'true'
+        run: make release-check
+      - name: Snapshot release build
+        if: steps.gate.outputs.build == 'true'
+        run: make release-snapshot
+
+  # Only for a manual run. Requires that the commit is on main and that its ci and license runs succeeded (plan R5.2).
+  gate:
+    name: gate (main, ci and license green)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require the branch main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The release runs from refs/heads/main only; this run is on '$REF'. Start it from main."
+            exit 1
+          fi
+      # Only runs of the events `push` on main count: ci.yml and license.yml run on push to main only, and a run of a
+      # pull request is for another commit (the merge commit). The newest COMPLETED run must have succeeded; none, or a
+      # cancelled one, fails closed. license.yml cancels runs in progress when a newer push arrives, so an old commit
+      # can have only a cancelled run.
+      - name: Require a successful ci and license run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          failed=0
+          for workflow in ci.yml license.yml; do
+            runs="$(gh run list --workflow "$workflow" --branch main --event push --commit "$GITHUB_SHA" --limit 20 --json conclusion,status,url)" || {
+              echo "::error::Cannot list the runs of $workflow (gh run list failed)."
+              failed=1
+              continue
+            }
+            conclusion="$(jq -r '[.[] | select(.status == "completed")][0].conclusion // "none"' <<<"$runs")"
+            url="$(jq -r '[.[] | select(.status == "completed")][0].url // ""' <<<"$runs")"
+            echo "$workflow on $GITHUB_SHA: newest completed run: $conclusion $url"
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::No successful completed run of $workflow for $GITHUB_SHA on main (newest completed: $conclusion). If a flaky job failed, open the run and use 'Re-run failed jobs', then start this workflow again. If there is no completed run, or it was cancelled, push a new commit to main or re-run the run, and release from that commit."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  # Only for a real release run from main. Fails unless the environment `release` has at least one required reviewer
+  # (plan R5.1): without one, the approval that guards the tag would be no approval. The condition is spelled out in
+  # full: on a pull request inputs.dry_run is empty, so `!inputs.dry_run` alone would be true there.
+  check-environment:
+    name: check the release environment
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require at least one required reviewer on the environment release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-check-environment.sh "$GITHUB_REPOSITORY"
+
+  # The real release (plan R5.7). Order: login -> flags -> preflight -> tag -> GoReleaser -> digests -> signatures ->
+  # provenance. It ends with a DRAFT release; the jobs smoke and promote publish it (nobody by hand). A failure after the tag
+  # leaves the tag: the next version is used.
+  release:
+    name: release (tag, images, signatures)
+    needs: [gate, check-environment, dryrun]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    # For the jobs smoke and promote: the version, the commit and the six digest lines of the step digests.
+    outputs:
+      version: ${{ inputs.version }}
+      commit: ${{ github.sha }}
+      digests: ${{ steps.digests.outputs.all }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # The tool setup of the job dryrun (release-env.sh runs scripts/buildversion with go run, the GoReleaser hook
+      # runs go-licenses, the sboms need syft), then cosign.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # The login comes BEFORE the preflight: its image check trusts a "not found" only from a logged-in docker.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Preflight
+        env:
+          GHCR_AUTHENTICATED: "true"
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-preflight.sh "$RELEASE_VERSION"
+      # The checkout keeps no credential, so the push gets a one-time header. It is masked before use. No --force: an
+      # existing tag makes the push fail. A tag pushed with GITHUB_TOKEN starts no other workflow.
+      - name: Create and push the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$header"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "v$RELEASE_VERSION" -m "Release v$RELEASE_VERSION" "$GITHUB_SHA"
+          git -c "http.extraheader=$header" push origin "refs/tags/v$RELEASE_VERSION"
+      # From here on a failure may have left a draft release or images; the cleanup step below removes the draft.
+      - name: start
+        id: start
+        run: echo "goreleaser_started=true" >> "$GITHUB_OUTPUT"
+      - name: GoReleaser release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_env="$(bash scripts/release-env.sh release "$RELEASE_VERSION")"
+          eval "$release_env"
+          goreleaser release --clean
+      - name: Digests of the six images
+        id: digests
+        run: |
+          set -euo pipefail
+          bash scripts/release-digests.sh --revision "$GITHUB_SHA" "$RELEASE_VERSION" > "$RUNNER_TEMP/digests.txt"
+          cat "$RUNNER_TEMP/digests.txt"
+          while IFS= read -r ref; do
+            name="${ref%@*}"
+            name="${name##*/}"
+            echo "$name=${ref#*@}" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/digests.txt"
+          # The six lines as one multi-line output for the jobs smoke and promote. The delimiter cannot occur in the
+          # data (the lines are image references). GitHub drops the final newline of the value.
+          {
+            echo "all<<RELEASE_DIGESTS_END_OF_DATA"
+            cat "$RUNNER_TEMP/digests.txt"
+            echo "RELEASE_DIGESTS_END_OF_DATA"
+          } >> "$GITHUB_OUTPUT"
+      # Signatures are made by digest, never by tag (ADR 0037, R8.2). UNVERIFIED arguments until the first run.
+      - name: Sign the images by digest
+        run: |
+          set -euo pipefail
+          while IFS= read -r ref; do
+            cosign sign --yes "$ref"
+          done < "$RUNNER_TEMP/digests.txt"
+      # Signed SPDX SBOMs: one cosign attestation per platform digest (ADR 0037 decision 21), made after the push and
+      # the signatures. Uses the permissions packages: write and id-token: write of this job (keyless).
+      # UNVERIFIED until the first run: the cosign attest flags, the syft registry: scheme and the ghcr credentials.
+      - name: Attest the SBOMs per platform digest
+        env:
+          IMAGE_DIGESTS: ${{ steps.digests.outputs.all }}
+        run: bash scripts/release-sbom.sh
+      - name: Sign checksums.txt and attach the bundle to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
+          gh release upload "v$RELEASE_VERSION" dist/checksums.txt.sigstore.json
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-control-plane
+          subject-digest: ${{ steps.digests.outputs.robotelos-control-plane }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-data-plane
+          subject-digest: ${{ steps.digests.outputs.robotelos-data-plane }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-fleet-agent
+          subject-digest: ${{ steps.digests.outputs.robotelos-fleet-agent }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-operator
+          subject-digest: ${{ steps.digests.outputs.robotelos-operator }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-mcp-server
+          subject-digest: ${{ steps.digests.outputs.robotelos-mcp-server }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-migrate
+          subject-digest: ${{ steps.digests.outputs.robotelos-migrate }}
+          push-to-registry: true
+      # Deletes only a DRAFT of this version (never the tag, never a published release). See release-delete-draft.sh.
+      - name: Delete the draft release after a failure
+        if: (failure() || cancelled()) && steps.start.outputs.goreleaser_started == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+        run: bash scripts/release-delete-draft.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION"
+
+  # The smoke test (plan R5.14): verifies the draft, the signatures, the provenance and the images of the version.
+  # It does not run when `release` fails; when it fails itself, the draft and the tag stay for inspection (MAINTAINERS.md).
+  smoke:
+    name: smoke test
+    needs: release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No environment: the one approval is on the job release.
+    # contents: write, because a draft release is visible only to a token with push access. The signatures and the
+    # images live in GHCR (packages: read; they are private until R5.1 makes them public); attestations: read for
+    # the provenance check.
+    permissions:
+      contents: write
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The scripts read the git tags.
+          fetch-depth: 0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Smoke test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+        run: bash scripts/release-smoke.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION" "$RELEASE_COMMIT"
+
+  # Publishes the draft and moves the tags X.Y and latest (a stable version only; plan R5.14).
+  promote:
+    name: promote (publish)
+    needs: [release, smoke]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No environment: the single approval is on the job release and covers the whole run.
+    permissions:
+      contents: write
+      packages: write
+    # Never cancelled midway, and never two promotions at once.
+    concurrency:
+      group: release-promote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # release-promote.sh runs go run ./scripts/buildversion (the newest-version check).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN_CAN_WRITE: "true"
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
+          IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+        run: bash scripts/release-promote.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION" "$RELEASE_COMMIT"

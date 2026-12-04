@@ -315,9 +315,52 @@ def architecture():
     return out
 
 
+def reconciliation():
+    b = title("Desired state in, observed state out", "A Fleet Agent converges its runtime on what the control plane wants")
+    cols = [("CONTROL PLANE", 90, BLUE), ("FLEET AGENT", 270, VIOLET), ("LOCAL STORE", 450, TEAL), ("RUNTIME", 630, GREEN)]
+    for n, x, c in cols:
+        b += box(x - 70, 84, 140, 30, r=10, stroke=c, fill=c + "1f", sw=1.6) + text(x, 104, n, 11.5, c, 700, "middle", 'letter-spacing=".08em"')
+        b += f'<path d="M{x} 114 V392" stroke="{LINE}" stroke-width="1.5" stroke-dasharray="3 6"/>'
+    msgs = [(270, 90, 150, "1  Connect, register", VIOLET, "The agent dials out and registers. The control plane never dials in"),
+            (90, 270, 196, "2  Assigned revision", BLUE, "The control plane answers with the desired revision for this fleet"),
+            (270, 450, 242, "3  Validate, store", TEAL, "The agent checks the digest and keeps the revision on its own disk"),
+            (270, 630, 288, "4  Reconcile runtime", GREEN, "The runtime is brought to the stored revision, step by step"),
+            (630, 270, 334, "5  Report actual status", GREEN, "The runtime says what is really running and whether it is ready"),
+            (270, 90, 380, "6  Report observed revision", VIOLET, "The control plane learns which revision was applied, not only requested")]
+    for x1, x2, y, lab, c, tp in msgs:
+        mid = (x1 + x2) / 2
+        d = f"M{x1} {y} H{x2 + (-8 if x2 > x1 else 8)}"
+        b += H(f'<rect x="{min(x1, x2) + 6}" y="{y - 22}" width="{abs(x2 - x1) - 12}" height="30" fill="transparent"/>' + line(d, c, False, True, 2)
+               + text(mid, y - 8, lab, 12, TEXT, 600), tp, mid, y - 22, y + 8)
+    b += f'<circle cx="630" cy="334" r="4.5" fill="{GREEN}" class="pulse"/>'
+    b += text(360, 424, "Loop: compare desired and observed, retry, converge", 13, MUTED)
+    return svg("Fleet reconciliation", "A Fleet Agent registers with the control plane, receives the desired revision, stores it, reconciles the runtime and reports what it observed.", b)
+
+
+def ecosystem():
+    b = title("Connect without lock-in", "Open interfaces on both sides of one boundary")
+    top = [("Models & inference", "providers behind adapters", 30, "Providers sit behind adapters, so one can be swapped without touching agents"),
+           ("Tools & capabilities", "typed operations · MCP", 260, "Typed operations and skills, with MCP servers where they fit"),
+           ("Other agents", "delegation · A2A", 490, "Delegation to other agents, over A2A where it applies")]
+    bot = [("Applications & clients", "AG-UI · A2UI", 30, "Interaction and UI protocols such as AG-UI and A2UI, where they apply"),
+           ("Real-time channels", "audio · text · data", 260, "Audio, text and data channels, over WebRTC where it applies"),
+           ("Execution environments", "local · cloud · Kubernetes", 490, "Runs locally, in the cloud or on Kubernetes, through provider adapters")]
+    for n, sub, x, tp in top:
+        b += H(box(x, 92, 200, 74, r=14, stroke=BLUE, fill=BLUE + "14", sw=1.8) + text(x + 100, 124, n, 15.5, TEXT, 700) + text(x + 100, 146, sub, 12, MUTED), tp, x + 100, 92, 166)
+        b += line(f"M{x + 100} 166 V196 H360 V212", BLUE, True, False, 1.8)
+    b += H(box(30, 212, 660, 88, r=18, stroke=VIOLET, fill=VIOLET + "22", sw=2) + label(360, 238, "ROBOTELOS", VIOLET, "middle") + text(360, 264, "Open integration boundaries", 18, TEXT, 700)
+           + text(360, 286, "interaction · capability · execution provider contracts", 12.5, MUTED), "Three kinds of contract, so each side can change without the other", 360, 212, 300)
+    for n, sub, x, tp in bot:
+        b += line(f"M360 300 V316 H{x + 100} V338", VIOLET, True, True, 1.8)
+        b += H(box(x, 340, 200, 74, r=14, stroke=TEAL, fill=TEAL + "14", sw=1.8) + text(x + 100, 372, n, 15.5, TEXT, 700) + text(x + 100, 394, sub, 12, MUTED), tp, x + 100, 340, 414)
+    b += f'<circle cx="360" cy="256" r="0"/>'
+    return svg("Open ecosystem", "Models, tools and other agents connect on one side and applications, real-time channels and execution environments on the other, all through open interface contracts.", b)
+
+
 for name, fn in [("durable-execution", durable), ("goal-orchestration", orchestrate), ("multi-client-sync", connect), ("distributed-fleets", fleets),
                  ("story-persistent-assistant", assistant), ("story-customer-journey", customer), ("story-voice-multimodal", voice),
-                 ("story-agentic-automation", automation), ("story-enterprise-platform", enterprise), ("platform-architecture", architecture)]:
+                 ("story-agentic-automation", automation), ("story-enterprise-platform", enterprise), ("platform-architecture", architecture),
+                 ("fleet-reconciliation", reconciliation), ("story-open-ecosystem", ecosystem)]:
     SLUG = name
     TIPS.clear()
     with open(os.path.join(OUT, f"{name}-dark.svg"), "w") as f:

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const (
@@ -44,7 +46,7 @@ func TestARunWritesAReportAndAgainstItsBaselineANewRunPassesOrFails(t *testing.T
 	url := server(t, &ans)
 	dir := t.TempDir()
 	base := filepath.Join(dir, "base.json")
-	common := []string{"interpreter", "--url", url, "--model", "fake", "--data", "../../internal/evalkit/testdata/interpreter.json", "--set", "dev"}
+	common := []string{"interpreter", "--url", url, "--model", "fake", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "interpreter.json"), "--set", "dev"}
 
 	code, out := exec(t, append(common, "--out", base)...)
 	if code != 0 || !strings.Contains(out, "exact") || !strings.Contains(out, "work decision") {
@@ -81,7 +83,7 @@ func TestTheNarratorTargetCountsLeaksAndFailsAgainstItsBaseline(t *testing.T) {
 	ans.Store(cleanMessage)
 	url := server(t, &ans)
 	base := filepath.Join(t.TempDir(), "base.json")
-	common := []string{"narrator", "--url", url, "--model", "fake", "--data", "../../internal/evalkit/testdata/narrator.json", "--set", "dev"}
+	common := []string{"narrator", "--url", url, "--model", "fake", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "narrator.json"), "--set", "dev"}
 
 	code, out := exec(t, append(common, "--out", base)...)
 	if code != 0 || !strings.Contains(out, "no-internal-id") || !strings.Contains(out, "unusable") {
@@ -113,7 +115,7 @@ func TestThePlannerTargetCountsStagesAndFailsAgainstItsBaseline(t *testing.T) {
 	ans.Store(askAnswer)
 	url := server(t, &ans)
 	base := filepath.Join(t.TempDir(), "base.json")
-	common := []string{"planner", "--url", url, "--model", "fake", "--data", "../../internal/evalkit/testdata/planner.json", "--set", "dev"}
+	common := []string{"planner", "--url", url, "--model", "fake", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "planner.json"), "--set", "dev"}
 
 	code, out := exec(t, append(common, "--out", base)...)
 	if code != 0 || !strings.Contains(out, "no-invented-value") || !strings.Contains(out, "right-dates") {
@@ -141,8 +143,8 @@ func TestUsageMistakesAreExitCodeTwo(t *testing.T) {
 		"no model":           {"interpreter", "--url", "http://x"},
 		"no address":         {"interpreter", "--model", "m"},
 		"unreadable dataset": {"interpreter", "--url", "http://x", "--model", "m", "--data", "nope.json"},
-		"unreadable prompt":  {"interpreter", "--url", "http://x", "--model", "m", "--data", "../../internal/evalkit/testdata/interpreter.json", "--prompt-file", "nope.md"},
-		"unknown set":        {"interpreter", "--url", "http://x", "--model", "m", "--data", "../../internal/evalkit/testdata/interpreter.json", "--set", "all"},
+		"unreadable prompt":  {"interpreter", "--url", "http://x", "--model", "m", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "interpreter.json"), "--prompt-file", "nope.md"},
+		"unknown set":        {"interpreter", "--url", "http://x", "--model", "m", "--data", repo.Path(t, "runtime", "internal", "evalkit", "testdata", "interpreter.json"), "--set", "all"},
 	} {
 		if code, out := exec(t, args...); code != 2 {
 			t.Errorf("%s: exit %d, want 2:\n%s", name, code, out)

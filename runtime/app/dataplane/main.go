@@ -26,10 +26,10 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"syscall"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/otelsetup"
 	"github.com/robotelos/robotelos/runtime/internal/dataplane"
 )
@@ -39,7 +39,7 @@ func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-dataplane", ServiceVersion: version()})
+	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-dataplane", ServiceVersion: version.Get().Version})
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("telemetry cannot start", "error", err)
 		return 2
@@ -53,6 +53,7 @@ func Execute() int {
 }
 
 func run(ctx context.Context, logger *slog.Logger) int {
+	logger.Info("data plane starting", version.Attrs()...)
 	err := dataplane.Run(ctx, os.Getenv, logger)
 	var ce *dataplane.ConfigError
 	switch {
@@ -65,11 +66,4 @@ func run(ctx context.Context, logger *slog.Logger) int {
 		logger.Error("data plane stopped", "error", err)
 		return 1
 	}
-}
-
-func version() string {
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-		return bi.Main.Version
-	}
-	return "dev"
 }
