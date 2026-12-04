@@ -31,6 +31,14 @@ GAP = 140
 OX, OY = 300, 460
 
 # Bottom to top: key, name, sublabel, thickness, focal. The three focal layers are Robotelos itself.
+DESC = {
+    "infra": ("Runs on the PostgreSQL and", "Kubernetes you already operate."),
+    "engine": ("Records each call before it is", "sent; unknown outcomes are checked."),
+    "goals": ("The model proposes, code checks,", "a Behavior Tree runs the steps."),
+    "gateway": ("One numbered stream that every", "client follows and can resume."),
+    "clients": ("Web, mobile, voice and agents", "all show the same shared state."),
+}
+
 PARTS = [
     ("infra", "Your infrastructure", "POSTGRESQL · KUBERNETES · YOUR CLOUD", 20, False),
     ("engine", "Durable engine", "RECORDED BEFORE IT IS SENT", 16, True),
@@ -218,11 +226,13 @@ def build():
             f'<line data-role="leader" x1="{rx + 6:g}" y1="{ly:g}" x2="{label_x - 12:g}" y2="{ly:g}" stroke="{accent}" stroke-width="0.8"/>'
             f'<text data-role="name" x="{label_x}" y="{ly - 4:g}" fill="{INK}" font-size="21" font-weight="600">{name}</text>'
             f'<text x="{label_x}" y="{ly + 17:g}" fill="{ACCENT if focal else MUTED}" class="xp-mono" font-size="12" letter-spacing="0.03em">{sub}</text>'
+            f'<text class="xp-desc" x="{label_x}" y="{ly + 38:g}" fill="{INK}" font-size="13.5">{DESC[key][0]}</text>'
+            f'<text class="xp-desc" x="{label_x}" y="{ly + 56:g}" fill="{INK}" font-size="13.5">{DESC[key][1]}</text>'
             f"</g>"
         )
         body.append(
             f'<g class="xp-part" data-part="{key}" data-name="{name}" data-rect="0 0 {W} {D} 0" data-z="{z0}" data-t="{t}" '
-            f'data-level="{i}"{" data-focal" if focal else ""} data-closed-z="{closed[i]}" style="--lift:{lift}px;--step:{n - 1 - i}">'
+            f'tabindex="0" data-level="{i}"{" data-focal" if focal else ""} data-closed-z="{closed[i]}" style="--lift:{lift}px;--step:{n - 1 - i}">'
             f"{prism(0, 0, W, D, z0, t, top, left, right, stroke, 1.2, 'silhouette')}{detail(key, z0 + t, focal)}{label}</g>"
         )
 

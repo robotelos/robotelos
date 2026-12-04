@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="rx ds-illustration" viewBox="0 0 960 500" role="group" aria-label="Platform architecture"><title>Platform architecture</title><desc>Clients connect to the data plane of a runtime fleet, whose Fleet Agent pulls desired state from the control plane.</desc><style>
+<svg xmlns="http://www.w3.org/2000/svg" class="rx ds-illustration rx--wide" viewBox="0 0 960 500" role="group" aria-label="Platform architecture"><title>Platform architecture</title><desc>Clients connect to the data plane of a runtime fleet, whose Fleet Agent pulls desired state from the control plane.</desc><style>
 .rx text{font-family:Inter, Geist, Arial, sans-serif}
 .rx .pulse{animation:pulse 2.4s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
