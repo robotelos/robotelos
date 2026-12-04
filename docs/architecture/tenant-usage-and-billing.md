@@ -54,7 +54,7 @@ Robotelos names its usage and billing resources as OpenMeter does and keeps its 
 |---|---|---|
 | `llm_usage_events`, `platform_usage_events`, `source_key` | CloudEvents: `id`, `source`, `subject`, `type`, `data` | `usage_events` in the data database (the outbox), forwarded; event id = `source_key`, source `robotelos` |
 | `usage_meters`, `meter_key` (`ai_credits`, `voice_minutes`) | Meter (sum, count, group by) and Feature | one meter and one feature per unit; credits per model are applied before sending |
-| `accounts` | Customer, key = account id, subject `tenant:<id>` | created with the account; reconciled |
+| `accounts` | Customer and subject key `acct:<account id>` | created with the account; reconciled |
 | member of a workspace (audience: members) | Customer `member:<account>:<id>`, subject the same | an optional budget (entitlement) inside the account; never invoiced |
 | party (audience: parties, ADR 0036) | Customer `party:<account>:<id>`, subject the same | the tenant's customer; the tenant's plans, subscriptions and, if level 2 lives in OpenMeter, invoices |
 | `allowance_buckets`, `plan_allowances`, `account_allowance_overrides` | Entitlement (metered) with Grants (amount, priority, effective at, expiry, rollover, recurrence) | `SetAllowance` of an administrator creates a grant; one entitlement per feature and customer |
@@ -69,7 +69,8 @@ Robotelos names its usage and billing resources as OpenMeter does and keeps its 
 
 Rules that follow from the model:
 
-- A subject belongs to exactly one customer. A call therefore emits **two events**, one with the tenant as subject and one with the user of the agent as subject (a member or a party, by the audience), each with its own id (`<source_key>:tenant`, `<source_key>:user`).
+- The implementation plan ([tenant-usage-and-billing-plan.md](tenant-usage-and-billing-plan.md)) corrects this design in 17 places (section 1 of the plan: the database chain of `usage_events`, the report cursor, one event per call in the first slice, and others). Where the two differ, the plan names the correction and awaits the owner's answer.
+- A subject belongs to exactly one customer. From the audience slice a call therefore emits **two events**, one with the tenant as subject and one with the user of the agent as subject (a member or a party, by the audience), each with its own id (`<source_key>:tenant`, `<source_key>:user`).
 - A customer has one currency and one billing profile, and subscribes only to plans of its currency. Accounts and parties are invoiced; members get balances, not invoices.
 - A metered entitlement exists once per feature and customer.
 - The self-hosted OpenMeter API puts every request into one default namespace (`StaticNamespaceDecoder`, read in the source on 2026-12-04). Both levels share one catalog and one customer list, so keys carry their owner: `acct:<id>`, `member:<account>:<id>`, `party:<account>:<id>`, and a tenant's plan keys `t:<account>:<key>`. Isolation is the control plane's (section 5.3).
@@ -97,7 +98,7 @@ model call (engine / gateway)
    -> fleet agent reports rows with a per-fleet cursor
    -> usage inbox          control database, until OpenMeter accepts; acknowledged at commit
    -> forwarder            credits applied from the credit multiplier catalog; at least once;
-                           event id = source_key, source "robotelos"; subjects tenant:<id> (and user:<id>)
+                           event id = source_key, source "robotelos"; subject acct:<id> (a member or party subject from the audience slice)
    -> OpenMeter            meter, entitlement, grant, balance
    -> Usage service        control plane; checks the caller's account; gRPC + REST, MCP tool, CLI
    -> Usage page           copied from masaic-saas, minimal edits
