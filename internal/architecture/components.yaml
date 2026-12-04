@@ -197,3 +197,21 @@ exceptions:
     to: runtime/internal/controlplane/fleetsync
     reason: runtime/app/cli/rotateepoch.go is exempt from the management-clients rule in .golangci.yml; the CLI reaches the control-plane fleet sync directly (ADR 0011)
     since: "2026-12-04"
+  # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
+  # dependency of its own, so these entry points and the CLI may import exactly this package of internal/.
+  - from: fleet-agent-main
+    to: internal/version
+    reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: operator-main
+    to: internal/version
+    reason: cmd/robotelos-operator/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: rt-cli
+    to: internal/version
+    reason: cmd/robotelos, runtime/app/cli/versioncmd.go and runtime/internal/trials report the build stamp
+    since: "2026-12-04"
+  - from: rt-tools
+    to: internal/version
+    reason: runtime/cmd/migrate/main.go prints the build stamp for --version
+    since: "2026-12-04"
