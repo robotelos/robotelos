@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expect, test } from "@playwright/test";
-import { fleetBoard, OWNER, REPORTER, stub, type Call } from "./support/stub";
+import { fleetBoard, OWNER, REPORTER, revokedRollout, stub, type Call } from "./support/stub";
 import { ACCOUNT } from "./support/stub";
 
 // Steering a rollout from the screen: what each action says before it is pressed, what it sends, and what the person is
@@ -146,4 +146,46 @@ test("the message after an action can be dismissed, and a screen reader is not t
   await expect(done).toBeHidden();
   const live = await page.evaluate(() => [...document.querySelectorAll("[aria-live]")].map((e) => e.textContent ?? ""));
   expect(live.some((t) => /Updated/.test(t))).toBe(false);
+});
+
+test("Stop serving asks first, says nothing is served until a version is applied, and sends the revoke action with the generation seen", async ({ page }) => {
+  const calls: Call[] = [];
+  await stub(page, { rollouts: fleetBoard, calls });
+  await page.goto(DEV);
+
+  await page.getByRole("button", { name: "Stop serving" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Nothing is served until a version is applied again");
+  await expect(dialog).toContainText("Based on change 3");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(calls).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Stop serving" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Stopped serving." })).toBeVisible();
+  expect(calls).toEqual([{ method: "POST", path: `/api/v1/accounts/${ACC}/agents/a-support/environments/dev/rollout:revoke`, body: { expectedGeneration: "3" } }]);
+});
+
+test("a role that may not manage deployments sees Stop serving disabled with the permission it lacks", async ({ page }) => {
+  await stub(page, { rollouts: fleetBoard, role: { role: "developer", permissions: ["agents.deploy", "deployments.read", "agents.read"] } });
+  await page.goto(DEV);
+  const actions = page.getByRole("region", { name: "Actions" });
+  await expect(actions.getByRole("button", { name: "Stop serving" })).toBeDisabled();
+  await expect(actions).toContainText("deployments.manage");
+});
+
+test("a revoked rollout shows that it is stopped and offers no Stop", async ({ page }) => {
+  await stub(page, { rollouts: { "a-support/dev": revokedRollout() } });
+  await page.goto(DEV);
+  await expect(page.getByRole("heading", { name: "Stopped: nothing runs here" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop serving" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Actions" })).toContainText("This environment no longer serves the agent.");
+});
+
+test("a stale Stop is refused, the person is told, and nothing is stopped", async ({ page }) => {
+  await stub(page, { rollouts: fleetBoard, writeRefusal: { status: 409, message: "rollout is at generation 5, not 3" } });
+  await page.goto(DEV);
+  await page.getByRole("button", { name: "Stop serving" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "changed while you were looking" })).toBeVisible();
 });
