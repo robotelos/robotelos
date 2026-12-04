@@ -27,6 +27,10 @@ steps:
     text: "Release v1 is published and has a digest. The working draft stays editable and every saved change is tracked against it."
     box: [536, 362, 800, 70]
   - image: /images/create-agent/8-deploy-dev.png
-    title: "Deploying is a file you apply"
+    title: "Deploying is a file you apply (an AgentRollout)"
     text: "Nothing runs in dev until a rollout is applied. The console shows the command, so the console and the command line stay consistent."
     box: [313, 308, 990, 50]
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "After the rollout: running and healthy"
+    text: "Once the rollout file is applied, the Deployments board shows release v1 in dev as synced and healthy on its fleet. Production stays not deployed until you promote it, which needs evidence and an approval."
+    box: [561, 645, 215, 80]

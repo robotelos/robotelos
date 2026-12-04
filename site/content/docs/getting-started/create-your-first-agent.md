@@ -63,7 +63,11 @@ The console walks you through everything with forms. Click through the short tou
 
    ![The deployment page for the dev environment, saying nothing is deployed and showing the command to apply a rollout file.](/images/create-agent/8-deploy-dev.png)
 
-7. **Talk to it.** Once an agent is deployed, *Agent Playground* lists it and lets you chat.
+   After you apply the rollout file, the same page shows the release as synced and healthy on its fleet.
+
+   ![The deployments board after the rollout, with release v1 synced and healthy in dev and production not deployed.](/images/create-agent/9-deployed-dev.png)
+
+7. **Talk to it.** *Agent Playground* is a chat window for deployed agents. In the current development installation the agents it offers come from a setting of the console (`NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS`), not from your rollouts, so a new agent does not appear there by itself. To chat with yours today, use `robotelos-chat` as in the [Quickstart](/docs/getting-started/quickstart/).
 
 The console needs a control plane, an identity provider and a database. A full local setup is described in the README of the `ui/` folder of the repository. It is not yet one command.
 
