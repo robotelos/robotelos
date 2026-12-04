@@ -752,11 +752,22 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 	return nil
 }
 
+// idemKeyFor is the key the provider is sent for an Operation. A step of a capability (opKeyFor, "c/...") names what it does and
+// nothing of its run, so in one conversation the same step is one Operation for the provider: when the person asks for the same
+// thing again in a new run, the provider sees the key it already knows and does not book twice. Any other Operation (a model call, the
+// report) belongs to its run.
+func idemKeyFor(st *runState, opKey string) string {
+	if st.Conversation != "" && strings.HasPrefix(opKey, "c/") {
+		return st.Conversation + "/" + opKey
+	}
+	return st.ID + "/" + opKey
+}
+
 // insertOp writes the intent of an Operation, in the transaction of the decision that makes it.
 func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) error {
 	sum := sha256.Sum256(o.Input)
 	o.Digest = "sha256:" + hex.EncodeToString(sum[:])
-	o.IdemKey = st.ID + "/" + o.Key
+	o.IdemKey = idemKeyFor(st, o.Key)
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'AUTHORIZED')
