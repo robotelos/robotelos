@@ -1,0 +1,8 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- if .Store.Get "hasSwaggerUI" -}}
+  {{- $js := resources.Get "hugomods/swagger-ui/swagger-ui-bundle.js" | resources.Copy "js/control-api-reference.js" -}}
+  <script src="{{ $js.RelPermalink }}"></script>
+{{- end -}}
