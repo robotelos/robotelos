@@ -46,37 +46,25 @@ A plan in Robotelos is data that code validates. Each step names a capability, i
 }
 ```
 
+Read the example from the top. The goal states what "done" means as two checks on recorded facts: the table's status is "confirmed" and the taxi's status is "confirmed". Each step names the capability it calls and what it produces. The second step lists the first in `dependsOn`, so the taxi cannot start before the table step has finished.
+
 Three mechanisms make the order real instead of advisory.
 
-**Steps are sorted by dependency and run as a sequence.** The compiler orders steps topologically and rejects cycles and unknown dependencies. The Behavior Tree is a sequence of one region per step, and a sequence starts the next child only after the previous one has succeeded. It remembers its position from the operation outcomes alone, so after a crash it needs no memory of its own:
+**Steps are sorted by dependency and run as a sequence.** The compiler orders steps by what they depend on and rejects cycles and unknown dependencies. The behavior tree is a sequence with one region per step. Read it as three rules:
 
-```go
-case Sequence:
-	for _, c := range n.Children {
-		d, err := eval(t, c, outcomes, path)
-		if d.Status != Success {
-			return d, nil // running, or failed: later children do not start
-		}
-	}
-	return Decision{Status: Success}, nil
-```
+1. Go through the steps in order.
+2. If a step is still running or has failed, stop there and report that. Later steps do not start.
+3. Only when every step has succeeded does the sequence succeed.
 
-**Success means the promised outcome, not a reply.** A step counts as succeeded when its operation is `SUCCEEDED`, and a capability declares what that means. For `restaurant.reserve`, the result must have `status` equal to `"confirmed"`. A well-formed but unconfirmed reply does not release the next step, and a [lost reply](/blog/unknown-is-not-failed/) leaves the operation `UNKNOWN`, which holds everything behind it.
+The tree remembers its position from the recorded operation outcomes alone, so after a crash it needs no memory of its own.
 
-**The goal reads facts, not the model's words.** Goal criteria are evaluated against recorded facts with three values: true, false and unknown. Unknown never becomes false, and a fact that has not been observed is not a fact that failed. The goal is achieved only when every criterion is true:
+**Success means the promised outcome, not a reply.** A step counts as succeeded when its operation is `SUCCEEDED`, and a capability declares what that means. For `restaurant.reserve`, the result must have a status of "confirmed". A well-formed but unconfirmed reply does not release the next step, and a [lost reply](/blog/unknown-is-not-failed/) leaves the operation `UNKNOWN`, which holds everything behind it.
 
-```go
-func (e Evaluation) Satisfied() bool {
-	for _, r := range e.Results {
-		if r.Truth != True { return false }
-	}
-	return len(e.Results) > 0
-}
-```
+**The goal reads facts, not the model's words.** Goal criteria are evaluated against recorded facts with three values: true, false and unknown. Unknown never becomes false, and a fact that has not been observed is not a fact that failed. The goal is achieved only when every criterion is true, and there is at least one criterion. One false or unknown criterion is enough to keep the goal open.
 
 After a restart with the taxi confirmed and the table unresolved, the taxi criterion is true and the table criterion is unknown, whatever a model might say. A plan that finishes while a criterion is not true is stopped with `criteria_unsatisfied` instead of being reported as done.
 
-Effects that carry consequences also wait for a person. A capability can declare `RequiresApproval`, and the compiler puts a wait in front of every step that uses it. See [Approvals that cannot go stale](/blog/approvals-that-cannot-go-stale/).
+Effects that carry consequences also wait for a person. A capability can declare that it requires approval, and the compiler puts a wait in front of every step that uses it. See [Approvals that cannot go stale](/blog/approvals-that-cannot-go-stale/).
 
 ## Stopping is recorded work
 
