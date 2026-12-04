@@ -28,7 +28,7 @@ scenario:
       text: "Account-scoped data is enforced by row-level security, and every change carries who made it."
 capabilities:
   - name: "Declarative resources"
-    text: "Agent, AgentVersion, AgentRollout, Evaluation and Environment applied with robotelos apply."
+    text: "Agent, AgentRelease, AgentRollout, Evaluation and Environment applied with robotelos apply."
     maturity: declarative-resources
   - name: "Fleet reconciliation"
     text: "Desired state per fleet, digest verification and observed status."

@@ -22,7 +22,7 @@ Every command accepts `-o json` for scripts. Add `--account ID` to work in an ac
 | You say | In Robotelos | The command |
 |---|---|---|
 | "Create the agent", "edit it" | the agent and its **draft** | `robotelos apply -f agent.yaml` |
-| "Publish", "release version 1" (the **Publish** button in the console) | a numbered, frozen **version** | `robotelos apply -f` an `AgentVersion` file |
+| "Publish", "release version 1" (the **Publish** button in the console) | a numbered, frozen **version** | `robotelos apply -f` an `AgentRelease` file |
 | "Deploy to dev", "roll out" | an **AgentRollout** says which version an environment runs | `robotelos apply -f` an `AgentRollout` file |
 | "Request production", "promote" | the same rollout for `prod`, which waits as a **promotion** | `robotelos apply -f` the production rollout, then `approve` or `reject` |
 
