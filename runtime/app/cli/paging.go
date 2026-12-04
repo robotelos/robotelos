@@ -25,10 +25,25 @@ type listFlags struct {
 }
 
 func (l *listFlags) register(f *pflag.FlagSet, orderFields string) {
-	f.Var(&l.size, "page-size", "rows per page: 50 when not given, 100 at most")
-	f.Var(&l.token, "page-token", "continue after the page that printed this token")
+	l.registerPaging(f, 100)
 	f.Var(&l.orderBy, "order-by", "the order, "+orderFields+"; each field may be followed by asc or desc, separated by commas")
+}
+
+// registerPaging registers --page-size (the server takes maxSize rows at most), --page-token and --all, without
+// --order-by: for the lists whose request has no order.
+func (l *listFlags) registerPaging(f *pflag.FlagSet, maxSize int) {
+	f.Var(&l.size, "page-size", fmt.Sprintf("rows per page: 50 when not given, %d at most", maxSize))
+	f.Var(&l.token, "page-token", "continue after the page that printed this token")
 	f.BoolVar(&l.all, "all", false, fmt.Sprintf("follow the page tokens and print every row (at most %d pages)", maxAllPages))
+}
+
+// pageSizeOr is the page size asked for, or def when --page-size was not given or is 0.
+func (l *listFlags) pageSizeOr(def int32) (int32, error) {
+	n, err := l.pageSize()
+	if n == 0 {
+		n = def
+	}
+	return n, err
 }
 
 // pageSize checks --page-size before any connection is opened.
@@ -53,6 +68,11 @@ type pageResult[T any] struct {
 // readPages calls fetch for the first page, and with --all for every page after it, and returns the rows of all of them
 // with the token of the page after the last one read (empty when the list ended) and the total.
 func readPages[T any](all bool, token string, fetch func(token string) (pageResult[T], error)) (pageResult[T], error) {
+	return readPagesAdvice(all, token, "narrow it with --query or follow --page-token by hand", fetch)
+}
+
+// readPagesAdvice is readPages with its own advice for a list longer than --all reads, for the lists that have no --query.
+func readPagesAdvice[T any](all bool, token, advice string, fetch func(token string) (pageResult[T], error)) (pageResult[T], error) {
 	var out pageResult[T]
 	for n := 1; ; n++ {
 		got, err := fetch(token)
@@ -65,7 +85,7 @@ func readPages[T any](all bool, token string, fetch func(token string) (pageResu
 			return out, nil
 		}
 		if n == maxAllPages {
-			return pageResult[T]{}, fmt.Errorf("the list has more than %d pages: narrow it with --query or follow --page-token by hand", maxAllPages)
+			return pageResult[T]{}, fmt.Errorf("the list has more than %d pages: %s", maxAllPages, advice)
 		}
 		token = got.next
 	}
@@ -78,6 +98,16 @@ func pageFooter(w io.Writer, shown int, total int32, next string) error {
 		return err
 	}
 	_, err = fmt.Fprintf(w, "next page: --page-token %s\n", next)
+	return err
+}
+
+// pageFooterNoTotal is pageFooter for a list whose server gives no total: nothing when the list ended, else the rows shown
+// and how to continue.
+func pageFooterNoTotal(w io.Writer, shown int, next string) error {
+	if next == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "%d shown\nnext page: --page-token %s\n", shown, next)
 	return err
 }
 

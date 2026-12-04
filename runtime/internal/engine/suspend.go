@@ -15,6 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/goals"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // Waiting and going on (suspendGoal and resumeGoal of the predecessor). The person says "wait" or "go on"; the application records the wish
@@ -216,9 +217,9 @@ func (e *Engine) applyPauseCommand(ctx context.Context, st *runState, cmd pauseC
 func (e *Engine) whileSuspended(ctx context.Context, st *runState) (bool, error) {
 	for _, o := range orderedOps(st) {
 		switch o.State {
-		case "DISPATCHING", "UNKNOWN":
+		case steps.StateDispatching, steps.StateUnknown:
 			return true, e.advanceOp(ctx, st, o)
-		case "AUTHORIZED":
+		case steps.StateAuthorized:
 			if o.Capability == ReportCapability {
 				return true, e.advanceOp(ctx, st, o)
 			}

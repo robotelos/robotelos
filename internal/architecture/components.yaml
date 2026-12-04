@@ -1,0 +1,199 @@
+# Components of the platform module and the imports each may use.
+#
+# The rules apply to NON-TEST Go files only, like the Depguard rules in
+# .golangci.yml. Test files import across planes in 9 known cases; they are out
+# of scope for now. components_test.go parses the imports of every non-test file
+# (build tags are ignored on purpose, a stricter superset) and fails on an
+# import that is neither inside the component, in its mayImport list, nor
+# covered by an exception.
+#
+# A path is a module-relative directory prefix. A file or an imported package
+# belongs to the component with the longest matching prefix, so a longer path
+# carves a package out of a shorter one.
+#
+# An exception names a component in `from`. `to` is a component name or a
+# module-relative package path; a package path matches exactly that package,
+# not its subpackages (like the `$`-terminated allow entries in .golangci.yml).
+# `since` and `reason` are required but only for the reader: the date never makes the test fail. Remove an
+# exception once no import uses it; the test fails on an unused exception and
+# on an unused mayImport entry.
+components:
+  - name: api
+    paths: [api]
+  - name: agent-sdk
+    paths: [agent-sdk]
+  - name: client
+    paths: [client]
+    mayImport: [api]
+  - name: platform
+    paths: [platform]
+    mayImport: [api]
+  - name: fleet
+    paths: [fleet]
+    mayImport: [api]
+  - name: fleetlink
+    paths: [fleetlink]
+    mayImport: [api, fleet]
+  - name: releasestore
+    paths: [releasestore]
+    mayImport: [fleet]
+  - name: otelsetup
+    paths: [otelsetup]
+  - name: faultkit
+    paths: [faultkit]
+  - name: protocol
+    paths: [protocol]
+    mayImport: [faultkit]
+  - name: harness
+    paths: [harness]
+    mayImport: [api]
+  - name: voice
+    paths: [voice]
+    mayImport: [protocol]
+  - name: operator
+    paths: [operator]
+    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore]
+  - name: apps/console
+    paths: [apps/console]
+    mayImport: [api, platform, protocol]
+  - name: db
+    paths: [db]
+  - name: scripts
+    paths: [scripts]
+  - name: internal
+    paths: [internal]
+  - name: fleet-agent-main
+    paths: [cmd/robotelos-fleet-agent]
+    mayImport: [operator]
+  - name: operator-main
+    paths: [cmd/robotelos-operator]
+    mayImport: [operator]
+  - name: rt-controlplane
+    paths:
+      - runtime/internal/controlplane
+      - runtime/app/controlplane
+      - runtime/cmd/controlplane
+      - runtime/internal/credentialseal
+      - runtime/internal/entityname
+      - runtime/internal/mcpclient
+      - runtime/internal/promptcontract
+      - runtime/internal/web
+      - cmd/robotelos-control-plane
+    mayImport: [api, fleet, internal, otelsetup, protocol, rt-shared]
+  - name: rt-dataplane
+    paths:
+      - runtime/internal/dataplane
+      - runtime/internal/engine
+      - runtime/internal/gateway
+      - runtime/internal/goalagent
+      - runtime/internal/goals
+      - runtime/internal/react
+      - runtime/internal/steps
+      - runtime/internal/planning
+      - runtime/internal/capabilities
+      - runtime/internal/compose
+      - runtime/internal/conversations
+      - runtime/internal/execution
+      - runtime/internal/inspect
+      - runtime/internal/interaction
+      - runtime/internal/models
+      - runtime/internal/narrator
+      - runtime/internal/prompts
+      - runtime/app/dataplane
+      - runtime/cmd/dataplane
+      - cmd/robotelos-data-plane
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-shared]
+  - name: rt-shared
+    paths:
+      - runtime/internal/admission
+      - runtime/internal/selector
+      - runtime/internal/migrate
+      - runtime/internal/obs
+      - runtime/internal/persistence
+      - runtime/internal/platform
+    mayImport: [api, protocol]
+  - name: rt-cli
+    paths:
+      - runtime/app/cli
+      - runtime/internal/devstack
+      - runtime/internal/cliauth
+      - runtime/internal/cliconfig
+      - runtime/internal/catalog
+      - runtime/internal/controlagents
+      - runtime/internal/e2e
+      - runtime/internal/e2ecli
+      - runtime/internal/evals
+      - runtime/internal/judge
+      - runtime/internal/personas
+      - runtime/internal/simuser
+      - runtime/internal/trials
+      - runtime/internal/reportstore
+      - runtime/internal/capabilities/sandbox
+      - runtime/cmd/robotelos
+      - runtime/cmd/robotelos-e2e
+      - cmd/robotelos
+    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-shared]
+  - name: rt-mcp
+    paths:
+      - runtime/internal/mcpapi
+      - runtime/app/mcpserver
+      - runtime/cmd/mcp
+      - cmd/robotelos-mcp-server
+    mayImport: [api, client, internal]
+  - name: rt-tools
+    paths:
+      - runtime/cmd/mcpmock
+      - runtime/cmd/migrate
+      - runtime/cmd/retention
+      - runtime/internal/evalkit
+      - runtime/internal/mcpmock
+      - runtime/internal/retention
+      - runtime/cmd/robotelos-eval
+    mayImport: [rt-cli, rt-dataplane, rt-shared]
+  - name: rt-testsupport
+    paths:
+      - runtime/internal/pgtest
+      - runtime/internal/testkit
+      - runtime/internal/scenarios
+      - runtime/internal/mcptools
+      - runtime/internal/mcpconn
+      - runtime/internal/dashboards
+      - runtime/internal/controlplane/platformtest
+      - runtime/internal/controlplane/obstest
+      - runtime/internal/obs/obstest
+      - runtime/internal/models/modelstest
+      - runtime/internal/reportstore/reportstoretest
+    mayImport: [api, fleet, rt-cli, rt-controlplane, rt-dataplane, rt-shared, rt-tools]
+exceptions:
+  # The data plane allow list in .golangci.yml (rule data-plane) keeps these
+  # three packages importable from the data plane: the legacy dispatch outbox
+  # and delegated signing stay on their current paths (ADR 0011, ADR 0033).
+  - from: rt-dataplane
+    to: runtime/internal/controlplane/dispatch
+    reason: legacy dispatch outbox stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033
+    since: "2026-12-04"
+  - from: rt-dataplane
+    to: runtime/internal/controlplane/executions
+    reason: legacy execution service stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033
+    since: "2026-12-04"
+  - from: rt-dataplane
+    to: runtime/internal/controlplane/delegation
+    reason: delegated signing stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033. capabilities/agentauthoring and capabilities/platform import it as well; they are outside the Depguard data-plane globs and covered only by this entry
+    since: "2026-12-04"
+  # The control plane dispatch outbox opens execution hosts. Not covered by
+  # the Depguard control-plane deny list, which names dataplane, gateway and engine only.
+  - from: rt-controlplane
+    to: runtime/internal/execution/hosts
+    reason: dispatch and its tunnel use the execution host abstraction owned by the data plane side; no versioned contract replaces it yet (ADR 0011, ADR 0033)
+    since: "2026-12-04"
+  # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
+  # and release_test.go checks it. It needs only the address helper of the shared platform package.
+  - from: rt-mcp
+    to: runtime/internal/platform/netaddr
+    reason: runtime/app/mcpserver/config.go parses listen addresses; the rest of rt-shared (persistence, migrate) stays forbidden for management clients
+    since: "2026-12-04"
+  # rotateepoch.go is exempt from the management-clients Depguard rule.
+  - from: rt-cli
+    to: runtime/internal/controlplane/fleetsync
+    reason: runtime/app/cli/rotateepoch.go is exempt from the management-clients rule in .golangci.yml; the CLI reaches the control-plane fleet sync directly (ADR 0011)
+    since: "2026-12-04"

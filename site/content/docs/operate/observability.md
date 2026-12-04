@@ -87,6 +87,7 @@ Owners and maintainers (the permission `audit.read`) read the trail with `robote
 robotelos get audit support                 # one agent: its own entries and the promotions that name it
 robotelos get audit                         # the whole account, newest first
 robotelos get audit support -o json         # the same, for a script
+robotelos get audit --all                   # every page, not only the newest 50
 ```
 
 ```text
@@ -95,6 +96,8 @@ TIME                  ACTOR     ACTION                  RESOURCE            TRAC
 2026-11-18T10:41:30Z  7b0aa310  promotion.request       promotion/3f2a91c0  4bf92f3577b3
 2026-11-18T10:40:12Z  7b0aa310  deployment.deploy       agent/a1fd4ece      91ab03de7710
 ```
+
+A page holds 50 entries. When there are more, the last line reads `next page: --page-token TOKEN`; pass that token with `--page-token` to continue, or use `--all` to read every page. `--page-size N` changes the page (200 at most).
 
 Each line is one change: when, who (the user id), what, which resource, and the trace of the request. The actions are `agent.create`, `agent.draft.update`, `agent.version.create`, `agent.version.preview`, `deployment.deploy`, `deployment.promotion`, `deployment.rollback`, `deployment.revoke`, `evaluation.record`, `promotion.request`, `promotion.approve`, `promotion.reject`, `promotion.cancel`, `promotion.supersede`, `environment.enable` and `environment.promotion_policy`. The same list is available from `GET /api/v1/accounts/{account_id}/audit-events` with filters for the agent, the action prefix and the actor.
 

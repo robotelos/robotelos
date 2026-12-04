@@ -10,7 +10,7 @@ Three changes, in the manner of [DESIGN-LANGUAGE-FREE-DAYS.md](DESIGN-LANGUAGE-F
 
 1. A refused value is asked again with its reason: the entry of the failing field, and only it, has reason `INVALID` and a `constraint`.
 2. For an asked field of format `date` or `local-date-time` a value may be an object `{"day": DaySpec, "time": "HH:MM"}`, where `DaySpec` is `weekday`, or `in_days`, or `on_month` and `on_day` with an optional `on_year`. Code composes it before the contract is checked.
-3. The interpreter is told the format of an open field and writes `day` and `time` as said. It computes no date. The instructions for this are the `<date_fields>` part at the end of the interpreter prompt, sent only while a date is asked: sent with every turn, `qwen3:8b` got worse at turns about other things (measured: paused work resumed instead of dropped or instead of a new request). The members `day` and `time` of a value are in the answer schema under the same single condition (`interaction.Request.AsksDate`).
+3. The interpreter is told the format of an open field and writes `day` and `time` as said. It computes no date. The instructions for this are the `<date_fields>` part at the end of the interpreter prompt, sent only while a date is asked: sent with every turn, `qwen3:8b` got worse at turns about other things (measured: paused work resumed instead of dropped or instead of a new request). The member `day` of a value is in the answer schema while a date is asked (`interaction.Request.AsksDate`); the member `time` is there only while a date is asked and some open field is not of format `date` (`interaction.Request.AsksTime`: a `local-date-time` field, or a plain field next to a date). A question whose open fields are all dates offers no `time`, so the schema does not offer one that the engine refuses.
 
 ## Rules
 
@@ -21,7 +21,7 @@ Three changes, in the manner of [DESIGN-LANGUAGE-FREE-DAYS.md](DESIGN-LANGUAGE-F
 - **A plain string** is written as before and the contract judges it. Its date part is judged like a day (see "When a day is asked back").
 - **No past-time rule.** A composed or written time in the past is accepted. This is a decision of this slice, not an oversight.
 - **Acknowledgement.** Recording an answer tries the same composition and contract check. The command is recorded all the same, and the engine decides, but the receipt says `WillRefuse` and the agent does not acknowledge the answer.
-- **Interpreter value.** A value may carry both a string and a `day` or `time`. For a field of format `date` or `local-date-time` the `day` and `time` win and the string is ignored; for any other field the string is taken and `day` and `time` are ignored. A value with only `day` or `time` counts as given.
+- **Interpreter value.** A value may carry both a string and a `day` or `time`. For a field of format `date` or `local-date-time` the `day` and `time` win and the string is ignored; for any other field the string is taken and `day` is ignored; a plain field with no string takes `time` as its string. A value with only `day` or `time` counts as given.
 
 ## When a day is asked back
 

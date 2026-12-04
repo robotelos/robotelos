@@ -50,7 +50,7 @@ func NewStopRules(s Stop) *StopRules {
 	return &StopRules{maxTurns: s.MaxTurns, maxDuration: time.Duration(s.MaxSeconds) * time.Second}
 }
 
-// Step judges a step of the user before it is carried out. A repeated step wins over the limits,
+// Step judges a step of the user before it is carried out. A step repeated with no answer of the agent in between wins over the limits,
 // because a technical error wins over an incomplete run.
 func (r *StopRules) Step(u Utterance, elapsed time.Duration) StopReason {
 	// The label and the entities are not part of what the person does.
@@ -58,7 +58,7 @@ func (r *StopRules) Step(u Utterance, elapsed time.Duration) StopReason {
 	u.Say, u.Type = strings.TrimSpace(u.Say), strings.TrimSpace(u.Type)
 	raw, _ := json.Marshal(u) // a step is plain data
 	switch {
-	case string(raw) == r.lastStep:
+	case string(raw) == r.lastStep && !r.answered: // the same step after an answer is a reply to a new message, not a loop
 		return StopUserRepeats
 	case r.turns >= r.maxTurns:
 		return StopMaxTurns

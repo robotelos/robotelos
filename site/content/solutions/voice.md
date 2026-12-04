@@ -26,6 +26,13 @@ scenario:
       text: "Shows restaurant options and an Approve button, synchronized with what the agent says."
     - who: "After the call"
       text: "The accepted goal keeps running. When the caller rings back, the agent reports what is confirmed and what is still waiting."
+fit:
+  yes:
+    - "Spoken answers must arrive in hundreds of milliseconds, while the work they start takes minutes or days."
+    - "A caller can ring back and expects a status report."
+    - "A call screen or mobile app should show what the agent says."
+  no:
+    - "You need a telephony carrier. Robotelos joins calls through a LiveKit voice gateway and does not provide the phone network."
 capabilities:
   - name: "Separate hot and durable paths"
     text: "Ephemeral progress and presence have their own short-lived rules, apart from accepted changes, which are durable."

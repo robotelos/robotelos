@@ -12,12 +12,12 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
-var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", Tools: []Tool{{
+var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", MaxSteps: 10, Tools: []Tool{{
 	ServerID: "srv-1", ServerVersionID: "srv-v1", Server: "calc", Name: "add",
 	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000,
 }}}
 
-func op(key, capability, state, result string) steps.Op {
+func op(key, capability string, state steps.OpState, result string) steps.Op {
 	o := steps.Op{Key: key, Capability: capability, State: state, Attempt: 1}
 	if result != "" {
 		o.Result = json.RawMessage(result)
@@ -72,7 +72,7 @@ func TestStepTenComesAfterStepNine(t *testing.T) {
 }
 
 func TestAnUnfinishedOperationIsAdvancedFirst(t *testing.T) {
-	for _, state := range []string{steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown} {
+	for _, state := range []steps.OpState{steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown} {
 		check(t, []steps.Op{
 			model("m1", requests(call("c1", "add"), call("c2", "add"))),
 			op("m1/t0", steps.ToolKindMCP, state, ""),
@@ -97,8 +97,11 @@ func TestTwoRequestsOfOneStepRunOneAfterTheOther(t *testing.T) {
 }
 
 func TestAToolThatIsNotListedIsSettledAndNeverSendable(t *testing.T) {
+	// The input holds what was asked for, so the settled Operation can show it; it holds no pin, so it cannot be sent.
 	check(t, []steps.Op{model("m1", requests(call("c1", "drop")))}, steps.Invoke{
 		Key: "m1/t0", Tool: steps.ToolKindMCP,
+		Input: json.RawMessage(`{"tool":{"kind":"","server_id":"","server_version_id":"","server":"","name":"drop","tool_version_id":""},` +
+			`"read_only":false,"timeout_ms":0,"agent_id":"","release_digest":"","arguments":{"a":2,"b":3},"call_id":"c1"}`),
 		Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
 	})
 }
@@ -107,8 +110,12 @@ func TestANameThatTwoToolsShareIsNotGuessed(t *testing.T) {
 	two := Spec{Tools: []Tool{spec.Tools[0], spec.Tools[0]}}
 	two.Tools[1].ServerID = "srv-2"
 	got, ok := Next(steps.Ledger{Ops: []steps.Op{model("m1", requests(call("c1", "add")))}}, two).(steps.Invoke)
-	if !ok || got.Local == nil || got.Input != nil {
-		t.Errorf("Next = %#v, want a settled call without input", got)
+	if !ok || got.Local == nil || got.Local.Reason != steps.ReasonNotLinked {
+		t.Fatalf("Next = %#v, want a settled call", got)
+	}
+	in, err := steps.DecodeToolInput(got.Input)
+	if err != nil || in.CallID != "c1" || in.Tool.Name != "add" || in.Tool.ServerID != "" || string(in.Arguments) != `{"a":2,"b":3}` {
+		t.Errorf("input %+v, %v: want the request and no pin", in, err)
 	}
 }
 
@@ -131,7 +138,7 @@ func TestAFailedAnswerStopsTheRun(t *testing.T) {
 // A key is idempotent: issuing it again would loop, so a foreign Operation stops.
 // check compares the whole request, so no Invoke or Emit comes back.
 func TestAForeignOperationUnderAToolKeyStopsTheRun(t *testing.T) {
-	for _, state := range []string{steps.StateSucceeded, steps.StateFailed} {
+	for _, state := range []steps.OpState{steps.StateSucceeded, steps.StateFailed} {
 		check(t, []steps.Op{
 			model("m1", requests(call("c1", "add"))),
 			op("m1/t0", "planner", state, ""),
@@ -140,7 +147,7 @@ func TestAForeignOperationUnderAToolKeyStopsTheRun(t *testing.T) {
 }
 
 func TestAForeignOperationUnderTheSayKeyStopsTheRun(t *testing.T) {
-	for _, state := range []string{steps.StateSucceeded, steps.StateFailed} {
+	for _, state := range []steps.OpState{steps.StateSucceeded, steps.StateFailed} {
 		check(t, []steps.Op{
 			model("m1", `{"text":"a"}`),
 			op("r/say/m1", "planner", state, ""),

@@ -1,9 +1,10 @@
 ---
 title: "Chat from a terminal"
 description: "Start the local stack and chat with its mock agent from a terminal, over each transport."
-weight: 1
+weight: 4
 aliases:
   - /docs/examples/cli/
+  - /docs/build/examples/cli/
 ---
 
 All commands run from the repository root. Build the tools once with `go build`, or run them with `go run`.

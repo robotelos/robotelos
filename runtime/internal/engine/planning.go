@@ -20,6 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/prompts"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // planCall is the input of a planning Operation. It is frozen when the Operation is
@@ -328,7 +329,7 @@ func planlessReportInput(st *runState, key string, fact map[string]any) (json.Ra
 // it could, and the person's next message is a new request.
 func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error) {
 	for key, o := range st.Ops {
-		if strings.HasPrefix(key, planningReportRoot) && o.State == "SUCCEEDED" {
+		if strings.HasPrefix(key, planningReportRoot) && o.State == steps.StateSucceeded {
 			err := e.decide(ctx, st, func(tx *sql.Tx) error {
 				// A question stays open: the run is done, and the answer is a new run.
 				if key == reportNeedsInput {
@@ -473,7 +474,7 @@ func (e *Engine) selection(ctx context.Context, st *runState, allowed []taskplan
 		}
 		return true, nil, e.createOp(ctx, st, op{Key: selectionKey, Kind: "model", Capability: "planner", Input: in})
 	}
-	if o.State != "SUCCEEDED" {
+	if o.State != steps.StateSucceeded {
 		return true, nil, nil // an Operation that is not finished is handled before planning is reached
 	}
 	// Decide on the catalog the model was shown, not on today's.

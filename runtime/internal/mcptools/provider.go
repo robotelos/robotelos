@@ -42,11 +42,6 @@ func NewProvider(runner *mcpconn.Runner, environment string, providers obs.Provi
 	return &Provider{runner: runner, environment: environment, providers: providers}, nil
 }
 
-type output struct {
-	IsError bool   `json:"is_error,omitempty"`
-	Text    string `json:"text"`
-}
-
 // Invoke calls the tool named by the input. The output is {"text":...}, or {"is_error":true,"text":...} when the
 // tool answered with an error: that is a result and not an error of the call. The structured content of a result is
 // dropped for now. Missing or null arguments are sent as an empty object.
@@ -83,7 +78,7 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: the call of a tool failed: %w", err)
 	}
-	body, err := json.Marshal(output{IsError: result.IsError, Text: result.Text})
+	body, err := json.Marshal(steps.ToolOutput{IsError: result.IsError, Text: result.Text})
 	if err != nil {
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: encode the output: %w", err)

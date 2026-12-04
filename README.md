@@ -56,7 +56,7 @@ The project is under active development. Some areas are prototypes or plans, and
 
 The diagram shows the layers of one platform, from your infrastructure at the bottom to the clients at the top.
 
-See the [architecture](https://robotelos.dev/docs/concepts/architecture/) and the [status page](https://robotelos.dev/docs/overview/status/) for what is implemented today, and the [roadmap](https://robotelos.dev/docs/project/roadmap/) for what comes next.
+See the [architecture](https://robotelos.dev/docs/concepts/architecture/) and the [status page](https://robotelos.dev/docs/overview/status/) for what is implemented today, the [roadmap](https://robotelos.dev/docs/project/roadmap/) for project direction, and the [GitHub roadmap project](https://github.com/orgs/robotelos/projects/1/views/5) for issue-level planning.
 
 ## How Robotelos runs a fleet of runtimes
 

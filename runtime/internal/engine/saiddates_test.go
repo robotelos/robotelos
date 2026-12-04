@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // The done and progress facts carry the dates and times that finished steps were sent with, and nothing else of their input.
@@ -47,7 +48,7 @@ func TestOnlyTheDatesOfFinishedStepsAreSaid(t *testing.T) {
 				input = s.Input
 			}
 		}
-		st.Ops[k] = op{Key: k, State: state, Input: input}
+		st.Ops[k] = op{Key: k, State: steps.OpState(state), Input: input}
 	}
 	got, err := json.Marshal(e.saidDates(st, plan.Steps))
 	if err != nil {

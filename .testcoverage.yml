@@ -53,7 +53,7 @@ override:
   - path: ^runtime/internal/controlplane/server$
     threshold: 42
   - path: ^runtime/internal/devstack$
-    threshold: 49
+    threshold: 55
 
 exclude:
   paths:

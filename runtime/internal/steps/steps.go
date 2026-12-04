@@ -27,19 +27,30 @@ const (
 // ToolKindMCP is the kind of a pinned MCP tool: it says which tool provider runs a call.
 const ToolKindMCP = "mcp"
 
+// OpState is the state of an operation in the ledger.
+type OpState string
+
 // Operation states the message set refers to.
 const (
-	StateAuthorized  = "AUTHORIZED"
-	StateDispatching = "DISPATCHING"
-	StateUnknown     = "UNKNOWN"
-	StateSucceeded   = "SUCCEEDED"
-	StateFailed      = "FAILED"
+	StateAuthorized  OpState = "AUTHORIZED"
+	StateDispatching OpState = "DISPATCHING"
+	StateUnknown     OpState = "UNKNOWN"
+	StateSucceeded   OpState = "SUCCEEDED"
+	StateFailed      OpState = "FAILED"
+	StateCancelled   OpState = "CANCELLED"
 )
 
 // Codes of a settled call and of a stop.
 const (
 	ReasonNotLinked = "not_linked"
-	StopInternal    = "INTERNAL"
+	// ReasonNotAllowed is a call the account may not make. ReasonInvalidArguments is a call whose
+	// arguments do not fit the input schema of the tool. The engine settles both; react does not.
+	ReasonNotAllowed       = "not_allowed"
+	ReasonInvalidArguments = "invalid_arguments"
+	// ReasonNoToolsInFinalStep is a tool request of the final model step, which offers no tools.
+	// React settles it itself, so it is never sent.
+	ReasonNoToolsInFinalStep = "no_tools_in_final_step"
+	StopInternal             = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.
@@ -64,7 +75,7 @@ type Invoke struct {
 
 // Settled is the outcome of a call that is not sent.
 type Settled struct {
-	State  string
+	State  OpState
 	Reason string
 }
 
@@ -100,9 +111,11 @@ type Ledger struct{ Ops []Op }
 type Op struct {
 	Key        string
 	Capability string
-	State      string
+	State      OpState
 	Attempt    int
 	Result     json.RawMessage
+	// Final is the frozen flag of a model step: it was asked for without tools.
+	Final bool
 }
 
 // ToolPin is the frozen identity of the tool a call runs.
@@ -157,4 +170,29 @@ func ParseModelKey(key string) (int, bool) {
 		return 0, false
 	}
 	return k, true
+}
+
+// ToolOutput is the result of a tool Operation: {"text":...}, or {"is_error":true,"text":...} when the
+// tool answered with an error. That is a result and not a failure of the call.
+type ToolOutput struct {
+	IsError bool   `json:"is_error,omitempty"`
+	Text    string `json:"text"`
+}
+
+// ParseToolKey returns the model step number k and the call number i of a tool key m<k>/t<i>. Calls are
+// ordered by these numbers: as strings, m10/t0 sorts before m2/t0.
+func ParseToolKey(key string) (k, i int, ok bool) {
+	model, call, found := strings.Cut(key, "/t")
+	if !found {
+		return 0, 0, false
+	}
+	k, ok = ParseModelKey(model)
+	if !ok {
+		return 0, 0, false
+	}
+	i, err := strconv.Atoi(call)
+	if err != nil || i < 0 || key != ToolKey(k, i) {
+		return 0, 0, false
+	}
+	return k, i, true
 }

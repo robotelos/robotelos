@@ -225,20 +225,20 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 			continue
 		}
 		switch o.State {
-		case "AUTHORIZED", "DISPATCHING", "UNKNOWN":
+		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
 			switch {
 			case o.Kind == "model":
-				return true, e.setState(ctx, st, o, "CANCELLED", "the run was abandoned")
+				return true, e.setState(ctx, st, o, steps.StateCancelled, "the run was abandoned")
 			case o.Capability == ReportCapability || o.Capability == ProgressCapability:
 				return true, e.advanceOp(ctx, st, o)
-			case o.State == "AUTHORIZED" && o.Attempt == 0:
-				return true, e.setState(ctx, st, o, "CANCELLED", "the run was abandoned")
+			case o.State == steps.StateAuthorized && o.Attempt == 0:
+				return true, e.setState(ctx, st, o, steps.StateCancelled, "the run was abandoned")
 			case e.readOnly(o.Capability):
 				// A step that changes nothing in the world has no effect to settle: it is simply
 				// not done, and a result that comes later is not looked at.
-				return true, e.setState(ctx, st, o, "CANCELLED", "the run was abandoned")
-			case o.State != "UNKNOWN":
-				return true, e.setState(ctx, st, o, "UNKNOWN", "")
+				return true, e.setState(ctx, st, o, steps.StateCancelled, "the run was abandoned")
+			case o.State != steps.StateUnknown:
+				return true, e.setState(ctx, st, o, steps.StateUnknown, "")
 			}
 			return true, e.settleEffect(ctx, st, o)
 		}
@@ -248,7 +248,7 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 		return e.reportAbandoned(ctx, st, reportKey)
 	}
 	switch rep.State {
-	case "SUCCEEDED":
+	case steps.StateSucceeded:
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'CANCELLED', wake_at = NULL WHERE run_id = $1`, st.ID)
 			if err != nil {
@@ -260,7 +260,7 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 			e.runEnded(ctx, st, "cancelled")
 		}
 		return true, err
-	case "FAILED":
+	case steps.StateFailed:
 		return false, e.pause(ctx, st, "report_failed", "the report of the abandonment failed: "+rep.Error)
 	}
 	return true, e.advanceOp(ctx, st, rep)
@@ -271,7 +271,7 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
-		return e.setState(ctx, st, o, "FAILED", "no provider to ask for evidence")
+		return e.setState(ctx, st, o, steps.StateFailed, "no provider to ask for evidence")
 	}
 	attempt := max(o.Attempt, 1)
 	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
@@ -281,7 +281,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	if !found {
 		return e.pause(ctx, st, "unknown_outcome", fmt.Sprintf("the run was abandoned while the outcome of %s is unknown: a person has to decide", o.Key))
 	}
-	return e.recordTx(ctx, st, o, attempt, "SUCCEEDED", "", result, nil)
+	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil)
 }
 
 // reportAbandoned tells the person what was stopped and what was done anyway.
@@ -311,7 +311,7 @@ func (e *Engine) objectiveOf(ctx context.Context, st *runState) string {
 func (e *Engine) effectsOf(st *runState) []map[string]any {
 	effects := []map[string]any{}
 	for _, o := range orderedOps(st) {
-		if o.Kind != "capability" || o.State != "SUCCEEDED" || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
+		if o.Kind != "capability" || o.State != steps.StateSucceeded || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
 			o.Capability == steps.CapSay {
 			continue
 		}

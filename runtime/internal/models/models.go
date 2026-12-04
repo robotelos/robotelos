@@ -172,7 +172,7 @@ func (i interpreterModel) Infer(ctx context.Context, req interaction.Request) (j
 	if err := configured(i.m.cfg.Interpreter, "interpreter"); err != nil {
 		return nil, err
 	}
-	return i.m.generate(ctx, "interpreter", i.m.cfg.Interpreter, req.SystemPrompt, interaction.Render(req), interpretationSchema(req.AsksDate()))
+	return i.m.generate(ctx, "interpreter", i.m.cfg.Interpreter, req.SystemPrompt, interaction.Render(req), interpretationSchema(req.AsksDate(), req.AsksTime()))
 }
 
 type narratorModel struct{ m *Models }

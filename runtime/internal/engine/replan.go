@@ -20,6 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/goals"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // ErrNothingToChange is returned when the conversation has no run whose plan could be revised.
@@ -215,7 +216,7 @@ func replanCalls(st *runState) []op {
 
 // didNothing reports whether the Operation was refused or cancelled, or was never sent.
 func (o op) didNothing() bool {
-	return o.State == "FAILED" || o.State == "CANCELLED" || (o.State == "AUTHORIZED" && o.Attempt == 0)
+	return o.State == steps.StateFailed || o.State == steps.StateCancelled || (o.State == steps.StateAuthorized && o.Attempt == 0)
 }
 
 // keptSteps are the steps of the plan whose Operation took effect, or may have: they stay when the plan
@@ -278,7 +279,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	}
 	// What was sent comes back first, so that what the plan keeps is known.
 	for _, o := range orderedOps(st) {
-		if o.Kind == "capability" && strings.HasPrefix(o.Key, "c/") && (o.State == "DISPATCHING" || o.State == "UNKNOWN" || (o.State == "AUTHORIZED" && o.Attempt > 0)) {
+		if o.Kind == "capability" && strings.HasPrefix(o.Key, "c/") && (o.State == steps.StateDispatching || o.State == steps.StateUnknown || (o.State == steps.StateAuthorized && o.Attempt > 0)) {
 			return true, e.advanceOp(ctx, st, o)
 		}
 	}
@@ -315,9 +316,9 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	}
 	for _, o := range calls {
 		switch o.State {
-		case "AUTHORIZED", "DISPATCHING", "UNKNOWN":
+		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
 			return true, e.advanceOp(ctx, st, o)
-		case "FAILED", "CANCELLED":
+		case steps.StateFailed, steps.StateCancelled:
 			return true, e.refuseReplan(ctx, st, "PLANNER_FAILED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 		}
 	}
@@ -425,8 +426,8 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 		old := opKeyFor(st.Plan, "cap:"+s.Key)
 		o, exists := st.Ops[old]
 		switch {
-		case !exists || o.State == "CANCELLED" || old == opKeyFor(&plan, "cap:"+s.Key):
-		case o.State == "AUTHORIZED" && o.Attempt == 0:
+		case !exists || o.State == steps.StateCancelled || old == opKeyFor(&plan, "cap:"+s.Key):
+		case o.State == steps.StateAuthorized && o.Attempt == 0:
 			unsent = append(unsent, old)
 		default:
 			var err error

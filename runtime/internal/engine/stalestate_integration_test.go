@@ -16,6 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // These tests are the race of two engines on one Operation: engine A's lease expires during a slow
@@ -113,7 +114,7 @@ func (r *staleRig) exec(q string, args ...any) {
 }
 
 // seed writes the Operation as engine A left it, and lets engine B hold the run: its epoch moves on.
-func (r *staleRig) seed(kind, capability, state string, attempt int) {
+func (r *staleRig) seed(kind, capability string, state steps.OpState, attempt int) {
 	r.t.Helper()
 	r.exec(`
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch)
