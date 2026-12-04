@@ -88,7 +88,9 @@ type Config struct {
 	// Voices is optional. Without it no voice catalog tools are offered.
 	Voices controlplanev1.VoiceCatalogClient
 	// Agents is the agents service of the Control API: the same one the pages and the CLI use.
-	Agents   controlplanev1.AgentsClient
+	Agents controlplanev1.AgentsClient
+	// Rollouts is optional. Without it no rollout tool (revoke_agent_rollout) is offered.
+	Rollouts controlplanev1.AgentRolloutsClient
 	Verifier TokenVerifier
 	// PublicURL is the externally visible origin of this server, for example
 	// https://mcp.example.com. The MCP endpoint is PublicURL + "/mcp".
@@ -121,7 +123,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	publicURL := strings.TrimRight(base.String(), "/")
 
-	server := newServer(cfg.Client, cfg.Models, cfg.Prompts, cfg.Skills, cfg.McpServers, cfg.Agents, cfg.Personas, cfg.MockUsers, cfg.Channels, cfg.Voices, logger)
+	server := newServer(cfg.Client, cfg.Models, cfg.Prompts, cfg.Skills, cfg.McpServers, cfg.Agents, cfg.Personas, cfg.MockUsers, cfg.Channels, cfg.Voices, cfg.Rollouts, logger)
 	// Stateless: every request carries its own token, so no session can be
 	// replayed by someone else and no per-session state has to be stored.
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, Logger: logger})
@@ -192,7 +194,7 @@ type tokenInput struct {
 	Token string `json:"token" jsonschema:"the invitation token from the invitation link"`
 }
 
-func newServer(client controlplanev1.AccountsClient, models controlplanev1.ModelsClient, prompts controlplanev1.PromptsClient, skills controlplanev1.SkillsClient, mcpServers controlplanev1.McpServersClient, agents controlplanev1.AgentsClient, personas controlplanev1.PersonasClient, mockUsers controlplanev1.MockUsersClient, channels controlplanev1.ChannelsClient, voices controlplanev1.VoiceCatalogClient, logger *slog.Logger) *mcp.Server {
+func newServer(client controlplanev1.AccountsClient, models controlplanev1.ModelsClient, prompts controlplanev1.PromptsClient, skills controlplanev1.SkillsClient, mcpServers controlplanev1.McpServersClient, agents controlplanev1.AgentsClient, personas controlplanev1.PersonasClient, mockUsers controlplanev1.MockUsersClient, channels controlplanev1.ChannelsClient, voices controlplanev1.VoiceCatalogClient, rollouts controlplanev1.AgentRolloutsClient, logger *slog.Logger) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "robotelos", Version: "v1"}, &mcp.ServerOptions{
 		Instructions: "Robotelos account and project management. Every tool acts as the signed-in user.",
 	})
@@ -286,6 +288,9 @@ func newServer(client controlplanev1.AccountsClient, models controlplanev1.Model
 	}
 	if voices != nil {
 		addVoiceCatalogTools(server, voices, logger)
+	}
+	if rollouts != nil {
+		addRolloutTools(server, rollouts, logger)
 	}
 	return server
 }

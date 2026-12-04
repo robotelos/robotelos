@@ -60,7 +60,7 @@ There is one way to change what runs, and one way to read it.
 |---|---|---|
 | Put a version into `dev` or `stg` | `robotelos apply -f` an **AgentRollout** | The rollout, with a new generation |
 | Put a version into `prod` | `robotelos apply -f` the production **AgentRollout**; it waits as a **promotion** until someone approves | A promotion, then a new generation of the production rollout |
-| Go back, or stop serving | `robotelos apply -f` the rollout with another version, or none | A new generation of the same rollout |
+| Go back, or stop serving | `robotelos apply -f` the rollout with another version, or `robotelos revoke rollout` to stop | A new generation of the same rollout |
 | Read one release, with its content | `robotelos get release agent/N` | Nothing changes |
 | See how it is going | `robotelos get rollout agent/environment` | Nothing changes |
 | See what happened before | `robotelos get revisions agent/environment` | Nothing changes |
@@ -71,7 +71,7 @@ A **rollout** is the state: what an environment should run and how far the fleet
 ## Rollback and revoke
 
 - **Rollback** is applying the rollout with the version it ran before. Use it when a new version misbehaves.
-- **Stopping** is applying the rollout with no version, so the environment stops serving the agent altogether.
+- **Stopping** is `robotelos revoke rollout AGENT ENVIRONMENT`, or applying the rollout with `revoked: true`. The environment stops serving the agent altogether, the state is `REVOKED`, and the rollout keeps its version in the spec. Applying `revoked: false`, or a new version, serves again. `spec.version` is required in every apply; leaving it out is an error, not a stop. The CLI verb, the MCP tool `revoke_agent_rollout` and the Stop button on the rollout page are part of the same change (issue #62).
 
 Both are new generations of the same rollout, so the history stays complete.
 

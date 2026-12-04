@@ -45,7 +45,9 @@ spec:
 robotelos apply -f support.yaml
 robotelos apply -f version.yaml       # kind: AgentVersion
 robotelos apply -f rollout-dev.yaml   # kind: AgentRollout, version: 1
-robotelos get rollout support/dev</code></pre>
+robotelos get rollout support/dev
+
+# stop serving: robotelos revoke rollout support dev   (or revoked: true in the rollout file)</code></pre>
   <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-go" role="tabpanel" aria-labelledby="{{ $id }}-tab-go" data-dev-panel="go"><code>// Against the server from the Server SDK example.
 c, err := dial.Client(ctx, dial.Options{
 	Transport: dial.WebSocket,

@@ -1,7 +1,7 @@
 ---
 title: "Resources: apply, get and decisions"
 linkTitle: "Resources"
-description: "The robotelos commands for desired state: apply, get, approve, reject, cancel, advance and can-i, with every kind apply accepts and every name get reads."
+description: "The robotelos commands for desired state: apply, get, approve, reject, cancel, advance, revoke and can-i, with every kind apply accepts and every name get reads."
 weight: 2
 ---
 
@@ -16,6 +16,7 @@ Desired state has one way in (`apply`) and one way out (`get`). All commands acc
 | `robotelos approve promotion ID [--comment T]`, `reject promotion ID [--comment T]` | Records a decision on a promotion. |
 | `robotelos cancel promotion ID` | Withdraws a promotion. |
 | `robotelos advance rollout AGENT/ENV [--generation N]` | Takes a canary's next step now, whether or not its pause has run, or makes the candidate the stable version when it is on its last step. See [Release a version gradually](/docs/operate/release-gradually/). |
+| `robotelos revoke rollout AGENT/ENV [--generation N]` | Stops an environment serving the agent: sets `revoked: true` on the rollout, which keeps its version. Serving again is an apply with a version and `revoked: false`. Nothing else is cancelled; a pending promotion stays. |
 | `robotelos can-i [PERMISSION]` | Says yes, or fails with no, whether your role may do something; without a name it lists what your role may do. See [Permissions](/docs/reference/permissions/). |
 
 Kinds `apply` accepts. Every document must say `apiVersion: robotelos.io/v1`; a file with another or no `apiVersion` in any document is refused before anything is applied.
@@ -24,7 +25,7 @@ Kinds `apply` accepts. Every document must say `apiVersion: robotelos.io/v1`; a 
 |---|---|---|
 | `Agent` | `metadata.name`, `spec.model`, `prompt`, optional `spec.strategy` (`goal_task` or `react`), … | Creates the agent or updates its draft. Never publishes. Without `spec.strategy`, a new agent is `goal_task` and an existing one keeps its strategy. |
 | `AgentRelease` | `metadata.agent`, optional `spec.preview: true` | Freezes the draft as the next release (the same one again if nothing changed). With `preview`, builds a test release that runs in dev only and is never promoted. |
-| `AgentRollout` | `metadata.agent`, `metadata.environment`, optional `metadata.generation`, `spec.version`, optional `spec.strategy` and `spec.paused` | Makes the version the desired state of `dev` or `stg`. With a `strategy` (`canary` with `steps`, or `blueGreen` with a `match`) the version is served next to the stable one; see [Release a version gradually](/docs/operate/release-gradually/). For a gated environment such as `prod`, it records a promotion that waits for approval and changes nothing yet. No `spec.version` stops serving (maintainer). |
+| `AgentRollout` | `metadata.agent`, `metadata.environment`, optional `metadata.generation`, `spec.version` (required), optional `spec.strategy`, `spec.paused` and `spec.revoked` | Makes the version the desired state of `dev` or `stg`. With a `strategy` (`canary` with `steps`, or `blueGreen` with a `match`) the version is served next to the stable one; see [Release a version gradually](/docs/operate/release-gradually/). For a gated environment such as `prod`, it records a promotion that waits for approval and changes nothing yet. `revoked: true` stops serving (maintainer): state `REVOKED`, the version stays in the spec, no strategy or steps allowed, and it is never a promotion. A missing `spec.version` is an error. `robotelos revoke rollout AGENT ENVIRONMENT [--generation N]` sets the same field. |
 | `Evaluation` | `spec.agent`, `version`, `environment`, `name`, `passed` | Records evidence a promotion can require. |
 | `Environment` | `metadata.name`, `spec.enabled` and/or `spec.promotion` | Turns the optional `stg` on or off; sets who must approve promotions into the environment (see [Permissions](/docs/reference/permissions/)). |
 

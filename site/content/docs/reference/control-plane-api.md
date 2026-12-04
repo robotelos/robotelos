@@ -69,7 +69,7 @@ An agent has a freely editable **draft** and immutable **versions**.
 | `SetEnvironmentEnabled` | `PATCH .../environments/{environment}` | Turn the optional `stg` on or off |
 | `DeployAgentRelease` | `POST .../agents/{agent_id}/environments/{environment}/deployments` | Assign a release to `dev` or `stg` |
 | `RollbackDeployment` | `POST .../agents/{agent_id}/environments/{environment}:rollback` | Return to the previous version |
-| `RevokeDeployment` | `POST .../agents/{agent_id}/environments/{environment}:revoke` | Stop serving the agent there |
+| `RevokeAgentRollout` | `POST .../rollout:revoke` | Stop serving the agent there (sets `spec.revoked`); replaces the removed `RevokeDeployment` |
 | `GetDeploymentStatus` | `GET .../agents/{agent_id}/environments/{environment}/status` | Desired state, phase and per-fleet observation |
 | `ListDeployments` | `GET .../agents/{agent_id}/environments/{environment}/deployments` | History |
 | `RecordEvaluation` | `POST .../agents/{agent_id}/evaluations` | Evidence a promotion gate can require |

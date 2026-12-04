@@ -59,7 +59,10 @@ func TestEveryOperationIsAllowedExactlyToTheRolesThatHoldItsPermission(t *testin
 		}},
 		"promotions.review": {[]string{"owner", "maintainer"}, func(x core.Actor) error { _, err := f.deploy.ApprovePromotion(ctx, x, unknown, ""); return err }},
 		"deployments.manage": {[]string{"owner", "maintainer"}, func(x core.Actor) error {
-			_, err := f.deploy.ApplyRollout(ctx, x, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{}})
+			if _, err := f.deploy.RevokeRollout(ctx, x, a.ID, "dev", nil); errors.Is(err, core.ErrForbidden) {
+				return err
+			}
+			_, err := f.deploy.ApplyRollout(ctx, x, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true}})
 			return err
 		}},
 		"environments.manage": {[]string{"owner", "maintainer"}, func(x core.Actor) error { return f.deploy.SetEnvironmentEnabled(ctx, x, "stg", true) }},
