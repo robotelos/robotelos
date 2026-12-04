@@ -119,9 +119,30 @@
         &::after { display: none !important; }
       }
 
+      // Groups are collapsed; a tap on the group name opens its pages.
+      .robotelos-navbar__dropdown > .dropdown-toggle {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+
+        &::after {
+          display: inline-block !important;
+          content: "" !important;
+          width: 8px;
+          height: 8px;
+          margin: 0 6px 3px 0;
+          border: 0 solid currentColor;
+          border-width: 0 2px 2px 0;
+          transform: rotate(45deg);
+          transition: transform 0.2s;
+        }
+      }
+      .robotelos-navbar__dropdown.is-expanded > .dropdown-toggle::after { transform: rotate(-135deg) translate(-2px, -2px); }
+
       .dropdown-menu.robotelos-dropdown {
         position: static !important;
-        display: block !important;
+        display: none !important;
         transform: none !important;
         min-width: 0;
         margin: 0 0 8px !important;
@@ -130,6 +151,8 @@
         background: transparent !important;
         box-shadow: none !important;
       }
+
+      .robotelos-navbar__dropdown.is-expanded > .dropdown-menu.robotelos-dropdown { display: block !important; }
 
       .robotelos-dropdown__item { min-width: 0; padding: 8px 12px !important; }
       .robotelos-dropdown__title { font-weight: 500; color: #cbd5e1; }

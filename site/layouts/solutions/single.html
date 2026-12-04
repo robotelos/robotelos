@@ -3,6 +3,19 @@
 <div class="robotelos-home robotelos-marketing-page robotelos-home--premium robotelos-solution">
   {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $p.tag "heroTitle" $p.headline "heroLead" .Description "mascot" $p.mascot) }}
 
+  <nav class="home-jump" aria-label="{{ $p.tag }} sections">
+    <div class="home-jump__bar">
+      <span class="home-jump__label">Solution</span>
+      <div class="home-jump__inner">
+        <a class="home-jump__link" href="#problem">Problem</a>
+        <a class="home-jump__link" href="#scenario">Scenario</a>
+        <a class="home-jump__link" href="#fit">Is it for you?</a>
+        <a class="home-jump__link" href="#how">How it works</a>
+        <a class="home-jump__link" href="#next">Next step</a>
+      </div>
+    </div>
+  </nav>
+
   <section class="band band--paper" id="problem">
     <div class="band__inner feature-row">
       <div class="feature-row__copy">
@@ -32,6 +45,25 @@
       </ol>
     </div>
   </section>
+
+  {{- with $p.fit }}
+  <section class="band band--paper" id="fit">
+    <div class="band__inner">
+      <p class="section-kicker section-kicker--ink">Fit</p>
+      <h2 class="h2--ink">Is this for you?</h2>
+      <div class="solution-fit">
+        <div class="solution-fit__col solution-fit__col--yes">
+          <h3>A good fit when</h3>
+          <ul>{{ range .yes }}<li>{{ . }}</li>{{ end }}</ul>
+        </div>
+        <div class="solution-fit__col solution-fit__col--no">
+          <h3>Probably not when</h3>
+          <ul>{{ range .no }}<li>{{ . }}</li>{{ end }}</ul>
+        </div>
+      </div>
+    </div>
+  </section>
+  {{- end }}
 
   <section class="band band--alt" id="how">
     <div class="band__inner">
