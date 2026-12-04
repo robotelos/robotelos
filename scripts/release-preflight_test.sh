@@ -105,11 +105,13 @@ done
 FAKE_DOCKER_MODE=bogus preflight 0.1.0
 check "image check: docker exit 99 fails closed" 1 "$code" "$out" "cannot tell"
 # No docker at all: the shell's own "not found" must not count as absence.
-out="$(cd "$repo" && PATH="$(dirname "$(command -v git)"):/usr/bin:/bin" bash "$script" 0.1.0 2>&1)"
-code=$?
-if [ "$code" = 1 ] && [[ "$out" == *"cannot tell"* ]]; then pass "image check: docker missing fails closed"; else
-  # A machine whose git directory also holds docker cannot run this case.
-  if command -v docker >/dev/null 2>&1 && [ "$code" != 1 ]; then echo "skip image check: docker missing (docker is on the minimal PATH)"; else bad "docker missing: $code $out"; fi
+minimal_path="$(dirname "$(command -v git)"):/usr/bin:/bin"
+if PATH="$minimal_path" command -v docker >/dev/null 2>&1; then
+  echo "skip image check: docker missing (docker is on the minimal PATH)"
+else
+  out="$(cd "$repo" && PATH="$minimal_path" bash "$script" 0.1.0 2>&1)"
+  code=$?
+  if [ "$code" = 1 ] && [[ "$out" == *"cannot tell"* ]]; then pass "image check: docker missing fails closed"; else bad "docker missing: $code $out"; fi
 fi
 
 # Every other failure, one each; they all use --skip-image-and-release-checks to stay independent of docker.
