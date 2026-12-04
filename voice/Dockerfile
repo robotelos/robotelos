@@ -1,6 +1,6 @@
 # Voice gateway: builds with cgo (libopus, libsoxr) and runs on a small Debian.
 # Build context is the repository root:  docker build -f voice/Dockerfile -t robotelos-voice-gateway .
-FROM golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 AS build
+FROM golang:1.27-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 ENV GOTOOLCHAIN=auto CGO_ENABLED=1
 RUN apt-get update && apt-get install -y --no-install-recommends libopus-dev libopusfile-dev libsoxr-dev pkg-config gcc && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
