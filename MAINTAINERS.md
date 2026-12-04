@@ -82,10 +82,10 @@ If a release fails after the tag exists, the tag stays (plan R5.7): use the next
 
 ## Snapshots
 
-BUILT, NEVER RUN. `.github/workflows/snapshot.yml` publishes a snapshot of `main` to GHCR after a push to `main`, nightly, and on a manual run on `main` (plan R5.3, R5.5). A snapshot is not a release: it never carries `latest`, `X.Y` or a release version, and a tagged head or a dirty tree publishes nothing (the scripts act only when the version contains `+` and the tree is clean).
+FIRST RUN 2026-12-04 (run 47355140039, version `0.0.0-dev.61+ac78b8b`): the login with the workflow token, the push of the per-architecture tags, `imagetools create`, keyless `cosign sign` of all six images and `helm push` of both charts WORKED; chart signing was denied (`write_package`, the chart packages were not linked to the repository) and skipped the archive upload and the `verify` job (fixed by PR 136, not yet re-run). `.github/workflows/snapshot.yml` publishes a snapshot of `main` to GHCR after a push to `main`, nightly, and on a manual run on `main` (plan R5.3, R5.5). A snapshot is not a release: it never carries `latest`, `X.Y` or a release version, and a tagged head or a dirty tree publishes nothing (the scripts act only when the version contains `+` and the tree is clean).
 
 - Images (six, `ghcr.io/robotelos/<image>`), multi-architecture (amd64 and arm64): `main`, `sha-<short>` and the snapshot version with `+` written `-` (for example `0.0.0-dev.17-31af28a`). As an implementation detail, the per-architecture source tags `<snapshot tag>-amd64` and `<snapshot tag>-arm64` (the local GoReleaser tags) are pushed as well, and nothing else.
-- Charts: `oci://ghcr.io/robotelos/charts/robotelos-control` and `.../robotelos-data` at the snapshot version (`0.0.0-dev.17+31af28a`). The OCI tag that `helm push` makes of the `+` is UNVERIFIED.
+- Charts: `oci://ghcr.io/robotelos/charts/robotelos-control` and `.../robotelos-data` at the snapshot version (`0.0.0-dev.17+31af28a`). The registry stores the `+` as `_` (`0.0.0-dev.61_ac78b8b`); `helm pull --version 0.0.0-dev.61+ac78b8b` and the install script accept the `+` form (verified 2026-12-04).
 - Pull and install locally:
 
 ```sh

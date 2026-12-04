@@ -181,3 +181,12 @@ API on every run. The secret is lost when the Keycloak pod restarts (it has no s
 again; `verify` fails with that advice. With a `ROBOTELOS_GRAFANA_PORT` other than 3330 the redirect address cannot match,
 so `up` prints a notice and leaves the sign-in off. Details: `deploy/helm/README.md`. Not verified: a full `up` on the
 kind clusters; the admin API calls and the sign-in were exercised against stand-alone Keycloak and Grafana containers.
+
+## Install the published snapshot or release
+
+`ROBOTELOS_VERSION=<chart version> scripts/k8s-install.sh up` installs the published charts (`oci://ghcr.io/robotelos/charts`)
+and the published images (`ghcr.io/robotelos`) on the two kind clusters instead of building them. Versions of snapshots start
+with `0.0.0-dev` (for example `0.0.0-dev.61+ac78b8b`). No UI is installed, because none is published yet. Without the variable,
+`make release-snapshot` builds the six images locally and `up` installs those. Run `down` before switching between the two
+modes or between checkouts: the clusters keep the database passwords of the checkout that created them. Verified on 2026-12-04:
+`up` and `verify` pass with the first snapshot. Details: `deploy/helm/README.md`.
