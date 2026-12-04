@@ -10,6 +10,8 @@
 #   voice/scripts/chain-e2e.sh up     start the stack and leave it running (the inner loop)
 #   voice/scripts/chain-e2e.sh run    run the specs against a running stack, as often as you like
 #   voice/scripts/chain-e2e.sh down   stop it
+#   voice/scripts/chain-e2e.sh stop-repeat [K]  run only the barge-in spec stop, K times (default 30), with BARGE_IN=on
+#                                     against a running stack, to measure its failure rate
 #
 # The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with BARGE_IN=on
 # (must pass) and by voice with BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
@@ -28,6 +30,8 @@ here="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })"
 root="$(cd "$here/../.." && pwd -W 2>/dev/null || pwd)"
 export MSYS_NO_PATHCONV=1
 net=robotelos-chain-net
+export ROBOTELOS_E2E_TOKEN=chain-token ROBOTELOS_E2E_CALLER_TOKEN=caller-token
+common=(--url ws://127.0.0.1:8788/v1/ws --transport ws --agent mock --quiet 2s --first-wait 30s --environment "${CHAIN_ENV:-local}")
 tmp="$(cd "${TMPDIR:-/tmp}" && { pwd -W 2>/dev/null || pwd; })"
 
 up() {
@@ -105,8 +109,6 @@ bargein_off_must_fail() {
 }
 
 run() {
-  export ROBOTELOS_E2E_TOKEN=chain-token ROBOTELOS_E2E_CALLER_TOKEN=caller-token
-  local common=(--url ws://127.0.0.1:8788/v1/ws --transport ws --agent mock --quiet 2s --first-wait 30s --environment "${CHAIN_ENV:-local}")
   local voice=(--channel voice --caller-url http://127.0.0.1:8091 --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s)
   # The thresholds of the environment (CHAIN_ENV, default local) are in budgets.json: a run over a ceiling fails. local is a laptop on a CPU
   # with local speech models; stg is what a cloud setup is held to. The stg numbers come from the research guide of the plan and are not measured.
@@ -132,10 +134,32 @@ run() {
   return $status
 }
 
+# Only the stop spec, K times, run like the BARGE_IN=on pass of bargein_voice, against a running stack.
+# The runner prints "N of K runs passed" and its exit code is ours.
+stop_repeat() {
+  local k="${1:-30}" d specs
+  case "$k" in
+    ''|*[!0-9]*) echo "stop-repeat: K must be a whole number of at least 1, got '$k'" >&2; return 2 ;;
+  esac
+  if (( 10#$k < 1 )); then echo "stop-repeat: K must be a whole number of at least 1, got '$k'" >&2; return 2; fi
+  if [ "${CHAIN_PROFILE:-verbatim}" != verbatim ]; then
+    echo "stop-repeat needs the full stack (CHAIN_PROFILE=verbatim); the barge-in pairs on :8789 and :8093 do not exist with CHAIN_PROFILE=${CHAIN_PROFILE}" >&2
+    return 2
+  fi
+  d="$(mktemp -d)"
+  trap "rm -rf '$d'" EXIT
+  cp "$here/chain-specs-bargein/stop.json" "$d/"
+  specs="$d"
+  if command -v cygpath >/dev/null 2>&1; then specs="$(cygpath -m "$d")"; fi
+  e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url http://127.0.0.1:8093 \
+    --voice-robotelos-url ws://robotelos-chain:8789/v1/ws --listen 10s --specs "$specs" --k "$k"
+}
+
 case "${1:-all}" in
   up) up ;;
   run) run ;;
   down) down ;;
   all) trap down EXIT; up; run ;;
-  *) echo "usage: $0 [up|run|down|all]" >&2; exit 2 ;;
+  stop-repeat) stop_repeat "${2:-30}" ;;
+  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]]" >&2; exit 2 ;;
 esac
