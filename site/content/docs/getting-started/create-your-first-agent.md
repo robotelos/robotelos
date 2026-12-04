@@ -2,6 +2,19 @@
 title: "Create your first agent"
 description: "Create an agent in the web console, with the robotelos command line, or by asking Claude in plain language through the Robotelos MCP server."
 weight: 3
+aliases:
+  - /docs/build/
+  - /docs/build/write-an-agent/
+  - /docs/build/go-client/
+  - /docs/build/examples/
+  - /docs/build/examples/client-sdk/
+  - /docs/build/examples/server-sdk/
+  - /docs/examples/
+  - /docs/examples/client-sdk/
+  - /docs/examples/server-sdk/
+  - /docs/guides/write-an-agent/
+  - /docs/guides/go-client/
+  - /docs/reference/agent-api/
 ---
 
 An agent in Robotelos is a named thing with one editable **draft**: which model it uses, which prompt, which tools and skills, and how many steps it may take. You do not write a program to create one. You describe it, and the platform keeps the description, freezes it into a numbered **version** when you publish, and runs that version in an **environment** such as `dev` or `prod`.
