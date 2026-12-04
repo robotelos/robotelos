@@ -41,6 +41,7 @@ A new migration goes in the chain whose tables it changes: `robotelos db migrate
 | `20261113120100_conversations.sql` | Conversations, journal, membership, receipts, pending approvals, home-account index |
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
+| `20261204100000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0038): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
 
 **Control plane chain**
 
