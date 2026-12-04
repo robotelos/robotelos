@@ -54,7 +54,7 @@
     <h2>{{ $d.architecture.title }}</h2>
     <p class="band__lead band__lead--center">{{ $d.architecture.lead }}</p>
     <figure class="ecosystem-arch__figure dd-frame">
-      {{ partial "design-system/illustration.html" (dict "name" "platform-architecture" "variant" "dark" "class" "ds-illustration ds-illustration--section" "alt" "Control plane, Fleet Agents, gateways and engines across environments") }}
+      {{ partial "design-system/illustration.html" (dict "name" "platform-architecture" "variant" "dark" "inline" true "class" "ds-illustration ds-illustration--section" "alt" "Control plane, Fleet Agents, gateways and engines across environments") }}
     </figure>
     <div class="ecosystem-grid">
       {{- range $d.architecture.points }}
