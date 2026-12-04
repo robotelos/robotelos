@@ -26,6 +26,7 @@ spec:
       {{- end }}
     spec:
       automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       initContainers:
         # The login is made by the gateway's pod after it has migrated the database.
         - name: wait-for-login
@@ -37,9 +38,8 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-url}}
       containers:
         - name: engine
-          image: {{ .Values.images.runtime }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [/dataplane]
           env:
             - {name: ROBOTELOS_DATAPLANE_ROLES, value: engine}
             - name: ROBOTELOS_ENGINE_DATABASE_URL

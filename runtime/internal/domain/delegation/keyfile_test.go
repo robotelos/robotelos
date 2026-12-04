@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 )
 
 func writeKey(t *testing.T, blockType string, der []byte) string {

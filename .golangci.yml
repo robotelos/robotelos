@@ -78,14 +78,30 @@ linters:
             - '**/runtime/app/dataplane/**.go'
             - '**/cmd/robotelos-data-plane/**.go'
             - '!$test'
-          allow:
-            # The legacy dispatch outbox and delegated signing stay on their current paths.
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch$
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/executions$
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/delegation$
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: the data plane consumes versioned Control API contracts
+        domain:
+          files:
+            - '**/runtime/internal/domain/**.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/dataplane
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/gateway
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/engine
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
+              desc: the embedded local stack belongs to the explicit dev command
+            - pkg: github.com/robotelos/robotelos/runtime/app/
+              desc: domain packages do not import application or management-client code
+            - pkg: github.com/robotelos/robotelos/runtime/internal/mcpapi
+              desc: domain packages do not import management clients
+            - pkg: github.com/robotelos/robotelos/client
+              desc: domain packages do not import management clients
         management-clients:
           files:
             - '**/client/**.go'
@@ -106,6 +122,8 @@ linters:
             - pkg: github.com/robotelos/robotelos/runtime/internal/persistence
               desc: management clients use the Control API
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+              desc: management clients use versioned Control API contracts
+            - pkg: github.com/robotelos/robotelos/runtime/internal/domain/
               desc: management clients use versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
               desc: the embedded local stack belongs to the explicit dev command

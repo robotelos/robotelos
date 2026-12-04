@@ -16,9 +16,10 @@ spec:
       labels: {app: robotelos-engine}
     spec:
       automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       containers:
         - name: engine
-          image: {{ $engine.image | quote }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             - {name: ROBOTELOS_DATAPLANE_ROLES, value: "engine"}

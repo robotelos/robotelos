@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 param(
-    [ValidateSet('build', 'test', 'vet', 'lint', 'fmt', 'check')]
+    [ValidateSet('build', 'binaries', 'test', 'vet', 'lint', 'fmt', 'check')]
     [string]$Target = 'check',
     [string]$Go = ''
 )
@@ -20,9 +20,30 @@ if (-not $Go) {
     }
 }
 
-$commands = if ($Target -eq 'check') { @('fmt', 'build', 'test', 'vet', 'lint') } else { @($Target) }
+$commands = if ($Target -eq 'check') { @('fmt', 'build', 'binaries', 'test', 'vet', 'lint') } else { @($Target) }
 foreach ($command in $commands) {
-    if ($command -eq 'fmt') {
+    if ($command -eq 'binaries') {
+        # The six release binaries into dist/, stamped like make binaries: the values come from the same program
+        # (scripts/buildversion), so the rule of ADR 0037 exists once. Make's binary-% is the twin of this loop.
+        Write-Host '== go build cmd/* into dist/ with the computed version =='
+        $fields = @{}
+        foreach ($key in 'VERSION', 'COMMIT', 'TREE_STATE', 'DATE') {
+            $value = & $Go run ./scripts/buildversion -field $key
+            if ($LASTEXITCODE -ne 0) {
+                throw "buildversion -field $key failed with exit code $LASTEXITCODE"
+            }
+            $fields[$key] = ($value | Out-String).Trim()
+        }
+        $pkg = 'github.com/robotelos/robotelos/internal/version'
+        $ldflags = "-X $pkg.Version=$($fields['VERSION']) -X $pkg.Commit=$($fields['COMMIT']) -X $pkg.TreeState=$($fields['TREE_STATE']) -X $pkg.Date=$($fields['DATE'])"
+        $exe = if ($IsWindows -or $env:OS -eq 'Windows_NT') { '.exe' } else { '' }
+        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server') {
+            & $Go build -mod=readonly -trimpath -ldflags $ldflags -o "dist/$name$exe" "./cmd/$name"
+            if ($LASTEXITCODE -ne 0) {
+                throw "go build of $name failed with exit code $LASTEXITCODE"
+            }
+        }
+    } elseif ($command -eq 'fmt') {
         # Tracked Go files only, like make fmt-check; the gofmt that sits next to the go.exe in use.
         Write-Host '== gofmt -s -l (tracked files) =='
         $goDir = Split-Path -Parent $Go
