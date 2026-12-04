@@ -32,3 +32,7 @@ SPDX-License-Identifier: Apache-2.0
     });
   })();
 </script>
+{{ if eq .RelPermalink "/docs/reference/control-plane-api/" }}
+  {{ partialCached "hugomods/swagger-ui/assets/css" . }}
+  {{ partialCached "hugomods/swagger-ui/assets/js" . }}
+{{ end }}
