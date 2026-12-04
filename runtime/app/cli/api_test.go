@@ -26,8 +26,8 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const (

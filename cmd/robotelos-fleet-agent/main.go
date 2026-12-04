@@ -7,7 +7,13 @@ package main
 import (
 	"os"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/operator/app/fleetagent"
 )
 
-func main() { os.Exit(fleetagent.Execute()) }
+func main() {
+	if version.HandleFlag("robotelos-fleet-agent", os.Args[1:], os.Stdout) {
+		return
+	}
+	os.Exit(fleetagent.Execute())
+}

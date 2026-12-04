@@ -4,7 +4,9 @@
 package fleetagent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/version"
 )
 
 // agentEnv sets what run needs to start without a coordinator, Kubernetes or a database.
@@ -122,5 +126,27 @@ func TestLoadConfigRefusesADiagnosticsAddressThatIsNotLoopback(t *testing.T) {
 	m["ROBOTELOS_FLEET_DIAG_ADDR"] = "127.0.0.1:6060"
 	if _, err := loadConfig(env(m), reader(files)); err != nil {
 		t.Errorf("a loopback address: %v", err)
+	}
+}
+
+func TestRunLogsTheBuildAtStart(t *testing.T) {
+	ov, oc := version.Version, version.Commit
+	version.Version, version.Commit = "7.8.9", "0123456789abcdef"
+	t.Cleanup(func() { version.Version, version.Commit = ov, oc })
+	// Without configuration run fails in loadConfig, after it has logged its first line.
+	for _, key := range []string{"ROBOTELOS_FLEET_ADDR", "ROBOTELOS_FLEET_URL", "ROBOTELOS_FLEET_CACHE_DIR", "ROBOTELOS_FLEET_CREDENTIAL_FILE", "ROBOTELOS_FLEET_CONFIG_FILE"} {
+		t.Setenv(key, "")
+	}
+	var buf bytes.Buffer
+	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil))); err == nil {
+		t.Fatal("run() succeeded without configuration")
+	}
+	first, _, _ := strings.Cut(buf.String(), "\n")
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(first), &rec); err != nil {
+		t.Fatalf("the first log line %q is not JSON: %v", first, err)
+	}
+	if rec["version"] != "7.8.9" || rec["commit"] != "0123456789abcdef" {
+		t.Fatalf("the first log line %v lacks the version and the commit", rec)
 	}
 }

@@ -1,50 +1,41 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Command migrate applies the Runtime-owned SQL migrations to PostgreSQL.
+// Command migrate (robotelos-migrate) applies, inspects, repairs and creates the SQL migrations, and prepares
+// the NOBYPASSRLS login roles. The engine, control and data chains are embedded, so it works from any
+// directory. Run "robotelos-migrate help" for the usage.
 package main
 
 import (
 	"context"
-	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
-	"github.com/robotelos/robotelos/runtime/internal/platform/config"
+	"github.com/robotelos/robotelos/db"
+	"github.com/robotelos/robotelos/internal/version"
+	"github.com/robotelos/robotelos/runtime/internal/migratecmd"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if _, err := execute(ctx, os.Args[1:], os.Getenv, os.Stdout); err != nil {
 		logger.Error("database migration failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
+// execute runs one command line. handled is true when the line was --version, which needs no database.
+func execute(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) (handled bool, err error) {
+	if version.HandleFlag("robotelos-migrate", args, stdout) {
+		return true, nil
 	}
-	if cfg.DatabaseURL == "" {
-		return errors.New("ROBOTELOS_DATABASE_URL is required")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	store, err := postgres.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = store.Close() }()
-	dir := os.Getenv("ROBOTELOS_MIGRATIONS_DIR")
-	if dir == "" {
-		dir = "db/migrations" + string(os.PathListSeparator) + "db/control/migrations"
-	}
-	return store.Migrate(ctx, dir)
+	return false, migratecmd.Run(ctx, args, migratecmd.Env{
+		Getenv: getenv, Stdout: stdout, Stderr: os.Stderr, FS: db.Migrations, Now: time.Now,
+	})
 }

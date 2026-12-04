@@ -16,15 +16,116 @@ ifeq ($(OS),Windows_NT)
 EXE := .exe
 endif
 
-.PHONY: binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+# The version of a build: one program computes it from git (scripts/buildversion, ADR 0037 decisions 13 and 14).
+# BUILDVERSION_OUT is computed on first use and never again in the same make run, so git is called once, and
+# not at all by a target that does not use VERSION, COMMIT, TREE_STATE, DATE or LDFLAGS. The status of the
+# program is checked right after $(shell): a make without .SHELLSTATUS (before 4.2) stops here instead of
+# building with an empty version. The program prints its own message on stderr, which $(shell) does not capture.
+BUILDVERSION ?= $(GO) run ./scripts/buildversion
+BUILDVERSION_OUT = $(eval BUILDVERSION_OUT := $(shell $(BUILDVERSION) -format make)$(if $(filter 0,$(.SHELLSTATUS)),,$(error the version computation failed (the message of the program is above, if it printed one), or this make is older than 4.2 and has no .SHELLSTATUS: install GNU Make 4.2 or newer)))$(BUILDVERSION_OUT)
+buildversion_get = $(patsubst $(1)=%,%,$(filter $(1)=%,$(BUILDVERSION_OUT)))
+comma := ,
+VERSION = $(call buildversion_get,VERSION)
+COMMIT = $(call buildversion_get,COMMIT)
+TREE_STATE = $(call buildversion_get,TREE_STATE)
+DATE = $(call buildversion_get,DATE)
+IMAGE_TAGS = $(subst $(comma), ,$(call buildversion_get,IMAGE_TAGS))
+CHART_VERSION = $(call buildversion_get,CHART_VERSION)
+CHART_OCI_TAG = $(call buildversion_get,CHART_OCI_TAG)
+IS_STABLE = $(call buildversion_get,IS_STABLE)
+IS_PUBLISHABLE = $(call buildversion_get,IS_PUBLISHABLE)
+VERSION_PKG := github.com/robotelos/robotelos/internal/version
+LDFLAGS = -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).TreeState=$(TREE_STATE) -X $(VERSION_PKG).Date=$(DATE)
+
+.PHONY: version binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+# Prints what the binaries are stamped with. IMAGE_TAGS and CHART_VERSION are empty for a dirty tree.
+version:
+	@echo "VERSION=$(VERSION)"
+	@echo "COMMIT=$(COMMIT)"
+	@echo "TREE_STATE=$(TREE_STATE)"
+	@echo "DATE=$(DATE)"
+	@echo "IMAGE_TAGS=$(IMAGE_TAGS)"
+	@echo "CHART_VERSION=$(CHART_VERSION)"
+	@echo "CHART_OCI_TAG=$(CHART_OCI_TAG)"
+	@echo "IS_STABLE=$(IS_STABLE)"
+	@echo "IS_PUBLISHABLE=$(IS_PUBLISHABLE)"
 binaries: $(addprefix binary-,$(APP_BINARIES))
 images: $(addprefix image-,$(APP_BINARIES))
 
 $(addprefix binary-,$(APP_BINARIES)): binary-%:
-	$(GO) build -mod=readonly -trimpath -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
+	$(GO) build -mod=readonly -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
 
 $(addprefix image-,$(APP_BINARIES)): image-%:
 	docker build --build-arg APP=$* --tag "$(IMAGE_PREFIX)/$*:$(IMAGE_TAG)" --file deploy/app/Dockerfile .
+
+# A local release build with nothing pushed (ADR 0037, plan R3.8): `goreleaser release --snapshot --clean` with the
+# values of scripts/buildversion, then scripts/release-verify.sh. IMAGE_TAG_1 to IMAGE_TAG_4 are the four words of
+# IMAGE_TAGS and are always set (empty when unused; GoReleaser drops an empty tag). On a dirty tree IMAGE_TAGS is
+# empty (ADR 0037, decision 14), and only this target gives IMAGE_TAG_1 a local fallback: VERSION with + as -.
+# Without syft on PATH the SBOMs are skipped. Without goreleaser on PATH the pinned version is run with go run.
+# Needs Docker and bash (git bash on Windows).
+GORELEASER_VERSION ?= v2.20.3
+# The environment GoReleaser reads (.goreleaser.yaml), shared by release-snapshot and release-check.
+RELEASE_ENV = export VERSION='$(VERSION)' COMMIT='$(COMMIT)' TREE_STATE='$(TREE_STATE)' DATE='$(DATE)' IMAGE_TAG_1='$(if $(strip $(IMAGE_TAGS)),$(word 1,$(IMAGE_TAGS)),$(subst +,-,$(VERSION)))' IMAGE_TAG_2='$(word 2,$(IMAGE_TAGS))' IMAGE_TAG_3='$(word 3,$(IMAGE_TAGS))' IMAGE_TAG_4='$(word 4,$(IMAGE_TAGS))'
+# Prints the values of RELEASE_ENV, one NAME=value line each; scripts/release-env_test.sh compares them with
+# `scripts/release-env.sh snapshot`, which gives the same values by the same mapping (plan R5.0).
+.PHONY: release-env-print
+release-env-print:
+	@set -e; \
+	$(RELEASE_ENV); \
+	printf '%s=%s\n' VERSION "$$VERSION" COMMIT "$$COMMIT" TREE_STATE "$$TREE_STATE" DATE "$$DATE" IMAGE_TAG_1 "$$IMAGE_TAG_1" IMAGE_TAG_2 "$$IMAGE_TAG_2" IMAGE_TAG_3 "$$IMAGE_TAG_3" IMAGE_TAG_4 "$$IMAGE_TAG_4"
+
+# The tests of the release scripts (scripts/release-env.sh, scripts/release-preflight.sh). Needs bash, git, go and make.
+.PHONY: release-scripts-test
+release-scripts-test:
+	bash scripts/release-env_test.sh
+	bash scripts/release-preflight_test.sh
+	bash scripts/release-digests_test.sh
+	bash scripts/release-check-environment_test.sh
+	bash scripts/release-delete-draft_test.sh
+	bash scripts/release-sbom_test.sh
+	bash scripts/release-smoke_test.sh
+	bash scripts/release-promote_test.sh
+	bash scripts/snapshot-publish_test.sh
+	bash scripts/snapshot-charts_test.sh
+	bash scripts/snapshot-smoke_test.sh
+	bash scripts/install_test.sh
+
+# The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
+.PHONY: release-gate-test
+release-gate-test:
+	bash scripts/release-gate_test.sh
+
+# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result (CI job test).
+.PHONY: release-crossbuild
+release-crossbuild:
+	bash scripts/release-crossbuild.sh
+
+
+# `goreleaser check` of .goreleaser.yaml with the same environment (plan R3.7). It can fail in a clone without a git remote.
+.PHONY: release-check
+release-check:
+	@set -e; \
+	$(RELEASE_ENV); \
+	if command -v goreleaser >/dev/null 2>&1; then \
+		goreleaser check; \
+	else \
+		$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) check; \
+	fi
+
+.PHONY: release-snapshot
+release-snapshot:
+	@set -e; \
+	$(RELEASE_ENV); \
+	echo "release-snapshot: VERSION=$$VERSION image tags: '$$IMAGE_TAG_1' '$$IMAGE_TAG_2' '$$IMAGE_TAG_3' '$$IMAGE_TAG_4'"; \
+	skip=""; sbom=1; \
+	if ! command -v syft >/dev/null 2>&1; then echo "release-snapshot: syft is not on PATH, skipping the SBOMs"; skip="--skip=sbom"; sbom=0; fi; \
+	if command -v goreleaser >/dev/null 2>&1; then \
+		goreleaser release --snapshot --clean $$skip; \
+	else \
+		$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean $$skip; \
+	fi; \
+	RELEASE_REQUIRE_SBOM=$$sbom bash scripts/release-verify.sh
 
 # On Windows Testcontainers does not find Docker reliably without being told: with DOCKER_HOST unset it falls back to a
 # search whose only Windows candidate is a rootless-socket lookup that always fails, and it reports that failure
@@ -44,12 +145,12 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/internal/dataplane/releasestore ./runtime/internal/dataplane/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/internal/dataplane/releasestore ./runtime/internal/dataplane/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
 # Install Robotelos with its two Helm charts on two kind clusters (control plane and prod data plane) and check it.
-# See deploy/helm/README.md. Needs Docker, kind, kubectl, helm and go.
+# See deploy/helm/README.md. Needs Docker, kind, kubectl, helm and go, and the images from `make release-snapshot`.
 # Lint and validate the Helm charts and check the separation of the namespaces; no cluster needed.
 helm-check:
 	scripts/helm-check.sh
@@ -229,7 +330,7 @@ test-telemetry:
 # Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
 # credentials, and ingress mTLS credentials. See features/local-development.md.
 test-substrate-e2e:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/controlplane/executions -run '^TestSubstrateExecutionEndToEnd$$' -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/dataplane -run '^TestSubstrateExecutionEndToEnd$$' -v
 
 vet:
 	$(GO) vet ./...

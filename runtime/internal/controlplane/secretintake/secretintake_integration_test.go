@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/mcpservers"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/models"
@@ -32,6 +31,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/secretintake"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/secretstore"
 	"github.com/robotelos/robotelos/runtime/internal/credentialseal"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
