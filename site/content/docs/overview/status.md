@@ -38,7 +38,7 @@ Robotelos gives you a working platform today. Here is what you can do with it.
 
 ## Practical notes
 
-- The built-in agent is a deterministic mock. It is ideal for trying things out, and it shows approvals in action. Serve your own agent with the Server SDK when you need real behaviour.
+- The built-in agent is a deterministic mock. It is ideal for trying things out, and it shows approvals in action. [Create your own agent](/docs/getting-started/create-your-first-agent/) in the console, with the command line or through Claude when you need real behaviour.
 - Access tokens are kept in a file you control. Use long, random values.
 - To invite someone to a group, share the conversation's ID with them. They accept the invitation from their own device.
 

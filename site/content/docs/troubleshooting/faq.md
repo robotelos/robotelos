@@ -22,7 +22,7 @@ PostgreSQL only. The integration tests use 17.6 and the `robotelos dev` containe
 
 ## Can I use my own agent or model?
 
-Yes. The built-in agent is a deterministic mock, good for trying approvals and transports. Serve your own agent with the [Server SDK](/docs/build/write-an-agent/). Model access through Genkit (Ollama and Azure) is experimental, and today allows one provider and one key per process.
+Yes. The built-in agent is a deterministic mock, good for trying approvals and transports. [Create your own agent](/docs/getting-started/create-your-first-agent/) in the console, on the command line or through Claude. Model access through Genkit (Ollama and Azure) is experimental, and today allows one provider and one key per process.
 
 ## Which transports and languages are supported?
 

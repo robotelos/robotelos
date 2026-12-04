@@ -1,7 +1,7 @@
 ---
 title: "Production notes"
 description: "A checklist to work through before you expose a gateway or a control plane to other people, with what is not ready yet."
-weight: 4
+weight: 5
 ---
 
 The Quickstart gets an instance running on your machine. Before other people depend on one, work through this list. Each item says why it matters and where the details are.

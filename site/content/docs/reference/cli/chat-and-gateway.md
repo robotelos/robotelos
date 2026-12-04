@@ -23,5 +23,5 @@ The gateway runs the conversation protocol on PostgreSQL. It takes no flags; it 
 
 ## Next steps
 
-- [Chat from a terminal](/docs/build/examples/cli/)
+- [Chat from a terminal](/docs/getting-started/chat-from-a-terminal/)
 - [Gateway configuration](/docs/reference/gateway-configuration/)

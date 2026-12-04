@@ -40,7 +40,7 @@ When the link drops, the client subscribes again with the cursor it saved. If th
 
 {{< diagram name="reconnect-flow" caption="A client that falls behind resumes from its cursor. When the cursor can no longer be served, it subscribes again from a snapshot." >}}
 
-The reasons are explicit. The cursor may be older than the server keeps, the journal may have been rebuilt (a new epoch), or the person may have been removed from the conversation, in which case the stream simply ends for them. The Go client automates this: after every batch it saves its view, and on a gap or a resnapshot it throws the position away and starts over.
+The reasons are explicit. The cursor may be older than the server keeps, the journal may have been rebuilt (a new epoch), or the person may have been removed from the conversation, in which case the stream simply ends for them. A client library does the bookkeeping: after every batch it saves its view, and on a gap or a resnapshot it throws the position away and starts over.
 
 A slow client is handled the same way. Its queue is bounded. When it overflows, the client stops reading and resumes later from its last checkpoint, and the server has kept the events, so nothing is lost. We test this by subscribing a client with a queue of four places, sending twenty messages and the twenty replies to them, and not reading anything. The queue overflows. The client then resubscribes from its checkpoint and reads on. The test checks every position it receives: each must be exactly one more than the one before, so there is no repeat and no gap.
 
