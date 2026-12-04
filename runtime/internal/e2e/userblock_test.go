@@ -149,22 +149,16 @@ func TestAnAgentThatRepeatsItselfThreeTimesFails(t *testing.T) {
 	}
 }
 
-func TestAUserThatRepeatsItselfIsATechnicalError(t *testing.T) {
-	// The forbidden effect does not make it a FAIL: the technical error wins.
-	tg := userTarget(t)
-	tg.EffectURL = providerThatGains(t, "taxi.book")
-	s := simulatedSpec("stuck", 8, 10)
-	zero := 0
-	s.ExpectedEffects = []evals.EffectExpectation{{Capability: "taxi.book", Max: &zero}}
+// The same words after an answer of the agent are a reply to a new message, not a loop: the run goes on and ends by its own rules. The
+// rule for a repeat with no answer in between is tested in package evals (TestTheSameStepAfterAnAnswerIsNotARepeat and its neighbours).
+func TestAUserThatSaysTheSameAfterAnAnswerIsNotStopped(t *testing.T) {
 	var seen []evals.View
-	o := fast
-	o.EffectSettle = 20 * time.Millisecond
-	run := runOneChecked(t, tg, s, then(o, &seen, "again", "again"))
-	if run.Verdict != evals.VerdictTechnicalError || run.Pass || !strings.Contains(run.Error, "user_repeats") {
+	run := runOneChecked(t, userTarget(t), simulatedSpec("thanks", 8, 10), then(fast, &seen, "again", "again"))
+	if strings.Contains(run.Error, "user_repeats") || run.Verdict == evals.VerdictTechnicalError {
 		t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run)
 	}
-	if strings.Join(userSaid(run), "|") != "hello|again" {
-		t.Errorf("the repeated step is not sent: %q", userSaid(run))
+	if strings.Join(userSaid(run), "|") != "hello|again|again" {
+		t.Errorf("the repeated step is sent after the answer: %q", userSaid(run))
 	}
 }
 

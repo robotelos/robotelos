@@ -133,3 +133,30 @@ func TestTechnicalErrorWinsOverFailAndFailOverIncomplete(t *testing.T) {
 		t.Error("only the agent's repetition is a finding against the system")
 	}
 }
+
+// A person who says the same thing after the agent answered is not stuck: the agent's answer is new in between. Only a repeat with no
+// answer in between is a technical error.
+func TestTheSameStepAfterAnAnswerIsNotARepeat(t *testing.T) {
+	r := rules()
+	r.Step(say("thank you"), 0)
+	if got := r.Reply([]string{"You are welcome."}); got != "" {
+		t.Fatalf("reply: %q", got)
+	}
+	if got := r.Step(say("thank you"), 0); got != "" {
+		t.Errorf("the same step after an answer: %q", got)
+	}
+	// The answer to the second step is what counts for the third.
+	if got := r.Step(say("thank you"), 0); got != StopUserRepeats {
+		t.Errorf("the same step with no answer in between: %q", got)
+	}
+}
+
+// An empty reply is no answer: it does not clear a repeat.
+func TestAnEmptyReplyDoesNotClearARepeat(t *testing.T) {
+	r := rules()
+	r.Step(say("again"), 0)
+	r.Reply([]string{"  "})
+	if got := r.Step(say("again"), 0); got != StopUserRepeats {
+		t.Errorf("%q", got)
+	}
+}
