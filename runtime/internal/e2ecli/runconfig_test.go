@@ -455,7 +455,7 @@ func TestADotSlashEntryOfTheFileStaysAFileInTheCurrentFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := personaList(fs.Lookup(flagPersona).Value.String())
-	if len(entries) != 2 || isAccountEntry(entries[0]) || !isAccountEntry(entries[1]) {
+	if len(entries) != 2 || filepath.ToSlash(entries[0]) != "./account:x" || !isAccountEntry(entries[1]) {
 		t.Errorf("entries %q: want the first as a file and the second as an account entry", entries)
 	}
 }
