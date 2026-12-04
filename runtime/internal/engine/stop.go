@@ -6,6 +6,8 @@ package engine
 import (
 	"context"
 	"strings"
+
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // Why a run stopped by itself, as the person is told. The words are the narrator's
@@ -46,7 +48,7 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 		}
 		e.tel.stopReport(ctx, why)
 		return true, e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
-	case rep.State == "AUTHORIZED" || rep.State == "DISPATCHING" || rep.State == "UNKNOWN":
+	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
 	if why == stopDeclined || why == stopExpired {

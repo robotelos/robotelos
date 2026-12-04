@@ -22,10 +22,7 @@ import (
 // a dispatch was recorded, so process gives the claim back after every call; a commit that bumps
 // no fact sequence goes on in this pass, because the release would leave the run without a wake.
 func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
-	view := steps.Ledger{}
-	for _, o := range orderedOps(st) {
-		view.Ops = append(view.Ops, steps.Op{Key: o.Key, Capability: o.Capability, State: o.State, Attempt: o.Attempt, Result: o.Result})
-	}
+	view := reactView(st)
 	// A run whose answer was posted is done whatever its agent is now: the release reaches only
 	// tool calls, so the decision needs none, and a refusal that arrives now changes nothing.
 	if _, done := react.Next(view, react.Spec{}).(steps.Done); done {
@@ -36,8 +33,8 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	// pauses a run whose answer went out. Sending gives the claim back (D3); settling by evidence
 	// goes on in this pass. An unfinished model step still waits for admission.
 	for _, o := range orderedOps(st) {
-		if o.Capability == steps.CapModelStep {
-			continue
+		if o.Capability == steps.CapModelStep || (o.Capability == steps.ToolKindMCP && o.State == steps.StateAuthorized) {
+			continue // a model step or a tool call is sent only after the agent is admitted
 		}
 		switch o.State {
 		case steps.StateAuthorized:
@@ -89,8 +86,9 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 		return true, e.createReactOp(ctx, st, op{Key: req.Key, Kind: "capability", Capability: steps.CapSay, Input: in}, "answer")
 	case steps.Stop:
 		return e.stopReact(ctx, st, req.Why, req.Why, req.Code)
+	case steps.Invoke:
+		return e.invokeTool(ctx, st, req, *agent.React)
 	default:
-		// A tool call is not carried out yet: the run stops and nothing is sent.
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}
 }
@@ -112,7 +110,7 @@ type settled struct {
 func settledBefore(st *runState) []settled {
 	out := []settled{}
 	for _, o := range orderedOps(st) {
-		if o.State == steps.StateSucceeded && strings.HasPrefix(o.Key, "m") {
+		if (o.State == steps.StateSucceeded && strings.HasPrefix(o.Key, "m")) || neverSent(o) {
 			out = append(out, settled{OpKey: o.Key, ResultDigest: o.ResultDigest})
 		}
 	}
@@ -129,7 +127,27 @@ func (e *Engine) complete(ctx context.Context, st *runState) error {
 	})
 	if err == nil {
 		e.runEnded(ctx, st, "completed")
+		if forcedFinalAnswered(st) {
+			e.tel.reactStop(ctx, stopFinalForced)
+		}
 		e.logReact(ctx, st.ID, "", "completed", "")
 	}
 	return err
+}
+
+// reactView is the ledger react.Next decides from. A model step carries the final flag frozen in
+// its stored input; an input that cannot be read leaves the flag false.
+func reactView(st *runState) steps.Ledger {
+	view := steps.Ledger{}
+	for _, o := range orderedOps(st) {
+		v := steps.Op{Key: o.Key, Capability: o.Capability, State: o.State, Attempt: o.Attempt, Result: o.Result}
+		if o.Capability == steps.CapModelStep {
+			var in stepInput
+			if json.Unmarshal(o.Input, &in) == nil {
+				v.Final = in.Final
+			}
+		}
+		view.Ops = append(view.Ops, v)
+	}
+	return view
 }

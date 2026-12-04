@@ -105,8 +105,8 @@ func TestReActReturnsToolRequestsWithoutRunningThemAndFeedsRecordedResultsBack(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Text != "" || len(first.Requests) != 1 {
-		t.Fatalf("first result = %+v, want one tool request and no final text", first)
+	if first.Text != "Looking that up." || len(first.Requests) != 1 {
+		t.Fatalf("first result = %+v, want one tool request and the text said with it", first)
 	}
 	call := first.Requests[0]
 	if call.CallID == "" || call.ToolID != tool.ID || call.Name != tool.Name || string(call.Input) != `{"city":"Berlin"}` {

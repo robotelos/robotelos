@@ -22,7 +22,22 @@ func TestNormalizeToolResponseRejectsDuplicateProviderCallIDs(t *testing.T) {
 	response := &ai.ModelResponse{Message: &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{
 		ai.NewTextPart("intermediate text"), request(), request(),
 	}}}
-	if _, err := model.normalizeToolResponse(response, toolByName, 0); err == nil {
+	if _, err := model.normalizeToolResponse(response, toolStep{toolByName: toolByName}); err == nil {
 		t.Fatal("duplicate provider call ids were accepted")
+	}
+}
+
+func TestWithoutToolsARequestWithoutProviderIdGetsTheRoundAndIndexId(t *testing.T) {
+	model := &Models{}
+	response := &ai.ModelResponse{Message: &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{
+		ai.NewToolRequestPart(&ai.ToolRequest{Name: "anything", Input: map[string]any{"a": 1}}),
+		ai.NewToolRequestPart(&ai.ToolRequest{Name: "other", Ref: "provider-1"}),
+	}}}
+	got, err := model.normalizeToolResponse(response, toolStep{noTools: true, round: 4})
+	if err != nil || len(got.Requests) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got.Requests[0].CallID != "tool-call-4-0" || got.Requests[1].CallID != "provider-1" || string(got.Requests[0].Input) != `{"a":1}` {
+		t.Errorf("%+v", got.Requests)
 	}
 }

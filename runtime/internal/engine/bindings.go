@@ -10,6 +10,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // resolveBindings puts into the input of a step the outputs that the steps it is bound to have recorded. The plan holds the reference
@@ -37,7 +38,7 @@ func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMes
 	for _, field := range names {
 		b := step.Bindings[field]
 		producer, ok := st.Ops[opKeyFor(st.Plan, b.Step)]
-		if !ok || producer.State != "SUCCEEDED" {
+		if !ok || producer.State != steps.StateSucceeded {
 			return nil, fmt.Errorf("step %q needs %s.%s for %s, and %s has not succeeded", stepKey, b.Step, b.Output, field, b.Step)
 		}
 		var result map[string]json.RawMessage
