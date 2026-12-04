@@ -15,6 +15,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/pflag"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/client/promptpatch"
@@ -449,4 +451,18 @@ func buildPromptDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			return err
 		}, nil
 	}
+}
+
+// readProtoJSONFile reads a protobuf message from a JSON file with the JSON names (displayName) or the proto names
+// (display_name). Unlike readJSONFile it refuses a key the message does not have, so a misspelled field is not
+// silently dropped.
+func readProtoJSONFile(path string, into proto.Message) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	if err := protojson.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%s is not valid %s JSON: %w", path, into.ProtoReflect().Descriptor().Name(), err)
+	}
+	return nil
 }
