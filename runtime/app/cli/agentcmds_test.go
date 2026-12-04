@@ -412,21 +412,25 @@ func TestApplyAgentCreatesOnlyWhenTheAgentIsAbsent(t *testing.T) {
 		listNone    bool
 		wantCreates int
 		wantErr     string
+		wantOut     string
 	}{
 		"an unrelated error that says was not found": {listErr: status.Error(codes.Internal, "the model was not found upstream"), wantErr: "the model was not found upstream"},
 		"an unrelated error without the phrase":      {listErr: status.Error(codes.Unavailable, "backend down"), wantErr: "backend down"},
-		"no agent of that name":                      {listNone: true, wantCreates: 1},
+		"no agent of that name":                      {listNone: true, wantCreates: 1, wantOut: "agent/support created"},
 		"the agent exists":                           {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newCLIEnv(t)
 			e.agents.listErr, e.agents.listNone = c.listErr, c.listNone
-			_, stderr, err := e.run("apply", "-f", writeFile(t, "agent.yaml", manifest), "--account", "a1")
+			stdout, stderr, err := e.run("apply", "-f", writeFile(t, "agent.yaml", manifest), "--account", "a1")
 			switch {
 			case c.wantErr == "" && err != nil:
 				t.Fatalf("%v (%s)", err, stderr)
 			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
 				t.Fatalf("err = %v, want it to contain %q", err, c.wantErr)
+			}
+			if c.wantOut != "" && !strings.Contains(stdout, c.wantOut) {
+				t.Errorf("output = %q, want it to contain %q", stdout, c.wantOut)
 			}
 			if got := createCalls(e.agents.snapshot()); got != c.wantCreates {
 				t.Errorf("CreateAgent calls = %d, want %d: %v", got, c.wantCreates, e.agents.snapshot())
