@@ -59,26 +59,21 @@ When a worker with a newer claim finds a capability call in `DISPATCHING`, it ma
 2. **No evidence, and the capability is declared retry-safe.** The row returns to `AUTHORIZED` and is sent again under the same key.
 3. **No evidence, and it is not retry-safe.** The engine stops the run with the reason `unknown_outcome` and leaves the decision to a person. It does not guess.
 
-Retry safety and the meaning of success are declared by the capability, next to its input schema:
+Each capability declares two things next to its input format. The first is whether a repeat is safe. For the restaurant, that is a promise by the capability's author that the provider honors the key, so a second request returns the same reservation instead of a second one. The second is what counts as success. For a table, the result counts as the promised effect only when its status is "confirmed". A reply that is well formed but says "pending" does not release anything that waits behind it.
 
-```go
-func restaurantReserve() taskplanner.CapabilityDef {
-	return taskplanner.CapabilityDef{
-		ID: "restaurant.reserve", Version: "1",
-		InputSchema: /* date, time, party_size, restaurant_name; additionalProperties: false */,
-		Outputs:     []string{"status", "reservation_id"},
-		RetrySafe:   true,
-		Kind:        taskplanner.KindAction,
-		Outcome:     &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-	}
-}
-```
-
-`RetrySafe: true` is a promise by the capability's author that the provider honors the key, so a repeat returns the same reservation. `Outcome` says the result counts as the promised effect only when `status` equals `"confirmed"`. Adapters that implement the typed outcome interface return evidence instead of a bare error, and the engine is strict about it: applied evidence wins over a transport error that came with it, and a malformed or ambiguous outcome never claims success. It becomes `UNKNOWN`.
+Adapters can also return evidence instead of a bare error, and the engine is strict about it. If the evidence says the request was applied, that wins over a transport error that came with it. If the evidence is malformed or ambiguous, it never claims success. The row becomes `UNKNOWN`.
 
 ## How we test it
 
-The tests kill processes. `TestEngineProcessKilledAfterTheProviderActed` starts an engine as a separate process, waits until the test restaurant has booked the table, and kills the process with `SIGKILL` before it records the result. Nothing survives in memory. A second engine takes the run when the lease expires, finds the row in `DISPATCHING` and resolves it from the provider's evidence. The test asserts one booking and one provider call: unknown was settled by evidence, not by sending again. Test hooks stop the engine between "the intent is committed" and "the provider was called", and between "the provider was called" and "the result is recorded". Those are the two gaps a recovery design has to survive. The test code is in [fault_test.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/scenarios/fault_test.go) and the engine in [engine.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/engine/engine.go).
+The tests kill processes, because a mock cannot show you the gap. One test follows these steps:
+
+1. It starts the engine as a separate operating-system process, so nothing is shared in memory.
+2. It sends a table request and waits until the test restaurant has actually booked the table.
+3. It kills the process at that moment with `SIGKILL`, before the engine can record the result.
+4. A second engine takes over the run when the first one's lease runs out. It finds the row still in `DISPATCHING` and asks the restaurant about the key.
+5. The test then checks two numbers: exactly one booking exists, and the restaurant was called exactly once. That shows the unknown outcome was settled by evidence, not by sending again.
+
+The engine has two hooks for such tests. One stops it after the intent is committed and before the provider is called. The other stops it after the provider was called and before the result is recorded. Those are the two gaps a recovery design has to survive.
 
 ## What this does not solve
 

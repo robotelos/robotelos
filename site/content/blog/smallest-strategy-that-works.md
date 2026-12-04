@@ -20,20 +20,18 @@ This article gives a way to choose that I use for Robotelos: protect the effects
 
 Before you compare strategies, give each the same facts, the same capabilities, the same permission rules and the same recovery. If a lost reply can lead to a second reservation, fix dispatch and reconciliation first. No planner settles what a restaurant did, and a ReAct agent that asks again has the same problem as a planner that retries.
 
-Robotelos puts this layer in the engine, and a strategy is only a way of deciding the next step. A run's strategy is a field of its request: empty for a goal and plan, `react` for a ReAct run. A ReAct strategy is in development on the same foundation. It decides from a view of the operation ledger and returns a request, and the engine carries it out:
+Robotelos puts this layer in the engine, and a strategy is only a way of deciding the next step. A run's strategy is a setting of its request: a goal with a plan by default, or ReAct. A ReAct strategy is in development on the same foundation. It decides from a view of the operation ledger and returns a request, and the engine carries it out:
 
-```go
-// steps: the message set a strategy answers with, and the view of the ledger it decides from.
-type Ledger struct{ Ops []Op }   // key, capability, state, attempt, result
+A strategy never does I/O. It looks at a view of the operation ledger (each operation with its key, capability, state, attempt and result) and answers with exactly one of six things:
 
-// A strategy answers with one of these. It does no I/O.
-Model{}    // ask the model for step k
-Invoke{}   // run a tool
-Emit{}     // post the final answer
-Advance{}  // take an unfinished operation further
-Stop{}     // end the run with a report
-Done{}     // complete the run
-```
+- ask the model for the next step,
+- run a tool,
+- post the final answer,
+- take an unfinished operation further,
+- stop the run with a report,
+- or declare the run complete.
+
+The engine carries out the answer.
 
 Because every model call and tool call is an operation in the ledger, both strategies get the same record-before-acting rule, the same [fencing](/blog/fence-the-old-worker/), the same [reconciliation of unknown outcomes](/blog/unknown-is-not-failed/) and the same [approvals](/blog/approvals-that-cannot-go-stale/). The engine settles an unfinished dispatch before it asks the strategy anything, so a restart never makes the strategy repeat an effect. That is what makes a comparison fair: whatever differs in the results comes from how the next step was chosen.
 
