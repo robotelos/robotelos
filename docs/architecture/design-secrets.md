@@ -33,10 +33,11 @@ A **Secret** is an account-owned object per fleet and environment (ADR 0016 deci
 ```
 account KEK  (one per account: the file provider derives it from one master key with HKDF; OpenBao Transit or KMS holds a key per account and fleet)
   └─ wraps DEK (random, one per secret version)
-        └─ encrypts value (AES-256-GCM, AAD = account | environment | secret | version)
-data database: fleet_secret_versions(account, environment, secret, version, state, wrapped_dek, kek_id, kek_version, nonce, ciphertext, created_at)
+        └─ encrypts value (AES-256-GCM, AAD = label | format | account | environment | secret | version)
+data database: fleet_secret_versions(account, environment, secret, version, state, format_version, wrapped_dek, kek_id, kek_version, nonce, ciphertext, created_at)
 ```
 
+- **Envelope format.** `format_version` (smallint, default 1, `CHECK = 1`) names the layout of the row and of the AAD. The AAD is a fixed label, the format byte, then each of account, environment, secret and version behind a four byte length, so a change of layout fails a pinned test vector. `Open` refuses any other format, including 0, with `ErrUnsupportedFormat` before it calls the key provider.
 - **Per-account KEK, and what it does not give.** `Wrap(ctx, account, dek)` returns the wrapped key with the `kek_id` and `kek_version` of the key it used, and the store records those values per row. `Unwrap(ctx, account, kek_id, kek_version, wrapped)` refuses a key id that is not the account's. The file provider derives each account's KEK from one master key with HKDF-SHA256 (info `fleetsecrets-kek|<account>`), so a data key wrapped for account A does not unwrap for account B. Because every account key comes from the same master key, this cannot shred a single account: destroying one account's KEK needs a key per account in a key service (an OpenBao Transit key or a KMS key per account), which is the production path.
 - **Provider errors.** A provider reports an authentication failure (the wrapped key does not open, a key id that is not the account's, a KMS invalid-ciphertext) as `ErrOpen`, and an outage or an unreadable key as `ErrProvider`. `Open` keeps the two apart, so a caller can retry an outage and never treats it as a bad secret. A cancelled context wins over both.
 - **Primary key.** The key is (account, environment, secret, version); it would allow one version id under two secrets. The control plane allocates version ids globally unique (section 4), so this is accepted and not constrained again in the table.

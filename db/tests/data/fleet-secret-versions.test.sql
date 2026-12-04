@@ -7,7 +7,7 @@
 
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(21);
 
 -- Structure ------------------------------------------------------------------
 
@@ -58,6 +58,12 @@ SELECT throws_ok(
      VALUES ('00000000-0000-0000-0000-00000000aaa1', 'production', 'models/openai', '00000000-0000-0000-0000-0000000000b3',
              '\x01', 'file:test', 1, '\x000000000000000000000000', '\x02') $$,
   '23514', NULL, 'the environment is dev, stg or prod'
+);
+SELECT throws_ok(
+  $$ INSERT INTO fleet_secret_versions (account_id, environment, secret_id, version_id, format_version, wrapped_dek, kek_id, kek_version, nonce, ciphertext)
+     VALUES ('00000000-0000-0000-0000-00000000aaa1', 'dev', 'models/openai', '00000000-0000-0000-0000-0000000000b5',
+             2, '\x01', 'file:test', 1, '\x000000000000000000000000', '\x02') $$,
+  '23514', NULL, 'format_version 2 is refused'
 );
 SELECT throws_ok($$ SELECT count(*) FROM fleet_secret_versions $$, '42501', NULL, 'the intake cannot select');
 SELECT throws_ok($$ UPDATE fleet_secret_versions SET state = 'REVOKED' $$, '42501', NULL, 'the intake cannot update');

@@ -86,9 +86,9 @@ func (s *Store) Put(ctx context.Context, b Binding, value []byte) error {
 	}
 	return s.inAccount(ctx, b.AccountID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO fleet_secret_versions
-			(account_id, environment, secret_id, version_id, wrapped_dek, kek_id, kek_version, nonce, ciphertext)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			b.AccountID, b.Environment, b.SecretID, b.VersionID, env.WrappedDEK, env.KEKID, env.KEKVersion, env.Nonce, env.Ciphertext)
+			(account_id, environment, secret_id, version_id, format_version, wrapped_dek, kek_id, kek_version, nonce, ciphertext)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			b.AccountID, b.Environment, b.SecretID, b.VersionID, env.Format, env.WrappedDEK, env.KEKID, env.KEKVersion, env.Nonce, env.Ciphertext)
 		return mapPutError(err)
 	})
 }
@@ -123,10 +123,10 @@ func (s *Store) Open(ctx context.Context, b Binding) ([]byte, error) {
 		state string
 	)
 	err := s.inAccount(ctx, b.AccountID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT state, wrapped_dek, kek_id, kek_version, nonce, ciphertext FROM fleet_secret_versions
+		return tx.QueryRow(ctx, `SELECT state, format_version, wrapped_dek, kek_id, kek_version, nonce, ciphertext FROM fleet_secret_versions
 			WHERE account_id = $1 AND environment = $2 AND secret_id = $3 AND version_id = $4`,
 			b.AccountID, b.Environment, b.SecretID, b.VersionID).
-			Scan(&state, &env.WrappedDEK, &env.KEKID, &env.KEKVersion, &env.Nonce, &env.Ciphertext)
+			Scan(&state, &env.Format, &env.WrappedDEK, &env.KEKID, &env.KEKVersion, &env.Nonce, &env.Ciphertext)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

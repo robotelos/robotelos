@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS fleet_secret_versions (
     -- The primary key would allow one version id under two secrets; the allocator never does that, and this is accepted.
     version_id uuid NOT NULL,
     state text NOT NULL DEFAULT 'ACTIVE',
+    -- The envelope format, bound into the authenticated data. Only format 1 exists; a new format changes this check.
+    format_version smallint NOT NULL DEFAULT 1,
     wrapped_dek bytea NOT NULL,
     kek_id text NOT NULL,
     kek_version integer NOT NULL,
@@ -62,6 +64,7 @@ CREATE TABLE IF NOT EXISTS fleet_secret_versions (
     CONSTRAINT fleet_secret_versions_environment CHECK (environment IN ('dev', 'stg', 'prod')),
     CONSTRAINT fleet_secret_versions_secret_id CHECK (length(secret_id) BETWEEN 1 AND 255),
     CONSTRAINT fleet_secret_versions_state CHECK (state IN ('ACTIVE', 'REVOKED')),
+    CONSTRAINT fleet_secret_versions_format_version CHECK (format_version = 1),
     CONSTRAINT fleet_secret_versions_kek_version CHECK (kek_version > 0),
     CONSTRAINT fleet_secret_versions_nonce CHECK (length(nonce) = 12)
 );

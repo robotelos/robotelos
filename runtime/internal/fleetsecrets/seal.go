@@ -22,11 +22,17 @@ var (
 	// ErrProvider means the key provider failed for a reason that is not an authentication failure: an outage, an
 	// unreadable key, a refused call. The secret may well open once the provider works again.
 	ErrProvider = errors.New("the key provider failed")
+	// ErrUnsupportedFormat means the envelope is in a format this code does not know. It is returned before any
+	// call to the key provider.
+	ErrUnsupportedFormat = errors.New("the secret envelope format is not supported")
 )
 
 const (
 	dekLength   = 32
 	maxSecretID = 255
+	// formatV1 is the only envelope format: AES-256-GCM, a 12 byte nonce, the AAD of aadFor.
+	formatV1 = 1
+	aadLabel = "robotelos-fleet-secret\x00"
 )
 
 var uuidFormat = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -58,10 +64,15 @@ func (b Binding) Validate() error {
 	return nil
 }
 
-// aad is the authenticated data: every field behind a four byte length, so two different tuples never give the same
-// bytes, whatever characters a field holds.
-func aad(b Binding) []byte {
-	out := make([]byte, 0, 16+len(b.AccountID)+len(b.Environment)+len(b.SecretID)+len(b.VersionID))
+// aad is the authenticated data of the current format.
+func aad(b Binding) []byte { return aadFor(formatV1, b) }
+
+// aadFor is the authenticated data: a fixed domain label, the format byte, then every field behind a four byte
+// length, so two different tuples never give the same bytes, whatever characters a field holds.
+func aadFor(format byte, b Binding) []byte {
+	out := make([]byte, 0, len(aadLabel)+17+len(b.AccountID)+len(b.Environment)+len(b.SecretID)+len(b.VersionID))
+	out = append(out, aadLabel...)
+	out = append(out, format)
 	for _, f := range []string{b.AccountID, b.Environment, b.SecretID, b.VersionID} {
 		out = binary.BigEndian.AppendUint32(out, uint32(len(f)))
 		out = append(out, f...)
@@ -71,6 +82,7 @@ func aad(b Binding) []byte {
 
 // Envelope is what the database holds for one version.
 type Envelope struct {
+	Format     int // 1 is the only known format
 	KEKID      string
 	KEKVersion int
 	WrappedDEK []byte
@@ -140,7 +152,7 @@ func Seal(ctx context.Context, kp KeyProvider, b Binding, value []byte) (Envelop
 	if kekID == "" || ver < 1 || len(wrapped) == 0 {
 		return Envelope{}, fmt.Errorf("%w: wrap the data key: the provider returned no key id, version or wrapped key", ErrProvider)
 	}
-	return Envelope{KEKID: kekID, KEKVersion: ver, WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, value, aad(b))}, nil
+	return Envelope{Format: formatV1, KEKID: kekID, KEKVersion: ver, WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, value, aad(b))}, nil
 }
 
 // Open decrypts an envelope for the binding. A key or ciphertext that does not authenticate is ErrOpen: the caller
@@ -152,6 +164,9 @@ func Open(ctx context.Context, kp KeyProvider, b Binding, e Envelope) ([]byte, e
 	}
 	if err := b.Validate(); err != nil {
 		return nil, err
+	}
+	if e.Format != formatV1 {
+		return nil, fmt.Errorf("%w: format %d", ErrUnsupportedFormat, e.Format)
 	}
 	dek, err := kp.Unwrap(ctx, b.AccountID, e.KEKID, e.KEKVersion, e.WrappedDEK)
 	if err != nil {

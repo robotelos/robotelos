@@ -88,11 +88,11 @@ func TestOpenRefusesTampering(t *testing.T) {
 	p, env := mustSeal(t)
 	flip := func(b []byte) []byte { c := bytes.Clone(b); c[0] ^= 1; return c }
 	for name, e := range map[string]Envelope{
-		"ciphertext":  {KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: env.Nonce, Ciphertext: flip(env.Ciphertext)},
-		"nonce":       {KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: flip(env.Nonce), Ciphertext: env.Ciphertext},
-		"wrapped":     {KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: flip(env.WrappedDEK), Nonce: env.Nonce, Ciphertext: env.Ciphertext},
-		"short nonce": {KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: env.Nonce[:3], Ciphertext: env.Ciphertext},
-		"empty":       {},
+		"ciphertext":  {Format: 1, KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: env.Nonce, Ciphertext: flip(env.Ciphertext)},
+		"nonce":       {Format: 1, KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: flip(env.Nonce), Ciphertext: env.Ciphertext},
+		"wrapped":     {Format: 1, KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: flip(env.WrappedDEK), Nonce: env.Nonce, Ciphertext: env.Ciphertext},
+		"short nonce": {Format: 1, KEKID: env.KEKID, KEKVersion: env.KEKVersion, WrappedDEK: env.WrappedDEK, Nonce: env.Nonce[:3], Ciphertext: env.Ciphertext},
+		"empty":       {Format: 1},
 	} {
 		if _, err := Open(context.Background(), p, testBinding(), e); !errors.Is(err, ErrOpen) {
 			t.Errorf("tampered %s must fail with ErrOpen, got %v", name, err)
@@ -280,5 +280,65 @@ func TestSealRecordsTheKEKTheProviderReturned(t *testing.T) {
 	}
 	if _, err := Open(context.Background(), p, b, a); !errors.Is(err, ErrOpen) {
 		t.Fatalf("a row moved to another account must be ErrOpen, got %v", err)
+	}
+}
+
+// countingProvider counts Unwrap calls on top of a real provider.
+type countingProvider struct {
+	KeyProvider
+	unwraps int
+}
+
+func (c *countingProvider) Unwrap(ctx context.Context, account, kekID string, ver int, wrapped []byte) ([]byte, error) {
+	c.unwraps++
+	return c.KeyProvider.Unwrap(ctx, account, kekID, ver, wrapped)
+}
+
+func TestSealSetsFormatOne(t *testing.T) {
+	_, env := mustSeal(t)
+	if env.Format != 1 {
+		t.Fatalf("format = %d, want 1", env.Format)
+	}
+}
+
+// An envelope in a format this code does not know is refused before any provider call.
+func TestOpenRefusesAnUnknownFormatWithoutCallingTheProvider(t *testing.T) {
+	p, env := mustSeal(t)
+	for _, format := range []int{0, 2, -1} {
+		cp := &countingProvider{KeyProvider: p}
+		bad := env
+		bad.Format = format
+		_, err := Open(context.Background(), cp, testBinding(), bad)
+		if !errors.Is(err, ErrUnsupportedFormat) || errors.Is(err, ErrProvider) || errors.Is(err, ErrOpen) {
+			t.Fatalf("format %d: want ErrUnsupportedFormat only, got %v", format, err)
+		}
+		if cp.unwraps != 0 {
+			t.Fatalf("format %d: Unwrap was called %d times", format, cp.unwraps)
+		}
+	}
+	cp := &countingProvider{KeyProvider: p}
+	if _, err := Open(context.Background(), cp, testBinding(), env); err != nil || cp.unwraps != 1 {
+		t.Fatalf("format 1 must open with one Unwrap: err %v, unwraps %d", err, cp.unwraps)
+	}
+}
+
+// A change of the AAD layout makes every stored secret unreadable, so the bytes are pinned.
+func TestAADTestVector(t *testing.T) {
+	b := Binding{AccountID: acctA, Environment: "dev", SecretID: "models/openai", VersionID: verA}
+	want := []byte("robotelos-fleet-secret\x00" + "\x01" +
+		"\x00\x00\x00\x24" + acctA +
+		"\x00\x00\x00\x03" + "dev" +
+		"\x00\x00\x00\x0d" + "models/openai" +
+		"\x00\x00\x00\x24" + verA)
+	if got := aad(b); !bytes.Equal(got, want) {
+		t.Fatalf("aad layout changed:\n got %q\nwant %q", got, want)
+	}
+}
+
+// The format is part of the authenticated data: a different format byte does not authenticate.
+func TestAADBindsTheFormat(t *testing.T) {
+	b := testBinding()
+	if bytes.Equal(aadFor(1, b), aadFor(2, b)) {
+		t.Fatal("the format is not in the AAD")
 	}
 }
