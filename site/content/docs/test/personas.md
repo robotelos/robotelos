@@ -109,6 +109,25 @@ The last line is `N specs, M issues`. Exit code 0 means no issue, 1 means issues
 
 Set `$job` first to a directory that does not hold a job yet. See [Repeat, resume and compare](/docs/test/repeat-resume-compare/).
 
+### One persona from your account
+
+`--persona account:NAME` plays every spec with the persona of that exact name in your account. You do not save it to a file first. Create it once with `robotelos persona create` (see [below](#personas-and-mock-users-in-your-account)), then:
+
+```bash
+./robotelos test run runtime/internal/e2e/testdata/model-user \
+  --url http://127.0.0.1:8787 --agent concierge \
+  --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
+  --profile live --job-dir "$job" \
+  --user-model qwen3:8b --user-model-url http://127.0.0.1:11434 \
+  --persona account:hesitant
+```
+
+- The account is `--account ID`, else your active account (`robotelos account use`). With neither, the command exits with 2.
+- The name must match exactly, including case. If two personas of that name are visible to you (a team one and a personal one), the command refuses and exits with 2. Nothing is guessed.
+- A list can mix sources: `--persona account:hesitant,account:eager,as-written` (it needs `--job-dir`). A persona file whose name starts with `account:` is written `./account:x`. `robotelos-e2e` does not accept `account:` entries.
+- The persona is read once, before the target is contacted. The job keeps a copy of it, so `robotelos test resume` plays the same persona and does not need a login, even if someone edits the stored persona later. `test diff` treats an edited persona as a different persona and prints the version each side played.
+- A login problem (no login, expired session, untrusted certificate) is exit 2. A network error or timeout is exit 4. A cancel is exit 5.
+
 ### Compare personas in one run
 
 Give `--persona` a comma-separated list. Every spec then runs `--k` times with each entry. The entry `as-written` means each spec's own persona. Quote the list so that PowerShell passes one argument. Add this to the command above in place of the single file:
@@ -175,7 +194,7 @@ persona delete ACCOUNT_ID PERSONA_ID --yes [--expected-version N|--force]
 
 - A stored persona has the same fields as a persona file, plus a scope (`team` or `personal`) and a version.
 - A mock user is a synthetic identity: a `name`, a `user_id`, an `actor_kind` (`account_member` or `customer`), a scope and an optional linked sign-in user ID. It says who a test acts as. It is not a persona and it does not say how anyone speaks.
-- `robotelos test run` does not read stored personas or mock users. To use a stored persona in a run, save its fields to a file and pass the file with `--persona`.
+- `robotelos test run` reads stored personas with `--persona account:NAME`, as described above. It does not read mock users.
 
 ## If something goes wrong
 
@@ -186,6 +205,7 @@ persona delete ACCOUNT_ID PERSONA_ID --yes [--expected-version N|--force]
 
 ## Next steps
 
+- [Run config file](/docs/test/run-config/) to keep these flags in one file
 - [Repeat, resume and compare](/docs/test/repeat-resume-compare/)
 - [Reference](/docs/test/reference/)
 - [For agents](/docs/test/for-agents/)
