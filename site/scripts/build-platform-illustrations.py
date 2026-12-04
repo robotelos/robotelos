@@ -46,8 +46,8 @@ def tips_markup():
         w = min(w, W - 20)
         x = min(max(cx - w / 2, 10), W - 10 - w)
         y = top - 38 if top - 38 >= 8 else bot + 10
-        out += (f'<g class="tip" id="{SLUG}-t{n}"><rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="28" rx="8" fill="#0B1020" stroke="{VIOLET}" stroke-width="1.5"/>'
-                f'<text x="{x + w / 2:.0f}" y="{y + 18:.0f}" font-size="12.5" font-weight="500" fill="{TEXT}" text-anchor="middle">{tip}</text></g>')
+        out += (f'<g class="tip" id="{SLUG}-t{n}"><rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="28" rx="8" fill="#E8ECFF" stroke="{VIOLET}" stroke-width="1.5"/>'
+                f'<text x="{x + w / 2:.0f}" y="{y + 18:.0f}" font-size="12.5" font-weight="600" fill="#1E1B4B" text-anchor="middle">{tip}</text></g>')
         css += f".rx:has(#{SLUG}-h{n}:hover) #{SLUG}-t{n},.rx:has(#{SLUG}-h{n}:focus) #{SLUG}-t{n}{{opacity:1}}"
     return out, f"<style>{css}</style>" if css else ""
 
