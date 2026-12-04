@@ -81,8 +81,11 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'DISPATCHING' AND dispatch_epoch < 1`},
-		{"an Operation's idempotency key is not run id / operation key", `
-			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE idempotency_key <> run_id || '/' || op_key`},
+		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest)", `
+			SELECT o.run_id || '/' || o.op_key FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
+			WHERE o.idempotency_key <> CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
+				THEN r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12)
+				ELSE o.run_id || '/' || o.op_key END`},
 		{"a fact comes from an Operation that did not succeed (or does not exist)", `
 			SELECT f.scope_id || '/' || f.key || ' from ' || f.source FROM robotelos_facts f
 			WHERE f.source LIKE 'run_%/%' AND NOT EXISTS (
