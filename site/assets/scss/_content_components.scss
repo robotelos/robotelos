@@ -1389,3 +1389,15 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
   .venn .venn__focal-name { font-size: 26px; }
   .venn .vtip text { font-size: 16.5px; }
 }
+
+// Screenshots of the console (static/images/create-agent): a dark picture on a dark page needs an edge, a lift
+// and some air, or it blends into the background.
+img[src^="/images/create-agent/"] {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.5rem 0;
+  border: 1px solid $mk-rule-strong;
+  border-radius: 10px;
+  box-shadow: 0 0 0 5px rgba(165, 180, 252, 0.07), 0 14px 36px rgba(0, 0, 0, 0.55);
+}
