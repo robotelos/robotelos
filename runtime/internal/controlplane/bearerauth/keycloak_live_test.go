@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // TestRealKeycloakAccessToken checks the assumption the unit tests cannot: that a

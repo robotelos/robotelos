@@ -36,9 +36,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/secretstore"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // maxValueBytes is the most a credential may weigh, as the models' check also says; one more byte is read to tell.
