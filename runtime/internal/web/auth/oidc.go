@@ -284,9 +284,9 @@ func clearFlowCookies(w http.ResponseWriter, secure bool) {
 // redirectToNext sends the browser to next when it is a path on this site, and to "/" otherwise. The sign-in callback reads
 // next back from a cookie, which the browser can change, so it is checked again here, where it is used.
 func redirectToNext(w http.ResponseWriter, r *http.Request, next string) {
-	next = safeNextPath(next)
-	if strings.HasPrefix(next, "/") && !strings.HasPrefix(next, "//") && !strings.HasPrefix(next, "/\\") {
-		http.Redirect(w, r, next, http.StatusSeeOther)
+	target, err := url.Parse(safeNextPath(next))
+	if err == nil && target.Hostname() == "" && target.Scheme == "" && strings.HasPrefix(target.Path, "/") && !strings.HasPrefix(target.Path, "//") {
+		http.Redirect(w, r, target.String(), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
