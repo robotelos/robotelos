@@ -217,7 +217,11 @@ func TestTheDayAndTimeOfAValueAreInTheSchemaOnlyWhileADateIsAsked(t *testing.T) 
 	}{
 		{"nothing is asked", nil, []string{"field", "value"}},
 		{"no date is asked", []interaction.OpenField{{Field: "name"}}, []string{"field", "value"}},
-		{"a date is asked", []interaction.OpenField{{Field: "name"}, {Field: "at", Format: "date"}}, []string{"day", "field", "time", "value"}},
+		{"only a date is asked", []interaction.OpenField{{Field: "date", Format: "date"}}, []string{"day", "field", "value"}},
+		{"two dates are asked", []interaction.OpenField{{Field: "from", Format: "date"}, {Field: "to", Format: "date"}}, []string{"day", "field", "value"}},
+		{"a date beside a plain field", []interaction.OpenField{{Field: "name"}, {Field: "at", Format: "date"}}, []string{"day", "field", "time", "value"}},
+		{"a local date-time", []interaction.OpenField{{Field: "at", Format: "local-date-time"}}, []string{"day", "field", "time", "value"}},
+		{"a date and a local date-time", []interaction.OpenField{{Field: "d", Format: "date"}, {Field: "at", Format: "local-date-time"}}, []string{"day", "field", "time", "value"}},
 	} {
 		a := newAzure(t, interpretation)
 		m := openAzure(t, a, "", 0)
