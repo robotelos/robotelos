@@ -17,8 +17,8 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
 
-// fakeChannels records the requests of the channel spec-file tests. It is local to this file on purpose: the shared
-// Channels fake belongs to a separate change, so this file does not touch newCLIEnv.
+// fakeChannels records the requests of the channel spec-file tests through the client interface. The server-side fake
+// that runs through the in-process gRPC path is fakeChannelsServer (channelcmds_test.go, registered in newCLIEnv).
 type fakeChannels struct {
 	mu      sync.Mutex
 	creates []*controlplanev1.CreateChannelRequest
