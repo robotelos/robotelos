@@ -54,7 +54,7 @@ What you agreed changes when you change your mind, and only then. Where the mach
 
 ## What Robotelos is
 
-Robotelos is Apache-2.0 software that you run yourself, on PostgreSQL. It has a server side that holds conversations, runs and the ledger, and Go client and server SDKs. Your agent's tools are *capabilities*: each one declares its input format, what counts as success, whether a repeat is safe and whether it needs a person's yes. Today the built-in catalog declares them in code, and managing them as resources is planned. The engine and the goal strategy are experimental, so treat this as something to evaluate, not something to rely on yet.
+Robotelos is Apache-2.0 software that you run yourself, on PostgreSQL. It has a server side that holds conversations, runs and the ledger. You create and run agents through a web console, a command line or an MCP server that your coding agent can use. Your agent's tools are *capabilities*: each one declares its input format, what counts as success, whether a repeat is safe and whether it needs a person's yes. Today the built-in catalog declares them in code, and managing them as resources is planned. The engine and the goal strategy are experimental, so treat this as something to evaluate, not something to rely on yet.
 
 You could build these ideas yourself on a general durable-workflow engine such as Temporal, with idempotency keys and your own approval table. Robotelos packages the agent-specific parts: the unknown state, the approval bound to an exact action, and the split between a model's proposal and code's decision. I have not measured the two against each other.
 
