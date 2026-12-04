@@ -37,7 +37,7 @@ jobs:
         with:
           go-version: "1.27.4"
       - name: Fault proxy and protocol fault tests
-        run: go test -race -count="${COUNT}" ./faultkit/... ./protocol/e2e ./protocol/server/memstore
+        run: go test -race -count="${COUNT}" -timeout 40m ./faultkit/... ./protocol/e2e ./protocol/server/memstore
         env:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
