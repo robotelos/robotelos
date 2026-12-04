@@ -148,12 +148,13 @@ components:
     paths:
       - runtime/cmd/mcpmock
       - runtime/cmd/migrate
+      - runtime/internal/migratecmd
       - runtime/cmd/retention
       - runtime/internal/evalkit
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [rt-cli, rt-dataplane, rt-shared]
+    mayImport: [db, rt-cli, rt-dataplane, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
