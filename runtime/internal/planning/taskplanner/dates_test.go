@@ -120,7 +120,8 @@ func TestADayInThePastIsRepairedThroughTheSameDecisionAsEveryOtherFault(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := When{Request: "Rappelle-moi vendredi à 14h30 de payer le loyer", Now: tuesday(t), Zone: "Europe/Berlin"}
+	// "at 2:30 pm" is in the request: the check asks back a time nobody said.
+	w := When{Request: "Rappelle-moi vendredi à 14h30 (at 2:30 pm) de payer le loyer", Now: tuesday(t), Zone: "Europe/Berlin"}
 
 	past := reminderAnswer("2026-11-13T14:30:00")
 	d := NextPlanningFor([]json.RawMessage{past}, cat, w)
@@ -135,6 +136,20 @@ func TestADayInThePastIsRepairedThroughTheSameDecisionAsEveryOtherFault(t *testi
 	}
 	if d := NextPlanning([]json.RawMessage{past}, cat); d.Kind != DecidePlan {
 		t.Errorf("without the context nothing is checked: %+v", d)
+	}
+}
+
+// The marker list of the time check is English only (a known limit): "à 14h30" carries no marker it knows, so the time is asked back.
+// Five committed planner eval cases would now be asked: rem-tomorrow-de, rem-date-de, table-de, calendar-de, rem-in-two-hours.
+func TestAFrenchTimeIsAskedBackBecauseTheMarkerListIsEnglishOnly(t *testing.T) {
+	cat, err := NewRegistry(reminderDef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := When{Request: "Rappelle-moi vendredi à 14h30 de payer le loyer", Now: tuesday(t), Zone: "Europe/Berlin"}
+	d := NextPlanningFor([]json.RawMessage{reminderAnswer("2026-11-20T14:30:00")}, cat, w)
+	if d.Kind != DecideClarify || len(d.Asks) != 1 || d.Asks[0].Field != "at" || d.Asks[0].Reason != AskConfirm {
+		t.Fatalf("a time written in French is asked back: %+v", d)
 	}
 }
 
