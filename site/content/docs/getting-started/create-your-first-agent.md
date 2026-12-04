@@ -43,7 +43,9 @@ The console walks you through everything with forms. Click through the short tou
 
 3. **Add a model and a prompt** under *Resources*. For a model you choose the provider, the model id and, if the provider needs one, a credential. For a prompt you give it a name and write its content. The prompt is the instructions the agent starts from.
 
-   ![The prompt editor, with the instructions of a support agent typed in.](/images/create-agent/3-prompt.png)
+   ![The AI Models list with one model, its provider, model id and status.](/images/create-agent/3a-models.png)
+
+   ![The Prompts list with the support prompt, its scope and its version.](/images/create-agent/3-prompt.png)
 
 4. **Create the agent.** Under *Agents*, choose *Create agent*. A five-step wizard asks for the identity (a name in lowercase letters, digits and hyphens, a description, a scope and a category), the model, the prompt, optional skills, and then shows a review.
 
