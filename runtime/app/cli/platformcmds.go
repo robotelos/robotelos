@@ -289,6 +289,9 @@ const accountUsage = "account id; default: your active account (robotelos accoun
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// errAgentNotFound marks the error of agentOf for a name that no agent of the account has.
+var errAgentNotFound = errors.New("was not found in this account")
+
 // errNoActiveAccount is the user having no active account while no --account was given. robotelos test run maps it to a usage error.
 var errNoActiveAccount = errors.New("no account selected: pass --account or run `robotelos account use <account-id>`")
 
@@ -324,7 +327,7 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 			return a.GetId(), nil
 		}
 	}
-	return "", fmt.Errorf("agent %q was not found in this account", ref)
+	return "", fmt.Errorf("agent %q %w", ref, errAgentNotFound)
 }
 
 func versionArg(s string) (int32, error) {
