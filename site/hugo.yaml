@@ -120,7 +120,7 @@ menu:
     - name: "Console tour"
       parent: developers
       url: "/tour/#tour-console"
-      pre: "Eight screenshots, nothing to install"
+      pre: "Click through it, nothing to install"
       weight: 5
     - name: "API and protocol reference"
       parent: developers
