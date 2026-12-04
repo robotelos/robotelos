@@ -58,8 +58,8 @@ Usage page / MCP / CLI  ->  Usage service (checks the account)  ->  OpenMeter va
 
 ## 4. Open questions
 
-1. **Which user?** "User" can be the workspace member who uses the playground, or the end user who talks to an agent (a conversation participant). The data plane knows the participant, not the member. The answer decides what a user customer is.
-2. **Where does OpenMeter run?** One central instance for the control plane, or one per region. A central instance holds usage of all tenants; this needs an ADR about data protection (it holds account and user identifiers, no content).
+1. **Which user?** Answered 2026-12-04: both, by the audience chosen when a workspace is created (members or parties); see ADR 0038 point 8.
+2. **Where does OpenMeter run?** Answered 2026-12-04: the company that installs Robotelos operates it, one per installation (ADR 0038 point 10). Also found in the source: the self-hosted API puts every request into one default namespace, so tenants share one catalog and customer list and isolation is the control plane's.
 3. **Throughput.** Answered for one node: set `sink.minCommitCount` to 500 and `maxCommitWait` to 500 ms or less. Still to measure on a production-shaped deployment (several Kafka partitions, replicated ClickHouse) and with the forwarder's real event mix.
 4. **Stripe.** Check whether the Stripe app, Stripe invoicing and checkout are in the open-source build or only in Konnect.
 5. **Hard stop.** Decide whether a call must be refused at the limit (needs a pre-check and accepts overshoot) or only displayed.
