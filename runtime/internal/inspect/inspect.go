@@ -117,11 +117,13 @@ func (r Reader) Conversation(ctx context.Context, account, conversation string) 
 	if err := r.countOperations(ctx, tx, conversation, out); err != nil {
 		return nil, err
 	}
-	// A reminder belongs to the run that made it: its idempotency key starts with the run id.
+	// A reminder belongs to the conversation of the run that made it: its idempotency key starts with the run id (a step of a capability: with
+	// the id of the conversation, so that the same request in a later run is one reminder).
 	var reminders int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM robotelos_reminders m
-		 WHERE EXISTS (SELECT 1 FROM robotelos_engine_runs r WHERE r.conversation_id = $1 AND m.idempotency_key LIKE r.run_id || '/%')`, conversation).
+		 WHERE starts_with(m.idempotency_key, $1 || '/')
+		    OR EXISTS (SELECT 1 FROM robotelos_engine_runs r WHERE r.conversation_id = $1 AND m.idempotency_key LIKE r.run_id || '/%')`, conversation).
 		Scan(&reminders); err != nil {
 		return nil, fmt.Errorf("inspect: count reminders: %w", err)
 	}
