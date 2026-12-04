@@ -789,6 +789,13 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
     cursor: default;
   }
 
+  .xp-desc { opacity: 0; transition: opacity 0.2s ease; pointer-events: none; }
+  .xp .xp-part { outline: none; }
+  .xp .xp-part:hover .xp-desc,
+  .xp .xp-part:focus .xp-desc { opacity: 0.95; }
+  .xp:has(.xp-part:focus) .xp-part:not(:focus) { opacity: 0.38; }
+  .xp .xp-part:focus { transform: translateY(-8px); }
+
   @media (hover: hover) {
     .xp:has(.xp-part:hover) .xp-part:not(:hover) { opacity: 0.38; }
     .xp .xp-part:hover { transform: translateY(-8px); }
@@ -1330,3 +1337,44 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
 .band .solution-fit__col h3 { color: #0f172a !important; }
 .band .solution-fit__col li { color: #334155 !important; }
 .band .solution-found a { text-align: left; }
+
+// Inline diagrams keep a readable size on phones; the figure scrolls sideways.
+@media (max-width: 700px) {
+  .ds-picture--inline {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 14px;
+
+    > svg { min-width: 600px; }
+    > svg.rx--wide { min-width: 780px; }
+
+    &::after {
+      content: "Swipe sideways to see the whole diagram →";
+      display: block;
+      padding: 6px 4px 0;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+  }
+}
+
+// Venn: hover or focus a circle, overlap or the centre to read what it means.
+.venn .vx { cursor: pointer; outline: none; }
+.venn .vx__hit { fill: transparent; pointer-events: all; transition: fill 0.2s; }
+.venn .vx:hover .vx__hit,
+.venn .vx:focus .vx__hit { fill: rgba(129, 140, 248, 0.42); }
+.venn .vx--set:hover circle,
+.venn .vx--set:focus circle { fill: rgba(129, 140, 248, 0.16); stroke: rgba(165, 180, 252, 0.9); }
+.venn .vtip { opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.venn .vtip rect { fill: #e8ecff; stroke: #818cf8; stroke-width: 1.5; }
+.venn .vtip text { fill: #1e1b4b; font-size: 13.5px; font-weight: 600; text-anchor: middle; }
+.venn:has(#vx-a:hover) #vt-a, .venn:has(#vx-a:focus) #vt-a,
+.venn:has(#vx-b:hover) #vt-b, .venn:has(#vx-b:focus) #vt-b,
+.venn:has(#vx-c:hover) #vt-c, .venn:has(#vx-c:focus) #vt-c,
+.venn:has(#vx-ab:hover) #vt-ab, .venn:has(#vx-ab:focus) #vt-ab,
+.venn:has(#vx-ac:hover) #vt-ac, .venn:has(#vx-ac:focus) #vt-ac,
+.venn:has(#vx-bc:hover) #vt-bc, .venn:has(#vx-bc:focus) #vt-bc,
+.venn:has(#vx-f:hover) #vt-f, .venn:has(#vx-f:focus) #vt-f { opacity: 1; }
+.venn .venn__region, .venn .venn__set-label { pointer-events: none; }
+.feature-row__media, .dd-frame, .ds-picture--inline { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) { .xp .xp-desc { display: none; } }

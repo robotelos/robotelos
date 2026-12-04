@@ -55,7 +55,7 @@ def tips_markup():
 def svg(title, desc, body, defs=""):
     tips, tcss = tips_markup()
     g, a = f"{SLUG}-g", f"{SLUG}-a"
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" class="rx ds-illustration" viewBox="0 0 {W} {H_}" role="group" aria-label="{title}">'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" class="rx ds-illustration{' rx--wide' if W > 800 else ''}" viewBox="0 0 {W} {H_}" role="group" aria-label="{title}">'
             f'<title>{title}</title><desc>{desc}</desc>{STYLE}{tcss}'
             f'<defs><radialGradient id="{g}" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#1B2447"/><stop offset="1" stop-color="{BG}"/></radialGradient>'
             f'<marker id="{a}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9z" fill="{MUTED}"/></marker>{defs}</defs>'
