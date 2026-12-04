@@ -273,9 +273,51 @@ def enterprise():
     return svg("Internal enterprise agent platforms", "Several teams ship through one control plane to dev, production and edge fleets, with security applied throughout.", b)
 
 
+def architecture():
+    global W, H_
+    W, H_ = 960, 500
+    b = title("Two planes, replaceable parts at every edge", "Clients talk to the data plane. The control plane decides what should run.").replace('x="360"', 'x="480"')
+    clients = [("Web", "text and UI", 30), ("Mobile", "text and UI", 265), ("Voice", "media and events", 500), ("Other agents", "agent protocols", 735)]
+    for n, sub, x in clients:
+        b += H(box(x, 86, 195, 54, r=12, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(x + 97, 111, n, 15, TEXT, 700) + text(x + 97, 130, sub, 12, MUTED), f"{n}: a client of the same shared conversation", x + 97, 86, 140)
+        b += f'<path d="M{x + 97} 140 V156" stroke="{LINE}" stroke-width="2"/>'
+    b += f'<path d="M127 156 H832" stroke="{LINE}" stroke-width="2"/>' + line("M230 156 V208", MUTED)
+    # data plane
+    b += box(30, 178, 610, 296, r=18, stroke=TEAL, fill=TEAL + "0d", sw=1.6) + label(50, 200, "DATA PLANE · RUNTIME FLEET", TEAL)
+    layers = [("Connectivity and interaction", "protocol adapters · shared state · replay", 214, "Gateway role: one numbered stream per conversation"),
+              ("Goal and task orchestration", "planning · capabilities · delegation", 280, "Models propose; code validates and schedules"),
+              ("Durable engine and agent runtime", "execution state · harnesses · recovery", 346, "Engine role: leases, fences and the operation ledger"),
+              ("Execution providers", "processes · sandboxes · external services", 412, "Replaceable behind a small interface")]
+    for k, (n, sub, y, tp) in enumerate(layers):
+        hl = k == 2
+        b += H(box(50, y, 370, 52, r=12, stroke=TEAL if not hl else VIOLET, fill=PANEL if not hl else VIOLET + "26", sw=1.8) + text(235, y + 22, n, 14.5, TEXT, 700) + text(235, y + 40, sub, 11.5, MUTED), tp, 235, y, y + 52)
+        if k < 3:
+            b += line(f"M235 {y + 52} V{y + 66}", MUTED, False, True, 1.6)
+    b += H(box(450, 214, 170, 126, r=14, stroke=VIOLET, fill=VIOLET + "1a", sw=1.8) + text(535, 240, "Fleet Agent", 15, TEXT, 700)
+           + text(535, 264, "connects and registers", 12, MUTED) + text(535, 284, "receives desired state", 12, MUTED) + text(535, 304, "reconciles locally", 12, MUTED) + text(535, 324, "reports status", 12, MUTED),
+           "Only dials out, so it works behind a firewall", 535, 214, 340)
+    b += H(box(450, 360, 170, 104, r=14) + text(535, 388, "Local configuration", 13.5, TEXT, 700) + text(535, 412, "applied revisions", 12, MUTED) + text(535, 432, "runtime reads locally", 12, MUTED)
+           + f'<circle cx="535" cy="450" r="4" fill="{GREEN}" class="pulse"/>', "Keeps running its release when the link drops", 535, 360, 464)
+    b += line("M535 340 V358", MUTED, False, True, 1.6)
+    # control plane
+    b += box(690, 178, 240, 296, r=18, stroke=BLUE, fill=BLUE + "0d", sw=1.6) + label(710, 200, "CONTROL PLANE", BLUE)
+    cp = [("Management API", "CLI · UI · MCP", 214, "Reached by the web console, the CLI and an MCP server"),
+          ("Desired state", "definitions · versions", 280, "Versions are fixed and identified by a digest"),
+          ("Fleet coordination", "assignments · policies", 346, "Decides which fleet gets which release"),
+          ("Observed state", "health · applied revisions", 412, "What each fleet reports back")]
+    for n, sub, y, tp in cp:
+        b += H(box(710, y, 200, 52, r=12, stroke=BLUE, sw=1.8) + text(810, y + 22, n, 14.5, TEXT, 700) + text(810, y + 40, sub, 11.5, MUTED), tp, 810, y, y + 52)
+    b += line("M620 277 H688", BLUE, True, True, 2) + f'<path d="M688 277 L620 277" stroke="none"/>' + text(654, 266, "pull", 11, BLUE, 700)
+    b += f'<circle cx="654" cy="277" r="4" fill="{BLUE}" class="pulse"/>'
+    b += text(480, 492, "Own databases per plane · management traffic only crosses between them", 12.5, MUTED)
+    out = svg("Platform architecture", "Clients connect to the data plane of a runtime fleet, whose Fleet Agent pulls desired state from the control plane.", b)
+    W, H_ = 720, 440
+    return out
+
+
 for name, fn in [("durable-execution", durable), ("goal-orchestration", orchestrate), ("multi-client-sync", connect), ("distributed-fleets", fleets),
                  ("story-persistent-assistant", assistant), ("story-customer-journey", customer), ("story-voice-multimodal", voice),
-                 ("story-agentic-automation", automation), ("story-enterprise-platform", enterprise)]:
+                 ("story-agentic-automation", automation), ("story-enterprise-platform", enterprise), ("platform-architecture", architecture)]:
     SLUG = name
     TIPS.clear()
     with open(os.path.join(OUT, f"{name}-dark.svg"), "w") as f:
