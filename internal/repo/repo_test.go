@@ -4,8 +4,12 @@
 package repo
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -108,5 +112,52 @@ func TestFindRootReadsAModuleLineWithACommentOrQuotes(t *testing.T) {
 				t.Fatalf("root = %q, want %q", got, root)
 			}
 		})
+	}
+}
+
+// fatalTB records a Fatalf and stops the caller the way a real test does.
+type fatalTB struct {
+	testing.TB
+	msg string
+}
+
+func (f *fatalTB) Helper() {}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.msg = fmt.Sprintf(format, args...)
+	panic(f)
+}
+
+func TestPathFailsTheTestWhenTheRootIsUnknown(t *testing.T) {
+	savedDir, savedErr := startDir, startErr
+	t.Cleanup(func() {
+		startDir, startErr = savedDir, savedErr
+		once, rootPath, rootErr = sync.Once{}, "", nil
+	})
+	startDir, startErr = "", errors.New("no working directory")
+	once, rootPath, rootErr = sync.Once{}, "", nil
+
+	tb := &fatalTB{TB: t}
+	func() {
+		defer func() {
+			if r := recover(); r != tb {
+				t.Fatalf("recovered %v, want the Fatalf of the fake test", r)
+			}
+		}()
+		Path(tb, "db")
+	}()
+	if !strings.Contains(tb.msg, "no working directory") {
+		t.Fatalf("Fatalf message = %q, want the cause", tb.msg)
+	}
+}
+
+func TestFindRootReportsAGoModThatCannotBeRead(t *testing.T) {
+	root := t.TempDir()
+	// A directory named go.mod cannot be read as a file: the error must surface, not be skipped.
+	if err := os.MkdirAll(filepath.Join(root, "go.mod"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findRoot(root); err == nil {
+		t.Fatal("findRoot succeeded although go.mod is a directory")
 	}
 }
