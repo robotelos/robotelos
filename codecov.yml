@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Codecov settings. The number Codecov shows should match the gate in .testcoverage.yml, which does not
+# count generated code: the protobuf and gRPC-gateway packages are produced by `make generate` and are
+# checked for drift by `make generate-check`, not by tests.
+ignore:
+  - "**/*.pb.go"
+  - "**/*.pb.gw.go"
