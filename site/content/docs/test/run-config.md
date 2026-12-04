@@ -59,7 +59,8 @@ Order: argument, then environment variable, then file, then default.
 - A flag on the command line always wins over the file.
 - For the model user and the judge, the environment variables win over the file: `ROBOTELOS_E2E_USER_MODEL`, `ROBOTELOS_E2E_USER_MODEL_URL`, `ROBOTELOS_E2E_USER_PROMPT_FILE`, `ROBOTELOS_E2E_JUDGE_MODEL` and `ROBOTELOS_E2E_JUDGE_MODEL_URL`. The file value is skipped when the variable is not empty.
 - An empty string is the same as a missing key. A number is absent only when the key is missing, so `"seed": 0` is a seed.
-- A relative `prompt_file` and a relative persona path are relative to the folder of the config file, not to your working directory.
+- A relative `prompt_file` and a relative persona path are relative to the folder of the config file, not to your working directory. A relative persona path is refused when that folder has a comma in its name.
+- A `personas` entry can also be `account:NAME`. It is kept as written and read from your account, as in [Personas and mock users](/docs/test/personas/).
 
 ## What the file refuses
 

@@ -95,7 +95,7 @@ This page lists the facts of the scenario test commands. For steps, start with [
 | `--user-prompt-file` | empty | A UTF-8 file with behaviour rules in place of the built-in ones. Falls back to `ROBOTELOS_E2E_USER_PROMPT_FILE`. |
 | `--user-temperature` | `0` | Temperature of the model user, 0 to 2. Above 0 every repeat has its own seed. |
 | `--persona` | empty | A persona file for every spec, or a comma-separated list of files, `account:NAME` entries and `as-written`. A list needs `--job-dir`. See [Personas and mock users](/docs/test/personas/). |
-| `--account` | active account | The account ID that `account:NAME` personas are read from. |
+| `--account` | active account | The account ID that `account:NAME` personas are read from. Refused without an `account:` entry. |
 | `--config` | empty | A run config file that supplies recurring flags. See [Run config file](/docs/test/run-config/). `test resume` refuses it. |
 | `--judge-model` | empty | The Ollama model that judges specs with a `judge` criterion. Advisory. Falls back to `ROBOTELOS_E2E_JUDGE_MODEL`. |
 | `--judge-model-url` | empty | The address of that server, never the target. Falls back to `ROBOTELOS_E2E_JUDGE_MODEL_URL`. |
