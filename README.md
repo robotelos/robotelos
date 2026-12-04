@@ -142,6 +142,8 @@ irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1 
 & ([scriptblock]::Create((irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1))) -Version 0.1.0-rc.1
 ```
 
+The load test tool `robotelos-load` is a developer tool. It is not installed by the installers. Download `robotelos-load_<version>_<os>_<arch>` (tar.gz, zip for Windows) from the release page and check it against `checksums.txt` as above.
+
 The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\robotelos\bin` (Windows). They need no `sudo` and edit no shell profile, so add that directory to your `PATH` if it is not there.
 
 What the installer verifies:

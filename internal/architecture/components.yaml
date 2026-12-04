@@ -44,6 +44,9 @@ components:
   - name: protocol
     paths: [protocol]
     mayImport: [faultkit]
+  - name: load-main
+    paths: [protocol/cmd/robotelos-load]
+    mayImport: [protocol]
   - name: harness
     paths: [harness]
     mayImport: [api]
@@ -185,6 +188,10 @@ exceptions:
   - from: fleet-agent-main
     to: internal/version
     reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: load-main
+    to: internal/version
+    reason: protocol/cmd/robotelos-load/run.go prints the build stamp for --version
     since: "2026-12-04"
   - from: operator-main
     to: internal/version
