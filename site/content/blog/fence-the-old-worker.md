@@ -48,7 +48,7 @@ Read it from the inside out:
 - The outer update raises the epoch by one, records the new owner and sets a new lease end.
 - It returns the run and the new epoch, which is the number every later write must carry.
 
-(The real query also claims runs that have a pending command, such as a request to stop.) Every change to a run then goes through one commit step. It locks the run's row and compares three numbers with the ones the worker read when it started:
+(The real query also claims runs that have a pending command, such as a request to stop.) Every change to a run then goes through one commit step. It locks the run's row and compares three numbers with the ones the worker read when it started. The *progress counter* goes up every time a decision about the run is committed. The *fact counter* goes up every time something that happened outside is recorded, such as a receipt.
 
 1. **The epoch.** If it differs, this worker no longer owns the run. The commit is refused as *fenced*, and the worker walks away.
 2. **The progress counter,** for decisions only. If it moved, something else already advanced the run.
@@ -80,7 +80,7 @@ A second test freezes a real process with `SIGSTOP`, resumes it later and checks
 
 - **It narrows the window and does not close it.** A worker can pass the check, record its attempt and stall again before the request leaves, and a request already on its way cannot be called back. Only the provider can close that gap, by recognizing the key of a duplicate. That is why fencing and [idempotency keys](/blog/unknown-is-not-failed/) go together.
 - **It does not prove the restored state is consistent.** Fencing checks who writes. It does not check that what the writer read belongs together. I count that as an open question.
-- **It does not solve upgrades.** A new release can meet a run recorded by older code. Robotelos pins the capability versions a plan was admitted against and verifies the plan's digest when it loads it, so a run finishes under the version it was accepted with.
+- **It is not an upgrade story.** A new release can meet a run recorded by older code, and that is a separate problem. Robotelos pins the capability versions a plan was admitted against and verifies the plan's digest when it loads it, so a run finishes under the version it was accepted with.
 
 ## Takeaways
 

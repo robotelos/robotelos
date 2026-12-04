@@ -18,7 +18,7 @@ Now three things must hold. All three screens must show the same conversation in
 
 ## Start with one source of truth
 
-Drift between clients usually starts when each client, or the server, keeps its own copy of the conversation. Robotelos keeps none. Every change is written once to a journal, as an event with the next position. Each client holds a *view*, which is the journal reduced to what the client needs, plus a *cursor* that says how far it has read. A cursor is three values: which view it belongs to, an *epoch* that changes if the journal is ever rebuilt, and the sequence number of the last event applied.
+Drift between clients usually starts when each client, or the server, keeps its own copy of the conversation. Robotelos keeps none. Every change is written once to a journal, as an event with the next position. Each client holds a *view*, which is the journal reduced to what the client needs, plus a *cursor* that says how far it has read. A cursor is three values: which view it belongs to, a rebuild marker that changes if the journal is ever rebuilt (the protocol calls it the epoch, and it is unrelated to the run epoch in the post on stalled workers), and the sequence number of the last event applied.
 
 Two clients that have applied the same positions have the same view. A client that was offline needs no special sync protocol: it asks for what came after its cursor. And nothing a client does can fork history, because a client only proposes a *command*. The server decides, and the decision is an event.
 
