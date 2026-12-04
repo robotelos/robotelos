@@ -186,7 +186,7 @@ kind clusters; the admin API calls and the sign-in were exercised against stand-
 
 `ROBOTELOS_VERSION=<chart version> scripts/k8s-install.sh up` installs the published charts (`oci://ghcr.io/robotelos/charts`)
 and the published images (`ghcr.io/robotelos`) on the two kind clusters instead of building them. Versions of snapshots start
-with `0.0.0-dev` (for example `0.0.0-dev.61+ac78b8b`). No UI is installed, because none is published yet. Without the variable,
+with `0.0.0-dev` (for example `0.0.0-dev.66+40b7c85`). No UI is installed, because none is published yet. Without the variable,
 `make release-snapshot` builds the six images locally and `up` installs those. Run `down` before switching between the two
 modes or between checkouts: the clusters keep the database passwords of the checkout that created them. Verified on 2026-12-04:
-`up` and `verify` pass with the first snapshot. Details: `deploy/helm/README.md`.
+`up` and `verify` pass with the final script and `0.0.0-dev.66+40b7c85`, run from this change's checkout, because the script of a snapshot published before this change has no `ROBOTELOS_VERSION`. Details: `deploy/helm/README.md`.

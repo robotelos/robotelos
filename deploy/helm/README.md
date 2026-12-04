@@ -44,11 +44,11 @@ make k8s-install-down      # delete both clusters
 ```
 
 To install what a snapshot or release published, without building anything, set `ROBOTELOS_VERSION` to a chart version such as
-`0.0.0-dev.61+ac78b8b` (the registry shows its `+` as `_`):
+`0.0.0-dev.66+40b7c85` (the registry shows its `+` as `_`):
 
 ```bash
-ROBOTELOS_VERSION=0.0.0-dev.61+ac78b8b scripts/k8s-install.sh up       # charts from oci://ghcr.io/robotelos/charts, images from ghcr.io/robotelos
-ROBOTELOS_VERSION=0.0.0-dev.61+ac78b8b scripts/k8s-install.sh verify
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up       # charts from oci://ghcr.io/robotelos/charts, images from ghcr.io/robotelos
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
 ```
 
 It needs only Docker, `kind`, `kubectl`, `helm`, `openssl` and `curl` (no Go, no GoReleaser, no `make`), and a checkout for the
