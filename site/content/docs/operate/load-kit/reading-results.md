@@ -1,7 +1,7 @@
 ---
 title: "Read the results"
 description: "Read a verdict, an exit code and a run record, follow the Explore and trace links of a finding, and decide whether a failure is a regression or noise."
-weight: 4
+weight: 5
 ---
 
 A run with `-out` ends with a verdict, an exit code and a directory of files. This page tells you what each of them means and what to do when the verdict is not PASS.

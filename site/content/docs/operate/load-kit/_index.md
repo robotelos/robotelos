@@ -14,20 +14,36 @@ Use it to check a change to the delivery path, to compare two builds, or to find
 
 `robotelos-load` is not shipped in a release. You run it from a clone of the repository:
 
-- The Go toolchain named in `go.mod`. Run it with `go run ./protocol/cmd/robotelos-load`, or build it with `go build -buildvcs=true -o robotelos-load ./protocol/cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
+- The Go toolchain named in `go.mod`. Run it with `go run ./protocol/cmd/robotelos-load`, or build it with `go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
 - For a judged run on the local stack: PowerShell 7 (`pwsh`) and Docker, to run `scripts/judged-stack.ps1`.
 - For a run against another server: its address, a bearer token for it, and (for a judged run) the address of the Grafana that holds its metrics.
 
 A first run needs only the Go toolchain.
 
+## Start here
+
+New to the tool? Follow [Step by step: from clone to a judged verdict](/docs/operate/load-kit/step-by-step/). It is one linear path with every command, the output to expect and a check at each step:
+
+1. Clone the repository and check Go.
+2. Build the binary.
+3. A first smoke run.
+4. Keep the run as a record.
+5. Run the four scenarios.
+6. Run the smoke suite.
+7. Start the local judged stack.
+8. Record the baseline.
+9. Judge a run against the baseline.
+10. Stop the stack and clean up.
+
 ## Pages
 
-1. [Quick start](/docs/operate/load-kit/quick-start/): a first run with no server, its output and its exit code.
-2. [Scenarios and transports](/docs/operate/load-kit/scenarios/): what each scenario measures, and how to run it against a served target.
-3. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/): the local stack, the target file, suites, accepting a baseline, and the limits.
-4. [Read the results](/docs/operate/load-kit/reading-results/): verdicts, exit codes, files and links, and what to do on a failure.
-5. [Agents and CI](/docs/operate/load-kit/agents-and-ci/): run it without a person, and what never to commit.
-6. [Reference](/docs/operate/load-kit/reference/): every flag, variable, file key and record field.
+1. [Step by step: from clone to a judged verdict](/docs/operate/load-kit/step-by-step/): the whole path above, in order.
+2. [Quick start](/docs/operate/load-kit/quick-start/): a first run with no server, its output and its exit code.
+3. [Scenarios and transports](/docs/operate/load-kit/scenarios/): what each scenario measures, and how to run it against a served target.
+4. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/): the local stack, the target file, suites, accepting a baseline, and the limits.
+5. [Read the results](/docs/operate/load-kit/reading-results/): verdicts, exit codes, files and links, and what to do on a failure.
+6. [Agents and CI](/docs/operate/load-kit/agents-and-ci/): run it without a person, and what never to commit.
+7. [Reference](/docs/operate/load-kit/reference/): every flag, variable, file key and record field.
 
 ## Status
 
