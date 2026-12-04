@@ -16,10 +16,10 @@ select_filter_runner() {
   FILTER_RUN=()
   if command -v gojq >/dev/null 2>&1 && gojq -n 1 >/dev/null 2>&1; then
     FILTER_BRANCH="gojq"
-    FILTER_RUN=(gojq)
+    FILTER_RUN=("$(command -v gojq)")
   elif command -v jq >/dev/null 2>&1 && jq -n 1 >/dev/null 2>&1; then
     FILTER_BRANCH="jq"
-    FILTER_RUN=(jq)
+    FILTER_RUN=("$(command -v jq)")  # absolute: a test puts a fake `jq` first on PATH, which would run itself forever
   elif command -v go >/dev/null 2>&1 && go run "$GOJQ_PINNED" -n 1 >/dev/null 2>&1; then
     FILTER_BRANCH="go run gojq"
     FILTER_RUN=(go run "$GOJQ_PINNED")
