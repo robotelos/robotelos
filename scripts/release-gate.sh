@@ -18,7 +18,7 @@ is_gate_file() {
   case "$1" in
     .goreleaser.yaml | Makefile | go.mod | go.sum | LICENSE | .github/workflows/ci.yml | .github/workflows/release.yml) return 0 ;;
     deploy/release/* | scripts/buildversion/* | scripts/release-*) return 0 ;;
-    cmd/* | runtime/cmd/* | operator/cmd/* | internal/version/*) return 0 ;;
+    cmd/* | runtime/cmd/* | operator/cmd/* | protocol/cmd/* | internal/version/*) return 0 ;;
     db/migrations/* | db/control/migrations/* | db/data/migrations/*) return 0 ;;
   esac
   return 1
