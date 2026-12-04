@@ -15,7 +15,9 @@ import (
 
 // TableAndTaxi books a table, and then a taxi that needs the person's yes and does not depend on the table
 // (the steps run in the order of their keys).
-const TableAndTaxi = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table and a way there"},
+// The goal statement names 19:00 and 20:00: in a revision the words of the change and the old goal statement are all the check reads
+// (a time nobody said is asked back), and the plan of the revision (LaterTable) books 20:00.
+const TableAndTaxi = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table at 19:00 or 20:00 and a way there"},
   "steps":[{"key":"table","capability":"restaurant.reserve","input":{"date":"2030-06-15","time":"19:00","party_size":2}},
            {"key":"taxi","capability":"taxi.book","input":{"date":"2030-06-15","time":"18:30"}}]}`
 

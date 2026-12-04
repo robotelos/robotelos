@@ -236,7 +236,7 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	w.telemetry = o.Providers
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	c.send("Forget it")
 	w.eventually("the wish to stop to be recorded", func() bool {

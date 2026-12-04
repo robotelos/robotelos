@@ -39,7 +39,8 @@ const laterReminder = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"stat
 
 func TestTheAnswerToARevisionIsDecidedLikeAnyPlanAndMergedWithWhatIsDone(t *testing.T) {
 	reg := answerRegistry(t)
-	old := admitted(t, reg, tableThenReminder)
+	// The old goal says "at 10 am": the check asks back a time nobody said (the words of the old goal count as the request).
+	old := admitted(t, reg, strings.Replace(tableThenReminder, "A table, then a reminder", "A table, then a reminder at 10 am", 1))
 	d := NextRevisionFor([]json.RawMessage{json.RawMessage(laterReminder)}, reg, When{}, old, []string{"table"})
 	if d.Kind != DecidePlan || d.Revision.Proposal.Steps == nil || len(d.Revision.Added) != 1 || d.Revision.Added[0] != "later" {
 		t.Fatalf("a plan for the rest of the work: %+v", d)
