@@ -4,6 +4,7 @@
 package devstack
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -173,7 +174,7 @@ func TestLoadOrCreateStateRefusesAStateWithoutAToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(after) != string(body) {
+	if !bytes.Equal(after, body) {
 		t.Fatalf("a refused state file must not be rewritten, now: %s", after)
 	}
 }
