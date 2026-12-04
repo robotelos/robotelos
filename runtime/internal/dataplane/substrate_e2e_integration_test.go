@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package executions
+package dataplane
 
 import (
 	"context"
@@ -21,7 +21,8 @@ import (
 	"github.com/robotelos/robotelos/api/robotelos/execution"
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
 	"github.com/robotelos/robotelos/internal/repo"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch"
+	"github.com/robotelos/robotelos/runtime/internal/dataplane/dispatch"
+	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/execution/hosts/substrate"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
@@ -97,7 +98,7 @@ func TestSubstrateExecutionEndToEnd(t *testing.T) {
 	})
 
 	suffix := e2eID(t)
-	service, err := New(store, dispatch.New(host, ingress.Dial), "e2e-"+suffix,
+	service, err := executions.New(store, dispatch.New(host, ingress.Dial), "e2e-"+suffix,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

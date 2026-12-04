@@ -330,7 +330,7 @@ test-telemetry:
 # Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
 # credentials, and ingress mTLS credentials. See features/local-development.md.
 test-substrate-e2e:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/controlplane/executions -run '^TestSubstrateExecutionEndToEnd$$' -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/dataplane -run '^TestSubstrateExecutionEndToEnd$$' -v
 
 vet:
 	$(GO) vet ./...

@@ -22,7 +22,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/engine"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
