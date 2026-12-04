@@ -118,6 +118,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
+| [0038](adr/0038-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -174,6 +175,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [mcp-clients.md](architecture/mcp-clients.md) | IMPLEMENTED | Using the Robotelos MCP server from Claude or Codex |
 | [account-identity.md](architecture/account-identity.md) | IMPLEMENTED | Login, accounts, memberships, invitations |
 | [ui-independence.md](architecture/ui-independence.md) | IMPLEMENTED | Record of how the web UI became independent of its starter kit; known visual differences |
+| [tenant-usage-and-billing.md](architecture/tenant-usage-and-billing.md) | PLAN | Tenant usage and billing on the OpenMeter data model: usage outbox, report, forwarder, allowances, then plans, subscriptions and invoices (design, slices, tasks) |
 | [tenant-usage-spike-m0.md](architecture/tenant-usage-spike-m0.md) | PLAN | Spike M0 of the tenant usage design: does every model call reach the telemetry seam; findings |
 | [tenant-usage-spike-openmeter.md](architecture/tenant-usage-spike-openmeter.md) | PLAN | OpenMeter spike results: dedup, tenant and user balances, latency, drain rate, open questions |
 | [web-ui-status.md](architecture/web-ui-status.md) | PLAN | Where the web UI stands, and its open tasks |
