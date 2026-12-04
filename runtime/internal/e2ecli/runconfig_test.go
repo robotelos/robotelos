@@ -441,3 +441,21 @@ func TestAnAccountPersonaOfTheFileIsKeptAsWritten(t *testing.T) {
 		t.Errorf("--persona = %q, want %q", got, want)
 	}
 }
+
+// A file named like an account entry is written ./account:x. In a config file that lies in the working directory, joining the
+// folder of the file with that entry must not turn it into the account entry account:x.
+func TestADotSlashEntryOfTheFileStaysAFileInTheCurrentFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(`{"format":"robotelos.run-config/1","personas":["./account:x","account:y"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	fs, given := configFlags()
+	if err := applyRunConfig(fs, given, "run.json"); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := personaList(fs.Lookup(flagPersona).Value.String())
+	if len(entries) != 2 || isAccountEntry(entries[0]) || !isAccountEntry(entries[1]) {
+		t.Errorf("entries %q: want the first as a file and the second as an account entry", entries)
+	}
+}
