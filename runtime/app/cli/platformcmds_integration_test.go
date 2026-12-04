@@ -54,8 +54,9 @@ type cliHarness struct {
 	addr string
 	s    *stack.Stack
 	// web is the address of the credential intake, once a test starts one; env is what the commands read from the environment.
-	web string
-	env map[string]string
+	web    string
+	active *activeAccount
+	env    map[string]string
 }
 
 func newCLIHarness(t *testing.T) *cliHarness {
@@ -72,7 +73,7 @@ func newCLIHarness(t *testing.T) *cliHarness {
 		}
 		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
 	}
-	accounts := &activeAccount{}
+	accounts := &activeAccount{byUser: map[string]string{}}
 	server := apiserver.New(authenticate, accounts, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, CredentialLinks: s.Intake}.Register(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -81,7 +82,7 @@ func newCLIHarness(t *testing.T) *cliHarness {
 	}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	return &cliHarness{t: t, addr: listener.Addr().String(), s: s, env: map[string]string{}}
+	return &cliHarness{t: t, addr: listener.Addr().String(), s: s, env: map[string]string{}, active: accounts}
 }
 
 // activeAccount answers GetCurrentUser so commands can default to the user's active account.

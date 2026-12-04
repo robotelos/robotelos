@@ -168,9 +168,15 @@ func (i Interpreter) InterpretWith(ctx context.Context, turnText string, history
 	return Interpretation{}, last
 }
 
-// AsksDate says whether a date is asked: the one condition under which the model is told about days and times, in the prompt
-// (<date_fields>) and in the schema of its answer (the members day and time of a value).
+// AsksDate says whether a date is asked: the condition under which the prompt part about dates (<date_fields>) is sent and the member
+// day is in the schema of the answer. The member time has its own condition, AsksTime.
 func (r Request) AsksDate() bool { return asksDate(r.OpenFields) }
+
+// AsksTime says whether the member time of a value is in the schema of the answer: a date is asked and some open field is not a plain
+// date (a local date-time, or a plain field that a time may belong to). When every open field is a date, a time could only be refused.
+func (r Request) AsksTime() bool {
+	return r.AsksDate() && slices.ContainsFunc(r.OpenFields, func(f OpenField) bool { return f.Format != "date" })
+}
 
 func asksDate(fields []OpenField) bool {
 	return slices.ContainsFunc(fields, func(f OpenField) bool { return f.Format != "" })

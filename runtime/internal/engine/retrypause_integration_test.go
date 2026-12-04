@@ -24,7 +24,7 @@ import (
 type reactAdmitter struct{}
 
 func (reactAdmitter) Admit(context.Context, string, string, string, Origin) (Agent, error) {
-	spec := &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel"}
+	spec := &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", MaxSteps: 10}
 	return Agent{Digest: spec.ReleaseDigest, Strategy: steps.StrategyReact, React: spec}, nil
 }
 

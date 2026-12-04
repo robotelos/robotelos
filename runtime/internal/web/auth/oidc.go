@@ -285,8 +285,20 @@ func clearFlowCookies(w http.ResponseWriter, secure bool) {
 	}
 }
 
+// safeNextPath returns next when it is a path on this site, and "/" otherwise. Browsers drop tabs and line breaks inside a
+// URL and read a backslash as a slash, so "/<tab>/host" and "/\host" are "//host", another site: they, control characters
+// and spaces are refused, as is anything that parses with a scheme or a host.
 func safeNextPath(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+		return "/"
+	}
+	for _, r := range next {
+		if r <= ' ' || r == 0x7f || r == '\\' {
+			return "/"
+		}
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
 	}
 	return next

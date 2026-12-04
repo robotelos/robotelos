@@ -15,6 +15,8 @@ type Spec struct {
 	AgentID       string `json:"agent_id"`
 	ReleaseDigest string `json:"release_digest"`
 	Tools         []Tool `json:"tools"`
+	// MaxSteps is the number of model steps that may offer tools; the caller sets it, there is no default here.
+	MaxSteps int `json:"max_steps"`
 }
 
 // Tool holds the frozen pins of one tool of the release.
@@ -26,6 +28,10 @@ type Tool struct {
 	ToolVersionID   string `json:"tool_version_id"`
 	ReadOnly        bool   `json:"read_only"`
 	TimeoutMS       int64  `json:"timeout_ms"`
+	// InputSchema and Description are what the model is offered. The release does not carry them
+	// yet: task 11 fills them.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	Description string          `json:"description,omitempty"`
 }
 
 // Why codes of a stop.
@@ -76,7 +82,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 		}
 	}
 	if k == 0 {
-		return modelStep(1, exists)
+		return nextModelStep(1, exists, spec)
 	}
 	if latest.State != steps.StateSucceeded {
 		return stop(whyModelFailed)
@@ -86,6 +92,24 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 		return stop(whyModelUnreadable)
 	}
 
+	// The final step offers no tools: its text is the answer, and requests without text end the run.
+	// The flag is the frozen one, so a limit changed after the step was asked for decides nothing.
+	if latest.Final && len(res.Requests) > 0 {
+		if res.Text == "" {
+			// Each request leaves a settled call, so the model and the record show it was never run.
+			for i, r := range res.Requests {
+				call, settled := exists[steps.ToolKey(k, i)]
+				if !settled {
+					return settledCall(steps.ToolKey(k, i), r, steps.ReasonNoToolsInFinalStep)
+				}
+				if call.Capability != steps.ToolKindMCP {
+					return stop(whyKeyConflict)
+				}
+			}
+			return stop(whyMaxSteps)
+		}
+		res.Requests = nil
+	}
 	if len(res.Requests) > 0 {
 		for i, r := range res.Requests {
 			// Unfinished Operations were handled above: one that exists is settled.
@@ -98,7 +122,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 				return stop(whyKeyConflict)
 			}
 		}
-		return modelStep(k+1, exists)
+		return nextModelStep(k+1, exists, spec)
 	}
 	if res.Text == "" {
 		return stop(whyModelUnreadable)
@@ -116,19 +140,20 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 	}
 }
 
-// modelStep asks for model step k. Every model step up to the latest was counted, so a
-// key that exists already belongs to another capability: asking for it again would loop.
-func modelStep(k int, exists map[string]steps.Op) steps.Request {
-	if _, taken := exists[steps.ModelKey(k)]; taken {
-		return stop(whyKeyConflict)
-	}
-	return steps.Model{Key: steps.ModelKey(k), Step: k}
-}
-
 func stop(why string) steps.Stop { return steps.Stop{Code: steps.StopInternal, Why: why} }
 
+// settledCall builds a call the engine records as failed without sending it. The input holds what was
+// asked for and no pin, so the settled Operation can show the request and nothing can send it.
+func settledCall(key string, r request, reason string) steps.Invoke {
+	input, _ := json.Marshal(steps.ToolInput{Tool: steps.ToolPin{Name: r.Name}, Arguments: r.Input, CallID: r.CallID})
+	return steps.Invoke{
+		Key: key, Tool: steps.ToolKindMCP, Input: input,
+		Local: &steps.Settled{State: steps.StateFailed, Reason: reason},
+	}
+}
+
 // toolCall builds the call of one request. A name that is not exactly one tool of
-// the release is settled here and carries no input, so it cannot be sent.
+// the release is settled here and carries no pin, so it cannot be sent.
 func toolCall(key string, r request, spec Spec) steps.Invoke {
 	var tool Tool
 	found := 0
@@ -139,10 +164,7 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 		}
 	}
 	if found != 1 {
-		return steps.Invoke{
-			Key: key, Tool: steps.ToolKindMCP,
-			Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
-		}
+		return settledCall(key, r, steps.ReasonNotLinked)
 	}
 	// The arguments come out of a decoded document, so encoding cannot fail.
 	input, _ := json.Marshal(steps.ToolInput{

@@ -28,6 +28,13 @@ scenario:
       text: "Loses the restaurant's reply. The table stays unknown instead of failed, so no second table is booked while the first one might exist."
     - who: "You, an hour later"
       text: "Ask where things stand from any device. The taxi is confirmed with the operator's receipt, the table is being checked, and the message to Maria is on hold."
+fit:
+  yes:
+    - "Work continues after the user closes the tab, and they expect a report when they return."
+    - "One assistant pursues several goals that depend on each other, such as a table, a taxi and a message."
+    - "People start on one device and approve on another."
+  no:
+    - "The assistant only answers questions inside one session and never acts on the outside world."
 capabilities:
   - name: "Goals with their own state"
     text: "Each request is a goal that can wait, continue or be abandoned independently of the others."

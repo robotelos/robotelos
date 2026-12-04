@@ -146,7 +146,7 @@ type op struct {
 	Key, Kind, Capability string
 	Input                 json.RawMessage
 	Digest, IdemKey       string
-	State                 string
+	State                 steps.OpState
 	Attempt               int
 	DispatchEpoch         int64
 	Result                json.RawMessage
@@ -160,7 +160,7 @@ type runState struct {
 	GoalID                    string
 	CreatedAt                 time.Time
 	Plan                      *taskplanner.Plan
-	Status                    string
+	Status                    RunStatus
 	Epoch, Progress, FactSeq  int64
 	Ops                       map[string]op
 	// Abandon is the person's command to stop the run, while the engine is not finished with it.
@@ -331,7 +331,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 // derived from the committed state alone, never from memory of earlier steps, so a
 // crash between any two steps loses nothing.
 func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
-	if st.Status != "RUNNING" {
+	if st.Status != runRunning {
 		return false, nil
 	}
 	// A person who asked to stop comes before everything the run would do next.
@@ -341,7 +341,7 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 	// The report of a run that is stopping comes before anything else: the person is waiting for it,
 	// and the Operations that led to the stop must not be looked at again while it is sent.
 	for _, o := range orderedOps(st) {
-		if strings.HasPrefix(o.Key, stopReportRoot) && (o.State == "AUTHORIZED" || o.State == "DISPATCHING" || o.State == "UNKNOWN") {
+		if strings.HasPrefix(o.Key, stopReportRoot) && (o.State == steps.StateAuthorized || o.State == steps.StateDispatching || o.State == steps.StateUnknown) {
 			return true, e.advanceOp(ctx, st, o)
 		}
 	}
@@ -384,9 +384,9 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 	// An Operation that was committed but not finished comes first.
 	for _, o := range orderedOps(st) {
 		switch o.State {
-		case "AUTHORIZED", "DISPATCHING", "UNKNOWN":
+		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
 			return true, e.advanceOp(ctx, st, o)
-		case "FAILED":
+		case steps.StateFailed:
 			if isProgress(o.Key) {
 				continue // a progress line is never worth stopping the work for
 			}
@@ -480,9 +480,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
 			switch o.State {
-			case "SUCCEEDED":
+			case steps.StateSucceeded:
 				outcomes[nodeKey] = behavior.Succeeded
-			case "FAILED":
+			case steps.StateFailed:
 				outcomes[nodeKey] = behavior.Failed
 			default:
 				outcomes[nodeKey] = behavior.Started
@@ -559,7 +559,7 @@ func failedSteps(st *runState) string {
 		}
 	}
 	for _, o := range orderedOps(st) {
-		if o.State == "FAILED" && strings.HasPrefix(o.Key, "c/") {
+		if o.State == steps.StateFailed && strings.HasPrefix(o.Key, "c/") {
 			parts = append(parts, fmt.Sprintf("operation %s failed: %s", o.Key, o.Error))
 		}
 	}
@@ -679,6 +679,10 @@ func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) e
 	})
 	if err == nil {
 		e.runEnded(ctx, st, "paused")
+		if code == stopMaxSteps && st.Request.Strategy == steps.StrategyReact {
+			// After the commit, and not in stopReact: a stop that is retried is counted when it is paused.
+			e.tel.reactStop(ctx, stopMaxSteps)
+		}
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String(code))
 	}
 	return err
@@ -771,20 +775,20 @@ func callFor(st *runState, o op, attempt int) Call {
 // advanceOp moves an unfinished Operation one step.
 func (e *Engine) advanceOp(ctx context.Context, st *runState, o op) error {
 	switch o.State {
-	case "AUTHORIZED":
+	case steps.StateAuthorized:
 		return e.dispatch(ctx, st, o)
-	case "DISPATCHING":
+	case steps.StateDispatching:
 		// Dispatched by an earlier epoch: its outcome is not known. A model call has
 		// no effect, so it is simply asked again; a capability may have taken effect.
 		if o.Kind == "model" {
 			return e.retryOrFail(ctx, st, o)
 		}
-		if err := e.setState(ctx, st, o, "UNKNOWN", ""); err != nil {
+		if err := e.setState(ctx, st, o, steps.StateUnknown, ""); err != nil {
 			return err
 		}
-		o.State = "UNKNOWN"
+		o.State = steps.StateUnknown
 		return e.reconcile(ctx, st, o)
-	case "UNKNOWN":
+	case steps.StateUnknown:
 		if o.Kind == "model" {
 			return e.retryOrFail(ctx, st, o)
 		}
@@ -797,7 +801,7 @@ func (e *Engine) advanceOp(ctx context.Context, st *runState, o op) error {
 // applies only if the Operation still has the state and the attempt o was loaded with: a
 // result recorded meanwhile (record is a fact and not fenced) or another attempt makes the
 // decision stale, and errStale makes process read the run again.
-func (e *Engine) setState(ctx context.Context, st *runState, o op, state, errText string) error {
+func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.OpState, errText string) error {
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations SET state = $3, error = $4, updated_at = now()
@@ -813,25 +817,26 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state, errTex
 		}
 		return nil
 	})
-	if err == nil && (state == "FAILED" || state == "UNKNOWN" || state == "CANCELLED") {
-		e.tel.operation(ctx, o.Capability, strings.ToLower(state))
+	if err == nil && (state == steps.StateFailed || state == steps.StateUnknown || state == steps.StateCancelled) {
+		e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
+		e.tel.toolCall(ctx, o.Capability, state, nil)
 	}
 	return err
 }
 
 func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 	if o.Attempt >= maxModelAttempts {
-		return e.setState(ctx, st, o, "FAILED", "the model did not answer after several attempts")
+		return e.setState(ctx, st, o, steps.StateFailed, "the model did not answer after several attempts")
 	}
-	return e.setState(ctx, st, o, "AUTHORIZED", "")
+	return e.setState(ctx, st, o, steps.StateAuthorized, "")
 }
 
-// dispatch sends an AUTHORIZED Operation. The state moves to DISPATCHING and the
-// attempt is counted before the call, in a commit fenced by the epoch, so a process
-// that lost the run cannot send; the result is recorded after the call.
-func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+// markDispatching moves an AUTHORIZED Operation to DISPATCHING and counts the attempt, in a commit
+// fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
+// Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
+func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
 	attempt := o.Attempt + 1
-	if err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
 			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
@@ -847,20 +852,25 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			return errStale
 		}
 		return nil
-	}); err != nil {
+	})
+	if err != nil {
+		return 0, err
+	}
+	return attempt, nil
+}
+
+// dispatch sends an AUTHORIZED Operation. The state moves to DISPATCHING and the
+// attempt is counted before the call, in a commit fenced by the epoch, so a process
+// that lost the run cannot send; the result is recorded after the call.
+func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+	attempt, err := e.markDispatching(ctx, st, o)
+	if err != nil {
 		return err
 	}
-	var result json.RawMessage
-	var err error
-	var refused bool
-	// A person who asks to stop must not wait for a slow call: while it is in flight, the run is
-	// watched for such a command, and the call is ended when one arrives.
-	opCtx, endSpan := e.tel.startOperation(ctx, st.ID, o, attempt)
-	callCtx, stopWatching := e.endOnStop(opCtx, st.ID)
-	defer stopWatching()
 	if o.Capability == steps.CapModelStep {
 		// A ReAct model step is asked only by dispatchStep: it is never sent to the planner. Failed
 		// for good, after the mark, so that the run is not released to try it again forever.
+		_, endSpan := e.tel.startOperation(ctx, st.ID, o, attempt)
 		endSpan("failed", errModelStepToPlanner)
 		return e.record(ctx, st, o, attempt, nil, errModelStepToPlanner, true)
 	}
@@ -869,80 +879,65 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		if o.Key == selectionKey {
 			kind = "select"
 		}
-		mr := ModelRequest{Kind: kind, Input: o.Input}
-		if e.cfg.Agents != nil && st.Request.AgentID != "" {
-			agent, aerr := e.cfg.Agents.Admit(callCtx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
-			if aerr != nil {
-				// Nothing was sent: the agent is not available to this conversation, which is an answer and not an unknown.
-				return e.record(ctx, st, o, attempt, nil, fmt.Errorf("admit the agent: %w", aerr), true)
+		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+			mr := ModelRequest{Kind: kind, Input: o.Input}
+			if e.cfg.Agents != nil && st.Request.AgentID != "" {
+				agent, aerr := e.cfg.Agents.Admit(callCtx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+				if aerr != nil {
+					// Nothing was sent: the agent is not available to this conversation, which is an answer and not an unknown.
+					return nil, false, &notSent{err: fmt.Errorf("admit the agent: %w", aerr)}
+				}
+				mr.Agent = &agent
 			}
-			mr.Agent = &agent
-		}
-		modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
-		defer cancelModel()
-		result, err = e.cfg.Model.Complete(modelCtx, mr)
-		err = e.modelError(ctx, callCtx, modelCtx, err)
-	} else {
-		p, ok := e.cfg.Providers[o.Capability]
-		if !ok {
-			return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
-		}
-		call := callFor(st, o, attempt)
+			modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
+			defer cancelModel()
+			result, err := e.cfg.Model.Complete(modelCtx, mr)
+			return result, false, e.modelError(ctx, callCtx, modelCtx, err)
+		}, e.recordModelCall)
+	}
+	p, ok := e.cfg.Providers[o.Capability]
+	if !ok {
+		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
+	}
+	call := callFor(st, o, attempt)
+	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 		if typed, ok := p.(OutcomeProvider); ok {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
-			var state, reason string
-			result, state, reason = interpretOutcome(outcome, providerErr)
-			refused, err = typedOutcomeError(state, reason)
-		} else {
-			// Compatibility path for existing synchronous capabilities. A
-			// successful legacy return is treated as the adapter's applied
-			// receipt; new effectful adapters should implement OutcomeProvider.
-			result, err = p.Invoke(callCtx, call)
+			result, state, reason := interpretOutcome(outcome, providerErr)
+			refused, err := typedOutcomeError(state, reason)
+			return result, refused, err
 		}
-	}
-	refused = refused || (err != nil && errors.Is(err, ErrRefused))
-	switch {
-	case refused:
-		endSpan("failed", err)
-	case err != nil:
-		endSpan("unknown", err)
-	default:
-		endSpan("succeeded", nil)
-	}
-	if h := e.cfg.Hooks.AfterDispatch; h != nil {
-		if herr := h(o.Key); herr != nil {
-			return herr
-		}
-	}
-	if o.Kind == "model" {
-		return e.recordModelCall(ctx, st, o, attempt, result, err, refused)
-	}
-	return e.record(ctx, st, o, attempt, result, err, refused)
+		// Compatibility path for existing synchronous capabilities. A
+		// successful legacy return is treated as the adapter's applied
+		// receipt; new effectful adapters should implement OutcomeProvider.
+		result, err := p.Invoke(callCtx, call)
+		return result, false, err
+	}, e.record)
 }
 
 // record writes an Operation's outcome. It is a fact: it is recorded whatever the
 // epoch, against the attempt that produced it, and it bumps the run's fact sequence
 // so that any decision computed before it is discarded.
 func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, permanent bool) error {
-	state, errText := "SUCCEEDED", ""
+	state, errText := steps.StateSucceeded, ""
 	switch {
 	case callErr != nil && permanent:
-		state, errText = "FAILED", callErr.Error()
+		state, errText = steps.StateFailed, callErr.Error()
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
-		state, errText = "UNKNOWN", callErr.Error()
+		state, errText = steps.StateUnknown, callErr.Error()
 	}
 	var facts map[string]json.RawMessage
-	if state == "SUCCEEDED" && o.Kind == "capability" && st.Plan != nil {
+	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
 		var err error
 		if facts, err = factsFor(st.Plan, o, result); err != nil {
-			state, errText = "FAILED", err.Error()
+			state, errText = steps.StateFailed, err.Error()
 		}
 	}
 	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts)
 }
 
-func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
@@ -950,7 +945,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 	defer func() { _ = tx.Rollback() }()
 	var resultArg any
 	digest := ""
-	if state == "SUCCEEDED" {
+	if state == steps.StateSucceeded {
 		resultArg = string(result)
 		sum := sha256.Sum256(result)
 		digest = "sha256:" + hex.EncodeToString(sum[:])
@@ -999,7 +994,8 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("engine: commit record: %w", err)
 	}
-	e.tel.operation(ctx, o.Capability, strings.ToLower(state))
+	e.tel.operation(ctx, o.Capability, strings.ToLower(string(state)))
+	e.tel.toolCall(ctx, o.Capability, state, result)
 	if abandoned {
 		e.tel.lateResult(ctx, o.Capability)
 	}
@@ -1057,7 +1053,7 @@ func promiseHolds(o taskplanner.Outcome, fields map[string]json.RawMessage) bool
 func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
-		return e.setState(ctx, st, o, "FAILED", "no provider to ask for evidence")
+		return e.setState(ctx, st, o, steps.StateFailed, "no provider to ask for evidence")
 	}
 	var result json.RawMessage
 	var found bool
@@ -1066,19 +1062,20 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		outcome, evidenceFound, lookupErr := typed.LookupOutcome(ctx, callFor(st, o, o.Attempt))
 		found, err = evidenceFound, lookupErr
 		if found {
-			var state, reason string
+			var reason string
+			var state steps.OpState
 			result, state, reason = interpretOutcome(outcome, lookupErr)
 			switch state {
-			case "SUCCEEDED":
+			case steps.StateSucceeded:
 				facts, ferr := factsFor(st.Plan, o, result)
 				if ferr != nil {
-					return e.recordTx(ctx, st, o, o.Attempt, "FAILED", ferr.Error(), nil, nil)
+					return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
 				}
-				return e.recordTx(ctx, st, o, o.Attempt, "SUCCEEDED", "", result, facts)
-			case "FAILED":
-				return e.recordTx(ctx, st, o, o.Attempt, "FAILED", reason, nil, nil)
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
+			case steps.StateFailed:
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, reason, nil, nil)
 			default:
-				if err := e.setState(ctx, st, o, "UNKNOWN", reason); err != nil {
+				if err := e.setState(ctx, st, o, steps.StateUnknown, reason); err != nil {
 					return err
 				}
 				_, err := e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and the provider has no conclusive evidence", o.Key), stopUncertain)
@@ -1094,16 +1091,16 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if found {
 		facts, ferr := factsFor(st.Plan, o, result)
 		if ferr != nil {
-			return e.recordTx(ctx, st, o, o.Attempt, "FAILED", ferr.Error(), nil, nil)
+			return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
 		}
-		return e.recordTx(ctx, st, o, o.Attempt, "SUCCEEDED", "", result, facts)
+		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
 	}
 	def, known := e.capDef(o.Capability)
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
-			return e.setState(ctx, st, o, "FAILED", fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))
+			return e.setState(ctx, st, o, steps.StateFailed, fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))
 		}
-		return e.setState(ctx, st, o, "AUTHORIZED", "")
+		return e.setState(ctx, st, o, steps.StateAuthorized, "")
 	}
 	_, err = e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and it cannot safely be repeated", o.Key), stopUncertain)
 	return err

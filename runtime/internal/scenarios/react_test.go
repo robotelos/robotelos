@@ -12,11 +12,11 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/react"
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
@@ -341,24 +341,94 @@ func TestARunWithoutStrategyIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestAReactRunThatAsksForAToolFailsClosed(t *testing.T) {
-	for name, tools := range map[string][]react.Tool{
-		"unknown tool": nil,
-		"linked tool":  {{ServerID: "srv-1", ServerVersionID: "v1", Server: "calc", Name: "add", ToolVersionID: "t1", TimeoutMS: 1000}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.agents = &fakeAgents{agent: reactAgent(tools...)}
-			sm := &ScriptedStepModel{answer: engine.StepResult{Requests: []engine.ToolRequest{{CallID: "c1", Name: "add", Input: []byte(`{"a":2}`)}}}}
-			w.start(w.reactEngine("engine-1", engine.Hooks{}, sm))
+// A tool that the release does not link stays unsent until a later task settles it.
+func TestAReactRunThatAsksForAnUnknownToolSendsNothing(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	w.agents = &fakeAgents{agent: reactAgent()}
+	sm := &ScriptedStepModel{answer: engine.StepResult{Requests: []engine.ToolRequest{{CallID: "c1", Name: "echo", Input: []byte(`{"message":"hi"}`)}}}}
+	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm, mock.withTools))
 
-			runID, _ := w.submitReact("What is two plus three?")
+	runID, _ := w.submitReact("Say hi.")
 
-			w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
-			if got := w.opsOf(runID); got != "m1:SUCCEEDED,r/stop/internal:SUCCEEDED" {
-				t.Errorf("operations %s, want no tool call and no answer", got)
+	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+	// Each call is settled without being sent and told to the model; the model keeps asking, so the run
+	// pauses at the step limit (ten steps offer tools, the eleventh is the final one).
+	const want = "m1:SUCCEEDED,m1/t0:FAILED,m10:SUCCEEDED,m10/t0:FAILED,m11:SUCCEEDED,m11/t0:FAILED,m2:SUCCEEDED,m2/t0:FAILED,m3:SUCCEEDED,m3/t0:FAILED,m4:SUCCEEDED,m4/t0:FAILED,m5:SUCCEEDED,m5/t0:FAILED,m6:SUCCEEDED,m6/t0:FAILED,m7:SUCCEEDED,m7/t0:FAILED,m8:SUCCEEDED,m8/t0:FAILED,m9:SUCCEEDED,m9/t0:FAILED,r/stop/internal:SUCCEEDED"
+	if got := w.opsOf(runID); got != want {
+		t.Errorf("operations %s, want %s", got, want)
+	}
+	if n := mock.calls("echo"); n != 0 {
+		t.Errorf("echo was called %d times, want never", n)
+	}
+}
+
+// A linked tool is called once, after its intent is committed and before the next model step,
+// which gets the result; the answer is the second step's.
+func TestReactRunCallsOneToolAndPostsTheAnswer(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	w.agents = &fakeAgents{agent: reactAgent(echoTool)}
+	const answer = "The tool said: pong-42."
+	sm := &sequenceStepModel{answers: []func(engine.StepRequest) engine.StepResult{
+		func(engine.StepRequest) engine.StepResult {
+			return engine.StepResult{Requests: []engine.ToolRequest{{CallID: "c1", Name: "echo", Input: []byte(`{"message":"pong-42"}`)}}}
+		},
+		func(req engine.StepRequest) engine.StepResult {
+			if len(req.ToolResults) != 1 || req.ToolResults[0].CallID != "c1" || req.ToolResults[0].Name != "echo" ||
+				req.ToolResults[0].IsError || !strings.Contains(req.ToolResults[0].Text, "pong-42") {
+				return engine.StepResult{Text: fmt.Sprintf("no tool result: %+v", req.ToolResults)}
 			}
-		})
+			return engine.StepResult{Text: answer}
+		},
+	}}
+	var seen atomic.Int64 // the calls of echo when the intent was committed, plus one
+	hooks := engine.Hooks{AfterIntent: func(key string) error {
+		if key == "m1/t0" {
+			seen.Store(int64(mock.calls("echo")) + 1)
+		}
+		return nil
+	}}
+	w.start(w.reactEngine("engine-1", hooks, sm, mock.withTools))
+
+	runID, convID := w.submitReact("Echo pong-42.")
+
+	w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+	if seen.Load() != 1 {
+		t.Errorf("echo had been called %d times when its intent was committed, want 0", seen.Load()-1)
+	}
+	if n := mock.calls("echo"); n != 1 {
+		t.Errorf("echo was called %d times, want once", n)
+	}
+	if n := w.messagesWith(convID, answer); n != 1 {
+		t.Errorf("the answer was posted %d times, want once", n)
+	}
+	if got := w.opsOf(runID); got != "m1:SUCCEEDED,m1/t0:SUCCEEDED,m2:SUCCEEDED,r/say/m2:SUCCEEDED" {
+		t.Errorf("operations %s", got)
+	}
+}
+
+// A tool call committed before a crash goes out only after the agent is admitted: a refused agent
+// sends nothing and the run stops once, as with a model step.
+func TestAReactRunRefusedAfterACrashWithAToolIntentSendsNoCall(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	agents := &fakeAgents{agent: reactAgent(echoTool)}
+	w.agents = agents
+	sm := &ScriptedStepModel{answer: engine.StepResult{Requests: []engine.ToolRequest{{CallID: "c1", Name: "echo", Input: []byte(`{"message":"hi"}`)}}}}
+	a := w.start(w.reactEngine("engine-A", crashAt("m1/t0", false), sm, mock.withTools))
+
+	runID, _ := w.submitReact("Echo hi.")
+	w.crashed(a)
+	agents.setErr(fmt.Errorf("no active release: %w", engine.ErrRefused))
+	w.start(w.reactEngine("engine-B", engine.Hooks{}, sm, mock.withTools))
+
+	w.eventually("the run to pause", func() bool { return w.runStatus(runID) == "PAUSED" })
+	if n := mock.calls("echo"); n != 0 {
+		t.Errorf("echo was called %d times, want never", n)
+	}
+	if got := w.opsOf(runID); !strings.Contains(got, "m1/t0:AUTHORIZED") || !strings.Contains(got, "r/stop/not_allowed:SUCCEEDED") {
+		t.Errorf("operations %s, want the intent unsent and one stop report", got)
 	}
 }
 

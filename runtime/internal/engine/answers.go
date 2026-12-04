@@ -136,7 +136,7 @@ func scanObligation(rows interface{ Scan(...any) error }) (Obligation, error) {
 		return Obligation{}, fmt.Errorf("engine: scan an obligation: %w", err)
 	}
 	o.Kind = ObligationInformation
-	o.Resolved = status != "OPEN"
+	o.Resolved = status != waitOpen
 	if responders != "" {
 		o.Responders = strings.Split(responders, ",")
 	}
@@ -195,7 +195,7 @@ func findObligation(ctx context.Context, tx *sql.Tx, conversation, id string) (o
 	} else if err != nil {
 		return Obligation{}, "", fmt.Errorf("engine: find the obligation %s: %w", id, err)
 	}
-	o.Kind, o.Resolved = ObligationInformation, status != "OPEN"
+	o.Kind, o.Resolved = ObligationInformation, status != waitOpen
 	if responders != "" {
 		o.Responders = strings.Split(responders, ",")
 	}
@@ -463,7 +463,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 				return fmt.Errorf("engine: read the obligation %s: %w", o.ID, err)
 			}
 			lost = "ANSWER_CLOSED"
-			if status == "OPEN" {
+			if status == waitOpen {
 				lost = "ANSWER_STALE"
 			}
 			return e.finishCommand(ctx, tx, cmd.ID, "REJECTED", lost)

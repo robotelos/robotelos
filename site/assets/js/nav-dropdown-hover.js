@@ -53,6 +53,34 @@
         toggle.focus();
       }
     });
+    // Small screens: group names expand and collapse their pages (accordion).
+    var narrow = window.matchMedia("(max-width: 991.98px)");
+    var groups = Array.prototype.slice.call(nav.querySelectorAll(".robotelos-navbar__dropdown"));
+    function expand(group, open) {
+      group.classList.toggle("is-expanded", open);
+      var t = group.querySelector(".dropdown-toggle");
+      if (t) t.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    groups.forEach(function (group) {
+      var t = group.querySelector(".dropdown-toggle");
+      if (!t) return;
+      // Capture phase: keep Bootstrap's dropdown from also reacting.
+      t.addEventListener("click", function (ev) {
+        if (!narrow.matches) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        var open = !group.classList.contains("is-expanded");
+        groups.forEach(function (g) { expand(g, false); });
+        expand(group, open);
+      }, true);
+    });
+    // Open the group of the current section when the menu opens.
+    toggle.addEventListener("click", function () {
+      if (!narrow.matches || !nav.classList.contains("is-open")) return;
+      var active = nav.querySelector(".robotelos-navbar__dropdown .robotelos-nav-link.active");
+      groups.forEach(function (g) { expand(g, !!active && g.contains(active)); });
+    });
+
     nav.querySelectorAll(".robotelos-dropdown__item, .robotelos-navbar__mobile-only a").forEach(function (a) {
       a.addEventListener("click", function () { setMenu(false); });
     });

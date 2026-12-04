@@ -53,11 +53,15 @@
 
     // Small screens: a menu button opens one panel with every section and page.
     @media (max-width: 991.98px) {
-      .robotelos-navbar__shell { flex-wrap: wrap; }
 
       .robotelos-navbar__brand { order: 1; flex: 1 1 auto; max-width: none; }
       .robotelos-navbar__actions { order: 2; gap: 8px; margin-left: 0; }
       .robotelos-navbar__github { display: none; }
+      // One row on phones: wordmark, Get Started, menu button.
+      .robotelos-navbar__shell { flex-wrap: nowrap; align-items: center; gap: 8px; }
+      .robotelos-wordmark { width: 128px; height: auto; }
+      .robotelos-navbar__nav { position: absolute; left: 0; right: 0; top: 100%; z-index: 1050; background: #0b1020 !important; border-bottom: 1px solid rgba(100, 116, 139, 0.3); padding-inline: 16px !important; }
+      .robotelos-navbar { position: relative !important; }
       .robotelos-navbar__cta { padding: 7px 14px; }
 
       .robotelos-navbar__toggle {
@@ -102,6 +106,7 @@
       &.is-open .robotelos-navbar__nav { display: block; }
 
       .robotelos-navbar__links {
+        padding-inline: 16px !important;
         flex-direction: column;
         align-items: stretch;
         gap: 0;
@@ -119,9 +124,30 @@
         &::after { display: none !important; }
       }
 
+      // Groups are collapsed; a tap on the group name opens its pages.
+      .robotelos-navbar__dropdown > .dropdown-toggle {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+
+        &::after {
+          display: inline-block !important;
+          content: "" !important;
+          width: 8px;
+          height: 8px;
+          margin: 0 6px 3px 0;
+          border: 0 solid currentColor;
+          border-width: 0 2px 2px 0;
+          transform: rotate(45deg);
+          transition: transform 0.2s;
+        }
+      }
+      .robotelos-navbar__dropdown.is-expanded > .dropdown-toggle::after { transform: rotate(-135deg) translate(-2px, -2px); }
+
       .dropdown-menu.robotelos-dropdown {
         position: static !important;
-        display: block !important;
+        display: none !important;
         transform: none !important;
         min-width: 0;
         margin: 0 0 8px !important;
@@ -130,6 +156,8 @@
         background: transparent !important;
         box-shadow: none !important;
       }
+
+      .robotelos-navbar__dropdown.is-expanded > .dropdown-menu.robotelos-dropdown { display: block !important; }
 
       .robotelos-dropdown__item { min-width: 0; padding: 8px 12px !important; }
       .robotelos-dropdown__title { font-weight: 500; color: #cbd5e1; }

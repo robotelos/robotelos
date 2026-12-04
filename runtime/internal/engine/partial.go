@@ -74,7 +74,7 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	if err != nil {
 		return nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
 	}
-	o.Resolved = status != "OPEN"
+	o.Resolved = status != waitOpen
 	if responders != "" {
 		o.Responders = strings.Split(responders, ",")
 	}

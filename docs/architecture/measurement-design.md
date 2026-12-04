@@ -174,7 +174,7 @@ Measures for the prototypes the owner asked to judge by numbers (PROPOSED defini
 
 ### B.4 Measures of the `react` strategy only
 
-Defined in [REACT-STRATEGY-PLAN.md](robotelos-agent/REACT-STRATEGY-PLAN.md), section 3.13, and owned there: `robotelos.react.steps`, `robotelos.react.tool.calls`, `robotelos.react.stops`, `robotelos.react.skill.fetches`, `robotelos.mcp.unavailable` (read in revision 4 of that plan on 2026-11-25; none is built). This document does not restate them. Section 3.14 of that plan says, measure by measure of B.2, what the ReAct slices emit; if a name there differs from this document, this document wins and that table is corrected.
+Defined in [REACT-STRATEGY-PLAN.md](robotelos-agent/REACT-STRATEGY-PLAN.md), section 3.13, and owned there: `robotelos.react.steps`, `robotelos.react.tool.calls`, `robotelos.react.stops`, `robotelos.react.skill.fetches`, `robotelos.mcp.unavailable` (read in revision 4 of that plan on 2026-11-25; `robotelos.react.steps`, `robotelos.react.tool.calls` and `robotelos.react.stops` are built, in `runtime/internal/engine/telemetry_steps.go`; `robotelos.react.skill.fetches` and `robotelos.mcp.unavailable` are not). This document does not restate them. Section 3.14 of that plan says, measure by measure of B.2, what the ReAct slices emit; if a name there differs from this document, this document wins and that table is corrected.
 
 Three requests of this document to that plan, so that the two strategies stay comparable. The plan took all three (its 3.13 and 3.14):
 

@@ -26,9 +26,16 @@ scenario:
       text: "Each environment's Fleet Agent pulls the desired state, verifies the release digest and reports what it applied."
     - who: "Security"
       text: "Account-scoped data is enforced by row-level security, and every change carries who made it."
+fit:
+  yes:
+    - "Several teams ship agents and a platform team must know which version runs where."
+    - "Agents run in more than one cluster, region or site behind a firewall."
+    - "Security wants account-scoped data and a record of who changed what."
+  no:
+    - "One team runs one agent in one place. A single runtime may be enough."
 capabilities:
   - name: "Declarative resources"
-    text: "Agent, AgentVersion, AgentRollout, Evaluation and Environment applied with robotelos apply."
+    text: "Agent, AgentRelease, AgentRollout, Evaluation and Environment applied with robotelos apply."
     maturity: declarative-resources
   - name: "Fleet reconciliation"
     text: "Desired state per fleet, digest verification and observed status."

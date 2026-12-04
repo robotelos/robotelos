@@ -170,6 +170,9 @@ func ConfigureDiff(fs *pflag.FlagSet, c Config) Action {
 			return fail("%v", err)
 		}
 		_, _ = fmt.Fprintf(stdout, "baseline %s (%s), compared %s (%s)\n", dirs[0], got.BaseSource, dirs[1], got.Source)
+		for _, p := range got.Personas {
+			_, _ = fmt.Fprintln(stdout, p)
+		}
 		for _, u := range got.Unknown {
 			_, _ = fmt.Fprintln(stdout, "UNKNOWN: "+u)
 		}

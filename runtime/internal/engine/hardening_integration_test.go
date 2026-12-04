@@ -175,3 +175,48 @@ func TestAStopDuringACallIsSeenAtTheAbandonPoll(t *testing.T) {
 		t.Errorf("the stop was seen after %s, want about 20ms", took)
 	}
 }
+
+// The two tests below are CHARACTERIZATION tests: they pin what the capability path does at shutdown
+// today. They use the legacy Invoke path (a Provider that is not an OutcomeProvider); the typed path
+// records through the same record() and behaves the same. Unlike the model path (recordModelCall),
+// which saves an answer that arrived, the capability path records with the context that ended, so
+// nothing is saved. Owner decision: this behaviour stays unchanged; changing it is a separate change.
+
+func capabilityAfterShutdown(t *testing.T, call func(shutdown context.CancelFunc) (json.RawMessage, error)) error {
+	t.Helper()
+	r := newStaleRig(t)
+	r.seed("capability", staleEffect, "AUTHORIZED", 0)
+	st, o := r.loadAsB()
+	ctx, shutdown := context.WithCancel(r.ctx)
+	defer shutdown()
+	r.e.cfg.Providers[staleEffect] = funcProvider{invoke: func() (json.RawMessage, error) { return call(shutdown) }}
+	err := r.e.dispatch(ctx, &st, o)
+	if got := r.str(opState); got != "DISPATCHING/1" {
+		t.Errorf("the operation is %s, want DISPATCHING/1 (unrecorded)", got)
+	}
+	return err
+}
+
+// Characterization: an error of a capability that comes with the shutdown is not recorded.
+func TestACapabilityErrorAfterShutdownIsNotRecorded(t *testing.T) {
+	err := capabilityAfterShutdown(t, func(shutdown context.CancelFunc) (json.RawMessage, error) {
+		shutdown()
+		return nil, errors.New("connection reset")
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("dispatch returned %v, want it to wrap context.Canceled", err)
+	}
+}
+
+// Characterization: an answer of a capability that arrives with the shutdown is lost: the effect may
+// have happened, and the row stays DISPATCHING (this test pins that; how a later claim settles it is
+// not checked here).
+func TestACapabilityAnswerAfterShutdownIsLost(t *testing.T) {
+	err := capabilityAfterShutdown(t, func(shutdown context.CancelFunc) (json.RawMessage, error) {
+		shutdown()
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("dispatch returned %v, want it to wrap context.Canceled", err)
+	}
+}

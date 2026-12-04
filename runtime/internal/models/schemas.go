@@ -10,11 +10,12 @@ import (
 
 // interpretationSchema is the JSON schema of interaction-v1: the enums are the ones the
 // decoder accepts, so an answer that the schema allows is never refused for its words alone. A value has the members day and time
-// only while a date is asked (interaction.Request.AsksDate).
-func interpretationSchema(dates bool) map[string]any {
+// only while a date is asked (interaction.Request.AsksDate), the member day by that condition, the member time by its own
+// (interaction.Request.AsksTime, never true without a date).
+func interpretationSchema(dates, times bool) map[string]any {
 	value := map[string]any{"field": map[string]any{"type": "string"}, "value": map[string]any{"type": "string"}}
 	if dates {
-		// For a field that holds a date: the day and the time as the person said them (taskplanner.DaySpec).
+		// For a field that holds a date: the day as the person said it (taskplanner.DaySpec).
 		value["day"] = map[string]any{"type": "object", "properties": map[string]any{
 			"weekday":  map[string]any{"type": "string", "enum": taskplanner.Weekdays},
 			"in_days":  map[string]any{"type": "integer"},
@@ -22,6 +23,8 @@ func interpretationSchema(dates bool) map[string]any {
 			"on_day":   map[string]any{"type": "integer"},
 			"on_year":  map[string]any{"type": "integer"},
 		}}
+	}
+	if times {
 		value["time"] = map[string]any{"type": "string"}
 	}
 	return map[string]any{
