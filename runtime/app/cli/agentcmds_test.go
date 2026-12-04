@@ -5,11 +5,15 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -28,6 +32,9 @@ type fakeAgents struct {
 	draft   *controlplanev1.UpdateAgentDraftRequest
 	// storedSpec, when set, is the spec of the draft the fake holds; an update that sends the same changes nothing.
 	storedSpec *controlplanev1.AgentSpec
+	// listErr, when set, is what ListAgents returns; listNone makes it return no agent.
+	listErr  error
+	listNone bool
 }
 
 func (f *fakeAgents) record(call string) {
@@ -56,6 +63,15 @@ const agentID = "00000000-0000-0000-0000-0000000000a1"
 
 func (f *fakeAgents) ListAgents(_ context.Context, r *controlplanev1.ListAgentsRequest) (*controlplanev1.ListAgentsResponse, error) {
 	f.record("ListAgents:" + r.GetAccountId())
+	f.mu.Lock()
+	listErr, listNone := f.listErr, f.listNone
+	f.mu.Unlock()
+	if listErr != nil {
+		return nil, listErr
+	}
+	if listNone {
+		return &controlplanev1.ListAgentsResponse{}, nil
+	}
 	return &controlplanev1.ListAgentsResponse{Agents: []*controlplanev1.Agent{storedAgentOf(agentID)}}, nil
 }
 
@@ -377,5 +393,68 @@ func TestApplyRefusesAnUnknownApiVersion(t *testing.T) {
 				t.Errorf("a refused file reached the API: %v", got)
 			}
 		})
+	}
+}
+
+func createCalls(calls []string) (n int) {
+	for _, c := range calls {
+		if strings.HasPrefix(c, "CreateAgent:") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestApplyAgentCreatesOnlyWhenTheAgentIsAbsent(t *testing.T) {
+	const manifest = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  description: first line\n  category: ops\nspec:\n  model: mv1\n"
+	for name, c := range map[string]struct {
+		listErr     error
+		listNone    bool
+		wantCreates int
+		wantErr     string
+		wantOut     string
+	}{
+		"an unrelated error that says was not found": {listErr: status.Error(codes.Internal, "the model was not found upstream"), wantErr: "the model was not found upstream"},
+		"an unrelated error without the phrase":      {listErr: status.Error(codes.Unavailable, "backend down"), wantErr: "backend down"},
+		"no agent of that name":                      {listNone: true, wantCreates: 1, wantOut: "agent/support created"},
+		"the agent exists":                           {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCLIEnv(t)
+			e.agents.listErr, e.agents.listNone = c.listErr, c.listNone
+			stdout, stderr, err := e.run("apply", "-f", writeFile(t, "agent.yaml", manifest), "--account", "a1")
+			switch {
+			case c.wantErr == "" && err != nil:
+				t.Fatalf("%v (%s)", err, stderr)
+			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+				t.Fatalf("err = %v, want it to contain %q", err, c.wantErr)
+			}
+			if c.wantOut != "" && !strings.Contains(stdout, c.wantOut) {
+				t.Errorf("output = %q, want it to contain %q", stdout, c.wantOut)
+			}
+			if got := createCalls(e.agents.snapshot()); got != c.wantCreates {
+				t.Errorf("CreateAgent calls = %d, want %d: %v", got, c.wantCreates, e.agents.snapshot())
+			}
+		})
+	}
+}
+
+// emptyAgentsClient lists no agent.
+type emptyAgentsClient struct{ controlplanev1.AgentsClient }
+
+func (emptyAgentsClient) ListAgents(context.Context, *controlplanev1.ListAgentsRequest, ...grpc.CallOption) (*controlplanev1.ListAgentsResponse, error) {
+	return &controlplanev1.ListAgentsResponse{}, nil
+}
+
+func TestAgentOfReportsAnAbsentAgentWithTheSentinel(t *testing.T) {
+	_, err := agentOf(context.Background(), platformClients{Agents: emptyAgentsClient{}}, "a1", "billing")
+	if err == nil {
+		t.Fatal("agentOf found an agent in an empty list")
+	}
+	if want := `agent "billing" was not found in this account`; err.Error() != want {
+		t.Errorf("error text = %q, want %q", err.Error(), want)
+	}
+	if !errors.Is(err, errAgentNotFound) {
+		t.Errorf("errors.Is(%v, errAgentNotFound) = false", err)
 	}
 }

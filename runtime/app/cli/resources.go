@@ -261,7 +261,7 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 				}
 				outcome = "updated"
 			}
-		case strings.Contains(err.Error(), "was not found"):
+		case errors.Is(err, errAgentNotFound):
 			created, err := c.Agents.CreateAgent(ctx, &controlplanev1.CreateAgentRequest{AccountId: acct, Name: af.Metadata.Name, Description: af.Metadata.Description, Category: af.Metadata.Category, Scope: af.Metadata.Scope, Spec: spec})
 			if err != nil {
 				return applyResult{}, err
