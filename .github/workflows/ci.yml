@@ -198,6 +198,21 @@ jobs:
       # (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a fake docker.
       - name: Test the release scripts
         run: make release-scripts-test
+
+  # The cross-build of every release binary used to be the last step of `test`; with the race-detector tests it
+  # exceeded that job's 25 minutes (CI run 47335061706). A job of its own runs in parallel with its own limit.
+  release-crossbuild:
+    name: release cross-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
       # Every main package for every system and architecture of .goreleaser.yaml (read from it), built and discarded.
       # Always runs, so that a pull request that the release-build gate skips still proves the cross-build.
       - name: Cross-build the release binaries
@@ -382,7 +397,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
