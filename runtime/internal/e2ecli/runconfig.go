@@ -297,6 +297,9 @@ func (rc runConfig) settings(dir string) ([]runSetting, error) {
 					return nil, errors.New("personas: a relative entry cannot be joined with a comma when the directory of the config file holds a comma; use an absolute path or move the file")
 				}
 				entries[i] = rel(p)
+				if strings.HasPrefix(entries[i], runConfigAccountPrefix) { // Join cleans ./account:x of a file in the current folder to account:x; keep it a path
+					entries[i] = "." + string(filepath.Separator) + entries[i]
+				}
 			}
 		}
 		add("personas", flagPersona, strings.Join(entries, ","), "")
