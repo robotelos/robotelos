@@ -54,7 +54,7 @@ ROBOTELOS_VERSION=0.0.0-dev.61+ac78b8b scripts/k8s-install.sh verify
 It needs only Docker, `kind`, `kubectl`, `helm`, `openssl` and `curl` (no Go, no GoReleaser, no `make`), and a checkout for the
 script and the development observability chart; use a checkout of the same commit as the version, because the script passes its own `--set` values to the published charts. The kind nodes pull the images. The release publishes no UI image yet (plan R5.4),
 so this installation has no UI: the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. Checked on
-2026-12-04 with the first snapshot: `up` and `verify` passed on fresh clusters. Reusing clusters that another checkout created fails
+2026-12-04 with the final script and `0.0.0-dev.66+40b7c85`: `up` and `verify` passed on fresh clusters. Reusing clusters that another checkout created fails
 at the databases (their passwords differ from this checkout's `.k8s-install`): run `down` first.
 
 `scripts/k8s-install.sh up` creates `robotelos-install-nonprod` (control plane and the nonprod data plane) and
