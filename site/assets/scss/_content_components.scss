@@ -803,8 +803,10 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
   }
 
   @media (max-width: 600px) {
-    .xp-label text[data-role="name"] { font-size: 26px; }
-    .xp-label .xp-mono { font-size: 15px; }
+    // On a phone the drawing is about 40% of its size: keep only the layer names, and make them big.
+    .xp-label text[data-role="name"] { font-size: 34px; }
+    .xp-label .xp-mono { display: none; }
+    .xp-bracket { display: none; }
   }
 
   .xp-mono,
@@ -1378,3 +1380,12 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
 .venn .venn__region, .venn .venn__set-label { pointer-events: none; }
 .feature-row__media, .dd-frame, .ds-picture--inline { min-width: 0; max-width: 100%; }
 @media (max-width: 600px) { .xp .xp-desc { display: none; } }
+// Venn on phones: the drawing is about half size, so the labels grow and the small captions go.
+@media (max-width: 600px) {
+  .venn .venn__name { font-size: 25px; }
+  .venn .venn__sub { display: none; }
+  .venn .venn__region-name { font-size: 21px; }
+  .venn .venn__region-sub { font-size: 16px; }
+  .venn .venn__focal-name { font-size: 26px; }
+  .venn .vtip text { font-size: 16.5px; }
+}
