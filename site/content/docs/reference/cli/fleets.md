@@ -10,7 +10,7 @@ weight: 4
 |---|---|
 | `robotelos fleet create NAME --class nonprod\|prod` | Creates a fleet; prints its credential once |
 | `robotelos fleet list` | All fleets: connected or not, last seen, agent version, releases by phase and ready pools |
-| `robotelos fleet events FLEET` | Everything one fleet reported, including what concerns the fleet itself (its pools and its connections). Platform administrators only. |
+| `robotelos fleet events FLEET` | Everything one fleet reported, including what concerns the fleet itself (its pools and its connections). Platform administrators only. Shows 50 events; `--page-size`, `--page-token` and `--all` reach the rest, and a footer names the next token. |
 | `robotelos fleet rotate-credential FLEET` | Issues a new credential |
 | `robotelos fleet grant FLEET ACCOUNT`, `fleet revoke FLEET ACCOUNT` | Which accounts the fleet serves |
 | `robotelos pool put FLEET NAME -f pool.yaml` | Declares a shared runtime pool |
