@@ -76,6 +76,8 @@ jobs:
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json
+    - name: Verify interactive API specification
+      run: grep -Fq 'Robotelos Control API' site/public/docs/reference/control-plane-api/index.html
     - name: Upload artifact
       if: github.event_name != 'pull_request'
       uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
