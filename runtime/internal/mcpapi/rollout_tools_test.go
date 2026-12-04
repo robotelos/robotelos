@@ -78,6 +78,25 @@ func TestRevokeAgentRolloutToolPassesTheExpectedGeneration(t *testing.T) {
 	}
 }
 
+// Stopping an environment ends serving, so a client that confirms destructive tools sees this one as destructive.
+func TestRevokeAgentRolloutToolIsMarkedDestructive(t *testing.T) {
+	h := newHarness(t)
+	listed, err := h.connect(t, h.token(nil)).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	for _, tool := range listed.Tools {
+		if tool.Name != RolloutToolForMethod["AgentRollouts/RevokeAgentRollout"] {
+			continue
+		}
+		if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+			t.Fatal("revoke_agent_rollout is not marked destructive")
+		}
+		return
+	}
+	t.Fatal("revoke_agent_rollout is not listed")
+}
+
 // Stopping a rollout changes state: a client that may only read is refused before the service is reached.
 func TestRevokeAgentRolloutToolIsRefusedForAReadOnlyClient(t *testing.T) {
 	h := newHarness(t)

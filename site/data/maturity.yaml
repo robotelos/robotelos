@@ -64,7 +64,7 @@ items:
   declarative-resources:
     name: "Declarative agents, versions, rollouts and promotions"
     level: available
-    note: "robotelos apply -f for Agent, AgentRelease, AgentRollout, Evaluation, Environment; immediate, canary and blue/green rollouts. Stopping an environment is the explicit field spec.revoked (backend built); the revoke verb, MCP tool and UI Stop button are built in issue #62 (not yet merged) and not counted here."
+    note: "robotelos apply -f for Agent, AgentRelease, AgentRollout, Evaluation, Environment; immediate, canary and blue/green rollouts. Stopping an environment is the explicit field spec.revoked with a revoke verb, an MCP tool (revoke_agent_rollout) and a UI Stop button (issue #62). Deleting a revoked rollout is not built (issue #63)."
     evidence: "runtime/cmd/robotelos, runtime/internal/controlplane/{agents,deploy,reconcile}"
   mcp-server:
     name: "Control API as an MCP server"

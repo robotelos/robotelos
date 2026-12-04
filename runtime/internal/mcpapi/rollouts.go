@@ -27,8 +27,9 @@ type revokeAgentRolloutInput struct {
 }
 
 func addRolloutTools(server *mcp.Server, client controlplanev1.AgentRolloutsClient, logger *slog.Logger) {
+	destructive := true
 	add(server, client, logger, RolloutToolForMethod["AgentRollouts/RevokeAgentRollout"],
-		"Stop an environment from serving an agent: the rollout keeps its version and history and shows the state REVOKED. Revoking a revoked rollout changes nothing. The agent serves again with an apply of the rollout with a version, as a new generation.", nil,
+		"Stop an environment from serving an agent: the rollout keeps its version and history and shows the state REVOKED. Revoking a revoked rollout changes nothing. The agent serves again with an apply of the rollout with a version, as a new generation.", &mcp.ToolAnnotations{DestructiveHint: &destructive},
 		func(ctx context.Context, c controlplanev1.AgentRolloutsClient, in revokeAgentRolloutInput) (*controlplanev1.AgentRollout, error) {
 			return c.RevokeAgentRollout(ctx, &controlplanev1.RevokeAgentRolloutRequest{AccountId: in.AccountID, AgentId: in.AgentID, Environment: in.Environment, ExpectedGeneration: in.ExpectedGeneration})
 		})
