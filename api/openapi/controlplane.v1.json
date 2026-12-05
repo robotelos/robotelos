@@ -1670,6 +1670,47 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/billing/invoices": {
+      "get": {
+        "summary": "ListInvoices returns the bill preview (the invoice that collects the current period, status \"gathering\", preview true) first and\nthen the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.\nFAILED_PRECONDITION when no billing app is configured in the metering service.",
+        "operationId": "Billing_ListInvoices",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ListInvoicesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/billing/plan": {
       "get": {
         "summary": "GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account\ncould be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any\nplan while a change is scheduled are listed as not selectable, with the reason.",
@@ -9675,6 +9716,69 @@
         },
         "description": "FleetStatus is what the control plane knows about the connection of a fleet and what the fleet reports."
       },
+      "v1Invoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "status is the metering service's: gathering, issued, paid, overdue, void and others."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "string",
+            "description": "total is a decimal string in the invoice's currency."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "preview is true for the invoice that is still collecting the current period: its figures are not final."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1InvoiceLine"
+            }
+          }
+        }
+      },
+      "v1InvoiceLine": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "quantity is a decimal string, for example the credits beyond the allowance."
+          },
+          "total": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "v1ListAccountFleetsResponse": {
         "type": "object",
         "properties": {
@@ -9823,6 +9927,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/v1Fleet"
+            }
+          }
+        }
+      },
+      "v1ListInvoicesResponse": {
+        "type": "object",
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1Invoice"
             }
           }
         }

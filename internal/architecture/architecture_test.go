@@ -43,6 +43,9 @@ var forbidden = map[string][]string{
 	"releasestore": {"agent-sdk", "runtime", "harness", "protocol"},
 	// The usage store is shared by the fleet agent (a separate module) and the data plane's model seam.
 	"usagestore": {"agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore"},
+	// The metering SDK is the contract of tenant usage and billing and the OpenMeter adapter behind it: the standard library only,
+	// so that the control plane, the data plane and an operator module can all use it.
+	"metering": {"api", "agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore", "usagestore", "platform", "voice", "operator"},
 	// The fault-injection toolkit knows nothing of the platform (and see the
 	// standard-library test below).
 	"faultkit": {"api", "agent-sdk", "runtime", "harness", "protocol"},

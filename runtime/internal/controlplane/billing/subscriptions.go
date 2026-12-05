@@ -9,51 +9,11 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
-	"time"
 
+	"github.com/robotelos/robotelos/metering"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 )
-
-// When a change takes effect.
-const (
-	// TimingNow applies the change at once.
-	TimingNow = "now"
-	// TimingPeriodEnd applies the change when the current billing period ends.
-	TimingPeriodEnd = "period_end"
-)
-
-// Subscription statuses the account sees.
-const (
-	SubscriptionActive    = "active"
-	SubscriptionScheduled = "scheduled"
-)
-
-// Subscription ties an account to a version of a plan. The plan decides the account's monthly allowance and, from the invoice
-// slice on, its bill.
-type Subscription struct {
-	ID          string
-	PlanKey     string
-	PlanVersion int
-	Status      string
-	ActiveFrom  time.Time
-	// ActiveTo is when a cancelled or replaced subscription ends; zero while it runs without end.
-	ActiveTo time.Time
-}
-
-// SubscriptionStore is the metering service's side of subscriptions. The customer of an account has the key usage.CustomerKey.
-type SubscriptionStore interface {
-	// List returns the active and scheduled subscriptions of the customer; none is an empty slice.
-	List(ctx context.Context, customerKey string) ([]Subscription, error)
-	Subscribe(ctx context.Context, customerKey, planKey string, version int) (Subscription, error)
-	Change(ctx context.Context, subscriptionID, planKey string, version int, timing string) (Subscription, error)
-	Cancel(ctx context.Context, subscriptionID, timing string) error
-	// ReleaseStandalone removes the allowance an administrator set outside any plan, because a plan manages the entitlement of
-	// an account and the two cannot exist together. It reports whether one existed.
-	ReleaseStandalone(ctx context.Context, customerKey string) (bool, error)
-	// RestoreStandalone creates the standalone entitlement again after a subscription failed.
-	RestoreStandalone(ctx context.Context, customerKey string) error
-}
 
 // SubscriptionsConfig holds what Subscriptions needs.
 type SubscriptionsConfig struct {
@@ -68,6 +28,8 @@ type SubscriptionsConfig struct {
 	// ReapplyAllowance issues the administrator's allowance in the metering service again after a subscription failed, because
 	// releasing the standalone entitlement removed its grants. Optional.
 	ReapplyAllowance func(ctx context.Context, accountID string) error
+	// Invoices reads the account's invoices. Optional: without it the invoice list is refused as not configured.
+	Invoices InvoiceStore
 }
 
 // Subscriptions lets an account see its plan and move between plans. Reading needs billing.read; every change needs
@@ -226,7 +188,7 @@ func validTiming(t string) error {
 
 // active resolves a plan version a subscription may point to.
 func (s *Subscriptions) active(ctx context.Context, key string, version int) (Plan, error) {
-	if !keyPattern.MatchString(key) {
+	if !metering.ValidKey(key) {
 		return Plan{}, core.Errorf(core.ErrInvalid, "the plan key is not valid")
 	}
 	if version < 1 {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing/billingtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 )
 
@@ -21,8 +21,8 @@ const (
 
 type rig struct {
 	svc     *billing.Subscriptions
-	plans   *billingtest.Catalog
-	subs    *billingtest.Subscriptions
+	plans   *meteringtest.Catalog
+	subs    *meteringtest.Subscriptions
 	ensured []string
 }
 
@@ -39,7 +39,7 @@ func authorize(_ context.Context, a core.Actor, perm core.Permission) error {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{plans: billingtest.New(), subs: billingtest.NewSubscriptions()}
+	r := &rig{plans: meteringtest.NewCatalog(), subs: meteringtest.NewSubscriptions()}
 	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
 		Plans: r.plans, Store: r.subs, Authorize: authorize,
 		EnsureCustomer: func(_ context.Context, id string) error { r.ensured = append(r.ensured, id); return nil },
@@ -79,7 +79,7 @@ func team() billing.Plan {
 }
 
 func TestConfigNeedsEveryDependency(t *testing.T) {
-	ok := billing.SubscriptionsConfig{Plans: billingtest.New(), Store: billingtest.NewSubscriptions(), Authorize: authorize, EnsureCustomer: func(context.Context, string) error { return nil }}
+	ok := billing.SubscriptionsConfig{Plans: meteringtest.NewCatalog(), Store: meteringtest.NewSubscriptions(), Authorize: authorize, EnsureCustomer: func(context.Context, string) error { return nil }}
 	if _, err := billing.NewSubscriptions(ok); err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestAScheduledChangeIsShownAndBlocksAnotherOne(t *testing.T) {
 }
 
 type failingRestore struct {
-	*billingtest.Subscriptions
+	*meteringtest.Subscriptions
 }
 
 func (failingRestore) RestoreStandalone(context.Context, string) error {
@@ -539,7 +539,7 @@ type hooks struct{ cleared, reapplied []string }
 
 func rigWithHooks(t *testing.T, h *hooks, clearErr, reapplyErr error) *rig {
 	t.Helper()
-	r := &rig{plans: billingtest.New(), subs: billingtest.NewSubscriptions()}
+	r := &rig{plans: meteringtest.NewCatalog(), subs: meteringtest.NewSubscriptions()}
 	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
 		Plans: r.plans, Store: r.subs, Authorize: authorize,
 		EnsureCustomer: func(context.Context, string) error { return nil },

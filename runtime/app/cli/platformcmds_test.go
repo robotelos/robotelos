@@ -131,7 +131,7 @@ func TestGetKnowsEachKindByOneName(t *testing.T) {
 			t.Errorf("get %s: err = %v, want an unknown kind", kind, err)
 		}
 	}
-	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "promotion", "promotions", "release", "releases", "revisions", "rollout", "rollouts", "usage"}
+	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "promotion", "promotions", "release", "releases", "revisions", "rollout", "rollouts", "usage"}
 	if got := getKinds(); !slices.Equal(got, want) {
 		t.Errorf("get knows %v, want %v", got, want)
 	}

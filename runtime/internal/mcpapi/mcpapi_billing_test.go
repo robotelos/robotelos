@@ -41,6 +41,14 @@ func (f *fakeBilling) GetPlanPage(_ context.Context, r *controlplanev1.GetPlanPa
 	return &controlplanev1.PlanPage{AccountId: r.GetAccountId()}, nil
 }
 
+func (f *fakeBilling) ListInvoices(_ context.Context, r *controlplanev1.ListInvoicesRequest) (*controlplanev1.ListInvoicesResponse, error) {
+	f.record("ListInvoices:" + r.GetAccountId())
+	return &controlplanev1.ListInvoicesResponse{Invoices: []*controlplanev1.Invoice{
+		{Id: "inv-p", Status: "gathering", Preview: true, Total: "61.50", Currency: "EUR"},
+		{Id: "inv-1", Number: "INV-0007", Status: "paid", Total: "49.00", Currency: "EUR"},
+	}}, nil
+}
+
 func (f *fakeBilling) Subscribe(_ context.Context, r *controlplanev1.SubscribeRequest) (*controlplanev1.Subscription, error) {
 	f.record(fmt.Sprintf("Subscribe:%s/%s/%d", r.GetAccountId(), r.GetPlanKey(), r.GetPlanVersion()))
 	return &controlplanev1.Subscription{Id: "sub-1", PlanKey: r.GetPlanKey()}, nil
@@ -65,11 +73,12 @@ func TestEveryBillingToolCallsItsOwnRPCAndDeclaresWhatItChanges(t *testing.T) {
 		readOnly  bool
 	}{
 		"Billing/GetPlanPage":        {map[string]any{"account_id": "a1"}, "GetPlanPage:a1", true},
+		"Billing/ListInvoices":       {map[string]any{"account_id": "a1"}, "ListInvoices:a1", true},
 		"Billing/Subscribe":          {map[string]any{"account_id": "a1", "plan_key": "pro", "plan_version": 2}, "Subscribe:a1/pro/2", false},
 		"Billing/ChangePlan":         {map[string]any{"account_id": "a1", "plan_key": "team", "plan_version": 4, "timing": "now", "based_on_subscription_id": "sub-1"}, "ChangePlan:a1/team/4/CHANGE_TIMING_NOW/sub-1", false},
 		"Billing/CancelSubscription": {map[string]any{"account_id": "a1", "timing": "period_end", "based_on_subscription_id": "sub-1"}, "CancelSubscription:a1/CHANGE_TIMING_PERIOD_END/sub-1", false},
 	}
-	wantNames := map[string]string{"Billing/GetPlanPage": "get_plan_page", "Billing/Subscribe": "subscribe_plan", "Billing/ChangePlan": "change_plan", "Billing/CancelSubscription": "cancel_subscription"}
+	wantNames := map[string]string{"Billing/GetPlanPage": "get_plan_page", "Billing/ListInvoices": "list_invoices", "Billing/Subscribe": "subscribe_plan", "Billing/ChangePlan": "change_plan", "Billing/CancelSubscription": "cancel_subscription"}
 	listed, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +111,7 @@ func TestEveryBillingToolCallsItsOwnRPCAndDeclaresWhatItChanges(t *testing.T) {
 	}
 	for tool, words := range map[string][]string{
 		"get_plan_page":       {"billing.read"},
+		"list_invoices":       {"billing.read", "preview", "newest first", "24"},
 		"subscribe_plan":      {"billing.manage", "owners only"},
 		"change_plan":         {"billing.manage", "get_plan_page", "currency"},
 		"cancel_subscription": {"billing.manage", "get_plan_page"},
@@ -138,6 +148,21 @@ func TestABillingTimingOtherThanNowOrPeriodEndNeverReachesTheServer(t *testing.T
 		}
 		if got := h.billing.seen(); len(got) != 0 {
 			t.Errorf("%s reached the server: %v", tc.tool, got)
+		}
+	}
+}
+
+func TestListInvoicesToolReturnsThePreviewAndThePastInvoices(t *testing.T) {
+	h := newHarness(t)
+	session := h.connect(t, h.token(nil))
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_invoices", Arguments: map[string]any{"account_id": "a1"}})
+	if err != nil || result.IsError {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	text := result.Content[0].(*mcp.TextContent).Text
+	for _, want := range []string{"inv-p", "gathering", "INV-0007", "paid"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("result lacks %q: %s", want, text)
 		}
 	}
 }

@@ -379,6 +379,16 @@
       "switch": "Switch",
       "current": "Current",
       "unavailable": "Not available"
-    }
+    },
+    "invoices": "Invoices",
+    "noInvoices": "No invoices yet.",
+    "invoiceNumber": "Invoice",
+    "invoicePeriod": "Period",
+    "invoiceStatus": "Status",
+    "invoiceTotal": "Total",
+    "preview": "Current period",
+    "previewNote": "This is a preview. It follows your usage and the plan, and it is not final until the period ends.",
+    "invoicesNotConfigured": "Invoices are not available yet: no billing service is set up for this platform.",
+    "invoicesError": "Invoices could not be loaded."
   }
-}
+}\n

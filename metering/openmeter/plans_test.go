@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/openmeter"
+	"github.com/robotelos/robotelos/metering"
+
+	"github.com/robotelos/robotelos/metering/openmeter"
 )
 
 func newPlanClient(t *testing.T, h http.HandlerFunc) *openmeter.Client {
@@ -37,7 +37,7 @@ func TestAPlanIsSentAsABaseFeeAndACreditsRateCardAndReadBack(t *testing.T) {
 		sent["id"], sent["version"], sent["status"] = "p1", 1, "draft"
 		_ = json.NewEncoder(w).Encode(sent)
 	})
-	got, err := c.CreatePlan(t.Context(), billing.Plan{Key: "pro", Name: "Pro", Currency: "EUR", BaseFee: "49", IncludedCredits: 100000, CreditPrice: "0.0002"})
+	got, err := c.CreatePlan(t.Context(), metering.Plan{Key: "pro", Name: "Pro", Currency: "EUR", BaseFee: "49", IncludedCredits: 100000, CreditPrice: "0.0002"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestAPlanWithoutAFeeSendsNoBaseFeeCard(t *testing.T) {
 		cards = len(p.Phases[0].RateCards)
 		_, _ = w.Write([]byte(`{"id":"p1","key":"free","name":"Free","version":1,"status":"draft","phases":[]}`))
 	})
-	if _, err := c.CreatePlan(t.Context(), billing.Plan{Key: "free", Name: "Free", Currency: "EUR", BaseFee: "0", IncludedCredits: 1000}); err != nil {
+	if _, err := c.CreatePlan(t.Context(), metering.Plan{Key: "free", Name: "Free", Currency: "EUR", BaseFee: "0", IncludedCredits: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	if cards != 1 {
@@ -110,14 +110,14 @@ func TestACatalogRefusalCarriesItsReasonAndAnOutageIsUnavailable(t *testing.T) {
 		_, _ = w.Write([]byte(`{"detail":"validation error: only Plans in [draft scheduled] can be updated"}`))
 	})
 	_, err := c.PublishPlan(t.Context(), "pro", 1)
-	if !errors.Is(err, core.ErrFailedPrecondition) {
+	if !errors.Is(err, metering.ErrFailedPrecondition) {
 		t.Fatalf("err = %v, want failed precondition", err)
 	}
-	if _, err := c.GetPlan(t.Context(), "none", 0); !errors.Is(err, core.ErrNotFound) {
+	if _, err := c.GetPlan(t.Context(), "none", 0); !errors.Is(err, metering.ErrNotFound) {
 		t.Errorf("an unknown key = %v, want not found", err)
 	}
 	status = http.StatusBadGateway
-	if _, err := c.PublishPlan(t.Context(), "pro", 1); !errors.Is(err, billing.ErrUnavailable) {
+	if _, err := c.PublishPlan(t.Context(), "pro", 1); !errors.Is(err, metering.ErrUnavailable) {
 		t.Errorf("a 502 = %v, want unavailable", err)
 	}
 }
@@ -139,13 +139,13 @@ func TestListPlansPagesThroughEveryVersionAndUpdateSendsTheDraftToItsId(t *testi
 	if err != nil || len(all) != 3 {
 		t.Fatalf("list = %d plans, %v; want all 3 over two pages", len(all), err)
 	}
-	if _, err := c.UpdatePlan(t.Context(), billing.Plan{Key: "b", Version: 2, Name: "B", Currency: "EUR"}); err != nil {
+	if _, err := c.UpdatePlan(t.Context(), metering.Plan{Key: "b", Version: 2, Name: "B", Currency: "EUR"}); err != nil {
 		t.Fatal(err)
 	}
 	if put != "PUT /api/v1/plans/c" {
 		t.Errorf("update went to %q, want the id of version 2", put)
 	}
-	if _, err := c.UpdatePlan(t.Context(), billing.Plan{Key: "b", Version: 9}); !errors.Is(err, core.ErrNotFound) {
+	if _, err := c.UpdatePlan(t.Context(), metering.Plan{Key: "b", Version: 9}); !errors.Is(err, metering.ErrNotFound) {
 		t.Errorf("update of a version that does not exist = %v, want not found", err)
 	}
 }
@@ -156,16 +156,16 @@ func TestACatalogConflictAndAnUnreadableRefusalAreMapped(t *testing.T) {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	})
-	if _, err := c.CreatePlan(t.Context(), billing.Plan{Key: "a"}); !errors.Is(err, core.ErrConflict) {
+	if _, err := c.CreatePlan(t.Context(), metering.Plan{Key: "a"}); !errors.Is(err, metering.ErrConflict) {
 		t.Errorf("409 = %v, want conflict", err)
 	}
 	status, body = http.StatusBadRequest, `not json`
-	_, err := c.CreatePlan(t.Context(), billing.Plan{Key: "a"})
-	if !errors.Is(err, core.ErrFailedPrecondition) || err == nil || !strings.Contains(err.Error(), "refused") {
+	_, err := c.CreatePlan(t.Context(), metering.Plan{Key: "a"})
+	if !errors.Is(err, metering.ErrFailedPrecondition) || err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("a 400 with no reason = %v, want a failed precondition that says the catalog refused", err)
 	}
 	status = http.StatusForbidden
-	if _, err = c.CreatePlan(t.Context(), billing.Plan{Key: "a"}); err == nil || errors.Is(err, core.ErrConflict) || errors.Is(err, billing.ErrUnavailable) {
+	if _, err = c.CreatePlan(t.Context(), metering.Plan{Key: "a"}); err == nil || errors.Is(err, metering.ErrConflict) || errors.Is(err, metering.ErrUnavailable) {
 		t.Errorf("a 403 = %v, want a plain error", err)
 	}
 }
@@ -177,13 +177,13 @@ func TestAnUnreachableCatalogIsUnavailableOnEveryCall(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"list":    func() error { _, err := c.ListPlans(t.Context()); return err },
 		"get":     func() error { _, err := c.GetPlan(t.Context(), "a", 0); return err },
-		"create":  func() error { _, err := c.CreatePlan(t.Context(), billing.Plan{Key: "a"}); return err },
-		"update":  func() error { _, err := c.UpdatePlan(t.Context(), billing.Plan{Key: "a", Version: 1}); return err },
+		"create":  func() error { _, err := c.CreatePlan(t.Context(), metering.Plan{Key: "a"}); return err },
+		"update":  func() error { _, err := c.UpdatePlan(t.Context(), metering.Plan{Key: "a", Version: 1}); return err },
 		"publish": func() error { _, err := c.PublishPlan(t.Context(), "a", 1); return err },
 		"archive": func() error { _, err := c.ArchivePlan(t.Context(), "a", 1); return err },
 		"next":    func() error { _, err := c.NewVersion(t.Context(), "a"); return err },
 	} {
-		if err := call(); !errors.Is(err, billing.ErrUnavailable) {
+		if err := call(); !errors.Is(err, metering.ErrUnavailable) {
 			t.Errorf("%s = %v, want unavailable", name, err)
 		}
 	}
@@ -202,11 +202,11 @@ func TestAPlanWithOnlyFractionalZeroFeeHasNoBaseFeeCard(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"p","key":"f","name":"F","version":1,"status":"draft","phases":[]}`))
 	})
 	for _, fee := range []string{"", "0", "0.00", "00"} {
-		if _, err := c.CreatePlan(t.Context(), billing.Plan{Key: "f", Name: "F", Currency: "EUR", BaseFee: fee}); err != nil || cards != 1 {
+		if _, err := c.CreatePlan(t.Context(), metering.Plan{Key: "f", Name: "F", Currency: "EUR", BaseFee: fee}); err != nil || cards != 1 {
 			t.Errorf("fee %q: cards = %d, err = %v; want only the credits card", fee, cards, err)
 		}
 	}
-	if _, err := c.CreatePlan(t.Context(), billing.Plan{Key: "f", Name: "F", Currency: "EUR", BaseFee: "0.01"}); err != nil || cards != 2 {
+	if _, err := c.CreatePlan(t.Context(), metering.Plan{Key: "f", Name: "F", Currency: "EUR", BaseFee: "0.01"}); err != nil || cards != 2 {
 		t.Errorf("fee 0.01: cards = %d, err = %v; want two", cards, err)
 	}
 }

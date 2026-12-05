@@ -37,6 +37,12 @@ service Billing {
   rpc CancelSubscription(CancelSubscriptionRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = { post: "/api/v1/accounts/{account_id}/billing/subscription/cancel" body: "*" };
   }
+  // ListInvoices returns the bill preview (the invoice that collects the current period, status "gathering", preview true) first and
+  // then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
+  // FAILED_PRECONDITION when no billing app is configured in the metering service.
+  rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/billing/invoices" };
+  }
 }
 
 // ChangeTiming says when a plan change or a cancellation takes effect.
@@ -105,4 +111,36 @@ message CancelSubscriptionRequest {
   string account_id = 1 [(buf.validate.field).string.min_len = 1];
   ChangeTiming timing = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
   string based_on_subscription_id = 3 [(buf.validate.field).string.min_len = 1];
+}
+
+message ListInvoicesRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message InvoiceLine {
+  string name = 1;
+  // quantity is a decimal string, for example the credits beyond the allowance.
+  string quantity = 2;
+  string total = 3;
+  google.protobuf.Timestamp period_from = 4;
+  google.protobuf.Timestamp period_to = 5;
+}
+
+message Invoice {
+  string id = 1;
+  string number = 2;
+  // status is the metering service's: gathering, issued, paid, overdue, void and others.
+  string status = 3;
+  string currency = 4;
+  google.protobuf.Timestamp period_from = 5;
+  google.protobuf.Timestamp period_to = 6;
+  // total is a decimal string in the invoice's currency.
+  string total = 7;
+  // preview is true for the invoice that is still collecting the current period: its figures are not final.
+  bool preview = 8;
+  repeated InvoiceLine lines = 9;
+}
+
+message ListInvoicesResponse {
+  repeated Invoice invoices = 1;
 }

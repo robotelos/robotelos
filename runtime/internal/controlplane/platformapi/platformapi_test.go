@@ -20,11 +20,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing/billingtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -71,8 +70,8 @@ type api struct {
 	voices        controlplanev1.VoiceCatalogClient
 	plans         controlplanev1.PlanAdminClient
 	billing       controlplanev1.BillingClient
-	subs          *billingtest.Subscriptions
-	catalog       *billingtest.Catalog
+	subs          *meteringtest.Subscriptions
+	catalog       *meteringtest.Catalog
 	server        *grpc.Server
 	gateway       http.Handler
 	tn            stack.Tenant
@@ -131,18 +130,22 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 	if err != nil {
 		t.Fatal(err)
 	}
-	usageSvc, err := usage.NewService(s.Env.App, s.Env.Control, usagetest.New(), func(id string) bool { return id == platformAdmin })
+	usageSvc, err := usage.NewService(s.Env.App, s.Env.Control, meteringtest.NewMeter(), func(id string) bool { return id == platformAdmin })
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := billingtest.New()
+	catalog := meteringtest.NewCatalog()
 	plansSvc, err := billing.NewService(catalog, func(id string) bool { return id == platformAdmin })
 	if err != nil {
 		t.Fatal(err)
 	}
-	subs := billingtest.NewSubscriptions()
+	subs := meteringtest.NewSubscriptions()
+	invoices := meteringtest.NewInvoices(
+		billing.Invoice{ID: "g", Number: "GATHER-1", Status: "gathering", Currency: "EUR", Total: "49", Lines: []billing.InvoiceLine{{Name: "Base", Quantity: "1", Total: "49"}}},
+		billing.Invoice{ID: "i1", Number: "INV-1", Status: "paid", Currency: "EUR", Total: "49"},
+	)
 	billingSvc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
-		Plans: catalog, Store: subs,
+		Plans: catalog, Store: subs, Invoices: invoices,
 		Authorize: func(ctx context.Context, actor core.Actor, perm core.Permission) error {
 			return core.InTx(ctx, s.Env.App, actor, perm, func(context.Context, pgx.Tx) error { return nil })
 		},

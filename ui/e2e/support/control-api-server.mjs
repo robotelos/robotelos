@@ -225,6 +225,10 @@ const server = createServer((request, response) => {
   if (url.pathname === `/api/v1/admin/accounts/${ACCOUNT}`) return send(200, { account: { id: ACCOUNT, name: "Northwind", slug: "northwind", primaryOwnerUserId: "u-alex", ownerEmail: "alex@example.test", members: 1 }, members: [] });
   if (url.pathname === `/api/v1/admin/accounts/${ACCOUNT}/usage-allowance`) return allowances.has(name) ? send(200, allowances.get(name)) : send(404, { code: 5, message: "no allowance is set" });
   if (url.pathname === `/api/v1/accounts/${ACCOUNT}/billing/plan`) return send(200, planPage(name));
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/billing/invoices`) return send(200, { invoices: [
+    { id: "g1", number: "GATHER-1", status: "gathering", currency: "EUR", total: "61.5", preview: true, periodFrom: "2026-12-05T00:00:00Z", periodTo: "2027-01-05T00:00:00Z", lines: [{ name: "Team", quantity: "1", total: "49.9" }, { name: "AI credits", quantity: "250", total: "11.6" }] },
+    { id: "i1", number: "INV-0001", status: "paid", currency: "EUR", total: "49.9", periodFrom: "2026-11-05T00:00:00Z", periodTo: "2026-12-05T00:00:00Z", lines: [] },
+  ] });
   if (url.pathname === "/api/v1/admin/plans") return send(200, { plans: catalogOf(name) });
   if (url.pathname === "/api/v1/accounts") return send(200, { accounts: ACCOUNTS });
   // What the workspace has used of its allowance: 2,000 credits a month, 500 used. int64 arrives as a string.

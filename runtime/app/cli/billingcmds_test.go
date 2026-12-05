@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
@@ -18,6 +20,8 @@ import (
 // fakeBillingClient answers with one plan page and records what the commands sent.
 type fakeBillingClient struct {
 	page       *controlplanev1.PlanPage
+	invoices   []*controlplanev1.Invoice
+	invoiceReq *controlplanev1.ListInvoicesRequest
 	pageReq    *controlplanev1.GetPlanPageRequest
 	subscribed *controlplanev1.SubscribeRequest
 	changed    *controlplanev1.ChangePlanRequest
@@ -27,6 +31,11 @@ type fakeBillingClient struct {
 func (f *fakeBillingClient) GetPlanPage(_ context.Context, r *controlplanev1.GetPlanPageRequest, _ ...grpc.CallOption) (*controlplanev1.PlanPage, error) {
 	f.pageReq = r
 	return f.page, nil
+}
+
+func (f *fakeBillingClient) ListInvoices(_ context.Context, r *controlplanev1.ListInvoicesRequest, _ ...grpc.CallOption) (*controlplanev1.ListInvoicesResponse, error) {
+	f.invoiceReq = r
+	return &controlplanev1.ListInvoicesResponse{Invoices: f.invoices}, nil
 }
 
 func (f *fakeBillingClient) Subscribe(_ context.Context, r *controlplanev1.SubscribeRequest, _ ...grpc.CallOption) (*controlplanev1.Subscription, error) {
@@ -175,5 +184,64 @@ func TestBillingUsageErrorsFailBeforeAnyCall(t *testing.T) {
 		if f.subscribed != nil || f.changed != nil || f.cancelled != nil {
 			t.Errorf("%s reached the server", name)
 		}
+	}
+}
+
+func billingInvoices() []*controlplanev1.Invoice {
+	day := func(m time.Month, d int) *timestamppb.Timestamp {
+		return timestamppb.New(time.Date(2026, m, d, 0, 0, 0, 0, time.UTC))
+	}
+	return []*controlplanev1.Invoice{
+		{
+			Id: "inv-p", Number: "", Status: "gathering", Currency: "EUR", PeriodFrom: day(12, 1), PeriodTo: day(12, 31), Total: "61.50", Preview: true,
+			Lines: []*controlplanev1.InvoiceLine{{Name: "Pro base fee", Quantity: "1", Total: "49.00"}, {Name: "Extra credits", Quantity: "250", Total: "12.50"}},
+		},
+		{
+			Id: "inv-1", Number: "INV-0007", Status: "paid", Currency: "EUR", PeriodFrom: day(11, 1), PeriodTo: day(11, 30), Total: "49.00",
+			Lines: []*controlplanev1.InvoiceLine{{Name: "Pro base fee", Quantity: "1", Total: "49.00"}},
+		},
+	}
+}
+
+func TestGetInvoicesShowsThePreviewAndEachPastInvoiceWithItsLines(t *testing.T) {
+	f := &fakeBillingClient{invoices: billingInvoices()}
+	out, err := runInvocation(t, platformClients{Billing: f}, "get", "invoices", "--account", testAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.invoiceReq.GetAccountId() != testAccount {
+		t.Errorf("sent %v", f.invoiceReq)
+	}
+	for _, want := range []string{"preview", "gathering", "INV-0007", "paid", "2026-11-01", "2026-11-30", "49.00 EUR", "61.50 EUR", "  Pro base fee", "Extra credits", "250", "12.50"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "preview") > strings.Index(out, "INV-0007") {
+		t.Errorf("the preview does not come first:\n%s", out)
+	}
+	if strings.Count(out, "preview") != 1 {
+		t.Errorf("only the preview is marked:\n%s", out)
+	}
+	js, err := runInvocation(t, platformClients{Billing: f}, "get", "invoices", "--account", testAccount, "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Invoices []map[string]any `json:"invoices"`
+	}
+	if err := json.Unmarshal([]byte(js), &decoded); err != nil || len(decoded.Invoices) != 2 || decoded.Invoices[1]["number"] != "INV-0007" {
+		t.Errorf("json = %q, %v", js, err)
+	}
+}
+
+func TestGetInvoicesWithNoneSaysSo(t *testing.T) {
+	f := &fakeBillingClient{}
+	out, err := runInvocation(t, platformClients{Billing: f}, "get", "invoices", "--account", testAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "no invoices") {
+		t.Errorf("output = %q", out)
 	}
 }

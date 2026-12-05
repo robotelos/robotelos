@@ -133,7 +133,8 @@ test-race-control:
 		./runtime/internal/controlplane/apiserver ./runtime/internal/controlplane/core/page ./runtime/internal/mcpapi ./runtime/internal/promptcontract \
 		./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/accounts \
 		./runtime/internal/controlplane/channels ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/platformadmin \
-		./runtime/internal/controlplane/fleets ./runtime/internal/selector ./runtime/internal/controlplane/platformtest/oracle
+		./runtime/internal/controlplane/fleets ./runtime/internal/selector ./runtime/internal/controlplane/platformtest/oracle \
+		./runtime/internal/controlplane/billing ./runtime/internal/controlplane/usage ./metering/...
 
 # Fuzzing. Go fuzzes exactly one target per package per run, so every target is one entry of FUZZ_TARGETS:
 #   moduleDir:pkg:Name[:tag]
@@ -169,6 +170,7 @@ FUZZ_TARGETS = \
 	.:runtime/internal/controlplane/agents:FuzzSamePins \
 	.:runtime/internal/controlplane/agents:FuzzSameSpec \
 	.:runtime/internal/controlplane/apiserver:FuzzGatewayREST \
+	.:metering:FuzzPlanValidate \
 	.:runtime/internal/controlplane/mcpservers:FuzzNormalize \
 	.:runtime/internal/controlplane/mcpservers:FuzzBindingSpec \
 	.:runtime/internal/controlplane/mcpservers:FuzzCheckCredential \

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/audit"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/channels"
@@ -34,7 +35,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/skills"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
@@ -70,7 +70,7 @@ type Stack struct {
 	McpMock       *httptest.Server
 	// Usage is the usage service over the fake Meter; the platform administrator is the one SetPlatformAdmin names.
 	Usage *usage.Service
-	Meter *usagetest.Meter
+	Meter *meteringtest.Meter
 }
 
 // New builds the stack.
@@ -148,7 +148,7 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meter := usagetest.New()
+	meter := meteringtest.NewMeter()
 	usageService, err := usage.NewService(env.App, env.Control, meter, s.isPlatformAdmin)
 	if err != nil {
 		t.Fatal(err)

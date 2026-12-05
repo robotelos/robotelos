@@ -580,6 +580,282 @@ func (x *CancelSubscriptionRequest) GetBasedOnSubscriptionId() string {
 	return ""
 }
 
+type ListInvoicesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvoicesRequest) Reset() {
+	*x = ListInvoicesRequest{}
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvoicesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvoicesRequest) ProtoMessage() {}
+
+func (x *ListInvoicesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvoicesRequest.ProtoReflect.Descriptor instead.
+func (*ListInvoicesRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_billing_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListInvoicesRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+type InvoiceLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// quantity is a decimal string, for example the credits beyond the allowance.
+	Quantity      string                 `protobuf:"bytes,2,opt,name=quantity,proto3" json:"quantity,omitempty"`
+	Total         string                 `protobuf:"bytes,3,opt,name=total,proto3" json:"total,omitempty"`
+	PeriodFrom    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=period_from,json=periodFrom,proto3" json:"period_from,omitempty"`
+	PeriodTo      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=period_to,json=periodTo,proto3" json:"period_to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvoiceLine) Reset() {
+	*x = InvoiceLine{}
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvoiceLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvoiceLine) ProtoMessage() {}
+
+func (x *InvoiceLine) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvoiceLine.ProtoReflect.Descriptor instead.
+func (*InvoiceLine) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_billing_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *InvoiceLine) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *InvoiceLine) GetQuantity() string {
+	if x != nil {
+		return x.Quantity
+	}
+	return ""
+}
+
+func (x *InvoiceLine) GetTotal() string {
+	if x != nil {
+		return x.Total
+	}
+	return ""
+}
+
+func (x *InvoiceLine) GetPeriodFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodFrom
+	}
+	return nil
+}
+
+func (x *InvoiceLine) GetPeriodTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodTo
+	}
+	return nil
+}
+
+type Invoice struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Number string                 `protobuf:"bytes,2,opt,name=number,proto3" json:"number,omitempty"`
+	// status is the metering service's: gathering, issued, paid, overdue, void and others.
+	Status     string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Currency   string                 `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
+	PeriodFrom *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=period_from,json=periodFrom,proto3" json:"period_from,omitempty"`
+	PeriodTo   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=period_to,json=periodTo,proto3" json:"period_to,omitempty"`
+	// total is a decimal string in the invoice's currency.
+	Total string `protobuf:"bytes,7,opt,name=total,proto3" json:"total,omitempty"`
+	// preview is true for the invoice that is still collecting the current period: its figures are not final.
+	Preview       bool           `protobuf:"varint,8,opt,name=preview,proto3" json:"preview,omitempty"`
+	Lines         []*InvoiceLine `protobuf:"bytes,9,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Invoice) Reset() {
+	*x = Invoice{}
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Invoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Invoice) ProtoMessage() {}
+
+func (x *Invoice) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Invoice.ProtoReflect.Descriptor instead.
+func (*Invoice) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_billing_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Invoice) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Invoice) GetNumber() string {
+	if x != nil {
+		return x.Number
+	}
+	return ""
+}
+
+func (x *Invoice) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Invoice) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *Invoice) GetPeriodFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodFrom
+	}
+	return nil
+}
+
+func (x *Invoice) GetPeriodTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PeriodTo
+	}
+	return nil
+}
+
+func (x *Invoice) GetTotal() string {
+	if x != nil {
+		return x.Total
+	}
+	return ""
+}
+
+func (x *Invoice) GetPreview() bool {
+	if x != nil {
+		return x.Preview
+	}
+	return false
+}
+
+func (x *Invoice) GetLines() []*InvoiceLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+type ListInvoicesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Invoices      []*Invoice             `protobuf:"bytes,1,rep,name=invoices,proto3" json:"invoices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvoicesResponse) Reset() {
+	*x = ListInvoicesResponse{}
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvoicesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvoicesResponse) ProtoMessage() {}
+
+func (x *ListInvoicesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_billing_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvoicesResponse.ProtoReflect.Descriptor instead.
+func (*ListInvoicesResponse) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_billing_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
+	if x != nil {
+		return x.Invoices
+	}
+	return nil
+}
+
 var File_robotelos_controlplane_v1_billing_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_billing_proto_rawDesc = "" +
@@ -633,17 +909,41 @@ const file_robotelos_controlplane_v1_billing_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12K\n" +
 	"\x06timing\x18\x02 \x01(\x0e2'.robotelos.controlplane.v1.ChangeTimingB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06timing\x12@\n" +
-	"\x18based_on_subscription_id\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x15basedOnSubscriptionId*b\n" +
+	"\x18based_on_subscription_id\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x15basedOnSubscriptionId\"=\n" +
+	"\x13ListInvoicesRequest\x12&\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xc9\x01\n" +
+	"\vInvoiceLine\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bquantity\x18\x02 \x01(\tR\bquantity\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\tR\x05total\x12;\n" +
+	"\vperiod_from\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"periodFrom\x127\n" +
+	"\tperiod_to\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bperiodTo\"\xc9\x02\n" +
+	"\aInvoice\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06number\x18\x02 \x01(\tR\x06number\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1a\n" +
+	"\bcurrency\x18\x04 \x01(\tR\bcurrency\x12;\n" +
+	"\vperiod_from\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"periodFrom\x127\n" +
+	"\tperiod_to\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bperiodTo\x12\x14\n" +
+	"\x05total\x18\a \x01(\tR\x05total\x12\x18\n" +
+	"\apreview\x18\b \x01(\bR\apreview\x12<\n" +
+	"\x05lines\x18\t \x03(\v2&.robotelos.controlplane.v1.InvoiceLineR\x05lines\"V\n" +
+	"\x14ListInvoicesResponse\x12>\n" +
+	"\binvoices\x18\x01 \x03(\v2\".robotelos.controlplane.v1.InvoiceR\binvoices*b\n" +
 	"\fChangeTiming\x12\x1d\n" +
 	"\x19CHANGE_TIMING_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CHANGE_TIMING_NOW\x10\x01\x12\x1c\n" +
-	"\x18CHANGE_TIMING_PERIOD_END\x10\x022\x9b\x05\n" +
+	"\x18CHANGE_TIMING_PERIOD_END\x10\x022\xc5\x06\n" +
 	"\aBilling\x12\x95\x01\n" +
 	"\vGetPlanPage\x12-.robotelos.controlplane.v1.GetPlanPageRequest\x1a#.robotelos.controlplane.v1.PlanPage\"2\x82\xd3\xe4\x93\x02,\x12*/api/v1/accounts/{account_id}/billing/plan\x12\xa0\x01\n" +
 	"\tSubscribe\x12+.robotelos.controlplane.v1.SubscribeRequest\x1a'.robotelos.controlplane.v1.Subscription\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/v1/accounts/{account_id}/billing/subscription\x12\xa9\x01\n" +
 	"\n" +
 	"ChangePlan\x12,.robotelos.controlplane.v1.ChangePlanRequest\x1a'.robotelos.controlplane.v1.Subscription\"D\x82\xd3\xe4\x93\x02>:\x01*\"9/api/v1/accounts/{account_id}/billing/subscription/change\x12\xa8\x01\n" +
-	"\x12CancelSubscription\x124.robotelos.controlplane.v1.CancelSubscriptionRequest\x1a\x16.google.protobuf.Empty\"D\x82\xd3\xe4\x93\x02>:\x01*\"9/api/v1/accounts/{account_id}/billing/subscription/cancelBMZKgithub.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1b\x06proto3"
+	"\x12CancelSubscription\x124.robotelos.controlplane.v1.CancelSubscriptionRequest\x1a\x16.google.protobuf.Empty\"D\x82\xd3\xe4\x93\x02>:\x01*\"9/api/v1/accounts/{account_id}/billing/subscription/cancel\x12\xa7\x01\n" +
+	"\fListInvoices\x12..robotelos.controlplane.v1.ListInvoicesRequest\x1a/.robotelos.controlplane.v1.ListInvoicesResponse\"6\x82\xd3\xe4\x93\x020\x12./api/v1/accounts/{account_id}/billing/invoicesBMZKgithub.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1b\x06proto3"
 
 var (
 	file_robotelos_controlplane_v1_billing_proto_rawDescOnce sync.Once
@@ -658,7 +958,7 @@ func file_robotelos_controlplane_v1_billing_proto_rawDescGZIP() []byte {
 }
 
 var file_robotelos_controlplane_v1_billing_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_robotelos_controlplane_v1_billing_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_robotelos_controlplane_v1_billing_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_robotelos_controlplane_v1_billing_proto_goTypes = []any{
 	(ChangeTiming)(0),                 // 0: robotelos.controlplane.v1.ChangeTiming
 	(*GetPlanPageRequest)(nil),        // 1: robotelos.controlplane.v1.GetPlanPageRequest
@@ -668,33 +968,45 @@ var file_robotelos_controlplane_v1_billing_proto_goTypes = []any{
 	(*SubscribeRequest)(nil),          // 5: robotelos.controlplane.v1.SubscribeRequest
 	(*ChangePlanRequest)(nil),         // 6: robotelos.controlplane.v1.ChangePlanRequest
 	(*CancelSubscriptionRequest)(nil), // 7: robotelos.controlplane.v1.CancelSubscriptionRequest
-	(*timestamppb.Timestamp)(nil),     // 8: google.protobuf.Timestamp
-	(*Plan)(nil),                      // 9: robotelos.controlplane.v1.Plan
-	(*emptypb.Empty)(nil),             // 10: google.protobuf.Empty
+	(*ListInvoicesRequest)(nil),       // 8: robotelos.controlplane.v1.ListInvoicesRequest
+	(*InvoiceLine)(nil),               // 9: robotelos.controlplane.v1.InvoiceLine
+	(*Invoice)(nil),                   // 10: robotelos.controlplane.v1.Invoice
+	(*ListInvoicesResponse)(nil),      // 11: robotelos.controlplane.v1.ListInvoicesResponse
+	(*timestamppb.Timestamp)(nil),     // 12: google.protobuf.Timestamp
+	(*Plan)(nil),                      // 13: robotelos.controlplane.v1.Plan
+	(*emptypb.Empty)(nil),             // 14: google.protobuf.Empty
 }
 var file_robotelos_controlplane_v1_billing_proto_depIdxs = []int32{
-	8,  // 0: robotelos.controlplane.v1.Subscription.active_from:type_name -> google.protobuf.Timestamp
-	8,  // 1: robotelos.controlplane.v1.Subscription.active_to:type_name -> google.protobuf.Timestamp
-	9,  // 2: robotelos.controlplane.v1.PlanOption.plan:type_name -> robotelos.controlplane.v1.Plan
+	12, // 0: robotelos.controlplane.v1.Subscription.active_from:type_name -> google.protobuf.Timestamp
+	12, // 1: robotelos.controlplane.v1.Subscription.active_to:type_name -> google.protobuf.Timestamp
+	13, // 2: robotelos.controlplane.v1.PlanOption.plan:type_name -> robotelos.controlplane.v1.Plan
 	2,  // 3: robotelos.controlplane.v1.PlanPage.subscription:type_name -> robotelos.controlplane.v1.Subscription
-	9,  // 4: robotelos.controlplane.v1.PlanPage.current_plan:type_name -> robotelos.controlplane.v1.Plan
+	13, // 4: robotelos.controlplane.v1.PlanPage.current_plan:type_name -> robotelos.controlplane.v1.Plan
 	2,  // 5: robotelos.controlplane.v1.PlanPage.pending:type_name -> robotelos.controlplane.v1.Subscription
 	3,  // 6: robotelos.controlplane.v1.PlanPage.options:type_name -> robotelos.controlplane.v1.PlanOption
 	0,  // 7: robotelos.controlplane.v1.ChangePlanRequest.timing:type_name -> robotelos.controlplane.v1.ChangeTiming
 	0,  // 8: robotelos.controlplane.v1.CancelSubscriptionRequest.timing:type_name -> robotelos.controlplane.v1.ChangeTiming
-	1,  // 9: robotelos.controlplane.v1.Billing.GetPlanPage:input_type -> robotelos.controlplane.v1.GetPlanPageRequest
-	5,  // 10: robotelos.controlplane.v1.Billing.Subscribe:input_type -> robotelos.controlplane.v1.SubscribeRequest
-	6,  // 11: robotelos.controlplane.v1.Billing.ChangePlan:input_type -> robotelos.controlplane.v1.ChangePlanRequest
-	7,  // 12: robotelos.controlplane.v1.Billing.CancelSubscription:input_type -> robotelos.controlplane.v1.CancelSubscriptionRequest
-	4,  // 13: robotelos.controlplane.v1.Billing.GetPlanPage:output_type -> robotelos.controlplane.v1.PlanPage
-	2,  // 14: robotelos.controlplane.v1.Billing.Subscribe:output_type -> robotelos.controlplane.v1.Subscription
-	2,  // 15: robotelos.controlplane.v1.Billing.ChangePlan:output_type -> robotelos.controlplane.v1.Subscription
-	10, // 16: robotelos.controlplane.v1.Billing.CancelSubscription:output_type -> google.protobuf.Empty
-	13, // [13:17] is the sub-list for method output_type
-	9,  // [9:13] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	12, // 9: robotelos.controlplane.v1.InvoiceLine.period_from:type_name -> google.protobuf.Timestamp
+	12, // 10: robotelos.controlplane.v1.InvoiceLine.period_to:type_name -> google.protobuf.Timestamp
+	12, // 11: robotelos.controlplane.v1.Invoice.period_from:type_name -> google.protobuf.Timestamp
+	12, // 12: robotelos.controlplane.v1.Invoice.period_to:type_name -> google.protobuf.Timestamp
+	9,  // 13: robotelos.controlplane.v1.Invoice.lines:type_name -> robotelos.controlplane.v1.InvoiceLine
+	10, // 14: robotelos.controlplane.v1.ListInvoicesResponse.invoices:type_name -> robotelos.controlplane.v1.Invoice
+	1,  // 15: robotelos.controlplane.v1.Billing.GetPlanPage:input_type -> robotelos.controlplane.v1.GetPlanPageRequest
+	5,  // 16: robotelos.controlplane.v1.Billing.Subscribe:input_type -> robotelos.controlplane.v1.SubscribeRequest
+	6,  // 17: robotelos.controlplane.v1.Billing.ChangePlan:input_type -> robotelos.controlplane.v1.ChangePlanRequest
+	7,  // 18: robotelos.controlplane.v1.Billing.CancelSubscription:input_type -> robotelos.controlplane.v1.CancelSubscriptionRequest
+	8,  // 19: robotelos.controlplane.v1.Billing.ListInvoices:input_type -> robotelos.controlplane.v1.ListInvoicesRequest
+	4,  // 20: robotelos.controlplane.v1.Billing.GetPlanPage:output_type -> robotelos.controlplane.v1.PlanPage
+	2,  // 21: robotelos.controlplane.v1.Billing.Subscribe:output_type -> robotelos.controlplane.v1.Subscription
+	2,  // 22: robotelos.controlplane.v1.Billing.ChangePlan:output_type -> robotelos.controlplane.v1.Subscription
+	14, // 23: robotelos.controlplane.v1.Billing.CancelSubscription:output_type -> google.protobuf.Empty
+	11, // 24: robotelos.controlplane.v1.Billing.ListInvoices:output_type -> robotelos.controlplane.v1.ListInvoicesResponse
+	20, // [20:25] is the sub-list for method output_type
+	15, // [15:20] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_robotelos_controlplane_v1_billing_proto_init() }
@@ -709,7 +1021,7 @@ func file_robotelos_controlplane_v1_billing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_robotelos_controlplane_v1_billing_proto_rawDesc), len(file_robotelos_controlplane_v1_billing_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -10,13 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/openmeter"
+	"github.com/robotelos/robotelos/metering"
+	"github.com/robotelos/robotelos/metering/openmeter"
 )
 
-var _ billing.SubscriptionStore = (*openmeter.Client)(nil)
+var _ metering.SubscriptionStore = (*openmeter.Client)(nil)
 
 func mustClient(t *testing.T, url string) *openmeter.Client {
 	t.Helper()
@@ -44,11 +42,11 @@ func TestListReadsActiveAndScheduledSubscriptionsAndSkipsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[2].ID != "s5" || got[2].Status != billing.SubscriptionActive || got[2].ActiveTo.IsZero() {
+	if len(got) != 3 || got[2].ID != "s5" || got[2].Status != metering.SubscriptionActive || got[2].ActiveTo.IsZero() {
 		t.Fatalf("a cancelled subscription that runs to the period end is still active: %+v", got)
 	}
-	if got[0].ID != "s1" || got[0].PlanKey != "pro" || got[0].PlanVersion != 2 || got[0].Status != billing.SubscriptionActive ||
-		got[1].ID != "s2" || got[1].Status != billing.SubscriptionScheduled || got[0].ActiveFrom.IsZero() {
+	if got[0].ID != "s1" || got[0].PlanKey != "pro" || got[0].PlanVersion != 2 || got[0].Status != metering.SubscriptionActive ||
+		got[1].ID != "s2" || got[1].Status != metering.SubscriptionScheduled || got[0].ActiveFrom.IsZero() {
 		t.Fatalf("got = %+v", got)
 	}
 }
@@ -86,7 +84,7 @@ func TestSubscribeSendsTheCustomerAndThePlanVersion(t *testing.T) {
 }
 
 func TestChangeMapsTheTimingAndReturnsTheNextSubscription(t *testing.T) {
-	for timing, want := range map[string]string{billing.TimingNow: "immediate", billing.TimingPeriodEnd: "next_billing_cycle"} {
+	for timing, want := range map[string]string{metering.TimingNow: "immediate", metering.TimingPeriodEnd: "next_billing_cycle"} {
 		var sent map[string]any
 		c := newPlanClient(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/api/v1/subscriptions/s1/change" {
@@ -117,7 +115,7 @@ func TestCancelMapsTheTiming(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 		_, _ = w.Write([]byte(`{"id":"s1"}`))
 	})
-	if err := c.Cancel(t.Context(), "s1", billing.TimingPeriodEnd); err != nil {
+	if err := c.Cancel(t.Context(), "s1", metering.TimingPeriodEnd); err != nil {
 		t.Fatal(err)
 	}
 	if sent["timing"] != "next_billing_cycle" {
@@ -131,12 +129,12 @@ func TestSubscriptionErrorsAreStatedInTheWordsOfRobotelos(t *testing.T) {
 		body   string
 		want   error
 	}{
-		{http.StatusNotFound, `{}`, core.ErrNotFound},
-		{http.StatusConflict, `{"detail":"only one subscription"}`, core.ErrConflict},
-		{http.StatusBadRequest, `{"detail":"plan is not active"}`, core.ErrFailedPrecondition},
-		{http.StatusForbidden, `{"detail":"transition cancel in state inactive not allowed"}`, core.ErrFailedPrecondition},
-		{http.StatusInternalServerError, `{}`, billing.ErrUnavailable},
-		{http.StatusBadGateway, `{}`, billing.ErrUnavailable},
+		{http.StatusNotFound, `{}`, metering.ErrNotFound},
+		{http.StatusConflict, `{"detail":"only one subscription"}`, metering.ErrConflict},
+		{http.StatusBadRequest, `{"detail":"plan is not active"}`, metering.ErrFailedPrecondition},
+		{http.StatusForbidden, `{"detail":"transition cancel in state inactive not allowed"}`, metering.ErrFailedPrecondition},
+		{http.StatusInternalServerError, `{}`, metering.ErrUnavailable},
+		{http.StatusBadGateway, `{}`, metering.ErrUnavailable},
 	}
 	for _, tc := range cases {
 		c := newPlanClient(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -159,7 +157,7 @@ func TestAnUnreachableMeterIsUnavailable(t *testing.T) {
 		t.Fatal(err) // reachable: an empty 200 is fine
 	}
 	bad := mustClient(t, "http://127.0.0.1:1")
-	if _, err := bad.List(t.Context(), "acct:a1"); !errors.Is(err, billing.ErrUnavailable) {
+	if _, err := bad.List(t.Context(), "acct:a1"); !errors.Is(err, metering.ErrUnavailable) {
 		t.Fatalf("List = %v, want unavailable", err)
 	}
 }
@@ -170,7 +168,7 @@ func TestReleaseStandaloneDeletesTheEntitlementAndSaysWhetherThereWasOne(t *test
 		want   bool
 	}{{http.StatusNoContent, true}, {http.StatusNotFound, false}} {
 		c := newPlanClient(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodDelete || r.URL.Path != "/api/v2/customers/acct:a1/entitlements/"+usage.FeatureCredits {
+			if r.Method != http.MethodDelete || r.URL.Path != "/api/v2/customers/acct:a1/entitlements/"+metering.FeatureCredits {
 				t.Errorf("request = %s %s", r.Method, r.URL.Path)
 			}
 			w.WriteHeader(tc.status)
@@ -187,7 +185,7 @@ func TestReleaseStandaloneOfAnEntitlementThatAPlanManagesIsAnError(t *testing.T)
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"detail":"entitlement is managed by subscription"}`))
 	})
-	if _, err := c.ReleaseStandalone(t.Context(), "acct:a1"); !errors.Is(err, core.ErrFailedPrecondition) {
+	if _, err := c.ReleaseStandalone(t.Context(), "acct:a1"); !errors.Is(err, metering.ErrFailedPrecondition) {
 		t.Fatalf("ReleaseStandalone = %v, want failed precondition", err)
 	}
 }
@@ -204,5 +202,68 @@ func TestRestoreStandaloneCreatesTheEntitlementAgain(t *testing.T) {
 	}
 	if path != "/api/v2/customers/acct:a1/entitlements" {
 		t.Errorf("path = %s", path)
+	}
+}
+
+func TestInvoicesAreReadForTheCustomerWithTheirLinesAndSandboxStatus(t *testing.T) {
+	var paths []string
+	c := newPlanClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		switch r.URL.Path {
+		case "/api/v1/customers/acct:a1":
+			_, _ = w.Write([]byte(`{"id":"cust1","key":"acct:a1"}`))
+		case "/api/v1/billing/invoices":
+			_, _ = w.Write([]byte(`{"totalCount":2,"items":[
+			 {"id":"i1","number":"GATHER-1","status":"gathering","currency":"EUR","period":{"from":"2026-12-05T00:00:00Z","to":"2027-01-05T00:00:00Z"},"totals":{"total":"10"},
+			  "lines":[{"name":"Base","quantity":"1","totals":{"total":"10"},"period":{"from":"2026-12-05T00:00:00Z","to":"2027-01-05T00:00:00Z"}},{"name":"AI credits","quantity":"0","totals":{"total":"0"}}]},
+			 {"id":"i2","number":"INV-9","status":"paid","currency":"EUR","totals":{"total":"59.90"}}]}`))
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	got, err := c.ListInvoices(t.Context(), "acct:a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Number != "GATHER-1" || got[0].Total != "10" || len(got[0].Lines) != 2 || got[0].Lines[1].Name != "AI credits" || got[1].Total != "59.90" || got[0].PeriodTo.IsZero() {
+		t.Fatalf("got = %+v", got)
+	}
+	if len(paths) != 2 || !strings.Contains(paths[1], "customers=cust1") || !strings.Contains(paths[1], "expand=lines") {
+		t.Errorf("requests = %v, want the invoices of customer cust1 with their lines", paths)
+	}
+}
+
+func TestInvoicesOfAnUnknownCustomerAreNone(t *testing.T) {
+	c := newPlanClient(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{}`, http.StatusNotFound) })
+	got, err := c.ListInvoices(t.Context(), "acct:none")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestInvoicesPageThroughEveryPage(t *testing.T) {
+	calls := 0
+	c := newPlanClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/customers/acct:a1" {
+			_, _ = w.Write([]byte(`{"id":"c"}`))
+			return
+		}
+		calls++
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = w.Write([]byte(`{"totalCount":2,"items":[{"id":"a","status":"paid"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"totalCount":2,"items":[{"id":"b","status":"paid"}]}`))
+	})
+	got, err := c.ListInvoices(t.Context(), "acct:a1")
+	if err != nil || len(got) != 2 || calls != 2 {
+		t.Fatalf("got %d invoices in %d calls, %v", len(got), calls, err)
+	}
+}
+
+func TestInvoicesReportAnUnavailableMeteringService(t *testing.T) {
+	c := newPlanClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	if _, err := c.ListInvoices(t.Context(), "acct:a1"); !errors.Is(err, metering.ErrUnavailable) {
+		t.Fatalf("err = %v", err)
 	}
 }

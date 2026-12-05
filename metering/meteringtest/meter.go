@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package usagetest holds a fake meter for tests. It behaves like the parts of OpenMeter that usage relies on: events dedup on
-// their id, a subject belongs to one customer, an event for a subject with no customer is accepted and counts for nobody, and a
-// value is the sum of the grants less the sum of the credits of the customer's events.
-package usagetest
+// Package meteringtest holds in-memory fakes of the ports of package metering: the meter, the plan catalog, subscriptions and
+// invoices. They follow the rules the real service enforces (events dedup on their id, a subject belongs to one customer, an event
+// for a subject with no customer counts for nobody, one subscription at a time, a plan manages its entitlement, a change at the
+// period end is scheduled), so code that uses the ports can be tested without a metering service.
+package meteringtest
 
 import (
 	"context"
@@ -13,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/metering"
 )
 
 // Meter is the fake.
@@ -26,14 +27,14 @@ type Meter struct {
 	Down            bool              // every call fails with ErrUnavailable
 	Reject          map[string]bool   // an Ingest that holds an event with one of these ids fails with ErrRejected, counting none of it
 	Calls           map[string]int
-	Ingested        []usage.Event // the events that counted, in order
-	defs            map[string]usage.MeterDef
-	counted         map[string][]usage.Event // customer key -> the events that counted for it
+	Ingested        []metering.Event // the events that counted, in order
+	defs            map[string]metering.MeterDef
+	counted         map[string][]metering.Event // customer key -> the events that counted for it
 	nextID          int
 }
 
 type fakeGrant struct {
-	usage.Grant
+	metering.Grant
 	id     string
 	voided bool
 }
@@ -46,25 +47,25 @@ type customer struct {
 	managed      bool // a plan manages the entitlement: grants cannot be created or voided by hand
 }
 
-// New returns an empty fake.
-func New() *Meter {
+// NewMeter returns an empty fake of metering.Meter.
+func NewMeter() *Meter {
 	return &Meter{seen: map[string]bool{}, customers: map[string]*customer{}, subjects: map[string]string{}, Calls: map[string]int{}}
 }
 
 func (m *Meter) enter(op string) error {
 	m.Calls[op]++
 	if m.Down {
-		return fmt.Errorf("%w: fake meter is down", usage.ErrUnavailable)
+		return fmt.Errorf("%w: fake meter is down", metering.ErrUnavailable)
 	}
 	return nil
 }
 
-// EnsureMeter implements usage.Meter.
-func (m *Meter) EnsureMeter(_ context.Context, def usage.MeterDef) error {
+// EnsureMeter implements metering.Meter.
+func (m *Meter) EnsureMeter(_ context.Context, def metering.MeterDef) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.defs == nil {
-		m.defs = map[string]usage.MeterDef{}
+		m.defs = map[string]metering.MeterDef{}
 	}
 	if _, ok := m.defs[def.Slug]; !ok { // a meter that exists is left as it is, as the real one does
 		m.defs[def.Slug] = def
@@ -73,37 +74,37 @@ func (m *Meter) EnsureMeter(_ context.Context, def usage.MeterDef) error {
 }
 
 // SetDefinition makes the fake hold a meter with the definition, as an operator's change in the meter would.
-func (m *Meter) SetDefinition(def usage.MeterDef) {
+func (m *Meter) SetDefinition(def metering.MeterDef) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.defs == nil {
-		m.defs = map[string]usage.MeterDef{}
+		m.defs = map[string]metering.MeterDef{}
 	}
 	m.defs[def.Slug] = def
 }
 
-// Definition implements usage.Meter.
-func (m *Meter) Definition(_ context.Context, slug string) (usage.MeterDef, error) {
+// Definition implements metering.Meter.
+func (m *Meter) Definition(_ context.Context, slug string) (metering.MeterDef, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Definition"); err != nil {
-		return usage.MeterDef{}, err
+		return metering.MeterDef{}, err
 	}
 	d, ok := m.defs[slug]
 	if !ok {
-		return usage.MeterDef{}, usage.ErrNotFound
+		return metering.MeterDef{}, metering.ErrNotFound
 	}
 	return d, nil
 }
 
-// EnsureFeature implements usage.Meter.
-func (m *Meter) EnsureFeature(context.Context, usage.FeatureDef) error {
+// EnsureFeature implements metering.Meter.
+func (m *Meter) EnsureFeature(context.Context, metering.FeatureDef) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.enter("EnsureFeature")
 }
 
-// EnsureCustomer implements usage.Meter.
+// EnsureCustomer implements metering.Meter.
 func (m *Meter) EnsureCustomer(_ context.Context, key, _ string, subjectKeys []string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,7 +128,7 @@ func (m *Meter) EnsureCustomer(_ context.Context, key, _ string, subjectKeys []s
 	return c.id, nil
 }
 
-// EnsureEntitlement implements usage.Meter.
+// EnsureEntitlement implements metering.Meter.
 func (m *Meter) EnsureEntitlement(_ context.Context, customerKey, featureKey string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -136,14 +137,14 @@ func (m *Meter) EnsureEntitlement(_ context.Context, customerKey, featureKey str
 	}
 	c, ok := m.customers[customerKey]
 	if !ok {
-		return usage.ErrNotFound
+		return metering.ErrNotFound
 	}
 	c.entitlements[featureKey] = true
 	return nil
 }
 
-// CreateGrant implements usage.Meter.
-func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g usage.Grant) (string, error) {
+// CreateGrant implements metering.Meter.
+func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g metering.Grant) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("CreateGrant"); err != nil {
@@ -151,23 +152,23 @@ func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g
 	}
 	c, ok := m.customers[customerKey]
 	if !ok || !c.entitlements[featureKey] {
-		return "", usage.ErrNotFound
+		return "", metering.ErrNotFound
 	}
 	if c.managed {
-		return "", usage.ErrManagedByPlan
+		return "", metering.ErrManagedByPlan
 	}
 	m.nextID++
 	id := fmt.Sprintf("grant_%d", m.nextID)
 	c.grants[featureKey] = append(c.grants[featureKey], &fakeGrant{Grant: g, id: id})
 	if m.LoseGrantAnswer {
 		m.LoseGrantAnswer = false
-		return "", fmt.Errorf("%w: the answer was lost", usage.ErrUnavailable) // the grant exists; the caller does not know
+		return "", fmt.Errorf("%w: the answer was lost", metering.ErrUnavailable) // the grant exists; the caller does not know
 	}
 	return id, nil
 }
 
-// ListGrants implements usage.Meter.
-func (m *Meter) ListGrants(_ context.Context, customerKey, featureKey string) ([]usage.GrantInfo, error) {
+// ListGrants implements metering.Meter.
+func (m *Meter) ListGrants(_ context.Context, customerKey, featureKey string) ([]metering.GrantInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("ListGrants"); err != nil {
@@ -175,16 +176,16 @@ func (m *Meter) ListGrants(_ context.Context, customerKey, featureKey string) ([
 	}
 	c, ok := m.customers[customerKey]
 	if !ok || !c.entitlements[featureKey] {
-		return nil, usage.ErrNotFound
+		return nil, metering.ErrNotFound
 	}
-	var out []usage.GrantInfo
+	var out []metering.GrantInfo
 	for _, g := range c.grants[featureKey] {
-		out = append(out, usage.GrantInfo{ID: g.id, Amount: g.Amount, Key: g.Key, Voided: g.voided})
+		out = append(out, metering.GrantInfo{ID: g.id, Amount: g.Amount, Key: g.Key, Voided: g.voided})
 	}
 	return out, nil
 }
 
-// VoidGrant implements usage.Meter.
+// VoidGrant implements metering.Meter.
 func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -196,7 +197,7 @@ func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
 			for _, g := range gs {
 				if g.id == grantID {
 					if c.managed {
-						return usage.ErrManagedByPlan
+						return metering.ErrManagedByPlan
 					}
 					g.voided = true
 				}
@@ -206,16 +207,16 @@ func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
 	return nil
 }
 
-// Value implements usage.Meter.
-func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (usage.Value, error) {
+// Value implements metering.Meter.
+func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (metering.Value, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Value"); err != nil {
-		return usage.Value{}, err
+		return metering.Value{}, err
 	}
 	c, ok := m.customers[customerKey]
 	if !ok || !c.entitlements[featureKey] {
-		return usage.Value{}, usage.ErrNotFound
+		return metering.Value{}, metering.ErrNotFound
 	}
 	var granted float64
 	for _, g := range c.grants[featureKey] {
@@ -227,7 +228,7 @@ func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (usage.
 	used := c.used[featureKey]
 	now := time.Now().UTC()
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	v := usage.Value{Usage: used, Granted: granted, HasAccess: true, PeriodStart: start, PeriodEnd: start.AddDate(0, 1, 0)}
+	v := metering.Value{Usage: used, Granted: granted, HasAccess: true, PeriodStart: start, PeriodEnd: start.AddDate(0, 1, 0)}
 	if granted > used {
 		v.Balance = granted - used
 	} else {
@@ -236,8 +237,8 @@ func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (usage.
 	return v, nil
 }
 
-// Query implements usage.Meter. It sums the events that counted for the subject's customer, whatever their time.
-func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy []string) ([]usage.Slice, error) {
+// Query implements metering.Meter. It sums the events that counted for the subject's customer, whatever their time.
+func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy []string) ([]metering.Slice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Query"); err != nil {
@@ -245,10 +246,10 @@ func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy
 	}
 	key, ok := m.subjects[subject]
 	if !ok {
-		return nil, usage.ErrNotFound
+		return nil, metering.ErrNotFound
 	}
 	index := map[string]int{}
-	var out []usage.Slice
+	var out []metering.Slice
 	for _, e := range m.counted[key] {
 		group := map[string]string{}
 		var ib strings.Builder
@@ -264,13 +265,13 @@ func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy
 			continue
 		}
 		index[id] = len(out)
-		out = append(out, usage.Slice{Group: group, Value: float64(credits)})
+		out = append(out, metering.Slice{Group: group, Value: float64(credits)})
 	}
 	return out, nil
 }
 
-// Ingest implements usage.Meter. Events dedup on their id, for ever (the real window is a setting).
-func (m *Meter) Ingest(_ context.Context, events []usage.Event) error {
+// Ingest implements metering.Meter. Events dedup on their id, for ever (the real window is a setting).
+func (m *Meter) Ingest(_ context.Context, events []metering.Event) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Ingest"); err != nil {
@@ -278,7 +279,7 @@ func (m *Meter) Ingest(_ context.Context, events []usage.Event) error {
 	}
 	for _, e := range events {
 		if m.Reject[e.ID] {
-			return fmt.Errorf("%w: event %s is invalid", usage.ErrRejected, e.ID)
+			return fmt.Errorf("%w: event %s is invalid", metering.ErrRejected, e.ID)
 		}
 	}
 	for _, e := range events {
@@ -292,9 +293,9 @@ func (m *Meter) Ingest(_ context.Context, events []usage.Event) error {
 			continue // accepted, attributed to nobody
 		}
 		if credits, ok := e.Data["credits"].(int64); ok {
-			m.customers[key].used[usage.FeatureCredits] += float64(credits)
+			m.customers[key].used[metering.FeatureCredits] += float64(credits)
 			if m.counted == nil {
-				m.counted = map[string][]usage.Event{}
+				m.counted = map[string][]metering.Event{}
 			}
 			m.counted[key] = append(m.counted[key], e)
 		}
@@ -308,11 +309,11 @@ func (m *Meter) ManageByPlan(customerKey string, credits float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.customers[customerKey]
-	c.entitlements[usage.FeatureCredits] = true
+	c.entitlements[metering.FeatureCredits] = true
 	m.nextID++
 	g := &fakeGrant{id: fmt.Sprintf("grant_%d", m.nextID)}
 	g.Amount, g.Key = credits, "plan"
-	c.grants[usage.FeatureCredits] = []*fakeGrant{g}
+	c.grants[metering.FeatureCredits] = []*fakeGrant{g}
 	c.managed = true
 }
 
@@ -320,5 +321,5 @@ func (m *Meter) ManageByPlan(customerKey string, credits float64) {
 func (m *Meter) DropEntitlement(customerKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.customers[customerKey].entitlements, usage.FeatureCredits)
+	delete(m.customers[customerKey].entitlements, metering.FeatureCredits)
 }
