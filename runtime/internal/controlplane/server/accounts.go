@@ -436,6 +436,10 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, err
 			}
+			if services.Billing, err = newBillingService(pool, meter, services.Usage); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
 		}
 		if cfg.mcpAdminClientID != "" {
 			directory, err := keycloakadmin.New(keycloakadmin.Config{Issuer: cfg.issuer, ClientID: cfg.mcpAdminClientID, ClientSecret: cfg.mcpAdminSecret})

@@ -50,6 +50,8 @@ type platformClients struct {
 	UsageAdmin controlplanev1.UsageAdminClient
 	// Plans is the plan catalog, for platform administrators.
 	Plans controlplanev1.PlanAdminClient
+	// Billing is the plan page and the moves between plans of an account.
+	Billing controlplanev1.BillingClient
 	// Intake writes credential values to the accounts server's intake over HTTP; the Control API never takes one.
 	Intake *intakeClient
 	Getenv func(string) string
@@ -104,6 +106,10 @@ var platformCommandForMethod = map[string]string{
 	"PlanAdmin/PublishPlan":                   "plan publish",
 	"PlanAdmin/ArchivePlan":                   "plan archive",
 	"PlanAdmin/CreatePlanVersion":             "plan new-version",
+	"Billing/GetPlanPage":                     "get billing",
+	"Billing/Subscribe":                       "billing subscribe",
+	"Billing/ChangePlan":                      "billing change",
+	"Billing/CancelSubscription":              "billing cancel",
 	"Permissions/ListPermissions":             "can-i",
 	"Promotions/RequestPromotion":             "apply AgentRollout",
 	"Promotions/GetPromotion":                 "get promotion",
@@ -214,6 +220,9 @@ var platformCommands = []platformCommand{
 	{"plan publish", buildPlanPublish},
 	{"plan archive", buildPlanArchive},
 	{"plan new-version", buildPlanNewVersion},
+	{"billing subscribe", buildBillingSubscribe},
+	{"billing change", buildBillingChange},
+	{"billing cancel", buildBillingCancel},
 	{"pool put", buildPoolPut},
 	{"pool get", buildPoolGet},
 	{"pool list", buildPoolList},
@@ -301,7 +310,7 @@ func runPlatformCommand(ctx context.Context, invoke platformInvocation, stdout i
 		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
 		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn),
 		Fleets: controlplanev1.NewFleetsClient(conn), FleetEvents: controlplanev1.NewFleetEventsClient(conn), AccountFleets: controlplanev1.NewAccountFleetsClient(conn),
-		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
 	}
 	if err := invoke(ctx, clients, stdout); err != nil {
 		return apiError(err)

@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "robotelos/controlplane/v1/plans.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Billing lets an account see its plan and move between plans (ADR 0038). Reading needs billing.read (owners and maintainers);
+// subscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the
+// subscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE.
+service Billing {
+  // GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account
+  // could be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any
+  // plan while a change is scheduled are listed as not selectable, with the reason.
+  rpc GetPlanPage(GetPlanPageRequest) returns (PlanPage) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/billing/plan" };
+  }
+  // Subscribe puts an account without a plan on an active plan version. The allowance an administrator set outside a plan is
+  // replaced by the plan's credits. FAILED_PRECONDITION when the account already has a plan or the version is not active.
+  rpc Subscribe(SubscribeRequest) returns (Subscription) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/billing/subscription" body: "*" };
+  }
+  // ChangePlan moves the account to another active plan version of the same currency, now or at the end of the period. The
+  // request names the subscription the caller saw (based_on_subscription_id); ABORTED when it moved.
+  rpc ChangePlan(ChangePlanRequest) returns (Subscription) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/billing/subscription/change" body: "*" };
+  }
+  // CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled.
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/billing/subscription/cancel" body: "*" };
+  }
+}
+
+// ChangeTiming says when a plan change or a cancellation takes effect.
+enum ChangeTiming {
+  CHANGE_TIMING_UNSPECIFIED = 0;
+  // CHANGE_TIMING_NOW applies it at once.
+  CHANGE_TIMING_NOW = 1;
+  // CHANGE_TIMING_PERIOD_END applies it when the current billing period ends.
+  CHANGE_TIMING_PERIOD_END = 2;
+}
+
+message GetPlanPageRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message Subscription {
+  string id = 1;
+  string plan_key = 2;
+  int32 plan_version = 3;
+  // status is active or scheduled.
+  string status = 4;
+  google.protobuf.Timestamp active_from = 5;
+  // active_to is set when the subscription ends at a known time, for example at the end of the period.
+  google.protobuf.Timestamp active_to = 6;
+}
+
+message PlanOption {
+  Plan plan = 1;
+  // current marks the plan version the account is on.
+  bool current = 2;
+  bool selectable = 3;
+  // reason says why the plan is not selectable.
+  string reason = 4;
+  // fee_delta is the plan's monthly fee minus the current one, a decimal string such as -49.9.
+  string fee_delta = 5;
+  int64 credits_delta = 6;
+}
+
+message PlanPage {
+  string account_id = 1;
+  // subscription is empty when the account has no plan.
+  Subscription subscription = 2;
+  Plan current_plan = 3;
+  // pending is a change scheduled for the end of the period.
+  Subscription pending = 4;
+  repeated PlanOption options = 5;
+  // can_manage is true when the caller may subscribe, change and cancel.
+  bool can_manage = 6;
+}
+
+message SubscribeRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string plan_key = 2 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,62}$"];
+  int32 plan_version = 3 [(buf.validate.field).int32.gt = 0];
+}
+
+message ChangePlanRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  string plan_key = 2 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,62}$"];
+  int32 plan_version = 3 [(buf.validate.field).int32.gt = 0];
+  ChangeTiming timing = 4 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  string based_on_subscription_id = 5 [(buf.validate.field).string.min_len = 1];
+}
+
+message CancelSubscriptionRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  ChangeTiming timing = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  string based_on_subscription_id = 3 [(buf.validate.field).string.min_len = 1];
+}

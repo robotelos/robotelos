@@ -35,7 +35,7 @@
     "home": "Home",
     "account": "Account",
     "members": "Members",
-    "billing": "Billing",
+    "billing": "Plan",
     "usage": "Usage",
     "plans": "Plans",
     "dashboard": "Dashboard",
@@ -335,6 +335,50 @@
       "evaluation": "Evaluation",
       "testing": "Testing",
       "other": "Other"
+    }
+  },
+  "billingPage": {
+    "pageTitle": "Plan",
+    "currentPlan": "Current plan",
+    "onPlan": "{{plan}} (version {{version}})",
+    "noPlan": "This workspace is not on a plan.",
+    "noPlanHint": "Without a plan, an administrator sets the allowance by hand. Choose a plan to get a monthly allowance of credits.",
+    "perMonth": "{{price}} per month",
+    "includes": "{{credits}} credits included each month",
+    "beyond": "{{price}} per credit beyond the included ones",
+    "endsOn": "Ends on {{date}}",
+    "pending": "A change to {{plan}} takes effect on {{date}}.",
+    "ownersOnly": "Only owners can change the plan. You can see it.",
+    "current": "Current",
+    "cancelPlan": "Cancel plan",
+    "cancelTitle": "Cancel the plan?",
+    "cancelHint": "The workspace keeps its credits until the plan ends. After that nothing limits it until an administrator sets an allowance.",
+    "cancelConfirm": "Cancel plan",
+    "confirmTitle": "Move to {{plan}}?",
+    "confirmHint": "Check what changes before you confirm.",
+    "feeChange": "Monthly fee",
+    "creditsChange": "Credits per month",
+    "when": "When should it apply?",
+    "timing": {
+      "period_end": "At the end of the period",
+      "period_endHint": "You keep the current plan until then. No extra charge.",
+      "now": "Now",
+      "nowHint": "The new plan and its credits apply at once; the fee is prorated."
+    },
+    "back": "Back",
+    "confirm": "Confirm",
+    "working": "Working…",
+    "stale": "The plan changed in the meantime. Close this window; the page shows the current state.",
+    "forbidden": "Only owners and maintainers can see the plan.",
+    "unavailable": "The billing service is not reachable right now. Try again in a moment.",
+    "loadError": "The plan could not be loaded.",
+    "kinds": {
+      "subscribe": "Subscribe",
+      "upgrade": "Upgrade",
+      "downgrade": "Downgrade",
+      "switch": "Switch",
+      "current": "Current",
+      "unavailable": "Not available"
     }
   }
 }

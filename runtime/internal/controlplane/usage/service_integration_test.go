@@ -279,3 +279,99 @@ func TestARepeatedCallAfterALostAnswerIssuesNoSecondGrant(t *testing.T) {
 		t.Fatalf("balance = %v, want 1000: one grant, not two", r.Balance)
 	}
 }
+
+func TestAnAccountOnAPlanCannotHaveItsAllowanceSet(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.ManageByPlan(usage.CustomerKey(f.tn.Account.ID), 1000)
+	_, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 500, 0)
+	if !kind(err, core.ErrFailedPrecondition) {
+		t.Fatalf("SetAllowance on a plan = %v, want failed precondition", err)
+	}
+	if _, err := f.svc.GetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID); !kind(err, core.ErrNotFound) {
+		t.Fatalf("the refused change left an allowance row: %v", err)
+	}
+}
+
+func TestThePlansCreditsAreTheAllowanceOfAnAccountWithoutAnAllowanceRow(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.ManageByPlan(usage.CustomerKey(f.tn.Account.ID), 1000)
+	r, err := f.svc.GetUsage(f.s.Env.Ctx(), f.tn.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Unlimited || r.Allowance != 1000 || r.Balance != 1000 {
+		t.Fatalf("report = %+v, want an allowance of 1000 from the plan", r)
+	}
+}
+
+func TestAnAccountWhoseEntitlementIsGoneIsShownAsUnlimitedNotAsAnError(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.DropEntitlement(usage.CustomerKey(f.tn.Account.ID))
+	r, err := f.svc.GetUsage(f.s.Env.Ctx(), f.tn.Owner)
+	if err != nil {
+		t.Fatalf("GetUsage = %v, want a report", err)
+	}
+	if !r.Unlimited || r.Used != 0 {
+		t.Fatalf("report = %+v, want unlimited with no figures", r)
+	}
+}
+
+func TestClearAllowanceRemovesTheRowAndIsIdempotent(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 700, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := f.svc.ClearAllowance(ctx, f.tn.Account.ID); err != nil {
+			t.Fatalf("ClearAllowance pass %d: %v", i+1, err)
+		}
+	}
+	if _, err := f.svc.GetAllowance(ctx, f.admin, f.tn.Account.ID); !kind(err, core.ErrNotFound) {
+		t.Fatalf("the allowance row is still there: %v", err)
+	}
+	if err := f.svc.ClearAllowance(ctx, "not-a-uuid"); !kind(err, core.ErrInvalid) {
+		t.Fatalf("ClearAllowance(invalid) = %v", err)
+	}
+}
+
+func TestReapplyAllowanceIssuesTheCreditsAgainAfterTheEntitlementWasRecreated(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	key := usage.CustomerKey(f.tn.Account.ID)
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 700, 0); err != nil {
+		t.Fatal(err)
+	}
+	// A failed subscription released the entitlement with its grants and created a bare one.
+	f.meter.DropEntitlement(key)
+	if err := f.meter.EnsureEntitlement(ctx, key, usage.FeatureCredits); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // repeating it issues no second grant
+		if err := f.svc.ReapplyAllowance(ctx, f.tn.Account.ID); err != nil {
+			t.Fatalf("pass %d: %v", i+1, err)
+		}
+	}
+	if v, _ := f.meter.Value(ctx, key, usage.FeatureCredits); v.Granted != 700 {
+		t.Fatalf("granted = %v, want 700 exactly once", v.Granted)
+	}
+}
+
+func TestReapplyAllowanceWithoutAnAllowanceDoesNothing(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	if err := f.svc.ReapplyAllowance(f.s.Env.Ctx(), f.tn.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.meter.Calls["CreateGrant"] != 0 {
+		t.Fatal("a grant was issued for an account without an allowance")
+	}
+	if err := f.svc.ReapplyAllowance(f.s.Env.Ctx(), "bad"); !kind(err, core.ErrInvalid) {
+		t.Fatalf("invalid id = %v", err)
+	}
+}

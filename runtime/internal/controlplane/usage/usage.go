@@ -123,6 +123,9 @@ type Meter interface {
 // ErrNotFound means the meter has no such customer or entitlement.
 var ErrNotFound = errors.New("usage: not found in the meter")
 
+// ErrManagedByPlan means a subscription's plan manages the entitlement, so its grants cannot be created or voided by hand.
+var ErrManagedByPlan = errors.New("usage: the entitlement is managed by a plan")
+
 // ErrRejected means the meter refused the request as invalid. Sending it again unchanged will not help.
 var ErrRejected = errors.New("usage: the meter refused the request")
 

@@ -103,6 +103,10 @@ var AuthoringToolForMethod = map[string]string{
 	"PlanAdmin/PublishPlan":                     "publish_plan",
 	"PlanAdmin/ArchivePlan":                     "archive_plan",
 	"PlanAdmin/CreatePlanVersion":               "create_plan_version",
+	"Billing/GetPlanPage":                       "get_plan_page",
+	"Billing/Subscribe":                         "subscribe_plan",
+	"Billing/ChangePlan":                        "change_plan",
+	"Billing/CancelSubscription":                "cancel_subscription",
 }
 
 type modelRefInput struct {

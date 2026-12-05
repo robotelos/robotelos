@@ -66,6 +66,8 @@ type Services struct {
 	Channels      *channels.Service
 	PlatformAdmin *platformadmin.Service
 	VoiceCatalog  *voicecatalog.Service
+	// Billing lets an account see its plan and change it. Optional.
+	Billing *billing.Subscriptions
 	// Usage answers what an account has used of its allowance and lets a platform administrator set the allowance.
 	Usage *usage.Service
 	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0038, slice S2).
@@ -133,6 +135,9 @@ func (s Services) Register(server *grpc.Server) {
 	if s.VoiceCatalog != nil {
 		controlplanev1.RegisterVoiceCatalogServer(server, &voiceCatalogServer{svc: s.VoiceCatalog, log: s.Logger})
 	}
+	if s.Billing != nil {
+		controlplanev1.RegisterBillingServer(server, &billingServer{svc: s.Billing, log: s.Logger})
+	}
 	if s.Usage != nil {
 		controlplanev1.RegisterUsageServer(server, &usageServer{svc: s.Usage, log: s.Logger})
 		controlplanev1.RegisterUsageAdminServer(server, &usageAdminServer{svc: s.Usage, log: s.Logger})
@@ -187,6 +192,9 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	}
 	if s.VoiceCatalog != nil {
 		registers = append(registers, controlplanev1.RegisterVoiceCatalogHandler)
+	}
+	if s.Billing != nil {
+		registers = append(registers, controlplanev1.RegisterBillingHandler)
 	}
 	if s.Usage != nil {
 		registers = append(registers, controlplanev1.RegisterUsageHandler, controlplanev1.RegisterUsageAdminHandler)

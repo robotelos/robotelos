@@ -14,6 +14,14 @@
       "description": "PlatformAdmin answers what the platform administration area needs to know about the caller. The admin APIs refuse\na caller who is not a platform administrator themselves; this call only lets the UI hide what the caller cannot use."
     },
     {
+      "name": "PlanAdmin",
+      "description": "PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
+    },
+    {
+      "name": "Billing",
+      "description": "Billing lets an account see its plan and move between plans (ADR 0038). Reading needs billing.read (owners and maintainers);\nsubscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the\nsubscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE."
+    },
+    {
       "name": "Channels",
       "description": "Channels keeps the workspace channels of an account: the modality and connector keys (app, web,\nphone, ivr, ...) that skills and conversations name. The list is a catalog; skill and prompt\nversions keep their own channels and are not checked against it."
     },
@@ -24,10 +32,6 @@
     {
       "name": "Models",
       "description": "Models manages the AI models an account can use. Every operation is scoped to one account. A member\nreads (list, get); a role that holds models.manage changes (the rest), and the database enforces the\nsame permission.\n\nA model has no secret value anywhere in this API. It has a secret_ref, the logical name of its\ncredential in the secret store, and has_credential, whether the credential intake holds a value for\nit. The value is written at the intake (PUT /api/v1/accounts/{account_id}/credentials/{secret_ref}, or\nthe one-time link of CreateModelCredentialLink), never through these messages, so it never reaches a\nlog, an audit event or a language model's context."
-    },
-    {
-      "name": "PlanAdmin",
-      "description": "PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
     },
     {
       "name": "Agents",
@@ -1663,6 +1667,201 @@
         ],
         "tags": [
           "Audit"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/plan": {
+      "get": {
+        "summary": "GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account\ncould be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any\nplan while a change is scheduled are listed as not selectable, with the reason.",
+        "operationId": "Billing_GetPlanPage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1PlanPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription": {
+      "post": {
+        "summary": "Subscribe puts an account without a plan on an active plan version. The allowance an administrator set outside a plan is\nreplaced by the plan's credits. FAILED_PRECONDITION when the account already has a plan or the version is not active.",
+        "operationId": "Billing_Subscribe",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSubscribeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription/cancel": {
+      "post": {
+        "summary": "CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled.",
+        "operationId": "Billing_CancelSubscription",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelSubscriptionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription/change": {
+      "post": {
+        "summary": "ChangePlan moves the account to another active plan version of the same currency, now or at the end of the period. The\nrequest names the subscription the caller saw (based_on_subscription_id); ABORTED when it moved.",
+        "operationId": "Billing_ChangePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingChangePlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
         ]
       }
     },
@@ -7919,6 +8118,47 @@
           }
         }
       },
+      "BillingCancelSubscriptionBody": {
+        "type": "object",
+        "properties": {
+          "timing": {
+            "$ref": "#/components/schemas/v1ChangeTiming"
+          },
+          "basedOnSubscriptionId": {
+            "type": "string"
+          }
+        }
+      },
+      "BillingChangePlanBody": {
+        "type": "object",
+        "properties": {
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/v1ChangeTiming"
+          },
+          "basedOnSubscriptionId": {
+            "type": "string"
+          }
+        }
+      },
+      "BillingSubscribeBody": {
+        "type": "object",
+        "properties": {
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChannelsCreateChannelBody": {
         "type": "object",
         "properties": {
@@ -8908,6 +9148,16 @@
             "description": "match is an optional label selector restricting the step to some conversations."
           }
         }
+      },
+      "v1ChangeTiming": {
+        "type": "string",
+        "enum": [
+          "CHANGE_TIMING_UNSPECIFIED",
+          "CHANGE_TIMING_NOW",
+          "CHANGE_TIMING_PERIOD_END"
+        ],
+        "default": "CHANGE_TIMING_UNSPECIFIED",
+        "description": "ChangeTiming says when a plan change or a cancellation takes effect.\n\n - CHANGE_TIMING_NOW: CHANGE_TIMING_NOW applies it at once.\n - CHANGE_TIMING_PERIOD_END: CHANGE_TIMING_PERIOD_END applies it when the current billing period ends."
       },
       "v1Channel": {
         "type": "object",
@@ -10646,6 +10896,60 @@
           }
         }
       },
+      "v1PlanOption": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/v1Plan"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "current marks the plan version the account is on."
+          },
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "reason says why the plan is not selectable."
+          },
+          "feeDelta": {
+            "type": "string",
+            "description": "fee_delta is the plan's monthly fee minus the current one, a decimal string such as -49.9."
+          },
+          "creditsDelta": {
+            "type": "string",
+            "format": "int64"
+          }
+        }
+      },
+      "v1PlanPage": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/v1Subscription"
+          },
+          "currentPlan": {
+            "$ref": "#/components/schemas/v1Plan"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/v1Subscription"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1PlanOption"
+            }
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "can_manage is true when the caller may subscribe, change and cancel."
+          }
+        }
+      },
       "v1PlatformAccount": {
         "type": "object",
         "properties": {
@@ -11352,6 +11656,34 @@
           }
         },
         "description": "Split is the share of conversations the candidate should serve now, and which of them."
+      },
+      "v1Subscription": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "status is active or scheduled."
+          },
+          "activeFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activeTo": {
+            "type": "string",
+            "format": "date-time",
+            "description": "active_to is set when the subscription ends at a known time, for example at the end of the period."
+          }
+        }
       },
       "v1SyncVoiceCatalogRequest": {
         "type": "object"

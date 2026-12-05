@@ -24,6 +24,9 @@ weight: 4
 | `robotelos plan update KEY [--name TEXT] [--base-fee N] [--included-credits N] [--credit-price N]` | Changes the draft. Only the flags you give change; the command reads the draft first and sends the version it read, so a change made meanwhile is refused. |
 | `robotelos plan publish KEY --version N`, `plan archive KEY --version N` | Publishes a draft (the version it follows is archived), or stops new subscriptions to a published version |
 | `robotelos plan new-version KEY` | Creates the next draft from the latest version; refused while a draft is open. A published version is never edited. |
+| `robotelos billing subscribe ACCOUNT PLAN --version N` | Puts an account without a plan on an active plan version. The allowance set outside a plan is replaced by the plan's credits. Needs `billing.manage` (owners). |
+| `robotelos billing change ACCOUNT PLAN --version N --when now\|period-end --based-on SUBSCRIPTION` | Moves the account to another active plan version, now or at the end of the period. `--based-on` is the subscription id `get billing` showed; the change is refused when it moved since. A plan in another currency is refused. Needs `billing.manage` (owners). |
+| `robotelos billing cancel ACCOUNT --when now\|period-end --based-on SUBSCRIPTION` | Ends the plan now or at the end of the period; refused while a change is scheduled. Needs `billing.manage` (owners). |
 
 Every RPC of the `Accounts`, `Agents`, `Deployments`, `Promotions` and `Fleets` services has exactly one command; a test fails when one is missing. The RPCs are in the [Control Plane API](/docs/reference/control-plane-api/).
 

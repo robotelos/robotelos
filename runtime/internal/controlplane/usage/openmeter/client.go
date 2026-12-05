@@ -216,7 +216,16 @@ func (c *Client) CreateGrant(ctx context.Context, customerKey, featureKey string
 		body["recurrence"] = map[string]any{"interval": "MONTH", "anchor": g.EffectiveAt.UTC().Format(time.RFC3339)}
 	}
 	err := c.do(ctx, http.MethodPost, "/api/v2/customers/"+url.PathEscape(customerKey)+"/entitlements/"+url.PathEscape(featureKey)+"/grants", jsonType, body, &out)
-	return out.ID, err
+	return out.ID, managedByPlan(err)
+}
+
+// managedByPlan states the meter's refusal to touch the grants of an entitlement that a subscription manages.
+func managedByPlan(err error) error {
+	var se *StatusError
+	if errors.As(err, &se) && se.Status == http.StatusForbidden && strings.Contains(se.Body, "managed by subscription") {
+		return fmt.Errorf("%w: %w", usage.ErrManagedByPlan, err)
+	}
+	return err
 }
 
 // grantKeyMetadata is the metadata field that carries a grant's key.
@@ -250,7 +259,7 @@ func (c *Client) ListGrants(ctx context.Context, customerKey, featureKey string)
 
 // VoidGrant voids a grant at the current time.
 func (c *Client) VoidGrant(ctx context.Context, grantID string) error {
-	err := c.do(ctx, http.MethodDelete, "/api/v1/grants/"+url.PathEscape(grantID), "", nil, nil)
+	err := managedByPlan(c.do(ctx, http.MethodDelete, "/api/v1/grants/"+url.PathEscape(grantID), "", nil, nil))
 	var se *StatusError
 	if errors.Is(err, usage.ErrNotFound) || (errors.As(err, &se) && strings.Contains(se.Body, "already voided")) {
 		return nil // voiding a voided grant is not an error

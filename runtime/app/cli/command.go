@@ -129,6 +129,7 @@ func describeGroups(root *cobra.Command) {
 		"prompt":             "Manage prompts",
 		"skill":              "Manage skills",
 		"test":               "Run and evaluate scenario tests",
+		"billing":            "Subscribe, change and cancel the plan of an account",
 		"usage":              "Read usage and set allowances",
 		"usage allowance":    "Show, set and suspend the allowance of an account (platform administrators)",
 	}
