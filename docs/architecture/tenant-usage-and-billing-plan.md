@@ -339,6 +339,6 @@ Questions that blocked a task:
 | Q12 | Unknown member on a call path. | S5 budgets | Counted as unattributed, as now; no budget applies to it. |
 | Q13 | Hard stop (S6). | S6 | Fail open with a bounded overshoot and an alert; the limit reaches the data plane as a snapshot, never by reading OpenMeter. |
 | Q14 | Currency. | S4, S5, S7 | One currency per tenant, set in the plan. |
-| Q15 | Test traffic (U0.11). | S5, S6 | A `test` traffic class, metered, not billed, not counted against budgets. |
+| Q15 | Test traffic (U0.11). | S5, S6 | **Revised by the owner, 2026-12-06:** test runs and evaluations cost money, so they are metered under their own traffic class (`test`), **count against budgets and are billed**. A class can have its own limit and price: an OpenMeter feature may filter the one meter by a group-by value (`meterGroupByFilters`, verified on the dev stack 2026-12-06: a feature on `ai_credits` with `traffic_class = test` is accepted), so a plan can grant and price a class on its own entitlement. Per-class entitlements in a plan are not yet built; a member budget counts every class. |
 | Q16 | Voice minutes (S8). | S8 | The voice gateway writes the row when the call ends. |
 | Q17 | FOCUS (S7). | S7 | FOCUS 1.4, `focus-validator` in CI. |

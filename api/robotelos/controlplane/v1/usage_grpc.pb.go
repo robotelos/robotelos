@@ -14,6 +14,7 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -22,7 +23,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Usage_GetUsage_FullMethodName = "/robotelos.controlplane.v1.Usage/GetUsage"
+	Usage_GetUsage_FullMethodName          = "/robotelos.controlplane.v1.Usage/GetUsage"
+	Usage_ListMemberBudgets_FullMethodName = "/robotelos.controlplane.v1.Usage/ListMemberBudgets"
+	Usage_SetMemberBudget_FullMethodName   = "/robotelos.controlplane.v1.Usage/SetMemberBudget"
+	Usage_ClearMemberBudget_FullMethodName = "/robotelos.controlplane.v1.Usage/ClearMemberBudget"
 )
 
 // UsageClient is the client API for Usage service.
@@ -37,6 +41,15 @@ type UsageClient interface {
 	// metering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call
 	// fails with UNAVAILABLE; it never returns a stale figure.
 	GetUsage(ctx context.Context, in *GetUsageRequest, opts ...grpc.CallOption) (*UsageReport, error)
+	// ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period
+	// in every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.
+	ListMemberBudgets(ctx context.Context, in *ListMemberBudgetsRequest, opts ...grpc.CallOption) (*ListMemberBudgetsResponse, error)
+	// SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later
+	// calls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A
+	// workspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).
+	SetMemberBudget(ctx context.Context, in *SetMemberBudgetRequest, opts ...grpc.CallOption) (*MemberBudget, error)
+	// ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners).
+	ClearMemberBudget(ctx context.Context, in *ClearMemberBudgetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type usageClient struct {
@@ -57,6 +70,36 @@ func (c *usageClient) GetUsage(ctx context.Context, in *GetUsageRequest, opts ..
 	return out, nil
 }
 
+func (c *usageClient) ListMemberBudgets(ctx context.Context, in *ListMemberBudgetsRequest, opts ...grpc.CallOption) (*ListMemberBudgetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListMemberBudgetsResponse)
+	err := c.cc.Invoke(ctx, Usage_ListMemberBudgets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *usageClient) SetMemberBudget(ctx context.Context, in *SetMemberBudgetRequest, opts ...grpc.CallOption) (*MemberBudget, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MemberBudget)
+	err := c.cc.Invoke(ctx, Usage_SetMemberBudget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *usageClient) ClearMemberBudget(ctx context.Context, in *ClearMemberBudgetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Usage_ClearMemberBudget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UsageServer is the server API for Usage service.
 // All implementations must embed UnimplementedUsageServer
 // for forward compatibility.
@@ -69,6 +112,15 @@ type UsageServer interface {
 	// metering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call
 	// fails with UNAVAILABLE; it never returns a stale figure.
 	GetUsage(context.Context, *GetUsageRequest) (*UsageReport, error)
+	// ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period
+	// in every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.
+	ListMemberBudgets(context.Context, *ListMemberBudgetsRequest) (*ListMemberBudgetsResponse, error)
+	// SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later
+	// calls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A
+	// workspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).
+	SetMemberBudget(context.Context, *SetMemberBudgetRequest) (*MemberBudget, error)
+	// ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners).
+	ClearMemberBudget(context.Context, *ClearMemberBudgetRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedUsageServer()
 }
 
@@ -81,6 +133,15 @@ type UnimplementedUsageServer struct{}
 
 func (UnimplementedUsageServer) GetUsage(context.Context, *GetUsageRequest) (*UsageReport, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetUsage not implemented")
+}
+func (UnimplementedUsageServer) ListMemberBudgets(context.Context, *ListMemberBudgetsRequest) (*ListMemberBudgetsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListMemberBudgets not implemented")
+}
+func (UnimplementedUsageServer) SetMemberBudget(context.Context, *SetMemberBudgetRequest) (*MemberBudget, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetMemberBudget not implemented")
+}
+func (UnimplementedUsageServer) ClearMemberBudget(context.Context, *ClearMemberBudgetRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ClearMemberBudget not implemented")
 }
 func (UnimplementedUsageServer) mustEmbedUnimplementedUsageServer() {}
 func (UnimplementedUsageServer) testEmbeddedByValue()               {}
@@ -121,6 +182,60 @@ func _Usage_GetUsage_Handler(srv interface{}, ctx context.Context, dec func(inte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Usage_ListMemberBudgets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListMemberBudgetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UsageServer).ListMemberBudgets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Usage_ListMemberBudgets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UsageServer).ListMemberBudgets(ctx, req.(*ListMemberBudgetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Usage_SetMemberBudget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetMemberBudgetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UsageServer).SetMemberBudget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Usage_SetMemberBudget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UsageServer).SetMemberBudget(ctx, req.(*SetMemberBudgetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Usage_ClearMemberBudget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClearMemberBudgetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UsageServer).ClearMemberBudget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Usage_ClearMemberBudget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UsageServer).ClearMemberBudget(ctx, req.(*ClearMemberBudgetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Usage_ServiceDesc is the grpc.ServiceDesc for Usage service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -131,6 +246,18 @@ var Usage_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetUsage",
 			Handler:    _Usage_GetUsage_Handler,
+		},
+		{
+			MethodName: "ListMemberBudgets",
+			Handler:    _Usage_ListMemberBudgets_Handler,
+		},
+		{
+			MethodName: "SetMemberBudget",
+			Handler:    _Usage_SetMemberBudget_Handler,
+		},
+		{
+			MethodName: "ClearMemberBudget",
+			Handler:    _Usage_ClearMemberBudget_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

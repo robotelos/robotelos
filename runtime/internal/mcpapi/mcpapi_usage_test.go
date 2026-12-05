@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
@@ -60,6 +61,21 @@ func (f *fakeUsage) SuspendUsageAllowance(_ context.Context, r *controlplanev1.S
 	return &controlplanev1.UsageAllowance{AccountId: r.GetAccountId(), Suspended: r.GetSuspended(), SuspendedReason: r.GetReason()}, nil
 }
 
+func (f *fakeUsage) ListMemberBudgets(_ context.Context, r *controlplanev1.ListMemberBudgetsRequest) (*controlplanev1.ListMemberBudgetsResponse, error) {
+	f.record("ListMemberBudgets:" + r.GetAccountId())
+	return &controlplanev1.ListMemberBudgetsResponse{}, nil
+}
+
+func (f *fakeUsage) SetMemberBudget(_ context.Context, r *controlplanev1.SetMemberBudgetRequest) (*controlplanev1.MemberBudget, error) {
+	f.record(fmt.Sprintf("SetMemberBudget:%s/%s/%d/%d", r.GetAccountId(), r.GetMember(), r.GetCredits(), r.GetBasedOnVersion()))
+	return &controlplanev1.MemberBudget{AccountId: r.GetAccountId(), Member: r.GetMember(), Credits: r.GetCredits()}, nil
+}
+
+func (f *fakeUsage) ClearMemberBudget(_ context.Context, r *controlplanev1.ClearMemberBudgetRequest) (*emptypb.Empty, error) {
+	f.record(fmt.Sprintf("ClearMemberBudget:%s/%s", r.GetAccountId(), r.GetMember()))
+	return &emptypb.Empty{}, nil
+}
+
 func TestEveryUsageToolCallsItsOwnRPCAndDeclaresWhatItChanges(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, h.token(nil))
@@ -69,6 +85,9 @@ func TestEveryUsageToolCallsItsOwnRPCAndDeclaresWhatItChanges(t *testing.T) {
 		readOnly  bool
 	}{
 		"Usage/GetUsage":                   {map[string]any{"account_id": "a1"}, "GetUsage:a1", true},
+		"Usage/ListMemberBudgets":          {map[string]any{"account_id": "a1"}, "ListMemberBudgets:a1", true},
+		"Usage/SetMemberBudget":            {map[string]any{"account_id": "a1", "member": "u1", "credits": 0, "based_on_version": 3}, "SetMemberBudget:a1/u1/0/3", false},
+		"Usage/ClearMemberBudget":          {map[string]any{"account_id": "a1", "member": "u1"}, "ClearMemberBudget:a1/u1", false},
 		"UsageAdmin/GetUsageAllowance":     {map[string]any{"account_id": "a1"}, "GetUsageAllowance:a1", true},
 		"UsageAdmin/SetUsageAllowance":     {map[string]any{"account_id": "a1", "credits": 400, "based_on_version": 2}, "SetUsageAllowance:a1/400/2", false},
 		"UsageAdmin/SuspendUsageAllowance": {map[string]any{"account_id": "a1", "suspended": true, "reason": "abuse"}, "SuspendUsageAllowance:a1/true/abuse", false},

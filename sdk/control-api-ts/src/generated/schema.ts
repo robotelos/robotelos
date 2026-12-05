@@ -1331,6 +1331,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/usage/member-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period
+         *     in every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.
+         */
+        get: operations["Usage_ListMemberBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/usage/member-budgets/{member}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later
+         *     calls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A
+         *     workspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).
+         */
+        put: operations["Usage_SetMemberBudget"];
+        post?: never;
+        /** ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners). */
+        delete: operations["Usage_ClearMemberBudget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
         parameters: {
             query?: never;
@@ -2200,6 +2242,15 @@ export interface components {
             /** @description reason is required to suspend and ignored when lifting. */
             reason?: string;
         };
+        UsageSetMemberBudgetBody: {
+            /** Format: int64 */
+            credits?: string;
+            /**
+             * Format: int64
+             * @description based_on_version is 0 to create and otherwise the version last read.
+             */
+            basedOnVersion?: string;
+        };
         protobufAny: {
             "@type"?: string;
         } & {
@@ -2850,6 +2901,9 @@ export interface components {
              */
             totalSize?: number;
         };
+        v1ListMemberBudgetsResponse: {
+            budgets?: components["schemas"]["v1MemberBudget"][];
+        };
         v1ListMockUsersResponse: {
             mockUsers?: components["schemas"]["v1MockUser"][];
             nextPageToken?: string;
@@ -3160,6 +3214,24 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             finishedAt?: string;
+        };
+        v1MemberBudget: {
+            accountId?: string;
+            /** @description member is the user id of the member. */
+            member?: string;
+            /** Format: int64 */
+            credits?: string;
+            /** Format: int64 */
+            version?: string;
+            /**
+             * Format: double
+             * @description used_credits is what the member used this period, in every traffic class.
+             */
+            usedCredits?: number;
+            /** @description exhausted is true when used_credits has reached credits; a budget of zero is exhausted at once. */
+            exhausted?: boolean;
+            /** Format: date-time */
+            updateTime?: string;
         };
         v1MockUser: {
             id?: string;
@@ -3744,6 +3816,8 @@ export interface components {
             periodEnd?: string;
             /** @description breakdown is the credits used this period by traffic class and member, largest first. */
             breakdown?: components["schemas"]["v1UsageBreakdownRow"][];
+            /** @description member_budgets are the budgets of the workspace's members with what each has used; empty without budgets. */
+            memberBudgets?: components["schemas"]["v1MemberBudget"][];
         };
         v1VoiceCatalogEntry: {
             id?: string;
@@ -7458,6 +7532,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1UsageReport"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_ListMemberBudgets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListMemberBudgetsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_SetMemberBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                member: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageSetMemberBudgetBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1MemberBudget"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_ClearMemberBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                member: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
                 };
             };
             /** @description An unexpected error response. */

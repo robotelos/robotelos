@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,6 +50,8 @@ type Report struct {
 	PeriodEnd time.Time
 	// Breakdown is the credits used this period by traffic class and member, largest first.
 	Breakdown []BreakdownRow
+	// MemberBudgets are the budgets of the members of a workspace for members, with what each has used; empty without budgets.
+	MemberBudgets []MemberBudget
 	// Provisioning is true while the account's customer is not yet set up in the meter; the figures are then zero.
 	Provisioning bool
 }
@@ -99,17 +100,19 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 	}
 	r.Used, r.Balance, r.Overage, r.PeriodEnd = v.Usage, v.Balance, v.Overage, v.PeriodEnd
 	if !v.PeriodStart.IsZero() {
-		// The meter answers in minute windows and drops the one a "to" in its middle would cut: ask until the next minute.
-		slices, err := s.meter.Query(ctx, SubjectKey(actor.AccountID), v.PeriodStart, s.now().Add(time.Minute), []string{"traffic_class", "member"})
-		if err != nil {
-			return Report{}, fmt.Errorf("read the breakdown from the meter: %w", err)
+		var err error
+		if r.Breakdown, err = s.breakdownSince(ctx, actor.AccountID, v.PeriodStart); err != nil {
+			return Report{}, err
 		}
-		for _, sl := range slices {
-			if sl.Value > 0 {
-				r.Breakdown = append(r.Breakdown, BreakdownRow{TrafficClass: sl.Group["traffic_class"], Member: sl.Group["member"], Credits: sl.Value})
-			}
+	}
+	audience, members, err := s.workspace(ctx, actor, core.PermUsageRead)
+	if err != nil {
+		return Report{}, err
+	}
+	if audience == AudienceMembers {
+		if r.MemberBudgets, err = s.budgets(ctx, actor.AccountID, members, r.Breakdown); err != nil {
+			return Report{}, err
 		}
-		sort.SliceStable(r.Breakdown, func(i, j int) bool { return r.Breakdown[i].Credits > r.Breakdown[j].Credits })
 	}
 	return r, nil
 }

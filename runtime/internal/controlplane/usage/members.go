@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package usage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+)
+
+// AudienceMembers and AudienceCustomers are the two kinds of workspace (ADR 0038, slice S5). The audience is set when the account is
+// created and cannot change.
+const (
+	AudienceMembers   = "members"
+	AudienceCustomers = "customers"
+)
+
+// MemberBudget is the credits one member of a members workspace may use per period, with what the member has used.
+type MemberBudget struct {
+	AccountID, Member string
+	Credits, Version  int64
+	// Used is the credits the member used this period, in every traffic class. It reflects what the meter has processed.
+	Used float64
+	// Exhausted is true when Used has reached Credits. A budget of zero is exhausted at once.
+	Exhausted bool
+	UpdatedAt time.Time
+}
+
+// memberUsed adds up the credits per member over a breakdown. Every traffic class counts: test runs and evaluations cost money
+// like live calls (owner decision Q15).
+func memberUsed(rows []BreakdownRow) map[string]float64 {
+	out := map[string]float64{}
+	for _, r := range rows {
+		if r.Member != "" {
+			out[r.Member] += r.Credits
+		}
+	}
+	return out
+}
+
+// workspace reads the audience of the account and the ids of its members, under the actor's own login and the given permission.
+func (s *Service) workspace(ctx context.Context, actor core.Actor, perm core.Permission) (audience string, members map[string]bool, err error) {
+	members = map[string]bool{}
+	err = core.InTx(ctx, s.app, actor, perm, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT audience FROM accounts WHERE id = $1`, actor.AccountID).Scan(&audience); err != nil {
+			return fmt.Errorf("read the audience: %w", err)
+		}
+		rows, err := tx.Query(ctx, `SELECT user_id::text FROM accounts_memberships WHERE account_id = $1`, actor.AccountID)
+		if err != nil {
+			return fmt.Errorf("read the members: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("read a member: %w", err)
+			}
+			members[id] = true
+		}
+		return rows.Err()
+	})
+	return audience, members, err
+}
+
+// budgets lists the account's budgets of current members, with what each has used according to the breakdown.
+func (s *Service) budgets(ctx context.Context, accountID string, members map[string]bool, breakdown []BreakdownRow) ([]MemberBudget, error) {
+	rows, err := s.control.Query(ctx, `SELECT member_id::text, credits, version, updated_at FROM usage_member_budgets WHERE account_id = $1 ORDER BY member_id`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("read the budgets: %w", err)
+	}
+	defer rows.Close()
+	used := memberUsed(breakdown)
+	var out []MemberBudget
+	for rows.Next() {
+		b := MemberBudget{AccountID: accountID}
+		if err := rows.Scan(&b.Member, &b.Credits, &b.Version, &b.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("read a budget: %w", err)
+		}
+		if !members[b.Member] {
+			continue // someone who left the account keeps no visible budget
+		}
+		b.Used = used[b.Member]
+		b.Exhausted = b.Used >= float64(b.Credits)
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the budgets: %w", err)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Used > out[j].Used })
+	return out, nil
+}
+
+// ListMemberBudgets returns the budgets of the actor's account with the members' usage. A workspace for customers has none, and
+// that is not an error.
+func (s *Service) ListMemberBudgets(ctx context.Context, actor core.Actor) ([]MemberBudget, error) {
+	audience, members, err := s.workspace(ctx, actor, core.PermUsageRead)
+	if err != nil {
+		return nil, err
+	}
+	if audience != AudienceMembers {
+		return nil, nil
+	}
+	var breakdown []BreakdownRow
+	if ready, err := s.customerReady(ctx, actor.AccountID); err != nil {
+		return nil, err
+	} else if ready {
+		if breakdown, err = s.breakdown(ctx, actor.AccountID); err != nil {
+			return nil, err
+		}
+	}
+	return s.budgets(ctx, actor.AccountID, members, breakdown)
+}
+
+// SetMemberBudget sets what a member may use per period. The first call names version 0; later calls name the version they read
+// or fail with a conflict. Only a workspace for members has budgets, and the member must belong to the account.
+func (s *Service) SetMemberBudget(ctx context.Context, actor core.Actor, member string, credits, expectedVersion int64) (MemberBudget, error) {
+	audience, members, err := s.workspace(ctx, actor, core.PermUsageManage)
+	if err != nil {
+		return MemberBudget{}, err
+	}
+	if audience != AudienceMembers {
+		return MemberBudget{}, core.Errorf(core.ErrFailedPrecondition, "a workspace for customers has no member budgets")
+	}
+	if !core.IsUUID(member) || !members[member] {
+		return MemberBudget{}, core.Errorf(core.ErrInvalid, "the member is not a member of this account")
+	}
+	if credits < 0 {
+		return MemberBudget{}, core.Errorf(core.ErrInvalid, "a budget cannot be negative")
+	}
+	if expectedVersion < 0 {
+		return MemberBudget{}, core.Errorf(core.ErrInvalid, "the version cannot be negative")
+	}
+	now := s.now().UTC()
+	b := MemberBudget{AccountID: actor.AccountID, Member: member}
+	if expectedVersion == 0 {
+		err = s.control.QueryRow(ctx, `INSERT INTO usage_member_budgets (account_id, member_id, credits, updated_by, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)
+			ON CONFLICT DO NOTHING RETURNING credits, version, updated_at`, actor.AccountID, member, credits, actor.UserID, now).Scan(&b.Credits, &b.Version, &b.UpdatedAt)
+	} else {
+		err = s.control.QueryRow(ctx, `UPDATE usage_member_budgets SET credits = $3, version = version + 1, updated_by = $4, updated_at = $5
+			WHERE account_id = $1 AND member_id = $2 AND version = $6 RETURNING credits, version, updated_at`,
+			actor.AccountID, member, credits, actor.UserID, now, expectedVersion).Scan(&b.Credits, &b.Version, &b.UpdatedAt)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MemberBudget{}, core.Errorf(core.ErrConflict, "the budget moved or already exists; read it again")
+	}
+	if err != nil {
+		return MemberBudget{}, fmt.Errorf("write the budget: %w", err)
+	}
+	return b, nil
+}
+
+// ClearMemberBudget removes a member's budget. Clearing a budget that is not there is not an error.
+func (s *Service) ClearMemberBudget(ctx context.Context, actor core.Actor, member string) error {
+	if _, _, err := s.workspace(ctx, actor, core.PermUsageManage); err != nil {
+		return err
+	}
+	if !core.IsUUID(member) {
+		return core.Errorf(core.ErrInvalid, "the member id is not valid")
+	}
+	if _, err := s.control.Exec(ctx, `DELETE FROM usage_member_budgets WHERE account_id = $1 AND member_id = $2`, actor.AccountID, member); err != nil {
+		return fmt.Errorf("clear the budget: %w", err)
+	}
+	return nil
+}
+
+// customerReady says whether the account's customer is set up in the meter.
+func (s *Service) customerReady(ctx context.Context, accountID string) (bool, error) {
+	var state string
+	err := s.control.QueryRow(ctx, `SELECT state FROM usage_customers WHERE account_id = $1`, accountID).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the customer: %w", err)
+	}
+	return state == "ready", nil
+}
+
+// breakdown reads the credits of the current period by traffic class and member, largest first. A missing entitlement is no usage.
+func (s *Service) breakdown(ctx context.Context, accountID string) ([]BreakdownRow, error) {
+	v, err := s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
+	if errors.Is(err, ErrNotFound) || (err == nil && v.PeriodStart.IsZero()) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the usage from the meter: %w", err)
+	}
+	return s.breakdownSince(ctx, accountID, v.PeriodStart)
+}
+
+func (s *Service) breakdownSince(ctx context.Context, accountID string, since time.Time) ([]BreakdownRow, error) {
+	// The meter answers in minute windows and drops the one a "to" in its middle would cut: ask until the next minute.
+	slices, err := s.meter.Query(ctx, SubjectKey(accountID), since, s.now().Add(time.Minute), []string{"traffic_class", "member"})
+	if err != nil {
+		return nil, fmt.Errorf("read the breakdown from the meter: %w", err)
+	}
+	var out []BreakdownRow
+	for _, sl := range slices {
+		if sl.Value > 0 {
+			out = append(out, BreakdownRow{TrafficClass: sl.Group["traffic_class"], Member: sl.Group["member"], Credits: sl.Value})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Credits > out[j].Credits })
+	return out, nil
+}
