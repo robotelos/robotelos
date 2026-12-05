@@ -42,7 +42,11 @@ The protocol already has a conversation of exactly this shape: kind `direct` has
 ## Open questions
 
 - Decouple the engine's commands from conversations (a work request with its own id, trigger and delivery channel)? Only worth an ADR if the cost measured in M2 (rows per call) or the need for task-only agents without any person-facing channel justifies it.
-- Retention class for A2A-origin conversations.
-- Whether an A2A-origin conversation accepts messages from people other than the calling principal.
-- A one-shot marker and when the conversation closes.
-- What `SendMessage` returns when the caller's `contextId` names a conversation with an active goal (queue, refuse, or start a second goal; ADR 0020 and `DESIGN-MULTI-GOAL.md` apply).
+
+## Resolved questions
+
+- **Retention class:** the account's default class (`robotelos_account_retention`). No special class for A2A origin now. Revisit after ADR 0004 is accepted; one-shot structured results may then get a shorter class such as `content-30d`.
+- **Other writers:** none. Only `group` conversations change participants, so a `direct` conversation holds only the calling principal (possibly a service identity) and the agent. Observers would need an access rule (ADR 0035/0036), not a participant.
+- **One-shot marker:** not built. The terminal task state is the marker for A2A callers; the conversation goes idle until retention removes it. Revisit with the `closed` marker of slice 5. A new message on a terminal task's `contextId` starts a new task.
+- **`contextId` with an active goal:** a message without `taskId` starts a new goal in parallel (`DESIGN-MULTI-GOAL.md`). A message with `taskId` must name an interrupted task (`INPUT_REQUIRED` or `AUTH_REQUIRED`) and is the answer to its open obligation. A `taskId` that is terminal or running is refused with an A2A error; which one the 1.0 spec names is not yet confirmed and must be checked before M2.
+- **Risk to measure in M2:** parallel goals share one conversation journal; check this for high-volume task-only agents.

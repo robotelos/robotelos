@@ -37,5 +37,5 @@ Robotelos wants A2A for task-based agents ([plan](../architecture/a2a-migration-
 
 ## Open questions
 
-- Does a2a-go's server allow the executor to return before the work ends and later publish events from another process (the engine runs elsewhere)? The `workqueue` and `eventqueue` interfaces suggest so; not tested. This is the first thing to check in the M0 spike.
+- Streaming and intermediate responses (`SendStreamingMessage`, `SubscribeToTask`) are required, and the library supports them natively: `AgentExecutor.Execute` returns an `iter.Seq2[a2a.Event, error]`, and events reach the task store and subscribers. The remaining check for the M0 spike is narrower: `Execute` must stay open and yield events from the ledger while the engine works, possibly in another process, and after the serving process dies another process must re-attach by task id and continue from the ledger instead of restarting the run. Not tested.
 - Does `a2acrypto` meet the card signing and verification cases of the plan? Not tested.
