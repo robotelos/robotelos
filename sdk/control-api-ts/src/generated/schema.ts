@@ -1444,6 +1444,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListPlans returns every version of every plan, archived ones included. */
+        get: operations["PlanAdmin_ListPlans"];
+        put?: never;
+        /** CreatePlan creates version 1 of a new plan as a draft. There is no default currency. */
+        post: operations["PlanAdmin_CreatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetPlan returns one version, or the latest when version is 0 or left out. */
+        get: operations["PlanAdmin_GetPlan"];
+        /**
+         * UpdatePlan changes the draft of a plan. based_on_version is the version last read; a moved version fails with ABORTED
+         *     and a published version with FAILED_PRECONDITION. The currency cannot change.
+         */
+        put: operations["PlanAdmin_UpdatePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ArchivePlan stops new subscriptions to a published version. Existing subscriptions are not changed. */
+        post: operations["PlanAdmin_ArchivePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** PublishPlan makes a draft the version accounts subscribe to; the version it follows is archived. */
+        post: operations["PlanAdmin_PublishPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CreatePlanVersion creates the next draft from the latest version. It fails with FAILED_PRECONDITION while a draft is open. */
+        post: operations["PlanAdmin_CreatePlanVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/status": {
         parameters: {
             query?: never;
@@ -1912,6 +2002,23 @@ export interface components {
             expectedVersion?: number;
             force?: boolean;
         };
+        PlanAdminArchivePlanBody: {
+            /** Format: int32 */
+            version?: number;
+        };
+        PlanAdminCreatePlanVersionBody: Record<string, never>;
+        PlanAdminPublishPlanBody: {
+            /** Format: int32 */
+            version?: number;
+        };
+        PlanAdminUpdatePlanBody: {
+            plan?: components["schemas"]["v1Plan"];
+            /**
+             * Format: int32
+             * @description based_on_version is the version of the draft last read.
+             */
+            basedOnVersion?: number;
+        };
         PlatformAdminCreatePlatformAccountInvitationBody: {
             email?: string;
             role?: string;
@@ -2343,6 +2450,9 @@ export interface components {
             /** @description credential is the fleet agent's enrollment credential. It is returned once and never stored. */
             credential?: string;
         };
+        v1CreatePlanRequest: {
+            plan?: components["schemas"]["v1Plan"];
+        };
         v1CreatePlatformAccountInvitationResponse: {
             invitation?: components["schemas"]["v1AccountInvitation"];
         };
@@ -2614,6 +2724,9 @@ export interface components {
             nextPageToken?: string;
             /** Format: int32 */
             totalSize?: number;
+        };
+        v1ListPlansResponse: {
+            plans?: components["schemas"]["v1Plan"][];
         };
         v1ListPlatformAccountsResponse: {
             accounts?: components["schemas"]["v1PlatformAccount"][];
@@ -3049,6 +3162,29 @@ export interface components {
             pauseMs?: number;
             /** Format: double */
             rate?: number;
+        };
+        v1Plan: {
+            /** @description key names the plan in every version; lower case letters, digits, - and _. */
+            key?: string;
+            name?: string;
+            description?: string;
+            /** @description currency is an ISO 4217 code in capitals. It is chosen by the administrator and cannot change. */
+            currency?: string;
+            /** Format: int32 */
+            version?: number;
+            /** @description status is draft, active, scheduled or archived. It is set by the service. */
+            status?: string;
+            /** @description base_fee is the price per month as a decimal string; empty or "0" is a plan with no fee. */
+            baseFee?: string;
+            /**
+             * Format: int64
+             * @description included_credits is the allowance each month the plan grants.
+             */
+            includedCredits?: string;
+            /** @description credit_price is the price of one credit beyond the included ones; empty means usage beyond them is not priced. */
+            creditPrice?: string;
+            /** Format: date-time */
+            updateTime?: string;
         };
         v1PlatformAccount: {
             id?: string;
@@ -7431,6 +7567,241 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_ListPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListPlansResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_CreatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["v1CreatePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_GetPlan: {
+        parameters: {
+            query?: {
+                version?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_UpdatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminUpdatePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_ArchivePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminArchivePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_PublishPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminPublishPlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_CreatePlanVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminCreatePlanVersionBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
                 };
             };
             /** @description An unexpected error response. */

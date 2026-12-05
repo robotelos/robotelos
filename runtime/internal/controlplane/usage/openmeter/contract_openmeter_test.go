@@ -7,12 +7,15 @@ package openmeter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 )
 
@@ -265,5 +268,47 @@ func TestAGrantIsFoundByItsKeyAndVoidedAndTheBalanceFollows(t *testing.T) {
 	grants, _ = c.ListGrants(ctx, key, usage.FeatureCredits)
 	if len(grants) != 2 || !grants[0].Voided || grants[1].Voided || grants[1].Key != "k:v2" {
 		t.Fatalf("grants after the decrease = %+v, want the first voided and the second active", grants)
+	}
+}
+
+func TestAPlanGoesThroughItsLifecycleOnTheRealCatalog(t *testing.T) {
+	c := realClient(t)
+	ctx := context.Background()
+	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+		t.Fatal(err)
+	}
+	key := fmt.Sprintf("contract_%d", time.Now().UnixNano())
+	p, err := c.CreatePlan(ctx, billing.Plan{Key: key, Name: "Contract", Currency: "EUR", BaseFee: "49", IncludedCredits: 100000, CreditPrice: "0.0002"})
+	if err != nil || p.Status != billing.StatusDraft || p.Version != 1 {
+		t.Fatalf("create = %+v, %v", p, err)
+	}
+	p.IncludedCredits = 250000
+	if p, err = c.UpdatePlan(ctx, p); err != nil || p.IncludedCredits != 250000 || p.BaseFee != "49" || p.CreditPrice != "0.0002" {
+		t.Fatalf("update = %+v, %v", p, err)
+	}
+	if p, err = c.PublishPlan(ctx, key, 1); err != nil || p.Status != billing.StatusActive {
+		t.Fatalf("publish = %+v, %v", p, err)
+	}
+	if _, err = c.UpdatePlan(ctx, p); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("update of an active plan = %v, want failed precondition", err)
+	}
+	next, err := c.NewVersion(ctx, key)
+	if err != nil || next.Version != 2 || next.Status != billing.StatusDraft || next.IncludedCredits != 250000 {
+		t.Fatalf("new version = %+v, %v", next, err)
+	}
+	if _, err = c.PublishPlan(ctx, key, 2); err != nil {
+		t.Fatal(err)
+	}
+	if old, _ := c.GetPlan(ctx, key, 1); old.Status != billing.StatusArchived {
+		t.Errorf("version 1 after publishing 2 is %q, want archived", old.Status)
+	}
+	if p, err = c.ArchivePlan(ctx, key, 2); err != nil || p.Status != billing.StatusArchived {
+		t.Fatalf("archive = %+v, %v", p, err)
+	}
+	if _, err = c.GetPlan(ctx, key+"_none", 0); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("unknown plan = %v, want not found", err)
 	}
 }

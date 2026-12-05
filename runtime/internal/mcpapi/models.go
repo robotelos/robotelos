@@ -96,6 +96,13 @@ var AuthoringToolForMethod = map[string]string{
 	"UsageAdmin/GetUsageAllowance":              "get_usage_allowance",
 	"UsageAdmin/SetUsageAllowance":              "set_usage_allowance",
 	"UsageAdmin/SuspendUsageAllowance":          "suspend_usage_allowance",
+	"PlanAdmin/ListPlans":                       "list_plans",
+	"PlanAdmin/GetPlan":                         "get_plan",
+	"PlanAdmin/CreatePlan":                      "create_plan",
+	"PlanAdmin/UpdatePlan":                      "update_plan",
+	"PlanAdmin/PublishPlan":                     "publish_plan",
+	"PlanAdmin/ArchivePlan":                     "archive_plan",
+	"PlanAdmin/CreatePlanVersion":               "create_plan_version",
 }
 
 type modelRefInput struct {

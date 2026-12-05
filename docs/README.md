@@ -44,7 +44,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Control API and its surfaces (web, CLI, MCP server) | [ADR 0012](adr/0012-react-web-and-go-backend.md), [architecture/multi-surface-operations.md](architecture/multi-surface-operations.md) | The contract is the protos under `api/proto/robotelos/controlplane/v1`. Per resource: the slice documents in section 3.5 |
 | Agent visibility, addressing, tenant isolation | [ADR 0023](adr/0023-agent-visibility-addressing-and-tenant-isolation.md) | Row level security as built: [architecture/rls-multitenancy.md](architecture/rls-multitenancy.md), `db/AGENTS.md` |
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
-| Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
+| Customer access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-customer-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/customer-access.md](architecture/authorization/customer-access.md) |
 | Conversation protocol (MCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
 | Conversation model: listener, workers, narrator | [architecture/conversation-model.md](architecture/conversation-model.md) | |
 | Observability: instruments, attributes, traces | [architecture/observability.md](architecture/observability.md) | [ADR 0006](adr/0006-opentelemetry-api-in-core-packages.md) |
@@ -116,7 +116,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0033](adr/0033-robotelos-assistant-starts-as-a-react-agent.md) | The Robotelos Assistant starts as a `react` agent; a `goal_task` version later | Accepted | no |
 | [0034](adr/0034-provided-agents.md) | Provided agents: one account's agent offered to every account (deferred, design open) | Accepted as direction | no |
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
-| [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
+| [0036](adr/0036-customer-access-to-agents.md) | Customer access to agents: token exchange, audiences, tool classes, customer connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
 | [0038](adr/0038-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
 
@@ -211,7 +211,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [authorization/MODEL.md](architecture/authorization/MODEL.md) | PROPOSED | The initial relationship model, explained |
 | [authorization/model.fga](architecture/authorization/model.fga) | PROPOSED | The initial OpenFGA model (no code uses it) |
 | [authorization/model.fga.yaml](architecture/authorization/model.fga.yaml) | PROPOSED | Test cases of the model |
-| [authorization/party-access.md](architecture/authorization/party-access.md) | PROPOSED | Party access: concepts, flows, enforcement, parity, threats, slices and test scenarios |
+| [authorization/customer-access.md](architecture/authorization/customer-access.md) | PROPOSED | Customer access: concepts, flows, enforcement, parity, threats, slices and test scenarios |
 
 ### 3.8 Agent platform (`architecture/robotelos-agent/`)
 

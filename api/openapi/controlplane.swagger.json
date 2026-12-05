@@ -26,6 +26,10 @@
       "description": "Models manages the AI models an account can use. Every operation is scoped to one account. A member\nreads (list, get); a role that holds models.manage changes (the rest), and the database enforces the\nsame permission.\n\nA model has no secret value anywhere in this API. It has a secret_ref, the logical name of its\ncredential in the secret store, and has_credential, whether the credential intake holds a value for\nit. The value is written at the intake (PUT /api/v1/accounts/{account_id}/credentials/{secret_ref}, or\nthe one-time link of CreateModelCredentialLink), never through these messages, so it never reaches a\nlog, an audit event or a language model's context."
     },
     {
+      "name": "PlanAdmin",
+      "description": "PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
+    },
+    {
       "name": "Agents",
       "description": "Agents manages agents, their working draft and their immutable releases."
     },
@@ -5042,6 +5046,252 @@
         ]
       }
     },
+    "/api/v1/admin/plans": {
+      "get": {
+        "summary": "ListPlans returns every version of every plan, archived ones included.",
+        "operationId": "PlanAdmin_ListPlans",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListPlansResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      },
+      "post": {
+        "summary": "CreatePlan creates version 1 of a new plan as a draft. There is no default currency.",
+        "operationId": "PlanAdmin_CreatePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CreatePlanRequest"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}": {
+      "get": {
+        "summary": "GetPlan returns one version, or the latest when version is 0 or left out.",
+        "operationId": "PlanAdmin_GetPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      },
+      "put": {
+        "summary": "UpdatePlan changes the draft of a plan. based_on_version is the version last read; a moved version fails with ABORTED\nand a published version with FAILED_PRECONDITION. The currency cannot change.",
+        "operationId": "PlanAdmin_UpdatePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PlanAdminUpdatePlanBody"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/archive": {
+      "post": {
+        "summary": "ArchivePlan stops new subscriptions to a published version. Existing subscriptions are not changed.",
+        "operationId": "PlanAdmin_ArchivePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PlanAdminArchivePlanBody"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/publish": {
+      "post": {
+        "summary": "PublishPlan makes a draft the version accounts subscribe to; the version it follows is archived.",
+        "operationId": "PlanAdmin_PublishPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PlanAdminPublishPlanBody"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/versions": {
+      "post": {
+        "summary": "CreatePlanVersion creates the next draft from the latest version. It fails with FAILED_PRECONDITION while a draft is open.",
+        "operationId": "PlanAdmin_CreatePlanVersion",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Plan"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PlanAdminCreatePlanVersionBody"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
     "/api/v1/admin/status": {
       "get": {
         "summary": "GetAdminStatus says whether the signed-in caller is a platform administrator. It answers only about the caller.",
@@ -6085,6 +6335,40 @@
         }
       }
     },
+    "PlanAdminArchivePlanBody": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "PlanAdminCreatePlanVersionBody": {
+      "type": "object"
+    },
+    "PlanAdminPublishPlanBody": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "PlanAdminUpdatePlanBody": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/v1Plan"
+        },
+        "basedOnVersion": {
+          "type": "integer",
+          "format": "int32",
+          "description": "based_on_version is the version of the draft last read."
+        }
+      }
+    },
     "PlatformAdminCreatePlatformAccountInvitationBody": {
       "type": "object",
       "properties": {
@@ -6947,6 +7231,14 @@
         }
       }
     },
+    "v1CreatePlanRequest": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/v1Plan"
+        }
+      }
+    },
     "v1CreatePlatformAccountInvitationResponse": {
       "type": "object",
       "properties": {
@@ -7590,6 +7882,18 @@
         "totalSize": {
           "type": "integer",
           "format": "int32"
+        }
+      }
+    },
+    "v1ListPlansResponse": {
+      "type": "object",
+      "properties": {
+        "plans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Plan"
+          }
         }
       }
     },
@@ -8466,6 +8770,50 @@
         }
       },
       "description": "PersonaSpeech says how a persona speaks. Every field is optional; zero means unset."
+    },
+    "v1Plan": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "key names the plan in every version; lower case letters, digits, - and _."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "currency": {
+          "type": "string",
+          "description": "currency is an ISO 4217 code in capitals. It is chosen by the administrator and cannot change."
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "status": {
+          "type": "string",
+          "description": "status is draft, active, scheduled or archived. It is set by the service."
+        },
+        "baseFee": {
+          "type": "string",
+          "description": "base_fee is the price per month as a decimal string; empty or \"0\" is a plan with no fee."
+        },
+        "includedCredits": {
+          "type": "string",
+          "format": "int64",
+          "description": "included_credits is the allowance each month the plan grants."
+        },
+        "creditPrice": {
+          "type": "string",
+          "description": "credit_price is the price of one credit beyond the included ones; empty means usage beyond them is not priced."
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     },
     "v1PlatformAccount": {
       "type": "object",

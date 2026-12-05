@@ -19,7 +19,7 @@ The tenant pages of the prototype that show what a workspace has used and what i
 | 2026-12-04 | Build or integrate | **Integrate OpenMeter.** Robotelos does not build usage rating, allowance arithmetic, balances, plans, subscriptions or invoices. |
 | 2026-12-04 | Data model | **Follow OpenMeter's:** Subject, Meter, Feature, Customer, Entitlement, Grant, Plan, Subscription, Invoice. The prototype billing is migrated onto it (section 4). |
 | 2026-12-04 | Balances and bills | **Per tenant and per user.** |
-| 2026-12-04 | Who the user is | **Both, chosen per workspace** when it is created: **members** (B2B; the account is a department or a company that uses agents built by its colleagues) or **parties** (B2B2C; the tenant's own customers use the agents, as with a consumer assistant). In both the platform tracks the plans, subscriptions and costs of the account and of its users (section 4.1). |
+| 2026-12-04 | Who the user is | **Both, chosen per workspace** when it is created: **members** (B2B; the account is a department or a company that uses agents built by its colleagues) or **customers** (B2B2C; the tenant's own customers use the agents, as with a consumer assistant). In both the platform tracks the plans, subscriptions and costs of the account and of its users (section 4.1). |
 | 2026-12-04 | Who runs OpenMeter | **The company that installs Robotelos**, with Kafka, ClickHouse and PostgreSQL. One OpenMeter per installation; central or per region is that company's choice. |
 
 ## 2. What the prototype has
@@ -30,7 +30,7 @@ The tenant pages are `workspace/[account]/usage` (5 files), `billing` (20 files,
 |---|---|---|
 | Measurement | `billing_run_anchor`, `llm_usage_events` (one row per model call: tokens, provider, model, agent version, traffic class), `platform_usage_events` | the ledger, unique on `source_key` (ADR-0068: usage that feeds charging is never captured through telemetry) |
 | Prices and credits | `model_pricing_catalog`, `platform_cost_catalog`, `credit_multiplier_catalog` (credits = quantity x numerator / denominator, with validity ranges) | rating |
-| Rating and rollup | `billable_usage_events`, `billing_usage_rollups`, `llm_usage_rollup`, `platform_usage_rollup`, `product_usage_rollups` | the bill preview; the tenant-to-party level has no cost column (ADR-0047) |
+| Rating and rollup | `billable_usage_events`, `billing_usage_rollups`, `llm_usage_rollup`, `platform_usage_rollup`, `product_usage_rollups` | the bill preview; the tenant-to-customer level has no cost column (ADR-0047) |
 | Allowance | `usage_meters`, `plan_allowances`, `account_allowance_overrides`, `offering_quotas`, `allowance_buckets` | the **Usage page** (buckets: granted, used, remaining, state, validity, traffic-class targets). One allowance per unit, not one pot (ADR-0045); a bucket has identity, priority and a status of `pending`, `active`, `spent`, `suspended` or `expired` (ADR-0050) |
 | Exhaustion | exhaustion behaviour per product and meter, `bill_overage` by default (ADR-0046); `allowance_holds` | the Billing page, admission |
 | Commercial | `billing_customers`, `subscriptions`, `orders`, `product_offerings`, `products`, `product_orders`; the platform's own plans in the starter kit's configuration and Stripe | the Billing page, plans, checkout, portal |
@@ -43,7 +43,7 @@ The Usage page itself is small: one loader, one view model (with unit tests: lab
 - No usage, quota, allowance, billing, subscription or entitlement table, service, API or page. The PRD names quotas and budgets as resources, nothing more.
 - A GenAI telemetry wrapper for every model call (`runtime/internal/models/telemetry.go`): the call, its duration and its input and output tokens as OpenTelemetry spans and metrics. Content is never recorded. It is not a ledger: nothing is persisted per call.
 - The two-database split of ADR 0013 and the fleet agent that carries status upward (`fleetlink`, `fleetsync`).
-- Parties (ADR 0036): people and organizations under one tenant that are not members, with limits and a retention of their own. They matter for the meaning of "user" (open point 1 of ADR 0038).
+- Customers (ADR 0036): people and organizations under one tenant that are not members, with limits and a retention of their own. They matter for the meaning of "user" (open point 1 of ADR 0038).
 - The tenant surface rules: every UI feature is also an MCP tool and a CLI command with a parity test; credentials are references only; one list convention; optimistic locking where a resource is changed.
 
 ## 4. The data model
@@ -56,7 +56,7 @@ Robotelos names its usage and billing resources as OpenMeter does and keeps its 
 | `usage_meters`, `meter_key` (`ai_credits`, `voice_minutes`) | Meter (sum, count, group by) and Feature | one meter and one feature per unit; credits per model are applied before sending |
 | `accounts` | Customer and subject key `acct:<account id>` | created with the account; reconciled |
 | member of a workspace (audience: members) | Customer `member:<account>:<id>`, subject the same | an optional budget (entitlement) inside the account; never invoiced |
-| party (audience: parties, ADR 0036) | Customer `party:<account>:<id>`, subject the same | the tenant's customer; the tenant's plans, subscriptions and, if level 2 lives in OpenMeter, invoices |
+| customer (audience: customers, ADR 0036) | Customer `customer:<account>:<id>`, subject the same | the tenant's customer; the tenant's plans, subscriptions and, if level 2 lives in OpenMeter, invoices |
 | `allowance_buckets`, `plan_allowances`, `account_allowance_overrides` | Entitlement (metered) with Grants (amount, priority, effective at, expiry, rollover, recurrence) | `SetAllowance` of an administrator creates a grant; one entitlement per feature and customer |
 | `usage_targets[]` (traffic class) | none | event property; meter filter or feature per class (task U3.3) |
 | bucket status `suspended` | none | stays in Robotelos |
@@ -65,30 +65,30 @@ Robotelos names its usage and billing resources as OpenMeter does and keeps its 
 | `products`, `product_orders`, `subscriptions` | Subscription (a plan version, aligned billing, edit, change, migrate) | slice 4 |
 | `billing_usage_rollups`, bill preview | Gathering invoice, Invoice | slice 5 |
 | Stripe via the starter kit | Stripe app or external invoicing | after the check of section 7 |
-| tenant-to-party quota (ADR-0047, `product_usage_rollups`), `product_offerings` of a tenant | Entitlement and Plan of a party customer | level 2 (section 4.1); no cost column visible to the tenant |
+| tenant-to-customer quota (ADR-0047, `product_usage_rollups`), `product_offerings` of a tenant | Entitlement and Plan of a customer of the tenant | level 2 (section 4.1); no cost column visible to the tenant |
 
 Rules that follow from the model:
 
 - The implementation plan ([tenant-usage-and-billing-plan.md](tenant-usage-and-billing-plan.md)) corrects this design in 17 places (section 1 of the plan: the database chain of `usage_events`, the report cursor, one event per call in the first slice, and others). Where the two differ, the plan names the correction and awaits the owner's answer.
-- A subject belongs to exactly one customer. From the audience slice a call therefore emits **two events**, one with the tenant as subject and one with the user of the agent as subject (a member or a party, by the audience), each with its own id (`<source_key>:tenant`, `<source_key>:user`).
-- A customer has one currency and one billing profile, and subscribes only to plans of its currency. Accounts and parties are invoiced; members get balances, not invoices.
+- A subject belongs to exactly one customer. From the audience slice a call therefore emits **two events**, one with the tenant as subject and one with the user of the agent as subject (a member or a customer, by the audience), each with its own id (`<source_key>:tenant`, `<source_key>:user`).
+- A customer has one currency and one billing profile, and subscribes only to plans of its currency. Accounts and customers are invoiced; members get balances, not invoices.
 - A metered entitlement exists once per feature and customer.
-- The self-hosted OpenMeter API puts every request into one default namespace (`StaticNamespaceDecoder`, read in the source on 2026-12-04). Both levels share one catalog and one customer list, so keys carry their owner: `acct:<id>`, `member:<account>:<id>`, `party:<account>:<id>`, and a tenant's plan keys `t:<account>:<key>`. Isolation is the control plane's (section 5.3).
+- The self-hosted OpenMeter API puts every request into one default namespace (`StaticNamespaceDecoder`, read in the source on 2026-12-04). Both levels share one catalog and one customer list, so keys carry their owner: `acct:<id>`, `member:<account>:<id>`, `customer:<account>:<id>`, and a tenant's plan keys `t:<account>:<key>`. Isolation is the control plane's (section 5.3).
 
 ### 4.1 Audiences and the two billing levels
 
 The prototype fixes this at workspace creation as `product_mode` (`workplace` or `publisher`; its plan `docs/b2b2c/product-modes.md` names a hybrid workspace a non-goal and says a company that needs both creates two workspaces). Robotelos has no such field (nothing found by searching the repository on 2026-12-04), so it is new.
 
-| | Audience: members (B2B) | Audience: parties (B2B2C) |
+| | Audience: members (B2B) | Audience: customers (B2B2C) |
 |---|---|---|
 | Who the account is | A department or a company | A publisher of agents |
-| Who uses the agents | Members of the account (colleagues of the builders) | Parties: the tenant's customers (ADR 0036) |
+| Who uses the agents | Members of the account (colleagues of the builders) | Customers: the tenant's customers (ADR 0036) |
 | Level 1: platform bills the account | plan, subscription, invoice | plan, subscription, invoice |
-| Level 2: below the account | optional budget per member (entitlement); no invoice | the tenant's plans and subscriptions for its parties; consumption and the tenant's prices visible to the tenant, never the platform's cost |
-| Subject of the second event of a call | `member:<account>:<id>` | `party:<account>:<id>` |
+| Level 2: below the account | optional budget per member (entitlement); no invoice | the tenant's plans and subscriptions for its customers; consumption and the tenant's prices visible to the tenant, never the platform's cost |
+| Subject of the second event of a call | `member:<account>:<id>` | `customer:<account>:<id>` |
 | Who masters level 2 plans | n.a. | Robotelos for a tenant without a business support system; the tenant's own system otherwise (a reference with a bounded lifetime, ADR-0047 of the prototype) |
 
-Two open questions for level 2 are in ADR 0038: whether one customer, subscription and invoice per party holds at consumer scale (if not, parties are metered in OpenMeter and invoiced by the tenant's system), and which payment provider a party pays (the tenant's, not the platform's).
+Two open questions for level 2 are in ADR 0038: whether one customer, subscription and invoice per customer holds at consumer scale (if not, customers are metered in OpenMeter and invoiced by the tenant's system), and which payment provider a customer pays (the tenant's, not the platform's).
 
 ## 5. The design of the first slice
 
@@ -98,7 +98,7 @@ model call (engine / gateway)
    -> fleet agent reports rows with a per-fleet cursor
    -> usage inbox          control database, until OpenMeter accepts; acknowledged at commit
    -> forwarder            credits applied from the credit multiplier catalog; at least once;
-                           event id = source_key, source "robotelos"; subject acct:<id> (a member or party subject from the audience slice)
+                           event id = source_key, source "robotelos"; subject acct:<id> (a member or customer subject from the audience slice)
    -> OpenMeter            meter, entitlement, grant, balance
    -> Usage service        control plane; checks the caller's account; gRPC + REST, MCP tool, CLI
    -> Usage page           copied from the prototype, minimal edits
@@ -133,7 +133,7 @@ The agent sends a batch of rows with a **monotonic cursor per fleet**; the contr
 - **Forwarder.** Reads the inbox, applies the credit multiplier catalog (meter, provider or `*`, model or `*`, numerator, denominator, valid from and to; an exact match beats a wildcard; overlapping ranges of one key are refused), puts `credits` and the dimensions into the event, sends batches (`application/cloudevents-batch+json`) and deletes the inbox row after a 204. A failure keeps the row and retries with backoff; the **backlog is a metric and an alarm, not a log line**. Integer arithmetic only, rounded once per event with the remainder rule written and tested **[open: rounding rule]**.
 - **Sink setting.** The quickstart's `sink.minCommitCount: 1` limits OpenMeter to 2 to 3 events per second. The deployment sets `minCommitCount: 500` and `maxCommitWait: 500ms` (about 700 events per second and 0.53 s to see one event on one node). `maxCommitWait` is the delay a user can see on the page.
 - **Definitions as code.** Meters, features and later plans are applied idempotently at startup of the control plane from versioned definitions; a drift check reports a difference.
-- **Customers.** A customer per account is created with the account and reconciled (a missing customer is a visible, retried failure; an event for an unmapped subject is accepted by OpenMeter and attributed to nobody, so the reconciler must catch it first). A member or party customer is created when the person first appears (membership, first exchange) and reconciled the same way.
+- **Customers.** A customer per account is created with the account and reconciled (a missing customer is a visible, retried failure; an event for an unmapped subject is accepted by OpenMeter and attributed to nobody, so the reconciler must catch it first). A member or customer of the tenant is created when the person first appears (membership, first exchange) and reconciled the same way.
 - **Isolation.** The self-hosted OpenMeter API has no key and no tenant authorization. Only the control plane may reach it (network policy), and the Usage service checks the account before it asks for a customer.
 
 ### 5.4 Allowance and read (control plane)
@@ -160,7 +160,7 @@ A service `Usage` in the Control API: `GetUsage(account_id)` returns the account
 The blocking points of ADR 0038: level 2 scale and shape, Stripe in the self-hosted build, production-shaped throughput, the audience field. Closed on 2026-12-04: who operates OpenMeter (the installing company) and which user (both, by workspace audience). The ones that cost least to answer and decide the most:
 
 - **Stripe and invoicing, self-hosted.** OpenMeter's billing apps are Sandbox (test only, installed by default), Stripe (tax, invoicing, payments) and external invoicing (you write the integration). Their code is in the open-source repository (`openmeter/app/stripe`, `sandbox`, `custominvoicing`); the docs describe installing them through the cloud marketplace, and only the external invoicing page names a self-hosted route (the marketplace API). Install a self-hosted instance, install each app, and walk a subscription to an issued invoice (task U0.4). If Stripe does not work, invoices use the external invoicing app and a provider port of our own.
-- **Level 2 at consumer scale.** Create many party customers, subscriptions and invoices and measure (task U0.8).
+- **Level 2 at consumer scale.** Create many customers of the tenant, subscriptions and invoices and measure (task U0.8).
 - **Does credit pay an invoice?** The docs describe grants as usage allowances against a feature, not as a money balance, and say nothing about applying them to an invoice. Credits are therefore not money; a prepaid money balance is not part of this design.
 
 Other items: what happens to a call at the limit (display only first); compensating events for re-rating; the rounding rule; OpenMeter retention versus the 13 months; third-party image licenses (Kafka, ClickHouse, Redis, PostgreSQL, Svix) against `scripts/dependency-licenses.ps1`.
@@ -177,10 +177,10 @@ Every task follows AGENTS.md: a failing test first, the smallest vertical slice,
 | U0.2 | Decide how the fleet agent reads usage from the data database and where the report call sits (`fleetlink`, `fleetsync`). | Section 5.2 names the package and the message. |
 | U0.3 | Confirm the add-permission migration shape for `usage.read`. | The shape of U4.1 stated with a file reference. |
 | U0.4 | **Spike:** a self-hosted OpenMeter with the Stripe app and with external invoicing; a customer, a plan, a subscription walked to an issued invoice. | A result document; section 7 and ADR 0038 point 6 updated. |
-| U0.5 | Define the workspace audience (members or parties): name, where it lives, set at creation, enforcement (a party cannot be admitted to a members workspace). Check whether the data plane knows the member for playground and evaluation calls. | Section 4.1 and ADR 0038 open point 4 closed; the member question answered by a test or a reading with file references. |
+| U0.5 | Define the workspace audience (members or customers): name, where it lives, set at creation, enforcement (a customer cannot be admitted to a members workspace). Check whether the data plane knows the member for playground and evaluation calls. | Section 4.1 and ADR 0038 open point 4 closed; the member question answered by a test or a reading with file references. |
 | U0.6 | Write the operator guide outline for the installing company: OpenMeter requirements, sink settings, health checks, upgrade notes; inform the data protection officer of what the instance holds. | Outline in this document; ADR 0038 can be accepted once U0.4 and U0.8 are done. |
 | U0.7 | Decide the rounding rule. | Section 5.3 states it. |
-| U0.8 | **Spike:** level 2 at scale: 100,000 party customers with a subscription each and a month of invoices on one node; and a billing app per tenant. | A result document; ADR 0038 open point 1 closed. |
+| U0.8 | **Spike:** level 2 at scale: 100,000 customers of the tenant with a subscription each and a month of invoices on one node; and a billing app per tenant. | A result document; ADR 0038 open point 1 closed. |
 
 ### Milestone M1: measure (data database)
 
@@ -249,7 +249,7 @@ Each has its own design update, milestones and review before it starts. The data
 1. **Plan catalog (slice 3).** Features, Plans with Phases and Rate cards, versioned (draft, scheduled, active, archived), pricing models used (flat, per unit, tiered, package); the currency; platform administrator pages replacing the prototype `admin/pricing`; definitions as code with review.
 2. **Subscriptions (slice 4).** Subscribe an account to a plan version; change at the next billing cycle or immediately; migrate to a newer version; the tenant plan page and the change preview (from the prototype `billing/plans`); entitlements and grants created from the plan.
 3. **Invoices (slice 5).** Gathering invoice as the bill preview; invoice states from Draft to Paid or Void; a billing profile and app per the result of U0.4; the tenant Billing page; a provider port if the external invoicing app is used.
-4. **Audiences and level 2 (slice 6).** The workspace audience at creation. Members workspace: a budget per member. Parties workspace: the tenant's plan catalog and party subscriptions, the party page of the tenant (consumption, the tenant's price, no platform cost), and the choice between level 2 in OpenMeter and in the tenant's own system (after U0.8).
+4. **Audiences and level 2 (slice 6).** The workspace audience at creation. Members workspace: a budget per member. Customers workspace: the tenant's plan catalog and customer subscriptions, the customer page of the tenant (consumption, the tenant's price, no platform cost), and the choice between level 2 in OpenMeter and in the tenant's own system (after U0.8).
 5. **Hard stop and budget controls (slice 7):** a hold or breaker in Robotelos before the call, `suspended` buckets, the financial breaker and budget pages of the prototype.
 6. **FOCUS export (slice 8).** Version 1.4 is the current release (a 1.5 candidate exists, not ratified). Its cost columns need money and a billing currency, so it follows invoices. Mapping struct from the spec's `columns.json`, CSV writer from the standard library, and the Python `focus-validator` as a CI check only (the only Go package found, `baselinehq/focus-exporter`, is AGPL-3.0 and must not be used). Not yet verified against the spec: the meaning of 13 columns, file formats, credit or negative charges, and the release year of 1.4.
 7. **Voice minutes,** when the voice path reports usage.
