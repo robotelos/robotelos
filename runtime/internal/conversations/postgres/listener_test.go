@@ -113,7 +113,7 @@ type listenerAddResult struct {
 	err     error
 }
 
-func addListenerAsync(l *Listener, ctx context.Context, channel string) <-chan listenerAddResult {
+func addListenerAsync(ctx context.Context, l *Listener, channel string) <-chan listenerAddResult {
 	result := make(chan listenerAddResult, 1)
 	go func() {
 		release, err := l.Add(ctx, channel)
@@ -156,7 +156,7 @@ func TestListenerReconcilesChurnDuringConnectAndReconnect(t *testing.T) {
 		l.begin()
 		first := newListenerConnection(conns)
 		old := nextListenerSQL(t, first, `LISTEN "old"`)
-		added := addListenerAsync(l, t.Context(), "new")
+		added := addListenerAsync(t.Context(), l, "new")
 		assertListenerPending(t, added)
 		l.release("old")
 		old.result <- nil
@@ -184,7 +184,7 @@ func TestListenerReconcilesChurnDuringConnectAndReconnect(t *testing.T) {
 		if replay.query != `LISTEN "new"` {
 			t.Fatalf("reconnect SQL = %q", replay.query)
 		}
-		dup := addListenerAsync(l, t.Context(), "new")
+		dup := addListenerAsync(t.Context(), l, "new")
 		assertListenerPending(t, dup)
 		release()
 		replay.result <- nil
@@ -199,9 +199,9 @@ func TestListenerFailedListenAndCloseDoNotReportReadiness(t *testing.T) {
 		first := newListenerConnection(conns)
 		l.begin()
 		synctest.Wait()
-		added := addListenerAsync(l, t.Context(), "new")
+		added := addListenerAsync(t.Context(), l, "new")
 		step := nextListenerSQL(t, first, `LISTEN "new"`)
-		dup := addListenerAsync(l, t.Context(), "new")
+		dup := addListenerAsync(t.Context(), l, "new")
 		assertListenerPending(t, dup)
 		step.result <- errTestListener
 		assertListenerPending(t, added)
@@ -221,20 +221,20 @@ func TestListenerReopensAfterFailedUnlistenAndDropsCanceledInterest(t *testing.T
 	synctest.Test(t, func(t *testing.T) {
 		l, conns := newControlledListener(t)
 		first := newListenerConnection(conns)
-		old := addListenerAsync(l, t.Context(), "old")
+		old := addListenerAsync(t.Context(), l, "old")
 		nextListenerSQL(t, first, `LISTEN "old"`).result <- nil
 		finishListenerAdd(t, old)()
 		unlisten := nextListenerSQL(t, first, `UNLISTEN "old"`)
 
 		ctx, cancel := context.WithCancel(t.Context())
-		canceled := addListenerAsync(l, ctx, "canceled")
+		canceled := addListenerAsync(ctx, l, "canceled")
 		assertListenerPending(t, canceled)
 		cancel()
 		if got := <-canceled; !errors.Is(got.err, context.Canceled) || l.Held("canceled") {
 			t.Fatalf("canceled Add = %v, held = %t", got.err, l.Held("canceled"))
 		}
 
-		kept := addListenerAsync(l, t.Context(), "kept")
+		kept := addListenerAsync(t.Context(), l, "kept")
 		unlisten.result <- errTestListener
 		assertListenerPending(t, kept)
 		if l.listening("kept") {
@@ -262,7 +262,7 @@ func TestListenerServicesActiveChannelsDuringUnrelatedChurn(t *testing.T) {
 		delivered := make(chan string, 1)
 		l.Handle(func(channel, _ string) { delivered <- channel })
 		conn := newListenerConnection(conns)
-		stable := addListenerAsync(l, t.Context(), "stable")
+		stable := addListenerAsync(t.Context(), l, "stable")
 		nextListenerSQL(t, conn, `LISTEN "stable"`).result <- nil
 		defer finishListenerAdd(t, stable)()
 
@@ -283,7 +283,7 @@ func TestListenerServicesActiveChannelsDuringUnrelatedChurn(t *testing.T) {
 		default:
 			t.Fatal("notification on an active channel was starved by unrelated reconciliation")
 		}
-		defer finishListenerAdd(t, addListenerAsync(l, t.Context(), "stable"))()
+		defer finishListenerAdd(t, addListenerAsync(t.Context(), l, "stable"))()
 		unlisten.result <- nil
 	})
 }
@@ -292,7 +292,7 @@ func TestListenerReplacesAConnectionStalledDuringListen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, conns := newControlledListener(t)
 		first := newListenerConnection(conns)
-		added := addListenerAsync(l, t.Context(), "stalled")
+		added := addListenerAsync(t.Context(), l, "stalled")
 		_ = nextListenerSQL(t, first, `LISTEN "stalled"`)
 		assertListenerPending(t, added)
 
@@ -320,7 +320,7 @@ func TestListenerReconcilesWhenEachCommandMeetsItsDeadline(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
-		added := addListenerAsync(l, ctx, "c")
+		added := addListenerAsync(ctx, l, "c")
 		assertListenerPending(t, added)
 		conn := newListenerConnection(conns)
 		for range 3 {

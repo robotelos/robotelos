@@ -6,6 +6,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,7 +61,7 @@ func NewListener(url string) *Listener {
 	return &Listener{connect: func(ctx context.Context) (listenerConn, error) {
 		conn, err := pgx.Connect(ctx, url)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("connect notification listener: %w", err)
 		}
 		return conn, nil
 	}, refs: map[string]int{}, changed: make(chan struct{})}
