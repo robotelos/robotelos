@@ -12,9 +12,30 @@ params:
     - { label: "Read the delivery specification", url: "docs/specification/delivery/" }
 ---
 
-An agent asks for approval on a laptop. The person answers on a phone, the connection drops before the receipt arrives, and another gateway takes over. Meanwhile the agent continues its work. A terminal following the same conversation must eventually show the same outcome, and a retry must not start another execution.
+You are walking down the street and call your AI concierge.
 
-There are two problems here. One is moving messages efficiently to many connected clients, including clients that reconnect or read slowly. The other is deciding what those messages mean, which changes are authoritative, and what work is allowed to happen as a result. [Centrifuge](https://github.com/centrifugal/centrifuge), the Go library behind the [Centrifugo](https://centrifugal.dev/) real-time server, is an excellent reference for the first problem. Robotelos tackles both, with an ordered conversation journal at its core.
+"Dinner with Anna tomorrow at seven. Italian, near the station."
+
+The concierge accepts the request: find a table for two, get your approval before booking, and invite Anna. You hang up. The goal is not finished, but it no longer depends on the phone call staying connected.
+
+Later, at home, you open the app on your laptop. The conversation is already there, including a summary of the call and the tasks the concierge is working through. You remember an important detail and type: "Anna is vegetarian." The agent takes that into account, finds suitable restaurants and presents an offer: Piazza Verde, tomorrow at 7:30 pm, with a vegetarian set menu for €38. You approve that exact offer. If the time or the price changes, your approval must not silently carry over to the new offer.
+
+You close the laptop and leave. The concierge records the booking request before sending it to the restaurant. On the train, your phone loses its connection in a tunnel. At almost the same moment, a server fails while waiting for the restaurant's reply.
+
+The restaurant may have booked the table, but the reply never reached the worker. The phone can only show the last state it received. The replacement worker must recover the recorded request and find out what happened rather than blindly submit another booking. Until there is evidence, the result is unknown, not failed. Once the restaurant confirms the reservation, the concierge can notify Anna.
+
+When the train comes out of the tunnel, the phone reconnects. It catches up with the conversation: the table for two at 7:30 is confirmed, Anna has accepted the invitation, and she is on her way. If the laptop or another authorized client opens the same conversation, it should reach the same state. None of those devices had to remain online while the concierge was working.
+
+This is the illustrated dinner scenario on the [Robotelos homepage](/). It is a design scenario, not a recording of a live end-to-end run. It brings several distributed systems problems together:
+
+- **Continuity across devices and modalities.** A voice call, a browser session and a mobile app must follow the same conversation, including messages, task progress and pending decisions. A change made on one device must become visible to the others.
+- **Reliable delivery and recovery.** If the phone misses events in the tunnel, it must resume from the last position it applied, or obtain a consistent new snapshot. A slow or disconnected device must not hold up the others.
+- **Safe commands and concurrent decisions.** If the laptop loses the receipt for its approval and retries, the same accepted command must not create another booking attempt. If two devices answer the same obligation, the server must decide which answer is valid.
+- **Durable execution and verified outcomes.** Work must continue without any connected client, and survive the failure of the worker that was performing it. A booking is confirmed by evidence from the restaurant, not by a model's guess or by a successfully delivered message.
+
+There are two architectural boundaries here. One is moving updates efficiently to many connected clients, including clients that reconnect or read slowly. The other is deciding what those updates mean, which changes are authoritative, and what work is allowed to happen as a result. Delivering a publication is not the same as accepting an approval; reconnecting a socket is not the same as recovering a booking.
+
+[Centrifuge](https://github.com/centrifugal/centrifuge), the Go library behind the [Centrifugo](https://centrifugal.dev/) real-time server, is an excellent reference for the first problem. Robotelos tackles both, with an ordered conversation journal at its core and durable execution machinery behind it. The [article on work that outlives its process](/blog/outlive-the-process/) explores the execution side. Here we focus on the interaction and delivery side: how each device follows the same facts, how those facts survive interruptions, and how the implementation scales as the number of connections grows.
 
 Could we replace our delivery implementation with Centrifuge? We considered exactly that question in November. This article revisits the decision against the code, explains what we have already learned from Centrifuge, and identifies where we should still improve. It is an engineering comparison, not a head-to-head throughput benchmark or a claim that one product is universally better.
 
