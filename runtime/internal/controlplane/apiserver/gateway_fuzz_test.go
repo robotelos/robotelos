@@ -34,7 +34,7 @@ import (
 
 // wantHTTPRules is the number of HTTP rules of package robotelos.controlplane.v1 (the 5 of fleet.v1 belong to the
 // fleetsync gateway).
-const wantHTTPRules = 145
+const wantHTTPRules = 148
 
 // wantServices is the number of services the fixture registers. A service added without a stub and a handler
 // registration below fails TestTheRESTRouteTableHasEveryHTTPRule.
