@@ -68,7 +68,17 @@ function section(
   };
 }
 
-export function buildWorkspaceAreas(account: string): Record<WorkspaceArea['id'], WorkspaceArea> {
+/** The permission that shows the Usage page: owners and maintainers have it, and the server refuses everyone else anyway. */
+export const USAGE_READ = 'usage.read';
+
+/**
+ * @param permissions What the signed-in member's role may do in the account (Account.permissions). A page that needs one is
+ *   left out of the menu without it, and also when the permissions are unknown: the server decides, the menu does not guess.
+ */
+export function buildWorkspaceAreas(
+  account: string,
+  permissions: readonly string[] = [],
+): Record<WorkspaceArea['id'], WorkspaceArea> {
   const app = pathsConfig.app;
 
   return {
@@ -115,6 +125,7 @@ export function buildWorkspaceAreas(account: string): Record<WorkspaceArea['id']
           { id: 'settings', path: app.workspaceSettings, icon: 'sliders' },
           { id: 'secrets', path: app.workspaceSecrets, icon: 'keyRound' },
           { id: 'channels', path: app.workspaceChannels, icon: 'radio' },
+          { id: 'usage', path: app.workspaceUsage, icon: 'gauge', when: permissions.includes(USAGE_READ) },
         ], 'common:routes.workspace'),
       ],
     },

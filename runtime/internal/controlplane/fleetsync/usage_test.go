@@ -1,0 +1,97 @@
+//go:build integration
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package fleetsync_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+)
+
+func usageRow(account, key string) fleet.UsageRow {
+	return fleet.UsageRow{
+		SourceKey: key, AccountID: account, OccurredAt: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), TurnID: "turn_1", Attempt: 1,
+		Provider: "ollama", Model: "m", InputTokens: 10, OutputTokens: 5, TrafficClass: "live", Status: "ok",
+	}
+}
+
+func TestAUsageBatchReportedTwiceIsStoredOnceAndAcknowledgedBothTimes(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	ctx := s.Env.Ctx()
+	rows := []fleet.UsageRow{usageRow(tn.Account.ID, "t/1/1"), usageRow(tn.Account.ID, "t/1/2")}
+	for i := 0; i < 2; i++ {
+		committed, _, err := s.Coordinator.ReportUsage(ctx, fleetID, "e1", 1, rows)
+		if err != nil || !slices.Equal(committed, []string{"t/1/1", "t/1/2"}) {
+			t.Fatalf("report %d = %v, %v; want both keys acknowledged", i+1, committed, err)
+		}
+	}
+	if n := platformtest.Value[int64](s.Env, `SELECT count(*) FROM usage_inbox`); n != 2 {
+		t.Fatalf("the inbox holds %d rows, want 2", n)
+	}
+}
+
+// A fleet cannot put usage on an account it does not serve; the row is refused and not acknowledged, so the agent keeps it.
+func TestARowOfAnAccountTheFleetDoesNotServeIsRefused(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	other := s.NewTenant()
+	committed, refused, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "e1", 1, []fleet.UsageRow{usageRow(tn.Account.ID, "t/1/1"), usageRow(other.Account.ID, "t/1/2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(committed, []string{"t/1/1"}) || !slices.Equal(refused, []string{"t/1/2"}) {
+		t.Fatalf("acknowledged %v and refused %v, want the row of the served account acknowledged and the other refused", committed, refused)
+	}
+	if n := platformtest.Value[int64](s.Env, `SELECT count(*) FROM usage_inbox WHERE account_id = $1`, other.Account.ID); n != 0 {
+		t.Fatal("a row of an account the fleet does not serve was stored")
+	}
+}
+
+func TestARowThatIsNotValidIsRefusedWithoutFailingTheBatch(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	bad := usageRow(tn.Account.ID, "t/1/2")
+	bad.TrafficClass = "unknown"
+	committed, refused, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "e1", 1, []fleet.UsageRow{usageRow(tn.Account.ID, "t/1/1"), bad})
+	if err != nil || !slices.Equal(committed, []string{"t/1/1"}) || !slices.Equal(refused, []string{"t/1/2"}) {
+		t.Fatalf("acknowledged %v, refused %v, %v; want the valid row acknowledged, the bad one refused and no error", committed, refused, err)
+	}
+}
+
+func TestAGapInTheBatchNumbersIsRecordedAndARepeatIsNot(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	ctx := s.Env.Ctx()
+	row := []fleet.UsageRow{usageRow(tn.Account.ID, "t/1/1")}
+	for _, seq := range []int64{1, 2, 5, 5, 3} {
+		if _, _, err := s.Coordinator.ReportUsage(ctx, fleetID, "e1", seq, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if gaps := platformtest.Value[int64](s.Env, `SELECT gaps FROM usage_report_state WHERE fleet_id = $1`, fleetID); gaps != 2 {
+		t.Fatalf("gaps = %d, want 2 (batches 3 and 4 never came; the repeat of 5 and the late 3 add none)", gaps)
+	}
+	if last := platformtest.Value[int64](s.Env, `SELECT last_seq FROM usage_report_state WHERE fleet_id = $1`, fleetID); last != 5 {
+		t.Fatalf("last batch = %d, want 5", last)
+	}
+	// A new epoch (the agent restarted) starts the count again and is no gap.
+	if _, _, err := s.Coordinator.ReportUsage(ctx, fleetID, "e2", 1, row); err != nil {
+		t.Fatal(err)
+	}
+	if gaps := platformtest.Value[int64](s.Env, `SELECT gaps FROM usage_report_state WHERE fleet_id = $1`, fleetID); gaps != 2 {
+		t.Fatalf("a new epoch changed gaps to %d", gaps)
+	}
+}
+
+func TestAUsageReportNeedsAnEpochAndANumber(t *testing.T) {
+	s, _, fleetID, _, _ := sequencedFixture(t)
+	if _, _, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "", 1, nil); err == nil {
+		t.Error("a report without an epoch was accepted")
+	}
+	if _, _, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "e", 0, nil); err == nil {
+		t.Error("a report without a batch number was accepted")
+	}
+}

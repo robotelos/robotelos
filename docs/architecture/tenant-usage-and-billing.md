@@ -5,9 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Tenant usage and billing on the OpenMeter data model (design)
 
-> Status: PLAN | 2026-12-04 | Design and task list for owner review; no code. Decided by the owner: sections 1 and 6. Proposed, not decided: [ADR 0038](../adr/0038-metering-and-billing-on-the-openmeter-data-model.md). Everything about masaic-saas was read in its tree on 2026-12-03 and 2026-12-04; everything about OpenMeter comes from its documentation (read 2026-12-04) and a laptop spike ([tenant-usage-spike-openmeter.md](tenant-usage-spike-openmeter.md)). Claims about this repository that were not run are marked **[unverified]**. This version replaces the one of 2026-12-03, which built the ledger, rollups and allowances inside Robotelos.
+> Status: PLAN | 2026-12-04 | Design and task list for owner review; no code. Decided by the owner: sections 1 and 6. Proposed, not decided: [ADR 0038](../adr/0038-metering-and-billing-on-the-openmeter-data-model.md). Everything about the prototype was read in its tree on 2026-12-03 and 2026-12-04; everything about OpenMeter comes from its documentation (read 2026-12-04) and a laptop spike ([tenant-usage-spike-openmeter.md](tenant-usage-spike-openmeter.md)). Claims about this repository that were not run are marked **[unverified]**. This version replaces the one of 2026-12-03, which built the ledger, rollups and allowances inside Robotelos.
 
-The tenant pages of masaic-saas that show what a workspace has used and what it will be billed are the next feature to migrate. They sit on a large metering and billing system that this repository does not have, and the owner does not want to build it. This document says which data model Robotelos adopts, where the data lives and how it reaches the tenant, what the first slice builds, and the later slices up to plans, subscriptions and invoices.
+The tenant pages of the prototype that show what a workspace has used and what it will be billed are the next feature to migrate. They sit on a large metering and billing system that this repository does not have, and the owner does not want to build it. This document says which data model Robotelos adopts, where the data lives and how it reaches the tenant, what the first slice builds, and the later slices up to plans, subscriptions and invoices.
 
 ## 1. Decisions of the owner
 
@@ -17,12 +17,12 @@ The tenant pages of masaic-saas that show what a workspace has used and what it 
 | 2026-12-03 | Where usage is measured | **In the data database**, reported to the control plane. The engine never reads the control database (ADR 0013). |
 | 2026-12-03 | Payment provider | A provider-neutral port, Stripe first. **Now:** through an OpenMeter billing app, once the self-hosted check of section 7 is done. |
 | 2026-12-04 | Build or integrate | **Integrate OpenMeter.** Robotelos does not build usage rating, allowance arithmetic, balances, plans, subscriptions or invoices. |
-| 2026-12-04 | Data model | **Follow OpenMeter's:** Subject, Meter, Feature, Customer, Entitlement, Grant, Plan, Subscription, Invoice. The masaic-saas billing is migrated onto it (section 4). |
+| 2026-12-04 | Data model | **Follow OpenMeter's:** Subject, Meter, Feature, Customer, Entitlement, Grant, Plan, Subscription, Invoice. The prototype billing is migrated onto it (section 4). |
 | 2026-12-04 | Balances and bills | **Per tenant and per user.** |
 | 2026-12-04 | Who the user is | **Both, chosen per workspace** when it is created: **members** (B2B; the account is a department or a company that uses agents built by its colleagues) or **parties** (B2B2C; the tenant's own customers use the agents, as with a consumer assistant). In both the platform tracks the plans, subscriptions and costs of the account and of its users (section 4.1). |
 | 2026-12-04 | Who runs OpenMeter | **The company that installs Robotelos**, with Kafka, ClickHouse and PostgreSQL. One OpenMeter per installation; central or per region is that company's choice. |
 
-## 2. What masaic-saas has
+## 2. What the prototype has
 
 The tenant pages are `workspace/[account]/usage` (5 files), `billing` (20 files, with `billing/plans` and `billing/return`), and the platform page `admin/pricing`. They read, through application services, these tables (about 6,400 lines of SQL in `apps/web/supabase/schemas`):
 
@@ -33,7 +33,7 @@ The tenant pages are `workspace/[account]/usage` (5 files), `billing` (20 files,
 | Rating and rollup | `billable_usage_events`, `billing_usage_rollups`, `llm_usage_rollup`, `platform_usage_rollup`, `product_usage_rollups` | the bill preview; the tenant-to-party level has no cost column (ADR-0047) |
 | Allowance | `usage_meters`, `plan_allowances`, `account_allowance_overrides`, `offering_quotas`, `allowance_buckets` | the **Usage page** (buckets: granted, used, remaining, state, validity, traffic-class targets). One allowance per unit, not one pot (ADR-0045); a bucket has identity, priority and a status of `pending`, `active`, `spent`, `suspended` or `expired` (ADR-0050) |
 | Exhaustion | exhaustion behaviour per product and meter, `bill_overage` by default (ADR-0046); `allowance_holds` | the Billing page, admission |
-| Commercial | `billing_customers`, `subscriptions`, `orders`, `product_offerings`, `products`, `product_orders`; Masaic's own plans in the Makerkit configuration and Stripe | the Billing page, plans, checkout, portal |
+| Commercial | `billing_customers`, `subscriptions`, `orders`, `product_offerings`, `products`, `product_orders`; the platform's own plans in the starter kit's configuration and Stripe | the Billing page, plans, checkout, portal |
 | Control | `financial_budget_breaker`, `account_budget_policy`, `entitlement_authority` | budget controls on the Billing page |
 
 The Usage page itself is small: one loader, one view model (with unit tests: label per meter and traffic class, used of granted, remaining, a progress percentage clamped at 100, unlimited when the grant is empty) and one table component. Meters: `ai_credits` (measured) and `voice_minutes` (not measured: no rating job writes it). Traffic classes: `live`, `control_plane`, `evaluation`, `authoring`, `test_playground`, `test_automation`, `test_workflow`.
@@ -48,9 +48,9 @@ The Usage page itself is small: one loader, one view model (with unit tests: lab
 
 ## 4. The data model
 
-Robotelos names its usage and billing resources as OpenMeter does and keeps its own Go types. OpenMeter's types stay in one adapter package. The table says what each masaic-saas concept becomes.
+Robotelos names its usage and billing resources as OpenMeter does and keeps its own Go types. OpenMeter's types stay in one adapter package. The table says what each prototype concept becomes.
 
-| masaic-saas | OpenMeter | Robotelos |
+| Prototype | OpenMeter | Robotelos |
 |---|---|---|
 | `llm_usage_events`, `platform_usage_events`, `source_key` | CloudEvents: `id`, `source`, `subject`, `type`, `data` | `usage_events` in the data database (the outbox), forwarded; event id = `source_key`, source `robotelos` |
 | `usage_meters`, `meter_key` (`ai_credits`, `voice_minutes`) | Meter (sum, count, group by) and Feature | one meter and one feature per unit; credits per model are applied before sending |
@@ -61,10 +61,10 @@ Robotelos names its usage and billing resources as OpenMeter does and keeps its 
 | `usage_targets[]` (traffic class) | none | event property; meter filter or feature per class (task U3.3) |
 | bucket status `suspended` | none | stays in Robotelos |
 | exhaustion behaviour (`bill_overage`, block) | `isSoftLimit` on the entitlement | display only at first; a hard stop needs a hold and is a later slice |
-| `product_offerings`, Makerkit plans | Plan, Phase, Rate card (versioned: draft, scheduled, active, archived) | the platform catalog, slice 3 |
+| `product_offerings`, the starter kit plans | Plan, Phase, Rate card (versioned: draft, scheduled, active, archived) | the platform catalog, slice 3 |
 | `products`, `product_orders`, `subscriptions` | Subscription (a plan version, aligned billing, edit, change, migrate) | slice 4 |
 | `billing_usage_rollups`, bill preview | Gathering invoice, Invoice | slice 5 |
-| Stripe via Makerkit | Stripe app or external invoicing | after the check of section 7 |
+| Stripe via the starter kit | Stripe app or external invoicing | after the check of section 7 |
 | tenant-to-party quota (ADR-0047, `product_usage_rollups`), `product_offerings` of a tenant | Entitlement and Plan of a party customer | level 2 (section 4.1); no cost column visible to the tenant |
 
 Rules that follow from the model:
@@ -77,7 +77,7 @@ Rules that follow from the model:
 
 ### 4.1 Audiences and the two billing levels
 
-masaic-saas fixes this at workspace creation as `product_mode` (`workplace` or `publisher`; its plan `docs/b2b2c/product-modes.md` names a hybrid workspace a non-goal and says a company that needs both creates two workspaces). Robotelos has no such field (nothing found by searching the repository on 2026-12-04), so it is new.
+The prototype fixes this at workspace creation as `product_mode` (`workplace` or `publisher`; its plan `docs/b2b2c/product-modes.md` names a hybrid workspace a non-goal and says a company that needs both creates two workspaces). Robotelos has no such field (nothing found by searching the repository on 2026-12-04), so it is new.
 
 | | Audience: members (B2B) | Audience: parties (B2B2C) |
 |---|---|---|
@@ -86,7 +86,7 @@ masaic-saas fixes this at workspace creation as `product_mode` (`workplace` or `
 | Level 1: platform bills the account | plan, subscription, invoice | plan, subscription, invoice |
 | Level 2: below the account | optional budget per member (entitlement); no invoice | the tenant's plans and subscriptions for its parties; consumption and the tenant's prices visible to the tenant, never the platform's cost |
 | Subject of the second event of a call | `member:<account>:<id>` | `party:<account>:<id>` |
-| Who masters level 2 plans | n.a. | Robotelos for a tenant without a business support system; the tenant's own system otherwise (a reference with a bounded lifetime, ADR-0047 of masaic-saas) |
+| Who masters level 2 plans | n.a. | Robotelos for a tenant without a business support system; the tenant's own system otherwise (a reference with a bounded lifetime, ADR-0047 of the prototype) |
 
 Two open questions for level 2 are in ADR 0038: whether one customer, subscription and invoice per party holds at consumer scale (if not, parties are metered in OpenMeter and invoiced by the tenant's system), and which payment provider a party pays (the tenant's, not the platform's).
 
@@ -101,7 +101,7 @@ model call (engine / gateway)
                            event id = source_key, source "robotelos"; subject acct:<id> (a member or party subject from the audience slice)
    -> OpenMeter            meter, entitlement, grant, balance
    -> Usage service        control plane; checks the caller's account; gRPC + REST, MCP tool, CLI
-   -> Usage page           copied from masaic-saas, minimal edits
+   -> Usage page           copied from the prototype, minimal edits
 ```
 
 ### 5.1 Measure (data database)
@@ -138,7 +138,7 @@ The agent sends a batch of rows with a **monotonic cursor per fleet**; the contr
 
 ### 5.4 Allowance and read (control plane)
 
-A service `Usage` in the Control API: `GetUsage(account_id)` returns the account's entitlements per feature with granted, used, remaining and state (`active`, `exhausted`, `expired`, `suspended`) and the traffic-class breakdown. The state `suspended` is kept in Robotelos (a reason and a time, because it is a commercial act). The caller needs the permission `usage.read`, held by owner and maintainer (`role_permissions`, as `audit.read` in `db/control/migrations/20261118180000_audit_permission.sql`). `SetAllowance`, `ListAllowances` and the correction call require the platform administrator, so a tenant can never grant itself quota; they create and list grants. An empty grant is unlimited and is never a zero (masaic-saas had a bug of this kind; it gets a test).
+A service `Usage` in the Control API: `GetUsage(account_id)` returns the account's entitlements per feature with granted, used, remaining and state (`active`, `exhausted`, `expired`, `suspended`) and the traffic-class breakdown. The state `suspended` is kept in Robotelos (a reason and a time, because it is a commercial act). The caller needs the permission `usage.read`, held by owner and maintainer (`role_permissions`, as `audit.read` in `db/control/migrations/20261118180000_audit_permission.sql`). `SetAllowance`, `ListAllowances` and the correction call require the platform administrator, so a tenant can never grant itself quota; they create and list grants. An empty grant is unlimited and is never a zero (the prototype had a bug of this kind; it gets a test).
 
 ### 5.5 Surfaces and tests
 
@@ -246,11 +246,11 @@ Every task follows AGENTS.md: a failing test first, the smallest vertical slice,
 
 Each has its own design update, milestones and review before it starts. The data model of section 4 is fixed now; the work is not.
 
-1. **Plan catalog (slice 3).** Features, Plans with Phases and Rate cards, versioned (draft, scheduled, active, archived), pricing models used (flat, per unit, tiered, package); the currency; platform administrator pages replacing masaic-saas `admin/pricing`; definitions as code with review.
-2. **Subscriptions (slice 4).** Subscribe an account to a plan version; change at the next billing cycle or immediately; migrate to a newer version; the tenant plan page and the change preview (from masaic-saas `billing/plans`); entitlements and grants created from the plan.
+1. **Plan catalog (slice 3).** Features, Plans with Phases and Rate cards, versioned (draft, scheduled, active, archived), pricing models used (flat, per unit, tiered, package); the currency; platform administrator pages replacing the prototype `admin/pricing`; definitions as code with review.
+2. **Subscriptions (slice 4).** Subscribe an account to a plan version; change at the next billing cycle or immediately; migrate to a newer version; the tenant plan page and the change preview (from the prototype `billing/plans`); entitlements and grants created from the plan.
 3. **Invoices (slice 5).** Gathering invoice as the bill preview; invoice states from Draft to Paid or Void; a billing profile and app per the result of U0.4; the tenant Billing page; a provider port if the external invoicing app is used.
 4. **Audiences and level 2 (slice 6).** The workspace audience at creation. Members workspace: a budget per member. Parties workspace: the tenant's plan catalog and party subscriptions, the party page of the tenant (consumption, the tenant's price, no platform cost), and the choice between level 2 in OpenMeter and in the tenant's own system (after U0.8).
-5. **Hard stop and budget controls (slice 7):** a hold or breaker in Robotelos before the call, `suspended` buckets, the financial breaker and budget pages of masaic-saas.
+5. **Hard stop and budget controls (slice 7):** a hold or breaker in Robotelos before the call, `suspended` buckets, the financial breaker and budget pages of the prototype.
 6. **FOCUS export (slice 8).** Version 1.4 is the current release (a 1.5 candidate exists, not ratified). Its cost columns need money and a billing currency, so it follows invoices. Mapping struct from the spec's `columns.json`, CSV writer from the standard library, and the Python `focus-validator` as a CI check only (the only Go package found, `baselinehq/focus-exporter`, is AGPL-3.0 and must not be used). Not yet verified against the spec: the meaning of 13 columns, file formats, credit or negative charges, and the release year of 1.4.
 7. **Voice minutes,** when the voice path reports usage.
 

@@ -1,0 +1,272 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package usage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+)
+
+// Service answers what an account has used of its allowance and lets a platform administrator set the allowance. The meter has
+// no tenant isolation, so a read checks the caller's account and the usage.read permission before it asks the meter.
+type Service struct {
+	app     *pgxpool.Pool // robotelos_app: the permission check
+	control *pgxpool.Pool // robotelos_control: allowances and customers
+	meter   Meter
+	isAdmin func(userID string) bool
+	now     func() time.Time
+}
+
+// NewService returns a service. isAdmin says who is a platform administrator.
+func NewService(app, control *pgxpool.Pool, meter Meter, isAdmin func(string) bool) (*Service, error) {
+	if app == nil || control == nil || meter == nil || isAdmin == nil {
+		return nil, errors.New("usage service: app and control pools, a meter and an administrator check are required")
+	}
+	return &Service{app: app, control: control, meter: meter, isAdmin: isAdmin, now: time.Now}, nil
+}
+
+// Report is what the Usage page shows.
+type Report struct {
+	AccountID string
+	// Unlimited is true when no allowance is set for the account: usage is shown and nothing is limited.
+	Unlimited bool
+	// Allowance is the credits per month that were set, 0 with Unlimited.
+	Allowance int64
+	// Used, Balance and Overage are the meter's figures for the current period, in credits. They reflect the events the meter has
+	// processed, not the calls of the last seconds.
+	Used, Balance, Overage float64
+	// Suspended is a state of its own and not the same as exhausted.
+	Suspended       bool
+	SuspendedReason string
+	// PeriodEnd is when the allowance renews; zero when the meter did not say.
+	PeriodEnd time.Time
+	// Breakdown is the credits used this period by traffic class and member, largest first.
+	Breakdown []BreakdownRow
+	// Provisioning is true while the account's customer is not yet set up in the meter; the figures are then zero.
+	Provisioning bool
+}
+
+// BreakdownRow is the credits one traffic class and one member used in the period.
+type BreakdownRow struct {
+	TrafficClass, Member string
+	Credits              float64
+}
+
+// GetUsage returns the report of the actor's account. The permission is checked first; the meter is asked only after it.
+func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error) {
+	if err := core.InTx(ctx, s.app, actor, core.PermUsageRead, func(context.Context, pgx.Tx) error { return nil }); err != nil {
+		return Report{}, err
+	}
+	r := Report{AccountID: actor.AccountID, Unlimited: true}
+	var state string
+	err := s.control.QueryRow(ctx, `SELECT state FROM usage_customers WHERE account_id = $1`, actor.AccountID).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && state != "ready") {
+		r.Provisioning = true
+		return r, nil
+	}
+	if err != nil {
+		return Report{}, fmt.Errorf("read the customer: %w", err)
+	}
+	var credits int64
+	err = s.control.QueryRow(ctx, `SELECT credits, suspended, suspended_reason FROM usage_allowances WHERE account_id = $1`, actor.AccountID).
+		Scan(&credits, &r.Suspended, &r.SuspendedReason)
+	switch {
+	case err == nil:
+		r.Unlimited, r.Allowance = false, credits
+	case !errors.Is(err, pgx.ErrNoRows):
+		return Report{}, fmt.Errorf("read the allowance: %w", err)
+	}
+	v, err := s.meter.Value(ctx, CustomerKey(actor.AccountID), FeatureCredits)
+	if err != nil {
+		return Report{}, fmt.Errorf("read the usage from the meter: %w", err)
+	}
+	r.Used, r.Balance, r.Overage, r.PeriodEnd = v.Usage, v.Balance, v.Overage, v.PeriodEnd
+	if !v.PeriodStart.IsZero() {
+		// The meter answers in minute windows and drops the one a "to" in its middle would cut: ask until the next minute.
+		slices, err := s.meter.Query(ctx, SubjectKey(actor.AccountID), v.PeriodStart, s.now().Add(time.Minute), []string{"traffic_class", "member"})
+		if err != nil {
+			return Report{}, fmt.Errorf("read the breakdown from the meter: %w", err)
+		}
+		for _, sl := range slices {
+			if sl.Value > 0 {
+				r.Breakdown = append(r.Breakdown, BreakdownRow{TrafficClass: sl.Group["traffic_class"], Member: sl.Group["member"], Credits: sl.Value})
+			}
+		}
+		sort.SliceStable(r.Breakdown, func(i, j int) bool { return r.Breakdown[i].Credits > r.Breakdown[j].Credits })
+	}
+	return r, nil
+}
+
+// Allowance is the allowance of an account as the platform administration sees it.
+type Allowance struct {
+	AccountID       string
+	Credits         int64
+	Version         int64
+	Suspended       bool
+	SuspendedReason string
+	UpdatedAt       time.Time
+}
+
+func (s *Service) requireAdmin(userID string) error {
+	if userID == "" || !s.isAdmin(userID) {
+		return core.Errorf(core.ErrForbidden, "only a platform administrator may do this")
+	}
+	return nil
+}
+
+// GetAllowance returns the allowance of an account; ErrNotFound when none is set.
+func (s *Service) GetAllowance(ctx context.Context, adminUserID, accountID string) (Allowance, error) {
+	if err := s.requireAdmin(adminUserID); err != nil {
+		return Allowance{}, err
+	}
+	if !core.IsUUID(accountID) {
+		return Allowance{}, core.Errorf(core.ErrInvalid, "the account id is not valid")
+	}
+	a := Allowance{AccountID: accountID}
+	err := s.control.QueryRow(ctx, `SELECT credits, version, suspended, suspended_reason, updated_at FROM usage_allowances WHERE account_id = $1`, accountID).
+		Scan(&a.Credits, &a.Version, &a.Suspended, &a.SuspendedReason, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Allowance{}, core.Errorf(core.ErrNotFound, "the account has no allowance")
+	}
+	if err != nil {
+		return Allowance{}, fmt.Errorf("read the allowance: %w", err)
+	}
+	return a, nil
+}
+
+// SetAllowance sets the monthly credits of an account. The first call creates it (expectedVersion 0); later calls must name the
+// version they read, or fail with a conflict. An increase grants the difference in the meter, as a monthly grant of its own. A
+// decrease voids the account's grants and issues one grant of the new amount: the meter keeps what was already used, so the balance
+// becomes the new amount less the usage of the period. A zero allowance is an allowance of zero, not the absence of one.
+//
+// The row and the meter are not one transaction. The row is changed first inside a transaction that stays open while the meter
+// is asked; when the meter refuses, the row is rolled back. Every grant carries a key made of the account and the new version. When
+// the outcome of a call to the meter is unknown (a timeout, or a commit that failed after the meter accepted) the row is rolled
+// back and the administrator repeats the call: it computes the same key, finds the grant that exists and issues no second one.
+func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID string, credits, expectedVersion int64) (Allowance, error) {
+	if err := s.requireAdmin(adminUserID); err != nil {
+		return Allowance{}, err
+	}
+	if !core.IsUUID(accountID) {
+		return Allowance{}, core.Errorf(core.ErrInvalid, "the account id is not valid")
+	}
+	if credits < 0 {
+		return Allowance{}, core.Errorf(core.ErrInvalid, "the allowance cannot be negative")
+	}
+	var out Allowance
+	tx, err := s.control.Begin(ctx)
+	if err != nil {
+		return Allowance{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT state FROM usage_customers WHERE account_id = $1 FOR SHARE`, accountID).Scan(&state); errors.Is(err, pgx.ErrNoRows) || (err == nil && state != "ready") {
+		return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's customer is not yet set up in the meter; try again shortly")
+	} else if err != nil {
+		return Allowance{}, fmt.Errorf("read the customer: %w", err)
+	}
+	var current, version int64
+	err = tx.QueryRow(ctx, `SELECT credits, version FROM usage_allowances WHERE account_id = $1 FOR UPDATE`, accountID).Scan(&current, &version)
+	exists := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Allowance{}, fmt.Errorf("read the allowance: %w", err)
+	}
+	if expectedVersion != version {
+		return Allowance{}, core.Errorf(core.ErrConflict, "the allowance is at version %d, not %d; read it again", version, expectedVersion)
+	}
+	now := s.now().UTC()
+	if exists {
+		err = tx.QueryRow(ctx, `UPDATE usage_allowances SET credits = $2, version = version + 1, updated_at = $3 WHERE account_id = $1
+			RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, credits, now).
+			Scan(&out.Credits, &out.Version, &out.Suspended, &out.SuspendedReason, &out.UpdatedAt)
+	} else {
+		err = tx.QueryRow(ctx, `INSERT INTO usage_allowances (account_id, credits, updated_by, updated_at, created_at) VALUES ($1, $2, $3, $4, $4)
+			RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, credits, adminUserID, now).
+			Scan(&out.Credits, &out.Version, &out.Suspended, &out.SuspendedReason, &out.UpdatedAt)
+	}
+	if err != nil {
+		return Allowance{}, fmt.Errorf("write the allowance: %w", err)
+	}
+	out.AccountID = accountID
+	if err := s.applyToMeter(ctx, accountID, current, credits, fmt.Sprintf("%s:v%d", accountID, out.Version), now); err != nil {
+		return Allowance{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Allowance{}, fmt.Errorf("commit the allowance: %w", err)
+	}
+	return out, nil
+}
+
+// Suspend marks the account's allowance suspended, with a reason, or lifts the suspension. It is a state of the platform and does
+// not change the meter. Suspending an account without an allowance is refused: there is nothing to suspend.
+func (s *Service) Suspend(ctx context.Context, adminUserID, accountID string, suspended bool, reason string) (Allowance, error) {
+	if err := s.requireAdmin(adminUserID); err != nil {
+		return Allowance{}, err
+	}
+	if !core.IsUUID(accountID) {
+		return Allowance{}, core.Errorf(core.ErrInvalid, "the account id is not valid")
+	}
+	if suspended && reason == "" {
+		return Allowance{}, core.Errorf(core.ErrInvalid, "a suspension needs a reason")
+	}
+	if !suspended {
+		reason = ""
+	}
+	var a Allowance
+	err := s.control.QueryRow(ctx, `UPDATE usage_allowances SET suspended = $2, suspended_reason = $3, suspended_at = CASE WHEN $2 THEN $4::timestamptz END,
+			version = version + 1, updated_at = $4, updated_by = $5 WHERE account_id = $1
+		RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, suspended, reason, s.now().UTC(), adminUserID).
+		Scan(&a.Credits, &a.Version, &a.Suspended, &a.SuspendedReason, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Allowance{}, core.Errorf(core.ErrNotFound, "the account has no allowance to suspend")
+	}
+	if err != nil {
+		return Allowance{}, fmt.Errorf("write the suspension: %w", err)
+	}
+	a.AccountID = accountID
+	return a, nil
+}
+
+// applyToMeter makes the account's grants in the meter add up to credits. key marks the grant it issues, so that a repeated call
+// whose first attempt had an unknown outcome finds that grant instead of issuing another.
+func (s *Service) applyToMeter(ctx context.Context, accountID string, current, credits int64, key string, now time.Time) error {
+	customer := CustomerKey(accountID)
+	grants, err := s.meter.ListGrants(ctx, customer, FeatureCredits)
+	if err != nil {
+		return fmt.Errorf("read the grants in the meter: %w", err)
+	}
+	issued := false
+	for _, g := range grants {
+		if g.Key == key && !g.Voided {
+			issued = true
+		}
+	}
+	amount := credits - current
+	if credits < current {
+		// A decrease: end every grant but the one of this call, then issue the new total.
+		for _, g := range grants {
+			if !g.Voided && g.Key != key {
+				if err := s.meter.VoidGrant(ctx, g.ID); err != nil {
+					return fmt.Errorf("void a grant in the meter: %w", err)
+				}
+			}
+		}
+		amount = credits
+	}
+	if issued || amount <= 0 {
+		return nil
+	}
+	if _, err := s.meter.CreateGrant(ctx, customer, FeatureCredits, Grant{Amount: float64(amount), EffectiveAt: now, Priority: 1, Monthly: true, Key: key}); err != nil {
+		return fmt.Errorf("grant the credits in the meter: %w", err)
+	}
+	return nil
+}

@@ -154,3 +154,163 @@ groups:
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0.1]}}]}
+
+      - uid: robotelos-usage-write-failures
+        title: A model call could not be recorded as usage
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: The data plane could not write the usage row of a model call. The call ran and is not metered until it is repaired.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_write_failures_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-unattributed
+        title: Model calls carry no usage origin
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A model call ran without an account or turn to attribute it to, so it is not metered. A code path lacks its origin.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_unattributed_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-report-failures
+        title: The fleet agent cannot report usage
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Usage rows wait in the data database because the control plane did not accept them.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_report_failures_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [3]}}]}
+
+      - uid: robotelos-usage-report-gaps
+        title: Usage batches are missing from the numbering
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: A batch of usage rows went missing between a fleet agent and the control plane. The rows are reported again, but look at why.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_report_gaps_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-report-refused
+        title: The control plane refuses reported usage rows
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Rows of an account the fleet does not serve, or rows that are not valid, were refused. They are never acknowledged and stay with the agent.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_report_refused_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-forward-failures
+        title: Usage cannot be forwarded to the meter
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: Usage rows wait in the inbox because OpenMeter did not accept them, or because no credit multiplier covers their model.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_forward_failures_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [5]}}]}
+
+      - uid: robotelos-usage-provision-failures
+        title: Customers cannot be set up in the meter
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: An account has no customer in OpenMeter, so its usage is held back and its Usage page shows no figures.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_provision_failures_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-quarantined
+        title: Usage rows are quarantined
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: The meter or the rating refuses usage rows again and again. They are no longer forwarded and their usage is not metered until an operator looks at them (usage_inbox.last_error).
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_usage_quarantined_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}

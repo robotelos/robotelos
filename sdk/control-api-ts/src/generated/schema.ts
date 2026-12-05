@@ -1210,6 +1210,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the
+         *     allowance is suspended. An account with no allowance set has Unlimited true. While the account is being set up in the
+         *     metering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call
+         *     fails with UNAVAILABLE; it never returns a stale figure.
+         */
+        get: operations["Usage_GetUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
         parameters: {
             query?: never;
@@ -1298,6 +1320,49 @@ export interface paths {
         get?: never;
         /** UpdatePlatformAccountMemberRole changes the role of a member of a team account. The primary owner keeps the owner role. */
         put: operations["PlatformAdmin_UpdatePlatformAccountMemberRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{accountId}/usage-allowance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetUsageAllowance returns the allowance of an account, or NOT_FOUND when none is set. */
+        get: operations["UsageAdmin_GetUsageAllowance"];
+        /**
+         * SetUsageAllowance sets the credits per month. The first call (based_on_version 0) creates the allowance; later calls name
+         *     the version they read and fail with ABORTED when it moved. An increase grants the difference; a decrease voids the grants and
+         *     grants the new amount, so the balance is the new amount less what the period has used. Repeating a call whose outcome was unknown
+         *     issues no second grant. Zero credits is an allowance of zero, not the absence of one.
+         */
+        put: operations["UsageAdmin_SetUsageAllowance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{accountId}/usage-allowance/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * SuspendUsageAllowance suspends the allowance with a reason, or lifts the suspension. A suspension is a state of its own and
+         *     is not exhaustion.
+         */
+        put: operations["UsageAdmin_SuspendUsageAllowance"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1899,6 +1964,20 @@ export interface components {
             /** @description Store on top of the current version although the skill has moved on. */
             force?: boolean;
         };
+        UsageAdminSetUsageAllowanceBody: {
+            /** Format: int64 */
+            credits?: string;
+            /**
+             * Format: int64
+             * @description based_on_version is 0 to create and otherwise the version last read.
+             */
+            basedOnVersion?: string;
+        };
+        UsageAdminSuspendUsageAllowanceBody: {
+            suspended?: boolean;
+            /** @description reason is required to suspend and ignored when lifting. */
+            reason?: string;
+        };
         protobufAny: {
             "@type"?: string;
         } & {
@@ -1933,6 +2012,11 @@ export interface components {
             isPersonalAccount?: boolean;
             accountRole?: string;
             pictureUrl?: string;
+            /**
+             * @description permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
+             *     cannot use; the server still checks every call.
+             */
+            permissions?: string[];
         };
         v1AccountInvitation: {
             id?: string;
@@ -3290,6 +3374,51 @@ export interface components {
         v1UpdatePersonalAccountRequest: {
             name?: string;
             pictureUrl?: string;
+        };
+        v1UsageAllowance: {
+            accountId?: string;
+            /** Format: int64 */
+            credits?: string;
+            /** Format: int64 */
+            version?: string;
+            suspended?: boolean;
+            suspendedReason?: string;
+            /** Format: date-time */
+            updateTime?: string;
+        };
+        v1UsageBreakdownRow: {
+            trafficClass?: string;
+            /** @description member is the user whose call it was; empty when the call was not made on behalf of a member. */
+            member?: string;
+            /** Format: double */
+            credits?: number;
+        };
+        v1UsageReport: {
+            accountId?: string;
+            /** @description unlimited is true when no allowance is set: usage is shown and nothing is limited. */
+            unlimited?: boolean;
+            /**
+             * Format: int64
+             * @description allowance_credits is the credits per month that were set; 0 when unlimited.
+             */
+            allowanceCredits?: string;
+            /**
+             * Format: double
+             * @description used_credits, balance_credits and overage_credits are the metering service's figures for the current period.
+             */
+            usedCredits?: number;
+            /** Format: double */
+            balanceCredits?: number;
+            /** Format: double */
+            overageCredits?: number;
+            suspended?: boolean;
+            suspendedReason?: string;
+            /** @description provisioning is true while the account's customer is not yet set up in the metering service. */
+            provisioning?: boolean;
+            /** @description period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say. */
+            periodEnd?: string;
+            /** @description breakdown is the credits used this period by traffic class and member, largest first. */
+            breakdown?: components["schemas"]["v1UsageBreakdownRow"][];
         };
         v1VoiceCatalogEntry: {
             id?: string;
@@ -6819,6 +6948,37 @@ export interface operations {
             };
         };
     };
+    Usage_GetUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageReport"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
     VoiceCatalog_ListSelectableVoices: {
         parameters: {
             query?: {
@@ -7046,6 +7206,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    UsageAdmin_GetUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    UsageAdmin_SetUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageAdminSetUsageAllowanceBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    UsageAdmin_SuspendUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageAdminSuspendUsageAllowanceBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
                 };
             };
             /** @description An unexpected error response. */

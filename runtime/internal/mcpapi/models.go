@@ -92,6 +92,10 @@ var AuthoringToolForMethod = map[string]string{
 	"VoiceCatalog/ListVoiceCatalog":             "list_voice_catalog",
 	"VoiceCatalog/SetVoiceCuration":             "curate_voices",
 	"VoiceCatalog/SyncVoiceCatalog":             "sync_voice_catalog",
+	"Usage/GetUsage":                            "get_usage",
+	"UsageAdmin/GetUsageAllowance":              "get_usage_allowance",
+	"UsageAdmin/SetUsageAllowance":              "set_usage_allowance",
+	"UsageAdmin/SuspendUsageAllowance":          "suspend_usage_allowance",
 }
 
 type modelRefInput struct {

@@ -499,4 +499,19 @@ echo ' ' >>"${copy}/files/profiling/profiles.json"
 [ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}" --set-json 'profileSenders=[]')")" = "${without}" ] || fail "without profileSenders the checksum annotation follows the profiles dashboard"
 pass "the profiles dashboard and its part of the checksum are there only with profileSenders"
 
+# Tenant usage (ADR 0038): off by default. With usage.enabled the usage role is a unit of its own, and the accounts role is told where the
+# meter is; the address is required, and the token only ever comes from a secret.
+has "${c}" 'robotelos-usage|ROBOTELOS_OPENMETER_URL' && fail "without usage.enabled the control plane chart renders a part of usage"
+helm template x "${control}" "${control_args[@]}" --set usage.enabled=true >/dev/null 2>&1 && fail "the usage role renders without the address of OpenMeter"
+usage_args=("${control_args[@]}" --set usage.enabled=true --set usage.openmeterURL=http://openmeter:8888 --set usage.tokenSecret=openmeter-token)
+usage_out="$(helm template robotelos-control "${control}" "${usage_args[@]}")"
+usage_dep="$(helm template robotelos-control "${control}" "${usage_args[@]}" -s templates/usage.yaml)"
+has "${usage_dep}" 'name: robotelos-usage' || fail "usage.enabled renders no usage deployment"
+has "${usage_dep}" 'ROBOTELOS_CONTROLPLANE_ROLES, value: "usage"' || fail "the usage deployment runs more than the usage role"
+has "${usage_dep}" 'ROBOTELOS_OPENMETER_TOKEN_FILE' || fail "the token of OpenMeter is not read from a file"
+has "${usage_dep}" 'ROBOTELOS_OPENMETER_TOKEN[^_]' && fail "the token of OpenMeter is passed in the environment"
+has "${usage_out}" 'ROBOTELOS_OPENMETER_URL' || fail "the accounts role is not told where OpenMeter is"
+printf '%s\n' "${usage_out}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "what usage.enabled renders is not valid Kubernetes"
+pass "usage.enabled adds the usage role as a unit of its own and tells the accounts role where the meter is"
+
 echo "all chart checks passed"

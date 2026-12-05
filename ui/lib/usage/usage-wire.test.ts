@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+
+import { formatCredits, formatDate, toBreakdown, toUsageView } from './usage-wire';
+
+describe('toUsageView', () => {
+  it('says provisioning before anything else, with no figures to trust', () => {
+    const v = toUsageView({ provisioning: true, suspended: true, allowanceCredits: '100' });
+    expect(v.state).toBe('provisioning');
+    expect(v.percentUsed).toBeNull();
+  });
+
+  it('keeps a suspension apart from exhaustion', () => {
+    const suspendedWithCreditsLeft = toUsageView({ allowanceCredits: '100', usedCredits: 10, balanceCredits: 90, suspended: true, suspendedReason: 'abuse' });
+    expect(suspendedWithCreditsLeft.state).toBe('suspended');
+    expect(suspendedWithCreditsLeft.suspendedReason).toBe('abuse');
+    const exhausted = toUsageView({ allowanceCredits: '100', usedCredits: 100, balanceCredits: 0 });
+    expect(exhausted.state).toBe('exhausted');
+  });
+
+  it('is unlimited without an allowance, and shows the usage anyway', () => {
+    const v = toUsageView({ unlimited: true, usedCredits: 42 });
+    expect(v).toMatchObject({ state: 'unlimited', allowance: null, used: 42, percentUsed: null });
+  });
+
+  it('reads the int64 allowance that arrives as a string', () => {
+    const v = toUsageView({ allowanceCredits: '2000', usedCredits: 500, balanceCredits: 1500 });
+    expect(v).toMatchObject({ state: 'ok', allowance: 2000, percentUsed: 25 });
+  });
+
+  it('treats an allowance of zero as an allowance, not as no allowance', () => {
+    const v = toUsageView({ allowanceCredits: '0', usedCredits: 0, balanceCredits: 0 });
+    expect(v).toMatchObject({ state: 'exhausted', allowance: 0, percentUsed: null });
+  });
+
+  it('caps the bar at 100 when the account is over its allowance', () => {
+    const v = toUsageView({ allowanceCredits: '100', usedCredits: 130, balanceCredits: 0, overageCredits: 30 });
+    expect(v).toMatchObject({ state: 'exhausted', percentUsed: 100, over: 30 });
+  });
+});
+
+describe('toBreakdown', () => {
+  it('merges the testing classes into one row and puts the largest first', () => {
+    const rows = toBreakdown(
+      [
+        { trafficClass: 'test_playground', credits: 30 },
+        { trafficClass: 'live', member: 'u1', credits: 60 },
+        { trafficClass: 'test_workflow', credits: 10 },
+      ],
+      100,
+    );
+    expect(rows).toEqual([
+      { group: 'live', member: 'u1', credits: 60, percent: 60 },
+      { group: 'testing', member: '', credits: 40, percent: 40 },
+    ]);
+  });
+
+  it('names a class the page does not know as other, and has no percent without usage', () => {
+    expect(toBreakdown([{ trafficClass: 'new_class', credits: 5 }], 0)).toEqual([{ group: 'other', member: '', credits: 5, percent: 0 }]);
+    expect(toBreakdown(undefined, 10)).toEqual([]);
+  });
+
+  it('comes with the view', () => {
+    expect(toUsageView({ usedCredits: 10, breakdown: [{ trafficClass: 'live', credits: 10 }], periodEnd: '2027-01-01T00:00:00Z' }).breakdown).toHaveLength(1);
+  });
+});
+
+describe('formatDate', () => {
+  it('formats a day for the language and says nothing for a date it cannot read', () => {
+    expect(formatDate('2027-01-04T00:00:00Z', 'en')).toBe('Jan 4, 2027');
+    expect(formatDate('', 'en')).toBe('');
+    expect(formatDate('not a date', 'en')).toBe('');
+  });
+});
+
+describe('formatCredits', () => {
+  it('separates thousands for the language and drops fractions', () => {
+    expect(formatCredits(1234567.4, 'en')).toBe('1,234,567');
+    expect(formatCredits(1234567.4, 'de')).toBe('1.234.567');
+  });
+});

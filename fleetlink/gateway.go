@@ -139,6 +139,12 @@ func (c *GatewayClient) ReportPools(ctx context.Context, in *fleetv1.ReportPools
 	return out, c.call(ctx, http.MethodPost, "/v1/fleet/pools", in, out)
 }
 
+// ReportUsage implements fleetv1.FleetSyncClient.
+func (c *GatewayClient) ReportUsage(ctx context.Context, in *fleetv1.ReportUsageRequest, _ ...grpc.CallOption) (*fleetv1.ReportUsageResponse, error) {
+	out := &fleetv1.ReportUsageResponse{}
+	return out, c.call(ctx, http.MethodPost, "/v1/fleet/usage", in, out)
+}
+
 // Watch implements fleetv1.FleetWatchClient: a long response of JSON lines, each {"result":{...}}.
 func (c *GatewayClient) Watch(ctx context.Context, in *fleetv1.WatchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[fleetv1.WatchEvent], error) {
 	ctx, cancel := context.WithCancel(ctx)

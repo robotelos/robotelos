@@ -308,5 +308,33 @@
     "openFullComparePage": "Compare releases"
   },
   "agents": "Agents",
-  "new": "New"
+  "new": "New",
+  "usagePage": {
+    "pageTitle": "Usage",
+    "credits": "AI credits this month",
+    "allowance": "Allowance: {{credits}} credits per month",
+    "noAllowance": "No allowance is set for this workspace. Usage is shown and nothing is limited.",
+    "used": "Used",
+    "left": "Left",
+    "over": "Over the allowance",
+    "delay": "The figures follow the model calls by a few seconds to a minute.",
+    "provisioning": "This workspace is being set up for usage tracking. Figures appear shortly.",
+    "suspended": "The allowance is suspended: {{reason}}",
+    "exhausted": "The allowance for this month is used up.",
+    "forbidden": "Only owners and maintainers can see usage.",
+    "unavailable": "The usage service is not reachable right now. Try again in a moment.",
+    "loadError": "Usage could not be loaded.",
+    "renews": "Renews on {{date}}",
+    "breakdown": "Where the credits went",
+    "trafficClass": "Kind of use",
+    "member": "Member",
+    "groups": {
+      "live": "Live",
+      "authoring": "Authoring",
+      "control_plane": "Control plane",
+      "evaluation": "Evaluation",
+      "testing": "Testing",
+      "other": "Other"
+    }
+  }
 }

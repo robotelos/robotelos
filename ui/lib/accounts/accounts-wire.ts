@@ -11,6 +11,8 @@ export interface ApiAccount {
   isPersonalAccount?: boolean;
   accountRole?: string;
   pictureUrl?: string;
+  /** What the caller's role may do in the account, sorted. */
+  permissions?: string[];
 }
 
 export interface ApiMember {

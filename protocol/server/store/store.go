@@ -88,9 +88,11 @@ type Turn struct {
 	Traceparent string
 
 	// Set by ClaimTurn.
-	Owner    string
-	Attempts int       // how many times it has been claimed, this claim included
-	QueuedAt time.Time // when the turn was queued
+	// AccountID is the account that owns the conversation; the stores that have no accounts leave it empty.
+	AccountID string
+	Owner     string
+	Attempts  int       // how many times it has been claimed, this claim included
+	QueuedAt  time.Time // when the turn was queued
 }
 
 // TurnStats describes the turn queue, for the queue gauges.

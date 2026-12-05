@@ -73,6 +73,7 @@ func CreateInstruments(mp metric.MeterProvider) {
 	_, _ = reconciles(m)
 	_, _ = reconcileDuration(m)
 	_, _ = releasesApplied(m)
+	usageInstruments(mp)
 }
 
 func countApplied(ctx context.Context, environment, phase string) {

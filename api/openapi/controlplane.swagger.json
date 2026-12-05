@@ -78,6 +78,14 @@
       "description": "MockUsers stores account-owned synthetic identities for test runs."
     },
     {
+      "name": "Usage",
+      "description": "Usage tells an account what it has used of its allowance (ADR 0038). It needs the usage.read permission, which owners and\nmaintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds."
+    },
+    {
+      "name": "UsageAdmin",
+      "description": "UsageAdmin sets the allowance of an account. Only a platform administrator may call it; everyone else is refused."
+    },
+    {
       "name": "VoiceCatalog",
       "description": "VoiceCatalog serves platform reference voices to authenticated workspaces and\nexposes curation operations to configured platform administrators only."
     }
@@ -4503,6 +4511,37 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/usage": {
+      "get": {
+        "summary": "GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the\nallowance is suspended. An account with no allowance set has Unlimited true. While the account is being set up in the\nmetering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call\nfails with UNAVAILABLE; it never returns a stale figure.",
+        "operationId": "Usage_GetUsage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UsageReport"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
       "get": {
         "operationId": "VoiceCatalog_ListSelectableVoices",
@@ -4775,6 +4814,113 @@
         ],
         "tags": [
           "PlatformAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{accountId}/usage-allowance": {
+      "get": {
+        "summary": "GetUsageAllowance returns the allowance of an account, or NOT_FOUND when none is set.",
+        "operationId": "UsageAdmin_GetUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UsageAllowance"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "UsageAdmin"
+        ]
+      },
+      "put": {
+        "summary": "SetUsageAllowance sets the credits per month. The first call (based_on_version 0) creates the allowance; later calls name\nthe version they read and fail with ABORTED when it moved. An increase grants the difference; a decrease voids the grants and\ngrants the new amount, so the balance is the new amount less what the period has used. Repeating a call whose outcome was unknown\nissues no second grant. Zero credits is an allowance of zero, not the absence of one.",
+        "operationId": "UsageAdmin_SetUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UsageAllowance"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UsageAdminSetUsageAllowanceBody"
+            }
+          }
+        ],
+        "tags": [
+          "UsageAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{accountId}/usage-allowance/suspension": {
+      "put": {
+        "summary": "SuspendUsageAllowance suspends the allowance with a reason, or lifts the suspension. A suspension is a state of its own and\nis not exhaustion.",
+        "operationId": "UsageAdmin_SuspendUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UsageAllowance"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UsageAdminSuspendUsageAllowanceBody"
+            }
+          }
+        ],
+        "tags": [
+          "UsageAdmin"
         ]
       }
     },
@@ -6057,6 +6203,32 @@
         }
       }
     },
+    "UsageAdminSetUsageAllowanceBody": {
+      "type": "object",
+      "properties": {
+        "credits": {
+          "type": "string",
+          "format": "int64"
+        },
+        "basedOnVersion": {
+          "type": "string",
+          "format": "int64",
+          "description": "based_on_version is 0 to create and otherwise the version last read."
+        }
+      }
+    },
+    "UsageAdminSuspendUsageAllowanceBody": {
+      "type": "object",
+      "properties": {
+        "suspended": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "description": "reason is required to suspend and ignored when lifting."
+        }
+      }
+    },
     "protobufAny": {
       "type": "object",
       "properties": {
@@ -6113,6 +6285,13 @@
         },
         "pictureUrl": {
           "type": "string"
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller\ncannot use; the server still checks every call."
         }
       }
     },
@@ -9020,6 +9199,100 @@
         },
         "pictureUrl": {
           "type": "string"
+        }
+      }
+    },
+    "v1UsageAllowance": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "credits": {
+          "type": "string",
+          "format": "int64"
+        },
+        "version": {
+          "type": "string",
+          "format": "int64"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "suspendedReason": {
+          "type": "string"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1UsageBreakdownRow": {
+      "type": "object",
+      "properties": {
+        "trafficClass": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string",
+          "description": "member is the user whose call it was; empty when the call was not made on behalf of a member."
+        },
+        "credits": {
+          "type": "number",
+          "format": "double"
+        }
+      }
+    },
+    "v1UsageReport": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "unlimited": {
+          "type": "boolean",
+          "description": "unlimited is true when no allowance is set: usage is shown and nothing is limited."
+        },
+        "allowanceCredits": {
+          "type": "string",
+          "format": "int64",
+          "description": "allowance_credits is the credits per month that were set; 0 when unlimited."
+        },
+        "usedCredits": {
+          "type": "number",
+          "format": "double",
+          "description": "used_credits, balance_credits and overage_credits are the metering service's figures for the current period."
+        },
+        "balanceCredits": {
+          "type": "number",
+          "format": "double"
+        },
+        "overageCredits": {
+          "type": "number",
+          "format": "double"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "suspendedReason": {
+          "type": "string"
+        },
+        "provisioning": {
+          "type": "boolean",
+          "description": "provisioning is true while the account's customer is not yet set up in the metering service."
+        },
+        "periodEnd": {
+          "type": "string",
+          "description": "period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say."
+        },
+        "breakdown": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1UsageBreakdownRow"
+          },
+          "description": "breakdown is the credits used this period by traffic class and member, largest first."
         }
       }
     },

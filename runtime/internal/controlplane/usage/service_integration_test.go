@@ -1,0 +1,281 @@
+//go:build integration
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package usage_test
+
+import (
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
+)
+
+func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
+
+type svcFixture struct {
+	s     *stack.Stack
+	tn    stack.Tenant
+	meter *usagetest.Meter
+	svc   *usage.Service
+	admin string
+}
+
+func newSvc(t *testing.T) *svcFixture {
+	t.Helper()
+	s := stack.New(t)
+	tn := s.NewTenant()
+	admin := s.Env.NewAccount().Owner.ID
+	m := usagetest.New()
+	svc, err := usage.NewService(s.Env.App, s.Env.Control, m, func(id string) bool { return id == admin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &svcFixture{s: s, tn: tn, meter: m, svc: svc, admin: admin}
+}
+
+// ready sets up the account's customer in the meter and the control database, as the usage role does.
+func (f *svcFixture) ready(t *testing.T) {
+	t.Helper()
+	ctx := f.s.Env.Ctx()
+	key := usage.CustomerKey(f.tn.Account.ID)
+	if _, err := f.meter.EnsureCustomer(ctx, key, key, []string{usage.SubjectKey(f.tn.Account.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.meter.EnsureEntitlement(ctx, key, usage.FeatureCredits); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Env.Exec(`INSERT INTO usage_customers (account_id, customer_key, state) VALUES ($1, $2, 'ready')`, f.tn.Account.ID, key)
+}
+
+func kind(err error, target error) bool { return errors.Is(err, target) }
+
+func TestOnlyOwnersAndMaintainersReadUsage(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	for name, actor := range map[string]core.Actor{"owner": f.tn.Owner, "maintainer": f.tn.Maintainer} {
+		if _, err := f.svc.GetUsage(ctx, actor); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, actor := range map[string]core.Actor{"developer": f.tn.Developer, "reporter": f.tn.Reporter} {
+		before := f.meter.Calls["Value"]
+		if _, err := f.svc.GetUsage(ctx, actor); !kind(err, core.ErrForbidden) {
+			t.Errorf("%s: err = %v, want forbidden", name, err)
+		}
+		if f.meter.Calls["Value"] != before {
+			t.Errorf("%s: the meter was asked before the permission was checked", name)
+		}
+	}
+}
+
+func TestAnAccountCannotReadAnotherAccountsUsage(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	other := f.s.NewTenant()
+	// The caller is an owner of its own account and names the other account: the actor's membership of that account is checked.
+	forged := core.Actor{UserID: other.Owner.UserID, AccountID: f.tn.Account.ID}
+	if _, err := f.svc.GetUsage(f.s.Env.Ctx(), forged); err == nil {
+		t.Fatal("a user read the usage of an account it is not a member of")
+	}
+}
+
+func TestAnAccountWithoutAnAllowanceIsUnlimitedAndShowsItsUsage(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	r, err := f.svc.GetUsage(ctx, f.tn.Owner)
+	if err != nil || !r.Unlimited || r.Provisioning {
+		t.Fatalf("report = %+v, %v; want unlimited and provisioned", r, err)
+	}
+}
+
+func TestAnAccountWithoutACustomerIsProvisioningNotAnError(t *testing.T) {
+	f := newSvc(t)
+	r, err := f.svc.GetUsage(f.s.Env.Ctx(), f.tn.Owner)
+	if err != nil || !r.Provisioning {
+		t.Fatalf("report = %+v, %v; want provisioning", r, err)
+	}
+}
+
+func TestAMeterThatIsDownIsAnErrorNotAStaleFigure(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.Down = true
+	if _, err := f.svc.GetUsage(f.s.Env.Ctx(), f.tn.Owner); !errors.Is(err, usage.ErrUnavailable) {
+		t.Fatalf("err = %v, want the meter to be unavailable", err)
+	}
+}
+
+func TestSettingAnAllowanceGrantsCreditsAndTheReportShowsThem(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0)
+	if err != nil || a.Version != 1 || a.Credits != 1000 {
+		t.Fatalf("set = %+v, %v", a, err)
+	}
+	a, err = f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1500, 1) // an increase grants the difference
+	if err != nil || a.Version != 2 {
+		t.Fatalf("increase = %+v, %v", a, err)
+	}
+	r, _ := f.svc.GetUsage(ctx, f.tn.Owner)
+	if r.Unlimited || r.Allowance != 1500 || r.Balance != 1500 {
+		t.Fatalf("report = %+v, want 1500 allowed and 1500 left (1000 + 500 granted)", r)
+	}
+}
+
+func TestAnAllowanceChangeNeedsAnAdministratorTheRightVersionAndAndALowerAmountReplacesTheGrants(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetAllowance(ctx, f.tn.Owner.UserID, f.tn.Account.ID, 10, 0); !kind(err, core.ErrForbidden) {
+		t.Fatalf("an account owner set its own allowance: %v", err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 3); !kind(err, core.ErrConflict) {
+		t.Fatalf("a wrong version gave %v, want conflict", err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); !kind(err, core.ErrConflict) {
+		t.Fatalf("a second create gave %v, want conflict", err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 50, 1); err != nil {
+		t.Fatalf("lowering gave %v, want it accepted", err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, -1, 1); !kind(err, core.ErrInvalid) {
+		t.Fatalf("negative gave %v", err)
+	}
+}
+
+func TestAMeterThatRefusesTheGrantLeavesTheAllowanceUnset(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.Down = true
+	if _, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 100, 0); err == nil {
+		t.Fatal("the allowance was set while the meter was down")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances`); n != 0 {
+		t.Fatalf("%d allowance rows remain after a refused grant", n)
+	}
+}
+
+func TestAnAllowanceWaitsForTheCustomer(t *testing.T) {
+	f := newSvc(t)
+	if _, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 100, 0); !kind(err, core.ErrFailedPrecondition) {
+		t.Fatalf("err = %v, want failed precondition", err)
+	}
+}
+
+func TestSuspensionIsItsOwnStateWithAReason(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "abuse"); !kind(err, core.ErrNotFound) {
+		t.Fatalf("suspending an account without an allowance gave %v", err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, ""); !kind(err, core.ErrInvalid) {
+		t.Fatalf("a suspension without a reason gave %v", err)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "abuse"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := f.svc.GetUsage(ctx, f.tn.Owner)
+	if !r.Suspended || r.SuspendedReason != "abuse" {
+		t.Fatalf("report = %+v, want suspended with the reason", r)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, false, "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ = f.svc.GetUsage(ctx, f.tn.Owner); r.Suspended || r.SuspendedReason != "" {
+		t.Fatalf("report = %+v, want the suspension lifted", r)
+	}
+}
+
+func TestTheReportBreaksUsageDownByClassAndMemberAndNamesTheRenewal(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	ev := func(id, class, member string, credits int64) usage.Event {
+		return usage.Event{ID: id, Subject: usage.SubjectKey(f.tn.Account.ID), Time: time.Now().UTC(), Data: map[string]any{"credits": credits, "traffic_class": class, "member": member}}
+	}
+	if err := f.meter.Ingest(ctx, []usage.Event{ev("a", "live", "u1", 10), ev("b", "live", "u1", 5), ev("c", "evaluation", "", 40)}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.svc.GetUsage(ctx, f.tn.Owner)
+	if err != nil || r.Used != 55 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	want := []usage.BreakdownRow{{TrafficClass: "evaluation", Credits: 40}, {TrafficClass: "live", Member: "u1", Credits: 15}}
+	if len(r.Breakdown) != 2 || r.Breakdown[0] != want[0] || r.Breakdown[1] != want[1] {
+		t.Fatalf("breakdown = %+v, want %+v (largest first)", r.Breakdown, want)
+	}
+	if r.PeriodEnd.IsZero() {
+		t.Fatal("the report names no renewal")
+	}
+}
+
+// A decrease keeps what the period has used: the balance is the new amount less the usage.
+func TestALowerAllowanceKeepsTheUsageAndReplacesTheGrants(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1500, 1); err != nil { // two grants: 1000 and 500
+		t.Fatal(err)
+	}
+	if err := f.meter.Ingest(ctx, []usage.Event{{ID: "a", Subject: usage.SubjectKey(f.tn.Account.ID), Time: time.Now().UTC(), Data: map[string]any{"credits": int64(100)}}}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 400, 2)
+	if err != nil || a.Credits != 400 || a.Version != 3 {
+		t.Fatalf("lower = %+v, %v", a, err)
+	}
+	r, _ := f.svc.GetUsage(ctx, f.tn.Owner)
+	if r.Allowance != 400 || r.Used != 100 || r.Balance != 300 {
+		t.Fatalf("report = %+v, want 400 allowed, 100 used and 300 left", r)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 0, 3); err != nil { // to zero: every grant ends
+		t.Fatal(err)
+	}
+	r, _ = f.svc.GetUsage(ctx, f.tn.Owner)
+	if r.Unlimited || r.Allowance != 0 || r.Balance != 0 {
+		t.Fatalf("an allowance of zero reads %+v", r)
+	}
+}
+
+// When the meter created the grant and the answer was lost, the administrator repeats the call and the grant is not issued twice.
+func TestARepeatedCallAfterALostAnswerIssuesNoSecondGrant(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	f.meter.LoseGrantAnswer = true
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0); !kind(err, usage.ErrUnavailable) {
+		t.Fatalf("a lost answer gave %v, want the meter unavailable", err)
+	}
+	if got := f.s.Env.Count(`SELECT count(*) FROM usage_allowances WHERE account_id = $1`, f.tn.Account.ID); got != 0 {
+		t.Fatal("the allowance row survived a failed call")
+	}
+	a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0)
+	if err != nil || a.Version != 1 {
+		t.Fatalf("the repeat = %+v, %v", a, err)
+	}
+	r, _ := f.svc.GetUsage(ctx, f.tn.Owner)
+	if r.Balance != 1000 {
+		t.Fatalf("balance = %v, want 1000: one grant, not two", r.Balance)
+	}
+}

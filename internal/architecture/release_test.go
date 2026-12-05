@@ -150,7 +150,7 @@ func TestFleetAndOperatorDependenciesFollowOwnership(t *testing.T) {
 	root := repoRoot(t)
 	for name, forbidden := range map[string][]string{
 		"robotelos-fleet-agent": {modulePath + "operator/internal/controller"},
-		"robotelos-operator":    {modulePath + "operator/projector", modulePath + "fleet", modulePath + "fleetlink", modulePath + "releasestore"},
+		"robotelos-operator":    {modulePath + "operator/projector", modulePath + "fleet", modulePath + "fleetlink", modulePath + "releasestore", modulePath + "usagestore"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, dep := range goList(t, root, "", "-mod=readonly", "-deps", modulePath+"cmd/"+name) {

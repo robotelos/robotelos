@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
 	"github.com/robotelos/robotelos/internal/serviceconfig"
@@ -33,6 +34,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
+	"github.com/robotelos/robotelos/runtime/internal/usagerecord"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // The environment variables of the engine role (docs/architecture/engine-and-harness.md).
@@ -229,6 +232,18 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 
+	// The usage of every model call is written as robotelos_engine (ADR 0038). An engine run carries its origin
+	// (the engine sets it per claim); a call outside a run, such as the planner of a goal, is counted as unattributed and writes no row.
+	usagePool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("usage database: %w", err)
+	}
+	defer usagePool.Close()
+	usageWriter, err := usagestore.NewWriter(usagePool)
+	if err != nil {
+		return err
+	}
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger)
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
 		return fmt.Errorf("models: %w", err)

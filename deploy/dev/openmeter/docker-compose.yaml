@@ -1,0 +1,110 @@
+# OpenMeter pinned for development and the openmeter-tagged tests (ADR 0038, plan U0.10).
+#   docker compose -f deploy/dev/openmeter/docker-compose.yaml up -d --wait
+#   ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter ./runtime/internal/controlplane/usage/...
+# Every image is pinned by digest; the digests are those of the upstream release line read on 2026-12-04 (revision
+# f1bb3f1a23304851d8f9ef28ec802f8c971e6e3a of openmeterio/openmeter). An upgrade is a pull request that changes the pins and
+# the recorded fixtures. Redis is left out on purpose (dedup runs in memory, see config.yaml): its licence since 7.4 is not
+# permissive (plan U7.4).
+name: robotelos-openmeter
+
+x-openmeter: &openmeter
+  image: ghcr.io/openmeterio/openmeter@sha256:e36621b0250c52c97364dad447bfb60d03c823f0b39cc55043cab8912306d1bf
+  restart: on-failure
+  volumes:
+    - ./config.yaml:/etc/openmeter/config.yaml:ro
+  depends_on:
+    kafka: {condition: service_healthy}
+    clickhouse: {condition: service_healthy}
+    postgres: {condition: service_healthy}
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:8.0.3@sha256:db5eac24a1d15a1689fa89642ef97a7e3bc4f55ad5159a07b213c4dc7d0114e3
+    environment:
+      CLUSTER_ID: ca497efe-9f82-4b84-890b-d9969a9a2e1c
+      KAFKA_BROKER_ID: 0
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "0@kafka:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://0.0.0.0:29092,CONTROLLER://kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_MESSAGE_TIMESTAMP_AFTER_MAX_MS: 9223372036854775807
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:9092 --list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.12.3-alpine@sha256:74da41cd61db84f652c6364fd30d59e19b7276d34f7c82515f5f0e70d6f325da
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: default
+      CLICKHOUSE_DB: openmeter
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:14.20-alpine3.23@sha256:14f02666642586a64d6fae8ef42d479fd76456a77c73ae8a626b8fe323b76d22
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_HOST_AUTH_METHOD: md5
+    command: ["postgres", "-c", "wal_level=logical"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-d", "postgres", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  openmeter:
+    <<: *openmeter
+    command: ["openmeter", "--address", "0.0.0.0:8888", "--config", "/etc/openmeter/config.yaml"]
+    ports:
+      - "127.0.0.1:48888:8888"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "http://127.0.0.1:8888/api/v1/debug/metrics"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  sink-worker:
+    <<: *openmeter
+    command: ["openmeter-sink-worker", "--config", "/etc/openmeter/config.yaml"]
+    depends_on:
+      openmeter: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+
+  balance-worker:
+    <<: *openmeter
+    command: ["openmeter-balance-worker", "--config", "/etc/openmeter/config.yaml"]
+    depends_on:
+      openmeter: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+
+  billing-worker:
+    <<: *openmeter
+    command: ["openmeter-billing-worker", "--config", "/etc/openmeter/config.yaml"]
+    depends_on:
+      openmeter: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      postgres: {condition: service_healthy}

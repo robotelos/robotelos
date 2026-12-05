@@ -123,3 +123,16 @@ profiling:
   # Pyroscope's base URL. Required with enabled.
   pyroscopeURL: ""
   image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+
+# Tenant usage (ADR 0038). The usage role forwards the usage that the fleets reported to OpenMeter and keeps one customer per
+# account there, and the accounts role reads the figures of the Usage page from it. OpenMeter and its dependencies (Kafka,
+# ClickHouse, PostgreSQL) are run by whoever installs Robotelos; this chart only needs its address. Off by default: without it the
+# usage rows stay in the inbox of the control database and the Usage page says the service is not configured.
+usage:
+  enabled: false
+  # The address of the OpenMeter API as the control plane reaches it, for example http://openmeter.openmeter.svc:8888.
+  openmeterURL: ""
+  # A secret with the API token of OpenMeter under the key token. Empty: no Authorization header is sent.
+  tokenSecret: ""
+  # How often the role looks for work.
+  interval: 1s

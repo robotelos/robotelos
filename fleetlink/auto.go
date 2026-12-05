@@ -199,6 +199,12 @@ func (a *Auto) ReportStatus(ctx context.Context, in *fleetv1.ReportStatusRequest
 	return out, err
 }
 
+// ReportUsage implements fleetv1.FleetSyncClient.
+func (a *Auto) ReportUsage(ctx context.Context, in *fleetv1.ReportUsageRequest, opts ...grpc.CallOption) (out *fleetv1.ReportUsageResponse, err error) {
+	err = a.do(ctx, func(c fleetv1.FleetSyncClient) (e error) { out, e = c.ReportUsage(ctx, in, opts...); return e })
+	return out, err
+}
+
 // ReportPools implements fleetv1.FleetSyncClient.
 func (a *Auto) ReportPools(ctx context.Context, in *fleetv1.ReportPoolsRequest, opts ...grpc.CallOption) (out *fleetv1.ReportPoolsResponse, err error) {
 	err = a.do(ctx, func(c fleetv1.FleetSyncClient) (e error) { out, e = c.ReportPools(ctx, in, opts...); return e })

@@ -33,6 +33,12 @@ service FleetSync {
   rpc ReportPools(ReportPoolsRequest) returns (ReportPoolsResponse) {
     option (google.api.http) = {post: "/v1/fleet/pools" body: "*"};
   }
+  // ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
+  // this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+  // those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
+  rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse) {
+    option (google.api.http) = {post: "/v1/fleet/usage" body: "*"};
+  }
 }
 
 message WaitRevisionRequest {
@@ -171,6 +177,44 @@ message ReportPoolsRequest {
 }
 message ReportPoolsResponse {
   int64 acked_seq = 1;
+}
+
+// UsageRow is one model call: identifiers and counts, never content. It mirrors usagestore.Row.
+message UsageRow {
+  // source_key is the identity of the call (turn, attempt, ordinal) and the event id sent to the meter.
+  string source_key = 1;
+  string account_id = 2;
+  // occurred_at is RFC 3339 in UTC.
+  string occurred_at = 3;
+  string conversation_id = 4;
+  string turn_id = 5;
+  int32 attempt = 6;
+  string agent_id = 7;
+  string member_id = 8;
+  string provider = 9;
+  string model = 10;
+  int64 input_tokens = 11;
+  int64 output_tokens = 12;
+  int64 cached_input_tokens = 13;
+  int64 reasoning_tokens = 14;
+  string traffic_class = 15;
+  string status = 16;
+}
+message ReportUsageRequest {
+  repeated UsageRow rows = 1;
+  // epoch is one run of the agent and seq the number of this batch in it, counted from 1. They let the control plane see a
+  // gap; they do not decide what is stored.
+  string epoch = 2;
+  int64 seq = 3;
+}
+message ReportUsageResponse {
+  // committed lists the source keys the control plane now holds, including rows it already held. A row of an account this
+  // fleet does not serve is refused and is not listed.
+  repeated string committed = 1;
+  // refused lists the source keys of the rows the control plane refused (an account the fleet does not serve, or a row
+  // that is not valid). The agent keeps them as unreported and gives up on one after repeated refusals, so that refused
+  // rows cannot hold back the rows behind them.
+  repeated string refused = 2;
 }
 
 // FleetWatch announces changes of the fleet's desired state as they happen (ADR 0015). It replaces

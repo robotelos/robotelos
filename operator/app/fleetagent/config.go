@@ -31,10 +31,13 @@ type config struct {
 	// dataDatabaseURL, read from a file, is a data database that receives the releases instead of a
 	// directory (ADR 0013). Its login must be able to act as robotelos_release_writer.
 	dataDatabaseURL string
-	cacheDir        string // where the last accepted snapshot is kept
-	namespace       string // the namespace AgentRuntimePools are projected into
-	skipPools       bool   // do not project pools (a fleet without Kubernetes)
-	diagAddr        string // the loopback address of the Go profiler (pprof); empty switches it off
+	// usageDatabaseURL, read from a file, is the data database as robotelos_usage_reader. When set, the agent reports the usage rows
+	// of the model calls to the control plane (ADR 0038); when empty it reports none.
+	usageDatabaseURL string
+	cacheDir         string // where the last accepted snapshot is kept
+	namespace        string // the namespace AgentRuntimePools are projected into
+	skipPools        bool   // do not project pools (a fleet without Kubernetes)
+	diagAddr         string // the loopback address of the Go profiler (pprof); empty switches it off
 }
 
 func loadConfig(getenv func(string) string, readFile func(string) ([]byte, error)) (config, error) {
@@ -96,6 +99,16 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 		}
 		if !strings.HasPrefix(cfg.dataDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.dataDatabaseURL, "postgresql://") {
 			return config{}, errors.New("ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE must hold a postgres:// URL")
+		}
+	}
+	if usageFile := value("ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"); usageFile != "" {
+		raw, err := readFile(usageFile)
+		if err != nil {
+			return config{}, fmt.Errorf("read ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE: %w", err)
+		}
+		cfg.usageDatabaseURL = string(bytes.TrimSpace(raw))
+		if !strings.HasPrefix(cfg.usageDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.usageDatabaseURL, "postgresql://") {
+			return config{}, errors.New("ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE must hold a postgres:// URL")
 		}
 	}
 	raw, err := readFile(file)

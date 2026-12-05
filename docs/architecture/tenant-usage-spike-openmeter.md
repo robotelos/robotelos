@@ -65,3 +65,22 @@ Usage page / MCP / CLI  ->  Usage service (checks the account)  ->  OpenMeter va
 5. **Hard stop.** Decide whether a call must be refused at the limit (needs a pre-check and accepts overshoot) or only displayed.
 6. **Operations.** Kafka, ClickHouse and PostgreSQL per install, a beta release line with breaking changes, and an upgrade path must be accepted by whoever runs the platform.
 7. **Licence of the images.** Apache-2.0 for OpenMeter itself; the third-party images (Kafka, ClickHouse, Redis, PostgreSQL, Svix) need the dependency licence check of `scripts/dependency-licenses.ps1` before they ship.
+
+## 5. Measured on the pinned stack (2026-12-04)
+
+The stack is `deploy/dev/openmeter/docker-compose.yaml`: OpenMeter at revision `f1bb3f1a23304851d8f9ef28ec802f8c971e6e3a` (image digest `sha256:e36621b0…`), Kafka 8.0.3, ClickHouse 25.12.3, PostgreSQL 14.20, every image pinned by digest. It has no Redis: dedup runs in memory (see below). The contract tests (`go test -tags=openmeter ./runtime/internal/controlplane/usage/openmeter`, with `ROBOTELOS_TEST_OPENMETER_URL`) ran against it on one laptop (Docker Desktop, 16 GB).
+
+| What | Result |
+|---|---|
+| Cold start to all seven containers healthy | 2 min 32 s including the image pulls; **13.7 s** with the images present |
+| Memory at rest after the load tests | OpenMeter 213 MiB, sink worker 80 MiB, balance worker 118 MiB, billing worker 108 MiB, PostgreSQL 98 MiB, ClickHouse 887 MiB, Kafka 652 MiB: about **2.1 GiB** in all |
+| The client against the real API | Meter, feature and customer creation are idempotent (a second call adopts); a metered soft entitlement with a monthly grant is accepted; an event counts once however often it is sent; value, usage period and the grouped query answer as the client reads them; a customer that does not exist is not found; an event with an empty id is refused with 400 |
+| A grant dated before the current usage period | **Refused with 400** ("grant effective date … is before the current usage period"). The service grants at the current time, which the contract test covers |
+| An event for a subject with no customer | Accepted (204) and counted for nobody, as the spike found |
+| Time to a visible figure for one event | about 3 s (`TestACustomerCountsAnEventOnceAgainstItsGrant`) |
+| Ingest of 5,000 events in batches of 500 | accepted in 91 ms (about 55,000 events/s); all counted **4.2 s** after the first send |
+| Ingest of 20,000 events | accepted in 0.39 s; all counted after 56 s, with an earlier backlog still draining |
+| Ingest of 100,000 events | accepted in under 2 s; **27,000 counted after 2 minutes**: Kafka takes events much faster than the sink and the balance worker process them on one node, so a burst becomes a backlog of minutes, not an error |
+| Dedup of the memory driver | An LRU of the newest N event ids, **not a period**. Its default size let a replay of 500 events after 5,000 others **count twice**. `sink.dedupe.config.size` is therefore set (1,000,000 in the development file). It is lost when the sink worker restarts. An installation that needs the 35 days of the plan (C4) needs the Redis driver (licence: plan U7.4) or must size the memory driver and accept a restart gap. **The inbox keeps forwarded rows for 35 days for the same reason.** |
+
+What this changes: the Usage page figure follows a burst by minutes at worst (the page already says "a few seconds to a minute"); the operator guide must say so, and must name the dedup driver and its window as a decision (U0.6).
