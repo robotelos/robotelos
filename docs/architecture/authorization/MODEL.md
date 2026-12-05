@@ -50,8 +50,8 @@ on the agent of that release, the user's current `can_run` on the tool, an `acto
 agent being the acting agent (`acts_as from capability`), and either `root` or a
 parent grant that is itself `delegable`.
 
-**Who this covers.** `from account` means account members (and the PROPOSED service account) only. Parties are not modelled yet
-([ADR 0036](../../adr/0036-party-access-to-agents.md), [party-access.md](party-access.md)). A party path, if added to the
+**Who this covers.** `from account` means account members (and the PROPOSED service account) only. Customers are not modelled yet
+([ADR 0036](../../adr/0036-customer-access-to-agents.md), [customer-access.md](customer-access.md)). A customer path, if added to the
 model, would be at `can_invoke`; `mcp_server#can_run` also asks
 `agents_invoke from account`, so that design has to cover it as well.
 

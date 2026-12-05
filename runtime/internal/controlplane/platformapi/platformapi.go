@@ -27,6 +27,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/audit"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/channels"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core/page"
@@ -66,7 +67,9 @@ type Services struct {
 	PlatformAdmin *platformadmin.Service
 	VoiceCatalog  *voicecatalog.Service
 	// Usage answers what an account has used of its allowance and lets a platform administrator set the allowance.
-	Usage           *usage.Service
+	Usage *usage.Service
+	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0038, slice S2).
+	Plans           *billing.Service
 	CredentialLinks CredentialLinks
 	// Pages seals the page tokens of the lists. A server that runs more than one replica states it, with keys every replica
 	// has; without it each Register makes a key of its own, good for the tokens of this process only.
@@ -134,6 +137,9 @@ func (s Services) Register(server *grpc.Server) {
 		controlplanev1.RegisterUsageServer(server, &usageServer{svc: s.Usage, log: s.Logger})
 		controlplanev1.RegisterUsageAdminServer(server, &usageAdminServer{svc: s.Usage, log: s.Logger})
 	}
+	if s.Plans != nil {
+		controlplanev1.RegisterPlanAdminServer(server, &planAdminServer{svc: s.Plans, log: s.Logger})
+	}
 }
 
 // RegisterGateway adds the REST handlers of the registered services to a grpc-gateway mux that
@@ -185,6 +191,9 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	if s.Usage != nil {
 		registers = append(registers, controlplanev1.RegisterUsageHandler, controlplanev1.RegisterUsageAdminHandler)
 	}
+	if s.Plans != nil {
+		registers = append(registers, controlplanev1.RegisterPlanAdminHandler)
+	}
 	for _, register := range registers {
 		if err := register(ctx, mux, conn); err != nil {
 			return err
@@ -235,6 +244,9 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 		return conflictStatus(err)
 	case errors.Is(err, core.ErrFailedPrecondition):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, billing.ErrUnavailable):
+		log.WarnContext(ctx, "control API operation: the plan catalog is unavailable", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the plan catalog is not available right now; try again shortly")
 	case errors.Is(err, usage.ErrUnavailable):
 		log.WarnContext(ctx, "control API operation: the metering service is unavailable", "operation", op, "error", err)
 		return status.Error(codes.Unavailable, "the usage figures are not available right now; try again shortly")

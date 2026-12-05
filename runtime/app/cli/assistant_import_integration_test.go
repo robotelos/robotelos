@@ -79,8 +79,10 @@ func TestTheAssistantFilesImportFromTheCommandLine(t *testing.T) {
 				t.Fatalf("skill.json = %+v", file)
 			}
 			instructionsFile := filepath.Join(dir, "instructions.md")
-			args := []string{"skill", "create", acct, "--name", file.Name, "--description", file.Description,
-				"--instructions-file", instructionsFile, "--modality", file.Modality}
+			args := []string{
+				"skill", "create", acct, "--name", file.Name, "--description", file.Description,
+				"--instructions-file", instructionsFile, "--modality", file.Modality,
+			}
 			for _, c := range file.Channels {
 				args = append(args, "--channel", c)
 			}

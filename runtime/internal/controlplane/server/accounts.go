@@ -25,6 +25,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/audit"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/channels"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/conversationaccess"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core/page"
@@ -428,6 +429,10 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 				return platformapi.Services{}, nil, nil, fmt.Errorf("configure the metering client: %w", err)
 			}
 			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+			if services.Plans, err = billing.NewService(meter, func(id string) bool { return admins[id] }); err != nil {
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, err
 			}

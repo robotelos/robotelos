@@ -9,6 +9,7 @@ import { redirect } from 'next/navigation';
 import { ControlApiError, controlApi } from '~/lib/control-api';
 
 import { AdminTeamInvitationsSchema, CreateAdminTeamAccountSchema, DeleteAccountSchema, UpdateMemberRoleSchema } from '../schema/admin-account.schema';
+import { type AdminAllowance, type ApiUsageAllowance, parseCredits, toAdminAllowance } from '../admin-usage-wire';
 import { slugOf } from '../slug';
 
 // The Control API refuses what a caller may not do, and says why; an expected refusal comes back as data, because
@@ -75,4 +76,31 @@ export async function deleteAccountAction(input: unknown) {
   });
   if (result.success) redirect('/admin/accounts');
   return result;
+}
+
+/** Sets the credits per month. basedOnVersion is 0 to create and otherwise the version that was read; a moved version is refused. */
+export async function setUsageAllowanceAction(input: { accountId: string; credits: string; basedOnVersion: number }) {
+  return answer(async () => {
+    const credits = parseCredits(input.credits);
+    if (credits === null) throw new ControlApiError(400, 'Enter whole credits per month, zero or more.');
+    const allowance = await controlApi<ApiUsageAllowance>(`/api/v1/admin/accounts/${encodeURIComponent(input.accountId)}/usage-allowance`, {
+      method: 'PUT',
+      body: { credits: String(credits), basedOnVersion: String(input.basedOnVersion) },
+    });
+    revalidatePath(`/admin/accounts/${input.accountId}`);
+    return { allowance: toAdminAllowance(allowance) satisfies AdminAllowance };
+  });
+}
+
+/** Suspends the allowance with a reason, or lifts the suspension. */
+export async function suspendUsageAllowanceAction(input: { accountId: string; suspended: boolean; reason: string }) {
+  return answer(async () => {
+    if (input.suspended && input.reason.trim() === '') throw new ControlApiError(400, 'A reason is required to suspend.');
+    const allowance = await controlApi<ApiUsageAllowance>(`/api/v1/admin/accounts/${encodeURIComponent(input.accountId)}/usage-allowance/suspension`, {
+      method: 'PUT',
+      body: { suspended: input.suspended, reason: input.suspended ? input.reason.trim() : '' },
+    });
+    revalidatePath(`/admin/accounts/${input.accountId}`);
+    return { allowance: toAdminAllowance(allowance) satisfies AdminAllowance };
+  });
 }

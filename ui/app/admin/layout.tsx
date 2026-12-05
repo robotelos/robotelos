@@ -3,6 +3,7 @@
 
 import { Page, PageMobileNavigation, PageNavigation } from "~/components/app/page";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { Toaster } from "~/components/ui/sonner";
 
 import { AdminSidebar } from "./_components/admin-sidebar";
 import { AdminMobileNavigation } from "./_components/mobile-navigation";
@@ -21,6 +22,7 @@ export default function AdminLayout({ children }: React.PropsWithChildren) {
         </PageMobileNavigation>
         {children}
       </Page>
+      <Toaster richColors position="top-center" />
     </SidebarProvider>
   );
 }

@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is
+// refused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan
+// is a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE.
+service PlanAdmin {
+  // ListPlans returns every version of every plan, archived ones included.
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse) {
+    option (google.api.http) = { get: "/api/v1/admin/plans" };
+  }
+  // GetPlan returns one version, or the latest when version is 0 or left out.
+  rpc GetPlan(GetPlanRequest) returns (Plan) {
+    option (google.api.http) = { get: "/api/v1/admin/plans/{key}" };
+  }
+  // CreatePlan creates version 1 of a new plan as a draft. There is no default currency.
+  rpc CreatePlan(CreatePlanRequest) returns (Plan) {
+    option (google.api.http) = { post: "/api/v1/admin/plans" body: "*" };
+  }
+  // UpdatePlan changes the draft of a plan. based_on_version is the version last read; a moved version fails with ABORTED
+  // and a published version with FAILED_PRECONDITION. The currency cannot change.
+  rpc UpdatePlan(UpdatePlanRequest) returns (Plan) {
+    option (google.api.http) = { put: "/api/v1/admin/plans/{key}" body: "*" };
+  }
+  // PublishPlan makes a draft the version accounts subscribe to; the version it follows is archived.
+  rpc PublishPlan(PlanVersionRequest) returns (Plan) {
+    option (google.api.http) = { post: "/api/v1/admin/plans/{key}/publish" body: "*" };
+  }
+  // ArchivePlan stops new subscriptions to a published version. Existing subscriptions are not changed.
+  rpc ArchivePlan(PlanVersionRequest) returns (Plan) {
+    option (google.api.http) = { post: "/api/v1/admin/plans/{key}/archive" body: "*" };
+  }
+  // CreatePlanVersion creates the next draft from the latest version. It fails with FAILED_PRECONDITION while a draft is open.
+  rpc CreatePlanVersion(CreatePlanVersionRequest) returns (Plan) {
+    option (google.api.http) = { post: "/api/v1/admin/plans/{key}/versions" body: "*" };
+  }
+}
+
+message Plan {
+  // key names the plan in every version; lower case letters, digits, - and _.
+  string key = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9_-]{0,62}$"];
+  string name = 2 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  string description = 3 [(buf.validate.field).string.max_len = 2000];
+  // currency is an ISO 4217 code in capitals. It is chosen by the administrator and cannot change.
+  string currency = 4 [(buf.validate.field).string.pattern = "^[A-Z]{3}$"];
+  int32 version = 5;
+  // status is draft, active, scheduled or archived. It is set by the service.
+  string status = 6;
+  // base_fee is the price per month as a decimal string; empty or "0" is a plan with no fee.
+  string base_fee = 7 [(buf.validate.field).string.pattern = "^(\\d{1,12}(\\.\\d{1,10})?)?$"];
+  // included_credits is the allowance each month the plan grants.
+  int64 included_credits = 8 [(buf.validate.field).int64.gte = 0];
+  // credit_price is the price of one credit beyond the included ones; empty means usage beyond them is not priced.
+  string credit_price = 9 [(buf.validate.field).string.pattern = "^(\\d{1,12}(\\.\\d{1,10})?)?$"];
+  google.protobuf.Timestamp update_time = 10;
+}
+
+message ListPlansRequest {}
+
+message ListPlansResponse {
+  repeated Plan plans = 1;
+}
+
+message GetPlanRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+  int32 version = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+message CreatePlanRequest {
+  Plan plan = 1 [(buf.validate.field).required = true];
+}
+
+message UpdatePlanRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+  Plan plan = 2 [(buf.validate.field).required = true];
+  // based_on_version is the version of the draft last read.
+  int32 based_on_version = 3 [(buf.validate.field).int32.gt = 0];
+}
+
+message PlanVersionRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+  int32 version = 2 [(buf.validate.field).int32.gt = 0];
+}
+
+message CreatePlanVersionRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+}

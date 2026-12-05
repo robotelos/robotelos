@@ -6,8 +6,8 @@ Decision record: [ADR 0035](../../adr/0035-fine-grained-authorization.md). Relat
 [MODEL.md](MODEL.md), [model.fga](model.fga), [model.fga.yaml](model.fga.yaml). This is not the index of all security
 decisions (`docs/architecture/security.md` stays reserved for that).
 
-Access by **parties** (persons and organizations that are not account members): direction in
-[ADR 0036](../../adr/0036-party-access-to-agents.md), design in [party-access.md](party-access.md).
+Access by **customers** (persons and organizations that are not account members): direction in
+[ADR 0036](../../adr/0036-customer-access-to-agents.md), design in [customer-access.md](customer-access.md).
 
 Code paths below are repository-relative. "Unverified" means not read or not run for this document.
 
@@ -105,13 +105,13 @@ The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apii
 | G13 | No service-account principal; no artifact, memory or knowledge resources (no such table in `db/`) | Confirmed | Requirements only (section 7) |
 | G14 | ADR 0018 decision 18 names one `Authorizer` interface (the place an external policy engine would plug in); no such Go type exists | Confirmed (`git grep`) | The seam is a decision, not code; `core.Require` does the job today |
 | G15 | [hybrid-control-plane-prd.md](../hybrid-control-plane-prd.md) section 15 (line 319) says "RBAC/ABAC"; Accepted ADR 0018 decision 18 says no attribute-based engine now | Document conflict | The PRD line needs amending |
-| G16 | No access path for a party of a tenant's agent. The Control API issues a conversation token only to a member of the account (`runtime/internal/controlplane/conversationaccess/issuer.go:85-87`). Row level security separates accounts only; participants are separated in the protocol layer ([rls-multitenancy.md](../rls-multitenancy.md)) | Confirmed by the code and document read | The product requirement of 2026-11-30 (ADR 0035) is not met. Conflicts below |
+| G16 | No access path for a customer of a tenant's agent. The Control API issues a conversation token only to a member of the account (`runtime/internal/controlplane/conversationaccess/issuer.go:85-87`). Row level security separates accounts only; participants are separated in the protocol layer ([rls-multitenancy.md](../rls-multitenancy.md)) | Confirmed by the code and document read | The product requirement of 2026-11-30 (ADR 0035) is not met. Conflicts below |
 
-**G16 against existing texts.** The [PRD](../../PRD.md) (section 2) has the persona "Customer or represented party". Two texts assume
+**G16 against existing texts.** The [PRD](../../PRD.md) (section 2) has the persona "Customer or represented customer". Two texts assume
 membership: [ADR 0023](../../adr/0023-agent-visibility-addressing-and-tenant-isolation.md) decision 5 (Accepted: a team agent "is
 reachable by the members of the account that the rollout's selector admits"), and PRD section 6, row level security design, step 3
-("Resolve the tenant from verified authentication and membership at ingress"). The direction for parties is decided in
-[ADR 0036](../../adr/0036-party-access-to-agents.md); the amendments to these texts are not made.
+("Resolve the tenant from verified authentication and membership at ingress"). The direction for customers is decided in
+[ADR 0036](../../adr/0036-customer-access-to-agents.md); the amendments to these texts are not made.
 
 **PROPOSED amendment to ADR 0023 (not made, not agreed).** Decisions 5 and 6 admit a caller by visibility, subject rule and membership,
 not by permission. A separate invoke right adds a permission to addressing. If it is a role permission, the data plane needs role data,
@@ -179,9 +179,9 @@ another agent than the acting one is refused (tested). A user who holds
 `agents.invoke` in both accounts passes a cross-account tool grant (not tested). See the
 [writer invariants in MODEL.md](MODEL.md#invariants-for-whoever-writes-tuples).
 
-**OpenFGA triggers and parties.** Not introducing OpenFGA is decided "for now" (2026-11-30). The triggers are in ADR 0035
-decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
-audiences of parties without a stored row per party and agent, and records that sharing or per-resource roles re-open
+**OpenFGA triggers and customers.** Not introducing OpenFGA is decided "for now" (2026-11-30). The triggers are in ADR 0035
+decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-customer-access-to-agents.md) gives agents
+audiences of customers without a stored row per customer and agent, and records that sharing or per-resource roles re-open
 "no OpenFGA".
 
 ## 5. Authorization domain model (proposed)
@@ -209,7 +209,7 @@ Robotelos records the whole chain for audit and decides on subject, current acto
 
 | Resource | Actions (examples) | Decided by |
 |---|---|---|
-| Agent | invoke (`agents.invoke`, proposed name) | Members: invoke right and scope; holders are open. Parties: audience ([ADR 0036](../../adr/0036-party-access-to-agents.md)) |
+| Agent | invoke (`agents.invoke`, proposed name) | Members: invoke right and scope; holders are open. Customers: audience ([ADR 0036](../../adr/0036-customer-access-to-agents.md)) |
 | Account resources (agents, models, prompts, skills, MCP servers, environments, rollouts) | read, manage, publish, deploy, review | Role table, ownership, RLS |
 | Capability (`goal_task`) | use | Release list, account execution policy, user permission, grant |
 | MCP tool (`react`) | call | Release `tools[]`, account answer for `mcp`, user permission, grant |
@@ -491,22 +491,22 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 14. Do customers need to write their own policies (the Cedar trigger)?
 15. **Decided 2026-11-30:** Robotelos needs a separate invoke right. **Still open:** which member roles hold it by default.
 
-Party access (questions about people who are not members, first called end users). The requirement: a tenant (owners,
-maintainers, developers) defines and deploys agents which are then used by parties. The answers are the direction of
-[ADR 0036](../../adr/0036-party-access-to-agents.md) (2026-11-30); "d" is its agreed decision. None is built.
+Customer access (questions about people who are not members, first called end users). The requirement: a tenant (owners,
+maintainers, developers) defines and deploys agents which are then used by customers. The answers are the direction of
+[ADR 0036](../../adr/0036-customer-access-to-agents.md) (2026-11-30); "d" is its agreed decision. None is built.
 
-16. Who is a party (a principal that is not a member of the account)? **Answered:** d1, d11.
-17. Where does a party's identity come from (for example the tenant's own identity provider)? **Answered:** d2, d7, d8;
+16. Who is a customer (a principal that is not a member of the account)? **Answered:** d1, d11.
+17. Where does a customer's identity come from (for example the tenant's own identity provider)? **Answered:** d2, d7, d8;
     production details open.
-18. Is the invoke right granted per agent or per account? **Answered for parties:** audience per deployed agent (d3).
+18. Is the invoke right granted per agent or per account? **Answered for customers:** audience per deployed agent (d3).
     **Still open for members** (with question 15).
-19. How are parties' conversations and data isolated from each other? **Answered** in direction: d6; performance open.
-20. What may builders see of parties' conversations and data? **Answered:** d6; default holders of the transcript right
+19. How are customers' conversations and data isolated from each other? **Answered** in direction: d6; performance open.
+20. What may builders see of customers' conversations and data? **Answered:** d6; default holders of the transcript right
     are proposed, not agreed.
-21. How are parties' credentials for tools handled
+21. How are customers' credentials for tools handled
     ([ADR 0025](../../adr/0025-delegated-credentials-for-mcp-servers.md))? **Answered** in direction: d4, d5, d9; a real key
     service and own threat model are needed before building.
 22. Who is the "invoking user" in the delegation of
-    [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) for a party? Today the engine asserts
+    [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) for a customer? Today the engine asserts
     subjects of its registered accounts. **Still open.**
-23. What scale (parties per tenant and per agent) must be supported? **Still open.**
+23. What scale (customers per tenant and per agent) must be supported? **Still open.**
