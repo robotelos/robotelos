@@ -16,7 +16,7 @@ const PERSONAL = "11111111-1111-4111-8111-111111111111";
 const ME = { userId: "u-alex", email: "alex@example.test", displayName: "Alex Example", activeAccountId: ACCOUNT };
 const ACCOUNTS = [
   { id: PERSONAL, name: "Alex Example", slug: "", isPersonalAccount: true, accountRole: "owner" },
-  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner", permissions: ["invites.manage", "usage.read", "billing.read", "billing.manage"] },
+  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner", permissions: ["invites.manage", "usage.read", "usage.manage", "billing.read", "billing.manage"] },
 ];
 
 // 25 agents: with a page size of 10 that is three pages. Odd numbers are team agents, even ones personal; every third is "testing".
@@ -62,6 +62,39 @@ const calls = new Map();
 // The allowance of the workspace as the platform administrator sees it, one per spec. It follows the service: the first call names
 // version 0, a later one the version it read and a moved version is refused, and a suspension needs a reason.
 const allowances = new Map();
+// Member budgets per test, as the Usage service keeps them: a version per budget, an int64 as a string.
+const budgets = new Map();
+const MEMBERS = [
+  { userId: "u1", email: "ada@example.test", displayName: "Ada", accountRole: "developer" },
+  { userId: "u2", email: "grace@example.test", displayName: "Grace", accountRole: "developer" },
+];
+const budgetsOf = (name) => budgets.get(name) ?? new Map();
+const usedBy = { u1: 300, u2: 0 };
+
+function budgetRow(b, member) {
+  const used = usedBy[member] ?? 0;
+  return { accountId: ACCOUNT, member, credits: String(b.credits), version: String(b.version), usedCredits: used, exhausted: used >= b.credits };
+}
+
+function budgetWrite(name, method, pathname, body) {
+  const m = new RegExp(`^/api/v1/accounts/${ACCOUNT}/usage/member-budgets/([^/]+)$`).exec(pathname);
+  if (!m) return null;
+  const member = decodeURIComponent(m[1]);
+  const mine = budgets.get(name) ?? new Map();
+  budgets.set(name, mine);
+  if (method === "DELETE") {
+    mine.delete(member);
+    return { status: 200, body: {} };
+  }
+  const credits = Number(body.credits);
+  const based = Number(body.basedOnVersion ?? 0);
+  const current = mine.get(member);
+  if ((current?.version ?? 0) !== based) return { status: 409, body: { code: 10, message: "the budget moved or already exists; read it again" } };
+  if (!Number.isInteger(credits) || credits < 0) return { status: 400, body: { code: 3, message: "a budget cannot be negative" } };
+  const next = { credits, version: (current?.version ?? 0) + 1 };
+  mine.set(member, next);
+  return { status: 200, body: budgetRow(next, member) };
+}
 function allowanceWrite(name, path, body) {
   const cur = allowances.get(name);
   if (path.endsWith("/usage-allowance")) {
@@ -204,6 +237,8 @@ const server = createServer((request, response) => {
       }
       const allowanceAnswer = url.pathname.startsWith(`/api/v1/admin/accounts/${ACCOUNT}/usage-allowance`) ? allowanceWrite(name, url.pathname, body) : null;
       if (allowanceAnswer) return send(allowanceAnswer.status, allowanceAnswer.body);
+      const budgetAnswer = budgetWrite(name, request.method, url.pathname, body);
+      if (budgetAnswer) return send(budgetAnswer.status, budgetAnswer.body);
       const billingAnswer = url.pathname.startsWith(`/api/v1/accounts/${ACCOUNT}/billing/`) ? billingWrite(name, url.pathname, body) : null;
       if (billingAnswer) return send(billingAnswer.status, billingAnswer.body);
       const planAnswer = url.pathname.startsWith("/api/v1/admin/plans") ? planWrite(name, request.method, url.pathname, body) : null;
@@ -232,7 +267,8 @@ const server = createServer((request, response) => {
   if (url.pathname === "/api/v1/admin/plans") return send(200, { plans: catalogOf(name) });
   if (url.pathname === "/api/v1/accounts") return send(200, { accounts: ACCOUNTS });
   // What the workspace has used of its allowance: 2,000 credits a month, 500 used. int64 arrives as a string.
-  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/usage`) return send(200, { accountId: ACCOUNT, allowanceCredits: "2000", usedCredits: 500, balanceCredits: 1500, overageCredits: 0, periodEnd: "2027-01-04T00:00:00Z", breakdown: [{ trafficClass: "live", member: "u1", credits: 300 }, { trafficClass: "test_playground", credits: 150 }, { trafficClass: "test_workflow", credits: 50 }] });
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/usage`) return send(200, { accountId: ACCOUNT, allowanceCredits: "2000", usedCredits: 500, balanceCredits: 1500, overageCredits: 0, periodEnd: "2027-01-04T00:00:00Z", breakdown: [{ trafficClass: "live", member: "u1", credits: 300 }, { trafficClass: "test_playground", credits: 150 }, { trafficClass: "test_workflow", credits: 50 }], canManageBudgets: true, memberBudgets: [...budgetsOf(name)].map(([member, b]) => budgetRow(b, member)) });
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/members`) return send(200, { account: ACCOUNTS[1], members: MEMBERS, invitations: [], canManageInvitations: true });
   if (url.pathname === `/api/v1/accounts/${ACCOUNT}/prompts`) return send(200, { prompts: [], total: 0, page: 1, pageSize: 10, pageCount: 1 });
   if (url.pathname === `/api/v1/accounts/${ACCOUNT}/agents`) return send(200, listAgents(url));
   const releasesOf = new RegExp(`^/api/v1/accounts/${ACCOUNT}/agents/([^/]+)/releases$`).exec(url.pathname);

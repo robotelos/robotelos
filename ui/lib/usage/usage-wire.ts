@@ -16,6 +16,18 @@ export interface ApiUsageReport {
   provisioning?: boolean;
   periodEnd?: string;
   breakdown?: { trafficClass?: string; member?: string; credits?: number }[];
+  memberBudgets?: ApiMemberBudget[];
+  canManageBudgets?: boolean;
+}
+
+export interface ApiMemberBudget {
+  accountId?: string;
+  member?: string;
+  credits?: string | number;
+  version?: string | number;
+  usedCredits?: number;
+  exhausted?: boolean;
+  updateTime?: string;
 }
 
 /**
@@ -37,6 +49,21 @@ export interface UsageView {
   /** When the allowance renews, as an ISO date, or empty when the metering service did not say. */
   periodEnd: string;
   breakdown: UsageBreakdownView[];
+  /** The budgets of the workspace's members, the most used first; empty for a workspace without budgets. */
+  budgets: BudgetView[];
+  /** True when the caller may set and clear budgets (owners of a workspace for members). */
+  canManageBudgets: boolean;
+}
+
+export interface BudgetView {
+  member: string;
+  credits: number;
+  /** The version to name when the budget is changed. */
+  version: number;
+  used: number;
+  /** 0 to 100 of the budget used; 100 for a budget of zero. */
+  percent: number;
+  exhausted: boolean;
 }
 
 /** The groups the page names. The three testing classes are one word to a reader (the prototype did the same). */
@@ -83,6 +110,20 @@ function whole(value: string | number | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** The member budgets as the page shows them. A budget of zero is a budget: it is exhausted at once and its bar is full. */
+export function toBudgets(rows: ApiUsageReport['memberBudgets']): BudgetView[] {
+  const out: BudgetView[] = [];
+  for (const r of rows ?? []) {
+    if (!r.member) continue;
+    const credits = whole(r.credits);
+    const used = r.usedCredits ?? 0;
+    const exhausted = r.exhausted ?? used >= credits;
+    const percent = credits > 0 ? Math.min(100, Math.round((used / credits) * 100)) : 100;
+    out.push({ member: r.member, credits, version: whole(r.version), used, percent, exhausted });
+  }
+  return out.sort((a, b) => b.used - a.used);
+}
+
 export function toUsageView(report: ApiUsageReport): UsageView {
   const used = report.usedCredits ?? 0;
   const left = report.balanceCredits ?? 0;
@@ -97,6 +138,8 @@ export function toUsageView(report: ApiUsageReport): UsageView {
     suspendedReason: report.suspendedReason ?? '',
     periodEnd: report.periodEnd ?? '',
     breakdown: toBreakdown(report.breakdown, used),
+    budgets: toBudgets(report.memberBudgets),
+    canManageBudgets: report.canManageBudgets ?? false,
   };
   const percentUsed = allowance !== null && allowance > 0 ? Math.min(100, Math.round((used / allowance) * 100)) : null;
   if (report.provisioning) return { ...base, state: 'provisioning', percentUsed: null };

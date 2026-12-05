@@ -36,3 +36,41 @@ test("a role without usage.read has no Usage entry in the menu", async ({ page }
   await expect(page.getByRole("link", { name: "Members" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Usage" })).toHaveCount(0);
 });
+
+test("an owner sets, changes and clears a member budget, and a member over the budget is marked used up", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/usage`);
+  const card = page.getByTestId("usage-budgets");
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId("usage-budgets-empty")).toBeVisible();
+
+  // Ada has used 300 credits, so a budget of 100 is used up at once.
+  await page.getByTestId("usage-budget-member").selectOption({ label: "Ada" });
+  await page.getByTestId("usage-budget-credits").fill("100");
+  await page.getByTestId("usage-budget-save").click();
+  const row = page.getByTestId("usage-budget-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Ada");
+  await expect(page.getByTestId("usage-budget-exhausted")).toBeVisible();
+
+  // Changing it names the version that was read.
+  await row.getByTestId("usage-budget-edit").click();
+  await page.getByTestId("usage-budget-credits").fill("1000");
+  await page.getByTestId("usage-budget-save").click();
+  await expect(row).toContainText("1,000");
+  await expect(page.getByTestId("usage-budget-exhausted")).toHaveCount(0);
+  await expect(page.getByTestId("usage-budget-error")).toHaveCount(0);
+
+  await row.getByTestId("usage-budget-clear").click();
+  await expect(page.getByTestId("usage-budgets-empty")).toBeVisible();
+});
+
+test("a budget below zero cannot be submitted", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/usage`);
+  await page.getByTestId("usage-budget-member").selectOption({ label: "Grace" });
+  await page.getByTestId("usage-budget-credits").fill("-5");
+  await expect(page.getByTestId("usage-budget-save")).toBeDisabled();
+  await page.getByTestId("usage-budget-credits").fill("0");
+  await expect(page.getByTestId("usage-budget-save")).toBeEnabled();
+});

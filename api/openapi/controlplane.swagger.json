@@ -10216,6 +10216,10 @@
             "$ref": "#/definitions/v1MemberBudget"
           },
           "description": "member_budgets are the budgets of the workspace's members with what each has used; empty without budgets."
+        },
+        "canManageBudgets": {
+          "type": "boolean",
+          "description": "can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members."
         }
       }
     },

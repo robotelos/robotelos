@@ -52,6 +52,8 @@ type Report struct {
 	Breakdown []BreakdownRow
 	// MemberBudgets are the budgets of the members of a workspace for members, with what each has used; empty without budgets.
 	MemberBudgets []MemberBudget
+	// CanManageBudgets is true when the caller may set and clear budgets: it holds usage.manage and the workspace is for members.
+	CanManageBudgets bool
 	// Provisioning is true while the account's customer is not yet set up in the meter; the figures are then zero.
 	Provisioning bool
 }
@@ -110,6 +112,12 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 		return Report{}, err
 	}
 	if audience == AudienceMembers {
+		switch err := core.InTx(ctx, s.app, actor, core.PermUsageManage, func(context.Context, pgx.Tx) error { return nil }); {
+		case err == nil:
+			r.CanManageBudgets = true
+		case !errors.Is(err, core.ErrForbidden):
+			return Report{}, err
+		}
 		if r.MemberBudgets, err = s.budgets(ctx, actor.AccountID, members, r.Breakdown); err != nil {
 			return Report{}, err
 		}
