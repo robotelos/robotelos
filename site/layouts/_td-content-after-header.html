@@ -15,7 +15,7 @@ KEY is an entry of data/maturity.yaml, the same source as the badges on the mark
 </p>
 {{- end }}
 {{- if and .IsPage (eq .Section "docs") }}
-  {{- $prompt := printf "I'm looking at %s\n\nPlease explain this page and answer any questions I have about it." .Permalink | urlquery }}
+  {{- $prompt := printf "I'm looking at %s\n\nPlease explain this page and answer any questions I have about it." .Permalink | urlquery | safeURL }}
   <div class="docs-ai-actions" role="group" aria-label="Ask an AI about this page">
     <span class="docs-ai-actions__label">Ask about this page</span>
     <a href="https://chatgpt.com/?hints=search&amp;q={{ $prompt }}" target="_blank" rel="noopener noreferrer" aria-label="Ask ChatGPT about this page">ChatGPT</a>
