@@ -399,3 +399,16 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
+### Live delivery after a feed observes removal (issue #151, R2)
+
+The feed's removal transition clears queued frames. It also fences chunks of a
+batch that the subscription already dequeued. The subscription admits each
+chunk at a removal check under its lock. If the feed has recorded removal, the
+subscription ends with `resnapshot_required` and admits no later chunks. A
+previously admitted chunk may enter or leave the transport after the removal.
+The server releases the lock before writing to the transport.
+
+This boundary starts when the feed applies the removal. Journal commits a feed
+has yet to observe, existing transport buffers, and ephemeral traffic are
+separate revocation concerns.

@@ -255,6 +255,18 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		if err != nil {
 			return false
 		}
+		// Revocation and admission of each transport push are ordered by sub.mu.
+		// A previously admitted push may reach the transport after removal.
+		sub.mu.Lock()
+		removed, canceled := sub.removed, ctx.Err() != nil
+		sub.mu.Unlock()
+		if canceled {
+			return false
+		}
+		if removed {
+			sub.resnapshot(ctx)
+			return false
+		}
 		sent := frames
 		frames, size = nil, 0
 		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
