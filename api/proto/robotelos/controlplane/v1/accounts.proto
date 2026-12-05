@@ -163,6 +163,9 @@ message Account {
   bool is_personal_account = 4;
   string account_role = 5;
   string picture_url = 6;
+  // permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
+  // cannot use; the server still checks every call.
+  repeated string permissions = 7;
 }
 
 message GetAccountMembersRequest {

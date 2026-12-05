@@ -319,7 +319,7 @@ func toProto(account accounts.Account) *controlplanev1.Account {
 	return &controlplanev1.Account{
 		Id: account.ID, Name: account.Name, Slug: account.Slug,
 		IsPersonalAccount: account.IsPersonalAccount, AccountRole: account.AccountRole,
-		PictureUrl: account.PictureURL,
+		PictureUrl: account.PictureURL, Permissions: account.Permissions,
 	}
 }
 

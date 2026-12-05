@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/openmeter"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
+	"github.com/robotelos/robotelos/runtime/internal/obs"
+)
+
+// usageConfig is the configuration of the usage role: the control database (robotelos_control) and the meter. The role is the
+// only one that talks to the meter for writing (ADR 0038, decision 2).
+type usageConfig struct {
+	databaseURL string
+	meterURL    string
+	tokenFile   string
+	interval    time.Duration
+}
+
+func loadUsageConfig(getenv func(string) string) (usageConfig, error) {
+	value := func(key string) string { return strings.TrimSpace(getenv(key)) }
+	cfg := usageConfig{
+		databaseURL: value("ROBOTELOS_CONTROL_DATABASE_URL"), meterURL: value("ROBOTELOS_OPENMETER_URL"),
+		tokenFile: value("ROBOTELOS_OPENMETER_TOKEN_FILE"), interval: time.Second,
+	}
+	var missing []string
+	if cfg.databaseURL == "" {
+		missing = append(missing, "ROBOTELOS_CONTROL_DATABASE_URL")
+	}
+	if cfg.meterURL == "" {
+		missing = append(missing, "ROBOTELOS_OPENMETER_URL")
+	}
+	if len(missing) > 0 {
+		return usageConfig{}, errors.New("the usage role needs " + strings.Join(missing, " and "))
+	}
+	if raw := value("ROBOTELOS_USAGE_INTERVAL"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 100*time.Millisecond {
+			return usageConfig{}, errors.New("ROBOTELOS_USAGE_INTERVAL must be a duration of at least 100ms, for example 1s")
+		}
+		cfg.interval = d
+	}
+	return cfg, nil
+}
+
+// bearer adds the token of the meter to every request. The token is read from a file when the role starts, never from the
+// environment, and never logged.
+type bearer struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	resp, err := b.next.RoundTrip(r)
+	if err != nil {
+		return nil, fmt.Errorf("send the request to the meter: %w", err)
+	}
+	return resp, nil
+}
+
+func newMeterClient(cfg usageConfig) (*openmeter.Client, error) {
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if cfg.tokenFile != "" {
+		raw, err := os.ReadFile(cfg.tokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("read the meter token file: %w", err)
+		}
+		hc.Transport = bearer{token: strings.TrimSpace(string(raw)), next: http.DefaultTransport}
+	}
+	return openmeter.New(cfg.meterURL, hc)
+}
+
+func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
+	meter, err := newMeterClient(cfg)
+	if err != nil {
+		return err
+	}
+	pool, err := obs.NewPool(ctx, cfg.databaseURL, obs.Providers{})
+	if err != nil {
+		return fmt.Errorf("configure control database pool: %w", err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		return fmt.Errorf("connect control database: %w", err)
+	}
+	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger))
+	if err != nil {
+		return err
+	}
+	logger.Info("usage role running", "interval", cfg.interval.String())
+	if err := w.Run(ctx, cfg.interval); err != nil && !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("run usage worker: %w", err)
+	}
+	return nil
+}

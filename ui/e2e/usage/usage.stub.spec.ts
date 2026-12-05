@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { expect, test } from "@playwright/test";
+import { ACCOUNT, useStubApi } from "../support/stub";
+
+// The usage page at /workspace/<account>/usage on the stand-in Control API: a workspace whose role has usage.read sees the
+// entry and the figures; one without the permission has no entry in the menu.
+
+const PERSONAL = "11111111-1111-4111-8111-111111111111"; // the stand-in gives this account no permissions
+
+test("a role with usage.read sees the entry, and the page shows used, left and the allowance", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/members`);
+  await page.getByRole("link", { name: "Usage" }).first().click();
+
+  await expect(page).toHaveURL(`/workspace/${ACCOUNT}/usage`);
+  await expect(page.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+  await expect(page.getByText("Allowance: 2,000 credits per month")).toBeVisible();
+  await expect(page.getByTestId("usage-used")).toHaveText("500");
+  await expect(page.getByTestId("usage-left")).toHaveText("1,500");
+  await expect(page.getByTestId("usage-bar")).toHaveAttribute("aria-valuenow", "25");
+  await expect(page.getByTestId("usage-renews")).toHaveText("Renews on Jan 4, 2027");
+  // The two testing classes are one row, largest first.
+  const rows = page.getByTestId("usage-breakdown-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Live");
+  await expect(rows.nth(0)).toContainText("300");
+  await expect(rows.nth(1)).toContainText("Testing");
+  await expect(rows.nth(1)).toContainText("200");
+});
+
+test("a role without usage.read has no Usage entry in the menu", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${PERSONAL}/members`);
+  await expect(page.getByRole("link", { name: "Members" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Usage" })).toHaveCount(0);
+});

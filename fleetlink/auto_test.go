@@ -200,3 +200,10 @@ func TestAutoSaysWhenItSwitchesTransport(t *testing.T) {
 		t.Fatalf("moves = %q, want the fall back and the return, each once", got)
 	}
 }
+
+func (s *scripted) ReportUsage(context.Context, *fleetv1.ReportUsageRequest, ...grpc.CallOption) (*fleetv1.ReportUsageResponse, error) {
+	if err := s.answer(); err != nil {
+		return nil, err
+	}
+	return &fleetv1.ReportUsageResponse{}, nil
+}

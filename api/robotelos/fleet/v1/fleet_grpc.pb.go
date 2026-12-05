@@ -26,6 +26,7 @@ const (
 	FleetSync_GetSnapshot_FullMethodName  = "/robotelos.fleet.v1.FleetSync/GetSnapshot"
 	FleetSync_ReportStatus_FullMethodName = "/robotelos.fleet.v1.FleetSync/ReportStatus"
 	FleetSync_ReportPools_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportPools"
+	FleetSync_ReportUsage_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportUsage"
 )
 
 // FleetSyncClient is the client API for FleetSync service.
@@ -48,6 +49,10 @@ type FleetSyncClient interface {
 	GetSnapshot(ctx context.Context, in *GetSnapshotRequest, opts ...grpc.CallOption) (*Snapshot, error)
 	ReportStatus(ctx context.Context, in *ReportStatusRequest, opts ...grpc.CallOption) (*ReportStatusResponse, error)
 	ReportPools(ctx context.Context, in *ReportPoolsRequest, opts ...grpc.CallOption) (*ReportPoolsResponse, error)
+	// ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
+	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
+	ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error)
 }
 
 type fleetSyncClient struct {
@@ -98,6 +103,16 @@ func (c *fleetSyncClient) ReportPools(ctx context.Context, in *ReportPoolsReques
 	return out, nil
 }
 
+func (c *fleetSyncClient) ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportUsageResponse)
+	err := c.cc.Invoke(ctx, FleetSync_ReportUsage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetSyncServer is the server API for FleetSync service.
 // All implementations must embed UnimplementedFleetSyncServer
 // for forward compatibility.
@@ -118,6 +133,10 @@ type FleetSyncServer interface {
 	GetSnapshot(context.Context, *GetSnapshotRequest) (*Snapshot, error)
 	ReportStatus(context.Context, *ReportStatusRequest) (*ReportStatusResponse, error)
 	ReportPools(context.Context, *ReportPoolsRequest) (*ReportPoolsResponse, error)
+	// ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
+	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
+	ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error)
 	mustEmbedUnimplementedFleetSyncServer()
 }
 
@@ -139,6 +158,9 @@ func (UnimplementedFleetSyncServer) ReportStatus(context.Context, *ReportStatusR
 }
 func (UnimplementedFleetSyncServer) ReportPools(context.Context, *ReportPoolsRequest) (*ReportPoolsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReportPools not implemented")
+}
+func (UnimplementedFleetSyncServer) ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportUsage not implemented")
 }
 func (UnimplementedFleetSyncServer) mustEmbedUnimplementedFleetSyncServer() {}
 func (UnimplementedFleetSyncServer) testEmbeddedByValue()                   {}
@@ -233,6 +255,24 @@ func _FleetSync_ReportPools_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetSync_ReportUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportUsageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetSyncServer).ReportUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetSync_ReportUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetSyncServer).ReportUsage(ctx, req.(*ReportUsageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetSync_ServiceDesc is the grpc.ServiceDesc for FleetSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -255,6 +295,10 @@ var FleetSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportPools",
 			Handler:    _FleetSync_ReportPools_Handler,
+		},
+		{
+			MethodName: "ReportUsage",
+			Handler:    _FleetSync_ReportUsage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

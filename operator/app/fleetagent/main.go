@@ -25,6 +25,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/fleet"
@@ -34,6 +35,7 @@ import (
 	"github.com/robotelos/robotelos/otelsetup"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/releasestore"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // Execute runs the agent and returns the exit status, so that the telemetry is flushed before the
@@ -155,6 +157,58 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if cfg.usageDatabaseURL != "" {
+		stopUsage, err := startUsage(ctx, cfg, control, logger)
+		if err != nil {
+			return err
+		}
+		defer stopUsage()
+	}
 	logger.Info("fleet-agent running", "coordinator", cfg.address, "url", cfg.url, "transports", control.Transports(), "pools", infra != nil)
 	return agent.Run(ctx)
+}
+
+// startUsage reports the usage rows of the data database to the control plane until the context ends (ADR 0038). The
+// agent reads them as robotelos_usage_reader, which may select rows and mark them reported and nothing else.
+func startUsage(ctx context.Context, cfg config, reporter fleet.UsageReporter, logger *slog.Logger) (func(), error) {
+	pool, err := pgxpool.New(ctx, cfg.usageDatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("configure the usage database pool: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect to the usage database: %w", err)
+	}
+	reader, err := usagestore.NewReader(pool)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	loop := &fleet.UsageLoop{Source: usageSource{reader}, Reporter: reporter, Epoch: uuid.NewString(), Log: logger}
+	uctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = loop.Run(uctx) // returns when the context ends
+	}()
+	return func() { cancel(); <-done; pool.Close() }, nil
+}
+
+// usageSource adapts usagestore.Reader to fleet.UsageSource: the fleet package may not import usagestore.
+type usageSource struct{ r *usagestore.Reader }
+
+func (u usageSource) Unreported(ctx context.Context, limit int) ([]fleet.UsageRow, error) {
+	rows, err := u.r.Unreported(ctx, limit)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // usagestore wraps its own errors
+	}
+	out := make([]fleet.UsageRow, len(rows))
+	for i, r := range rows {
+		out[i] = fleet.UsageRow(r)
+	}
+	return out, nil
+}
+
+func (u usageSource) MarkReported(ctx context.Context, keys []string) (int64, error) {
+	return u.r.MarkReported(ctx, keys) //nolint:wrapcheck // usagestore wraps its own errors
 }

@@ -40,6 +40,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/prompts"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/skills"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/voicecatalog"
 )
 
@@ -56,14 +57,16 @@ type Services struct {
 	// Models is the first of the authoring services: the resources an agent is built from, edited by people through
 	// the web UI, the CLI and MCP. Every authoring service is listed in package authoring, and the CLI and the MCP
 	// adapter must offer every one of its RPCs. CredentialLinks issues the one-time links of its credential intake.
-	Models          *models.Service
-	Prompts         *prompts.Service
-	Skills          *skills.Service
-	McpServers      *mcpservers.Service
-	TestFixtures    *testfixtures.Service
-	Channels        *channels.Service
-	PlatformAdmin   *platformadmin.Service
-	VoiceCatalog    *voicecatalog.Service
+	Models        *models.Service
+	Prompts       *prompts.Service
+	Skills        *skills.Service
+	McpServers    *mcpservers.Service
+	TestFixtures  *testfixtures.Service
+	Channels      *channels.Service
+	PlatformAdmin *platformadmin.Service
+	VoiceCatalog  *voicecatalog.Service
+	// Usage answers what an account has used of its allowance and lets a platform administrator set the allowance.
+	Usage           *usage.Service
 	CredentialLinks CredentialLinks
 	// Pages seals the page tokens of the lists. A server that runs more than one replica states it, with keys every replica
 	// has; without it each Register makes a key of its own, good for the tokens of this process only.
@@ -127,6 +130,10 @@ func (s Services) Register(server *grpc.Server) {
 	if s.VoiceCatalog != nil {
 		controlplanev1.RegisterVoiceCatalogServer(server, &voiceCatalogServer{svc: s.VoiceCatalog, log: s.Logger})
 	}
+	if s.Usage != nil {
+		controlplanev1.RegisterUsageServer(server, &usageServer{svc: s.Usage, log: s.Logger})
+		controlplanev1.RegisterUsageAdminServer(server, &usageAdminServer{svc: s.Usage, log: s.Logger})
+	}
 }
 
 // RegisterGateway adds the REST handlers of the registered services to a grpc-gateway mux that
@@ -174,6 +181,9 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	}
 	if s.VoiceCatalog != nil {
 		registers = append(registers, controlplanev1.RegisterVoiceCatalogHandler)
+	}
+	if s.Usage != nil {
+		registers = append(registers, controlplanev1.RegisterUsageHandler, controlplanev1.RegisterUsageAdminHandler)
 	}
 	for _, register := range registers {
 		if err := register(ctx, mux, conn); err != nil {
@@ -225,6 +235,9 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 		return conflictStatus(err)
 	case errors.Is(err, core.ErrFailedPrecondition):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, usage.ErrUnavailable):
+		log.WarnContext(ctx, "control API operation: the metering service is unavailable", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the usage figures are not available right now; try again shortly")
 	}
 	log.ErrorContext(ctx, "control API operation failed", "operation", op, "error", err)
 	return status.Error(codes.Internal, "the operation could not be completed")

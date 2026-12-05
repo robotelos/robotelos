@@ -33,6 +33,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/secretstore"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/skills"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
@@ -66,6 +68,9 @@ type Stack struct {
 	adminMu       sync.Mutex
 	platformAdmin string
 	McpMock       *httptest.Server
+	// Usage is the usage service over the fake Meter; the platform administrator is the one SetPlatformAdmin names.
+	Usage *usage.Service
+	Meter *usagetest.Meter
 }
 
 // New builds the stack.
@@ -143,7 +148,12 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*s = Stack{Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: secrets, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
+	meter := usagetest.New()
+	usageService, err := usage.NewService(env.App, env.Control, meter, s.isPlatformAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*s = Stack{Usage: usageService, Meter: meter, Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: secrets, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
 	return s
 }
 

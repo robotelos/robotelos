@@ -34,7 +34,8 @@ func (w *world) factChanged(fact, from, to, event string) error {
 	w.t.Helper()
 	account, conversation := w.ids()
 	_, err := engine.RequestFactChange(w.ctx, w.appDB(), engine.FactChange{
-		AccountID: account, ConversationID: conversation, EventID: event, Fact: fact, From: from, To: to})
+		AccountID: account, ConversationID: conversation, EventID: event, Fact: fact, From: from, To: to,
+	})
 	return err
 }
 

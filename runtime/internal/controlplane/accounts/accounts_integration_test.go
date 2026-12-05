@@ -541,3 +541,55 @@ func TestDeletePersonalAccountSkipsNonMatchingExternalIssuer(t *testing.T) {
 		t.Fatalf("identity deleter calls = %+v", recorder.calls)
 	}
 }
+
+// A page hides what a caller cannot use, so an account carries the permissions of the caller's role in it.
+func TestAccountsCarryThePermissionsOfTheCallersRole(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	admin := pgtest.OpenDB(t, schema.Admin, 2)
+	owner, developer := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{owner, developer} {
+		if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_users (user_id, email) VALUES ($1, $2)`, id, id+"@example.test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := pgxpool.New(ctx, schema.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	service, err := New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := service.CreateTeamAccount(ctx, owner, "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(list []string, p string) bool {
+		for _, x := range list {
+			if x == p {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(team.Permissions, "usage.read") {
+		t.Fatalf("the creating owner has %v, want usage.read", team.Permissions)
+	}
+	if _, err := admin.ExecContext(ctx, `INSERT INTO accounts_memberships (user_id, account_id, account_role) VALUES ($1, $2, 'developer')`, developer, team.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := service.List(ctx, developer)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("list = %v, %v", listed, err)
+	}
+	if has(listed[0].Permissions, "usage.read") || !has(listed[0].Permissions, "invites.manage") {
+		t.Fatalf("a developer has %v, want invites.manage and not usage.read", listed[0].Permissions)
+	}
+	ownerList, _ := service.List(ctx, owner)
+	if len(ownerList) != 1 || !has(ownerList[0].Permissions, "usage.read") {
+		t.Fatalf("the owner has %v", ownerList)
+	}
+}

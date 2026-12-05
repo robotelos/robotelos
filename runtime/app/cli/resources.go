@@ -594,6 +594,7 @@ var getters = map[string]getter{
 	"releases":     {needs: "agent", build: getReleases},
 	"release":      {needs: "agent/version", build: getRelease},
 	"environments": {needs: "", build: getEnvironments},
+	"usage":        {needs: "", build: getUsage},
 	"rollout":      {needs: "agent/environment", build: getRollout},
 	"rollouts":     {needs: "agent", build: getRollouts},
 	"revisions":    {needs: "agent/environment", build: getRevisions},

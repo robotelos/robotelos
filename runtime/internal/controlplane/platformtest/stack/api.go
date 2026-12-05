@@ -67,7 +67,7 @@ func (s *Stack) ServeAPI(t testing.TB, addr string) *API {
 		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
 	}
 	server := apiserver.New(authenticate, controlplanev1.UnimplementedAccountsServer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, FleetEvents: s.FleetEvents, AccountFleets: accountFleets, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
+	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, FleetEvents: s.FleetEvents, AccountFleets: accountFleets, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, Usage: s.Usage, CredentialLinks: s.Intake}.Register(server)
 	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
 	if err != nil {
 		t.Fatal(err)

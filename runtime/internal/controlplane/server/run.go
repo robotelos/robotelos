@@ -102,6 +102,12 @@ func buildRoles(names []string, getenv func(string) string, logger *slog.Logger)
 				return nil, err
 			}
 			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runReconciler(ctx, cfg, logger) }})
+		case RoleUsage:
+			cfg, err := loadUsageConfig(getenv)
+			if err != nil {
+				return nil, err
+			}
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runUsage(ctx, cfg, logger) }})
 		case RoleFleets:
 			cfg, err := loadFleetsConfig(getenv)
 			if err != nil {

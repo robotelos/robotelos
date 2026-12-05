@@ -88,6 +88,9 @@ spec:
             {{- else }}
             - {name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases}
             {{- end }}
+            {{- if .Values.usage.enabled }}
+            - {name: ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE, value: /etc/robotelos/usage-db/reader-url}
+            {{- end }}
             - {name: ROBOTELOS_FLEET_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
@@ -102,6 +105,9 @@ spec:
             - {name: state, mountPath: /var/lib/robotelos}
             {{- if .Values.releaseStore.dev }}
             - {name: release-db, mountPath: /etc/robotelos/release-db, readOnly: true}
+            {{- end }}
+            {{- if .Values.usage.enabled }}
+            - {name: usage-db, mountPath: /etc/robotelos/usage-db, readOnly: true}
             {{- end }}
             {{- if .Values.profiling.enabled }}
             - {name: kube-api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
@@ -135,6 +141,10 @@ spec:
         - {name: release-db-sql, configMap: {name: robotelos-release-db-sql}}
         # Only the writer's URL: the agent never sees the owner's.
         - {name: release-db, secret: {secretName: {{ .Values.releaseStore.databaseSecret }}, items: [{key: writer-url, path: writer-url}]}}
+        {{- end }}
+        {{- if .Values.usage.enabled }}
+        # Only the reader's URL: the agent reads usage rows and marks them reported, and does nothing else in this database.
+        - {name: usage-db, secret: {secretName: {{ .Values.usage.databaseSecret }}, items: [{key: reader-url, path: reader-url}]}}
         {{- end }}
         {{- if .Values.profiling.enabled }}
         - {name: alloy-config, configMap: {name: robotelos-fleet-agent-alloy}}

@@ -20,6 +20,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
+
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -120,7 +123,11 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 	if err != nil {
 		t.Fatal(err)
 	}
-	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, AccountFleets: accountFleets, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
+	usageSvc, err := usage.NewService(s.Env.App, s.Env.Control, usagetest.New(), func(id string) bool { return id == platformAdmin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	platformapi.Services{Usage: usageSvc, Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, AccountFleets: accountFleets, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

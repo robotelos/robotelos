@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+package robotelos.controlplane.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
+
+// Usage tells an account what it has used of its allowance (ADR 0038). It needs the usage.read permission, which owners and
+// maintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds.
+service Usage {
+  // GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the
+  // allowance is suspended. An account with no allowance set has Unlimited true. While the account is being set up in the
+  // metering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call
+  // fails with UNAVAILABLE; it never returns a stale figure.
+  rpc GetUsage(GetUsageRequest) returns (UsageReport) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/usage" };
+  }
+}
+
+// UsageAdmin sets the allowance of an account. Only a platform administrator may call it; everyone else is refused.
+service UsageAdmin {
+  // GetUsageAllowance returns the allowance of an account, or NOT_FOUND when none is set.
+  rpc GetUsageAllowance(GetUsageAllowanceRequest) returns (UsageAllowance) {
+    option (google.api.http) = { get: "/api/v1/admin/accounts/{account_id}/usage-allowance" };
+  }
+  // SetUsageAllowance sets the credits per month. The first call (based_on_version 0) creates the allowance; later calls name
+  // the version they read and fail with ABORTED when it moved. An increase grants the difference; a decrease voids the grants and
+  // grants the new amount, so the balance is the new amount less what the period has used. Repeating a call whose outcome was unknown
+  // issues no second grant. Zero credits is an allowance of zero, not the absence of one.
+  rpc SetUsageAllowance(SetUsageAllowanceRequest) returns (UsageAllowance) {
+    option (google.api.http) = { put: "/api/v1/admin/accounts/{account_id}/usage-allowance" body: "*" };
+  }
+  // SuspendUsageAllowance suspends the allowance with a reason, or lifts the suspension. A suspension is a state of its own and
+  // is not exhaustion.
+  rpc SuspendUsageAllowance(SuspendUsageAllowanceRequest) returns (UsageAllowance) {
+    option (google.api.http) = { put: "/api/v1/admin/accounts/{account_id}/usage-allowance/suspension" body: "*" };
+  }
+}
+
+message GetUsageRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message UsageReport {
+  string account_id = 1;
+  // unlimited is true when no allowance is set: usage is shown and nothing is limited.
+  bool unlimited = 2;
+  // allowance_credits is the credits per month that were set; 0 when unlimited.
+  int64 allowance_credits = 3;
+  // used_credits, balance_credits and overage_credits are the metering service's figures for the current period.
+  double used_credits = 4;
+  double balance_credits = 5;
+  double overage_credits = 6;
+  bool suspended = 7;
+  string suspended_reason = 8;
+  // provisioning is true while the account's customer is not yet set up in the metering service.
+  bool provisioning = 9;
+  // period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say.
+  string period_end = 10;
+  // breakdown is the credits used this period by traffic class and member, largest first.
+  repeated UsageBreakdownRow breakdown = 11;
+}
+
+message UsageBreakdownRow {
+  string traffic_class = 1;
+  // member is the user whose call it was; empty when the call was not made on behalf of a member.
+  string member = 2;
+  double credits = 3;
+}
+
+message GetUsageAllowanceRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message SetUsageAllowanceRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  int64 credits = 2 [(buf.validate.field).int64.gte = 0];
+  // based_on_version is 0 to create and otherwise the version last read.
+  int64 based_on_version = 3 [(buf.validate.field).int64.gte = 0];
+}
+
+message SuspendUsageAllowanceRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  bool suspended = 2;
+  // reason is required to suspend and ignored when lifting.
+  string reason = 3 [(buf.validate.field).string.max_len = 500];
+}
+
+message UsageAllowance {
+  string account_id = 1;
+  int64 credits = 2;
+  int64 version = 3;
+  bool suspended = 4;
+  string suspended_reason = 5;
+  google.protobuf.Timestamp update_time = 6;
+}

@@ -63,4 +63,8 @@ var E2EMetrics = []string{
 	"db_client_connection_count", "db_client_connection_wait_time_seconds_total",
 	// Model calls.
 	"robotelos_model_calls_total", "robotelos_model_duration_seconds_bucket",
+	// Usage metering.
+	"robotelos_usage_write_failures_total", "robotelos_usage_unattributed_total", "robotelos_usage_report_failures_total",
+	"robotelos_usage_report_gaps_total", "robotelos_usage_report_refused_total", "robotelos_usage_forward_failures_total",
+	"robotelos_usage_provision_failures_total", "robotelos_usage_quarantined_total",
 }

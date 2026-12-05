@@ -223,6 +223,26 @@ func (g *GRPCControl) ReportPoolsSeq(ctx context.Context, epoch string, seq int6
 	return err
 }
 
+// ReportUsage implements UsageReporter.
+func (g *GRPCControl) ReportUsage(ctx context.Context, epoch string, seq int64, rows []UsageRow) (committed, refused []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req := &fleetv1.ReportUsageRequest{Epoch: epoch, Seq: seq, Rows: make([]*fleetv1.UsageRow, 0, len(rows))}
+	for _, r := range rows {
+		req.Rows = append(req.Rows, &fleetv1.UsageRow{
+			SourceKey: r.SourceKey, AccountId: r.AccountID, OccurredAt: r.OccurredAt.UTC().Format(time.RFC3339Nano),
+			ConversationId: r.ConversationID, TurnId: r.TurnID, Attempt: int32(r.Attempt), AgentId: r.AgentID, MemberId: r.MemberID,
+			Provider: r.Provider, Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+			CachedInputTokens: r.CachedInputTokens, ReasoningTokens: r.ReasoningTokens, TrafficClass: r.TrafficClass, Status: r.Status,
+		})
+	}
+	resp, err := g.client.ReportUsage(ctx, req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("report usage: %w", err)
+	}
+	return resp.GetCommitted(), resp.GetRefused(), nil
+}
+
 func candidateFromProto(c *fleetv1.Candidate) *Candidate {
 	if c == nil {
 		return nil

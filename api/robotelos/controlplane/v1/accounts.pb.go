@@ -448,8 +448,11 @@ type Account struct {
 	IsPersonalAccount bool                   `protobuf:"varint,4,opt,name=is_personal_account,json=isPersonalAccount,proto3" json:"is_personal_account,omitempty"`
 	AccountRole       string                 `protobuf:"bytes,5,opt,name=account_role,json=accountRole,proto3" json:"account_role,omitempty"`
 	PictureUrl        string                 `protobuf:"bytes,6,opt,name=picture_url,json=pictureUrl,proto3" json:"picture_url,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
+	// cannot use; the server still checks every call.
+	Permissions   []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Account) Reset() {
@@ -522,6 +525,13 @@ func (x *Account) GetPictureUrl() string {
 		return x.PictureUrl
 	}
 	return ""
+}
+
+func (x *Account) GetPermissions() []string {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
 }
 
 type GetAccountMembersRequest struct {
@@ -1407,7 +1417,7 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\baccounts\x18\x01 \x03(\v2\".robotelos.controlplane.v1.AccountR\baccounts\"o\n" +
 	"\x14CreateAccountRequest\x12W\n" +
 	"\x04name\x18\x01 \x01(\tBC\xbaH@\xba\x016\n" +
-	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\"\xb5\x01\n" +
+	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\"\xd7\x01\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1415,7 +1425,8 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\x13is_personal_account\x18\x04 \x01(\bR\x11isPersonalAccount\x12!\n" +
 	"\faccount_role\x18\x05 \x01(\tR\vaccountRole\x12\x1f\n" +
 	"\vpicture_url\x18\x06 \x01(\tR\n" +
-	"pictureUrl\"E\n" +
+	"pictureUrl\x12 \n" +
+	"\vpermissions\x18\a \x03(\tR\vpermissions\"E\n" +
 	"\x18GetAccountMembersRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +

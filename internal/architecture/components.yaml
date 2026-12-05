@@ -37,6 +37,8 @@ components:
   - name: releasestore
     paths: [releasestore]
     mayImport: [fleet]
+  - name: usagestore
+    paths: [usagestore]
   - name: otelsetup
     paths: [otelsetup]
   - name: faultkit
@@ -52,7 +54,7 @@ components:
     mayImport: [protocol]
   - name: operator
     paths: [operator]
-    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore]
+    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, usagestore]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
@@ -99,10 +101,11 @@ components:
       - runtime/internal/models
       - runtime/internal/narrator
       - runtime/internal/prompts
+      - runtime/internal/usagerecord
       - runtime/app/dataplane
       - runtime/cmd/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-shared]
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-shared, usagestore]
   - name: rt-shared
     paths:
       - runtime/internal/admission

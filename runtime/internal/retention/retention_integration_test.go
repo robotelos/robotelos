@@ -169,6 +169,64 @@ func TestSweepsDeleteOldReceiptsAndFinishedTurnsOnly(t *testing.T) {
 	}
 }
 
+func (f fixture) usageRow(t *testing.T, key, age string, reported bool) {
+	t.Helper()
+	reportedAt := "NULL"
+	if reported {
+		reportedAt = "now()"
+	}
+	f.exec(t, `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, reported_at)
+		VALUES ($1, 'acct', now() - interval '`+age+`', 'p', 'm', 'live', 'ok', `+reportedAt+`)`, key)
+}
+
+// An old row that the control plane never got stays: deleting it would lose usage for ever.
+func TestUsageRowsAreDeletedOnlyWhenOldAndReported(t *testing.T) {
+	f := newFixture(t, Config{UsageRetention: 24 * time.Hour, BatchSize: 2})
+	for _, k := range []string{"old1", "old2", "old3"} {
+		f.usageRow(t, k, "3 days", true)
+	}
+	f.usageRow(t, "old-unreported", "3 days", false)
+	f.usageRow(t, "recent-reported", "1 hour", true)
+
+	res, err := f.p.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.UsageDeleted != 3 {
+		t.Fatalf("deleted %d usage rows, want the 3 old reported ones (%+v)", res.UsageDeleted, res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_usage_events WHERE source_key IN ('old-unreported', 'recent-reported')`); n != 2 {
+		t.Fatalf("an unreported or a recent row was deleted: %d of 2 left", n)
+	}
+}
+
+// Two passes at once must not fail, and each row goes once.
+func TestTwoUsagePassesAtOnceDeleteEachRowOnce(t *testing.T) {
+	f := newFixture(t, Config{UsageRetention: time.Hour, BatchSize: 5})
+	for i := 0; i < 12; i++ {
+		f.usageRow(t, "k"+string(rune('a'+i)), "3 days", true)
+	}
+	results := make(chan Result, 2)
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			res, err := f.p.RunOnce(context.Background())
+			results <- res
+			errs <- err
+		}()
+	}
+	var total int64
+	for i := 0; i < 2; i++ {
+		total += (<-results).UsageDeleted
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if total != 12 || f.count(t, `SELECT count(*) FROM robotelos_usage_events`) != 0 {
+		t.Fatalf("two passes deleted %d rows, want 12 once each", total)
+	}
+}
+
 func TestNewActivityRestartsTheRetentionClock(t *testing.T) {
 	f := newFixture(t, Config{})
 	st := postgres.New(pgtest.OpenDB(t, f.sch.App, 8))

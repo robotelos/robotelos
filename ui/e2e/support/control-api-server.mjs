@@ -16,7 +16,7 @@ const PERSONAL = "11111111-1111-4111-8111-111111111111";
 const ME = { userId: "u-alex", email: "alex@example.test", displayName: "Alex Example", activeAccountId: ACCOUNT };
 const ACCOUNTS = [
   { id: PERSONAL, name: "Alex Example", slug: "", isPersonalAccount: true, accountRole: "owner" },
-  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner" },
+  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner", permissions: ["invites.manage", "usage.read"] },
 ];
 
 // 25 agents: with a page size of 10 that is three pages. Odd numbers are team agents, even ones personal; every third is "testing".
@@ -96,6 +96,8 @@ const server = createServer((request, response) => {
   }
   if (url.pathname === "/api/v1/users/me") return send(200, ME);
   if (url.pathname === "/api/v1/accounts") return send(200, { accounts: ACCOUNTS });
+  // What the workspace has used of its allowance: 2,000 credits a month, 500 used. int64 arrives as a string.
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/usage`) return send(200, { accountId: ACCOUNT, allowanceCredits: "2000", usedCredits: 500, balanceCredits: 1500, overageCredits: 0, periodEnd: "2027-01-04T00:00:00Z", breakdown: [{ trafficClass: "live", member: "u1", credits: 300 }, { trafficClass: "test_playground", credits: 150 }, { trafficClass: "test_workflow", credits: 50 }] });
   if (url.pathname === `/api/v1/accounts/${ACCOUNT}/prompts`) return send(200, { prompts: [], total: 0, page: 1, pageSize: 10, pageCount: 1 });
   if (url.pathname === `/api/v1/accounts/${ACCOUNT}/agents`) return send(200, listAgents(url));
   const releasesOf = new RegExp(`^/api/v1/accounts/${ACCOUNT}/agents/([^/]+)/releases$`).exec(url.pathname);

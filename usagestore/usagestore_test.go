@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package usagestore
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func valid() Row {
+	return Row{SourceKey: "t/1/1", AccountID: "a", OccurredAt: time.Now(), Provider: "p", Model: "m", TrafficClass: TrafficLive, Status: StatusOK}
+}
+
+func TestARowThatCannotBeAttributedIsRefusedBeforeAnyWrite(t *testing.T) {
+	for name, mut := range map[string]func(*Row){
+		"no source key": func(r *Row) { r.SourceKey = "" },
+		"no account":    func(r *Row) { r.AccountID = "" },
+		"no time":       func(r *Row) { r.OccurredAt = time.Time{} },
+		"no provider":   func(r *Row) { r.Provider = "" },
+		"no model":      func(r *Row) { r.Model = "" },
+	} {
+		r := valid()
+		mut(&r)
+		if err := r.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := valid().validate(); err != nil {
+		t.Errorf("a complete row was refused: %v", err)
+	}
+}
+
+func TestConstructorsRefuseANilPool(t *testing.T) {
+	if _, err := NewWriter(nil); err == nil {
+		t.Error("NewWriter(nil) succeeded")
+	}
+	if _, err := NewReader(nil); err == nil {
+		t.Error("NewReader(nil) succeeded")
+	}
+}
+
+func TestBatchSizeIsBounded(t *testing.T) {
+	rd := &Reader{}
+	for _, n := range []int{0, -1, MaxBatch + 1} {
+		if _, err := rd.Unreported(context.Background(), n); err == nil {
+			t.Errorf("limit %d accepted", n)
+		}
+	}
+	if n, err := rd.MarkReported(context.Background(), nil); err != nil || n != 0 {
+		t.Errorf("marking nothing = %d, %v", n, err)
+	}
+}

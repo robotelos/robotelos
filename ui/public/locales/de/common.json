@@ -308,5 +308,33 @@
     "openFullComparePage": "Releases vergleichen"
   },
   "agents": "Agenten",
-  "new": "Neu"
+  "new": "Neu",
+  "usagePage": {
+    "pageTitle": "Nutzung",
+    "credits": "KI-Credits in diesem Monat",
+    "allowance": "Kontingent: {{credits}} Credits pro Monat",
+    "noAllowance": "Für diesen Arbeitsbereich ist kein Kontingent gesetzt. Die Nutzung wird angezeigt, nichts wird begrenzt.",
+    "used": "Verbraucht",
+    "left": "Übrig",
+    "over": "Über dem Kontingent",
+    "delay": "Die Zahlen folgen den Modellaufrufen mit einigen Sekunden bis zu einer Minute Verzögerung.",
+    "provisioning": "Dieser Arbeitsbereich wird für die Nutzungserfassung eingerichtet. Die Zahlen erscheinen in Kürze.",
+    "suspended": "Das Kontingent ist gesperrt: {{reason}}",
+    "exhausted": "Das Kontingent für diesen Monat ist aufgebraucht.",
+    "forbidden": "Nur Eigentümer und Maintainer sehen die Nutzung.",
+    "unavailable": "Der Nutzungsdienst ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.",
+    "loadError": "Die Nutzung konnte nicht geladen werden.",
+    "renews": "Erneuert sich am {{date}}",
+    "breakdown": "Wofür die Credits verbraucht wurden",
+    "trafficClass": "Art der Nutzung",
+    "member": "Mitglied",
+    "groups": {
+      "live": "Live",
+      "authoring": "Erstellung",
+      "control_plane": "Steuerungsebene",
+      "evaluation": "Evaluierung",
+      "testing": "Tests",
+      "other": "Sonstiges"
+    }
+  }
 }

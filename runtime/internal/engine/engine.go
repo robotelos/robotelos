@@ -263,6 +263,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 // process took the run over.
 func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 	var seen int64
+	originSet := false
 	for range 256 {
 		st, err := e.load(ctx, runID)
 		if err != nil {
@@ -271,6 +272,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 		}
 		if st.Epoch != epoch {
 			return nil // taken over
+		}
+		if !originSet { // one origin for the claim, so that its calls are numbered once
+			ctx, originSet = withRunUsageOrigin(ctx, &st), true
 		}
 		seen = st.FactSeq
 		progressed, err := e.step(ctx, &st)

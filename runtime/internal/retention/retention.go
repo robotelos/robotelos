@@ -35,6 +35,9 @@ type Config struct {
 	// queueing a second reply, and the receipt stops the retry before that.
 	// Default 31 days.
 	TurnTTL time.Duration
+	// UsageRetention is how long a usage row is kept after the call (ADR 0038, owner decision of 2026-12-04). Only a row that was
+	// reported to the control plane is ever deleted, however old. Default 396 days (13 months).
+	UsageRetention time.Duration
 	// Interval is the time between passes in Run. Default 1 minute.
 	Interval time.Duration
 	// LockTimeout bounds a wait for a row lock inside a pass. Default 5 s.
@@ -50,6 +53,9 @@ func (c *Config) setDefaults() error {
 	}
 	if c.TurnTTL <= 0 {
 		c.TurnTTL = c.ReceiptTTL + 24*time.Hour
+	}
+	if c.UsageRetention <= 0 {
+		c.UsageRetention = 396 * 24 * time.Hour
 	}
 	if c.Interval <= 0 {
 		c.Interval = time.Minute
@@ -69,6 +75,7 @@ type Result struct {
 	Purged          int   // conversations deleted
 	ReceiptsDeleted int64 // expired command receipts
 	TurnsDeleted    int64 // finished agent turns past their TTL
+	UsageDeleted    int64 // reported usage rows past the usage retention
 }
 
 // Purger runs the passes.
@@ -101,7 +108,7 @@ func (p *Purger) Run(ctx context.Context) error {
 		}
 		if res != (Result{}) {
 			p.log.Info("retention pass", "closed", res.Closed, "purged", res.Purged,
-				"receipts_deleted", res.ReceiptsDeleted, "turns_deleted", res.TurnsDeleted)
+				"receipts_deleted", res.ReceiptsDeleted, "turns_deleted", res.TurnsDeleted, "usage_deleted", res.UsageDeleted)
 		}
 		select {
 		case <-ctx.Done():
@@ -133,6 +140,13 @@ func (p *Purger) RunOnce(ctx context.Context) (Result, error) {
 		DELETE FROM robotelos_agent_turns WHERE ctid IN (
 			SELECT ctid FROM robotelos_agent_turns
 			WHERE status = 'DONE' AND updated_at < now() - make_interval(secs => $1) LIMIT $2)`, p.cfg.TurnTTL); err != nil {
+		errs = append(errs, err)
+	}
+	// A usage row that was not reported yet stays, however old: the control plane has not got it.
+	if res.UsageDeleted, err = p.sweep(ctx, "reported usage", `
+		DELETE FROM robotelos_usage_events WHERE ctid IN (
+			SELECT ctid FROM robotelos_usage_events
+			WHERE reported_at IS NOT NULL AND occurred_at < now() - make_interval(secs => $1) LIMIT $2)`, p.cfg.UsageRetention); err != nil {
 		errs = append(errs, err)
 	}
 	return res, errors.Join(errs...)

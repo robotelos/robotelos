@@ -132,6 +132,7 @@ const (
 	PermTestsManage        = permissions.PermTestsManage
 	PermChannelsRead       = permissions.PermChannelsRead
 	PermChannelsManage     = permissions.PermChannelsManage
+	PermUsageRead          = permissions.PermUsageRead
 )
 
 // Permissions lists the permission names used by the Control API.

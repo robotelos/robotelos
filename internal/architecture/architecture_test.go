@@ -41,6 +41,8 @@ var forbidden = map[string][]string{
 	"fleetlink": {"agent-sdk", "runtime", "harness", "protocol"},
 	// The release store is shared by the fleet agent (a separate module) and the engine's admission.
 	"releasestore": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The usage store is shared by the fleet agent (a separate module) and the data plane's model seam.
+	"usagestore": {"agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore"},
 	// The fault-injection toolkit knows nothing of the platform (and see the
 	// standard-library test below).
 	"faultkit": {"api", "agent-sdk", "runtime", "harness", "protocol"},

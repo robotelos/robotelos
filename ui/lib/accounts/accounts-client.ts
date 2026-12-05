@@ -46,6 +46,7 @@ function mapAccount(account: SdkAccount | undefined): ApiAccount {
     isPersonalAccount: account.isPersonalAccount,
     accountRole: account.accountRole,
     pictureUrl: account.pictureUrl,
+    permissions: account.permissions,
   };
 }
 
