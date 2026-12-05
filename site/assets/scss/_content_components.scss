@@ -1256,6 +1256,50 @@ $mk-rule-strong: rgba(165, 180, 252, 0.45);
   &--planned .page-maturity__badge { background: rgba(101, 88, 211, 0.2); color: #c7d2fe; }
 }
 
+// Let readers open a documentation page in their preferred AI assistant.
+.robotelos-docs .docs-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 13px;
+
+  &__label { margin-right: 2px; color: #94a3b8; }
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 3px 10px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 7px;
+    background: rgba(15, 23, 42, 0.32);
+    color: #cbd5e1;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--robotelos-periwinkle);
+      background: rgba(165, 180, 252, 0.1);
+      color: #f1f5f9;
+      text-decoration: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--robotelos-periwinkle);
+      outline-offset: 2px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    a { transition: none; }
+  }
+}
+
 // Diagrams keep their size on a narrow screen and scroll sideways, because the labels
 // are unreadable when an 800-unit drawing is squeezed into 360 pixels.
 @media (max-width: 640px) {
