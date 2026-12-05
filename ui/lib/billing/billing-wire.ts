@@ -148,3 +148,67 @@ export function timingFromChoice(choice: TimingChoice): 'CHANGE_TIMING_NOW' | 'C
   if (choice === 'period_end') return 'CHANGE_TIMING_PERIOD_END';
   throw new Error(`unknown timing ${String(choice)}`);
 }
+
+export interface ApiInvoiceLine {
+  name?: string;
+  quantity?: string;
+  total?: string;
+}
+
+export interface ApiInvoice {
+  id?: string;
+  number?: string;
+  status?: string;
+  currency?: string;
+  periodFrom?: string;
+  periodTo?: string;
+  total?: string;
+  preview?: boolean;
+  lines?: ApiInvoiceLine[];
+}
+
+export interface ApiInvoiceList {
+  invoices?: ApiInvoice[];
+}
+
+/** ok: settled. open: issued or in progress. attention: late or not collectable. muted: void or still collecting. */
+export type InvoiceTone = 'ok' | 'open' | 'attention' | 'muted';
+
+export interface InvoiceView {
+  id: string;
+  number: string;
+  status: string;
+  tone: InvoiceTone;
+  currency: string;
+  total: string;
+  periodFrom: string;
+  periodTo: string;
+  /** True for the bill preview: its figures follow the usage and are not final. */
+  preview: boolean;
+  final: boolean;
+  lines: { name: string; quantity: string; total: string }[];
+}
+
+function toneOf(status: string): InvoiceTone {
+  if (status === 'paid') return 'ok';
+  if (status === 'overdue' || status === 'uncollectible') return 'attention';
+  if (status === 'void' || status === 'gathering') return 'muted';
+  return 'open';
+}
+
+/** The invoices as the page lists them: the order of the service (preview first, then newest first). */
+export function toInvoicesView(list: ApiInvoiceList): InvoiceView[] {
+  return (list.invoices ?? []).map((i) => ({
+    id: i.id ?? '',
+    number: i.number ?? '',
+    status: i.status ?? '',
+    tone: toneOf(i.status ?? ''),
+    currency: i.currency ?? '',
+    total: i.total || '0',
+    periodFrom: i.periodFrom ?? '',
+    periodTo: i.periodTo ?? '',
+    preview: !!i.preview,
+    final: !i.preview,
+    lines: (i.lines ?? []).map((l) => ({ name: l.name ?? '', quantity: l.quantity ?? '', total: l.total || '0' })),
+  }));
+}

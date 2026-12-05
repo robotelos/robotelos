@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
@@ -23,7 +23,7 @@ func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
 type svcFixture struct {
 	s     *stack.Stack
 	tn    stack.Tenant
-	meter *usagetest.Meter
+	meter *meteringtest.Meter
 	svc   *usage.Service
 	admin string
 }
@@ -33,7 +33,7 @@ func newSvc(t *testing.T) *svcFixture {
 	s := stack.New(t)
 	tn := s.NewTenant()
 	admin := s.Env.NewAccount().Owner.ID
-	m := usagetest.New()
+	m := meteringtest.NewMeter()
 	svc, err := usage.NewService(s.Env.App, s.Env.Control, m, func(id string) bool { return id == admin })
 	if err != nil {
 		t.Fatal(err)

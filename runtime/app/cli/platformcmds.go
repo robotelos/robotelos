@@ -107,6 +107,7 @@ var platformCommandForMethod = map[string]string{
 	"PlanAdmin/ArchivePlan":                   "plan archive",
 	"PlanAdmin/CreatePlanVersion":             "plan new-version",
 	"Billing/GetPlanPage":                     "get billing",
+	"Billing/ListInvoices":                    "get invoices",
 	"Billing/Subscribe":                       "billing subscribe",
 	"Billing/ChangePlan":                      "billing change",
 	"Billing/CancelSubscription":              "billing cancel",

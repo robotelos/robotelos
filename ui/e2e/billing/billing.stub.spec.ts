@@ -74,3 +74,17 @@ test("a role without billing.read has no Plan entry in the menu", async ({ page 
   await expect(page.getByRole("link", { name: "Members" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Plan" })).toHaveCount(0);
 });
+
+test("the invoices card shows the bill preview as not final, then the past invoices", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/billing`);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("data-preview", "true");
+  await expect(rows.first()).toContainText("Current period");
+  await expect(rows.first()).toContainText("€61.50");
+  await expect(page.getByTestId("invoice-preview-note")).toContainText("not final");
+  await expect(page.getByTestId("invoice-line")).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("INV-0001");
+  await expect(rows.nth(1)).toHaveAttribute("data-tone", "ok");
+});

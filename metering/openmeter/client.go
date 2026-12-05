@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package openmeter is the only package that knows OpenMeter's HTTP API (ADR 0038). It implements usage.Meter with a small
+// Package openmeter is the only package that knows OpenMeter's HTTP API (ADR 0038). It implements metering.Meter with a small
 // net/http client for the calls the first slice uses: batch ingest, meters, features, customers, entitlements, grants and the
 // entitlement value. The self-hosted API needs no key and has no tenant isolation: reach it from the control plane only.
 //
@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/metering"
 )
 
 // Client talks to one OpenMeter.
@@ -30,7 +30,7 @@ type Client struct {
 	http *http.Client
 }
 
-var _ usage.Meter = (*Client)(nil)
+var _ metering.Meter = (*Client)(nil)
 
 // New returns a client for the OpenMeter at baseURL (for example http://openmeter:8888). A nil httpClient selects one with a
 // 10 second timeout.
@@ -64,15 +64,15 @@ func (c *Client) do(ctx context.Context, method, path, contentType string, body,
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %s %s: %w", usage.ErrUnavailable, method, path, err)
+		return fmt.Errorf("%w: %s %s: %w", metering.ErrUnavailable, method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("%w: %s %s", usage.ErrNotFound, method, path)
+		return fmt.Errorf("%w: %s %s", metering.ErrNotFound, method, path)
 	case resp.StatusCode >= 500:
-		return fmt.Errorf("%w: %s %s answered %d", usage.ErrUnavailable, method, path, resp.StatusCode)
+		return fmt.Errorf("%w: %s %s answered %d", metering.ErrUnavailable, method, path, resp.StatusCode)
 	case resp.StatusCode >= 400:
 		return &StatusError{Method: method, Path: path, Status: resp.StatusCode, Body: truncate(string(raw), 300)}
 	}
@@ -95,9 +95,9 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("openmeter: %s %s answered %d: %s", e.Method, e.Path, e.Status, e.Body)
 }
 
-// Is reports a refusal of the request itself (400, 413, 422) as usage.ErrRejected.
+// Is reports a refusal of the request itself (400, 413, 422) as metering.ErrRejected.
 func (e *StatusError) Is(target error) bool {
-	return target == usage.ErrRejected && (e.Status == http.StatusBadRequest || e.Status == http.StatusRequestEntityTooLarge || e.Status == http.StatusUnprocessableEntity)
+	return target == metering.ErrRejected && (e.Status == http.StatusBadRequest || e.Status == http.StatusRequestEntityTooLarge || e.Status == http.StatusUnprocessableEntity)
 }
 
 func truncate(s string, n int) string {
@@ -115,14 +115,14 @@ func isConflict(err error) bool {
 const jsonType = "application/json"
 
 // Ingest sends the events in one batch. A 204 means accepted, not yet counted: the meter's sink commits in batches.
-func (c *Client) Ingest(ctx context.Context, events []usage.Event) error {
+func (c *Client) Ingest(ctx context.Context, events []metering.Event) error {
 	if len(events) == 0 {
 		return nil
 	}
 	batch := make([]map[string]any, len(events))
 	for i, e := range events {
 		batch[i] = map[string]any{
-			"specversion": "1.0", "id": e.ID, "source": usage.EventSource, "type": usage.EventType,
+			"specversion": "1.0", "id": e.ID, "source": metering.EventSource, "type": metering.EventType,
 			"subject": e.Subject, "time": e.Time.UTC().Format(time.RFC3339Nano), "data": e.Data,
 		}
 	}
@@ -131,7 +131,7 @@ func (c *Client) Ingest(ctx context.Context, events []usage.Event) error {
 }
 
 // EnsureMeter creates the meter, or leaves the one that exists.
-func (c *Client) EnsureMeter(ctx context.Context, def usage.MeterDef) error {
+func (c *Client) EnsureMeter(ctx context.Context, def metering.MeterDef) error {
 	err := c.do(ctx, http.MethodPost, "/api/v1/meters", jsonType, map[string]any{
 		"slug": def.Slug, "name": def.Name, "eventType": def.EventType, "aggregation": "SUM",
 		"valueProperty": def.ValueProperty, "groupBy": def.GroupBy,
@@ -143,7 +143,7 @@ func (c *Client) EnsureMeter(ctx context.Context, def usage.MeterDef) error {
 }
 
 // Definition reads a meter as OpenMeter holds it.
-func (c *Client) Definition(ctx context.Context, slug string) (usage.MeterDef, error) {
+func (c *Client) Definition(ctx context.Context, slug string) (metering.MeterDef, error) {
 	var out struct {
 		Slug          string            `json:"slug"`
 		Name          string            `json:"name"`
@@ -152,13 +152,13 @@ func (c *Client) Definition(ctx context.Context, slug string) (usage.MeterDef, e
 		GroupBy       map[string]string `json:"groupBy"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v1/meters/"+url.PathEscape(slug), "", nil, &out); err != nil {
-		return usage.MeterDef{}, err
+		return metering.MeterDef{}, err
 	}
-	return usage.MeterDef{Slug: out.Slug, Name: out.Name, EventType: out.EventType, ValueProperty: out.ValueProperty, GroupBy: out.GroupBy}, nil
+	return metering.MeterDef{Slug: out.Slug, Name: out.Name, EventType: out.EventType, ValueProperty: out.ValueProperty, GroupBy: out.GroupBy}, nil
 }
 
 // EnsureFeature creates the feature, or leaves the one that exists.
-func (c *Client) EnsureFeature(ctx context.Context, def usage.FeatureDef) error {
+func (c *Client) EnsureFeature(ctx context.Context, def metering.FeatureDef) error {
 	err := c.do(ctx, http.MethodPost, "/api/v1/features", jsonType, map[string]any{
 		"key": def.Key, "name": def.Name, "meterSlug": def.MeterSlug,
 	}, nil)
@@ -200,7 +200,7 @@ func (c *Client) EnsureEntitlement(ctx context.Context, customerKey, featureKey 
 }
 
 // CreateGrant issues credits to the entitlement and returns the grant's id.
-func (c *Client) CreateGrant(ctx context.Context, customerKey, featureKey string, g usage.Grant) (string, error) {
+func (c *Client) CreateGrant(ctx context.Context, customerKey, featureKey string, g metering.Grant) (string, error) {
 	var out struct {
 		ID string `json:"id"`
 	}
@@ -223,7 +223,7 @@ func (c *Client) CreateGrant(ctx context.Context, customerKey, featureKey string
 func managedByPlan(err error) error {
 	var se *StatusError
 	if errors.As(err, &se) && se.Status == http.StatusForbidden && strings.Contains(se.Body, "managed by subscription") {
-		return fmt.Errorf("%w: %w", usage.ErrManagedByPlan, err)
+		return fmt.Errorf("%w: %w", metering.ErrManagedByPlan, err)
 	}
 	return err
 }
@@ -232,8 +232,8 @@ func managedByPlan(err error) error {
 const grantKeyMetadata = "robotelos_key"
 
 // ListGrants returns the grants of the entitlement, voided ones included, oldest first.
-func (c *Client) ListGrants(ctx context.Context, customerKey, featureKey string) ([]usage.GrantInfo, error) {
-	var all []usage.GrantInfo
+func (c *Client) ListGrants(ctx context.Context, customerKey, featureKey string) ([]metering.GrantInfo, error) {
+	var all []metering.GrantInfo
 	for page := 1; ; page++ {
 		var out struct {
 			Items []struct {
@@ -249,7 +249,7 @@ func (c *Client) ListGrants(ctx context.Context, customerKey, featureKey string)
 			return nil, err
 		}
 		for _, it := range out.Items {
-			all = append(all, usage.GrantInfo{ID: it.ID, Amount: it.Amount, Key: it.Metadata[grantKeyMetadata], Voided: it.VoidedAt != nil})
+			all = append(all, metering.GrantInfo{ID: it.ID, Amount: it.Amount, Key: it.Metadata[grantKeyMetadata], Voided: it.VoidedAt != nil})
 		}
 		if len(out.Items) == 0 || len(all) >= out.TotalCount {
 			return all, nil
@@ -261,14 +261,14 @@ func (c *Client) ListGrants(ctx context.Context, customerKey, featureKey string)
 func (c *Client) VoidGrant(ctx context.Context, grantID string) error {
 	err := managedByPlan(c.do(ctx, http.MethodDelete, "/api/v1/grants/"+url.PathEscape(grantID), "", nil, nil))
 	var se *StatusError
-	if errors.Is(err, usage.ErrNotFound) || (errors.As(err, &se) && strings.Contains(se.Body, "already voided")) {
+	if errors.Is(err, metering.ErrNotFound) || (errors.As(err, &se) && strings.Contains(se.Body, "already voided")) {
 		return nil // voiding a voided grant is not an error
 	}
 	return err
 }
 
 // Value reads the entitlement's balance, usage and overage. A figure reflects the events the meter has processed.
-func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (usage.Value, error) {
+func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (metering.Value, error) {
 	var out struct {
 		HasAccess                 bool    `json:"hasAccess"`
 		Balance                   float64 `json:"balance"`
@@ -277,9 +277,9 @@ func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (usa
 		TotalAvailableGrantAmount float64 `json:"totalAvailableGrantAmount"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v2/customers/"+url.PathEscape(customerKey)+"/entitlements/"+url.PathEscape(featureKey)+"/value", "", nil, &out); err != nil {
-		return usage.Value{}, err
+		return metering.Value{}, err
 	}
-	v := usage.Value{Balance: out.Balance, Usage: out.Usage, Overage: out.Overage, Granted: out.TotalAvailableGrantAmount, HasAccess: out.HasAccess}
+	v := metering.Value{Balance: out.Balance, Usage: out.Usage, Overage: out.Overage, Granted: out.TotalAvailableGrantAmount, HasAccess: out.HasAccess}
 	// The value does not name the period; the entitlement does.
 	var ent struct {
 		CurrentUsagePeriod struct {
@@ -288,7 +288,7 @@ func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (usa
 		} `json:"currentUsagePeriod"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v2/customers/"+url.PathEscape(customerKey)+"/entitlements/"+url.PathEscape(featureKey), "", nil, &ent); err != nil {
-		return usage.Value{}, err
+		return metering.Value{}, err
 	}
 	v.PeriodStart, v.PeriodEnd = ent.CurrentUsagePeriod.From, ent.CurrentUsagePeriod.To
 	return v, nil
@@ -296,7 +296,7 @@ func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (usa
 
 // Query sums the meter's value of one subject between from and to, grouped by the properties. The meter answers in windows;
 // they are summed per group here.
-func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, groupBy []string) ([]usage.Slice, error) {
+func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, groupBy []string) ([]metering.Slice, error) {
 	q := url.Values{}
 	q.Set("subject", subject)
 	q.Set("from", from.UTC().Format(time.RFC3339))
@@ -310,11 +310,11 @@ func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, 
 			Value   float64            `json:"value"`
 		} `json:"data"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v1/meters/"+url.PathEscape(usage.MeterCredit)+"/query?"+q.Encode(), "", nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v1/meters/"+url.PathEscape(metering.MeterCredit)+"/query?"+q.Encode(), "", nil, &out); err != nil {
 		return nil, err
 	}
 	index := map[string]int{}
-	var slices []usage.Slice
+	var slices []metering.Slice
 	for _, d := range out.Data {
 		group := map[string]string{}
 		var kb strings.Builder
@@ -332,7 +332,7 @@ func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, 
 			continue
 		}
 		index[key] = len(slices)
-		slices = append(slices, usage.Slice{Group: group, Value: d.Value})
+		slices = append(slices, metering.Slice{Group: group, Value: d.Value})
 	}
 	return slices, nil
 }

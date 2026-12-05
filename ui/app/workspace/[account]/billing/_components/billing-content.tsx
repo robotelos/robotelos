@@ -16,8 +16,9 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '~/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
-import { cancelSubscription, changePlan, getPlanPage, subscribe } from '~/lib/billing/billing-client';
-import { formatMoney, type PlanOptionView, type PlanPageView, type TimingChoice, toPlanPageView } from '~/lib/billing/billing-wire';
+import { cancelSubscription, changePlan, getPlanPage, listInvoices, subscribe } from '~/lib/billing/billing-client';
+import { formatMoney, type InvoiceView, type PlanOptionView, type PlanPageView, type TimingChoice, toInvoicesView, toPlanPageView } from '~/lib/billing/billing-wire';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { formatCredits, formatDate } from '~/lib/usage/usage-wire';
 
 type Action = { kind: 'choose'; option: PlanOptionView } | { kind: 'cancel' };
@@ -77,6 +78,7 @@ export function BillingContent({ accountId }: { accountId: string }) {
           <OptionCard key={`${o.key}/${o.version}`} option={o} locale={locale} canManage={v.canManage} onChoose={() => setAction({ kind: 'choose', option: o })} />
         ))}
       </div>
+      <InvoicesCard accountId={accountId} locale={locale} />
       {action ? <ActionDialog accountId={accountId} view={v} action={action} locale={locale} onClose={() => setAction(null)} onDone={done} /> : null}
     </div>
   );
@@ -259,5 +261,95 @@ function ActionDialog({ accountId, view, action, locale, onClose, onDone }: { ac
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// The bill preview and the past invoices. The preview is the invoice that is still collecting this period: its figures follow the
+// usage and are not final. A workspace without a billing app configured sees a note instead.
+function InvoicesCard({ accountId, locale }: { accountId: string; locale: string }) {
+  const invoices = useQuery({ queryKey: ['billing-invoices', accountId], queryFn: async () => toInvoicesView(await listInvoices(accountId)), retry: false });
+  if (invoices.isLoading) return <Loading />;
+  if (invoices.isError || !invoices.data) {
+    const status = invoices.error instanceof ControlApiError ? invoices.error.status : 0;
+    return (
+      <Alert data-test="invoices-error">
+        <AlertDescription>
+          <Trans i18nKey={status === 400 ? 'common:billingPage.invoicesNotConfigured' : 'common:billingPage.invoicesError'} />
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Card data-test="billing-invoices">
+      <CardHeader>
+        <CardTitle>
+          <Trans i18nKey="common:billingPage.invoices" />
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {invoices.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-test="invoices-empty">
+            <Trans i18nKey="common:billingPage.noInvoices" />
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>
+                  <Trans i18nKey="common:billingPage.invoiceNumber" />
+                </TableHead>
+                <TableHead>
+                  <Trans i18nKey="common:billingPage.invoicePeriod" />
+                </TableHead>
+                <TableHead>
+                  <Trans i18nKey="common:billingPage.invoiceStatus" />
+                </TableHead>
+                <TableHead className="text-right">
+                  <Trans i18nKey="common:billingPage.invoiceTotal" />
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {invoices.data.map((i) => (
+                <InvoiceRows key={i.id} invoice={i} locale={locale} />
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function InvoiceRows({ invoice: i, locale }: { invoice: InvoiceView; locale: string }) {
+  return (
+    <>
+      <TableRow data-test="invoice-row" data-preview={i.preview} data-tone={i.tone}>
+        <TableCell className="font-medium">{i.preview ? <Trans i18nKey="common:billingPage.preview" /> : i.number}</TableCell>
+        <TableCell className="text-muted-foreground">
+          {formatDate(i.periodFrom, locale)} – {formatDate(i.periodTo, locale)}
+        </TableCell>
+        <TableCell>
+          <Badge variant={i.tone === 'attention' ? 'destructive' : 'secondary'}>{i.status}</Badge>
+        </TableCell>
+        <TableCell className="text-right tabular-nums">{formatMoney(i.total, i.currency, locale)}</TableCell>
+      </TableRow>
+      {i.lines.map((l, n) => (
+        <TableRow key={n} data-test="invoice-line" className="text-sm text-muted-foreground">
+          <TableCell colSpan={2} className="pl-8">
+            {l.name} ×{l.quantity}
+          </TableCell>
+          <TableCell />
+          <TableCell className="text-right tabular-nums">{formatMoney(l.total, i.currency, locale)}</TableCell>
+        </TableRow>
+      ))}
+      {i.preview ? (
+        <TableRow data-test="invoice-preview-note">
+          <TableCell colSpan={4} className="text-sm text-muted-foreground">
+            <Trans i18nKey="common:billingPage.previewNote" />
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </>
   );
 }

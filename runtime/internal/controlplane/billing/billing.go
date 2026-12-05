@@ -9,56 +9,37 @@ package billing
 import (
 	"context"
 	"errors"
-	"regexp"
-	"time"
 
+	"github.com/robotelos/robotelos/metering"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 )
 
-// The states of a plan version. A draft is edited, an active version is what accounts subscribe to and is never
-// edited, and an archived one takes no new subscription.
+// The words of plans, subscriptions and invoices are defined in the public SDK, package metering. They are repeated here as aliases
+// so that the control plane's own code reads as it did; they are the same types, values and errors.
 const (
-	StatusDraft     = "draft"
-	StatusActive    = "active"
-	StatusScheduled = "scheduled"
-	StatusArchived  = "archived"
+	StatusDraft           = metering.StatusDraft
+	StatusActive          = metering.StatusActive
+	StatusScheduled       = metering.StatusScheduled
+	StatusArchived        = metering.StatusArchived
+	TimingNow             = metering.TimingNow
+	TimingPeriodEnd       = metering.TimingPeriodEnd
+	SubscriptionActive    = metering.SubscriptionActive
+	SubscriptionScheduled = metering.SubscriptionScheduled
+	StatusGathering       = metering.StatusGathering
 )
 
-// Plan is one version of a plan. It has a monthly base fee, a number of credits included each month, and an optional
-// price per credit beyond them. Every account of a plan pays in the plan's currency.
-type Plan struct {
-	Key         string
-	Name        string
-	Description string
-	// Currency is an ISO 4217 code such as EUR. There is no default: the platform administrator chooses it.
-	Currency string
-	Version  int
-	Status   string
-	// BaseFee is the price per month as a decimal string; "" or "0" is a plan with no fee.
-	BaseFee string
-	// IncludedCredits is the allowance each month the plan grants.
-	IncludedCredits int64
-	// CreditPrice is the price of one credit beyond the included ones as a decimal string; "" means usage beyond the
-	// allowance is not charged (the account is stopped or only shown the overage, as the hard-stop slice decides).
-	CreditPrice string
-	UpdatedAt   time.Time
-}
+type (
+	Plan              = metering.Plan
+	Catalog           = metering.Catalog
+	Subscription      = metering.Subscription
+	SubscriptionStore = metering.SubscriptionStore
+	Invoice           = metering.Invoice
+	InvoiceLine       = metering.InvoiceLine
+	InvoiceStore      = metering.InvoiceStore
+)
 
-// Catalog is the plan store. Plans are addressed by key and version; version 0 on a read means the latest.
-type Catalog interface {
-	ListPlans(ctx context.Context) ([]Plan, error)
-	GetPlan(ctx context.Context, key string, version int) (Plan, error)
-	CreatePlan(ctx context.Context, p Plan) (Plan, error)
-	// UpdatePlan changes a draft (p.Key and p.Version identify it).
-	UpdatePlan(ctx context.Context, p Plan) (Plan, error)
-	PublishPlan(ctx context.Context, key string, version int) (Plan, error)
-	ArchivePlan(ctx context.Context, key string, version int) (Plan, error)
-	// NewVersion creates a draft that copies the latest version of the plan.
-	NewVersion(ctx context.Context, key string) (Plan, error)
-}
-
-// ErrUnavailable means the catalog could not be reached. The caller shows an error and does not guess.
-var ErrUnavailable = errors.New("billing: the plan catalog is unavailable")
+// ErrUnavailable means the metering service could not be reached. The caller shows an error and does not guess.
+var ErrUnavailable = metering.ErrUnavailable
 
 // Service checks who may manage plans and what a valid plan is before the catalog is called.
 type Service struct {
@@ -77,31 +58,6 @@ func NewService(c Catalog, isAdmin func(string) bool) (*Service, error) {
 func (s *Service) requireAdmin(userID string) error {
 	if userID == "" || !s.isAdmin(userID) {
 		return core.Errorf(core.ErrForbidden, "only a platform administrator may do this")
-	}
-	return nil
-}
-
-var (
-	keyPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
-	decimalPattern  = regexp.MustCompile(`^\d{1,12}(\.\d{1,10})?$`)
-)
-
-// Validate says why a plan cannot be stored; the result wraps core.ErrInvalid.
-func (p Plan) Validate() error {
-	switch {
-	case !keyPattern.MatchString(p.Key):
-		return core.Errorf(core.ErrInvalid, "the plan key must be lower case letters, digits, - and _, up to 63 characters")
-	case p.Name == "":
-		return core.Errorf(core.ErrInvalid, "the plan needs a name")
-	case !currencyPattern.MatchString(p.Currency):
-		return core.Errorf(core.ErrInvalid, "the currency must be an ISO 4217 code in capitals, such as EUR")
-	case p.IncludedCredits < 0:
-		return core.Errorf(core.ErrInvalid, "the included credits cannot be negative")
-	case p.BaseFee != "" && !decimalPattern.MatchString(p.BaseFee):
-		return core.Errorf(core.ErrInvalid, "the base fee must be a decimal number of at least zero, such as 49 or 49.90")
-	case p.CreditPrice != "" && !decimalPattern.MatchString(p.CreditPrice):
-		return core.Errorf(core.ErrInvalid, "the credit price must be a decimal number of at least zero, such as 0.0002")
 	}
 	return nil
 }

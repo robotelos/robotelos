@@ -3,7 +3,7 @@
 
 import { createClient, unwrap } from '@robotelos/control-api';
 
-import { type ApiPlanPage, type ApiSubscription, type TimingChoice, timingFromChoice } from './billing-wire';
+import { type ApiInvoiceList, type ApiPlanPage, type ApiSubscription, type TimingChoice, timingFromChoice } from './billing-wire';
 
 // The Billing service of the Control API, called from the browser through the Next.js proxy, which carries the session cookie.
 
@@ -42,4 +42,9 @@ export async function changePlan(accountId: string, planKey: string, planVersion
 /** Ends the plan now or at the end of the period. */
 export async function cancelSubscription(accountId: string, when: TimingChoice, basedOnSubscriptionId: string): Promise<void> {
   unwrap(await client().POST('/api/v1/accounts/{accountId}/billing/subscription/cancel', { params: { path: { accountId } }, body: { timing: timingFromChoice(when), basedOnSubscriptionId } }));
+}
+
+/** The bill preview and the past invoices, at most 24. A 403 means the caller lacks billing.read; a 400 means no billing app is configured. */
+export async function listInvoices(accountId: string): Promise<ApiInvoiceList> {
+  return unwrap(await client().GET('/api/v1/accounts/{accountId}/billing/invoices', { params: { path: { accountId } } }));
 }

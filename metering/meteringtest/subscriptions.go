@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package billingtest
+package meteringtest
 
 import (
 	"context"
@@ -10,15 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+	"github.com/robotelos/robotelos/metering"
 )
 
-// Subscriptions implements billing.SubscriptionStore in memory with the rules of the metering service: one active subscription
+// Subscriptions implements metering.SubscriptionStore in memory with the rules of the metering service: one active subscription
 // per customer, a change at the period end is scheduled, and a customer with a standalone entitlement cannot subscribe.
 type Subscriptions struct {
 	mu         sync.Mutex
-	subs       map[string][]billing.Subscription
+	subs       map[string][]metering.Subscription
 	standalone map[string]bool
 	seq        int
 	calls      int
@@ -26,11 +25,11 @@ type Subscriptions struct {
 	failRead   error
 }
 
-var _ billing.SubscriptionStore = (*Subscriptions)(nil)
+var _ metering.SubscriptionStore = (*Subscriptions)(nil)
 
 // NewSubscriptions returns an empty store.
 func NewSubscriptions() *Subscriptions {
-	return &Subscriptions{subs: map[string][]billing.Subscription{}, standalone: map[string]bool{}}
+	return &Subscriptions{subs: map[string][]metering.Subscription{}, standalone: map[string]bool{}}
 }
 
 // Calls is how many calls reached the store.
@@ -59,44 +58,44 @@ func (s *Subscriptions) Standalone(accountID string) bool {
 }
 
 // Current returns the active subscription of a customer, for tests.
-func (s *Subscriptions) Current(_ context.Context, customerKey string) (billing.Subscription, bool, error) {
+func (s *Subscriptions) Current(_ context.Context, customerKey string) (metering.Subscription, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, x := range s.subs[customerKey] {
-		if x.Status == billing.SubscriptionActive {
+		if x.Status == metering.SubscriptionActive {
 			return x, true, nil
 		}
 	}
-	return billing.Subscription{}, false, nil
+	return metering.Subscription{}, false, nil
 }
 
-func (s *Subscriptions) List(_ context.Context, customerKey string) ([]billing.Subscription, error) {
+func (s *Subscriptions) List(_ context.Context, customerKey string) ([]metering.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.failRead != nil {
 		return nil, s.failRead
 	}
-	return append([]billing.Subscription{}, s.subs[customerKey]...), nil
+	return append([]metering.Subscription{}, s.subs[customerKey]...), nil
 }
 
 func (s *Subscriptions) next() string { s.seq++; return fmt.Sprintf("sub-%d", s.seq) }
 
-func (s *Subscriptions) Subscribe(_ context.Context, customerKey, planKey string, version int) (billing.Subscription, error) {
+func (s *Subscriptions) Subscribe(_ context.Context, customerKey, planKey string, version int) (metering.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.failSub != nil {
-		return billing.Subscription{}, s.failSub
+		return metering.Subscription{}, s.failSub
 	}
 	if s.standalone[customerKey] {
-		return billing.Subscription{}, core.Errorf(core.ErrConflict, "an entitlement exists for the feature")
+		return metering.Subscription{}, metering.Errorf(metering.ErrConflict, "an entitlement exists for the feature")
 	}
 	if len(s.subs[customerKey]) > 0 {
-		return billing.Subscription{}, core.Errorf(core.ErrConflict, "only one subscription at a time")
+		return metering.Subscription{}, metering.Errorf(metering.ErrConflict, "only one subscription at a time")
 	}
-	sub := billing.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, Status: billing.SubscriptionActive, ActiveFrom: time.Now()}
-	s.subs[customerKey] = []billing.Subscription{sub}
+	sub := metering.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, Status: metering.SubscriptionActive, ActiveFrom: time.Now()}
+	s.subs[customerKey] = []metering.Subscription{sub}
 	return sub, nil
 }
 
@@ -111,21 +110,21 @@ func (s *Subscriptions) find(id string) (string, int, bool) {
 	return "", 0, false
 }
 
-func (s *Subscriptions) Change(_ context.Context, id, planKey string, version int, timing string) (billing.Subscription, error) {
+func (s *Subscriptions) Change(_ context.Context, id, planKey string, version int, timing string) (metering.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	k, i, ok := s.find(id)
 	if !ok {
-		return billing.Subscription{}, core.Errorf(core.ErrNotFound, "no subscription %q", id)
+		return metering.Subscription{}, metering.Errorf(metering.ErrNotFound, "no subscription %q", id)
 	}
-	n := billing.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, ActiveFrom: time.Now()}
-	if timing == billing.TimingNow {
-		n.Status = billing.SubscriptionActive
-		s.subs[k] = []billing.Subscription{n}
+	n := metering.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, ActiveFrom: time.Now()}
+	if timing == metering.TimingNow {
+		n.Status = metering.SubscriptionActive
+		s.subs[k] = []metering.Subscription{n}
 		return n, nil
 	}
-	n.Status = billing.SubscriptionScheduled
+	n.Status = metering.SubscriptionScheduled
 	s.subs[k][i].ActiveTo = time.Now().Add(24 * time.Hour)
 	s.subs[k] = append(s.subs[k], n)
 	return n, nil
@@ -137,9 +136,9 @@ func (s *Subscriptions) Cancel(_ context.Context, id, timing string) error {
 	s.calls++
 	k, i, ok := s.find(id)
 	if !ok {
-		return core.Errorf(core.ErrNotFound, "no subscription %q", id)
+		return metering.Errorf(metering.ErrNotFound, "no subscription %q", id)
 	}
-	if timing == billing.TimingNow {
+	if timing == metering.TimingNow {
 		s.subs[k] = append(s.subs[k][:i], s.subs[k][i+1:]...)
 		return nil
 	}
@@ -161,7 +160,7 @@ func (s *Subscriptions) RestoreStandalone(_ context.Context, customerKey string)
 	defer s.mu.Unlock()
 	s.calls++
 	if !strings.HasPrefix(customerKey, "acct:") {
-		return core.Errorf(core.ErrInvalid, "not an account customer")
+		return metering.Errorf(metering.ErrInvalid, "not an account customer")
 	}
 	s.standalone[customerKey] = true
 	return nil

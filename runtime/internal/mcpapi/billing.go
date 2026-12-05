@@ -20,6 +20,10 @@ type getPlanPageToolInput struct {
 	AccountID string `json:"account_id" jsonschema:"the account ID"`
 }
 
+type listInvoicesToolInput struct {
+	AccountID string `json:"account_id" jsonschema:"the account ID"`
+}
+
 type subscribePlanToolInput struct {
 	AccountID   string `json:"account_id" jsonschema:"the account ID"`
 	PlanKey     string `json:"plan_key" jsonschema:"the plan key, as listed by get_plan_page"`
@@ -58,6 +62,9 @@ func addBillingTools(server *mcp.Server, client controlplanev1.BillingClient, lo
 	changing := &mcp.ToolAnnotations{}
 	add(server, client, logger, AuthoringToolForMethod["Billing/GetPlanPage"], "Show the plan of the account, a change scheduled for the end of the period, and every plan it could be on with what moving there changes in fee and credits, and why a plan is not selectable. Reading needs billing.read (owners, maintainers). The subscription id it returns is the one change_plan and cancel_subscription must name.", readonly, func(ctx context.Context, c controlplanev1.BillingClient, in getPlanPageToolInput) (*controlplanev1.PlanPage, error) {
 		return c.GetPlanPage(ctx, &controlplanev1.GetPlanPageRequest{AccountId: in.AccountID})
+	})
+	add(server, client, logger, AuthoringToolForMethod["Billing/ListInvoices"], "List the invoices of the account: the bill preview first (preview true, not final), then past invoices newest first, at most 24, each with its lines. Needs billing.read (owners, maintainers).", readonly, func(ctx context.Context, c controlplanev1.BillingClient, in listInvoicesToolInput) (*controlplanev1.ListInvoicesResponse, error) {
+		return c.ListInvoices(ctx, &controlplanev1.ListInvoicesRequest{AccountId: in.AccountID})
 	})
 	add(server, client, logger, AuthoringToolForMethod["Billing/Subscribe"], "Put an account that has no plan on an active plan version; the allowance set outside a plan is replaced by the plan's credits. Needs billing.manage (owners only).", changing, func(ctx context.Context, c controlplanev1.BillingClient, in subscribePlanToolInput) (*controlplanev1.Subscription, error) {
 		return c.Subscribe(ctx, &controlplanev1.SubscribeRequest{AccountId: in.AccountID, PlanKey: in.PlanKey, PlanVersion: in.PlanVersion})

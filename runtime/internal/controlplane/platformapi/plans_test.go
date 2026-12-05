@@ -324,3 +324,21 @@ func TestThePlanPageIsServedOverRESTToo(t *testing.T) {
 		t.Fatalf("REST = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestAnOwnerSeesTheBillPreviewFirstAndAMaintainerToo(t *testing.T) {
+	a := newAPI(t)
+	acct := a.tn.Account.ID
+	for _, who := range []string{a.tn.Owner.UserID, a.tn.Maintainer.UserID} {
+		got, err := a.billing.ListInvoices(as(who), &controlplanev1.ListInvoicesRequest{AccountId: acct})
+		if err != nil || len(got.GetInvoices()) != 2 {
+			t.Fatalf("invoices = %v, %v", got, err)
+		}
+		first := got.GetInvoices()[0]
+		if !first.GetPreview() || first.GetStatus() != "gathering" || first.GetTotal() != "49" || len(first.GetLines()) != 1 || got.GetInvoices()[1].GetPreview() {
+			t.Fatalf("first = %v, want the preview with its line", first)
+		}
+	}
+	if _, err := a.billing.ListInvoices(as(a.tn.Developer.UserID), &controlplanev1.ListInvoicesRequest{AccountId: acct}); code(err) != codes.PermissionDenied {
+		t.Fatalf("developer = %v, want PermissionDenied", err)
+	}
+}

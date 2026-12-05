@@ -340,6 +340,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/billing/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ListInvoices returns the bill preview (the invoice that collects the current period, status "gathering", preview true) first and
+         *     then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
+         *     FAILED_PRECONDITION when no billing app is configured in the metering service.
+         */
+        get: operations["Billing_ListInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/billing/plan": {
         parameters: {
             query?: never;
@@ -2720,6 +2741,32 @@ export interface components {
             /** Format: int32 */
             readyReplicas?: number;
         };
+        v1Invoice: {
+            id?: string;
+            number?: string;
+            /** @description status is the metering service's: gathering, issued, paid, overdue, void and others. */
+            status?: string;
+            currency?: string;
+            /** Format: date-time */
+            periodFrom?: string;
+            /** Format: date-time */
+            periodTo?: string;
+            /** @description total is a decimal string in the invoice's currency. */
+            total?: string;
+            /** @description preview is true for the invoice that is still collecting the current period: its figures are not final. */
+            preview?: boolean;
+            lines?: components["schemas"]["v1InvoiceLine"][];
+        };
+        v1InvoiceLine: {
+            name?: string;
+            /** @description quantity is a decimal string, for example the credits beyond the allowance. */
+            quantity?: string;
+            total?: string;
+            /** Format: date-time */
+            periodFrom?: string;
+            /** Format: date-time */
+            periodTo?: string;
+        };
         v1ListAccountFleetsResponse: {
             fleets?: components["schemas"]["v1Fleet"][];
         };
@@ -2771,6 +2818,9 @@ export interface components {
         };
         v1ListFleetsResponse: {
             fleets?: components["schemas"]["v1Fleet"][];
+        };
+        v1ListInvoicesResponse: {
+            invoices?: components["schemas"]["v1Invoice"][];
         };
         v1ListMcpBindingsResponse: {
             bindings?: components["schemas"]["v1McpBinding"][];
@@ -4634,6 +4684,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1ListAuditEventsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ListInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListInvoicesResponse"];
                 };
             };
             /** @description An unexpected error response. */

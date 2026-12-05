@@ -10,8 +10,10 @@ import (
 	"io"
 	"strconv"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
@@ -25,6 +27,47 @@ func getBilling(string) (reader, error) {
 		}
 		return emit(stdout, format, page, func(w io.Writer) error { return printPlanPage(w, page) })
 	}, nil
+}
+
+// getInvoices lists the bill preview and the past invoices of the account (robotelos get invoices). It needs billing.read.
+func getInvoices(string) (reader, error) {
+	return func(ctx context.Context, c platformClients, acct string, stdout io.Writer, format string) error {
+		resp, err := c.Billing.ListInvoices(ctx, &controlplanev1.ListInvoicesRequest{AccountId: acct})
+		if err != nil {
+			return err
+		}
+		return emit(stdout, format, resp, func(w io.Writer) error { return printInvoices(w, resp.GetInvoices()) })
+	}, nil
+}
+
+func printInvoices(w io.Writer, invoices []*controlplanev1.Invoice) error {
+	if len(invoices) == 0 {
+		if _, err := fmt.Fprintln(w, "no invoices"); err != nil {
+			return fmt.Errorf("write the invoices: %w", err)
+		}
+		return nil
+	}
+	day := func(t *timestamppb.Timestamp) string { return t.AsTime().UTC().Format(time.DateOnly) }
+	for i, inv := range invoices {
+		if i > 0 {
+			if _, err := fmt.Fprintln(w); err != nil {
+				return fmt.Errorf("write the invoices: %w", err)
+			}
+		}
+		number, state := inv.GetNumber(), inv.GetStatus()
+		if inv.GetPreview() {
+			number = "preview"
+		}
+		if _, err := fmt.Fprintf(w, "%s  %s  %s to %s  %s %s\n", number, state, day(inv.GetPeriodFrom()), day(inv.GetPeriodTo()), inv.GetTotal(), inv.GetCurrency()); err != nil {
+			return fmt.Errorf("write the invoices: %w", err)
+		}
+		for _, l := range inv.GetLines() {
+			if _, err := fmt.Fprintf(w, "  %s  x%s  %s %s\n", l.GetName(), l.GetQuantity(), l.GetTotal(), inv.GetCurrency()); err != nil {
+				return fmt.Errorf("write the invoices: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 func printSubscription(w io.Writer, s *controlplanev1.Subscription) error {

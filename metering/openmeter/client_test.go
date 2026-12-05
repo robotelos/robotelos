@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/metering"
 )
 
 type call struct {
@@ -54,7 +54,7 @@ type answer struct {
 
 func TestIngestSendsOneCloudEventsBatchWithTheSourceKeyAsId(t *testing.T) {
 	c, calls := server(t, map[string][]answer{"POST /api/v1/events": {{204, ""}}})
-	err := c.Ingest(context.Background(), []usage.Event{
+	err := c.Ingest(context.Background(), []metering.Event{
 		{ID: "t/1/1", Subject: "acct:a", Time: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), Data: map[string]any{"credits": 2}},
 		{ID: "t/1/2", Subject: "acct:a", Time: time.Date(2026, 12, 4, 10, 0, 1, 0, time.UTC), Data: map[string]any{"credits": 3}},
 	})
@@ -70,7 +70,7 @@ func TestIngestSendsOneCloudEventsBatchWithTheSourceKeyAsId(t *testing.T) {
 		t.Fatalf("body %s: %v", got.body, err)
 	}
 	e := batch[0]
-	if e["id"] != "t/1/1" || e["source"] != "robotelos" || e["type"] != usage.EventType || e["subject"] != "acct:a" || e["specversion"] != "1.0" {
+	if e["id"] != "t/1/1" || e["source"] != "robotelos" || e["type"] != metering.EventType || e["subject"] != "acct:a" || e["specversion"] != "1.0" {
 		t.Errorf("event %v", e)
 	}
 	if err := c.Ingest(context.Background(), nil); err != nil || len(*calls) != 1 {
@@ -85,10 +85,10 @@ func TestAMeterOrFeatureOrEntitlementThatExistsIsAdoptedNotAnError(t *testing.T)
 		"POST /api/v2/customers/acct:a/entitlements": {{409, ""}},
 	})
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.MeterDef{Slug: "ai_credits", Name: "AI credits", EventType: usage.EventType, ValueProperty: "$.credits"}); err != nil {
+	if err := c.EnsureMeter(ctx, metering.MeterDef{Slug: "ai_credits", Name: "AI credits", EventType: metering.EventType, ValueProperty: "$.credits"}); err != nil {
 		t.Errorf("meter: %v", err)
 	}
-	if err := c.EnsureFeature(ctx, usage.FeatureDef{Key: "ai_credits", Name: "AI credits", MeterSlug: "ai_credits"}); err != nil {
+	if err := c.EnsureFeature(ctx, metering.FeatureDef{Key: "ai_credits", Name: "AI credits", MeterSlug: "ai_credits"}); err != nil {
 		t.Errorf("feature: %v", err)
 	}
 	if err := c.EnsureEntitlement(ctx, "acct:a", "ai_credits"); err != nil {
@@ -120,11 +120,11 @@ func TestValueMapsTheEntitlementAndAGrantIsSent(t *testing.T) {
 	})
 	ctx := context.Background()
 	v, err := c.Value(ctx, "acct:a", "ai_credits")
-	period := usage.Value{PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
-	if err != nil || v != (usage.Value{Balance: 70, Usage: 30, Granted: 100, HasAccess: true, PeriodStart: period.PeriodStart, PeriodEnd: period.PeriodEnd}) {
+	period := metering.Value{PeriodStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if err != nil || v != (metering.Value{Balance: 70, Usage: 30, Granted: 100, HasAccess: true, PeriodStart: period.PeriodStart, PeriodEnd: period.PeriodEnd}) {
 		t.Fatalf("Value = %+v, %v", v, err)
 	}
-	id, err := c.CreateGrant(ctx, "acct:a", "ai_credits", usage.Grant{Amount: 100, EffectiveAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	id, err := c.CreateGrant(ctx, "acct:a", "ai_credits", metering.Grant{Amount: 100, EffectiveAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
 	if err != nil || id != "g1" {
 		t.Fatalf("CreateGrant = %q, %v", id, err)
 	}
@@ -136,7 +136,7 @@ func TestValueMapsTheEntitlementAndAGrantIsSent(t *testing.T) {
 	if _, has := sent["recurrence"]; has {
 		t.Errorf("a one-off grant carries a recurrence: %v", sent)
 	}
-	if _, err := c.CreateGrant(ctx, "acct:a", "ai_credits", usage.Grant{Amount: 5, Monthly: true, EffectiveAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+	if _, err := c.CreateGrant(ctx, "acct:a", "ai_credits", metering.Grant{Amount: 5, Monthly: true, EffectiveAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -146,22 +146,22 @@ func TestFailuresAreTold(t *testing.T) {
 		"GET /api/v2/customers/x/entitlements/f/value": {{404, ""}, {503, ""}, {400, `{"detail":"bad"}`}},
 	})
 	ctx := context.Background()
-	if _, err := c.Value(ctx, "x", "f"); !errors.Is(err, usage.ErrNotFound) {
+	if _, err := c.Value(ctx, "x", "f"); !errors.Is(err, metering.ErrNotFound) {
 		t.Errorf("404 = %v", err)
 	}
-	if _, err := c.Value(ctx, "x", "f"); !errors.Is(err, usage.ErrUnavailable) {
+	if _, err := c.Value(ctx, "x", "f"); !errors.Is(err, metering.ErrUnavailable) {
 		t.Errorf("503 = %v", err)
 	}
 	var se *StatusError
 	_, err := c.Value(ctx, "x", "f")
-	if !errors.As(err, &se) || se.Status != 400 || !errors.Is(err, usage.ErrRejected) {
+	if !errors.As(err, &se) || se.Status != 400 || !errors.Is(err, metering.ErrRejected) {
 		t.Errorf("400 = %v; want a status error that is also a refusal of the request", err)
 	}
-	if errors.Is(&StatusError{Status: 409}, usage.ErrRejected) {
+	if errors.Is(&StatusError{Status: 409}, metering.ErrRejected) {
 		t.Error("a conflict is not a refusal of the request")
 	}
 	down, _ := New("http://127.0.0.1:1", &http.Client{Timeout: 200 * time.Millisecond})
-	if _, err := down.Value(ctx, "x", "f"); !errors.Is(err, usage.ErrUnavailable) {
+	if _, err := down.Value(ctx, "x", "f"); !errors.Is(err, metering.ErrUnavailable) {
 		t.Errorf("a meter that cannot be reached = %v", err)
 	}
 }
@@ -235,10 +235,10 @@ func TestAGrantOnAnEntitlementThatAPlanManagesIsStatedAsSuch(t *testing.T) {
 	}))
 	defer srv.Close()
 	c, _ := New(srv.URL, nil)
-	if _, err := c.CreateGrant(t.Context(), "acct:a1", usage.FeatureCredits, usage.Grant{Amount: 1, EffectiveAt: time.Now()}); !errors.Is(err, usage.ErrManagedByPlan) {
+	if _, err := c.CreateGrant(t.Context(), "acct:a1", metering.FeatureCredits, metering.Grant{Amount: 1, EffectiveAt: time.Now()}); !errors.Is(err, metering.ErrManagedByPlan) {
 		t.Errorf("CreateGrant = %v, want ErrManagedByPlan", err)
 	}
-	if err := c.VoidGrant(t.Context(), "g1"); !errors.Is(err, usage.ErrManagedByPlan) {
+	if err := c.VoidGrant(t.Context(), "g1"); !errors.Is(err, metering.ErrManagedByPlan) {
 		t.Errorf("VoidGrant = %v, want ErrManagedByPlan", err)
 	}
 }

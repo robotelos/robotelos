@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/usagetest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
 )
 
@@ -25,7 +25,7 @@ func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
 type fixture struct {
 	s       *stack.Stack
 	tn      stack.Tenant
-	meter   *usagetest.Meter
+	meter   *meteringtest.Meter
 	w       *worker.Worker
 	fleetID string
 	now     time.Time
@@ -36,7 +36,7 @@ func newFixture(t *testing.T, opts ...worker.Option) *fixture {
 	s := stack.New(t, platformtest.WithMigrationsDir("../../../../../db/migrations"))
 	tn := s.NewTenant()
 	fl := s.Env.NewFleet("nonprod", tn.Account)
-	f := &fixture{s: s, tn: tn, meter: usagetest.New(), fleetID: fl.ID, now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
+	f := &fixture{s: s, tn: tn, meter: meteringtest.NewMeter(), fleetID: fl.ID, now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	opts = append([]worker.Option{worker.WithClock(func() time.Time { return f.now })}, opts...)
 	w, err := worker.New(s.Env.Control, f.meter, nil, opts...)
 	if err != nil {

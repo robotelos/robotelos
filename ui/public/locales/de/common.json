@@ -379,6 +379,16 @@
       "switch": "Wechseln",
       "current": "Aktuell",
       "unavailable": "Nicht verfügbar"
-    }
+    },
+    "invoices": "Rechnungen",
+    "noInvoices": "Noch keine Rechnungen.",
+    "invoiceNumber": "Rechnung",
+    "invoicePeriod": "Zeitraum",
+    "invoiceStatus": "Status",
+    "invoiceTotal": "Summe",
+    "preview": "Laufender Zeitraum",
+    "previewNote": "Dies ist eine Vorschau. Sie folgt Ihrem Verbrauch und dem Tarif und ist erst mit dem Ende des Zeitraums endgültig.",
+    "invoicesNotConfigured": "Rechnungen sind noch nicht verfügbar: Für diese Plattform ist kein Abrechnungsdienst eingerichtet.",
+    "invoicesError": "Rechnungen konnten nicht geladen werden."
   }
-}
+}\n

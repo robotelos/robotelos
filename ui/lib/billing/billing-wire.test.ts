@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatMoney, optionKind, timingFromChoice, toPlanPageView } from './billing-wire';
+import { formatMoney, optionKind, timingFromChoice, toInvoicesView, toPlanPageView } from './billing-wire';
 
 const free = { key: 'free', name: 'Free', currency: 'EUR', version: 1, status: 'active', baseFee: '0', includedCredits: '1000' };
 const team = { key: 'team', name: 'Team', currency: 'EUR', version: 2, status: 'active', baseFee: '49.90', includedCredits: '100000', creditPrice: '0.0002' };
@@ -95,5 +95,28 @@ describe('timingFromChoice', () => {
     expect(timingFromChoice('now')).toBe('CHANGE_TIMING_NOW');
     expect(timingFromChoice('period_end')).toBe('CHANGE_TIMING_PERIOD_END');
     expect(() => timingFromChoice('later' as never)).toThrow();
+  });
+});
+
+describe('toInvoicesView', () => {
+  const preview = { id: 'g', number: 'GATHER-1', status: 'gathering', currency: 'EUR', total: '61.5', preview: true, periodFrom: '2026-12-01T00:00:00Z', periodTo: '2027-01-01T00:00:00Z', lines: [{ name: 'Pro', quantity: '1', total: '49' }, { name: 'AI credits', quantity: '250', total: '12.5' }] };
+  const paid = { id: 'i1', number: 'INV-1', status: 'paid', currency: 'EUR', total: '49' };
+
+  it('keeps the order of the service and marks the preview, which is not final', () => {
+    const v = toInvoicesView({ invoices: [preview, paid] });
+    expect(v.map((i) => i.id)).toEqual(['g', 'i1']);
+    expect(v[0]).toMatchObject({ preview: true, final: false, total: '61.5', currency: 'EUR' });
+    expect(v[1]).toMatchObject({ preview: false, final: true });
+    expect(v[0].lines).toEqual([{ name: 'Pro', quantity: '1', total: '49' }, { name: 'AI credits', quantity: '250', total: '12.5' }]);
+  });
+
+  it('tells a settled invoice from one that still needs attention', () => {
+    const kinds = Object.fromEntries(['paid', 'issued', 'overdue', 'void', 'uncollectible', 'draft.waiting_for_collection', 'gathering', 'strange'].map((status) => [status, toInvoicesView({ invoices: [{ id: status, status }] })[0].tone]));
+    expect(kinds).toEqual({ paid: 'ok', issued: 'open', overdue: 'attention', void: 'muted', uncollectible: 'attention', 'draft.waiting_for_collection': 'open', gathering: 'muted', strange: 'open' });
+  });
+
+  it('survives an empty answer and missing fields', () => {
+    expect(toInvoicesView({})).toEqual([]);
+    expect(toInvoicesView({ invoices: [{}] })[0]).toMatchObject({ id: '', number: '', total: '0', lines: [], preview: false });
   });
 });

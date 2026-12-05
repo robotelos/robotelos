@@ -14,9 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/metering"
 )
 
 // The contract test runs the client against the pinned OpenMeter of deploy/dev/openmeter. Start it with
@@ -56,10 +54,10 @@ func TestTheDefinitionsAreIdempotentOnTheRealMeter(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
-		if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+		if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 			t.Fatalf("EnsureMeter pass %d: %v", i+1, err)
 		}
-		if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+		if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 			t.Fatalf("EnsureFeature pass %d: %v", i+1, err)
 		}
 	}
@@ -70,14 +68,14 @@ func TestTheDefinitionsAreIdempotentOnTheRealMeter(t *testing.T) {
 func TestACustomerCountsAnEventOnceAgainstItsGrant(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+	if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 		t.Fatal(err)
 	}
 	key := fmt.Sprintf("acct:contract-%d", time.Now().UnixNano())
-	subject := usage.SubjectKey(key[len("acct:"):])
+	subject := metering.SubjectKey(key[len("acct:"):])
 	id1, err := c.EnsureCustomer(ctx, key, "Contract test", []string{subject})
 	if err != nil {
 		t.Fatalf("EnsureCustomer: %v", err)
@@ -87,30 +85,30 @@ func TestACustomerCountsAnEventOnceAgainstItsGrant(t *testing.T) {
 		t.Fatalf("a second EnsureCustomer = %q, %v; want the same customer %q", id2, err, id1)
 	}
 	for i := 0; i < 2; i++ {
-		if err := c.EnsureEntitlement(ctx, key, usage.FeatureCredits); err != nil {
+		if err := c.EnsureEntitlement(ctx, key, metering.FeatureCredits); err != nil {
 			t.Fatalf("EnsureEntitlement pass %d: %v", i+1, err)
 		}
 	}
-	if _, err := c.CreateGrant(ctx, key, usage.FeatureCredits, usage.Grant{Amount: 1000, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1}); err != nil {
+	if _, err := c.CreateGrant(ctx, key, metering.FeatureCredits, metering.Grant{Amount: 1000, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1}); err != nil {
 		t.Fatalf("CreateGrant: %v", err)
 	}
-	ev := usage.Event{ID: "contract-" + key, Subject: subject, Time: time.Now().UTC(), Data: map[string]any{
+	ev := metering.Event{ID: "contract-" + key, Subject: subject, Time: time.Now().UTC(), Data: map[string]any{
 		"credits": 120, "provider": "ollama", "model": "m", "traffic_class": "live", "status": "ok", "member": "u1", "agent": "a1",
 	}}
 	for i := 0; i < 2; i++ { // the same event twice: one count
-		if err := c.Ingest(ctx, []usage.Event{ev}); err != nil {
+		if err := c.Ingest(ctx, []metering.Event{ev}); err != nil {
 			t.Fatalf("Ingest pass %d: %v", i+1, err)
 		}
 	}
 	eventually(t, "the event counting", 60*time.Second, func() (bool, string) {
-		v, err := c.Value(ctx, key, usage.FeatureCredits)
+		v, err := c.Value(ctx, key, metering.FeatureCredits)
 		if err != nil {
 			return false, err.Error()
 		}
 		return v.Usage == 120, fmt.Sprintf("%+v", v)
 	})
 	time.Sleep(3 * time.Second) // a duplicate that counted late would show now
-	v, err := c.Value(ctx, key, usage.FeatureCredits)
+	v, err := c.Value(ctx, key, metering.FeatureCredits)
 	if err != nil || v.Usage != 120 || v.Balance != 880 || !v.HasAccess {
 		t.Fatalf("value = %+v, %v; want usage 120 and balance 880 with access", v, err)
 	}
@@ -125,7 +123,7 @@ func TestACustomerCountsAnEventOnceAgainstItsGrant(t *testing.T) {
 
 func TestAnEventForASubjectWithoutACustomerIsAcceptedAndCountsForNobody(t *testing.T) {
 	c := realClient(t)
-	err := c.Ingest(context.Background(), []usage.Event{{ID: fmt.Sprintf("nobody-%d", time.Now().UnixNano()), Subject: "acct:nobody-" + fmt.Sprint(time.Now().UnixNano()), Time: time.Now().UTC(), Data: map[string]any{"credits": 1}}})
+	err := c.Ingest(context.Background(), []metering.Event{{ID: fmt.Sprintf("nobody-%d", time.Now().UnixNano()), Subject: "acct:nobody-" + fmt.Sprint(time.Now().UnixNano()), Time: time.Now().UTC(), Data: map[string]any{"credits": 1}}})
 	if err != nil {
 		t.Fatalf("an event for an unmapped subject was refused: %v", err)
 	}
@@ -134,10 +132,10 @@ func TestAnEventForASubjectWithoutACustomerIsAcceptedAndCountsForNobody(t *testi
 func TestAMissingCustomerIsNotFoundAndAnInvalidEventIsRejected(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if _, err := c.Value(ctx, "acct:does-not-exist", usage.FeatureCredits); err == nil {
+	if _, err := c.Value(ctx, "acct:does-not-exist", metering.FeatureCredits); err == nil {
 		t.Fatal("the value of a customer that does not exist was returned")
 	}
-	err := c.Ingest(ctx, []usage.Event{{ID: "", Subject: "", Time: time.Now().UTC()}})
+	err := c.Ingest(ctx, []metering.Event{{ID: "", Subject: "", Time: time.Now().UTC()}})
 	t.Logf("an event without id and subject: %v", err)
 }
 
@@ -145,14 +143,14 @@ func TestAMissingCustomerIsNotFoundAndAnInvalidEventIsRejected(t *testing.T) {
 func TestTheMeterAsCreatedMatchesItsDefinitionInCode(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	got, err := c.Definition(ctx, usage.MeterCredit)
+	got, err := c.Definition(ctx, metering.MeterCredit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := usage.CreditMeter
+	want := metering.CreditMeter
 	if got.EventType != want.EventType || got.ValueProperty != want.ValueProperty || len(got.GroupBy) != len(want.GroupBy) {
 		t.Fatalf("the meter as created = %+v, in code = %+v", got, want)
 	}
@@ -169,18 +167,18 @@ func TestTheMeterAsCreatedMatchesItsDefinitionInCode(t *testing.T) {
 func TestLoadEventsAreAcceptedAndCountedOnceEach(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+	if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 		t.Fatal(err)
 	}
 	key := fmt.Sprintf("acct:load-%d", time.Now().UnixNano())
-	subject := usage.SubjectKey(key[len("acct:"):])
+	subject := metering.SubjectKey(key[len("acct:"):])
 	if _, err := c.EnsureCustomer(ctx, key, "Load test", []string{subject}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureEntitlement(ctx, key, usage.FeatureCredits); err != nil {
+	if err := c.EnsureEntitlement(ctx, key, metering.FeatureCredits); err != nil {
 		t.Fatal(err)
 	}
 	total := 5000
@@ -190,9 +188,9 @@ func TestLoadEventsAreAcceptedAndCountedOnceEach(t *testing.T) {
 	const batch = 500
 	start := time.Now()
 	for sent := 0; sent < total; sent += batch {
-		events := make([]usage.Event, 0, batch)
+		events := make([]metering.Event, 0, batch)
 		for i := sent; i < sent+batch && i < total; i++ {
-			events = append(events, usage.Event{ID: fmt.Sprintf("%s-%d", key, i), Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 1, "traffic_class": "live", "member": "u1"}})
+			events = append(events, metering.Event{ID: fmt.Sprintf("%s-%d", key, i), Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 1, "traffic_class": "live", "member": "u1"}})
 		}
 		if err := c.Ingest(ctx, events); err != nil {
 			t.Fatalf("ingest at %d: %v", sent, err)
@@ -200,15 +198,15 @@ func TestLoadEventsAreAcceptedAndCountedOnceEach(t *testing.T) {
 	}
 	accepted := time.Since(start)
 	// Send the first batch again: the meter's dedup must keep it from counting twice.
-	replay := make([]usage.Event, 0, batch)
+	replay := make([]metering.Event, 0, batch)
 	for i := 0; i < batch && i < total; i++ {
-		replay = append(replay, usage.Event{ID: fmt.Sprintf("%s-%d", key, i), Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 1, "traffic_class": "live", "member": "u1"}})
+		replay = append(replay, metering.Event{ID: fmt.Sprintf("%s-%d", key, i), Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 1, "traffic_class": "live", "member": "u1"}})
 	}
 	if err := c.Ingest(ctx, replay); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "all events counting", 600*time.Second, func() (bool, string) {
-		v, err := c.Value(ctx, key, usage.FeatureCredits)
+		v, err := c.Value(ctx, key, metering.FeatureCredits)
 		if err != nil {
 			return false, err.Error()
 		}
@@ -222,32 +220,32 @@ func TestLoadEventsAreAcceptedAndCountedOnceEach(t *testing.T) {
 func TestAGrantIsFoundByItsKeyAndVoidedAndTheBalanceFollows(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+	if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 		t.Fatal(err)
 	}
 	key := fmt.Sprintf("acct:grants-%d", time.Now().UnixNano())
-	subject := usage.SubjectKey(key[len("acct:"):])
+	subject := metering.SubjectKey(key[len("acct:"):])
 	if _, err := c.EnsureCustomer(ctx, key, "Grants", []string{subject}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureEntitlement(ctx, key, usage.FeatureCredits); err != nil {
+	if err := c.EnsureEntitlement(ctx, key, metering.FeatureCredits); err != nil {
 		t.Fatal(err)
 	}
-	first, err := c.CreateGrant(ctx, key, usage.FeatureCredits, usage.Grant{Amount: 1000, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1, Key: "k:v1"})
+	first, err := c.CreateGrant(ctx, key, metering.FeatureCredits, metering.Grant{Amount: 1000, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1, Key: "k:v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Ingest(ctx, []usage.Event{{ID: key + "-1", Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 100, "traffic_class": "live"}}}); err != nil {
+	if err := c.Ingest(ctx, []metering.Event{{ID: key + "-1", Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": 100, "traffic_class": "live"}}}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the usage counting", 60*time.Second, func() (bool, string) {
-		v, err := c.Value(ctx, key, usage.FeatureCredits)
+		v, err := c.Value(ctx, key, metering.FeatureCredits)
 		return err == nil && v.Usage == 100, fmt.Sprintf("%+v %v", v, err)
 	})
-	grants, err := c.ListGrants(ctx, key, usage.FeatureCredits)
+	grants, err := c.ListGrants(ctx, key, metering.FeatureCredits)
 	if err != nil || len(grants) != 1 || grants[0].ID != first || grants[0].Key != "k:v1" || grants[0].Amount != 1000 || grants[0].Voided {
 		t.Fatalf("grants = %+v, %v", grants, err)
 	}
@@ -258,14 +256,14 @@ func TestAGrantIsFoundByItsKeyAndVoidedAndTheBalanceFollows(t *testing.T) {
 	if err := c.VoidGrant(ctx, first); err != nil {
 		t.Fatalf("a second void is an error: %v", err)
 	}
-	if _, err := c.CreateGrant(ctx, key, usage.FeatureCredits, usage.Grant{Amount: 400, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1, Key: "k:v2"}); err != nil {
+	if _, err := c.CreateGrant(ctx, key, metering.FeatureCredits, metering.Grant{Amount: 400, EffectiveAt: time.Now().UTC(), Monthly: true, Priority: 1, Key: "k:v2"}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the balance following the new grant", 30*time.Second, func() (bool, string) {
-		v, err := c.Value(ctx, key, usage.FeatureCredits)
+		v, err := c.Value(ctx, key, metering.FeatureCredits)
 		return err == nil && v.Balance == 300 && v.Usage == 100, fmt.Sprintf("%+v %v", v, err)
 	})
-	grants, _ = c.ListGrants(ctx, key, usage.FeatureCredits)
+	grants, _ = c.ListGrants(ctx, key, metering.FeatureCredits)
 	if len(grants) != 2 || !grants[0].Voided || grants[1].Voided || grants[1].Key != "k:v2" {
 		t.Fatalf("grants after the decrease = %+v, want the first voided and the second active", grants)
 	}
@@ -274,122 +272,99 @@ func TestAGrantIsFoundByItsKeyAndVoidedAndTheBalanceFollows(t *testing.T) {
 func TestAPlanGoesThroughItsLifecycleOnTheRealCatalog(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+	if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 		t.Fatal(err)
 	}
 	key := fmt.Sprintf("contract_%d", time.Now().UnixNano())
-	p, err := c.CreatePlan(ctx, billing.Plan{Key: key, Name: "Contract", Currency: "EUR", BaseFee: "49", IncludedCredits: 100000, CreditPrice: "0.0002"})
-	if err != nil || p.Status != billing.StatusDraft || p.Version != 1 {
+	p, err := c.CreatePlan(ctx, metering.Plan{Key: key, Name: "Contract", Currency: "EUR", BaseFee: "49", IncludedCredits: 100000, CreditPrice: "0.0002"})
+	if err != nil || p.Status != metering.StatusDraft || p.Version != 1 {
 		t.Fatalf("create = %+v, %v", p, err)
 	}
 	p.IncludedCredits = 250000
 	if p, err = c.UpdatePlan(ctx, p); err != nil || p.IncludedCredits != 250000 || p.BaseFee != "49" || p.CreditPrice != "0.0002" {
 		t.Fatalf("update = %+v, %v", p, err)
 	}
-	if p, err = c.PublishPlan(ctx, key, 1); err != nil || p.Status != billing.StatusActive {
+	if p, err = c.PublishPlan(ctx, key, 1); err != nil || p.Status != metering.StatusActive {
 		t.Fatalf("publish = %+v, %v", p, err)
 	}
-	if _, err = c.UpdatePlan(ctx, p); !errors.Is(err, core.ErrFailedPrecondition) {
+	if _, err = c.UpdatePlan(ctx, p); !errors.Is(err, metering.ErrFailedPrecondition) {
 		t.Fatalf("update of an active plan = %v, want failed precondition", err)
 	}
 	next, err := c.NewVersion(ctx, key)
-	if err != nil || next.Version != 2 || next.Status != billing.StatusDraft || next.IncludedCredits != 250000 {
+	if err != nil || next.Version != 2 || next.Status != metering.StatusDraft || next.IncludedCredits != 250000 {
 		t.Fatalf("new version = %+v, %v", next, err)
 	}
 	if _, err = c.PublishPlan(ctx, key, 2); err != nil {
 		t.Fatal(err)
 	}
-	if old, _ := c.GetPlan(ctx, key, 1); old.Status != billing.StatusArchived {
+	if old, _ := c.GetPlan(ctx, key, 1); old.Status != metering.StatusArchived {
 		t.Errorf("version 1 after publishing 2 is %q, want archived", old.Status)
 	}
-	if p, err = c.ArchivePlan(ctx, key, 2); err != nil || p.Status != billing.StatusArchived {
+	if p, err = c.ArchivePlan(ctx, key, 2); err != nil || p.Status != metering.StatusArchived {
 		t.Fatalf("archive = %+v, %v", p, err)
 	}
-	if _, err = c.GetPlan(ctx, key+"_none", 0); !errors.Is(err, core.ErrNotFound) {
+	if _, err = c.GetPlan(ctx, key+"_none", 0); !errors.Is(err, metering.ErrNotFound) {
 		t.Errorf("unknown plan = %v, want not found", err)
 	}
 }
 
-func TestAnAccountSubscribesChangesAndCancelsOnTheRealMeter(t *testing.T) {
+func TestASubscriptionLivesItsLifecycleAndInvoicesAppearOnTheRealMeter(t *testing.T) {
 	c := realClient(t)
 	ctx := context.Background()
-	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+	if err := c.EnsureMeter(ctx, metering.CreditMeter); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+	if err := c.EnsureFeature(ctx, metering.CreditFeature); err != nil {
 		t.Fatal(err)
 	}
 	stamp := time.Now().UnixNano()
-	small, large := fmt.Sprintf("small_%d", stamp), fmt.Sprintf("large_%d", stamp)
-	for key, credits := range map[string]int64{small: 1000, large: 5000} {
-		if _, err := c.CreatePlan(ctx, billing.Plan{Key: key, Name: key, Currency: "EUR", BaseFee: "10", IncludedCredits: credits, CreditPrice: "0.01"}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.PublishPlan(ctx, key, 1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The account has the standalone allowance of slice S1 before it subscribes.
-	accountID := fmt.Sprintf("00000000-0000-4000-8000-%012d", stamp%1_000_000_000_000)
-	customer := usage.CustomerKey(accountID)
-	if _, err := c.EnsureCustomer(ctx, customer, "contract", []string{usage.SubjectKey(accountID)}); err != nil {
+	key := fmt.Sprintf("life_%d", stamp)
+	if _, err := c.CreatePlan(ctx, metering.Plan{Key: key, Name: key, Currency: "EUR", BaseFee: "10", IncludedCredits: 500, CreditPrice: "0.01"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.EnsureEntitlement(ctx, customer, usage.FeatureCredits); err != nil {
+	if _, err := c.PublishPlan(ctx, key, 1); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
-		Plans: c, Store: c,
-		Authorize: func(context.Context, core.Actor, core.Permission) error { return nil },
-		EnsureCustomer: func(ctx context.Context, id string) error {
-			_, err := c.EnsureCustomer(ctx, usage.CustomerKey(id), "contract", []string{usage.SubjectKey(id)})
-			return err
-		},
-	})
-	if err != nil {
+	customer := fmt.Sprintf("acct:life-%d", stamp)
+	if _, err := c.EnsureCustomer(ctx, customer, "life", []string{customer}); err != nil {
 		t.Fatal(err)
 	}
-	actor := core.Actor{UserID: "u", AccountID: accountID}
-	sub, err := svc.Subscribe(ctx, actor, small, 1)
-	if err != nil || sub.PlanKey != small || sub.Status != billing.SubscriptionActive {
+	if got, err := c.List(ctx, customer); err != nil || len(got) != 0 {
+		t.Fatalf("before subscribing: %v, %v", got, err)
+	}
+	sub, err := c.Subscribe(ctx, customer, key, 1)
+	if err != nil || sub.Status != metering.SubscriptionActive {
 		t.Fatalf("subscribe = %+v, %v", sub, err)
 	}
-	if v, err := c.Value(ctx, customer, usage.FeatureCredits); err != nil || v.Balance != 1000 {
-		t.Fatalf("the plan must grant its credits: %+v, %v", v, err)
+	if _, err := c.Subscribe(ctx, customer, key, 1); !errors.Is(err, metering.ErrConflict) {
+		t.Fatalf("a second subscribe = %v, want conflict", err)
 	}
-	if _, err := svc.Subscribe(ctx, actor, large, 1); !errors.Is(err, core.ErrFailedPrecondition) {
-		t.Fatalf("a second subscribe = %v, want failed precondition", err)
-	}
-	if _, err := svc.Change(ctx, actor, billing.ChangeRequest{PlanKey: large, PlanVersion: 1, Timing: billing.TimingNow, BasedOn: "01STALE"}); !errors.Is(err, core.ErrConflict) {
-		t.Fatalf("a stale change = %v, want conflict", err)
-	}
-	if _, err := svc.Change(ctx, actor, billing.ChangeRequest{PlanKey: large, PlanVersion: 1, Timing: billing.TimingPeriodEnd, BasedOn: sub.ID}); err != nil {
-		t.Fatalf("scheduled change: %v", err)
-	}
-	page, err := svc.Page(ctx, actor)
-	if err != nil || page.Pending == nil || page.Pending.PlanKey != large || page.Current.PlanKey != small {
-		t.Fatalf("page = %+v, %v; want %s running and %s scheduled", page, err, small, large)
-	}
-	if err := svc.Cancel(ctx, actor, billing.TimingNow, sub.ID); !errors.Is(err, core.ErrFailedPrecondition) {
-		t.Fatalf("cancel while a change is scheduled = %v, want failed precondition", err)
-	}
-
-	// A second account cancels at once and has no subscription afterwards.
-	other := core.Actor{UserID: "u", AccountID: fmt.Sprintf("00000000-0000-4000-8000-%012d", (stamp+1)%1_000_000_000_000)}
-	osub, err := svc.Subscribe(ctx, other, large, 1)
-	if err != nil {
-		t.Fatalf("subscribe other: %v", err)
-	}
-	if err := svc.Cancel(ctx, other, billing.TimingNow, osub.ID); err != nil {
+	// The sandbox billing app gathers the period: the preview has the plan's fee and the credits line.
+	// The billing worker creates it a moment after the subscription.
+	eventually(t, "the gathering invoice", 60*time.Second, func() (bool, string) {
+		invoices, err := c.ListInvoices(ctx, customer)
+		if err != nil {
+			return false, err.Error()
+		}
+		if len(invoices) == 0 {
+			return false, "no invoice yet"
+		}
+		got := fmt.Sprintf("%+v", invoices[0])
+		return invoices[0].Status == metering.StatusGathering && invoices[0].Total == "10" && len(invoices[0].Lines) > 0, got
+	})
+	if err := c.Cancel(ctx, sub.ID, metering.TimingNow); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	if page, err = svc.Page(ctx, other); err != nil || page.Current != nil {
-		t.Fatalf("after the cancel: %+v, %v", page, err)
-	}
-	if err := svc.Cancel(ctx, other, billing.TimingNow, osub.ID); !errors.Is(err, core.ErrFailedPrecondition) {
+	if err := c.Cancel(ctx, sub.ID, metering.TimingNow); !errors.Is(err, metering.ErrFailedPrecondition) {
 		t.Fatalf("a second cancel = %v, want failed precondition", err)
+	}
+	if got, _ := c.List(ctx, customer); len(got) != 0 {
+		t.Fatalf("after the cancel: %+v", got)
+	}
+	if invs, err := c.ListInvoices(ctx, "acct:nobody-"+key); err != nil || len(invs) != 0 {
+		t.Fatalf("invoices of an unknown customer: %v, %v", invs, err)
 	}
 }

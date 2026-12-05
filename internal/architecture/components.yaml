@@ -39,6 +39,8 @@ components:
     mayImport: [fleet]
   - name: usagestore
     paths: [usagestore]
+  - name: metering
+    paths: [metering]
   - name: otelsetup
     paths: [otelsetup]
   - name: faultkit
@@ -81,7 +83,7 @@ components:
       - runtime/internal/promptcontract
       - runtime/internal/web
       - cmd/robotelos-control-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, rt-shared]
+    mayImport: [api, fleet, internal, metering, otelsetup, protocol, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/internal/dataplane
@@ -166,7 +168,7 @@ components:
       - runtime/internal/obs/obstest
       - runtime/internal/models/modelstest
       - runtime/internal/reportstore/reportstoretest
-    mayImport: [api, fleet, rt-cli, rt-controlplane, rt-dataplane, rt-shared, rt-tools]
+    mayImport: [api, fleet, metering, rt-cli, rt-controlplane, rt-dataplane, rt-shared, rt-tools]
 exceptions:
   # The data plane allow list in .golangci.yml (rule data-plane) keeps these
   # three packages importable from the data plane: the legacy dispatch outbox

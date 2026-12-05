@@ -8,16 +8,16 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing/billingtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 )
 
 const admin = "u-admin"
 
-func newService(t *testing.T) (*billing.Service, *billingtest.Catalog) {
+func newService(t *testing.T) (*billing.Service, *meteringtest.Catalog) {
 	t.Helper()
-	c := billingtest.New()
+	c := meteringtest.NewCatalog()
 	s, err := billing.NewService(c, func(id string) bool { return id == admin })
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestAServiceNeedsACatalogAndAnAdministratorCheck(t *testing.T) {
 	if _, err := billing.NewService(nil, func(string) bool { return true }); err == nil {
 		t.Error("a service with no catalog was built")
 	}
-	if _, err := billing.NewService(billingtest.New(), nil); err == nil {
+	if _, err := billing.NewService(meteringtest.NewCatalog(), nil); err == nil {
 		t.Error("a service with no administrator check was built")
 	}
 }

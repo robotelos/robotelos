@@ -13,12 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
+	"github.com/robotelos/robotelos/metering"
 )
 
-var _ billing.Catalog = (*Client)(nil)
+var _ metering.Catalog = (*Client)(nil)
 
 const (
 	planCadence   = "P1M"
@@ -71,7 +69,7 @@ type omEntitlement struct {
 	UsagePeriod     string  `json:"usagePeriod"`
 }
 
-func toOM(p billing.Plan) omPlan {
+func toOM(p metering.Plan) omPlan {
 	var cards []omRateCard
 	if p.BaseFee != "" && strings.Trim(p.BaseFee, "0.") != "" {
 		cards = append(cards, omRateCard{
@@ -93,8 +91,8 @@ func toOM(p billing.Plan) omPlan {
 	}
 }
 
-func fromOM(o omPlan) billing.Plan {
-	p := billing.Plan{Key: o.Key, Name: o.Name, Description: o.Description, Currency: o.Currency, Version: o.Version, Status: o.Status, UpdatedAt: o.UpdatedAt}
+func fromOM(o omPlan) metering.Plan {
+	p := metering.Plan{Key: o.Key, Name: o.Name, Description: o.Description, Currency: o.Currency, Version: o.Version, Status: o.Status, UpdatedAt: o.UpdatedAt}
 	for _, ph := range o.Phases {
 		for _, rc := range ph.RateCards {
 			switch {
@@ -119,12 +117,12 @@ func planErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, usage.ErrNotFound):
-		return core.Errorf(core.ErrNotFound, "no such plan")
-	case errors.Is(err, usage.ErrUnavailable):
-		return fmt.Errorf("%w: %w", billing.ErrUnavailable, err)
+	case errors.Is(err, metering.ErrNotFound):
+		return metering.Errorf(metering.ErrNotFound, "no such plan")
+	case errors.Is(err, metering.ErrUnavailable):
+		return fmt.Errorf("%w: %w", metering.ErrUnavailable, err)
 	case errors.As(err, &se) && se.Status == http.StatusConflict:
-		return core.Errorf(core.ErrConflict, "the plan changed meanwhile")
+		return metering.Errorf(metering.ErrConflict, "the plan changed meanwhile")
 	case errors.As(err, &se) && se.Status == http.StatusBadRequest:
 		var d struct {
 			Detail string `json:"detail"`
@@ -133,7 +131,7 @@ func planErr(err error) error {
 		if d.Detail == "" {
 			d.Detail = "the catalog refused the plan"
 		}
-		return core.Errorf(core.ErrFailedPrecondition, "%s", d.Detail)
+		return metering.Errorf(metering.ErrFailedPrecondition, "%s", d.Detail)
 	}
 	return err
 }
@@ -173,18 +171,18 @@ func (c *Client) planByVersion(ctx context.Context, key string, version int) (om
 		}
 	}
 	if best < 0 {
-		return omPlan{}, core.Errorf(core.ErrNotFound, "no plan %q", key)
+		return omPlan{}, metering.Errorf(metering.ErrNotFound, "no plan %q", key)
 	}
 	return all[best], nil
 }
 
 // ListPlans returns every version of every plan.
-func (c *Client) ListPlans(ctx context.Context) ([]billing.Plan, error) {
+func (c *Client) ListPlans(ctx context.Context) ([]metering.Plan, error) {
 	all, err := c.plans(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]billing.Plan, 0, len(all))
+	out := make([]metering.Plan, 0, len(all))
 	for _, p := range all {
 		out = append(out, fromOM(p))
 	}
@@ -192,56 +190,56 @@ func (c *Client) ListPlans(ctx context.Context) ([]billing.Plan, error) {
 }
 
 // GetPlan returns one version, or the latest when version is 0.
-func (c *Client) GetPlan(ctx context.Context, key string, version int) (billing.Plan, error) {
+func (c *Client) GetPlan(ctx context.Context, key string, version int) (metering.Plan, error) {
 	p, err := c.planByVersion(ctx, key, version)
 	return fromOM(p), err
 }
 
 // CreatePlan creates version 1 as a draft. The feature of the credits meter must exist (EnsureDefinitions creates it).
-func (c *Client) CreatePlan(ctx context.Context, p billing.Plan) (billing.Plan, error) {
+func (c *Client) CreatePlan(ctx context.Context, p metering.Plan) (metering.Plan, error) {
 	var out omPlan
 	if err := c.do(ctx, http.MethodPost, "/api/v1/plans", "application/json", toOM(p), &out); err != nil {
-		return billing.Plan{}, planErr(err)
+		return metering.Plan{}, planErr(err)
 	}
 	return fromOM(out), nil
 }
 
 // UpdatePlan changes a draft.
-func (c *Client) UpdatePlan(ctx context.Context, p billing.Plan) (billing.Plan, error) {
+func (c *Client) UpdatePlan(ctx context.Context, p metering.Plan) (metering.Plan, error) {
 	cur, err := c.planByVersion(ctx, p.Key, p.Version)
 	if err != nil {
-		return billing.Plan{}, err
+		return metering.Plan{}, err
 	}
 	var out omPlan
 	if err := c.do(ctx, http.MethodPut, "/api/v1/plans/"+url.PathEscape(cur.ID), "application/json", toOM(p), &out); err != nil {
-		return billing.Plan{}, planErr(err)
+		return metering.Plan{}, planErr(err)
 	}
 	return fromOM(out), nil
 }
 
-func (c *Client) lifecycle(ctx context.Context, key string, version int, action string, body any) (billing.Plan, error) {
+func (c *Client) lifecycle(ctx context.Context, key string, version int, action string, body any) (metering.Plan, error) {
 	cur, err := c.planByVersion(ctx, key, version)
 	if err != nil {
-		return billing.Plan{}, err
+		return metering.Plan{}, err
 	}
 	var out omPlan
 	if err := c.do(ctx, http.MethodPost, "/api/v1/plans/"+url.PathEscape(cur.ID)+"/"+action, "application/json", body, &out); err != nil {
-		return billing.Plan{}, planErr(err)
+		return metering.Plan{}, planErr(err)
 	}
 	return fromOM(out), nil
 }
 
 // PublishPlan makes a draft active from now on.
-func (c *Client) PublishPlan(ctx context.Context, key string, version int) (billing.Plan, error) {
+func (c *Client) PublishPlan(ctx context.Context, key string, version int) (metering.Plan, error) {
 	return c.lifecycle(ctx, key, version, "publish", struct{}{})
 }
 
 // ArchivePlan archives an active version from now on.
-func (c *Client) ArchivePlan(ctx context.Context, key string, version int) (billing.Plan, error) {
+func (c *Client) ArchivePlan(ctx context.Context, key string, version int) (metering.Plan, error) {
 	return c.lifecycle(ctx, key, version, "archive", struct{}{})
 }
 
 // NewVersion creates the next draft from the latest version.
-func (c *Client) NewVersion(ctx context.Context, key string) (billing.Plan, error) {
+func (c *Client) NewVersion(ctx context.Context, key string) (metering.Plan, error) {
 	return c.lifecycle(ctx, key, 0, "next", nil)
 }

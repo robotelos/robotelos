@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/metering/openmeter"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/openmeter"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
 )
 

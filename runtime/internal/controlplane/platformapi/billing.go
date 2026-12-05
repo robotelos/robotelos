@@ -6,6 +6,7 @@ package platformapi
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -103,4 +104,33 @@ func (s *billingServer) CancelSubscription(ctx context.Context, r *controlplanev
 		return nil, toStatus(ctx, s.log, "CancelSubscription", err)
 	}
 	return &emptypb.Empty{}, nil
+}
+
+func tsPB(t time.Time) *timestamppb.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return timestamppb.New(t)
+}
+
+func (s *billingServer) ListInvoices(ctx context.Context, r *controlplanev1.ListInvoicesRequest) (*controlplanev1.ListInvoicesResponse, error) {
+	actor, err := actorFrom(ctx, r.GetAccountId())
+	if err != nil {
+		return nil, err
+	}
+	invoices, err := s.svc.Invoices(ctx, actor)
+	if err != nil {
+		return nil, toStatus(ctx, s.log, "ListInvoices", err)
+	}
+	out := &controlplanev1.ListInvoicesResponse{}
+	for _, i := range invoices {
+		pb := &controlplanev1.Invoice{
+			Id: i.ID, Number: i.Number, Status: i.Status, Currency: i.Currency, PeriodFrom: tsPB(i.PeriodFrom), PeriodTo: tsPB(i.PeriodTo), Total: i.Total, Preview: i.Preview,
+		}
+		for _, l := range i.Lines {
+			pb.Lines = append(pb.Lines, &controlplanev1.InvoiceLine{Name: l.Name, Quantity: l.Quantity, Total: l.Total, PeriodFrom: tsPB(l.PeriodFrom), PeriodTo: tsPB(l.PeriodTo)})
+		}
+		out.Invoices = append(out.Invoices, pb)
+	}
+	return out, nil
 }

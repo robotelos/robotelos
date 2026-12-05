@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/robotelos/robotelos/api/permissions"
+	"github.com/robotelos/robotelos/metering"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -27,11 +28,11 @@ import (
 // The error vocabulary. Services wrap one of these with %w and a message; an API adapter
 // maps them to status codes, and callers test with errors.Is.
 var (
-	ErrNotFound           = errors.New("not found")
-	ErrConflict           = errors.New("conflict")
-	ErrInvalid            = errors.New("invalid argument")
+	ErrNotFound           = metering.ErrNotFound
+	ErrConflict           = metering.ErrConflict
+	ErrInvalid            = metering.ErrInvalid
 	ErrForbidden          = errors.New("forbidden")
-	ErrFailedPrecondition = errors.New("failed precondition")
+	ErrFailedPrecondition = metering.ErrFailedPrecondition
 )
 
 // Errorf wraps kind with a formatted message.

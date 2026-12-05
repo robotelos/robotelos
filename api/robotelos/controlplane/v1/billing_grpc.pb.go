@@ -27,6 +27,7 @@ const (
 	Billing_Subscribe_FullMethodName          = "/robotelos.controlplane.v1.Billing/Subscribe"
 	Billing_ChangePlan_FullMethodName         = "/robotelos.controlplane.v1.Billing/ChangePlan"
 	Billing_CancelSubscription_FullMethodName = "/robotelos.controlplane.v1.Billing/CancelSubscription"
+	Billing_ListInvoices_FullMethodName       = "/robotelos.controlplane.v1.Billing/ListInvoices"
 )
 
 // BillingClient is the client API for Billing service.
@@ -49,6 +50,10 @@ type BillingClient interface {
 	ChangePlan(ctx context.Context, in *ChangePlanRequest, opts ...grpc.CallOption) (*Subscription, error)
 	// CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled.
 	CancelSubscription(ctx context.Context, in *CancelSubscriptionRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// ListInvoices returns the bill preview (the invoice that collects the current period, status "gathering", preview true) first and
+	// then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
+	// FAILED_PRECONDITION when no billing app is configured in the metering service.
+	ListInvoices(ctx context.Context, in *ListInvoicesRequest, opts ...grpc.CallOption) (*ListInvoicesResponse, error)
 }
 
 type billingClient struct {
@@ -99,6 +104,16 @@ func (c *billingClient) CancelSubscription(ctx context.Context, in *CancelSubscr
 	return out, nil
 }
 
+func (c *billingClient) ListInvoices(ctx context.Context, in *ListInvoicesRequest, opts ...grpc.CallOption) (*ListInvoicesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListInvoicesResponse)
+	err := c.cc.Invoke(ctx, Billing_ListInvoices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BillingServer is the server API for Billing service.
 // All implementations must embed UnimplementedBillingServer
 // for forward compatibility.
@@ -119,6 +134,10 @@ type BillingServer interface {
 	ChangePlan(context.Context, *ChangePlanRequest) (*Subscription, error)
 	// CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled.
 	CancelSubscription(context.Context, *CancelSubscriptionRequest) (*emptypb.Empty, error)
+	// ListInvoices returns the bill preview (the invoice that collects the current period, status "gathering", preview true) first and
+	// then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
+	// FAILED_PRECONDITION when no billing app is configured in the metering service.
+	ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error)
 	mustEmbedUnimplementedBillingServer()
 }
 
@@ -140,6 +159,9 @@ func (UnimplementedBillingServer) ChangePlan(context.Context, *ChangePlanRequest
 }
 func (UnimplementedBillingServer) CancelSubscription(context.Context, *CancelSubscriptionRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CancelSubscription not implemented")
+}
+func (UnimplementedBillingServer) ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListInvoices not implemented")
 }
 func (UnimplementedBillingServer) mustEmbedUnimplementedBillingServer() {}
 func (UnimplementedBillingServer) testEmbeddedByValue()                 {}
@@ -234,6 +256,24 @@ func _Billing_CancelSubscription_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Billing_ListInvoices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListInvoicesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServer).ListInvoices(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Billing_ListInvoices_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServer).ListInvoices(ctx, req.(*ListInvoicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Billing_ServiceDesc is the grpc.ServiceDesc for Billing service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -256,6 +296,10 @@ var Billing_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelSubscription",
 			Handler:    _Billing_CancelSubscription_Handler,
+		},
+		{
+			MethodName: "ListInvoices",
+			Handler:    _Billing_ListInvoices_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
