@@ -35,7 +35,7 @@
     "home": "Startseite",
     "account": "Konto",
     "members": "Mitglieder",
-    "billing": "Abrechnung",
+    "billing": "Tarif",
     "usage": "Usage",
     "plans": "Plans",
     "dashboard": "Dashboard",
@@ -335,6 +335,50 @@
       "evaluation": "Evaluierung",
       "testing": "Tests",
       "other": "Sonstiges"
+    }
+  },
+  "billingPage": {
+    "pageTitle": "Tarif",
+    "currentPlan": "Aktueller Tarif",
+    "onPlan": "{{plan}} (Version {{version}})",
+    "noPlan": "Dieser Workspace hat keinen Tarif.",
+    "noPlanHint": "Ohne Tarif legt ein Administrator das Kontingent von Hand fest. Wählen Sie einen Tarif, um monatlich Credits zu erhalten.",
+    "perMonth": "{{price}} pro Monat",
+    "includes": "{{credits}} Credits pro Monat inklusive",
+    "beyond": "{{price}} pro Credit über das Inklusivvolumen hinaus",
+    "endsOn": "Endet am {{date}}",
+    "pending": "Ein Wechsel zu {{plan}} gilt ab {{date}}.",
+    "ownersOnly": "Nur Owner können den Tarif ändern. Sie können ihn ansehen.",
+    "current": "Aktuell",
+    "cancelPlan": "Tarif kündigen",
+    "cancelTitle": "Tarif kündigen?",
+    "cancelHint": "Der Workspace behält seine Credits bis zum Ende des Tarifs. Danach begrenzt nichts den Verbrauch, bis ein Administrator ein Kontingent setzt.",
+    "cancelConfirm": "Tarif kündigen",
+    "confirmTitle": "Zu {{plan}} wechseln?",
+    "confirmHint": "Prüfen Sie vor der Bestätigung, was sich ändert.",
+    "feeChange": "Monatlicher Preis",
+    "creditsChange": "Credits pro Monat",
+    "when": "Wann soll es gelten?",
+    "timing": {
+      "period_end": "Zum Ende des Zeitraums",
+      "period_endHint": "Bis dahin bleibt der aktuelle Tarif. Keine Zusatzkosten.",
+      "now": "Sofort",
+      "nowHint": "Der neue Tarif und seine Credits gelten sofort; der Preis wird anteilig berechnet."
+    },
+    "back": "Zurück",
+    "confirm": "Bestätigen",
+    "working": "Wird ausgeführt…",
+    "stale": "Der Tarif hat sich inzwischen geändert. Schließen Sie das Fenster; die Seite zeigt den aktuellen Stand.",
+    "forbidden": "Nur Owner und Maintainer sehen den Tarif.",
+    "unavailable": "Der Abrechnungsdienst ist gerade nicht erreichbar. Versuchen Sie es gleich noch einmal.",
+    "loadError": "Der Tarif konnte nicht geladen werden.",
+    "kinds": {
+      "subscribe": "Abonnieren",
+      "upgrade": "Upgrade",
+      "downgrade": "Downgrade",
+      "switch": "Wechseln",
+      "current": "Aktuell",
+      "unavailable": "Nicht verfügbar"
     }
   }
 }

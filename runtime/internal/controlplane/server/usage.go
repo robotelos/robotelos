@@ -13,6 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/openmeter"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
@@ -104,4 +110,21 @@ func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
 		return fmt.Errorf("run usage worker: %w", err)
 	}
 	return nil
+}
+
+// newBillingService lets an account see and change its plan. The permission is checked in the account's own database role before
+// the metering service is asked; the plan takes over the allowance an administrator set outside a plan.
+func newBillingService(app *pgxpool.Pool, meter *openmeter.Client, usageSvc *usage.Service) (*billing.Subscriptions, error) {
+	return billing.NewSubscriptions(billing.SubscriptionsConfig{
+		Plans: meter, Store: meter,
+		Authorize: func(ctx context.Context, actor core.Actor, perm core.Permission) error {
+			return core.InTx(ctx, app, actor, perm, func(context.Context, pgx.Tx) error { return nil })
+		},
+		EnsureCustomer: func(ctx context.Context, accountID string) error {
+			_, err := meter.EnsureCustomer(ctx, usage.CustomerKey(accountID), usage.CustomerKey(accountID), []string{usage.SubjectKey(accountID)})
+			return err
+		},
+		ClearAllowance:   usageSvc.ClearAllowance,
+		ReapplyAllowance: usageSvc.ReapplyAllowance,
+	})
 }

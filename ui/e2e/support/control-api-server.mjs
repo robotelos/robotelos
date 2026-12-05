@@ -16,7 +16,7 @@ const PERSONAL = "11111111-1111-4111-8111-111111111111";
 const ME = { userId: "u-alex", email: "alex@example.test", displayName: "Alex Example", activeAccountId: ACCOUNT };
 const ACCOUNTS = [
   { id: PERSONAL, name: "Alex Example", slug: "", isPersonalAccount: true, accountRole: "owner" },
-  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner", permissions: ["invites.manage", "usage.read"] },
+  { id: ACCOUNT, name: "Northwind", slug: "northwind", isPersonalAccount: false, accountRole: "owner", permissions: ["invites.manage", "usage.read", "billing.read", "billing.manage"] },
 ];
 
 // 25 agents: with a page size of 10 that is three pages. Odd numbers are team agents, even ones personal; every third is "testing".
@@ -124,6 +124,61 @@ function planWrite(name, method, path, body) {
   return null;
 }
 
+// The plans an account can subscribe to, and what each spec has done with them. The stand-in follows the service's rules: one
+// subscription at a time, a change at the end of the period is scheduled and blocks another, a plan in another currency is not
+// selectable, and a change names the subscription the page showed (409 when it moved).
+const OFFERED = [
+  { key: "free", name: "Free", currency: "EUR", version: 1, status: "active", baseFee: "0", includedCredits: "1000", description: "To try things out" },
+  { key: "team", name: "Team", currency: "EUR", version: 2, status: "active", baseFee: "49.90", includedCredits: "100000", creditPrice: "0.0002" },
+  { key: "dollar", name: "Team (USD)", currency: "USD", version: 1, status: "active", baseFee: "55", includedCredits: "100000" },
+];
+const subscriptions = new Map(); // spec -> { current, pending }
+let subscriptionSeq = 0;
+const feeOf = (plan) => Number(plan?.baseFee || 0);
+function planPage(name) {
+  const state = subscriptions.get(name) ?? {};
+  const cur = state.current ? OFFERED.find((p) => p.key === state.current.planKey && p.version === state.current.planVersion) : undefined;
+  const options = OFFERED.map((plan) => {
+    const isCurrent = !!cur && cur.key === plan.key && cur.version === plan.version;
+    let reason = "";
+    if (isCurrent) reason = "this is the current plan";
+    else if (cur && cur.currency !== plan.currency) reason = `the plan is billed in ${plan.currency} and the account in ${cur.currency}`;
+    else if (state.pending) reason = "a change is already scheduled for the end of the period";
+    const delta = Math.round((feeOf(plan) - feeOf(cur)) * 100) / 100;
+    return { plan, current: isCurrent, selectable: reason === "", reason, feeDelta: String(delta), creditsDelta: String(Number(plan.includedCredits) - Number(cur?.includedCredits ?? 0)) };
+  });
+  return { accountId: ACCOUNT, subscription: state.current, currentPlan: cur, pending: state.pending, options, canManage: true };
+}
+function billingWrite(name, path, body) {
+  const state = subscriptions.get(name) ?? {};
+  const plan = OFFERED.find((p) => p.key === body.planKey && p.version === body.planVersion);
+  const sub = (status) => ({ id: `sub-${++subscriptionSeq}`, planKey: plan.key, planVersion: plan.version, status, activeFrom: "2026-12-05T00:00:00Z" });
+  const base = `/api/v1/accounts/${ACCOUNT}/billing/subscription`;
+  if (path === base) {
+    if (state.current) return { status: 400, body: { code: 9, message: "the account is already on a plan; change the plan instead" } };
+    subscriptions.set(name, { current: sub("active") });
+    return { status: 200, body: subscriptions.get(name).current };
+  }
+  if (!state.current || body.basedOnSubscriptionId !== state.current.id) return { status: 409, body: { code: 10, message: "the subscription changed; read it again" } };
+  if (path === `${base}/change`) {
+    if (body.timing === "CHANGE_TIMING_NOW") {
+      subscriptions.set(name, { current: sub("active") });
+      return { status: 200, body: subscriptions.get(name).current };
+    }
+    state.current = { ...state.current, activeTo: "2027-01-05T00:00:00Z" };
+    state.pending = { ...sub("scheduled"), activeFrom: "2027-01-05T00:00:00Z" };
+    subscriptions.set(name, state);
+    return { status: 200, body: state.pending };
+  }
+  if (path === `${base}/cancel`) {
+    if (state.pending) return { status: 400, body: { code: 9, message: "a change is already scheduled" } };
+    if (body.timing === "CHANGE_TIMING_NOW") subscriptions.delete(name);
+    else subscriptions.set(name, { current: { ...state.current, activeTo: "2027-01-05T00:00:00Z" } });
+    return { status: 200, body: {} };
+  }
+  return null;
+}
+
 const server = createServer((request, response) => {
   const send = (status, body) => {
     response.writeHead(status, { "content-type": "application/json" });
@@ -149,6 +204,8 @@ const server = createServer((request, response) => {
       }
       const allowanceAnswer = url.pathname.startsWith(`/api/v1/admin/accounts/${ACCOUNT}/usage-allowance`) ? allowanceWrite(name, url.pathname, body) : null;
       if (allowanceAnswer) return send(allowanceAnswer.status, allowanceAnswer.body);
+      const billingAnswer = url.pathname.startsWith(`/api/v1/accounts/${ACCOUNT}/billing/`) ? billingWrite(name, url.pathname, body) : null;
+      if (billingAnswer) return send(billingAnswer.status, billingAnswer.body);
       const planAnswer = url.pathname.startsWith("/api/v1/admin/plans") ? planWrite(name, request.method, url.pathname, body) : null;
       if (planAnswer) return send(planAnswer.status, planAnswer.body);
       if (url.pathname === `/api/v1/accounts/${ACCOUNT}/prompts`) return send(200, { prompt: { id: "p-new", versionId: "pv-new" } });
@@ -167,6 +224,7 @@ const server = createServer((request, response) => {
   if (url.pathname === "/api/v1/admin/status") return send(200, { isPlatformAdmin: true });
   if (url.pathname === `/api/v1/admin/accounts/${ACCOUNT}`) return send(200, { account: { id: ACCOUNT, name: "Northwind", slug: "northwind", primaryOwnerUserId: "u-alex", ownerEmail: "alex@example.test", members: 1 }, members: [] });
   if (url.pathname === `/api/v1/admin/accounts/${ACCOUNT}/usage-allowance`) return allowances.has(name) ? send(200, allowances.get(name)) : send(404, { code: 5, message: "no allowance is set" });
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/billing/plan`) return send(200, planPage(name));
   if (url.pathname === "/api/v1/admin/plans") return send(200, { plans: catalogOf(name) });
   if (url.pathname === "/api/v1/accounts") return send(200, { accounts: ACCOUNTS });
   // What the workspace has used of its allowance: 2,000 credits a month, 500 used. int64 arrives as a string.

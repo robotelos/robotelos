@@ -340,6 +340,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/billing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account
+         *     could be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any
+         *     plan while a change is scheduled are listed as not selectable, with the reason.
+         */
+        get: operations["Billing_GetPlanPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe puts an account without a plan on an active plan version. The allowance an administrator set outside a plan is
+         *     replaced by the plan's credits. FAILED_PRECONDITION when the account already has a plan or the version is not active.
+         */
+        post: operations["Billing_Subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled. */
+        post: operations["Billing_CancelSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ChangePlan moves the account to another active plan version of the same currency, now or at the end of the period. The
+         *     request names the subscription the caller saw (based_on_subscription_id); ABORTED when it moved.
+         */
+        post: operations["Billing_ChangePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/channels": {
         parameters: {
             query?: never;
@@ -1862,6 +1940,22 @@ export interface components {
             /** @description force stores the content on top of the draft as it is now, whatever revision it was built on. */
             force?: boolean;
         };
+        BillingCancelSubscriptionBody: {
+            timing?: components["schemas"]["v1ChangeTiming"];
+            basedOnSubscriptionId?: string;
+        };
+        BillingChangePlanBody: {
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+            timing?: components["schemas"]["v1ChangeTiming"];
+            basedOnSubscriptionId?: string;
+        };
+        BillingSubscribeBody: {
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+        };
         ChannelsCreateChannelBody: {
             spec?: components["schemas"]["v1ChannelSpec"];
         };
@@ -2377,6 +2471,15 @@ export interface components {
             /** @description match is an optional label selector restricting the step to some conversations. */
             match?: string;
         };
+        /**
+         * @description ChangeTiming says when a plan change or a cancellation takes effect.
+         *
+         *      - CHANGE_TIMING_NOW: CHANGE_TIMING_NOW applies it at once.
+         *      - CHANGE_TIMING_PERIOD_END: CHANGE_TIMING_PERIOD_END applies it when the current billing period ends.
+         * @default CHANGE_TIMING_UNSPECIFIED
+         * @enum {string}
+         */
+        v1ChangeTiming: "CHANGE_TIMING_UNSPECIFIED" | "CHANGE_TIMING_NOW" | "CHANGE_TIMING_PERIOD_END";
         v1Channel: {
             id?: string;
             /** @description channel_key is lowercase letters, digits and underscores, starts with a letter, and is unique in the account. */
@@ -3186,6 +3289,27 @@ export interface components {
             /** Format: date-time */
             updateTime?: string;
         };
+        v1PlanOption: {
+            plan?: components["schemas"]["v1Plan"];
+            /** @description current marks the plan version the account is on. */
+            current?: boolean;
+            selectable?: boolean;
+            /** @description reason says why the plan is not selectable. */
+            reason?: string;
+            /** @description fee_delta is the plan's monthly fee minus the current one, a decimal string such as -49.9. */
+            feeDelta?: string;
+            /** Format: int64 */
+            creditsDelta?: string;
+        };
+        v1PlanPage: {
+            accountId?: string;
+            subscription?: components["schemas"]["v1Subscription"];
+            currentPlan?: components["schemas"]["v1Plan"];
+            pending?: components["schemas"]["v1Subscription"];
+            options?: components["schemas"]["v1PlanOption"][];
+            /** @description can_manage is true when the caller may subscribe, change and cancel. */
+            canManage?: boolean;
+        };
         v1PlatformAccount: {
             id?: string;
             name?: string;
@@ -3495,6 +3619,21 @@ export interface components {
             /** Format: int32 */
             percent?: number;
             match?: string;
+        };
+        v1Subscription: {
+            id?: string;
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+            /** @description status is active or scheduled. */
+            status?: string;
+            /** Format: date-time */
+            activeFrom?: string;
+            /**
+             * Format: date-time
+             * @description active_to is set when the subscription ends at a known time, for example at the end of the period.
+             */
+            activeTo?: string;
         };
         v1SyncVoiceCatalogRequest: Record<string, never>;
         v1SyncVoiceCatalogResponse: {
@@ -4495,6 +4634,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1ListAuditEventsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_GetPlanPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1PlanPage"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_Subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingSubscribeBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Subscription"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_CancelSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelSubscriptionBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ChangePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingChangePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Subscription"];
                 };
             };
             /** @description An unexpected error response. */

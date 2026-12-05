@@ -86,8 +86,16 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 		return Report{}, fmt.Errorf("read the allowance: %w", err)
 	}
 	v, err := s.meter.Value(ctx, CustomerKey(actor.AccountID), FeatureCredits)
+	if errors.Is(err, ErrNotFound) {
+		// The entitlement is gone, for example after a subscription ended: nothing limits the account and there is no figure.
+		return r, nil
+	}
 	if err != nil {
 		return Report{}, fmt.Errorf("read the usage from the meter: %w", err)
+	}
+	if r.Unlimited && v.Granted > 0 {
+		// A plan grants the credits: its monthly amount is the allowance.
+		r.Unlimited, r.Allowance = false, int64(v.Granted)
 	}
 	r.Used, r.Balance, r.Overage, r.PeriodEnd = v.Usage, v.Balance, v.Overage, v.PeriodEnd
 	if !v.PeriodStart.IsZero() {
@@ -198,6 +206,9 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	}
 	out.AccountID = accountID
 	if err := s.applyToMeter(ctx, accountID, current, credits, fmt.Sprintf("%s:v%d", accountID, out.Version), now); err != nil {
+		if errors.Is(err, ErrManagedByPlan) {
+			return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
+		}
 		return Allowance{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -234,6 +245,35 @@ func (s *Service) Suspend(ctx context.Context, adminUserID, accountID string, su
 	}
 	a.AccountID = accountID
 	return a, nil
+}
+
+// ClearAllowance removes the allowance row of an account, for example when a plan takes over the allowance. It is not an
+// administrator's call: the caller has checked its own authority. Clearing an account without an allowance is not an error.
+func (s *Service) ClearAllowance(ctx context.Context, accountID string) error {
+	if !core.IsUUID(accountID) {
+		return core.Errorf(core.ErrInvalid, "the account id is not valid")
+	}
+	if _, err := s.control.Exec(ctx, `DELETE FROM usage_allowances WHERE account_id = $1`, accountID); err != nil {
+		return fmt.Errorf("clear the allowance: %w", err)
+	}
+	return nil
+}
+
+// ReapplyAllowance issues the account's allowance in the meter again, for an entitlement that was recreated without its grants. It
+// finds the grant if it exists and issues none twice. An account without an allowance is left alone.
+func (s *Service) ReapplyAllowance(ctx context.Context, accountID string) error {
+	if !core.IsUUID(accountID) {
+		return core.Errorf(core.ErrInvalid, "the account id is not valid")
+	}
+	var credits, version int64
+	err := s.control.QueryRow(ctx, `SELECT credits, version FROM usage_allowances WHERE account_id = $1`, accountID).Scan(&credits, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the allowance: %w", err)
+	}
+	return s.applyToMeter(ctx, accountID, 0, credits, fmt.Sprintf("%s:v%d", accountID, version), s.now().UTC())
 }
 
 // applyToMeter makes the account's grants in the meter add up to credits. key marks the grant it issues, so that a repeated call

@@ -43,6 +43,7 @@ type customer struct {
 	entitlements map[string]bool
 	grants       map[string][]*fakeGrant
 	used         map[string]float64
+	managed      bool // a plan manages the entitlement: grants cannot be created or voided by hand
 }
 
 // New returns an empty fake.
@@ -152,6 +153,9 @@ func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g
 	if !ok || !c.entitlements[featureKey] {
 		return "", usage.ErrNotFound
 	}
+	if c.managed {
+		return "", usage.ErrManagedByPlan
+	}
 	m.nextID++
 	id := fmt.Sprintf("grant_%d", m.nextID)
 	c.grants[featureKey] = append(c.grants[featureKey], &fakeGrant{Grant: g, id: id})
@@ -191,6 +195,9 @@ func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
 		for _, gs := range c.grants {
 			for _, g := range gs {
 				if g.id == grantID {
+					if c.managed {
+						return usage.ErrManagedByPlan
+					}
 					g.voided = true
 				}
 			}
@@ -293,4 +300,25 @@ func (m *Meter) Ingest(_ context.Context, events []usage.Event) error {
 		}
 	}
 	return nil
+}
+
+// ManageByPlan makes a plan manage the customer's credit entitlement with the given credits: the grant is the plan's, and
+// grants cannot be created or voided by hand any more, as in the metering service.
+func (m *Meter) ManageByPlan(customerKey string, credits float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.customers[customerKey]
+	c.entitlements[usage.FeatureCredits] = true
+	m.nextID++
+	g := &fakeGrant{id: fmt.Sprintf("grant_%d", m.nextID)}
+	g.Amount, g.Key = credits, "plan"
+	c.grants[usage.FeatureCredits] = []*fakeGrant{g}
+	c.managed = true
+}
+
+// DropEntitlement removes the customer's credit entitlement, as when a subscription ended.
+func (m *Meter) DropEntitlement(customerKey string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.customers[customerKey].entitlements, usage.FeatureCredits)
 }

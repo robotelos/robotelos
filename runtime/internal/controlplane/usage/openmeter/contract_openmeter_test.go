@@ -312,3 +312,84 @@ func TestAPlanGoesThroughItsLifecycleOnTheRealCatalog(t *testing.T) {
 		t.Errorf("unknown plan = %v, want not found", err)
 	}
 }
+
+func TestAnAccountSubscribesChangesAndCancelsOnTheRealMeter(t *testing.T) {
+	c := realClient(t)
+	ctx := context.Background()
+	if err := c.EnsureMeter(ctx, usage.CreditMeter); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureFeature(ctx, usage.CreditFeature); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UnixNano()
+	small, large := fmt.Sprintf("small_%d", stamp), fmt.Sprintf("large_%d", stamp)
+	for key, credits := range map[string]int64{small: 1000, large: 5000} {
+		if _, err := c.CreatePlan(ctx, billing.Plan{Key: key, Name: key, Currency: "EUR", BaseFee: "10", IncludedCredits: credits, CreditPrice: "0.01"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.PublishPlan(ctx, key, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The account has the standalone allowance of slice S1 before it subscribes.
+	accountID := fmt.Sprintf("00000000-0000-4000-8000-%012d", stamp%1_000_000_000_000)
+	customer := usage.CustomerKey(accountID)
+	if _, err := c.EnsureCustomer(ctx, customer, "contract", []string{usage.SubjectKey(accountID)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureEntitlement(ctx, customer, usage.FeatureCredits); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
+		Plans: c, Store: c,
+		Authorize: func(context.Context, core.Actor, core.Permission) error { return nil },
+		EnsureCustomer: func(ctx context.Context, id string) error {
+			_, err := c.EnsureCustomer(ctx, usage.CustomerKey(id), "contract", []string{usage.SubjectKey(id)})
+			return err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := core.Actor{UserID: "u", AccountID: accountID}
+	sub, err := svc.Subscribe(ctx, actor, small, 1)
+	if err != nil || sub.PlanKey != small || sub.Status != billing.SubscriptionActive {
+		t.Fatalf("subscribe = %+v, %v", sub, err)
+	}
+	if v, err := c.Value(ctx, customer, usage.FeatureCredits); err != nil || v.Balance != 1000 {
+		t.Fatalf("the plan must grant its credits: %+v, %v", v, err)
+	}
+	if _, err := svc.Subscribe(ctx, actor, large, 1); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("a second subscribe = %v, want failed precondition", err)
+	}
+	if _, err := svc.Change(ctx, actor, billing.ChangeRequest{PlanKey: large, PlanVersion: 1, Timing: billing.TimingNow, BasedOn: "01STALE"}); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a stale change = %v, want conflict", err)
+	}
+	if _, err := svc.Change(ctx, actor, billing.ChangeRequest{PlanKey: large, PlanVersion: 1, Timing: billing.TimingPeriodEnd, BasedOn: sub.ID}); err != nil {
+		t.Fatalf("scheduled change: %v", err)
+	}
+	page, err := svc.Page(ctx, actor)
+	if err != nil || page.Pending == nil || page.Pending.PlanKey != large || page.Current.PlanKey != small {
+		t.Fatalf("page = %+v, %v; want %s running and %s scheduled", page, err, small, large)
+	}
+	if err := svc.Cancel(ctx, actor, billing.TimingNow, sub.ID); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("cancel while a change is scheduled = %v, want failed precondition", err)
+	}
+
+	// A second account cancels at once and has no subscription afterwards.
+	other := core.Actor{UserID: "u", AccountID: fmt.Sprintf("00000000-0000-4000-8000-%012d", (stamp+1)%1_000_000_000_000)}
+	osub, err := svc.Subscribe(ctx, other, large, 1)
+	if err != nil {
+		t.Fatalf("subscribe other: %v", err)
+	}
+	if err := svc.Cancel(ctx, other, billing.TimingNow, osub.ID); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	if page, err = svc.Page(ctx, other); err != nil || page.Current != nil {
+		t.Fatalf("after the cancel: %+v, %v", page, err)
+	}
+	if err := svc.Cancel(ctx, other, billing.TimingNow, osub.ID); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("a second cancel = %v, want failed precondition", err)
+	}
+}

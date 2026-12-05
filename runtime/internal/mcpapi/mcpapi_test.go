@@ -104,6 +104,7 @@ type harness struct {
 	voices    *fakeVoices
 	usage     *fakeUsage
 	plans     *fakePlans
+	billing   *fakeBilling
 }
 
 func newHarness(t *testing.T) *harness {
@@ -145,6 +146,8 @@ func newHarness(t *testing.T) *harness {
 	controlplanev1.RegisterUsageAdminServer(grpcServer, usage)
 	plans := &fakePlans{}
 	controlplanev1.RegisterPlanAdminServer(grpcServer, plans)
+	billing := &fakeBilling{}
+	controlplanev1.RegisterBillingServer(grpcServer, billing)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
@@ -160,14 +163,14 @@ func newHarness(t *testing.T) *harness {
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := NewHandler(Config{
-		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Verifier: authenticator,
+		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Verifier: authenticator,
 		PublicURL: web.URL, AuthorizationServer: idpServer.URL, Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux.Handle("/", handler)
-	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, usage: usage, plans: plans}
+	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, usage: usage, plans: plans, billing: billing}
 }
 
 func (h *harness) token(overrides map[string]string) string {

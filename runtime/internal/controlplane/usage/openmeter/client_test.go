@@ -227,3 +227,18 @@ func TestADefinitionIsReadAsTheMeterHoldsIt(t *testing.T) {
 		t.Fatalf("Definition = %+v, %v", d, err)
 	}
 }
+
+func TestAGrantOnAnEntitlementThatAPlanManagesIsStatedAsSuch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"detail":"forbidden error: entitlement is managed by subscription"}`))
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, nil)
+	if _, err := c.CreateGrant(t.Context(), "acct:a1", usage.FeatureCredits, usage.Grant{Amount: 1, EffectiveAt: time.Now()}); !errors.Is(err, usage.ErrManagedByPlan) {
+		t.Errorf("CreateGrant = %v, want ErrManagedByPlan", err)
+	}
+	if err := c.VoidGrant(t.Context(), "g1"); !errors.Is(err, usage.ErrManagedByPlan) {
+		t.Errorf("VoidGrant = %v, want ErrManagedByPlan", err)
+	}
+}

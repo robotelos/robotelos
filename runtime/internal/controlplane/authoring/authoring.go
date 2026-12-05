@@ -30,6 +30,7 @@ func Services() []protoreflect.ServiceDescriptor {
 		controlplanev1.File_robotelos_controlplane_v1_usage_proto.Services().ByName("Usage"),
 		controlplanev1.File_robotelos_controlplane_v1_usage_proto.Services().ByName("UsageAdmin"),
 		controlplanev1.File_robotelos_controlplane_v1_plans_proto.Services().ByName("PlanAdmin"),
+		controlplanev1.File_robotelos_controlplane_v1_billing_proto.Services().ByName("Billing"),
 	}
 }
 

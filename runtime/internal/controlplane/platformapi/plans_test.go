@@ -225,3 +225,102 @@ func TestThePathKeyWinsOverAKeyInTheBodyOfAnUpdate(t *testing.T) {
 		t.Errorf("%d plans after an update, want 1", len(list.GetPlans()))
 	}
 }
+
+func publishPlanPB(t *testing.T, a *api, p *controlplanev1.Plan) {
+	t.Helper()
+	ctx := as(platformAdmin)
+	if _, err := a.plans.CreatePlan(ctx, &controlplanev1.CreatePlanRequest{Plan: p}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.plans.PublishPlan(ctx, &controlplanev1.PlanVersionRequest{Key: p.GetKey(), Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnOwnerSubscribesChangesAndSeesThePlanPageOverTheAPI(t *testing.T) {
+	a := newAPI(t)
+	publishPlanPB(t, a, &controlplanev1.Plan{Key: "free", Name: "Free", Currency: "EUR", BaseFee: "0", IncludedCredits: 1000})
+	publishPlanPB(t, a, proPlanPB())
+	acct, owner := a.tn.Account.ID, as(a.tn.Owner.UserID)
+	page, err := a.billing.GetPlanPage(owner, &controlplanev1.GetPlanPageRequest{AccountId: acct})
+	if err != nil || page.GetSubscription() != nil || len(page.GetOptions()) != 2 || !page.GetCanManage() {
+		t.Fatalf("page = %v, %v; want no subscription, two options and the right to manage", page, err)
+	}
+	sub, err := a.billing.Subscribe(owner, &controlplanev1.SubscribeRequest{AccountId: acct, PlanKey: "free", PlanVersion: 1})
+	if err != nil || sub.GetPlanKey() != "free" || sub.GetStatus() != "active" || sub.GetId() == "" {
+		t.Fatalf("subscribe = %v, %v", sub, err)
+	}
+	if _, err = a.billing.Subscribe(owner, &controlplanev1.SubscribeRequest{AccountId: acct, PlanKey: "pro", PlanVersion: 1}); code(err) != codes.FailedPrecondition {
+		t.Fatalf("a second subscribe = %v, want FailedPrecondition", err)
+	}
+	if _, err = a.billing.ChangePlan(owner, &controlplanev1.ChangePlanRequest{AccountId: acct, PlanKey: "pro", PlanVersion: 1,
+		Timing: controlplanev1.ChangeTiming_CHANGE_TIMING_NOW, BasedOnSubscriptionId: "stale"}); code(err) != codes.Aborted {
+		t.Fatalf("a stale change = %v, want Aborted", err)
+	}
+	if _, err = a.billing.ChangePlan(owner, &controlplanev1.ChangePlanRequest{AccountId: acct, PlanKey: "pro", PlanVersion: 1,
+		BasedOnSubscriptionId: sub.GetId()}); code(err) != codes.InvalidArgument {
+		t.Fatalf("a change without timing = %v, want InvalidArgument", err)
+	}
+	next, err := a.billing.ChangePlan(owner, &controlplanev1.ChangePlanRequest{AccountId: acct, PlanKey: "pro", PlanVersion: 1,
+		Timing: controlplanev1.ChangeTiming_CHANGE_TIMING_NOW, BasedOnSubscriptionId: sub.GetId()})
+	if err != nil || next.GetPlanKey() != "pro" {
+		t.Fatalf("change = %v, %v", next, err)
+	}
+	page, _ = a.billing.GetPlanPage(owner, &controlplanev1.GetPlanPageRequest{AccountId: acct})
+	if page.GetSubscription().GetPlanKey() != "pro" || page.GetCurrentPlan().GetBaseFee() != "49" {
+		t.Fatalf("page after the change = %v", page)
+	}
+	for _, o := range page.GetOptions() {
+		if o.GetPlan().GetKey() == "free" && (o.GetFeeDelta() != "-49" || o.GetCreditsDelta() != -99000 || !o.GetSelectable()) {
+			t.Fatalf("free option = %v", o)
+		}
+	}
+	if _, err := a.billing.CancelSubscription(owner, &controlplanev1.CancelSubscriptionRequest{AccountId: acct, Timing: controlplanev1.ChangeTiming_CHANGE_TIMING_NOW, BasedOnSubscriptionId: next.GetId()}); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+}
+
+func TestAMaintainerReadsThePlanButCannotChangeItAndAnOutsiderSeesNothing(t *testing.T) {
+	a := newAPI(t)
+	publishPlanPB(t, a, proPlanPB())
+	acct := a.tn.Account.ID
+	maintainer := as(a.tn.Maintainer.UserID)
+	page, err := a.billing.GetPlanPage(maintainer, &controlplanev1.GetPlanPageRequest{AccountId: acct})
+	if err != nil || page.GetCanManage() {
+		t.Fatalf("maintainer page = %v, %v; want readable and not manageable", page, err)
+	}
+	readCalls := a.subs.Calls()
+	if _, err := a.billing.Subscribe(maintainer, &controlplanev1.SubscribeRequest{AccountId: acct, PlanKey: "pro", PlanVersion: 1}); code(err) != codes.PermissionDenied {
+		t.Fatalf("maintainer subscribes = %v, want PermissionDenied", err)
+	}
+	if _, err := a.billing.GetPlanPage(as(a.tn.Developer.UserID), &controlplanev1.GetPlanPageRequest{AccountId: acct}); code(err) != codes.PermissionDenied {
+		t.Fatalf("developer reads = %v, want PermissionDenied", err)
+	}
+	if _, err := a.billing.GetPlanPage(as("someone-else"), &controlplanev1.GetPlanPageRequest{AccountId: acct}); code(err) == codes.OK {
+		t.Fatal("a stranger read another account's plan")
+	}
+	if a.subs.Calls() != readCalls {
+		t.Fatalf("a refused request reached the metering service (%d calls after the permitted read)", a.subs.Calls()-readCalls)
+	}
+}
+
+func TestTheMeteringServiceBeingDownIsUnavailableOverTheAPI(t *testing.T) {
+	a := newAPI(t)
+	publishPlanPB(t, a, proPlanPB())
+	a.subs.FailRead(billing.ErrUnavailable)
+	if _, err := a.billing.GetPlanPage(as(a.tn.Owner.UserID), &controlplanev1.GetPlanPageRequest{AccountId: a.tn.Account.ID}); code(err) != codes.Unavailable {
+		t.Fatalf("GetPlanPage = %v, want Unavailable", err)
+	}
+}
+
+func TestThePlanPageIsServedOverRESTToo(t *testing.T) {
+	a := newAPI(t)
+	publishPlanPB(t, a, proPlanPB())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+a.tn.Account.ID+"/billing/plan", nil)
+	req.Header.Set("Authorization", "Bearer user:"+a.tn.Owner.UserID)
+	rec := httptest.NewRecorder()
+	a.gateway.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"options"`) || !strings.Contains(rec.Body.String(), `"canManage":true`) {
+		t.Fatalf("REST = %d %s", rec.Code, rec.Body.String())
+	}
+}
