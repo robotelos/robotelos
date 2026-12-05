@@ -332,3 +332,13 @@ Questions that blocked a task:
 | Q5 | Hide the Usage entry from members without `usage.read`, or show it and let the page refuse? | U6.2 | **Show it and refuse**, as every other page does (`use-workspace-capabilities.ts`). Hiding needs `Account.permissions`, a separate change for all pages. |
 | Q6 | Record the deletion exception for `usage_events` (13 months, reported rows only) and the inbox sweep (35 days) in `db/AGENTS.md`? | U0.12, U2.4, U3.3 | **Yes**, with the limits stated: no other table, no row that is not acknowledged. |
 | Q7 | Does the forwarder run in the existing `reconciler` role, or in a new control plane role? | U3.3, U7.2 | **The `reconciler` role.** It is already the level-based worker that runs in several replicas; a new role adds a deployment unit and a Helm value for one loop. |
+| Q8 | Invoicing path (U0.4). | S4 go-live, S7 | **Use OpenMeter's billing-app abstraction, build no provider port of our own.** Stay on the Sandbox app until go-live; then pick per billing profile the External Invoicing app (our system or a provider syncs through invoice notifications; documented as installable on self-hosted) or Stripe (self-hosted support is **[unverified]**: the Stripe pages describe the cloud only). A time-boxed spike decides. Source: openmeter.io/docs/integrations/apps (page dated 2026-08-21). |
+| Q9 | Tax and draft invoices. | S4 go-live | Decided with Q8: tax by the chosen app (Stripe Tax, or the external system); a tenant sees a draft as `draft`, not final. |
+| Q10 | Workspace audience (U0.5). | S5 | One field, `members` or `customers`, set at creation, immutable. |
+| Q11 | Scale of level 2 (U0.8). | S5 customers | Members only first; customers wait for ADR 0036 and a load spike with a stated target. |
+| Q12 | Unknown member on a call path. | S5 budgets | Counted as unattributed, as now; no budget applies to it. |
+| Q13 | Hard stop (S6). | S6 | Fail open with a bounded overshoot and an alert; the limit reaches the data plane as a snapshot, never by reading OpenMeter. |
+| Q14 | Currency. | S4, S5, S7 | One currency per tenant, set in the plan. |
+| Q15 | Test traffic (U0.11). | S5, S6 | A `test` traffic class, metered, not billed, not counted against budgets. |
+| Q16 | Voice minutes (S8). | S8 | The voice gateway writes the row when the call ends. |
+| Q17 | FOCUS (S7). | S7 | FOCUS 1.4, `focus-validator` in CI. |
