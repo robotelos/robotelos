@@ -134,6 +134,7 @@ const (
 	PermChannelsRead       = permissions.PermChannelsRead
 	PermChannelsManage     = permissions.PermChannelsManage
 	PermUsageRead          = permissions.PermUsageRead
+	PermUsageManage        = permissions.PermUsageManage
 	PermBillingRead        = permissions.PermBillingRead
 	PermBillingManage      = permissions.PermBillingManage
 )

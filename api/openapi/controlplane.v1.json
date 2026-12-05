@@ -6212,6 +6212,154 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/usage/member-budgets": {
+      "get": {
+        "summary": "ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period\nin every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.",
+        "operationId": "Usage_ListMemberBudgets",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ListMemberBudgetsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/usage/member-budgets/{member}": {
+      "delete": {
+        "summary": "ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners).",
+        "operationId": "Usage_ClearMemberBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      },
+      "put": {
+        "summary": "SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later\ncalls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A\nworkspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).",
+        "operationId": "Usage_SetMemberBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1MemberBudget"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageSetMemberBudgetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
       "get": {
         "operationId": "VoiceCatalog_ListSelectableVoices",
@@ -8654,6 +8802,20 @@
           }
         }
       },
+      "UsageSetMemberBudgetBody": {
+        "type": "object",
+        "properties": {
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "basedOnVersion": {
+            "type": "string",
+            "format": "int64",
+            "description": "based_on_version is 0 to create and otherwise the version last read."
+          }
+        }
+      },
       "protobufAny": {
         "type": "object",
         "properties": {
@@ -10011,6 +10173,17 @@
           }
         }
       },
+      "v1ListMemberBudgetsResponse": {
+        "type": "object",
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1MemberBudget"
+            }
+          }
+        }
+      },
       "v1ListMockUsersResponse": {
         "type": "object",
         "properties": {
@@ -10614,6 +10787,39 @@
           }
         },
         "description": "McpToolCallAttempt is one test call of a tool. A status of UNKNOWN means the outcome is not known."
+      },
+      "v1MemberBudget": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string",
+            "description": "member is the user id of the member."
+          },
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string",
+            "format": "int64"
+          },
+          "usedCredits": {
+            "type": "number",
+            "format": "double",
+            "description": "used_credits is what the member used this period, in every traffic class."
+          },
+          "exhausted": {
+            "type": "boolean",
+            "description": "exhausted is true when used_credits has reached credits; a budget of zero is exhausted at once."
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "v1MockUser": {
         "type": "object",
@@ -11927,6 +12133,13 @@
               "$ref": "#/components/schemas/v1UsageBreakdownRow"
             },
             "description": "breakdown is the credits used this period by traffic class and member, largest first."
+          },
+          "memberBudgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1MemberBudget"
+            },
+            "description": "member_budgets are the budgets of the workspace's members with what each has used; empty without budgets."
           }
         }
       },

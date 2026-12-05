@@ -14,6 +14,7 @@ import (
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -89,7 +90,9 @@ type UsageReport struct {
 	// period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say.
 	PeriodEnd string `protobuf:"bytes,10,opt,name=period_end,json=periodEnd,proto3" json:"period_end,omitempty"`
 	// breakdown is the credits used this period by traffic class and member, largest first.
-	Breakdown     []*UsageBreakdownRow `protobuf:"bytes,11,rep,name=breakdown,proto3" json:"breakdown,omitempty"`
+	Breakdown []*UsageBreakdownRow `protobuf:"bytes,11,rep,name=breakdown,proto3" json:"breakdown,omitempty"`
+	// member_budgets are the budgets of the workspace's members with what each has used; empty without budgets.
+	MemberBudgets []*MemberBudget `protobuf:"bytes,12,rep,name=member_budgets,json=memberBudgets,proto3" json:"member_budgets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -201,6 +204,317 @@ func (x *UsageReport) GetBreakdown() []*UsageBreakdownRow {
 	return nil
 }
 
+func (x *UsageReport) GetMemberBudgets() []*MemberBudget {
+	if x != nil {
+		return x.MemberBudgets
+	}
+	return nil
+}
+
+type MemberBudget struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// member is the user id of the member.
+	Member  string `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	Credits int64  `protobuf:"varint,3,opt,name=credits,proto3" json:"credits,omitempty"`
+	Version int64  `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
+	// used_credits is what the member used this period, in every traffic class.
+	UsedCredits float64 `protobuf:"fixed64,5,opt,name=used_credits,json=usedCredits,proto3" json:"used_credits,omitempty"`
+	// exhausted is true when used_credits has reached credits; a budget of zero is exhausted at once.
+	Exhausted     bool                   `protobuf:"varint,6,opt,name=exhausted,proto3" json:"exhausted,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemberBudget) Reset() {
+	*x = MemberBudget{}
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemberBudget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemberBudget) ProtoMessage() {}
+
+func (x *MemberBudget) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemberBudget.ProtoReflect.Descriptor instead.
+func (*MemberBudget) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *MemberBudget) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *MemberBudget) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *MemberBudget) GetCredits() int64 {
+	if x != nil {
+		return x.Credits
+	}
+	return 0
+}
+
+func (x *MemberBudget) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *MemberBudget) GetUsedCredits() float64 {
+	if x != nil {
+		return x.UsedCredits
+	}
+	return 0
+}
+
+func (x *MemberBudget) GetExhausted() bool {
+	if x != nil {
+		return x.Exhausted
+	}
+	return false
+}
+
+func (x *MemberBudget) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+type ListMemberBudgetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemberBudgetsRequest) Reset() {
+	*x = ListMemberBudgetsRequest{}
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemberBudgetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemberBudgetsRequest) ProtoMessage() {}
+
+func (x *ListMemberBudgetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemberBudgetsRequest.ProtoReflect.Descriptor instead.
+func (*ListMemberBudgetsRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListMemberBudgetsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+type ListMemberBudgetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Budgets       []*MemberBudget        `protobuf:"bytes,1,rep,name=budgets,proto3" json:"budgets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMemberBudgetsResponse) Reset() {
+	*x = ListMemberBudgetsResponse{}
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMemberBudgetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMemberBudgetsResponse) ProtoMessage() {}
+
+func (x *ListMemberBudgetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMemberBudgetsResponse.ProtoReflect.Descriptor instead.
+func (*ListMemberBudgetsResponse) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ListMemberBudgetsResponse) GetBudgets() []*MemberBudget {
+	if x != nil {
+		return x.Budgets
+	}
+	return nil
+}
+
+type SetMemberBudgetRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Member    string                 `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	Credits   int64                  `protobuf:"varint,3,opt,name=credits,proto3" json:"credits,omitempty"`
+	// based_on_version is 0 to create and otherwise the version last read.
+	BasedOnVersion int64 `protobuf:"varint,4,opt,name=based_on_version,json=basedOnVersion,proto3" json:"based_on_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SetMemberBudgetRequest) Reset() {
+	*x = SetMemberBudgetRequest{}
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMemberBudgetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMemberBudgetRequest) ProtoMessage() {}
+
+func (x *SetMemberBudgetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMemberBudgetRequest.ProtoReflect.Descriptor instead.
+func (*SetMemberBudgetRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SetMemberBudgetRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SetMemberBudgetRequest) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *SetMemberBudgetRequest) GetCredits() int64 {
+	if x != nil {
+		return x.Credits
+	}
+	return 0
+}
+
+func (x *SetMemberBudgetRequest) GetBasedOnVersion() int64 {
+	if x != nil {
+		return x.BasedOnVersion
+	}
+	return 0
+}
+
+type ClearMemberBudgetRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Member        string                 `protobuf:"bytes,2,opt,name=member,proto3" json:"member,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearMemberBudgetRequest) Reset() {
+	*x = ClearMemberBudgetRequest{}
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearMemberBudgetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearMemberBudgetRequest) ProtoMessage() {}
+
+func (x *ClearMemberBudgetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearMemberBudgetRequest.ProtoReflect.Descriptor instead.
+func (*ClearMemberBudgetRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ClearMemberBudgetRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ClearMemberBudgetRequest) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
 type UsageBreakdownRow struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	TrafficClass string                 `protobuf:"bytes,1,opt,name=traffic_class,json=trafficClass,proto3" json:"traffic_class,omitempty"`
@@ -213,7 +527,7 @@ type UsageBreakdownRow struct {
 
 func (x *UsageBreakdownRow) Reset() {
 	*x = UsageBreakdownRow{}
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[2]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -225,7 +539,7 @@ func (x *UsageBreakdownRow) String() string {
 func (*UsageBreakdownRow) ProtoMessage() {}
 
 func (x *UsageBreakdownRow) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[2]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -238,7 +552,7 @@ func (x *UsageBreakdownRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageBreakdownRow.ProtoReflect.Descriptor instead.
 func (*UsageBreakdownRow) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{2}
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UsageBreakdownRow) GetTrafficClass() string {
@@ -271,7 +585,7 @@ type GetUsageAllowanceRequest struct {
 
 func (x *GetUsageAllowanceRequest) Reset() {
 	*x = GetUsageAllowanceRequest{}
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[3]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -283,7 +597,7 @@ func (x *GetUsageAllowanceRequest) String() string {
 func (*GetUsageAllowanceRequest) ProtoMessage() {}
 
 func (x *GetUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[3]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -296,7 +610,7 @@ func (x *GetUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageAllowanceRequest.ProtoReflect.Descriptor instead.
 func (*GetUsageAllowanceRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{3}
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetUsageAllowanceRequest) GetAccountId() string {
@@ -318,7 +632,7 @@ type SetUsageAllowanceRequest struct {
 
 func (x *SetUsageAllowanceRequest) Reset() {
 	*x = SetUsageAllowanceRequest{}
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[4]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +644,7 @@ func (x *SetUsageAllowanceRequest) String() string {
 func (*SetUsageAllowanceRequest) ProtoMessage() {}
 
 func (x *SetUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[4]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +657,7 @@ func (x *SetUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetUsageAllowanceRequest.ProtoReflect.Descriptor instead.
 func (*SetUsageAllowanceRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{4}
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SetUsageAllowanceRequest) GetAccountId() string {
@@ -379,7 +693,7 @@ type SuspendUsageAllowanceRequest struct {
 
 func (x *SuspendUsageAllowanceRequest) Reset() {
 	*x = SuspendUsageAllowanceRequest{}
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[5]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +705,7 @@ func (x *SuspendUsageAllowanceRequest) String() string {
 func (*SuspendUsageAllowanceRequest) ProtoMessage() {}
 
 func (x *SuspendUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[5]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +718,7 @@ func (x *SuspendUsageAllowanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SuspendUsageAllowanceRequest.ProtoReflect.Descriptor instead.
 func (*SuspendUsageAllowanceRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{5}
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SuspendUsageAllowanceRequest) GetAccountId() string {
@@ -442,7 +756,7 @@ type UsageAllowance struct {
 
 func (x *UsageAllowance) Reset() {
 	*x = UsageAllowance{}
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[6]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +768,7 @@ func (x *UsageAllowance) String() string {
 func (*UsageAllowance) ProtoMessage() {}
 
 func (x *UsageAllowance) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[6]
+	mi := &file_robotelos_controlplane_v1_usage_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +781,7 @@ func (x *UsageAllowance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAllowance.ProtoReflect.Descriptor instead.
 func (*UsageAllowance) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{6}
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UsageAllowance) GetAccountId() string {
@@ -516,10 +830,10 @@ var File_robotelos_controlplane_v1_usage_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\n" +
-	"%robotelos/controlplane/v1/usage.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"9\n" +
+	"%robotelos/controlplane/v1/usage.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"9\n" +
 	"\x0fGetUsageRequest\x12&\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xc4\x03\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\x94\x04\n" +
 	"\vUsageReport\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1c\n" +
@@ -534,7 +848,33 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\n" +
 	"period_end\x18\n" +
 	" \x01(\tR\tperiodEnd\x12J\n" +
-	"\tbreakdown\x18\v \x03(\v2,.robotelos.controlplane.v1.UsageBreakdownRowR\tbreakdown\"j\n" +
+	"\tbreakdown\x18\v \x03(\v2,.robotelos.controlplane.v1.UsageBreakdownRowR\tbreakdown\x12N\n" +
+	"\x0emember_budgets\x18\f \x03(\v2'.robotelos.controlplane.v1.MemberBudgetR\rmemberBudgets\"\xf7\x01\n" +
+	"\fMemberBudget\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x16\n" +
+	"\x06member\x18\x02 \x01(\tR\x06member\x12\x18\n" +
+	"\acredits\x18\x03 \x01(\x03R\acredits\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x03R\aversion\x12!\n" +
+	"\fused_credits\x18\x05 \x01(\x01R\vusedCredits\x12\x1c\n" +
+	"\texhausted\x18\x06 \x01(\bR\texhausted\x12;\n" +
+	"\vupdate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"B\n" +
+	"\x18ListMemberBudgetsRequest\x12&\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"^\n" +
+	"\x19ListMemberBudgetsResponse\x12A\n" +
+	"\abudgets\x18\x01 \x03(\v2'.robotelos.controlplane.v1.MemberBudgetR\abudgets\"\xb7\x01\n" +
+	"\x16SetMemberBudgetRequest\x12&\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12\x1f\n" +
+	"\x06member\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06member\x12!\n" +
+	"\acredits\x18\x03 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\acredits\x121\n" +
+	"\x10based_on_version\x18\x04 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\x0ebasedOnVersion\"c\n" +
+	"\x18ClearMemberBudgetRequest\x12&\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12\x1f\n" +
+	"\x06member\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06member\"j\n" +
 	"\x11UsageBreakdownRow\x12#\n" +
 	"\rtraffic_class\x18\x01 \x01(\tR\ftrafficClass\x12\x16\n" +
 	"\x06member\x18\x02 \x01(\tR\x06member\x12\x18\n" +
@@ -560,9 +900,12 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\tsuspended\x18\x04 \x01(\bR\tsuspended\x12)\n" +
 	"\x10suspended_reason\x18\x05 \x01(\tR\x0fsuspendedReason\x12;\n" +
 	"\vupdate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime2\x95\x01\n" +
+	"updateTime2\xb2\x05\n" +
 	"\x05Usage\x12\x8b\x01\n" +
-	"\bGetUsage\x12*.robotelos.controlplane.v1.GetUsageRequest\x1a&.robotelos.controlplane.v1.UsageReport\"+\x82\xd3\xe4\x93\x02%\x12#/api/v1/accounts/{account_id}/usage2\xbe\x04\n" +
+	"\bGetUsage\x12*.robotelos.controlplane.v1.GetUsageRequest\x1a&.robotelos.controlplane.v1.UsageReport\"+\x82\xd3\xe4\x93\x02%\x12#/api/v1/accounts/{account_id}/usage\x12\xba\x01\n" +
+	"\x11ListMemberBudgets\x123.robotelos.controlplane.v1.ListMemberBudgetsRequest\x1a4.robotelos.controlplane.v1.ListMemberBudgetsResponse\":\x82\xd3\xe4\x93\x024\x122/api/v1/accounts/{account_id}/usage/member-budgets\x12\xb5\x01\n" +
+	"\x0fSetMemberBudget\x121.robotelos.controlplane.v1.SetMemberBudgetRequest\x1a'.robotelos.controlplane.v1.MemberBudget\"F\x82\xd3\xe4\x93\x02@:\x01*\x1a;/api/v1/accounts/{account_id}/usage/member-budgets/{member}\x12\xa5\x01\n" +
+	"\x11ClearMemberBudget\x123.robotelos.controlplane.v1.ClearMemberBudgetRequest\x1a\x16.google.protobuf.Empty\"C\x82\xd3\xe4\x93\x02=*;/api/v1/accounts/{account_id}/usage/member-budgets/{member}2\xbe\x04\n" +
 	"\n" +
 	"UsageAdmin\x12\xb0\x01\n" +
 	"\x11GetUsageAllowance\x123.robotelos.controlplane.v1.GetUsageAllowanceRequest\x1a).robotelos.controlplane.v1.UsageAllowance\";\x82\xd3\xe4\x93\x025\x123/api/v1/admin/accounts/{account_id}/usage-allowance\x12\xb3\x01\n" +
@@ -581,33 +924,48 @@ func file_robotelos_controlplane_v1_usage_proto_rawDescGZIP() []byte {
 	return file_robotelos_controlplane_v1_usage_proto_rawDescData
 }
 
-var file_robotelos_controlplane_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_robotelos_controlplane_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_robotelos_controlplane_v1_usage_proto_goTypes = []any{
 	(*GetUsageRequest)(nil),              // 0: robotelos.controlplane.v1.GetUsageRequest
 	(*UsageReport)(nil),                  // 1: robotelos.controlplane.v1.UsageReport
-	(*UsageBreakdownRow)(nil),            // 2: robotelos.controlplane.v1.UsageBreakdownRow
-	(*GetUsageAllowanceRequest)(nil),     // 3: robotelos.controlplane.v1.GetUsageAllowanceRequest
-	(*SetUsageAllowanceRequest)(nil),     // 4: robotelos.controlplane.v1.SetUsageAllowanceRequest
-	(*SuspendUsageAllowanceRequest)(nil), // 5: robotelos.controlplane.v1.SuspendUsageAllowanceRequest
-	(*UsageAllowance)(nil),               // 6: robotelos.controlplane.v1.UsageAllowance
-	(*timestamppb.Timestamp)(nil),        // 7: google.protobuf.Timestamp
+	(*MemberBudget)(nil),                 // 2: robotelos.controlplane.v1.MemberBudget
+	(*ListMemberBudgetsRequest)(nil),     // 3: robotelos.controlplane.v1.ListMemberBudgetsRequest
+	(*ListMemberBudgetsResponse)(nil),    // 4: robotelos.controlplane.v1.ListMemberBudgetsResponse
+	(*SetMemberBudgetRequest)(nil),       // 5: robotelos.controlplane.v1.SetMemberBudgetRequest
+	(*ClearMemberBudgetRequest)(nil),     // 6: robotelos.controlplane.v1.ClearMemberBudgetRequest
+	(*UsageBreakdownRow)(nil),            // 7: robotelos.controlplane.v1.UsageBreakdownRow
+	(*GetUsageAllowanceRequest)(nil),     // 8: robotelos.controlplane.v1.GetUsageAllowanceRequest
+	(*SetUsageAllowanceRequest)(nil),     // 9: robotelos.controlplane.v1.SetUsageAllowanceRequest
+	(*SuspendUsageAllowanceRequest)(nil), // 10: robotelos.controlplane.v1.SuspendUsageAllowanceRequest
+	(*UsageAllowance)(nil),               // 11: robotelos.controlplane.v1.UsageAllowance
+	(*timestamppb.Timestamp)(nil),        // 12: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                // 13: google.protobuf.Empty
 }
 var file_robotelos_controlplane_v1_usage_proto_depIdxs = []int32{
-	2, // 0: robotelos.controlplane.v1.UsageReport.breakdown:type_name -> robotelos.controlplane.v1.UsageBreakdownRow
-	7, // 1: robotelos.controlplane.v1.UsageAllowance.update_time:type_name -> google.protobuf.Timestamp
-	0, // 2: robotelos.controlplane.v1.Usage.GetUsage:input_type -> robotelos.controlplane.v1.GetUsageRequest
-	3, // 3: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:input_type -> robotelos.controlplane.v1.GetUsageAllowanceRequest
-	4, // 4: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:input_type -> robotelos.controlplane.v1.SetUsageAllowanceRequest
-	5, // 5: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:input_type -> robotelos.controlplane.v1.SuspendUsageAllowanceRequest
-	1, // 6: robotelos.controlplane.v1.Usage.GetUsage:output_type -> robotelos.controlplane.v1.UsageReport
-	6, // 7: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	6, // 8: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	6, // 9: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	6, // [6:10] is the sub-list for method output_type
-	2, // [2:6] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	7,  // 0: robotelos.controlplane.v1.UsageReport.breakdown:type_name -> robotelos.controlplane.v1.UsageBreakdownRow
+	2,  // 1: robotelos.controlplane.v1.UsageReport.member_budgets:type_name -> robotelos.controlplane.v1.MemberBudget
+	12, // 2: robotelos.controlplane.v1.MemberBudget.update_time:type_name -> google.protobuf.Timestamp
+	2,  // 3: robotelos.controlplane.v1.ListMemberBudgetsResponse.budgets:type_name -> robotelos.controlplane.v1.MemberBudget
+	12, // 4: robotelos.controlplane.v1.UsageAllowance.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 5: robotelos.controlplane.v1.Usage.GetUsage:input_type -> robotelos.controlplane.v1.GetUsageRequest
+	3,  // 6: robotelos.controlplane.v1.Usage.ListMemberBudgets:input_type -> robotelos.controlplane.v1.ListMemberBudgetsRequest
+	5,  // 7: robotelos.controlplane.v1.Usage.SetMemberBudget:input_type -> robotelos.controlplane.v1.SetMemberBudgetRequest
+	6,  // 8: robotelos.controlplane.v1.Usage.ClearMemberBudget:input_type -> robotelos.controlplane.v1.ClearMemberBudgetRequest
+	8,  // 9: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:input_type -> robotelos.controlplane.v1.GetUsageAllowanceRequest
+	9,  // 10: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:input_type -> robotelos.controlplane.v1.SetUsageAllowanceRequest
+	10, // 11: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:input_type -> robotelos.controlplane.v1.SuspendUsageAllowanceRequest
+	1,  // 12: robotelos.controlplane.v1.Usage.GetUsage:output_type -> robotelos.controlplane.v1.UsageReport
+	4,  // 13: robotelos.controlplane.v1.Usage.ListMemberBudgets:output_type -> robotelos.controlplane.v1.ListMemberBudgetsResponse
+	2,  // 14: robotelos.controlplane.v1.Usage.SetMemberBudget:output_type -> robotelos.controlplane.v1.MemberBudget
+	13, // 15: robotelos.controlplane.v1.Usage.ClearMemberBudget:output_type -> google.protobuf.Empty
+	11, // 16: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	11, // 17: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	11, // 18: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	12, // [12:19] is the sub-list for method output_type
+	5,  // [5:12] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_robotelos_controlplane_v1_usage_proto_init() }
@@ -621,7 +979,7 @@ func file_robotelos_controlplane_v1_usage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_robotelos_controlplane_v1_usage_proto_rawDesc), len(file_robotelos_controlplane_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
