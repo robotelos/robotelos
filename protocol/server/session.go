@@ -387,18 +387,12 @@ func (se *session) subscribe(env protocol.Envelope) error {
 			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this connection already follows %d conversations; unsubscribe one first", limit)})
 		}
 	}
-	d, shared, err := se.s.snaps.do(se.ctx, in.ConversationID, func() (*snapRead, error) { return se.s.readSnap(se.s.ctx, in.ConversationID) })
+	s, convID := se.s, in.ConversationID
+	d, err := s.snaps.do(se.ctx, convID, func() (*snapRead, error) { return s.readSnap(s.ctx, convID) })
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}
 	res, start, refused := se.decideSubscribe(in, d)
-	if shared && (refused != nil || res.ResnapshotReason != "") {
-		// A refusal from a read that began before this request may be out of date: look again.
-		if d, err = se.s.readSnap(se.s.ctx, in.ConversationID); err != nil {
-			return se.reply(env.ID, nil, storeError(err))
-		}
-		res, start, refused = se.decideSubscribe(in, d)
-	}
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
 	}
