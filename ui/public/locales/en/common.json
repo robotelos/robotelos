@@ -335,6 +335,19 @@
       "evaluation": "Evaluation",
       "testing": "Testing",
       "other": "Other"
+    },
+    "budgets": {
+      "title": "Member budgets",
+      "hint": "What each member may use per month. Every kind of use counts, test runs included. An owner sets the budget.",
+      "none": "No member has a budget. Members are not limited.",
+      "budget": "Budget",
+      "exhausted": "Used up",
+      "edit": "Change",
+      "clear": "Remove",
+      "save": "Set budget",
+      "conflict": "The budget was changed by someone else. The page shows the current one; try again.",
+      "forbidden": "Only owners can set budgets.",
+      "error": "The budget could not be saved."
     }
   },
   "billingPage": {
@@ -391,4 +404,4 @@
     "invoicesNotConfigured": "Invoices are not available yet: no billing service is set up for this platform.",
     "invoicesError": "Invoices could not be loaded."
   }
-}\n
+}

@@ -93,8 +93,10 @@ type UsageReport struct {
 	Breakdown []*UsageBreakdownRow `protobuf:"bytes,11,rep,name=breakdown,proto3" json:"breakdown,omitempty"`
 	// member_budgets are the budgets of the workspace's members with what each has used; empty without budgets.
 	MemberBudgets []*MemberBudget `protobuf:"bytes,12,rep,name=member_budgets,json=memberBudgets,proto3" json:"member_budgets,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members.
+	CanManageBudgets bool `protobuf:"varint,13,opt,name=can_manage_budgets,json=canManageBudgets,proto3" json:"can_manage_budgets,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UsageReport) Reset() {
@@ -209,6 +211,13 @@ func (x *UsageReport) GetMemberBudgets() []*MemberBudget {
 		return x.MemberBudgets
 	}
 	return nil
+}
+
+func (x *UsageReport) GetCanManageBudgets() bool {
+	if x != nil {
+		return x.CanManageBudgets
+	}
+	return false
 }
 
 type MemberBudget struct {
@@ -833,7 +842,7 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"%robotelos/controlplane/v1/usage.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"9\n" +
 	"\x0fGetUsageRequest\x12&\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\x94\x04\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xc2\x04\n" +
 	"\vUsageReport\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1c\n" +
@@ -849,7 +858,8 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"period_end\x18\n" +
 	" \x01(\tR\tperiodEnd\x12J\n" +
 	"\tbreakdown\x18\v \x03(\v2,.robotelos.controlplane.v1.UsageBreakdownRowR\tbreakdown\x12N\n" +
-	"\x0emember_budgets\x18\f \x03(\v2'.robotelos.controlplane.v1.MemberBudgetR\rmemberBudgets\"\xf7\x01\n" +
+	"\x0emember_budgets\x18\f \x03(\v2'.robotelos.controlplane.v1.MemberBudgetR\rmemberBudgets\x12,\n" +
+	"\x12can_manage_budgets\x18\r \x01(\bR\x10canManageBudgets\"\xf7\x01\n" +
 	"\fMemberBudget\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x16\n" +

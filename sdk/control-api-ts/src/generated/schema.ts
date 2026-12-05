@@ -3818,6 +3818,8 @@ export interface components {
             breakdown?: components["schemas"]["v1UsageBreakdownRow"][];
             /** @description member_budgets are the budgets of the workspace's members with what each has used; empty without budgets. */
             memberBudgets?: components["schemas"]["v1MemberBudget"][];
+            /** @description can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members. */
+            canManageBudgets?: boolean;
         };
         v1VoiceCatalogEntry: {
             id?: string;

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatCredits, formatDate, toBreakdown, toUsageView } from './usage-wire';
+import { formatCredits, formatDate, toBreakdown, toBudgets, toUsageView } from './usage-wire';
 
 describe('toUsageView', () => {
   it('says provisioning before anything else, with no figures to trust', () => {
@@ -79,5 +79,42 @@ describe('formatCredits', () => {
   it('separates thousands for the language and drops fractions', () => {
     expect(formatCredits(1234567.4, 'en')).toBe('1,234,567');
     expect(formatCredits(1234567.4, 'de')).toBe('1.234.567');
+  });
+});
+
+describe('toBudgets', () => {
+  it('reads the int64 credits and version that arrive as strings and orders the most used first', () => {
+    const rows = toBudgets([
+      { member: 'u1', credits: '100', version: '2', usedCredits: 20 },
+      { member: 'u2', credits: '50', version: '1', usedCredits: 45 },
+    ]);
+    expect(rows.map((r) => r.member)).toEqual(['u2', 'u1']);
+    expect(rows[0]).toMatchObject({ credits: 50, version: 1, used: 45, percent: 90, exhausted: false });
+  });
+
+  it('marks a member at or over the budget as exhausted and caps the bar at 100', () => {
+    const [r] = toBudgets([{ member: 'u1', credits: '10', version: '1', usedCredits: 25, exhausted: true }]);
+    expect(r).toMatchObject({ exhausted: true, percent: 100 });
+  });
+
+  it('keeps a budget of zero as a budget: exhausted at once, no percent to show', () => {
+    const [r] = toBudgets([{ member: 'u1', credits: '0', version: '1', usedCredits: 0, exhausted: true }]);
+    expect(r).toMatchObject({ credits: 0, exhausted: true, percent: 100 });
+  });
+
+  it('is empty without budgets', () => {
+    expect(toBudgets(undefined)).toEqual([]);
+    expect(toBudgets([])).toEqual([]);
+  });
+
+  it('skips a row without a member', () => {
+    expect(toBudgets([{ credits: '5', version: '1' }])).toEqual([]);
+  });
+
+  it('comes with the view, with the permission to manage', () => {
+    const v = toUsageView({ unlimited: true, canManageBudgets: true, memberBudgets: [{ member: 'u1', credits: '5', version: '1', usedCredits: 1 }] });
+    expect(v.canManageBudgets).toBe(true);
+    expect(v.budgets).toHaveLength(1);
+    expect(toUsageView({ unlimited: true }).canManageBudgets).toBe(false);
   });
 });

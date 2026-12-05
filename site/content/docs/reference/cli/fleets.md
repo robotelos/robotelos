@@ -15,6 +15,9 @@ weight: 4
 | `robotelos fleet grant FLEET ACCOUNT`, `fleet revoke FLEET ACCOUNT` | Which accounts the fleet serves |
 | `robotelos pool put FLEET NAME -f pool.yaml` | Declares a shared runtime pool |
 | `robotelos pool get FLEET NAME`, `pool list FLEET`, `pool delete FLEET NAME` | Reads or removes pools |
+| `robotelos usage budget list ACCOUNT` | The budgets of the members of a workspace for members, with what each has used this period in every kind of use (test runs count too). A workspace for customers has none. Needs `usage.read`. |
+| `robotelos usage budget set ACCOUNT MEMBER --credits N [--based-on-version V]` | Sets what a member may use per period. Without `--based-on-version` it creates the budget; later calls name the version they read, or fail. Zero is a budget of zero. Needs `usage.manage` (owners). |
+| `robotelos usage budget clear ACCOUNT MEMBER` | Removes a member's budget. Clearing one that is not there succeeds. Needs `usage.manage` (owners). |
 | `robotelos usage allowance show ACCOUNT` | The monthly credits set for an account, its version and whether it is suspended |
 | `robotelos usage allowance set ACCOUNT --credits N [--based-on-version V]` | Sets the credits per month. Without `--based-on-version` it creates the allowance; later calls name the version they read, or fail. An increase adds the difference; a decrease ends the grants and issues the new amount, so the balance is the new amount less what this period has used. Repeating a call that failed unclearly does not grant twice. |
 | `robotelos usage allowance suspend ACCOUNT (--reason TEXT \| --lift)` | Suspends the allowance with a reason, or lifts the suspension. A suspension is not the same as using up the credits. |

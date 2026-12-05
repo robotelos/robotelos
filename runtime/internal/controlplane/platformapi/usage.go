@@ -34,7 +34,7 @@ func (s *usageServer) GetUsage(ctx context.Context, r *controlplanev1.GetUsageRe
 	}
 	out := &controlplanev1.UsageReport{
 		AccountId: rep.AccountID, Unlimited: rep.Unlimited, AllowanceCredits: rep.Allowance, UsedCredits: rep.Used, BalanceCredits: rep.Balance,
-		OverageCredits: rep.Overage, Suspended: rep.Suspended, SuspendedReason: rep.SuspendedReason, Provisioning: rep.Provisioning,
+		OverageCredits: rep.Overage, Suspended: rep.Suspended, SuspendedReason: rep.SuspendedReason, Provisioning: rep.Provisioning, CanManageBudgets: rep.CanManageBudgets,
 	}
 	if !rep.PeriodEnd.IsZero() {
 		out.PeriodEnd = rep.PeriodEnd.UTC().Format(time.RFC3339)

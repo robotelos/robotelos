@@ -242,3 +242,22 @@ func TestBudgetsAreRemovedWithTheMemberOrTheAccount(t *testing.T) {
 		t.Fatalf("a budget of someone who left is listed: %+v, %v", list, err)
 	}
 }
+
+func TestTheReportSaysWhoMayManageBudgets(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	for name, tc := range map[string]struct {
+		actor core.Actor
+		want  bool
+	}{"owner": {f.tn.Owner, true}, "maintainer": {f.tn.Maintainer, false}} {
+		r, err := f.svc.GetUsage(ctx, tc.actor)
+		if err != nil || r.CanManageBudgets != tc.want {
+			t.Errorf("%s: CanManageBudgets = %v, %v; want %v", name, r.CanManageBudgets, err, tc.want)
+		}
+	}
+	f.makeCustomersAudience(t)
+	if r, _ := f.svc.GetUsage(ctx, f.tn.Owner); r.CanManageBudgets {
+		t.Error("a workspace for customers has no member budgets to manage")
+	}
+}

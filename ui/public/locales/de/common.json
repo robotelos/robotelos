@@ -335,6 +335,19 @@
       "evaluation": "Evaluierung",
       "testing": "Tests",
       "other": "Sonstiges"
+    },
+    "budgets": {
+      "title": "Budgets je Mitglied",
+      "hint": "Was jedes Mitglied pro Monat nutzen darf. Jede Nutzung zählt, auch Testläufe. Ein Owner legt das Budget fest.",
+      "none": "Kein Mitglied hat ein Budget. Mitglieder sind nicht begrenzt.",
+      "budget": "Budget",
+      "exhausted": "Aufgebraucht",
+      "edit": "Ändern",
+      "clear": "Entfernen",
+      "save": "Budget setzen",
+      "conflict": "Das Budget wurde von jemand anderem geändert. Die Seite zeigt den aktuellen Stand; bitte erneut versuchen.",
+      "forbidden": "Nur Owner können Budgets festlegen.",
+      "error": "Das Budget konnte nicht gespeichert werden."
     }
   },
   "billingPage": {
@@ -391,4 +404,4 @@
     "invoicesNotConfigured": "Rechnungen sind noch nicht verfügbar: Für diese Plattform ist kein Abrechnungsdienst eingerichtet.",
     "invoicesError": "Rechnungen konnten nicht geladen werden."
   }
-}\n
+}
