@@ -527,3 +527,17 @@ This bounds the live-feed queue and synchronous sends. It does not yet include
 pull-mode batches, bytes retained after a transport's `Send` enqueues data into
 its own buffers, aggregate process or tenant budgets, or blocked-write time.
 Those need transport-aware accounting and remain open on #151.
+
+
+### Live delivery after a feed observes removal (issue #151, R2)
+
+The feed's removal transition clears queued frames. It also fences chunks of a
+batch that the subscription already dequeued. The subscription admits each
+chunk at a removal check under its lock. If the feed has recorded removal, the
+subscription ends with `resnapshot_required` and admits no later chunks. A
+previously admitted chunk may enter or leave the transport after the removal.
+The server releases the lock before writing to the transport.
+
+This boundary starts when the feed applies the removal. Journal commits a feed
+has yet to observe, existing transport buffers, and ephemeral traffic are
+separate revocation concerns.
