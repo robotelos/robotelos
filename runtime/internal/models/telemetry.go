@@ -42,6 +42,10 @@ type callTelemetry struct {
 	// usage records one row per call for the tenant's usage (ADR 0038); nil records nothing.
 	usage        UsageRecorder
 	unattributed metric.Int64Counter // robotelos.usage.unattributed: a call that ran with no origin
+	// gate refuses a call before the provider; nil admits all.
+	gate       usage.Gate
+	refused    metric.Int64Counter // robotelos.usage.refused: a call the gate refused, by reason
+	gateFailed metric.Int64Counter // robotelos.usage.gate_failed: a call the gate could not decide, which ran
 }
 
 // UsageCall is what a tenant's usage needs of one model call: identifiers and counts, never content.
@@ -63,19 +67,24 @@ type UsageRecorder interface {
 	RecordUsage(ctx context.Context, call UsageCall)
 }
 
-func newCallTelemetry(p obs.Providers, recorder UsageRecorder) *callTelemetry {
+func newCallTelemetry(p obs.Providers, recorder UsageRecorder, gate usage.Gate) *callTelemetry {
 	m := p.MeterOf(obs.ScopeModels)
 	calls, _ := m.Int64Counter("robotelos.model.calls", metric.WithDescription("Calls to a language model"), metric.WithUnit("{call}"))
 	d, _ := m.Float64Histogram("robotelos.model.duration", metric.WithDescription("Time of a call to a language model"), metric.WithUnit("s"))
 	tokens, _ := m.Int64Counter("robotelos.model.tokens", metric.WithDescription("Tokens of the calls to a language model, as the provider states them"), metric.WithUnit("{token}"))
 	unattributed, _ := m.Int64Counter("robotelos.usage.unattributed", metric.WithDescription("Model calls that ran with no origin and so recorded no usage"), metric.WithUnit("{call}"))
-	return &callTelemetry{tracer: p.TracerOf(obs.ScopeModels), calls: calls, duration: d, tokens: tokens, usage: recorder, unattributed: unattributed}
+	refused, _ := m.Int64Counter("robotelos.usage.refused", metric.WithDescription("Model calls the usage gate refused before they reached the provider"), metric.WithUnit("{call}"))
+	gateFailed, _ := m.Int64Counter("robotelos.usage.gate_failed", metric.WithDescription("Model calls the usage gate could not decide, which ran"), metric.WithUnit("{call}"))
+	return &callTelemetry{tracer: p.TracerOf(obs.ScopeModels), calls: calls, duration: d, tokens: tokens, usage: recorder, unattributed: unattributed, gate: gate, refused: refused, gateFailed: gateFailed}
 }
 
 // observe runs one call as a span and records its numbers. The model name is the operator's
 // configuration, not what a person said, so it may be an attribute. The digest ("" for none) goes on
 // the span only. The call returns the usage that the provider stated, which counts only if it succeeded.
 func (c *callTelemetry) observe(ctx context.Context, role, provider, model, digest string, call func(context.Context) (*ai.GenerationUsage, error)) error {
+	if err := c.admit(ctx, provider); err != nil {
+		return err
+	}
 	ctx, span := c.tracer.Start(ctx, "chat "+model, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
 		keyGenAIOperation.String("chat"), keyGenAIModel.String(model), obs.KeyRole.String(role), obs.KeyProvider.String(provider)))
 	if digest != "" {
@@ -114,6 +123,29 @@ func (c *callTelemetry) observe(ctx context.Context, role, provider, model, dige
 	c.duration.Record(ctx, time.Since(start).Seconds(), metric.WithAttributes(obs.KeyRole.String(role), obs.KeyProvider.String(provider)))
 	span.End()
 	return err
+}
+
+// admit asks the gate before the provider is reached. A refusal is final and costs nothing; a gate that cannot decide lets the
+// call run, because the platform's own calls must not stop for a fault in the limit state. A call with no origin names no account
+// and is not gated.
+func (c *callTelemetry) admit(ctx context.Context, provider string) error {
+	if c.gate == nil {
+		return nil
+	}
+	o, ok := usage.From(ctx)
+	if !ok {
+		return nil
+	}
+	err := c.gate.Admit(ctx, o)
+	if err == nil {
+		return nil
+	}
+	if limit, ok := errors.AsType[*usage.LimitError](err); ok {
+		c.refused.Add(ctx, 1, metric.WithAttributes(obs.KeyProvider.String(provider), attribute.String("reason", limit.Reason)))
+		return err
+	}
+	c.gateFailed.Add(ctx, 1, metric.WithAttributes(obs.KeyProvider.String(provider)))
+	return nil
 }
 
 // recordUsage hands the call to the usage recorder. A call without an origin cannot be attributed to

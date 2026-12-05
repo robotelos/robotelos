@@ -5,6 +5,8 @@ package usage
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -33,5 +35,23 @@ func TestTheOriginTravelsInTheContext(t *testing.T) {
 	}
 	if _, ok := From(WithOrigin(context.Background(), nil)); ok {
 		t.Fatal("a nil origin counts as an origin")
+	}
+}
+
+func TestALimitErrorMatchesTheSentinelAndKeepsItsReason(t *testing.T) {
+	var err error = &LimitError{Reason: ReasonMemberBudget}
+	wrapped := fmt.Errorf("call the model: %w", err)
+	if !errors.Is(wrapped, ErrLimitReached) {
+		t.Fatal("a wrapped limit error must match ErrLimitReached")
+	}
+	var le *LimitError
+	if !errors.As(wrapped, &le) || le.Reason != ReasonMemberBudget {
+		t.Fatalf("reason lost: %v", wrapped)
+	}
+	if errors.Is(errors.New("other"), ErrLimitReached) {
+		t.Fatal("an unrelated error matched")
+	}
+	if got := err.Error(); got != "usage: the limit is reached (member_budget)" {
+		t.Fatalf("message = %q", got)
 	}
 }

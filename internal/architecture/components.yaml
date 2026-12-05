@@ -103,6 +103,7 @@ components:
       - runtime/internal/models
       - runtime/internal/narrator
       - runtime/internal/prompts
+      - runtime/internal/usagegate
       - runtime/internal/usagerecord
       - runtime/app/dataplane
       - runtime/cmd/dataplane
