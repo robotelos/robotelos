@@ -40,7 +40,7 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 	}
 }
 
-// Handler serves the HTTP+SSE binding of an MCoP server.
+// Handler serves the HTTP+SSE binding of a RoboCoP server.
 type Handler struct {
 	srv  *server.Server
 	auth Authenticator
@@ -67,6 +67,7 @@ type Handler struct {
 const (
 	DefaultPingInterval = 15 * time.Second
 	DefaultWriteTimeout = 10 * time.Second
+	maxPendingRPCs      = 64
 )
 
 // SetKeepAlive sets the interval of the idle ping and the limit for one write to the
@@ -126,15 +127,18 @@ func newServerConn(p server.Principal) *serverConn {
 // Send routes a response to the POST waiting for it and everything else to the stream.
 func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	var env protocol.Envelope
-	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" && env.ID != "" {
+	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" {
 		c.mu.Lock()
 		ch := c.pending[env.ID]
 		delete(c.pending, env.ID)
 		c.mu.Unlock()
-		if ch != nil {
+		if env.ID != "" && ch != nil {
 			ch <- append([]byte(nil), msg...)
-			return nil
 		}
+		// A response has exactly one route: the POST waiting for its id. If that
+		// POST was canceled, dropping its now-unobserved response must not leak
+		// it into the independent server-push SSE stream.
+		return nil
 	}
 	select {
 	case c.out <- append([]byte(nil), msg...):
@@ -306,23 +310,39 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 			body = b
 		}
 	}
+	if len(body) > maxBytes {
+		http.Error(w, "message too large after trace propagation", http.StatusRequestEntityTooLarge)
+		return
+	}
 	ch := make(chan []byte, 1)
 	conn.mu.Lock()
+	if _, exists := conn.pending[env.ID]; exists {
+		conn.mu.Unlock()
+		http.Error(w, "request id already in flight", http.StatusConflict)
+		return
+	}
+	if len(conn.pending) >= maxPendingRPCs {
+		conn.mu.Unlock()
+		http.Error(w, "too many requests in flight", http.StatusTooManyRequests)
+		return
+	}
 	conn.pending[env.ID] = ch
 	conn.mu.Unlock()
-	drop := func() {
+	dropBeforeEnqueue := func() {
 		conn.mu.Lock()
-		delete(conn.pending, env.ID)
+		if conn.pending[env.ID] == ch {
+			delete(conn.pending, env.ID)
+		}
 		conn.mu.Unlock()
 	}
 	select {
 	case conn.in <- body:
 	case <-conn.done:
-		drop()
+		dropBeforeEnqueue()
 		http.Error(w, "connection closed", http.StatusGone)
 		return
 	case <-r.Context().Done():
-		drop()
+		dropBeforeEnqueue()
 		return
 	}
 	select {
@@ -332,7 +352,13 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	case <-conn.done:
 		http.Error(w, "connection closed", http.StatusGone)
 	case <-r.Context().Done():
-		drop()
+		// Keep the ID reserved until its response arrives. Otherwise a retry
+		// reusing the ID could receive the abandoned request's late response.
+		conn.mu.Lock()
+		if conn.pending[env.ID] == ch {
+			conn.pending[env.ID] = nil
+		}
+		conn.mu.Unlock()
 	}
 }
 

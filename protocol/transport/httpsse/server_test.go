@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -276,5 +277,169 @@ func TestRPCReachesStreamOwnerThroughAnotherGateway(t *testing.T) {
 	}
 	if _, err := second.Subscribe(t.Context(), after.ConversationID, nil); err != nil {
 		t.Fatalf("subscribe after changing owners: %v", err)
+	}
+}
+
+func TestCanceledPOSTResponseIsNotSentToSSEStream(t *testing.T) {
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	// The POST handler retains the ID reservation, but clears the waiter after
+	// the caller disconnects so a retry cannot receive this stale response.
+	c.pending["req_1"] = nil
+
+	if err := c.Send(t.Context(), []byte(`{"id":"req_1","ok":true}`)); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if got := len(c.out); got != 0 {
+		t.Fatalf("canceled POST response was queued on the SSE stream; queue len = %d", got)
+	}
+	if _, ok := c.pending["req_1"]; ok {
+		t.Fatal("response did not release the canceled request ID reservation")
+	}
+}
+
+func TestResponseWithoutIDIsNotSentToSSEStream(t *testing.T) {
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	if err := c.Send(t.Context(), []byte(`{"ok":false}`)); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if got := len(c.out); got != 0 {
+		t.Fatalf("response without an ID was queued on the SSE stream; queue len = %d", got)
+	}
+}
+
+func TestRPCRejectsTraceInjectionOverMessageLimit(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	h.conns["cn_s"] = c
+	maxMessageBytes := h.srv.Limits().MaxMessageBytes
+	const prefix = `{"id":"req_large","op":"test","body":"`
+	const suffix = `"}`
+	body := prefix + strings.Repeat("x", maxMessageBytes-len(prefix)-len(suffix)) + suffix
+	if len(body) != maxMessageBytes {
+		t.Fatalf("test body length = %d, want %d", len(body), maxMessageBytes)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", strings.NewReader(body))
+	r.Header.Set(ConnectionHeader, "cn_s")
+	r.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		h.rpc(w, r)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-c.in:
+		// Complete the flawed path so the test fails promptly instead of leaving
+		// a handler blocked waiting for the response.
+		_ = c.Send(t.Context(), []byte(`{"id":"req_large","ok":true}`))
+		<-done
+	case <-time.After(time.Second):
+		t.Fatal("RPC handler did not return")
+	}
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("RPC status = %d, want %d", w.Code, http.StatusRequestEntityTooLarge)
+	}
+	if len(c.in) != 0 {
+		t.Fatalf("oversized post-trace request entered the session queue: %d", len(c.in))
+	}
+}
+
+func TestRPCRejectsReservedRequestID(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	c.pending["req_1"] = nil // canceled POST, response not observed yet
+	h.conns["cn_s"] = c
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_1","op":"test"}`))
+	r.Header.Set(ConnectionHeader, "cn_s")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		h.rpc(w, r)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-c.in:
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("RPC handler did not return after cancellation")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("RPC handler did not return")
+	}
+	if w.Code != http.StatusConflict {
+		t.Fatalf("RPC status = %d, want %d", w.Code, http.StatusConflict)
+	}
+	if len(c.in) != 0 {
+		t.Fatalf("request with a reserved ID entered the session queue: %d", len(c.in))
+	}
+}
+
+func TestRPCRejectsTooManyInFlightRequests(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	for i := range maxPendingRPCs {
+		c.pending[fmt.Sprintf("req_%d", i)] = nil
+	}
+	h.conns["cn_s"] = c
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_new","op":"test"}`))
+	r.Header.Set(ConnectionHeader, "cn_s")
+	w := httptest.NewRecorder()
+	h.rpc(w, r)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("RPC status = %d, want %d", w.Code, http.StatusTooManyRequests)
+	}
+	if len(c.in) != 0 {
+		t.Fatalf("request entered the session queue at pending cap: %d", len(c.in))
+	}
+}
+
+func TestCanceledPOSTKeepsRequestIDReservedUntilResponse(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	h.conns["cn_s"] = c
+	ctx, cancel := context.WithCancel(t.Context())
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_1","op":"test"}`))
+	r.Header.Set(ConnectionHeader, "cn_s")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		h.rpc(w, r)
+		close(done)
+	}()
+	select {
+	case <-c.in: // request is admitted to the session before caller cancellation
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("RPC request was not admitted")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("canceled RPC handler did not return")
+	}
+	c.mu.Lock()
+	ch, exists := c.pending["req_1"]
+	c.mu.Unlock()
+	if !exists || ch != nil {
+		t.Fatalf("canceled request reservation = (%v, %v), want (present, nil waiter)", exists, ch)
+	}
+	if err := c.Send(t.Context(), []byte(`{"id":"req_1","ok":true}`)); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	if got := len(c.out); got != 0 {
+		t.Fatalf("late response was queued on SSE stream; queue len = %d", got)
 	}
 }
