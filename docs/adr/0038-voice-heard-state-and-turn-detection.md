@@ -1,6 +1,6 @@
 # ADR 0038: Voice barge-in, heard state (V3b) and turn detection (V3c)
 
-- **Status:** Proposed, 2026-12-04; amended 2026-12-06. V3b: findings 1 to 4 (M2, M3, M8, M12) and the context note (M11) were approved by the owner in chat on 2026-12-06. Four items are recommended and wait for the owner: `method` "estimate" (M5), markers only for interrupted or unplayed messages plus every choice question (M6), a voice re-ask (M10, question 4) and "estimate by rate" instead of "last sentence" (question 1). V3c: Proposed, nothing agreed. Questions 2 and 3 are open.
+- **Status:** Proposed, 2026-12-04; amended 2026-12-06. V3b: findings 1 to 4 (M2 total_ms and value checks, M7 `question_event_id`, M8 inverted bind rule, M11 with its store reader method) and the context note (M11) were approved by the owner in chat on 2026-12-06. Four items are recommended and wait for the owner: `method` "estimate" (M5), markers only for interrupted or unplayed messages plus every choice question (M6), a voice re-ask (M10, question 4) and "estimate by rate" instead of "last sentence" (question 1). V3c: Proposed, nothing agreed. Questions 2 and 3 are open.
 - **Implemented:** no. V3a (stop, resume after noise, hold and drop stale speech) is built and off by default (`BARGE_IN`). V3b and V3c are not built.
 - **Date:** 2026-12-04 (amended 2026-12-06)
 - **Scope:** What the system knows about how much of an agent message the person heard, and how the voice channel decides that a person has finished talking. Not the voice quality gates beyond Q6, and not the choice of speech services.
@@ -39,7 +39,7 @@ M2. **A command, with the numbers the server can check.** `robotelos.mark_heard`
 - `total_ms` is under a cap derived from the text length (the cap is chosen in the slice, generous, and tested);
 - `heard_text` is a prefix of the message text that ends at a word boundary.
 
-The connection kind `voice` is declared by the client at `initialize` (`protocol/wire.go`, near line 294) and is **not** an authority (INV-22: capabilities are hints). Membership plus the value checks are the checks. The kind only routes.
+The connection kind `voice` is declared by the client at `initialize` (`ClientInfo.Kind`, `protocol/wire.go:399`) and is **not** an authority (INV-22: capabilities are hints). Membership plus the value checks are the checks. The kind only routes.
 
 M3. **The listener is the sender.** The marker's sender is the person who listened (the gateway connects as the person). The bind rule (M8) therefore asks for a marker whose sender equals the sender of the trigger message, the same test `applyAnswerEffect` applies to the responder (`slices.Contains(oc.Responders, trigger.Sender)`, `bindings.go`). One person's marker never lets another person's spoken answer bind. Multi-user conversations exist (slice 2).
 
@@ -47,7 +47,7 @@ M4. **Which marker counts.** The dedup key is (message event ID, sender). Playba
 
 M5. **`method` is an estimate by the gateway's own playout counter** (recommended, owner confirmation pending). LiveKit gives no played position (design 3.1), so the gateway counts what its playout buffer wrote. The value is `"estimate"`. The value `"aligned"` is reserved for word timing and is not built.
 
-M6. **Which messages get a marker** (recommended, owner confirmation pending). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none.
+M6. **Which messages get a marker** (recommended, owner confirmation pending; the marker for every choice question is required by M8, so only the markers for other messages are pending). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none.
 
 M7. **The question names its obligation.** `ObligationContent` gains `question_event_id`, set by `raiseChoice` to the committed question message. An approval obligation has none. The gateway uses it instead of guessing from a later frame (design 3.5).
 
@@ -71,11 +71,11 @@ Protocol change: yes. One new event type, one new command, one obligation field 
 
 ### V3c: turn detection
 
-T1. **Turn detection with a voice activity model**, replacing the pause timer where a person is talking. It sits behind the existing barge-in decision (B2: pause, then decide), so the stop behaviour of V3a does not change.
+C1. **Turn detection with a voice activity model**, replacing the pause timer where a person is talking. It sits behind the existing barge-in decision (B2: pause, then decide), so the stop behaviour of V3a does not change.
 
-T2. **New dependency: ONNX Runtime** (native library). It is allowed only after the licence is checked against the allowed list in `scripts/dependency-licenses.ps1` and the model's own licence is recorded. If either fails, V3c stays unbuilt.
+C2. **New dependency: ONNX Runtime** (native library). It is allowed only after the licence is checked against the allowed list in `scripts/dependency-licenses.ps1` and the model's own licence is recorded. If either fails, V3c stays unbuilt.
 
-T3. **V3c is gated by measurement, not by taste.** It is built only if the measured stop time and the false-interrupt rate on the barge-in specs (`voice/scripts/chain-specs-bargein`) are better than the timer, with numbers recorded in the slice.
+C3. **V3c is gated by measurement, not by taste.** It is built only if the measured stop time and the false-interrupt rate on the barge-in specs (`voice/scripts/chain-specs-bargein`) are better than the timer, with numbers recorded in the slice.
 
 ## Consequences
 
@@ -112,7 +112,7 @@ T3. **V3c is gated by measurement, not by taste.** It is built only if the measu
 - **Strict decoders.** A client with strict decoding may reject the new event type or the new obligation field. INV-14 says unknown types are skipped; behaviour outside Go is not verified.
 - **Marker and answer race.** Mitigated by M8 and M12; the gateway becomes a required writer for voice choices.
 - **Store seam.** A new reader method touches both stores and the coverage floors.
-- **Native dependency.** ONNX Runtime adds build and licence work for one gain that is not proven yet (T3).
+- **Native dependency.** ONNX Runtime adds build and licence work for one gain that is not proven yet (C3).
 
 ## Open questions for the owner
 

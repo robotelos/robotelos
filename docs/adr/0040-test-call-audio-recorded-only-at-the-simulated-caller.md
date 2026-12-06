@@ -39,5 +39,5 @@ In a test call both directions meet in one place: the simulated caller (`voice/c
 ## Risks
 
 - Agent audio times are arrival times at the caller, so network jitter shows as gaps. The recording is evidence of what the caller heard, not of what the gateway sent.
-- Memory: about 32 KB per second per side at 16 kHz mono; the 120 s cap bounds it.
+- Size: 32 KB per second for the agent (16 kHz) and 48 KB per second for the person (24 kHz); with the stereo mix a full 120 s call is about 17 MB. The 120 s cap bounds it.
 - A person could point the caller at a shared environment by hand. The runner flag refuses it; the caller itself cannot tell, so decision 2 is a process-level allow.

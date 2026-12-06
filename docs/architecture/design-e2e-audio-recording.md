@@ -10,7 +10,7 @@ Not in scope: recording in the gateway, real customer calls, audio in PostgreSQL
 
 ## 2. Design
 
-- A pure-Go recorder in `voice/caller` with no native dependency. No WAV writer exists in the repository today; `voice/speaches` only reads RIFF (not re-checked on 2026-12-06).
+- A pure-Go recorder in `voice/caller` with no native dependency. `voice/speaches` has a small WAV writer for its own requests (`wav()` in `voice/speaches/speaches.go`); the recorder needs its own writer for aligned, multi-rate files.
 - `voice/livekit/person.go` feeds it. The person's samples come from `Speak` (`voice.TTSRate`, 24 kHz). The agent's samples come from `detectorSink.WriteSample` (`voice.STTRate`, 16 kHz, with the arrival time). Both rates are constants in `voice/voice.go`.
 - Gaps are filled with silence by arrival time.
 - Output per call:
@@ -31,7 +31,7 @@ Not in scope: recording in the gateway, real customer calls, audio in PostgreSQL
 ## 3. Limits and facts
 
 - The fake speech services say a 440 Hz tone (`voice/inference/inferencetest/server.go`, 120 ms per word at 24 kHz). Listening proves timing, not content.
-- 16 kHz mono 16-bit is about 32 KB per second per side. 120 s per side is under 4 MB; with three files a call stays near 10 MB.
+- 16-bit mono is 32 KB per second at 16 kHz (agent) and 48 KB per second at 24 kHz (person). At the 120 s cap: `agent.wav` 3.8 MB, `person.wav` 5.8 MB, `mix.wav` (stereo 16 kHz) 7.7 MB, so about 17 MB per call plus the JSON. The 50 MB limit per CI run holds about two full-length calls.
 - Agent times are arrival times, so network jitter shows as gaps.
 - A change of the `Timeline` JSON must keep older readers working. Whether the runner decodes it strictly was not checked (not verified).
 
