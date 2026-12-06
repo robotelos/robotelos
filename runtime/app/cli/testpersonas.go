@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/e2ecli"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2ecli"
 )
 
 // personaPageSize is the largest page the Control API serves.

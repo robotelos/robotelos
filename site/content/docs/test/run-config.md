@@ -41,13 +41,13 @@ Nothing else is read from the file: not `--out`, `--baseline`, `--store`, `--sui
 PowerShell:
 
 ```powershell
-.\robotelos.exe test run runtime/internal/e2e/testdata/model-user --config run.json --job-dir $job --out "$job.report.json"
+.\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/model-user --config run.json --job-dir $job --out "$job.report.json"
 ```
 
 bash:
 
 ```bash
-./robotelos test run runtime/internal/e2e/testdata/model-user --config run.json --job-dir "$job" --out "$job.report.json"
+./robotelos test run runtime/internal/evalkit/e2e/testdata/model-user --config run.json --job-dir "$job" --out "$job.report.json"
 ```
 
 Set `ROBOTELOS_E2E_TOKEN` first (see [Run your first scenario](/docs/test/first-scenario/)). The run behaves as if you had typed the flags. The exit codes are those of [Reference](/docs/test/reference/).
