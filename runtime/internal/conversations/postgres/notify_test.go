@@ -5,6 +5,7 @@ package postgres
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,6 +34,10 @@ func TestCommitChannelsSpreadOverShards(t *testing.T) {
 	}
 	if len(seen) < DefaultCommitShards/2 {
 		t.Fatalf("640 conversations used only %d of %d channels", len(seen), DefaultCommitShards)
+	}
+	large := New(nil, WithCommitShards(1<<30))
+	if large.shards != maxCommitShards {
+		t.Fatal("configured shard count can exceed the reconciliation budget")
 	}
 	one := New(nil, WithCommitShards(1))
 	if one.commitChannel("a") != one.commitChannel("b") {
@@ -96,5 +101,70 @@ func TestFailedNotifyBatchIsKept(t *testing.T) {
 	}
 	if kept < 10 {
 		t.Fatalf("the failed batch was dropped: it was queued at %d of 20 looks", kept)
+	}
+}
+
+func TestCommitHintsStayBoundedWithoutAFlusher(t *testing.T) {
+	s := New(nil)
+	defer func() { _ = s.Close() }()
+	s.lis = &Listener{} // enable queueing, with the flusher deliberately absent
+	for i := range 5000 {
+		s.queueCommit(fmt.Sprintf("conv_%d", i), 1)
+	}
+	s.queueCommit("conv_0", 10)
+	if got := len(s.outbox); got > 1024 {
+		t.Errorf("queued %d exact hints, want at most 1024", got)
+	}
+	if got := s.outbox["conv_0"]; got != 10 {
+		t.Errorf("queued head = %d, want coalesced head 10", got)
+	}
+	if len(s.outReconcile) == 0 || len(s.outReconcile) > DefaultCommitShards {
+		t.Fatalf("overflow retained %d shard hints", len(s.outReconcile))
+	}
+	s.queueTurn()
+	batch := s.takeCommitHints()
+	if batch.len() != maxCommitHintBatch || len(batch.hints) == 0 || len(batch.reconcile) == 0 || !batch.turn {
+		t.Fatalf("flush admission: heads=%d shards=%d turn=%v", len(batch.hints), len(batch.reconcile), batch.turn)
+	}
+}
+
+func TestRequeueDoesNotGrowTheCommitHintBudget(t *testing.T) {
+	s := New(nil)
+	defer func() { _ = s.Close() }()
+	s.lis = &Listener{}
+	for i := range 1024 {
+		s.queueCommit(fmt.Sprintf("conv_%d", i), 5)
+	}
+	s.requeue(commitHintBatch{hints: []commitHint{{id: "conv_0", head: 3}, {id: "new_conv", head: 30}}, turn: true})
+	if got := len(s.outbox); got > 1024 {
+		t.Errorf("retry queued %d exact hints, want at most 1024", got)
+	}
+	if got := s.outbox["conv_0"]; got != 5 || !s.outTurn {
+		t.Errorf("retry lost the newer head or the turn signal: head=%d turns=%v", got, s.outTurn)
+	}
+}
+
+func TestCommitShardReconciliationWakesOnlyItsWaiters(t *testing.T) {
+	s := New(nil)
+	defer func() { _ = s.Close() }()
+	first, second := "conv_first", "conv_second"
+	if s.commitShard(first) == s.commitShard(second) {
+		t.Fatal("test conversations must use different shards")
+	}
+	target := s.waiterFor(first)
+	other := s.waiterFor(second)
+	s.onNotify(s.commitChannel(first), reconcilePayload)
+	select {
+	case <-target.ch:
+		if target.head != 0 {
+			t.Fatalf("reconciliation supplied an unchecked head: %d", target.head)
+		}
+	default:
+		t.Fatal("reconciliation failed to wake the affected shard")
+	}
+	select {
+	case <-other.ch:
+		t.Fatal("reconciliation woke an unrelated shard")
+	default:
 	}
 }

@@ -480,3 +480,90 @@ func TestChaosDatabaseCutsWhileClientsWrite(t *testing.T) {
 		t.Fatalf("only %d cuts happened: the test did not exercise failures", cuts.Load())
 	}
 }
+
+func TestCommitQueueOverflowWakesJournalReaderOnPostgres(t *testing.T) {
+	sd := newSchema(t, baseURL(t))
+	writer := sd.newStore(t)
+	reader := sd.newStore(t, WithNotify(sd.App), WithPollInterval(time.Hour))
+	const id = "conv_overflow"
+	storetest.Seed(t, writer, id)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	wait.Eventually(t, "PostgreSQL listener initial connection", time.Second, reader.lis.Connected)
+
+	release, err := reader.Watch(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	w := reader.waiterFor(id)
+	before, err := reader.head(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.lis = &Listener{} // enable queueing, with the flusher controlled by the test
+	for i := range maxQueuedCommitHints {
+		writer.queueCommit(fmt.Sprintf("conv_background_%d", i), 1)
+	}
+	if err := writer.Update(store.WithAccount(ctx, storetest.Account), id, func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{
+			{EventID: "evt_overflow", ConversationID: id, Type: protocol.TypeMessage, Sender: "o", Content: json.RawMessage(`{}`)},
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	batch := writer.takeCommitHints()
+	if len(batch.reconcile) != 1 || batch.reconcile[0] != writer.commitShard(id) {
+		t.Fatalf("overflow batch did not include the committed shard: %v", batch.reconcile)
+	}
+	if err := writer.sendCommitHints(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-w.ch:
+		if w.head != 0 {
+			t.Fatalf("expected a recheck, got hinted sequence %d", w.head)
+		}
+	case <-ctx.Done():
+		t.Fatal("reader did not receive the shard reconciliation")
+	}
+	if after, err := reader.head(ctx, id); err != nil || after != before+1 {
+		t.Fatalf("reader head after reconciliation = %d, want %d (error: %v)", after, before+1, err)
+	}
+}
+
+func TestCommitHintBatchEscapesPostgresArrayValues(t *testing.T) {
+	sd := newSchema(t, baseURL(t))
+	writer := sd.newStore(t)
+	reader := sd.newStore(t, WithNotify(sd.App), WithPollInterval(time.Hour))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	wait.Eventually(t, "PostgreSQL listener initial connection", time.Second, reader.lis.Connected)
+
+	batch := commitHintBatch{}
+	waiters := map[string]*waiter{}
+	for i, id := range []string{`conv_quote"`, `conv_back\slash`, "conv_peer"} {
+		release, err := reader.Watch(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		waiters[id] = reader.waiterFor(id)
+		batch.hints = append(batch.hints, commitHint{id: id, head: uint64(i + 10)})
+	}
+	if err := writer.sendCommitHints(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, hint := range batch.hints {
+		w := waiters[hint.id]
+		select {
+		case <-w.ch:
+			if w.head != hint.head {
+				t.Fatalf("head for %q = %d, want %d", hint.id, w.head, hint.head)
+			}
+		case <-ctx.Done():
+			t.Fatalf("no wake-up for %q", hint.id)
+		}
+	}
+}

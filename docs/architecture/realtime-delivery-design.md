@@ -351,3 +351,27 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+### PostgreSQL commit hint limits (issue #151, R5)
+
+A sender retains up to 1,024 exact heads waiting for SQL, coalescing
+successive heads of the same conversation. It detaches up to 128 hints
+per statement, including the turn signal and any reconciliation hints.
+PostgreSQL receives two array parameters regardless of the number of hints.
+Retry merges pending and in-flight hints without exceeding the pending
+limit or overwriting newer heads.
+
+A commit that cannot reserve an exact hint marks its shard for
+reconciliation. The sender retains at most one pending marker per
+configured shard. The listener wakes the active waiters of that shard
+without supplying a head, so they read the authoritative journal. The
+metric `robotelos.commit.hint.coalesced` counts exact hints converted to
+shard reconciliation. By default there are 64 shards, with a supported
+configuration range of 1 through 1,024.
+
+Reconciliation can wake idle conversations that share the shard. The
+current receiver scans the local waiter map when it handles a shard
+marker. This work occurs only under notification overflow or when an ID
+is too large for an exact notification. During a mixed-version rollout,
+older peers ignore shard markers and discover those commits through the
+existing polling fallback. Polling still covers a lost notification or
+a sender that stops after committing.
