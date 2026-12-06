@@ -549,8 +549,11 @@ previously accepted receipt does not bypass current membership authorization.
 Command retries check membership in the same serialized conversation
 transaction before returning a stored receipt or a digest conflict. `get_receipt`
 checks membership and reads the receipt from one read-only journal snapshot, so
-receipt recovery does not take the PostgreSQL writer lock or outlive the
-requesting connection.
+receipt recovery does not take the PostgreSQL writer lock. PostgreSQL scopes
+create receipts, which have no conversation membership yet, to the caller's
+account; the in-memory store is not a tenant-isolation test.
+Receipt reads use the session context; when the session is drained, the lookup
+is canceled and no synthetic protocol error is sent to the disconnected client.
 
 An invited participant can submit only their own `update_participant` join or
 leave to accept or decline an invitation. The invitation does not expose a
@@ -559,5 +562,7 @@ only while that leave event is the current membership projection, preserving
 retry behavior when its response is lost. A subsequent re-invitation replaces
 the projection and does not restore access to the prior receipt. A deterministic server test
 reproduces receipt retrieval and retry after removal, and verifies self-leave
-recovery before re-invitation and denial afterward. This slice does not define
-the remaining live-frame revocation propagation boundary.
+recovery before re-invitation and denial afterward. The same removal and exact
+self-leave checks run through the PostgreSQL integration path with its RLS
+application role. This slice does not define the remaining live-frame
+revocation propagation boundary.

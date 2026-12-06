@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -36,9 +37,13 @@ func newServer(t *testing.T, s *Store) *server.Server {
 }
 
 func connect(t *testing.T, srv *server.Server) *client.Client {
+	return connectAs(t, srv, alice)
+}
+
+func connectAs(t *testing.T, srv *server.Server, p server.Principal) *client.Client {
 	t.Helper()
 	a, b := transport.Pipe()
-	go func() { _ = srv.Serve(context.Background(), b, alice) }()
+	go func() { _ = srv.Serve(context.Background(), b, p) }()
 	c := client.New(a)
 	t.Cleanup(func() { _ = c.Close() })
 	if _, err := c.Initialize(context.Background(), protocol.InitializeRequest{Client: protocol.ClientInfo{Name: "it"}}); err != nil {
@@ -113,6 +118,79 @@ func TestServerRoundTripOnPostgres(t *testing.T) {
 	if err != nil || conflict.Disposition != protocol.Conflict {
 		t.Fatalf("a reused command_id with another payload must conflict: %+v, %v", conflict, err)
 	}
+}
+
+func TestReceiptRecoveryAuthorizationOnPostgres(t *testing.T) {
+	sd := newSchema(t, baseURL(t))
+	st := sd.newStore(t)
+	srv := newServer(t, st)
+	t.Cleanup(srv.Close)
+	owner := connectAs(t, srv, alice)
+	bob := connectAs(t, srv, server.Principal{ID: "par_bob", Account: alice.Account, Display: "Bob"})
+
+	created, err := owner.CreateGroup(tctx(t), "receipt-auth-create", "receipt auth", "mock")
+	if err != nil || created.Disposition != protocol.Accepted {
+		t.Fatalf("create conversation: %+v, %v", created, err)
+	}
+	conv := created.ConversationID
+	invited, err := owner.UpdateParticipant(tctx(t), conv, "receipt-auth-invite", "par_bob", protocol.UpdateParticipantContent{Membership: "invite"})
+	if err != nil || invited.Disposition != protocol.Accepted {
+		t.Fatalf("invite participant: %+v, %v", invited, err)
+	}
+	joined, err := bob.UpdateParticipant(tctx(t), conv, "receipt-auth-join", "", protocol.UpdateParticipantContent{Membership: "join"})
+	if err != nil || joined.Disposition != protocol.Accepted {
+		t.Fatalf("join participant: %+v, %v", joined, err)
+	}
+
+	messageContent, err := json.Marshal(protocol.SubmitMessageContent{Parts: []protocol.Part{protocol.TextPart("receipt authorization")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := protocol.Command{CommandID: "receipt-auth-message", Type: protocol.CmdSubmitMessage, ConversationID: conv, Content: messageContent}
+	initial, err := bob.Command(tctx(t), message)
+	if err != nil || initial.Disposition != protocol.Accepted {
+		t.Fatalf("initial message: %+v, %v", initial, err)
+	}
+	removed, err := owner.UpdateParticipant(tctx(t), conv, "receipt-auth-remove", "par_bob", protocol.UpdateParticipantContent{Membership: "leave"})
+	if err != nil || removed.Disposition != protocol.Accepted {
+		t.Fatalf("remove participant: %+v, %v", removed, err)
+	}
+	if _, err := bob.GetReceipt(tctx(t), message); !isUnknownConversation(err) {
+		t.Fatalf("removed member receipt recovery error = %v, want unknown conversation", err)
+	}
+	replayed, err := bob.Command(tctx(t), message)
+	if err != nil || replayed.Disposition != protocol.Rejected || replayed.Error == nil || replayed.Error.Code != protocol.CodeUnknownConversation {
+		t.Fatalf("removed member command replay = %+v, %v; want unknown conversation", replayed, err)
+	}
+
+	reinvited, err := owner.UpdateParticipant(tctx(t), conv, "receipt-auth-reinvite", "par_bob", protocol.UpdateParticipantContent{Membership: "invite"})
+	if err != nil || reinvited.Disposition != protocol.Accepted {
+		t.Fatalf("reinvite participant: %+v, %v", reinvited, err)
+	}
+	rejoined, err := bob.UpdateParticipant(tctx(t), conv, "receipt-auth-rejoin", "", protocol.UpdateParticipantContent{Membership: "join"})
+	if err != nil || rejoined.Disposition != protocol.Accepted {
+		t.Fatalf("rejoin participant: %+v, %v", rejoined, err)
+	}
+	const leaveID = "receipt-auth-self-leave"
+	leaveContent := protocol.UpdateParticipantContent{Membership: "leave"}
+	leave, err := bob.UpdateParticipant(tctx(t), conv, leaveID, "", leaveContent)
+	if err != nil || leave.Disposition != protocol.Accepted {
+		t.Fatalf("self-leave: %+v, %v", leave, err)
+	}
+	leaveBody, err := json.Marshal(leaveContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaveCommand := protocol.Command{CommandID: leaveID, Type: protocol.CmdUpdateParticipant, ConversationID: conv, Content: leaveBody}
+	recovered, err := bob.GetReceipt(tctx(t), leaveCommand)
+	if err != nil || recovered.ReceiptID != leave.ReceiptID {
+		t.Fatalf("self-leave receipt = %+v, %v; want original %q", recovered, err, leave.ReceiptID)
+	}
+}
+
+func isUnknownConversation(err error) bool {
+	var pe *protocol.Error
+	return errors.As(err, &pe) && pe.Code == protocol.CodeUnknownConversation
 }
 
 // Nothing is lost when the server process goes away: a new server on the same

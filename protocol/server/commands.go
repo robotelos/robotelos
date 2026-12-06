@@ -165,6 +165,7 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp = rec.Receipt
 			s.metrics.Count(ctx, s.metrics.CommandsReplayed, 1, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
 			return nil
+<<<<<<< HEAD
 		case hasReceipt || !canIssueCommand(tx, p.ID, cmd):
 			rcp = unknownConversation(cmd)
 			return nil
