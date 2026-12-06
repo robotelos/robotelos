@@ -55,6 +55,12 @@ func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, error
 				return nil, &ConfigError{fmt.Errorf("configure dispatch: %w", err)}
 			}
 			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runDispatch(ctx, cfg, logger) }})
+		case RoleIntake:
+			cfg, err := LoadIntakeConfig(getenv)
+			if err != nil {
+				return nil, &ConfigError{err}
+			}
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runIntake(ctx, cfg, logger) }})
 		case RoleEngine:
 			cfg, err := LoadEngineConfig(getenv)
 			if err != nil {

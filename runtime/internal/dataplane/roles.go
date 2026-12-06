@@ -16,13 +16,15 @@ const (
 	// RoleDispatch is the worker that starts AgentExecutions on the execution host. It was called
 	// "engine" before the engine of ADR 0002 existed; it is the bridge to the harness.
 	RoleDispatch = "dispatch"
+	// RoleIntake is the fleet's own credential intake: it takes a value for a grant and stores it encrypted.
+	RoleIntake = "intake"
 )
 
 // RolesVar is the environment variable that lists the roles of a process.
 const RolesVar = "ROBOTELOS_DATAPLANE_ROLES"
 
 // spec: empty means the dispatch worker alone, which is what the data plane was before roles existed.
-var spec = roles.Spec{Var: RolesVar, Known: []string{RoleGateway, RoleEngine, RoleDispatch}, Default: RoleDispatch}
+var spec = roles.Spec{Var: RolesVar, Known: []string{RoleGateway, RoleEngine, RoleDispatch, RoleIntake}, Default: RoleDispatch}
 
 // ParseRoles reads the comma separated role list. An unknown, repeated or empty entry is an error
 // that names the variable: a deployment that quietly runs no gateway is worse than one that does
