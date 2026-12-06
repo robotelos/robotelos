@@ -399,3 +399,33 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
+### Ephemeral frame admission during membership changes (issue #151, R2)
+
+Each server with local candidates uses one fresh journal view per ephemeral
+frame to authorize all local recipients. PostgreSQL loads the membership
+projection in one query per view, independent of recipient count. The view is the admission point for
+this frame. A removal already committed at that view excludes the participant,
+even if the local feed has missed the notification. If the view fails, the
+server drops local best-effort delivery. A server with no candidates skips the
+read. Remote recipients use the same check on their own server.
+
+A remote notification callback hands the frame to one worker through a
+32-frame queue. The handoff drops new frames when full, rejects field payloads
+above 8 KiB, and never waits on the journal. Both local and remote membership
+reads have a one-second budget. `robotelos.ephemeral.drops` distinguishes a
+full handoff, an oversized remote frame, and unavailable membership. Shutdown
+cancels the worker and detaches the queue from the callback, including on a
+shared listener that outlives the server.
+
+A removal committed after the view can race an earlier-admitted frame. The
+existing bounded queues and transport may still hold that frame. Fencing
+previously admitted data and handling membership generations across rejoin
+remain separate work. Producer queue limits and measured durable wake-up
+latency under remote floods are still open.
+
+Five 100-frame runs of `BenchmarkEphemeralFanout` on Linux amd64 with Go 1.27.4
+recorded zero journal views per frame on main `c6a9a70` and one after this
+change at 1, 10 and 100 subscribers. This replaces stale membership with a
+constant read cost per frame. The memstore test does not measure PostgreSQL
+latency or durable wake-up latency under a flood.
