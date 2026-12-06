@@ -8,6 +8,8 @@ package operatorapp
 
 import (
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -18,24 +20,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/operator/api/v1alpha1"
 	"github.com/robotelos/robotelos/operator/internal/controller"
 )
 
 // Execute runs the application and returns its exit status.
 func Execute() int {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:], os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "runtime-operator:", err)
 		return 1
 	}
 	return 0
 }
 
-func run(args []string) error {
+func run(args []string, logOut io.Writer) error {
 	cfg, err := parseConfig(args, os.Stderr)
 	if err != nil {
 		return err
 	}
+	// Logged before the Kubernetes configuration is looked up, so a start that fails there still says which build it was.
+	slog.New(slog.NewJSONHandler(logOut, nil)).Info("operator starting", version.Attrs()...)
 	ctrl.SetLogger(zap.New())
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {

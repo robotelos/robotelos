@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // TestTheAssistantFilesImportFromTheCommandLine imports the prompt and the skills of assistant/ into a new
@@ -19,7 +21,7 @@ func TestTheAssistantFilesImportFromTheCommandLine(t *testing.T) {
 	h := newCLIHarness(t)
 	tn := h.s.NewTenant()
 	acct, dev := tn.Account.ID, tn.Developer.UserID
-	root := filepath.Join("..", "..", "..", "assistant")
+	root := repo.Path(t, "assistant")
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)

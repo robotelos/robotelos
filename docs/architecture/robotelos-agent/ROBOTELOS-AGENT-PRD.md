@@ -113,7 +113,7 @@ All of FR-5 is Target ([ADR 0023][adr23]) unless stated.
 
 | Requirement | State |
 |---|---|
-| A durable run acts for the person who started it only with a short-lived grant the public API revalidates at use; an execution identity alone grants nothing. A revoked membership blocks the next effect. | Implemented for agent authoring through the Control API (`runtime/internal/controlplane/delegation`; [ADR 0029][adr29]). |
+| A durable run acts for the person who started it only with a short-lived grant the public API revalidates at use; an execution identity alone grants nothing. A revoked membership blocks the next effect. | Implemented for agent authoring through the Control API (`runtime/internal/domain/delegation`; [ADR 0029][adr29]). |
 | No user credential is stored. No credential reaches a model, a log or a trace. | Implemented as a rule. |
 | An MCP server with its own credential is called with a secret resolved in the engine on every call. | Target ([ADR 0024][adr24]). |
 | An MCP server that needs the user's token fails closed with a named reason in the first round. | Target. |

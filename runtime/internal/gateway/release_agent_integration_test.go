@@ -54,7 +54,7 @@ func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseR
 	t.Helper()
 	// The data database is created before the gateway starts: cleanups run last in, first out, so the
 	// gateway closes its pool before the database is dropped.
-	data := platformtest.NewDataDBIn(t, "../../../db/data/migrations")
+	data := platformtest.NewDataDB(t)
 	writer, err := releasestore.NewWriter(data.Writer)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseR
 	var interp, narr atomic.Int64
 	log := &releaseLog{}
 	ollama := fakeOllamaWithReleases(t, &interp, &narr, log)
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	addTokens(t, cfg.TokensFile, users)
 	cfg.Agent = AgentGoal

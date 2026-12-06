@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const internalPath = modulePath + "runtime/internal/"
@@ -20,7 +22,7 @@ const internalPath = modulePath + "runtime/internal/"
 // fails the test when there is no non-test Go file, so a moved package cannot pass.
 func importsBelow(t *testing.T, dir string) map[string][]string {
 	t.Helper()
-	root := filepath.Join("..", "..", "runtime", "internal", filepath.FromSlash(dir))
+	root := repo.Path(t, "runtime", "internal", filepath.FromSlash(dir))
 	fset := token.NewFileSet()
 	files := map[string][]string{}
 	sources := 0

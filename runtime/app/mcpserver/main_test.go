@@ -4,6 +4,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,6 +13,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/version"
 )
 
 func TestMCPStartupReportsAnOccupiedListener(t *testing.T) {
@@ -45,5 +48,28 @@ func TestMCPStartupReportsAnOccupiedListener(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if err := run(t.Context(), logger); err == nil || !strings.Contains(err.Error(), "serve MCP endpoint: listen") {
 		t.Fatalf("run() = %v, want occupied listener failure", err)
+	}
+}
+
+func TestRunLogsTheBuildAtStart(t *testing.T) {
+	ov, oc := version.Version, version.Commit
+	version.Version, version.Commit = "7.8.9", "0123456789abcdef"
+	t.Cleanup(func() { version.Version, version.Commit = ov, oc })
+	// Without configuration run fails in loadConfig, after it has logged its first line.
+	t.Setenv("ROBOTELOS_MCP_CONFIG_FILE", "")
+	for _, key := range []string{"ROBOTELOS_MCP_API_ADDR", "ROBOTELOS_MCP_OIDC_AUDIENCE", "ROBOTELOS_MCP_OIDC_ISSUER", "ROBOTELOS_MCP_PUBLIC_URL"} {
+		t.Setenv(key, "")
+	}
+	var buf bytes.Buffer
+	if err := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil))); err == nil {
+		t.Fatal("run() succeeded without configuration")
+	}
+	first, _, _ := strings.Cut(buf.String(), "\n")
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(first), &rec); err != nil {
+		t.Fatalf("the first log line %q is not JSON: %v", first, err)
+	}
+	if rec["version"] != "7.8.9" || rec["commit"] != "0123456789abcdef" {
+		t.Fatalf("the first log line %v lacks the version and the commit", rec)
 	}
 }

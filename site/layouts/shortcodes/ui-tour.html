@@ -2,5 +2,5 @@
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
 */ -}}
-{{- /* Usage: {{< ui-tour >}} */ -}}
-{{ partial "ui-tour.html" . }}
+{{- /* Usage: {{< ui-tour >}} or {{< ui-tour end="/docs/..." label="Start building" >}} */ -}}
+{{ partial "ui-tour.html" (dict "end_url" (.Get "end") "end_label" (.Get "label")) }}

@@ -46,7 +46,7 @@ func codeOf(err error) string {
 // connection over the limit is answered with limit_exceeded, a flood of commands with rate_limited
 // and the wait, and another principal is not touched by either.
 func TestGatewayEnforcesTheLimitsPerPrincipal(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.MaxConnectionsPerPrincipal = 2
 	cfg.CommandRate, cfg.CommandBurst = 5, 3

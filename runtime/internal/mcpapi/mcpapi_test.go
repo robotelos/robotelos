@@ -33,11 +33,12 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/authoring"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const testAudience = "robotelos-api"
@@ -571,5 +572,18 @@ func TestEveryListAndGetToolIsMarkedReadOnly(t *testing.T) {
 		if (strings.HasPrefix(tool.Name, "list_") || strings.HasPrefix(tool.Name, "get_")) && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Errorf("%s reads but is not marked read-only", tool.Name)
 		}
+	}
+}
+
+// initialize reports the build, not a fixed literal, so that a client can tell which server it talks to.
+func TestInitializeReportsTheBuildVersion(t *testing.T) {
+	ov := version.Version
+	version.Version = "7.8.9"
+	t.Cleanup(func() { version.Version = ov })
+	h := newHarness(t)
+	session := h.connect(t, h.token(nil))
+	info := session.InitializeResult().ServerInfo
+	if info == nil || info.Name != "robotelos" || info.Version != "7.8.9" {
+		t.Fatalf("serverInfo = %+v, want robotelos 7.8.9", info)
 	}
 }

@@ -17,12 +17,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const migrationsDir = "../../../db/migrations"
-
 // world seeds two accounts with one conversation each, and returns a reader as the application.
 func world(t *testing.T) (inspect.Reader, func(string, ...any)) {
 	t.Helper()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sch.Admin, 2)
 	exec := func(q string, a ...any) {
 		t.Helper()

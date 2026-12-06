@@ -16,13 +16,17 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-// DataMigrationsDir is the path of db/data/migrations seen from a package four levels below the
-// repository root (runtime/internal/x/y): the migration chain of the data database (ADR 0013).
-const DataMigrationsDir = "../../../../db/data/migrations"
+// DataMigrationsDir is the absolute path of db/data/migrations: the migration chain of the data
+// database (ADR 0013).
+func DataMigrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "data", "migrations")
+}
 
 // DataDB is a data plane database: a real PostgreSQL database of its own, created next to the
 // control plane's, with only the data chain applied. PostgreSQL cannot join or reference across
@@ -47,10 +51,9 @@ type DataDB struct {
 
 // NewDataDB creates a new database in the test PostgreSQL, applies the data chain and opens a
 // pool per role. The database is dropped when the test ends.
-func NewDataDB(tb testing.TB) *DataDB { return NewDataDBIn(tb, DataMigrationsDir) }
+func NewDataDB(tb testing.TB) *DataDB { return NewDataDBIn(tb, DataMigrationsDir(tb)) }
 
-// NewDataDBIn is NewDataDB for a test in a package at another depth: migrationsDir is the path of
-// db/data/migrations seen from that package.
+// NewDataDBIn is NewDataDB with another data chain: migrationsDir is the path of its directory.
 func NewDataDBIn(tb testing.TB, migrationsDir string) *DataDB {
 	tb.Helper()
 	base := pgtest.BaseURL(tb)

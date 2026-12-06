@@ -28,18 +28,38 @@ import (
 	"github.com/jackc/pgx/v5"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
-const (
-	migrationsDir = "../../../db/migrations"
-	testsDir      = "../../../db/tests"
-	// The control plane has its own migration chain and its own tests (ADR 0013, review R9).
-	controlMigrationsDir = "../../../db/control/migrations"
-	controlTestsDir      = "../../../db/control/tests"
-	// The data database has its own migration chain and its own tests (ADR 0013).
-	dataMigrationsDir = "../../../db/data/migrations"
-	dataTestsDir      = "../../../db/tests/data"
-)
+func migrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "migrations")
+}
+func testsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "tests")
+}
+
+// The control plane has its own migration chain and its own tests (ADR 0013, review R9).
+func controlMigrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "control", "migrations")
+}
+func controlTestsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "control", "tests")
+}
+
+// The data database has its own migration chain and its own tests (ADR 0013).
+func dataMigrationsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "data", "migrations")
+}
+func dataTestsDir(tb testing.TB) string {
+	tb.Helper()
+	return repo.Path(tb, "db", "tests", "data")
+}
 
 // adminURL returns a database that has the pgTAP extension available:
 // ROBOTELOS_TEST_PGTAP_DATABASE_URL, or a throwaway container built from
@@ -52,7 +72,7 @@ func adminURL(t *testing.T) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	ctx0, err := filepath.Abs(testsDir)
+	ctx0, err := filepath.Abs(testsDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,39 +248,39 @@ func runFile(t *testing.T, admin, file, migrations string) {
 }
 
 func TestPgTAP(t *testing.T) {
-	files := sqlFiles(t, testsDir, "*.test.sql")
+	files := sqlFiles(t, testsDir(t), "*.test.sql")
 	if len(files) == 0 {
 		t.Fatal("no pgTAP test files found in db/tests: a run that finds nothing proves nothing")
 	}
 	admin := adminURL(t)
 	for _, f := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, migrationsDir) })
+		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, migrationsDir(t)) })
 	}
 }
 
 // The control plane is a chain of its own: its tests run on its migrations alone, so a table or a role it needs from the
 // engine's chain would fail here instead of in a deployment that keeps them in separate databases.
 func TestPgTAPControlDatabase(t *testing.T) {
-	files := sqlFiles(t, controlTestsDir, "*.test.sql")
+	files := sqlFiles(t, controlTestsDir(t), "*.test.sql")
 	if len(files) == 0 {
 		t.Fatal("no pgTAP test files found in db/control/tests")
 	}
 	admin := adminURL(t)
 	for _, f := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, controlMigrationsDir) })
+		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, controlMigrationsDir(t)) })
 	}
 }
 
 // The data database is a chain of its own: its tests run on its migrations alone, so a table
 // that crept in from the control plane's chain would be seen by hasnt_table.
 func TestPgTAPDataDatabase(t *testing.T) {
-	files := sqlFiles(t, dataTestsDir, "*.test.sql")
+	files := sqlFiles(t, dataTestsDir(t), "*.test.sql")
 	if len(files) == 0 {
 		t.Fatal("no pgTAP test files found in db/tests/data")
 	}
 	admin := adminURL(t)
 	for _, f := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, dataMigrationsDir) })
+		t.Run(strings.TrimSuffix(filepath.Base(f), ".test.sql"), func(t *testing.T) { runFile(t, admin, f, dataMigrationsDir(t)) })
 	}
 }
 

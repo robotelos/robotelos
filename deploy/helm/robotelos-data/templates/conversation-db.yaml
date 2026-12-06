@@ -21,6 +21,7 @@ spec:
       labels: {app: robotelos-conversation-db}
     spec:
       automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       containers:
         - name: database
           image: {{ .Values.images.postgres }}
