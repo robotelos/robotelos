@@ -314,6 +314,9 @@ message Agent {
   string scope = 9;
   // The owner of a personal agent.
   string owner_user_id = 10;
+  // internal (the default) or public. A public agent of the team scope is offered through the A2A front door from the next
+  // release on. Changing it is not a new version of the agent.
+  string visibility = 11;
 }
 
 message AgentDraft {
@@ -439,6 +442,9 @@ message UpdateAgentRequest {
   optional int32 expected_version = 6 [(buf.validate.field).int32.gte = 1];
   // Store on top of the agent as it is now although it has moved on.
   bool force = 7;
+  // internal or public. Empty keeps the stored value. A personal agent cannot be public. The change reaches the A2A card
+  // with the next release that is created and served: a release made before it keeps what it was compiled with.
+  string visibility = 8 [(buf.validate.field).string = {in: ["", "internal", "public"]}];
 }
 message DuplicateAgentRequest {
   string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];

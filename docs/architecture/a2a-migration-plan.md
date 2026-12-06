@@ -111,7 +111,7 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
     - The gateway option `ROBOTELOS_GATEWAY_A2A` (needs the data database, the public URL and a dev, stg or prod environment).
     - A gateway integration test of the whole chain.
   - Not built:
-    - Any way to set an agent's visibility. Only the database column exists; the control plane API, CLI, MCP server and UI do not write it (`multi-surface-operations.md` parity applies). Until it is built, an agent is public only by a direct update of the row.
+    - The web UI does not yet write an agent's visibility: the Visibility field on Settings › General has labels and no save path, and no page previews the card. The control plane API, CLI and MCP server do write it (`UpdateAgent`, `visibility`: `internal` or `public`; empty keeps the stored value; a personal agent cannot be public; the change is audited and does not move the agent's version).
     - Card signing and the tampered-signature check.
     - Validation of the card against the 1.0 schema.
     - Canary candidates: only the stable release is served.

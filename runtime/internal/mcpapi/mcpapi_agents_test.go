@@ -243,6 +243,18 @@ func TestUpdateAgentToolChangesOnlyWhatItIsToldTo(t *testing.T) {
 	}
 }
 
+func TestUpdateAgentToolSendsVisibilityOnlyWhenGiven(t *testing.T) {
+	h := newHarness(t)
+	callAgentTool(t, h, "UpdateAgent", map[string]any{"account_id": "a1", "agent_id": "x1", "visibility": "public"})
+	if got := h.agents.update.GetVisibility(); got != "public" {
+		t.Fatalf("visibility sent = %q, want public", got)
+	}
+	callAgentTool(t, h, "UpdateAgent", map[string]any{"account_id": "a1", "agent_id": "x1", "description": "x"})
+	if got := h.agents.update.GetVisibility(); got != "" {
+		t.Fatalf("an update that names no visibility sent %q, want empty so the server keeps it", got)
+	}
+}
+
 func TestDeleteAgentToolIsDestructiveAndNamesTheVersionItReadOrTheOneGivenOrForces(t *testing.T) {
 	h := newHarness(t)
 	listed, err := h.connect(t, h.token(nil)).ListTools(context.Background(), nil)

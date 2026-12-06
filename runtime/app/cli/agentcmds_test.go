@@ -227,6 +227,45 @@ func TestAgentUpdateKeepsWhatItIsNotToldAndBuildsOnTheVersionItReadOrTheGivenOrF
 	}
 }
 
+func TestAgentUpdateVisibilityIsSentOnlyWhenNamedAndOnlyAsInternalOrPublic(t *testing.T) {
+	e := newCLIEnv(t)
+	e.agents.reset()
+	if _, stderr, err := e.run("agent", "update", "a1", agentID, "--visibility", "public"); err != nil {
+		t.Fatalf("--visibility alone is a valid update: %v (%s)", err, stderr)
+	}
+	u := e.agents.update
+	if u.GetVisibility() != "public" || u.GetName() != "support" || u.GetDescription() != "first line" {
+		t.Errorf("the update sent %+v: it should make the agent public and keep the rest", u)
+	}
+	e.agents.reset()
+	if _, stderr, err := e.run("agent", "update", "a1", agentID, "--description", "new text"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got := e.agents.update.GetVisibility(); got != "" {
+		t.Errorf("an update that names no visibility sent %q: it must leave it to the server to keep it", got)
+	}
+	for _, bad := range []string{"secret", "Public", "", "private"} {
+		e.agents.reset()
+		_, _, err := e.run("agent", "update", "a1", agentID, "--visibility", bad)
+		if err == nil || !strings.Contains(err.Error(), "internal or public") {
+			t.Errorf("--visibility %q = %v, want a usage error naming internal or public", bad, err)
+		}
+		if e.agents.update != nil {
+			t.Errorf("--visibility %q reached the server", bad)
+		}
+	}
+}
+
+func TestAgentDetailShowsTheVisibility(t *testing.T) {
+	var out strings.Builder
+	if err := agentDetail(&out, &controlplanev1.Agent{Id: "x", Name: "n", Scope: "team", Visibility: "public", Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "visibility: public") {
+		t.Errorf("agent detail = %q, want the visibility", out.String())
+	}
+}
+
 func TestAgentDeleteNeedsYesAndNamesTheVersion(t *testing.T) {
 	e := newCLIEnv(t)
 	if _, _, err := e.run("agent", "delete", "a1", agentID); err == nil || !strings.Contains(err.Error(), "--yes") {

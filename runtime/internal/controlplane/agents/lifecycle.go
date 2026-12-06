@@ -21,6 +21,9 @@ type Metadata struct {
 	Name        string
 	Description string
 	Category    string
+	// Visibility is internal or public. Empty keeps the stored value, so an update that only renames an agent cannot
+	// withdraw it. A personal agent is never public: it is never deployed, so nothing could serve it.
+	Visibility string
 }
 
 // lockAgent takes the row lock of the agent in a statement of its own and returns its version. Locking in a joined read
@@ -64,12 +67,16 @@ func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, 
 		if err != nil {
 			return err
 		}
-		if stored.Name == in.Name && stored.Description == in.Description && stored.Category == in.Category {
+		visibility, err := checkVisibility(in.Visibility, stored)
+		if err != nil {
+			return err
+		}
+		if stored.Name == in.Name && stored.Description == in.Description && stored.Category == in.Category && stored.Visibility == visibility {
 			out = stored
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agents SET name = $2, description = NULLIF($3, ''), category = NULLIF($4, ''), updated_at = now(), updated_by = $5
-			WHERE id = $1`, id, in.Name, in.Description, in.Category, actor.UserID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE agents SET name = $2, description = NULLIF($3, ''), category = NULLIF($4, ''), visibility = $6, updated_at = now(), updated_by = $5
+			WHERE id = $1`, id, in.Name, in.Description, in.Category, actor.UserID, visibility); err != nil {
 			return mapWriteError(err, "agent")
 		}
 		if out, err = loadAgent(ctx, tx, id); err != nil {
@@ -78,9 +85,28 @@ func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, 
 		if err := core.AppendOutbox(ctx, tx, actor.AccountID, "agent.updated", map[string]any{"agentId": id, "name": out.Name}); err != nil {
 			return err
 		}
-		return core.Audit(ctx, tx, actor, "agent.update", "agent", id, map[string]any{"name": out.Name, "from": stored.Name, "version": out.Version})
+		return core.Audit(ctx, tx, actor, "agent.update", "agent", id, map[string]any{
+			"name": out.Name, "from": stored.Name, "version": out.Version,
+			"visibility": out.Visibility, "visibilityFrom": stored.Visibility,
+		})
 	})
 	return out, err
+}
+
+// checkVisibility returns the visibility an update stores: the requested one, or the stored one when none is named.
+func checkVisibility(requested string, stored Agent) (string, error) {
+	switch requested {
+	case "":
+		return stored.Visibility, nil
+	case VisibilityInternal:
+		return requested, nil
+	case VisibilityPublic:
+		if stored.Scope == ScopePersonal {
+			return "", core.Errorf(core.ErrInvalid, "a personal agent cannot be public: it is never deployed")
+		}
+		return requested, nil
+	}
+	return "", core.Errorf(core.ErrInvalid, "the visibility of an agent is internal or public")
 }
 
 // Duplicate copies an agent as it is being worked on: the working draft, whole, with its pins, under the next free name

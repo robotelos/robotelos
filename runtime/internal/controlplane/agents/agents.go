@@ -90,6 +90,9 @@ type Agent struct {
 	// Scope is team or personal; the owner of a personal agent is the only member who sees it.
 	Scope       string
 	OwnerUserID string
+	// Visibility is internal (the default) or public. A public agent of the team scope is offered to other systems
+	// through the A2A front door once a release made after the change is served; a change of it is not a new version.
+	Visibility string
 	// CurrentReleaseID is the latest published release, empty until the first one exists.
 	CurrentReleaseID string
 	// Version is the number a change of the agent is built on (ExpectVersion): it moves with every change of what the
@@ -147,6 +150,12 @@ type CreateReceipt struct {
 }
 
 // maxToolNameLength bounds the name of a tool in a pin.
+// Visibility values of an agent; they are the values the release compiler knows.
+const (
+	VisibilityPublic   = releases.VisibilityPublic
+	VisibilityInternal = releases.VisibilityInternal
+)
+
 const maxToolNameLength = 128
 
 var agentName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -294,7 +303,7 @@ func (s *Service) CreateAgentWithReceipt(ctx context.Context, actor core.Actor, 
 		if err != nil {
 			return mapWriteError(err, "agent")
 		}
-		agent.Name, agent.Description, agent.Category, agent.Scope, agent.Version = in.Name, in.Description, in.Category, scope, 1
+		agent.Name, agent.Description, agent.Category, agent.Scope, agent.Visibility, agent.Version = in.Name, in.Description, in.Category, scope, VisibilityInternal, 1
 		if owner != nil {
 			agent.OwnerUserID = *owner
 		}
@@ -775,11 +784,11 @@ func loadReleaseByID(ctx context.Context, tx pgx.Tx, id string) (Release, error)
 
 // agentColumns are the columns of an agent row, in the order scanAgent reads them.
 const agentColumns = `id::text, name, COALESCE(description, ''), COALESCE(category, ''), scope, COALESCE(owner_user_id::text, ''),
-	COALESCE(current_version_id::text, ''), version, created_at, updated_at`
+	visibility, COALESCE(current_version_id::text, ''), version, created_at, updated_at`
 
 func scanAgent(row rowScanner) (Agent, error) {
 	var a Agent
-	err := row.Scan(&a.ID, &a.Name, &a.Description, &a.Category, &a.Scope, &a.OwnerUserID, &a.CurrentReleaseID, &a.Version, &a.CreatedAt, &a.UpdatedAt)
+	err := row.Scan(&a.ID, &a.Name, &a.Description, &a.Category, &a.Scope, &a.OwnerUserID, &a.Visibility, &a.CurrentReleaseID, &a.Version, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 

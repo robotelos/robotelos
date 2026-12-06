@@ -7383,6 +7383,10 @@
           "force": {
             "type": "boolean",
             "description": "Store on top of the agent as it is now although it has moved on."
+          },
+          "visibility": {
+            "type": "string",
+            "description": "internal or public. Empty keeps the stored value. A personal agent cannot be public. The change reaches the A2A card\nwith the next release that is created and served: a release made before it keeps what it was compiled with."
           }
         }
       },
@@ -7999,6 +8003,10 @@
           "ownerUserId": {
             "type": "string",
             "description": "The owner of a personal agent."
+          },
+          "visibility": {
+            "type": "string",
+            "description": "internal (the default) or public. A public agent of the team scope is offered through the A2A front door from the next\nrelease on. Changing it is not a new version of the agent."
           }
         }
       },

@@ -16,7 +16,7 @@ same paths and in the same format (versions with a `number`), because the rollou
 | Every agent is the team's | `scope` team or personal, with an `owner_user_id`; a personal agent is seen by its owner only, in row level security |
 | `agent_version_tools`: a pinned **tool version** | `agent_version_servers`: one pinned **server version** per MCP server, and `agent_version_tools`: the **tools used, by their place in the catalog of that server version** |
 | `account_isolation`: any member writes anything | One policy per command; `agents.create`, `agents.update`, `versions.publish` and the new `agents.delete` are checked in the database too |
-| Create, get, list, draft, update draft, create version, list versions, get release | And `UpdateAgent` (name, description, category), `DuplicateAgent`, `DeleteAgent`; list filters (`query`, `scope`, `category`) |
+| Create, get, list, draft, update draft, create version, list versions, get release | And `UpdateAgent` (name, description, category, visibility: `internal` or `public`, empty keeps it; a personal agent cannot be public), `DuplicateAgent`, `DeleteAgent`; list filters (`query`, `scope`, `category`) |
 | `Agent.revision` (the record counter) | `Agent.version`, the number a change of the agent is built on, locked like every resource: `expected_version` from 1 on, or `force` |
 
 ## Data model
