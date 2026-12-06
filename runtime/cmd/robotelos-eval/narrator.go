@@ -12,7 +12,7 @@ import (
 	"sort"
 
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 

@@ -116,7 +116,7 @@ func TestTheCommittedCatalogMatchesTheSpecsAndTestsThatExist(t *testing.T) {
 
 func TestVerifyNamesWhatIsMissing(t *testing.T) {
 	raw := all50(t, func(es []catalog.Entry) []catalog.Entry {
-		es[0] = catalog.Entry{ID: "S1", Mechanism: "walking-skeleton", Status: catalog.Built, GoTests: []string{"TestNoSuchThing"}, Specs: []string{"e2e/testdata/specs/nope.json"}}
+		es[0] = catalog.Entry{ID: "S1", Mechanism: "walking-skeleton", Status: catalog.Built, GoTests: []string{"TestNoSuchThing"}, Specs: []string{"evalkit/e2e/testdata/specs/nope.json"}}
 		return es
 	})
 	c, err := catalog.Parse(raw)
@@ -136,7 +136,7 @@ func TestVerifyNamesWhatIsMissing(t *testing.T) {
 }
 
 func TestVerifyDoesNotTakeAPersonaForASpec(t *testing.T) {
-	root := fstest.MapFS{"e2e/testdata/specs/personas/p.json": {Data: []byte(`{"name":"P"}`)}}
+	root := fstest.MapFS{"evalkit/e2e/testdata/specs/personas/p.json": {Data: []byte(`{"name":"P"}`)}}
 	for _, err := range (catalog.Catalog{}).Verify(root) {
 		t.Error(err)
 	}

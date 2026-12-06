@@ -69,7 +69,7 @@ PowerShell:
 ```powershell
 $env:ROBOTELOS_E2E_TOKEN = (Get-Content -Raw "$HOME\.robotelos\dev\token").Trim()
 New-Item -ItemType Directory real-specs | Out-Null
-Copy-Item runtime/internal/e2e/testdata/specs/reserve-table-en.json real-specs/
+Copy-Item runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
 .\robotelos-dev.exe test run real-specs --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 --profile live
 echo $LASTEXITCODE
 ```
@@ -79,7 +79,7 @@ bash:
 ```bash
 export ROBOTELOS_E2E_TOKEN="$(tr -d '\r\n' < "$HOME/.robotelos/dev/token")"
 mkdir real-specs
-cp runtime/internal/e2e/testdata/specs/reserve-table-en.json real-specs/
+cp runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
 ./robotelos-dev test run real-specs --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 --profile live
 echo $?
 ```
@@ -93,13 +93,13 @@ Success is `PASS` for `reserve-table-en` and exit code `0`. A model may fail a s
 
 ## Step 4: Let a model play the user
 
-Some specs have a `user` block with mode `model`. A second model decides what the user says after the first message, from the persona and facts of the spec. The shipped folder `runtime/internal/e2e/testdata/model-user` holds two such specs. Run it with `--user-model`, its Ollama address, and a fresh `--job-dir`.
+Some specs have a `user` block with mode `model`. A second model decides what the user says after the first message, from the persona and facts of the spec. The shipped folder `runtime/internal/evalkit/e2e/testdata/model-user` holds two such specs. Run it with `--user-model`, its Ollama address, and a fresh `--job-dir`.
 
 PowerShell:
 
 ```powershell
 $job = "$env:TEMP\robotelos-job-$(Get-Date -Format yyyyMMdd-HHmmss)"
-.\robotelos-dev.exe test run runtime/internal/e2e/testdata/model-user `
+.\robotelos-dev.exe test run runtime/internal/evalkit/e2e/testdata/model-user `
   --url http://127.0.0.1:8787 --agent concierge `
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
   --profile live --job-dir $job `
@@ -111,7 +111,7 @@ bash:
 
 ```bash
 job="${TMPDIR:-/tmp}/robotelos-job-$(date +%Y%m%d-%H%M%S)"
-./robotelos-dev test run runtime/internal/e2e/testdata/model-user \
+./robotelos-dev test run runtime/internal/evalkit/e2e/testdata/model-user \
   --url http://127.0.0.1:8787 --agent concierge \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --profile live --job-dir "$job" \
