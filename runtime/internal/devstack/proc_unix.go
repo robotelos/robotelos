@@ -30,7 +30,10 @@ func signalGroup(pid int, sig syscall.Signal) error {
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("signal process group %d: %w", pid, err)
+	}
+	return nil
 }
 
 // alive reports whether a process with this id exists. Permission denied means it exists.
@@ -54,11 +57,11 @@ func (job) close()                   {}
 func processStart(pid int) (string, error) {
 	if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
 		s := string(raw)
-		i := strings.LastIndexByte(s, ')')
-		if i < 0 {
+		_, rest, found := strings.CutLast(s, ")")
+		if !found {
 			return "", fmt.Errorf("unexpected /proc stat of %d", pid)
 		}
-		fields := strings.Fields(s[i+1:])
+		fields := strings.Fields(rest)
 		if len(fields) < 20 {
 			return "", fmt.Errorf("unexpected /proc stat of %d", pid)
 		}
@@ -80,7 +83,10 @@ func killProcess(pid int) error {
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("kill process %d: %w", pid, err)
+	}
+	return nil
 }
 
 // retryableFS is false on Unix: a file operation there does not fail because another process has the file open.
