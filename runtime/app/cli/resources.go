@@ -52,6 +52,7 @@ var applyBuilders = map[string]func(path string, raw []byte) (applier, error){
 	"AgentRollout": buildApplyAgentRollout,
 	"Evaluation":   buildApplyEvaluation,
 	"Environment":  buildApplyEnvironment,
+	"Prompt":       buildApplyPrompt,
 }
 
 // applyKinds lists the kinds `robotelos apply` knows.
