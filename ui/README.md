@@ -97,8 +97,8 @@ Settings of the script, all optional:
 | `ROBOTELOS_E2E_PROJECT` | `robotelos-e2e` | the Compose project. Two runs at the same time need two names and two sets of ports: the script removes its project's containers at the end |
 | `ROBOTELOS_E2E_POSTGRES_PORT`, `ROBOTELOS_E2E_KEYCLOAK_PORT` | `54339`, `8081` | the containers |
 | `ROBOTELOS_E2E_UI_PORT` | `3000` | the Next.js server; one of 3000, 3100 ... 3600 (the redirect addresses of the realm) |
-| `ROBOTELOS_E2E_API_PORT`, `ROBOTELOS_E2E_PROTOCOL_PORT`, `ROBOTELOS_E2E_MCP_PORT` | `8090`, `8787`, `3030` | the control plane, the gateway, the mock MCP server (the tests read its port from `E2E_MCP_SERVER_PORT`, which the script sets) |
-| `ROBOTELOS_E2E_CONFORMANCE` | unset | set to run `lib/mcop/conformance.test.ts` against the gateway before the browser tests |
+| `ROBOTELOS_E2E_API_PORT`, `ROBOCOP_E2E_PORT`, `ROBOTELOS_E2E_MCP_PORT` | `8090`, `8787`, `3030` | the control plane, the gateway, the mock MCP server (the tests read its port from `E2E_MCP_SERVER_PORT`, which the script sets) |
+| `ROBOCOP_E2E_CONFORMANCE` | unset | set to run `lib/robocop/conformance.test.ts` against the gateway before the browser tests |
 | `ROBOTELOS_E2E_NO_CONFIGURED_AGENTS` | unset | set for a run of `--project=gateway` alone, so that its test of a page with no agent runs |
 
 ## The workspace frame
@@ -125,13 +125,34 @@ stub specs go away.
 
 ## Agent playground
 
-`/workspace/<account>/chat` is the place to talk to a deployed agent over the conversation protocol (MCoP), as the playground
+`/workspace/<account>/chat` is the place to talk to a deployed agent over the conversation protocol (RoboCoP), as the playground
 does. The page asks the Control API for a short-lived conversation token
-(`POST /api/v1/accounts/{account}/conversation-token`, with the session cookie), then speaks MCoP to the gateway through
-the UI's own origin: `/mcop/v1/stream` (server sent events) and `/mcop/v1/rpc`. The proxy (`lib/mcop-proxy.ts`) passes only
-those two routes, with the bearer token and without the cookie, to `ROBOTELOS_PROTOCOL_URL` (default `http://127.0.0.1:8787`).
+(`POST /api/v1/accounts/{account}/conversation-token`, with the session cookie), then speaks RoboCoP to the gateway through
+the UI's own origin: `/robocop/v1/stream` (server sent events) and `/robocop/v1/rpc`. The proxy (`lib/robocop-proxy.ts`) passes only
+those two routes, with the bearer token and without the cookie, to `ROBOCOP_GATEWAY_URL` (default `http://127.0.0.1:8787`).
 
-- The client is `lib/mcop` (`McopClient`): it keeps one view per conversation from snapshots and frames, resumes from the cursor
+### RoboCoP naming migration
+
+Deploy the updated UI and its route configuration together. Browser clients and
+proxies must change the old `/mcop` prefix to `/robocop`. The updated UI does not
+serve the old prefix.
+
+| Previous environment variable | Replacement |
+| --- | --- |
+| `ROBOTELOS_PROTOCOL_URL` | `ROBOCOP_GATEWAY_URL` |
+| `ROBOTELOS_E2E_PROTOCOL_PORT` | `ROBOCOP_E2E_PORT` |
+| `ROBOTELOS_E2E_CONFORMANCE` | `ROBOCOP_E2E_CONFORMANCE` |
+| `ROBOTELOS_E2E_PROTOCOL_JWT_*` | `ROBOCOP_E2E_JWT_*` |
+
+The Helm value `ui.protocolURL` still configures the gateway address. Direct
+gateway clients continue to use `/v1/stream`, `/v1/rpc`, and the documented
+`Robotelos-Connection` header. The name change preserves wire versions, operation
+and capability tokens, discovery fields, public Go import paths, and telemetry
+keys. No protocol replay or data migration is needed.
+
+### Browser client
+
+- The client is `lib/robocop` (`RoboCoPClient`): it keeps one view per conversation from snapshots and frames, resumes from the cursor
   after the stream drops, rebuilds after a gap, and answers a choice against the version it saw. A widget (`a2ui`) is drawn
   from the surface the server sent; a button does only what an answer to an obligation does.
 - The agents offered are those that are deployed (a rollout in at least one environment). A development stack whose control plane
@@ -139,13 +160,13 @@ those two routes, with the bearer token and without the cookie, to `ROBOTELOS_PR
 - The list of earlier conversations is kept in this browser (the protocol has no list); the open conversation is in the address
   (`?c=`), so a reload comes back to it.
 
-Tests: `pnpm test` runs the unit tests. The contract test of the client (`lib/mcop/conformance.test.ts`) and the `gateway`
+Tests: `pnpm test` runs the unit tests. The contract test of the client (`lib/robocop/conformance.test.ts`) and the `gateway`
 project (the page with a stand-in Control API, `e2e/playground/playground.gateway.spec.ts`) need the gateway with the mock agent, which needs PostgreSQL: they run against
 the stack of `scripts/ui-e2e.ps1` and skip, saying so, without it. The in-memory server they used to build
 (`protocol/cmd/robotelos-protocol-server`) was removed with ADR 0011.
 
 ```powershell
-$env:ROBOTELOS_E2E_CONFORMANCE = '1'; scripts/ui-e2e.ps1 --project=gateway   # the contract test, then the gateway project
+$env:ROBOCOP_E2E_CONFORMANCE = '1'; scripts/ui-e2e.ps1 --project=gateway   # the contract test, then the gateway project
 ```
 
 `e2e/playground/playground.live.spec.ts` runs the page against the real stack: the control plane issues the conversation token and the

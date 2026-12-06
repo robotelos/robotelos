@@ -1,12 +1,12 @@
 ---
-title: "Specification"
+title: "RoboCoP specification"
 linkTitle: "Specification"
-description: "The Robotelos Conversation Protocol (MCoP), version 1: the exact rules for clients, servers and agents."
+description: "The Robotelos Conversation Protocol (RoboCoP), version 1: the exact rules for clients, servers and agents."
 weight: 8
 no_list: true
 ---
 
-The Robotelos Conversation Protocol (MCoP) lets clients talk to agents through a server. Clients send commands. The server decides what is accepted, records the result as events in a journal, and streams those events to every client that follows the conversation. The same messages work over HTTP with Server-Sent Events, WebSocket and gRPC.
+The Robotelos Conversation Protocol (RoboCoP) lets clients talk to agents through a server. Clients send commands. The server decides what is accepted, records the result as events in a journal, and streams those events to every client that follows the conversation. The same messages work over HTTP with Server-Sent Events, WebSocket and gRPC.
 
 This specification gives the exact rules. The concept pages explain the same ideas in plain language; where the two differ, this specification prevails.
 
@@ -16,7 +16,7 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **
 
 ## Overview
 
-MCoP is built on five ideas:
+RoboCoP is built on five ideas:
 
 1. **Commands go in, events come out.** A client never writes to the journal. It proposes a command, and the server records the events the command causes.
 2. **The journal is the single source of truth.** Every client's view is the journal reduced to a state. Two clients that have seen the same positions have the same view.

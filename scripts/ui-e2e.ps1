@@ -30,7 +30,7 @@ $project = if ($env:ROBOTELOS_E2E_PROJECT) { $env:ROBOTELOS_E2E_PROJECT } else {
 $postgresPort = if ($env:ROBOTELOS_E2E_POSTGRES_PORT) { $env:ROBOTELOS_E2E_POSTGRES_PORT } else { '54339' }
 $keycloakPort = if ($env:ROBOTELOS_E2E_KEYCLOAK_PORT) { $env:ROBOTELOS_E2E_KEYCLOAK_PORT } else { '8081' }
 $webPort = if ($env:ROBOTELOS_E2E_API_PORT) { $env:ROBOTELOS_E2E_API_PORT } else { '8090' }
-$protocolPort = if ($env:ROBOTELOS_E2E_PROTOCOL_PORT) { $env:ROBOTELOS_E2E_PROTOCOL_PORT } else { '8787' }
+$protocolPort = if ($env:ROBOCOP_E2E_PORT) { $env:ROBOCOP_E2E_PORT } else { '8787' }
 $mcpPort = if ($env:ROBOTELOS_E2E_MCP_PORT) { $env:ROBOTELOS_E2E_MCP_PORT } else { '3030' } # the MCP tests of the prototype expect 3030
 # The realm lists the ports 3000, 3100 ... 3600 among its redirect URIs: another port cannot sign in.
 $uiPort = if ($env:ROBOTELOS_E2E_UI_PORT) { $env:ROBOTELOS_E2E_UI_PORT } else { '3000' }
@@ -159,7 +159,7 @@ try {
   Write-Host '== starting the gateway'
   # The data plane in its gateway role (deploy/gateway/README.md) on the same database, with the mock agent. It accepts the
   # conversation tokens the control plane issues (the same secret file, issuer and audience): the playground talks to it
-  # through the UI's /mcop proxy. HTTP and server sent events only; gRPC is off. Its login roles are those of
+  # through the UI's /robocop proxy. HTTP and server sent events only; gRPC is off. Its login roles are those of
   # deploy/dev/web-role.sql.
   $protoExe = Join-Path $work $(if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'dataplane.exe' } else { 'dataplane' })
   go build -o $protoExe ./cmd/robotelos-data-plane
@@ -205,13 +205,13 @@ try {
   $env:ROBOTELOS_WEB_API_URL = "http://127.0.0.1:$webPort"
   $env:ROBOTELOS_WEB_ORIGIN = "http://127.0.0.1:$uiPort"
   $env:ROBOTELOS_UI_PORT = $uiPort
-  # The UI proxies /mcop to the gateway; the playground lists the mock agent because this control plane serves no agents yet.
-  $env:ROBOTELOS_PROTOCOL_URL = "http://127.0.0.1:$protocolPort"
-  $env:ROBOTELOS_E2E_PROTOCOL_PORT = $protocolPort # playwright.config.ts gives the Next.js server its protocol address from this
-  # The tests that sign their own conversation tokens (e2e/playground, lib/mcop/conformance.test.ts) sign as the control plane does.
-  $env:ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE = $jwtKey
-  $env:ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER = $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER
-  $env:ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE = $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE
+  # The UI proxies /robocop to the gateway; the playground lists the mock agent because this control plane serves no agents yet.
+  $env:ROBOCOP_GATEWAY_URL = "http://127.0.0.1:$protocolPort"
+  $env:ROBOCOP_E2E_PORT = $protocolPort # playwright.config.ts gives the Next.js server its protocol address from this
+  # The tests that sign their own conversation tokens (e2e/playground, lib/robocop/conformance.test.ts) sign as the control plane does.
+  $env:ROBOCOP_E2E_JWT_SECRET_FILE = $jwtKey
+  $env:ROBOCOP_E2E_JWT_ISSUER = $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER
+  $env:ROBOCOP_E2E_JWT_AUDIENCE = $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE
   # The live playground needs the mock agent configured. The `gateway` project has a test of the page with no agent to talk
   # to, which only runs without it: set ROBOTELOS_E2E_NO_CONFIGURED_AGENTS=1 for a run of that project alone.
   if (-not $env:ROBOTELOS_E2E_NO_CONFIGURED_AGENTS) { $env:NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS = '[{"id":"mock","name":"Mock agent"}]' }
@@ -220,10 +220,10 @@ try {
   $env:ROBOTELOS_E2E_MCP_URL = "http://127.0.0.1:$robotelosMcpPort"
   $env:ROBOTELOS_E2E_KEYCLOAK_URL = "http://127.0.0.1:$keycloakPort"
   $conformanceCode = 0
-  if ($env:ROBOTELOS_E2E_CONFORMANCE) {
+  if ($env:ROBOCOP_E2E_CONFORMANCE) {
     # The contract test of the TypeScript client needs this gateway and no browser; it runs only when asked for.
     Write-Host '== running the contract test of the protocol client'
-    pnpm exec vitest run lib/mcop/conformance.test.ts
+    pnpm exec vitest run lib/robocop/conformance.test.ts
     $conformanceCode = $LASTEXITCODE
   }
   pnpm exec playwright test @PlaywrightArgs

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Command robotelos-chat is a minimal terminal client for the MCoP server: it
+// Command robotelos-chat is a minimal terminal client for the RoboCoP server: it
 // opens a direct conversation with the mock agent and prints what happens.
 package main
 
@@ -26,7 +26,7 @@ func main() {
 
 func run() error {
 	transportName := flag.String("transport", "sse", "sse, ws or grpc")
-	url := flag.String("url", "", "server address; default http://127.0.0.1:8787 (sse), ws://127.0.0.1:8787/v1/ws (ws), 127.0.0.1:8788 (grpc)")
+	url := flag.String("url", "", "RoboCoP server address; default http://127.0.0.1:8787 (sse), ws://127.0.0.1:8787/v1/ws (ws), 127.0.0.1:8788 (grpc)")
 	token := flag.String("token", "", "bearer token; default ROBOTELOS_TOKEN, then the token of robotelos dev up")
 	agent := flag.String("agent", "mock", "agent id")
 	flag.Parse()

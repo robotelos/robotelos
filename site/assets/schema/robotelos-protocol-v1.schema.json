@@ -2151,7 +2151,7 @@
   },
   "$id": "https://github.com/robotelos/robotelos/protocol/schema/robotelos-protocol-v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Wire types of MCoP version 1, generated from the Go types in protocol/. Do not edit: run `go run ./protocol/cmd/protocol-schema`.",
+  "description": "Wire types of RoboCoP version 1, generated from the Go types in protocol/. Do not edit: run `go run ./protocol/cmd/protocol-schema`.",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
@@ -2163,5 +2163,5 @@
       "$ref": "#/$defs/Push"
     }
   ],
-  "title": "Robotelos Conversation Protocol, version 1"
+  "title": "RoboCoP (Robotelos Conversation Protocol), version 1"
 }

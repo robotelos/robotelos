@@ -1,6 +1,6 @@
 ---
 title: "Changelog"
-description: "A summary of what MCoP version 1 includes, and how changes are versioned."
+description: "A summary of what RoboCoP version 1 includes, and how changes are versioned."
 weight: 13
 ---
 

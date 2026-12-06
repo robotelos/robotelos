@@ -27,7 +27,7 @@ The conversation protocol has its own version number, negotiated in `initialize`
 | `cmd/` | Composition roots for the six named product binaries. |
 | `runtime/` | CLI, MCP, and plane composition in `runtime/app`, with implementations in `runtime/internal`. Tooling commands stay under `runtime/cmd`. |
 | `client/` | Scoped Control API client and request patch helpers. |
-| `protocol/` | The conversation protocol (MCoP v1): wire types, client, server core, transport bindings, conformance suite, load test. Section 5. |
+| `protocol/` | The conversation protocol (RoboCoP v1): wire types, client, server core, transport bindings, conformance suite, load test. Section 5. |
 | `harness/` | Reference harness (prototype of the runtime-to-harness contract with `Start` and `Inspect`). Section 6. |
 | `fleet/`, `fleetlink/`, `releasestore/`, `platform/` | Public packages used by the fleet agent and desktop console. Section 7. |
 | `operator/` | `AgentRuntimePool` custom resource, Kubernetes controller and projector, and fleet and operator startup. Section 7. |
@@ -157,7 +157,7 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 
 | Package | Owns |
 |---|---|
-| `protocol` | Wire types of MCoP and the reducer that builds a client view; no I/O, standard library only. |
+| `protocol` | Wire types of RoboCoP and the reducer that builds a client view; no I/O, standard library only. |
 | `client`, `client/dial`, `client/robotelos` | Go client, one-call connector, and the friendly client on top. |
 | `server`, `server/serve`, `server/auth`, `server/diag` | Server core (written against `transport.Conn` and `store.Store`), one-call listener, authentication, profiler listener. |
 | `server/store`, `server/memstore`, `server/storetest`, `server/faulttest` | The store seam, the in-memory store, its conformance suite and its fault suite. |

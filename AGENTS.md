@@ -29,6 +29,8 @@ Run from the repository root.
 
 ## Architecture
 
+- Use **RoboCoP** for the Robotelos Conversation Protocol. MCP refers to the separate Model Context Protocol.
+
 - Greenfield Go. Do not add TypeScript API, schema or storage compatibility unless a requirement asks for it.
 - One Go module at the root. Dependency direction is enforced by Go `internal/` visibility, Depguard in `.golangci.yml`, and `internal/architecture` tests. Desktop GUI and native voice builds have dedicated build tags.
 - The Harness contract is `api/proto/robotelos/harness/v1/harness.proto` (a prototype with `Start` and `Inspect`; the stream of ADR 0002 is not built; "Harness" means the `harness/` runner, see the glossary in `docs/architecture/README.md`). Never hand-edit generated code under `api/robotelos/harness/v1/`.
