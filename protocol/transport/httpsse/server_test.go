@@ -4,12 +4,15 @@
 package httpsse
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol/server"
@@ -111,5 +114,112 @@ func TestSetKeepAliveDefaults(t *testing.T) {
 	h := NewHandler(srv, func(*http.Request) (server.Principal, bool) { return server.Principal{}, false })
 	if h.pingEvery != DefaultPingInterval || h.writeTimeout != DefaultWriteTimeout {
 		t.Fatalf("defaults: %v %v", h.pingEvery, h.writeTimeout)
+	}
+}
+
+type pausedSSEWriter struct {
+	header    http.Header
+	writes    chan string
+	gate      chan struct{}
+	dataGate  <-chan struct{}
+	dataError error
+	flushes   int
+}
+
+func (w *pausedSSEWriter) Header() http.Header { return w.header }
+func (*pausedSSEWriter) WriteHeader(int)       {}
+func (*pausedSSEWriter) Flush()                {}
+
+func (w *pausedSSEWriter) FlushError() error {
+	w.flushes++
+	if w.flushes > 1 {
+		return w.dataError
+	}
+	return nil
+}
+
+func (w *pausedSSEWriter) Write(p []byte) (int, error) {
+	w.writes <- string(p)
+	<-w.gate
+	if w.dataGate != nil && strings.HasPrefix(string(p), "data:") {
+		<-w.dataGate
+	}
+	return len(p), nil
+}
+
+func startPausedStream(t *testing.T, dataGate <-chan struct{}, dataError error) (context.Context, *pausedSSEWriter, *serverConn) {
+	t.Helper()
+	h := newTestHandler(t)
+	streamCtx, stop := context.WithCancel(t.Context())
+	t.Cleanup(stop)
+	w := &pausedSSEWriter{
+		header: http.Header{}, writes: make(chan string, 3), gate: make(chan struct{}),
+		dataGate: dataGate, dataError: dataError,
+	}
+	req := httptest.NewRequestWithContext(streamCtx, http.MethodGet, "/v1/stream", http.NoBody)
+	go h.ServeHTTP(w, req)
+	if got := <-w.writes; !strings.HasPrefix(got, "event: connection") {
+		t.Fatalf("first stream write = %q", got)
+	}
+	h.mu.Lock()
+	var conn *serverConn
+	for _, candidate := range h.conns {
+		conn = candidate
+	}
+	h.mu.Unlock()
+	if conn == nil {
+		t.Fatal("stream has no connection")
+	}
+	return streamCtx, w, conn
+}
+
+func TestStreamSkipsQueuedPushFromCanceledGeneration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		streamCtx, w, conn := startPausedStream(t, nil, nil)
+		old, retire := context.WithCancel(streamCtx)
+		defer retire()
+		if err := conn.Send(old, []byte(`{"push":"old"}`)); err != nil {
+			t.Fatal(err)
+		}
+		retire()
+		if err := conn.Send(streamCtx, []byte(`{"push":"current"}`)); err != nil {
+			t.Fatal(err)
+		}
+		close(w.gate)
+		if got := <-w.writes; got != "data: {\"push\":\"current\"}\n\n" {
+			t.Fatalf("first data write = %q, want current generation", got)
+		}
+	})
+}
+
+func TestTerminalPushWaitsForItsSSEWrite(t *testing.T) {
+	failed := errors.New("SSE flush failed")
+	for _, flushErr := range []error{nil, failed} {
+		synctest.Test(t, func(t *testing.T) {
+			dataGate := make(chan struct{})
+			streamCtx, w, conn := startPausedStream(t, dataGate, flushErr)
+			generation, retire := context.WithCancel(streamCtx)
+			defer retire()
+			result := make(chan error, 1)
+			go func() {
+				result <- conn.SendGeneration(generation, []byte(`{"push":"resnapshot_required"}`), true)
+			}()
+			close(w.gate)
+			got := <-w.writes
+			synctest.Wait()
+			select {
+			case err := <-result:
+				close(dataGate)
+				t.Fatalf("terminal push returned before its write completed: %v", err)
+			default:
+			}
+			close(dataGate)
+			if got != "data: {\"push\":\"resnapshot_required\"}\n\n" {
+				t.Fatalf("terminal write = %q", got)
+			}
+			if err := <-result; !errors.Is(err, flushErr) {
+				t.Fatalf("terminal write result = %v, want %v", err, flushErr)
+			}
+		})
 	}
 }

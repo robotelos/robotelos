@@ -95,7 +95,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.Serv
 type serverConn struct {
 	principal server.Principal
 	in        chan []byte
-	out       chan []byte
+	out       chan streamPush
 	done      chan struct{}
 	once      sync.Once
 
@@ -103,11 +103,17 @@ type serverConn struct {
 	pending map[string]chan []byte
 }
 
+type streamPush struct {
+	ctx     context.Context
+	body    []byte
+	written chan error // only set for a terminal push
+}
+
 func newServerConn(p server.Principal) *serverConn {
 	return &serverConn{
 		principal: p,
 		in:        make(chan []byte, 64),
-		out:       make(chan []byte, 256),
+		out:       make(chan streamPush, 256),
 		done:      make(chan struct{}),
 		pending:   map[string]chan []byte{},
 	}
@@ -115,6 +121,14 @@ func newServerConn(p server.Principal) *serverConn {
 
 // Send routes a response to the POST waiting for it and everything else to the stream.
 func (c *serverConn) Send(ctx context.Context, msg []byte) error {
+	return c.SendGeneration(ctx, msg, false)
+}
+
+// SendGeneration implements transport.GenerationSender.
+func (c *serverConn) SendGeneration(ctx context.Context, msg []byte, terminal bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var env protocol.Envelope
 	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" && env.ID != "" {
 		c.mu.Lock()
@@ -126,13 +140,36 @@ func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 			return nil
 		}
 	}
+	push := streamPush{ctx: ctx, body: append([]byte(nil), msg...)}
+	if terminal {
+		push.written = make(chan error, 1)
+	}
 	select {
-	case c.out <- append([]byte(nil), msg...):
-		return nil
+	case c.out <- push:
 	case <-c.done:
 		return transport.ErrClosed
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	if !terminal {
+		return nil
+	}
+	var stopped error
+	select {
+	case err := <-push.written:
+		return err
+	case <-c.done:
+		stopped = transport.ErrClosed
+	case <-ctx.Done():
+		stopped = ctx.Err()
+	}
+	// A failed write can publish its result and immediately close the stream.
+	// Prefer a completed result to the accompanying shutdown.
+	select {
+	case err := <-push.written:
+		return err
+	default:
+		return stopped
 	}
 }
 
@@ -158,7 +195,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	fl, ok := w.(http.Flusher)
+	_, ok = w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
@@ -185,7 +222,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		if _, err := fmt.Fprintf(w, format, args...); err != nil {
 			return err
 		}
-		fl.Flush()
+		if err := rc.Flush(); err != nil {
+			return fmt.Errorf("flush stream: %w", err)
+		}
 		return nil
 	}
 
@@ -213,8 +252,15 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	for {
 		select {
-		case msg := <-conn.out:
-			if write("data: %s\n\n", msg) != nil {
+		case push := <-conn.out:
+			if push.ctx.Err() != nil {
+				continue
+			}
+			err := write("data: %s\n\n", push.body)
+			if push.written != nil {
+				push.written <- err
+			}
+			if err != nil {
 				return
 			}
 		case <-ping.C:
