@@ -5,9 +5,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -67,9 +69,8 @@ func awaitWaiting(t *testing.T, srv *Server, conv string, n int) {
 	}
 }
 
-// When many connections of a conversation subscribe at the same moment, as after a restart, the store
-// is read once and every subscription gets its snapshot from that read.
-func TestConcurrentSubscribesShareOneRead(t *testing.T) {
+// Subscribes arriving during the same read wait as a cohort.
+func TestConcurrentSubscribesWaitForOneSnapshotFlight(t *testing.T) {
 	srv, g := gatedServer(t)
 	ctx := t.Context()
 	alice := Principal{ID: "par_a", Account: "acct"}
@@ -119,9 +120,8 @@ func TestConcurrentSubscribesShareOneRead(t *testing.T) {
 	}
 }
 
-// A person who has just joined is not told "unknown conversation" by a read that began before they
-// joined: a negative answer from a shared read is checked with a read of its own.
-func TestANegativeAnswerFromASharedReadIsCheckedAgain(t *testing.T) {
+// A caller that has just joined gets a snapshot authorized after its request arrived.
+func TestSubscribeAfterJoinGetsAFreshSnapshot(t *testing.T) {
 	srv, g := gatedServer(t)
 	ctx := t.Context()
 	alice, bob := Principal{ID: "par_a", Account: "acct"}, Principal{ID: "par_b", Account: "acct"}
@@ -156,4 +156,209 @@ func TestANegativeAnswerFromASharedReadIsCheckedAgain(t *testing.T) {
 	if err := <-leader; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSubscribeAfterRemovalCannotUseAnEarlierSharedSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv, g := gatedServer(t)
+		ctx := t.Context()
+		peer, err := New(limitCfg(func(c *Config) { c.Store = g.Store }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(peer.Close)
+		alice, _ := dial(t, peer, Principal{ID: "par_a", Account: "acct"})
+		bob, _ := dial(t, srv, Principal{ID: "par_b", Account: "acct"})
+		rc, err := alice.CreateGroup(ctx, "g1", "group", "mock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := rc.ConversationID
+		if _, err := alice.UpdateParticipant(ctx, conv, "inv", "par_b", protocol.UpdateParticipantContent{Membership: "invite"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bob.UpdateParticipant(ctx, conv, "join", "", protocol.UpdateParticipantContent{Membership: "join"}); err != nil {
+			t.Fatal(err)
+		}
+
+		leaderClient, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		g.hold.Store(true)
+		leader := make(chan error, 1)
+		go func() { _, err := leaderClient.Subscribe(ctx, conv, nil); leader <- err }()
+		synctest.Wait()
+		if got := g.read.Load(); got != 1 {
+			t.Fatalf("completed reads held at the gate = %d, want 1", got)
+		}
+		if _, err := alice.UpdateParticipant(ctx, conv, "rm", "par_b", protocol.UpdateParticipantContent{Membership: "leave"}); err != nil {
+			t.Fatal(err)
+		}
+		follower := make(chan error, 1)
+		go func() { _, err := bob.Subscribe(ctx, conv, nil); follower <- err }()
+		synctest.Wait()
+		if got := srv.snaps.waiting(conv); got != 1 {
+			t.Fatalf("snapshot waiters = %d, want 1", got)
+		}
+		close(g.gate)
+
+		var pe *protocol.Error
+		if err := <-follower; !errors.As(err, &pe) || pe.Code != protocol.CodeUnknownConversation {
+			t.Fatalf("subscribe after removal = %v, want unknown conversation", err)
+		}
+		if err := <-leader; err != nil {
+			t.Fatalf("owner subscribe: %v", err)
+		}
+	})
+}
+
+func TestSnapshotCohortSharesOneFreshRead(t *testing.T) {
+	unavailable := errors.New("journal unavailable")
+	for _, readErr := range []error{nil, unavailable} {
+		synctest.Test(t, func(t *testing.T) {
+			var flight snapFlight
+			gate := make(chan struct{})
+			var reads atomic.Int64
+			ctx := t.Context()
+			read := func() (*snapRead, error) {
+				n := reads.Add(1)
+				if n == 1 {
+					<-gate
+				} else if readErr != nil {
+					return nil, readErr
+				}
+				return &snapRead{head: uint64(n)}, nil
+			}
+			type result struct {
+				snap *snapRead
+				err  error
+			}
+			run := func(results chan<- result) {
+				snap, err := flight.do(ctx, "conversation", read)
+				results <- result{snap, err}
+			}
+			leader := make(chan result, 1)
+			go run(leader)
+			synctest.Wait()
+
+			const followers = 20
+			results := make(chan result, followers)
+			for range followers {
+				go run(results)
+			}
+			synctest.Wait()
+			close(gate)
+			if got := <-leader; got.err != nil || got.snap.head != 1 {
+				t.Fatalf("leader result = %+v, want the initial read", got)
+			}
+			for range followers {
+				got := <-results
+				if readErr != nil {
+					if !errors.Is(got.err, readErr) || got.snap != nil {
+						t.Fatalf("read failure returned %+v, want the error and no snapshot", got)
+					}
+				} else if got.err != nil || got.snap.head != 2 {
+					t.Fatalf("follower result = %+v, want the shared fresh read", got)
+				}
+			}
+			if got := reads.Load(); got != 2 {
+				t.Fatalf("snapshot reads = %d, want 2", got)
+			}
+		})
+	}
+}
+
+func TestSnapshotCohortsSerializeReadsAndAllowCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var flight snapFlight
+		gates := [3]chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+		var reads atomic.Int64
+		failed := errors.New("later read failed")
+		read := func() (*snapRead, error) {
+			n := reads.Add(1)
+			<-gates[n-1]
+			if n == 3 {
+				return nil, failed
+			}
+			return &snapRead{head: uint64(n)}, nil
+		}
+		run := func(ctx context.Context) <-chan error {
+			result := make(chan error, 1)
+			go func() { _, err := flight.do(ctx, "conversation", read); result <- err }()
+			return result
+		}
+		first := run(t.Context())
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		second := run(ctx)
+		synctest.Wait()
+		close(gates[0])
+		synctest.Wait()
+
+		third := run(t.Context())
+		synctest.Wait()
+		if got := reads.Load(); got != 2 {
+			t.Errorf("started %d reads while the second was held, want 2", got)
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-second:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("canceled request = %v", err)
+			}
+		default:
+			t.Error("canceled request still blocked on the store")
+		}
+
+		close(gates[1])
+		close(gates[2])
+		if err := <-first; err != nil {
+			t.Error(err)
+		}
+		if err := <-third; !errors.Is(err, failed) {
+			t.Errorf("third request = %v, want its fresh read error", err)
+		}
+	})
+}
+
+func TestSnapshotFlightCloseDrainsActiveAndPendingRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var flight snapFlight
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var reads atomic.Int64
+		readGate := make(chan struct{})
+		read := func() (*snapRead, error) {
+			reads.Add(1)
+			select {
+			case <-readGate:
+				return &snapRead{}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		results := make(chan error, 2)
+		subscribe := func() {
+			_, err := flight.do(t.Context(), "conversation", read)
+			results <- err
+		}
+		go subscribe()
+		synctest.Wait()
+		go subscribe()
+		synctest.Wait()
+
+		closed := make(chan struct{})
+		go func() { flight.close(); close(closed) }()
+		synctest.Wait()
+		cancel()
+		<-closed
+		for range 2 {
+			if err := <-results; !errors.Is(err, context.Canceled) {
+				t.Errorf("shutdown result = %v, want context cancellation", err)
+			}
+		}
+		if got := reads.Load(); got != 1 {
+			t.Errorf("shutdown ran %d reads, want only the initial read", got)
+		}
+	})
 }

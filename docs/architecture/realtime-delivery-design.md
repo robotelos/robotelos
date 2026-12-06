@@ -399,3 +399,20 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
