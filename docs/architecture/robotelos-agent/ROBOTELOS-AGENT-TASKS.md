@@ -326,7 +326,7 @@ check in the runner.
 
 ## Declarative resource files (MA-DECL)
 
-**Status (2026-12-06): MA-DECL-02 built for the `Prompt` kind through `apply -f` (issue #184); the other kinds (Skill, Model, McpServer, McpServerBinding) are not built.** Status of the rest (2026-11-26): not built. New stories. TARGET of [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) section 5.5, agreed by the owner on 2026-11-26; points DO1 to DO24 are listed there (DO3 superseded; DO1, DO4 to DO17, DO19, DO22 and DO23 decided; DO2 and DO18 in part; DO20, DO21 and DO24 open), with the owner decisions of 2026-11-26 (ADR 0031, ADR 0032). The review gate at the top of this file applies. Ids are stable and do not give the order; the dependencies do. Rules for every story:
+**Status (2026-12-06): MA-DECL-02 built for the `Prompt` kind through `apply -f` (issue #184); MA-DECL-05 built for the `Model` kind through `apply -f` (issue #188); the other kinds (Skill, McpServer, McpServerBinding) are not built.** Status of the rest (2026-11-26): not built. New stories. TARGET of [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) section 5.5, agreed by the owner on 2026-11-26; points DO1 to DO24 are listed there (DO3 superseded; DO1, DO4 to DO17, DO19, DO22 and DO23 decided; DO2 and DO18 in part; DO20, DO21 and DO24 open), with the owner decisions of 2026-11-26 (ADR 0031, ADR 0032). The review gate at the top of this file applies. Ids are stable and do not give the order; the dependencies do. Rules for every story:
 
 - A story that depends on an open point stays blocked until that point is settled; a deferral does not unblock it.
 - "Re-applies as a no-op" means: no change when the newest versions equal the resolved ones. An outdated reference without a version re-applies as a change, and the diff and the output show it.
@@ -379,8 +379,9 @@ check in the runner.
 ### MA-DECL-05 — `Model`
 
 - **Objective:** Kind `Model` with apply and `get -o yaml`; `model create` and `model update` are removed; `Agent.spec.model` accepts a reference by name.
-- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11.
-- **First failing test:** `TestApplyCreatesAModelWithoutACredential`.
+- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11 (not needed for the `apply` slice, as for MA-DECL-02: exact-name lookup is done client-side over `ListModels`, which matches by substring).
+- **Status (2026-12-06):** built through `apply -f` (issue #188); taken from the issue and from reading code, not from a test run for this document. `model create` and `model update` are removed (they answer "unknown command" with a pointer to `apply -f`; `Models/CreateModel` and `Models/UpdateModel` map to `apply Model` in the parity test). The file is the whole state (omitted optional fields are cleared), `spec.type` is required, no credential key is accepted, `set-credential` is unchanged, `metadata.generation` is an optional precondition equal to the model's version, an apply never renames, and an archived model is updated and stays archived. Not built: `Agent.spec.model` by name is MA-DECL-17 (agent references); `get -o yaml`, `diff` and `init` for the kind; the MCP and UI form (MA-DECL-32); immutable names (MA-DECL-22). Note: `spec.labels` of a model is the model's own field, not the Kubernetes `metadata.labels` of ADR 0018 decision 15. That decision is not built for any Control API resource; `runtime/internal/selector` exists and is used for canary targeting only.
+- **First failing test:** `TestApplyCreatesAModelFromAFile`.
 - **Acceptance:** no credential key is accepted or printed; `set-credential` is unchanged; round-trip is a no-op; `diff` and `init` cover the kind. Delete is MA-DECL-15.
 
 ### MA-DECL-06 — `McpServer` and `McpServerBinding`

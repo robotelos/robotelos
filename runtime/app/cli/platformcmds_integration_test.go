@@ -419,6 +419,7 @@ func TestACanaryAndABlueGreenFromTheCommandLine(t *testing.T) {
 // secret store and shows up as a stored credential, and nowhere else.
 func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	h := newCLIHarness(t)
+	var modelID string
 	tn := h.s.NewTenant()
 	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
 	mux := http.NewServeMux()
@@ -433,18 +434,23 @@ func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	t.Cleanup(web.Close)
 	h.web = web.URL
 
-	out, err := h.run(owner, "model create "+acct+" --name gpt --provider openai --provider-model-id gpt-4.1 --auth-strategy api_key -o json")
-	if err != nil {
-		t.Fatalf("model create: %v\n%s", err, out)
+	modelFile := func(extra string) string {
+		return resource(t, "model.yaml", "kind: Model\nmetadata:\n  name: gpt\n"+extra+"spec:\n  type: chat\n  provider: openai\n  providerModelId: "+modelID+"\n  authStrategy: api_key\n")
 	}
-	var created struct {
+	modelID = "gpt-4.1"
+	out, err := h.run(owner, "apply -f "+modelFile("")+" --account "+acct+" -o json")
+	if err != nil {
+		t.Fatalf("apply Model: %v\n%s", err, out)
+	}
+	var made []struct {
 		ID        string `json:"id"`
 		SecretRef string `json:"secretRef"`
 		Version   int    `json:"version"`
 	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.SecretRef != "secret://models/"+created.ID || created.Version != 1 {
+	if err := json.Unmarshal([]byte(out), &made); err != nil || len(made) != 1 || made[0].ID == "" || made[0].SecretRef != "secret://models/"+made[0].ID || made[0].Version != 1 {
 		t.Fatalf("created = %s (%v)", out, err)
 	}
+	created := made[0]
 	h.env["CLI_TEST_KEY"] = "sk-cli-integration-value"
 	if out, err := h.run(owner, "model set-credential "+acct+" "+created.ID+" --credential-env CLI_TEST_KEY"); err != nil || strings.Contains(out, "sk-cli-integration-value") {
 		t.Fatalf("set-credential: %v\n%s", err, out)
@@ -462,15 +468,21 @@ func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	if _, err := h.run(reporter, "model archive "+acct+" "+created.ID); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
 		t.Fatalf("a reporter's archive = %v, want PermissionDenied", err)
 	}
-	// A change that names a version the model has left is refused, and force goes through.
-	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-5 --expected-version 1"); err != nil {
-		t.Fatalf("update on version 1: %v", err)
+	// A file that names a version the model has left is refused before any write; one that names the stored version, or
+	// none, goes through.
+	modelID = "gpt-5"
+	if out, err := h.run(owner, "apply -f "+modelFile("  generation: 1\n")+" --account "+acct); err != nil || !strings.Contains(out, "changed: was version 1") || !strings.Contains(out, "now version 2") {
+		t.Fatalf("apply on generation 1: %v\n%s", err, out)
 	}
-	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-6 --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
-		t.Fatalf("a stale update = %v, want Aborted", err)
+	modelID = "gpt-6"
+	if _, err := h.run(owner, "apply -f "+modelFile("  generation: 1\n")+" --account "+acct); err == nil || !strings.Contains(err.Error(), "generation is 1") || !strings.Contains(err.Error(), "version 2") {
+		t.Fatalf("a stale generation = %v, want a refusal that names both versions", err)
 	}
-	if _, err := h.run(owner, "model update "+acct+" "+created.ID+" --provider-model-id gpt-6 --expected-version 1 --force"); err != nil {
-		t.Fatalf("a forced update: %v", err)
+	if out, err := h.run(owner, "model show "+acct+" "+created.ID); err != nil || !strings.Contains(out, "model: gpt-5") {
+		t.Fatalf("the refused apply changed the model: %v\n%s", err, out)
+	}
+	if _, err := h.run(owner, "apply -f "+modelFile("")+" --account "+acct); err != nil {
+		t.Fatalf("apply without a generation: %v", err)
 	}
 	link, err := h.run(owner, "model credential-link "+acct+" "+created.ID)
 	if err != nil || !strings.HasPrefix(strings.TrimSpace(link), "https://robotelos.test/api/v1/credential-links/") {
@@ -828,5 +840,115 @@ func TestASkillFromTheCommandLine(t *testing.T) {
 	}
 	if _, err := h.run(owner, "skill show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
 		t.Fatalf("show after delete = %v, want NotFound", err)
+	}
+}
+
+// A Model file against the real service and the real database: a repeated apply stores nothing, a label-only change
+// moves updated_at but not the version, the credential is not touched by an apply, and an archived model stays archived.
+func TestApplyingAModelFileAgainstTheRealService(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+	mux := http.NewServeMux()
+	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
+		if !ok {
+			return apiidentity.Principal{}, errors.New("authentication required")
+		}
+		return apiidentity.Principal{UserID: token}, nil
+	})
+	web := httptest.NewServer(mux)
+	t.Cleanup(web.Close)
+	h.web = web.URL
+
+	file := func(providerModelID, extraSpec string) string {
+		return resource(t, "model.yaml", "kind: Model\nmetadata:\n  name: gpt\nspec:\n  type: chat\n  provider: openai\n  providerModelId: "+providerModelID+"\n  authStrategy: api_key\n"+extraSpec)
+	}
+	apply := func(path string) string {
+		t.Helper()
+		out, err := h.run(owner, "apply -f "+path+" --account "+acct)
+		if err != nil {
+			t.Fatalf("apply: %v\n%s", err, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	type shown struct {
+		ID        string `json:"id"`
+		Version   int    `json:"version"`
+		UpdatedAt string `json:"updatedAt"`
+		IsActive  bool   `json:"isActive"`
+	}
+	show := func(id string) shown {
+		t.Helper()
+		out, err := h.run(owner, "model show "+acct+" "+id+" -o json")
+		var s shown
+		if err != nil || json.Unmarshal([]byte(out), &s) != nil {
+			t.Fatalf("show: %v\n%s", err, out)
+		}
+		return s
+	}
+
+	if out := apply(file("gpt-4.1", "")); out != "model/gpt created version 1" {
+		t.Fatalf("first apply = %q", out)
+	}
+	list, err := h.run(owner, "model list "+acct+" --query gpt -o json")
+	var listed struct {
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err != nil || json.Unmarshal([]byte(list), &listed) != nil || len(listed.Models) != 1 {
+		t.Fatalf("list = %v\n%s", err, list)
+	}
+	id := listed.Models[0].ID
+	first := show(id)
+
+	// The same file again stores nothing: the version and updated_at stay.
+	if out := apply(file("gpt-4.1", "")); out != "model/gpt unchanged version 1" {
+		t.Fatalf("second apply = %q", out)
+	}
+	if again := show(id); again.Version != first.Version || again.UpdatedAt != first.UpdatedAt {
+		t.Fatalf("an unchanged apply moved the model: %+v -> %+v", first, again)
+	}
+
+	// A label-only change moves updated_at and keeps the version.
+	out := apply(file("gpt-4.1", "  labels:\n    team: a\n"))
+	if !strings.Contains(out, "changed: was version 1") || !strings.HasSuffix(out, "now version 1") {
+		t.Fatalf("label apply = %q", out)
+	}
+	if labelled := show(id); labelled.Version != 1 || labelled.UpdatedAt == first.UpdatedAt {
+		t.Fatalf("a label-only change: %+v -> %+v, want the same version and a later updated_at", first, labelled)
+	}
+
+	// The credential is set with its own command, and an apply, repeated or changing, leaves it alone.
+	h.env["CLI_TEST_KEY"] = "sk-cli-apply-value"
+	if out, err := h.run(owner, "model set-credential "+acct+" "+id+" --credential-env CLI_TEST_KEY"); err != nil {
+		t.Fatalf("set-credential: %v\n%s", err, out)
+	}
+	apply(file("gpt-4.1", "  labels:\n    team: a\n"))
+	if out := apply(file("gpt-5", "  labels:\n    team: a\n")); !strings.Contains(out, "now version 2") {
+		t.Fatalf("a change of the model id = %q, want a new version", out)
+	}
+	secretRef := "secret://models/" + id
+	if v, err := h.s.Secrets.Get(h.s.Env.Ctx(), acct, secretRef); err != nil || string(v) != "sk-cli-apply-value" {
+		t.Fatalf("the store holds %q, %v after the applies", v, err)
+	}
+	if out, err := h.run(owner, "model show "+acct+" "+id); err != nil || !strings.Contains(out, "credential: stored") {
+		t.Fatalf("show = %v\n%s", err, out)
+	}
+
+	// An archived model is found, updated, and stays archived.
+	if out, err := h.run(owner, "model archive "+acct+" "+id); err != nil {
+		t.Fatalf("archive: %v\n%s", err, out)
+	}
+	out = apply(file("gpt-6", "  labels:\n    team: a\n"))
+	if !strings.Contains(out, "model/gpt changed") || !strings.Contains(out, "archived") {
+		t.Fatalf("apply to an archived model = %q, want a change that says archived", out)
+	}
+	if archived := show(id); archived.IsActive || archived.ID != id {
+		t.Fatalf("the archived model after the apply: %+v", archived)
+	}
+	if out, err := h.run(owner, "model list "+acct+" --query gpt -o json"); err != nil || strings.Contains(out, id) {
+		t.Fatalf("the archived model is listed without --archived: %v\n%s", err, out)
 	}
 }

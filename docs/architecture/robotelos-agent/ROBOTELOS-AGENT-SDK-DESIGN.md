@@ -348,18 +348,23 @@ status:
 | DO23 | **DECIDED 2026-11-26:** clean break, no old names in API, MCP, CLI or UI. An exception to "existing RPCs stay" (above; ADR 0018 decision 9) | nothing; MA-DECL-33 |
 | DO24 | Tombstone content for dependency versions (prompt, skill and others), which have no digest | MA-DECL-30 |
 
+**Status of labels and selectors (2026-12-06, DO11; by reading code and proto, no test run for this note).** Designed in ADR 0018 decision 15 (labels and annotations as Kubernetes-style `metadata`, with selectors). Built: the package `runtime/internal/selector`, imported in `runtime/internal/controlplane/deploy/strategy.go`, `runtime/internal/dataplane/configprovider/engine.go` and `runtime/internal/dataplane/split/select.go`; the data plane's `candidate_match` uses it (canary targeting). Not built: no resource proto in `api/proto` carries `metadata.labels` (a search there for `metadata.labels`, `labelSelector` and `label_selector` found nothing), and no list RPC takes a `labelSelector`. The `spec.labels` of a `Model` is the model's own field, not these labels.
+
 ## 6. Walkthrough: an agent with skills and MCP tools (`react`)
 
 This is what a developer does. Every command and flag below is VERIFIED against the usage strings in `runtime/cmd/robotelos` (`modelcmds.go`, `promptcmds.go`, `skillcmds.go`, `mcpservercmds.go`, `mcpbindingcmds.go`, `resources.go`). The verb commands take the account id as their first argument; `apply`, `get`, `approve` and `advance` take `--account` or use the active account.
 
-This is today's walkthrough. Step 2 is already a document of `apply -f` (kind `Prompt`, MA-DECL-02). In the TARGET of section 5.5 the remaining `create` commands of steps 1, 3, 4 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
+This is today's walkthrough. Steps 1 and 2 already use documents of `apply -f` (kinds `Model` and `Prompt`, MA-DECL-05 and MA-DECL-02); `set-credential` stays a command. In the TARGET of section 5.5 the remaining `create` commands of steps 3, 4 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
 
 ```sh
 robotelos login
 robotelos account use <account-id>
 
-# 1. Model and its credential (the value comes from a variable or a file, never an argument).
-robotelos model create <account-id> --name main --provider openai --provider-model-id <id> --auth-strategy api_key
+# 1. Model: a file (kind Model, MA-DECL-05), and its credential (the value comes from a variable or a file, never an argument).
+#    model.yaml: apiVersion robotelos.io/v1, kind Model, metadata.name main, spec.type chat (required),
+#    spec.provider openai, spec.providerModelId <id>, spec.authStrategy api_key. No credential key.
+robotelos apply -f model.yaml --account <account-id>
+# <model-id>: from `robotelos model list` or `robotelos apply -f model.yaml -o json`
 robotelos model set-credential <account-id> <model-id> --credential-env OPENAI_API_KEY
 
 # 2. Prompt: a file (kind Prompt, built by MA-DECL-02), applied again it changes nothing.

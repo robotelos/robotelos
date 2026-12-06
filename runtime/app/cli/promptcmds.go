@@ -229,13 +229,13 @@ func readProtoJSONFile(path string, into proto.Message) error {
 	return nil
 }
 
-// removedPromptCommands makes `prompt create` and `prompt update` fail with a pointer to apply instead of a
-// complaint about the first flag of the old command. A flag error on the group itself is replaced only when the
-// first word before the flag was create or update; any other unknown flag stays an error.
-func removedPromptCommands(group *cobra.Command) {
+// removedCommands makes `<noun> create` and `<noun> update` fail with a pointer to apply instead of a complaint about
+// the first flag of the old command. A flag error on the group itself is replaced only when the first word before the
+// flag was create or update; any other unknown flag stays an error. kind is the kind of the file that replaces them.
+func removedCommands(group *cobra.Command, noun, kind string) {
 	removed := func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 && (args[0] == "create" || args[0] == "update") {
-			return fmt.Errorf("unknown command %q for %q: prompts are written by file; put the prompt in a Prompt file and run \"robotelos apply -f FILE\"", args[0], cmd.CommandPath())
+			return fmt.Errorf("unknown command %q for %q: %ss are written by file; put the %s in a %s file and run \"robotelos apply -f FILE\"", args[0], cmd.CommandPath(), noun, noun, kind)
 		}
 		return nil
 	}

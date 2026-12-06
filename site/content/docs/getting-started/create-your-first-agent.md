@@ -103,7 +103,21 @@ Applying the same file twice changes nothing, so you can run it from CI.
 
 1. **Connect.** For a local instance, `robotelos dev up` saves a connection called `dev` and selects it. For another instance, run `robotelos context set NAME --api ADDR --issuer URL --login --use`, then `robotelos login` and `robotelos whoami`.
 2. **Choose the account:** `robotelos account use ID`, or add `--account ID` to a command.
-3. **Make sure a model and a prompt exist.** For the model, `robotelos model create` records it and `robotelos model set-credential` sets the credential from an environment variable or a file, never from an argument. The model commands are on their way out in favour of `apply -f`. The prompt is already a file. Write `prompt.yaml`:
+3. **Make sure a model and a prompt exist.** Both are files. For the model, write `model.yaml`:
+
+   ```yaml
+   apiVersion: robotelos.io/v1
+   kind: Model
+   metadata:
+     name: main
+   spec:
+     type: chat
+     provider: openai
+     providerModelId: gpt-4o
+     authStrategy: api_key
+   ```
+
+   `type` is required. The file is the whole state, so an optional field you leave out is cleared. It has no key for a credential, and you should keep secrets out of `authConfig` too. Run `robotelos apply -f model.yaml`. It prints `model/main created version 1`, and `model/main unchanged version 1` when you run it again. Then set the credential with `robotelos model set-credential` (the model id is in `robotelos model list`), from an environment variable or a file, never from an argument. A `contextWindow` or `maxOutputTokens` must be 1 or more; leave the key out to clear it. Apply never touches the credential, so it stays after later applies. Now the prompt. Write `prompt.yaml`:
 
    ```yaml
    apiVersion: robotelos.io/v1
