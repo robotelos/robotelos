@@ -183,9 +183,23 @@ func (s *Service) customerReady(ctx context.Context, accountID string) (bool, er
 	return state == "ready", nil
 }
 
+// value reads the entitlement of the account. An entitlement that is missing (a subscription ended and took it with it) is made
+// again once, so that the account is metered and its members' budgets keep working; only then is it read again. Without this a
+// member budget would stop blocking until a person noticed.
+func (s *Service) value(ctx context.Context, accountID string) (Value, error) {
+	v, err := s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
+	if !errors.Is(err, ErrNotFound) {
+		return v, err
+	}
+	if herr := s.meter.EnsureEntitlement(ctx, CustomerKey(accountID), FeatureCredits); herr != nil {
+		return Value{}, err // the entitlement could not be made: it is still not found
+	}
+	return s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
+}
+
 // breakdown reads the credits of the current period by traffic class and member, largest first. A missing entitlement is no usage.
 func (s *Service) breakdown(ctx context.Context, accountID string) ([]BreakdownRow, error) {
-	v, err := s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
+	v, err := s.value(ctx, accountID)
 	if errors.Is(err, ErrNotFound) || (err == nil && v.PeriodStart.IsZero()) {
 		return nil, nil
 	}

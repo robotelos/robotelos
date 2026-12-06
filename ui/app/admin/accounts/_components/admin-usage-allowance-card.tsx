@@ -24,7 +24,9 @@ interface Props {
 /** Sets, lowers and suspends the monthly credits of an account. A change names the version it was made from. */
 export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
   const router = useRouter();
-  const [credits, setCredits] = useState(allowance ? String(allowance.credits) : "");
+  // An account that is suspended and has no allowance comes back with version 0: that is no allowance, not an allowance of zero.
+  const hasAllowance = allowance !== null && allowance.version > 0;
+  const [credits, setCredits] = useState(hasAllowance ? String(allowance.credits) : "");
   const [reason, setReason] = useState("");
   const [pending, start] = useTransition();
 
@@ -45,7 +47,7 @@ export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
     <div className="space-y-3 rounded-lg border p-4" data-test="admin-usage-allowance">
       <div className="flex items-center gap-x-2">
         <span className="text-sm font-medium">Usage allowance</span>
-        {allowance === null ? <Badge variant="outline">Unlimited</Badge> : null}
+        {!hasAllowance ? <Badge variant="outline">Unlimited</Badge> : null}
         {allowance?.suspended ? <Badge variant="destructive">Suspended</Badge> : null}
       </div>
       {allowance?.suspended ? <p className="text-muted-foreground text-sm">Reason: {allowance.suspendedReason}</p> : null}
@@ -67,17 +69,17 @@ export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
           data-test="admin-usage-save"
           onClick={() =>
             run(
-              () => setUsageAllowanceAction({ accountId, credits, basedOnVersion: allowance?.version ?? 0 }),
+              () => setUsageAllowanceAction({ accountId, credits, basedOnVersion: hasAllowance ? allowance.version : 0 }),
               "The allowance was saved.",
             )
           }
         >
-          {allowance === null ? "Set allowance" : "Save"}
+          {!hasAllowance ? "Set allowance" : "Save"}
         </Button>
       </div>
 
-      {allowance !== null ? (
-        allowance.suspended ? (
+      {
+        allowance?.suspended ? (
           <Button
             size="sm"
             variant="secondary"
@@ -104,7 +106,7 @@ export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
             </Button>
           </div>
         )
-      ) : null}
+      }
     </div>
   );
 }

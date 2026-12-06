@@ -65,7 +65,11 @@ func (w *LimitsWriter) Replace(ctx context.Context, s LimitState) error {
 		return err
 	}
 	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		// Two agents (or a slow one that wakes late) must not put an older state over a newer one: the newer stays.
+		// Two agents (or a slow one that wakes late) must not put an older state over a newer one: the newer stays. The lock makes
+		// the check and the replacement one step, so two writers cannot mix their states.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('robotelos.usage_limits_replace'))`); err != nil {
+			return fmt.Errorf("lock the limits: %w", err)
+		}
 		var newer bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_usage_limits_state WHERE computed_at > $1)`, s.ComputedAt).Scan(&newer); err != nil {
 			return fmt.Errorf("read the time of the stored limits: %w", err)

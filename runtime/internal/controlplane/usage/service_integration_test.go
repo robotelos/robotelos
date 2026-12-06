@@ -407,3 +407,34 @@ func TestReapplyAllowanceWithoutAnAllowanceDoesNothing(t *testing.T) {
 		t.Fatalf("invalid id = %v", err)
 	}
 }
+
+// A call whose answer was lost leaves its grant in the meter and no row in the database. The retry with another amount must bring
+// the grants to that amount, not add it on top of the orphan.
+func TestARetryWithAnotherAmountAfterALostAnswerLeavesTheMeterAtThatAmount(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Env.Exec(`DELETE FROM usage_allowances WHERE account_id = $1`, f.tn.Account.ID) // the commit that was lost
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 150, 0); err != nil {
+		t.Fatal(err)
+	}
+	grants, err := f.meter.ListGrants(ctx, usage.CustomerKey(f.tn.Account.ID), usage.FeatureCredits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var live float64
+	for _, g := range grants {
+		if !g.Voided {
+			live += g.Amount
+		}
+	}
+	if live != 150 {
+		t.Fatalf("the meter holds %v credits, want 150", live)
+	}
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 150, 1); err != nil { // a repeat adds nothing
+		t.Fatal(err)
+	}
+}

@@ -78,6 +78,10 @@ func printAllowance(w io.Writer, a *controlplanev1.UsageAllowance) error {
 	if a.GetSuspended() {
 		state = "suspended: " + a.GetSuspendedReason()
 	}
+	if a.GetVersion() == 0 { // a suspension on an account with no allowance: unlimited, not an allowance of zero
+		_, err := fmt.Fprintf(w, "account %s: no allowance (unlimited), %s\n", a.GetAccountId(), state)
+		return err
+	}
 	_, err := fmt.Fprintf(w, "account %s: %d credits per month, version %d, %s\n", a.GetAccountId(), a.GetCredits(), a.GetVersion(), state)
 	return err
 }

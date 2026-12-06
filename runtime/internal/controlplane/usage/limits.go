@@ -92,6 +92,9 @@ func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
 		return nil, fmt.Errorf("read the budgets: %w", err)
 	}
 
+	// Once the meter has failed, the rest are not asked: a meter that hangs would cost its timeout for every account, and the state
+	// would be too old to trust when it is published, suspensions included.
+	meterFailed := false
 	for account, list := range budgets {
 		var used map[string]float64
 		ready, err := s.customerReady(ctx, account)
@@ -99,8 +102,13 @@ func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
 			return nil, err
 		}
 		if ready {
+			if meterFailed {
+				get(account).MembersUnknown = true
+				continue
+			}
 			breakdown, err := s.breakdown(ctx, account)
 			if err != nil {
+				meterFailed = true
 				get(account).MembersUnknown = true
 				continue
 			}

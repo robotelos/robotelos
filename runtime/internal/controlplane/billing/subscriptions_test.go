@@ -618,3 +618,60 @@ func TestAFailedReapplyIsReportedWithTheSubscribeFailure(t *testing.T) {
 		t.Fatalf("err = %v, want both failures", err)
 	}
 }
+
+// A subscription cancelled for the end of the period still runs, and the meter will not move it to another plan: the page must not
+// offer one, and a change that is sent anyway is refused with the reason, before the owner is told it worked.
+func TestACancelledSubscriptionOffersNoOtherPlanUntilItEnds(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	cur := subscribed(t, r)
+	r.publish(t, team())
+	if err := r.svc.Cancel(ctx, actor(owner), billing.TimingPeriodEnd, cur.ID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := r.svc.Page(ctx, actor(owner))
+	if err != nil || page.Current == nil || page.Current.ActiveTo.IsZero() {
+		t.Fatalf("page = %+v, %v; the cancelled plan still runs and says when it ends", page.Current, err)
+	}
+	for _, o := range page.Options {
+		if o.Plan.Key == "team" && (o.Selectable || !strings.Contains(o.Reason, "cancelled")) {
+			t.Errorf("option team = %+v, want it unselectable with the reason", o)
+		}
+	}
+	_, err = r.svc.Change(ctx, actor(owner), billing.ChangeRequest{PlanKey: "team", PlanVersion: 1, Timing: billing.TimingNow, BasedOn: cur.ID})
+	if !errors.Is(err, core.ErrFailedPrecondition) || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("change = %v, want failed precondition naming the cancellation", err)
+	}
+}
+
+// A timeout after the service created the subscription is not a failure: the subscription is the answer, the allowance that an
+// administrator set is cleared, and the standalone entitlement is not restored against the plan.
+func TestASubscribeWhoseAnswerWasLostIsFoundAndNotUndone(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.publish(t, free())
+	cleared, reapplied := 0, 0
+	r.svc2(t, &cleared, &reapplied)
+	r.subs.LoseSubscribeAnswer(context.DeadlineExceeded)
+	sub, err := r.svc.Subscribe(ctx, actor(owner), "free", 1)
+	if err != nil || sub.PlanKey != "free" {
+		t.Fatalf("subscribe = %+v, %v; the subscription exists and is the answer", sub, err)
+	}
+	if cleared != 1 || reapplied != 0 {
+		t.Fatalf("cleared %d, reapplied %d; want the allowance cleared once and not restored", cleared, reapplied)
+	}
+}
+
+func (r *rig) svc2(t *testing.T, cleared, reapplied *int) {
+	t.Helper()
+	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
+		Plans: r.plans, Store: r.subs, Authorize: authorize,
+		EnsureCustomer:   func(context.Context, string) error { return nil },
+		ClearAllowance:   func(context.Context, string) error { *cleared++; return nil },
+		ReapplyAllowance: func(context.Context, string) error { *reapplied++; return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc = svc
+}
