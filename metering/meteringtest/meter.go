@@ -321,5 +321,8 @@ func (m *Meter) ManageByPlan(customerKey string, credits float64) {
 func (m *Meter) DropEntitlement(customerKey string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.customers[customerKey].entitlements, metering.FeatureCredits)
+	c := m.customers[customerKey]
+	delete(c.entitlements, metering.FeatureCredits)
+	delete(c.grants, metering.FeatureCredits) // a new entitlement starts without the grants of the old one
+	c.managed = false
 }

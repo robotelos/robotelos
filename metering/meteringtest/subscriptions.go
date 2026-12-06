@@ -105,7 +105,9 @@ func (s *Subscriptions) Subscribe(_ context.Context, customerKey, planKey string
 	sub := metering.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, Status: metering.SubscriptionActive, ActiveFrom: time.Now()}
 	s.subs[customerKey] = []metering.Subscription{sub}
 	if s.lostAnswer != nil {
-		return metering.Subscription{}, s.lostAnswer
+		err := s.lostAnswer
+		s.lostAnswer = nil // once, as a real timeout is
+		return metering.Subscription{}, err
 	}
 	return sub, nil
 }

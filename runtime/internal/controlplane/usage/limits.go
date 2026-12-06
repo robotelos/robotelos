@@ -106,9 +106,11 @@ func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
 				get(account).MembersUnknown = true
 				continue
 			}
-			breakdown, err := s.breakdown(ctx, account)
+			breakdown, err := s.breakdown(ctx, account, true)
 			if err != nil {
-				meterFailed = true
+				// Only a meter that is down stops the asking: an error of one account (a refusal, a bad answer) must not mark the
+				// accounts that happen to come after it.
+				meterFailed = errors.Is(err, ErrUnavailable) || ctx.Err() != nil
 				get(account).MembersUnknown = true
 				continue
 			}

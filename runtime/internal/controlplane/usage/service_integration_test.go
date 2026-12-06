@@ -323,6 +323,13 @@ func TestAnAccountOnAPlanCannotHaveItsAllowanceSet(t *testing.T) {
 	if _, err := f.svc.GetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID); !kind(err, core.ErrNotFound) {
 		t.Fatalf("the refused change left an allowance row: %v", err)
 	}
+	// The same amount as the plan's must not slip through: the plan's grant is not ours to add up.
+	if _, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 1000, 0); !kind(err, core.ErrFailedPrecondition) {
+		t.Fatalf("SetAllowance equal to the plan's credits = %v, want failed precondition", err)
+	}
+	if _, err := f.svc.GetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID); !kind(err, core.ErrNotFound) {
+		t.Fatalf("the refused change left an allowance row: %v", err)
+	}
 }
 
 func TestThePlansCreditsAreTheAllowanceOfAnAccountWithoutAnAllowanceRow(t *testing.T) {
@@ -436,5 +443,26 @@ func TestARetryWithAnotherAmountAfterALostAnswerLeavesTheMeterAtThatAmount(t *te
 	}
 	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 150, 1); err != nil { // a repeat adds nothing
 		t.Fatal(err)
+	}
+}
+
+// The history of suspensions survives the lift, and an account that was just created (no customer in the meter yet) can be suspended.
+func TestEverySuspensionAndLiftIsLoggedWithItsActor(t *testing.T) {
+	f := newSvc(t) // no f.ready: the account has no customer in the meter yet
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "abuse"); err != nil {
+		t.Fatalf("an account without a customer can be suspended: %v", err)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, false, "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_suspension_log WHERE account_id = $1`, f.tn.Account.ID); n != 2 {
+		t.Fatalf("the log has %d rows, want the suspension and the lift", n)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_suspension_log WHERE account_id = $1 AND suspended AND reason = 'abuse' AND actor = $2::uuid`, f.tn.Account.ID, f.admin); n != 1 {
+		t.Fatalf("the suspension is not logged with its reason and actor")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_suspension_log WHERE account_id = $1 AND NOT suspended AND reason = '' AND actor = $2::uuid`, f.tn.Account.ID, f.admin); n != 1 {
+		t.Fatalf("the lift is not logged without a reason and with its actor")
 	}
 }

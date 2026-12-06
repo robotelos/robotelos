@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 
 	"github.com/robotelos/robotelos/metering"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
@@ -221,6 +222,9 @@ func (s *Subscriptions) Subscribe(ctx context.Context, actor core.Actor, planKey
 		return Subscription{}, fmt.Errorf("read the subscription: %w", err)
 	}
 	if cur, _ := pick(subs); cur != nil {
+		if !cur.ActiveTo.IsZero() {
+			return Subscription{}, core.Errorf(core.ErrFailedPrecondition, "the plan %q is cancelled and ends %s; subscribe to a plan after it ends", cur.PlanKey, cur.ActiveTo.UTC().Format("2006-01-02"))
+		}
 		return Subscription{}, core.Errorf(core.ErrFailedPrecondition, "the account is already on %q; change the plan instead", cur.PlanKey)
 	}
 	if err := s.cfg.EnsureCustomer(ctx, actor.AccountID); err != nil {
@@ -231,13 +235,26 @@ func (s *Subscriptions) Subscribe(ctx context.Context, actor core.Actor, planKey
 		return Subscription{}, fmt.Errorf("release the standalone allowance: %w", err)
 	}
 	sub, err := s.cfg.Store.Subscribe(ctx, key, planKey, version)
-	if err != nil && !definiteRefusal(err) {
-		// The outcome is unknown (a timeout after the service accepted the request, for instance). Look before undoing anything: if
-		// the subscription exists, it is the answer, and restoring the standalone entitlement would fight the plan.
-		if subs, lerr := s.cfg.Store.List(ctx, key); lerr == nil {
-			if cur, _ := pick(subs); cur != nil && cur.PlanKey == planKey && cur.PlanVersion == version {
-				sub, err = *cur, nil
+	if err != nil && outcomeUnknown(err) {
+		// A timeout or a broken connection: the service may have made the subscription. Look before undoing anything, under a
+		// context of its own (the caller's may be what ended), and more than once, because the subscription may appear a moment
+		// later. If it exists, it is the answer. If it still does not, the outcome stays unknown: nothing is undone and the caller
+		// is told to read the plan again, as a restore against a subscription that is about to appear would leave two entitlements.
+		lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookupTimeout)
+		defer cancel()
+		for attempt := range lookupAttempts {
+			if attempt > 0 {
+				time.Sleep(lookupPause)
 			}
+			if subs, lerr := s.cfg.Store.List(lookup, key); lerr == nil {
+				if cur, _ := pick(subs); cur != nil && cur.PlanKey == planKey && cur.PlanVersion == version {
+					sub, err = *cur, nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			return Subscription{}, fmt.Errorf("subscribe: the metering service did not say whether the plan was set; read the plan before trying again: %w", err)
 		}
 	}
 	if err != nil {
@@ -260,11 +277,17 @@ func (s *Subscriptions) Subscribe(ctx context.Context, actor core.Actor, planKey
 	return sub, nil
 }
 
-// definiteRefusal says that the metering service answered and said no, so nothing was created. Any other error (a timeout, a broken
-// connection, an unclassified one) leaves the outcome unknown.
-func definiteRefusal(err error) bool {
-	return errors.Is(err, metering.ErrRejected) || errors.Is(err, metering.ErrInvalid) || errors.Is(err, metering.ErrNotFound) ||
-		errors.Is(err, metering.ErrFailedPrecondition) || errors.Is(err, metering.ErrConflict) || errors.Is(err, metering.ErrManagedByPlan)
+// lookupTimeout, lookupAttempts and lookupPause bound the search for a subscription after a call whose outcome is unknown.
+var (
+	lookupTimeout  = 15 * time.Second
+	lookupAttempts = 3
+	lookupPause    = 500 * time.Millisecond
+)
+
+// outcomeUnknown says that the call may have reached the metering service and done its work: a timeout, a cancelled context, or a
+// service that could not be reached. Any other error is an answer, and nothing was created.
+func outcomeUnknown(err error) bool {
+	return errors.Is(err, metering.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 // ChangeRequest moves a subscribed account to another plan version.
