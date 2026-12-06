@@ -32,6 +32,10 @@
 // Fleet class. A fleet serves one class: prod serves environment prod, nonprod serves dev and stg. A grant for an
 // environment outside the fleet's class is refused like any invalid grant.
 //
+// Plaintext in memory. The value is read into one buffer and the buffer is cleared after Put. Clearing is best effort: the
+// sealing path (fleetsecrets.Seal, the key provider and the database driver) may copy the plaintext, and those copies are not
+// cleared by this package.
+//
 // Never in a response or a log line: the value, the token, a claim. Logs carry fixed fields (event, status, reason, kind,
 // version id for UNKNOWN). The handler sets no CORS header and limits no rate; both are later slices.
 package intake
@@ -59,6 +63,8 @@ const (
 	MaxValueBytes = 64 << 10
 	// DefaultPutTimeout bounds the write.
 	DefaultPutTimeout = 10 * time.Second
+
+	verifyTimeout = 10 * time.Second
 
 	maxTokenBytes = 8 << 10
 	secretScheme  = "secret://"
@@ -161,6 +167,37 @@ func mediaTypeAllowed(r *http.Request) bool {
 	return err == nil && (mt == "application/octet-stream" || mt == "text/plain")
 }
 
+// readValue reads the body into one buffer: sized from the declared length (plus one byte, to see the end) when it is known and
+// within the limit, and to the limit plus one otherwise. The caller clears the buffer, also after an error. A body longer than
+// it declared (a server does not deliver one) grows the buffer once, and the old one is cleared.
+func readValue(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	size := MaxValueBytes + 1
+	if r.ContentLength > 0 && r.ContentLength <= MaxValueBytes {
+		size = int(r.ContentLength) + 1
+	}
+	buf := make([]byte, 0, size)
+	body := http.MaxBytesReader(w, r.Body, MaxValueBytes)
+	for {
+		if len(buf) == cap(buf) {
+			if cap(buf) > MaxValueBytes {
+				return buf, &http.MaxBytesError{Limit: MaxValueBytes}
+			}
+			grown := make([]byte, len(buf), MaxValueBytes+1)
+			copy(grown, buf)
+			clear(buf)
+			buf = grown
+		}
+		n, err := body.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if errors.Is(err, io.EOF) {
+			return buf, nil
+		}
+		if err != nil {
+			return buf, fmt.Errorf("read the value: %w", err)
+		}
+	}
+}
+
 // ServeHTTP handles one submission.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -173,7 +210,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.unauthorized(w, "no bearer token")
 		return
 	}
-	claims, err := h.verifier.Verify(r.Context(), token)
+	// The verification may fetch the control plane's keys, which every request shares. It is not tied to the client: a client
+	// that disconnects must not fail a fetch that later requests wait for. The deadline exceeds the fetcher's own timeout (five
+	// seconds) because it also counts the wait for the fetcher's lock and the parsing of the token.
+	vctx, vcancel := context.WithTimeout(context.WithoutCancel(r.Context()), verifyTimeout)
+	defer vcancel()
+	claims, err := h.verifier.Verify(vctx, token)
 	switch {
 	case errors.Is(err, intakegrant.ErrKeysUnavailable):
 		h.refuse(w, http.StatusServiceUnavailable, bodyUnavailable, "keys unavailable")
@@ -197,7 +239,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, http.StatusRequestEntityTooLarge, bodyTooLarge, "declared length")
 		return
 	}
-	value, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxValueBytes))
+	value, err := readValue(w, r)
 	defer clear(value)
 	var tooLarge *http.MaxBytesError
 	switch {

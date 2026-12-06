@@ -73,3 +73,37 @@ func TestCommitErrorSaysWhenTheOutcomeIsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// The server's answer to the commit decides, and only some answers mean the server may have gone down mid-commit. A FATAL or PANIC
+// (judged on the severity that is not localized), a connection exception (class 08) and an admin shutdown or crash (class 57P)
+// leave the outcome open. An ordinary ERROR (a deferred constraint, a serialization failure) and a rollback did not write.
+func TestCommitErrorClassifiesTheServersAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		unknown bool
+	}{
+		{"fatal", &pgconn.PgError{SeverityUnlocalized: "FATAL", Code: "XX000"}, true},
+		{"panic", &pgconn.PgError{SeverityUnlocalized: "PANIC", Code: "XX000"}, true},
+		{"fatal, localized severity differs", &pgconn.PgError{Severity: "SCHWERWIEGEND", SeverityUnlocalized: "FATAL", Code: "XX000"}, true},
+		{"error word is localized, code decides", &pgconn.PgError{Severity: "FATAL", SeverityUnlocalized: "ERROR", Code: "23505"}, false},
+		{"connection failure 08006", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "08006"}, true},
+		{"connection exception 08000", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "08000"}, true},
+		{"admin shutdown 57P01", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "57P01"}, true},
+		{"crash shutdown 57P02", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "57P02"}, true},
+		{"cannot connect now 57P03", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "57P03"}, true},
+		{"query canceled 57014 is definite", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "57014"}, false},
+		{"deferred constraint at commit", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "23505"}, false},
+		{"serialization failure", &pgconn.PgError{SeverityUnlocalized: "ERROR", Code: "40001"}, false},
+		{"rollback", pgx.ErrTxCommitRollback, false},
+		{"wrapped fatal", fmt.Errorf("w: %w", &pgconn.PgError{SeverityUnlocalized: "FATAL", Code: "57P01"}), true},
+		{"no server answer", errors.New("EOF"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := commitError(tc.err)
+			if errors.Is(got, ErrOutcomeUnknown) != tc.unknown || !errors.Is(got, tc.err) {
+				t.Fatalf("unknown=%v, got %v", errors.Is(got, ErrOutcomeUnknown), got)
+			}
+		})
+	}
+}

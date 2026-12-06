@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -69,14 +70,25 @@ func (s *Store) inAccount(ctx context.Context, accountID string, fn func(pgx.Tx)
 	return nil
 }
 
-// commitError classifies a failed commit. When the server answered with a rollback or an error, nothing was written. Any
-// other failure (a lost connection, a timeout) leaves the result open, and is ErrOutcomeUnknown.
+// commitError classifies a failed commit. When the server answered with a rollback or an ordinary error (a deferred constraint,
+// a serialization failure), nothing was written. Any other failure (a lost connection, a timeout) leaves the result open, and
+// so does an answer that says the server or the connection went down: FATAL or PANIC (judged on the severity that is not
+// localized, because the other one follows the server's language), a connection exception (SQLSTATE class 08) and an admin
+// shutdown or crash (class 57P). Those are ErrOutcomeUnknown.
 func commitError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.Is(err, pgx.ErrTxCommitRollback) || errors.As(err, &pgErr) {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if errors.As(err, &pgErr) && !serverWentDown(pgErr) {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return fmt.Errorf("commit: %w: %w", ErrOutcomeUnknown, err)
+}
+
+func serverWentDown(e *pgconn.PgError) bool {
+	return e.SeverityUnlocalized == "FATAL" || e.SeverityUnlocalized == "PANIC" ||
+		strings.HasPrefix(e.Code, "08") || strings.HasPrefix(e.Code, "57P")
 }
 
 func mapPutError(err error) error {

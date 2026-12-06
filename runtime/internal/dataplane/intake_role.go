@@ -145,40 +145,91 @@ func serveIntake(ctx context.Context, ln net.Listener, h http.Handler, logger *s
 	return nil
 }
 
-// runIntake is the intake role: it opens the pool of the intake login, builds the verifier and the handler, and serves until
-// ctx ends.
-func runIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger) error {
+// checkIntakeRole refuses a pool whose login would not be held by the database to the intake's one right: INSERT on
+// fleet_secret_versions, under row-level security. It looks at session_user (who logged in) and at current_user (who the
+// statements run as, which a SET ROLE can change): neither may be a superuser or bypass row-level security, and both may insert
+// and nothing else. The message names the problem and never the URL, the password or a role.
+func checkIntakeRole(ctx context.Context, pool *pgxpool.Pool) error {
+	var super, bypass bool
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(bool_or(rolsuper), true), COALESCE(bool_or(rolbypassrls), true)
+		FROM pg_roles WHERE rolname IN (session_user, current_user)`).Scan(&super, &bypass); err != nil {
+		return errors.New("intake database: cannot read the role of the login")
+	}
+	if super {
+		return errors.New("intake database: the login is a superuser; use a login that is a member of robotelos_secret_intake")
+	}
+	if bypass {
+		return errors.New("intake database: the login bypasses row-level security; use a login that is a member of robotelos_secret_intake")
+	}
+	for _, who := range []string{"session_user", "current_user"} {
+		var insert, selectp, update, del bool
+		if err := pool.QueryRow(ctx, fmt.Sprintf(`SELECT has_table_privilege(%[1]s, 'fleet_secret_versions', 'INSERT'),
+			has_table_privilege(%[1]s, 'fleet_secret_versions', 'SELECT'), has_table_privilege(%[1]s, 'fleet_secret_versions', 'UPDATE'),
+			has_table_privilege(%[1]s, 'fleet_secret_versions', 'DELETE')`, who)).Scan(&insert, &selectp, &update, &del); err != nil {
+			return errors.New("intake database: cannot read the privileges on fleet_secret_versions (is the data schema migrated and on the search path?)")
+		}
+		if !insert {
+			return errors.New("intake database: the login cannot INSERT into fleet_secret_versions")
+		}
+		if selectp || update || del {
+			return errors.New("intake database: the login can SELECT, UPDATE or DELETE fleet_secret_versions; the intake may only INSERT")
+		}
+	}
+	return nil
+}
+
+// buildIntake opens the pool of the intake login, checks the login, and builds the handler. The returned function closes the pool.
+// fetchOpts configure the key fetcher (the tests shorten its refresh gap).
+func buildIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger, fetchOpts ...intakegrant.FetcherOption) (http.Handler, func(), error) {
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
-		return errors.New("intake database: the URL is not valid")
+		return nil, nil, errors.New("intake database: the URL is not valid")
 	}
 	poolCfg.MaxConns = 4
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
-		return fmt.Errorf("intake database: %w", err)
+		return nil, nil, fmt.Errorf("intake database: %w", err)
 	}
-	defer pool.Close()
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := pool.Ping(pctx); err != nil {
-		return fmt.Errorf("intake database: cannot connect: %w", err)
+		pool.Close()
+		return nil, nil, fmt.Errorf("intake database: cannot connect: %w", err)
+	}
+	if err := checkIntakeRole(pctx, pool); err != nil {
+		pool.Close()
+		return nil, nil, err
 	}
 	store, err := fleetsecrets.NewStore(pool, cfg.Keys)
 	if err != nil {
-		return fmt.Errorf("intake store: %w", err)
+		pool.Close()
+		return nil, nil, fmt.Errorf("intake store: %w", err)
 	}
-	fetcher, err := intakegrant.NewFetcher(cfg.JWKSURL)
+	fetcher, err := intakegrant.NewFetcher(cfg.JWKSURL, fetchOpts...)
 	if err != nil {
-		return fmt.Errorf("intake keys: %w", err)
+		pool.Close()
+		return nil, nil, fmt.Errorf("intake keys: %w", err)
 	}
 	verifier, err := intakegrant.NewVerifier(fetcher.Keys, cfg.FleetID, intakegrant.WithIssuer(cfg.Issuer), intakegrant.WithRefresh(fetcher.Refresh))
 	if err != nil {
-		return fmt.Errorf("intake verifier: %w", err)
+		pool.Close()
+		return nil, nil, fmt.Errorf("intake verifier: %w", err)
 	}
 	handler, err := intake.New(verifier, store, cfg.FleetClass, logger)
 	if err != nil {
+		pool.Close()
+		return nil, nil, err
+	}
+	return handler, pool.Close, nil
+}
+
+// runIntake is the intake role: it builds the handler over the intake login and serves until ctx ends.
+func runIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger) error {
+	handler, closePool, err := buildIntake(ctx, cfg, logger)
+	if err != nil {
 		return err
 	}
+	defer closePool()
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("listen for the intake on %s: %w", cfg.Addr, err)

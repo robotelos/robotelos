@@ -657,3 +657,213 @@ func TestErrorKindNamesTheKindNotTheText(t *testing.T) {
 		}
 	}
 }
+
+// ctxVerifier runs fn with the context the handler gives to Verify.
+type ctxVerifier struct {
+	fn func(ctx context.Context) (intakegrant.Claims, error)
+}
+
+func (v ctxVerifier) Verify(ctx context.Context, _ string) (intakegrant.Claims, error) {
+	return v.fn(ctx)
+}
+
+func post(t *testing.T, h http.Handler, ctx context.Context, body string) *httptest.ResponseRecorder { //nolint:revive // a test helper
+	t.Helper()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/intake", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer abc")
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// The verification (which may fetch the shared key set) is not tied to the client: a client that disconnects cannot fail it.
+func TestVerificationIsDetachedFromTheClientAndBounded(t *testing.T) {
+	var seen error
+	var deadline time.Time
+	clientCtx, cancel := context.WithCancel(t.Context())
+	v := ctxVerifier{func(ctx context.Context) (intakegrant.Claims, error) {
+		cancel() // the client disconnects during the verification
+		seen = ctx.Err()
+		deadline, _ = ctx.Deadline()
+		return intakegrant.Claims{}, intakegrant.ErrInvalid
+	}}
+	h, err := New(v, &fakeStore{}, "nonprod", slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(t, h, clientCtx, testValue); rec.Code != 401 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if seen != nil {
+		t.Fatalf("the verification context ended with the client: %v", seen)
+	}
+	if left := time.Until(deadline); deadline.IsZero() || left > 10*time.Second || left < 5*time.Second {
+		t.Fatalf("the verification deadline is %v away, want about 10s", left)
+	}
+}
+
+// A request whose client disconnects during the key fetch does not make the next request fail.
+func TestADisconnectingClientDoesNotPoisonTheNextRequest(t *testing.T) {
+	r := newRig(t, "nonprod")
+	started, release := make(chan struct{}), make(chan struct{})
+	var hits int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		hits++
+		first := hits == 1
+		mu.Unlock()
+		if first {
+			close(started)
+			<-release
+		}
+		_, _ = w.Write(r.key.jwks())
+	}))
+	t.Cleanup(srv.Close)
+	f, err := intakegrant.NewFetcher(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.build(f.Keys)
+	tok := r.grant(r.ids("dev")).Value
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/intake", strings.NewReader(testValue))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "text/plain")
+		r.h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	<-started
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-done
+	if got := r.post(r.grant(r.ids("dev")).Value, testValue); got.code != 200 {
+		t.Fatalf("the next request got %d: %s", got.code, got.body)
+	}
+}
+
+// The 413 has three ways in: a declared length over the limit, a chunked body (no length) over the limit, and a body longer than
+// the length it declared. Each is refused, and none reaches the store.
+func TestAnOversizeBodyIs413InEveryShape(t *testing.T) {
+	over := strings.Repeat("a", MaxValueBytes+1)
+	for name, mutate := range map[string]func(*http.Request){
+		"chunked, no length":     func(req *http.Request) { req.ContentLength = -1 },
+		"declared over, as sent": func(req *http.Request) { req.ContentLength = MaxValueBytes + 1 },
+		"declared over, short": func(req *http.Request) {
+			req.ContentLength = MaxValueBytes + 1
+			req.Body = io.NopCloser(strings.NewReader("x"))
+		},
+		"declared under, longer": func(req *http.Request) { req.ContentLength = 10 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "nonprod")
+			got := r.post(r.grant(r.ids("dev")).Value, over, mutate)
+			if got.code != http.StatusRequestEntityTooLarge || strings.TrimSpace(got.body) != bodyTooLarge || len(r.store.calls) != 0 {
+				t.Fatalf("status %d body %q, %d writes", got.code, got.body, len(r.store.calls))
+			}
+		})
+	}
+}
+
+// The body is read into one buffer sized from the declared length (plus one byte to see the end), or to the limit plus one when
+// the length is not known, so the plaintext is not copied by a growing buffer.
+func TestTheBodyIsReadIntoOnePresizedBuffer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		length  int64
+		body    string
+		wantCap int
+		wantLen int
+	}{
+		"known length":                           {length: 100, body: strings.Repeat("a", 100), wantCap: 101, wantLen: 100},
+		"unknown length":                         {length: -1, body: strings.Repeat("a", 100), wantCap: MaxValueBytes + 1, wantLen: 100},
+		"longer than declared, within the limit": {length: 10, body: strings.Repeat("a", 100), wantCap: MaxValueBytes + 1, wantLen: 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "nonprod")
+			var gotCap, gotLen int
+			r.store.put = func(_ context.Context, _ fleetsecrets.Binding, v []byte) error {
+				gotCap, gotLen = cap(v), len(v)
+				return nil
+			}
+			got := r.post(r.grant(r.ids("dev")).Value, tc.body, func(req *http.Request) { req.ContentLength = tc.length })
+			if got.code != 200 || gotCap != tc.wantCap || gotLen != tc.wantLen {
+				t.Fatalf("status %d, cap %d (want %d), len %d (want %d)", got.code, gotCap, tc.wantCap, gotLen, tc.wantLen)
+			}
+		})
+	}
+}
+
+// The fleet class is checked right after the grant, before the request's shape: a grant for another class gets the identical 401
+// whatever the content type or the size of the body, so the answer does not reveal which environments the fleet serves.
+func TestTheFleetClassIsCheckedBeforeTheShapeOfTheRequest(t *testing.T) {
+	r := newRig(t, "nonprod")
+	want := r.post(r.grant(r.ids("prod")).Value, testValue)
+	if want.code != 401 {
+		t.Fatalf("wrong class: %d", want.code)
+	}
+	for name, mutate := range map[string]func(*http.Request){
+		"bad content type":  func(req *http.Request) { req.Header.Set("Content-Type", "application/json") },
+		"no content type":   func(req *http.Request) { req.Header.Del("Content-Type") },
+		"declared oversize": func(req *http.Request) { req.ContentLength = MaxValueBytes + 1 },
+		"chunked oversize": func(req *http.Request) {
+			req.ContentLength = -1
+			req.Body = io.NopCloser(strings.NewReader(strings.Repeat("a", MaxValueBytes+1)))
+		},
+		"empty body":      func(req *http.Request) { req.ContentLength = 0; req.Body = http.NoBody },
+		"unreadable body": func(req *http.Request) { req.ContentLength = -1; req.Body = io.NopCloser(errReader{}) },
+	} {
+		got := r.post(r.grant(r.ids("prod")).Value, testValue, mutate)
+		if got.code != 401 || got.body != want.body {
+			t.Errorf("%s: %d %q, want the identical 401 %q", name, got.code, got.body, want.body)
+		}
+	}
+	// A wrong-class grant whose reference cannot be stored is still a 401, not a 422.
+	bad := r.ids("prod")
+	bad.ref = "not-a-reference"
+	if got := r.post(r.grant(bad).Value, testValue); got.code != 401 || got.body != want.body {
+		t.Errorf("unstorable reference: %d %q", got.code, got.body)
+	}
+	if len(r.store.calls) != 0 {
+		t.Fatalf("%d writes", len(r.store.calls))
+	}
+}
+
+func TestAnUnauthorizedAnswerIsNotCachedAndAsksForABearerToken(t *testing.T) {
+	r := newRig(t, "nonprod")
+	for name, tok := range map[string]string{"no token": "", "garbage": "not-a-jwt", "wrong class": r.grant(r.ids("prod")).Value} {
+		got := r.post(tok, testValue)
+		if got.code != 401 {
+			t.Fatalf("%s: %d", name, got.code)
+		}
+		if got.hdr.Get("Cache-Control") != "no-store" || got.hdr.Get("WWW-Authenticate") != "Bearer" || got.hdr.Get("Content-Type") != "application/json" {
+			t.Errorf("%s: headers %v", name, got.hdr)
+		}
+	}
+}
+
+// The account is a claim of the grant: it is not logged, on any path.
+func TestTheAccountIdIsNeverLogged(t *testing.T) {
+	r := newRig(t, "nonprod")
+	var accounts []string
+	for _, e := range []error{nil, fleetsecrets.ErrVersionExists, fleetsecrets.ErrProvider, fleetsecrets.ErrInvalidBinding, fleetsecrets.ErrOutcomeUnknown, errors.New("boom")} {
+		r.store.err = e
+		i := r.ids("dev")
+		accounts = append(accounts, i.account)
+		r.post(r.grant(i).Value, testValue)
+	}
+	wrong := r.ids("prod")
+	accounts = append(accounts, wrong.account)
+	r.post(r.grant(wrong).Value, testValue)
+	if r.logs.Len() == 0 {
+		t.Fatal("nothing was logged")
+	}
+	for _, a := range accounts {
+		if strings.Contains(r.logs.String(), a) {
+			t.Fatalf("the account id %s appears in a log line", a)
+		}
+	}
+}
