@@ -501,7 +501,7 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
-### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+### 10.10 Aggregate live-feed queue budget per connection (issue #151, R5)
 
 `FeedQueueBytes` continues to cap one subscription's live queue. The new
 `ConnectionQueueBytes` cap is shared by every live subscription on the same
@@ -529,7 +529,7 @@ its own buffers, aggregate process or tenant budgets, or blocked-write time.
 Those need transport-aware accounting and remain open on #151.
 
 
-### Live delivery after a feed observes removal (issue #151, R2)
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 The feed's removal transition clears queued frames. It also fences chunks of a
 batch that the subscription already dequeued. The subscription admits each
@@ -542,7 +542,7 @@ This boundary starts when the feed applies the removal. Journal commits a feed
 has yet to observe, existing transport buffers, and ephemeral traffic are
 separate revocation concerns.
 
-### Journal waiter lifetime (issue #151, R3)
+### 10.12 Journal waiter lifetime (issue #151, R3)
 
 Waiters share a wake-up per conversation while waiting for the journal head.
 Each waiter registers before reading the head, then releases its reference on
@@ -553,3 +553,28 @@ replacement for the same conversation. Idle conversations without waiters
 hold no wake-up entry. Polling remains channel-aware: a reader chooses its
 fallback interval before the head read, so a newly registered listener can use
 the short poll until its LISTEN is applied.
+
+### 10.13 PostgreSQL commit hint limits (issue #151, R5)
+
+A sender retains up to 1,024 exact heads waiting for SQL, coalescing
+successive heads of the same conversation. It detaches up to 128 hints
+per statement, including the turn signal and any reconciliation hints.
+PostgreSQL receives two array parameters regardless of the number of hints.
+Retry merges pending and in-flight hints without exceeding the pending
+limit or overwriting newer heads.
+
+A commit that cannot reserve an exact hint marks its shard for
+reconciliation. The sender retains at most one pending marker per
+configured shard. The listener wakes the active waiters of that shard
+without supplying a head, so they read the authoritative journal. The
+metric `robotelos.commit.hint.coalesced` counts exact hints converted to
+shard reconciliation. By default there are 64 shards, with a supported
+configuration range of 1 through 1,024.
+
+Reconciliation can wake idle conversations that share the shard. The
+current receiver scans the local waiter map when it handles a shard
+marker. This work occurs only under notification overflow or when an ID
+is too large for an exact notification. During a mixed-version rollout,
+older peers ignore shard markers and discover those commits through the
+existing polling fallback. Polling still covers a lost notification or
+a sender that stops after committing.
