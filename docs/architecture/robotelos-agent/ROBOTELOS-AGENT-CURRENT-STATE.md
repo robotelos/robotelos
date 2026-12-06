@@ -78,8 +78,8 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Sandbox host contract | `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) with a Substrate adapter. Production callers are the legacy dispatch paths. `Suspend` has no production caller. | `runtime/internal/execution/hosts`, `runtime/internal/dataplane/dispatch.go`, `runtime/internal/dataplane/dispatch` |
 | Harness contract | Unary `Start` and `Inspect`; a prototype runtime; a conformance suite; a wazero host used by the conformance tests only | `api/proto/robotelos/harness/v1/harness.proto`, `harness/` |
 | Telemetry | OpenTelemetry API in core packages with a closed list of metric attribute keys; spans per claim and per Operation; metrics for runs, Operations, waits, replans, model calls and duration | `runtime/internal/obs`, `otelsetup/`, `runtime/internal/engine/telemetry.go`, `runtime/internal/models/telemetry.go`; [`observability.md`](../observability.md) |
-| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/e2e` |
-| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
+| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/evalkit/e2e` |
+| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evalkit/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
 
 ## 3. Built, but not wired into a running role
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 func narratorOutcome(t *testing.T, w *writer, graders []evalkit.Grader, c evalkit.NarratorCase) (evals.Verdict, evalkit.GraderMetrics) {

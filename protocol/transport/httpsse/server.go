@@ -240,7 +240,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	conn := h.conns[r.Header.Get(ConnectionHeader)]
 	h.mu.Unlock()
-	if conn == nil || conn.principal.ID != p.ID {
+	if conn == nil || !conn.principal.SameIdentity(p) {
 		http.Error(w, "unknown connection", http.StatusNotFound)
 		return
 	}

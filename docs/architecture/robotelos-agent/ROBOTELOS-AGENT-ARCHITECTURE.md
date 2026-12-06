@@ -447,7 +447,7 @@ The single authority for metrics, the benchmark protocol, baselines and the meas
 
 ### 11.1 Two lanes that are never merged
 
-Deterministic acceptance uses a scripted model at the model boundary with real PostgreSQL, the real engine and real providers or their stubs; it proves behaviour. The live lane uses real models; it measures quality and latency and proves nothing about determinism. VERIFIED as two lanes (`runtime/internal/scenarios`, `runtime/internal/e2e`, `runtime/internal/evalkit`). A result of one lane is never reported as a result of the other.
+Deterministic acceptance uses a scripted model at the model boundary with real PostgreSQL, the real engine and real providers or their stubs; it proves behaviour. The live lane uses real models; it measures quality and latency and proves nothing about determinism. VERIFIED as two lanes (`runtime/internal/scenarios`, `runtime/internal/evalkit/e2e`, `runtime/internal/evalkit`). A result of one lane is never reported as a result of the other.
 
 ### 11.2 Comparing the strategies
 
