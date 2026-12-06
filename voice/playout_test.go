@@ -871,3 +871,15 @@ func TestPlayoutTotalWhenTheRunEnds(t *testing.T) {
 		wantTotal(t, "message", m, playoutRunEnded, 300*time.Millisecond, time.Second)
 	})
 }
+
+func TestPlayoutTotalRoundsAPartialFrameUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		p.pause()
+		// Exactly one sample over a whole frame still needs a second frame.
+		m := message(t, p, audio(0, testFrame+1), true)
+		sleep(time.Second)
+		p.discard()
+		wantTotal(t, "one sample over", m, playoutDiscarded, 0, 40*time.Millisecond)
+	})
+}
