@@ -36,10 +36,10 @@ type Recorder struct {
 	truncated bool
 }
 
-// NewRecorder returns a recorder whose zero point is start. A limit of zero or less means
-// MaxRecording.
+// NewRecorder returns a recorder whose zero point is start. A limit of zero or less, or above
+// MaxRecording, means MaxRecording (ADR 0040: the cap bounds memory).
 func NewRecorder(start time.Time, limit time.Duration) *Recorder {
-	if limit <= 0 {
+	if limit <= 0 || limit > MaxRecording {
 		limit = MaxRecording
 	}
 	return &Recorder{start: start, max: limit}

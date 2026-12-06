@@ -322,3 +322,48 @@ func TestRecorderSaveToFailure(t *testing.T) {
 		t.Fatal("want an error when the directory cannot be created")
 	}
 }
+
+func TestRecorderOverlapNearCapIsTrimmedAndTruncated(t *testing.T) {
+	r := NewRecorder(t0, time.Second)
+	r.AddAgent(t0, constant(8000, 1))
+	// Arrives "early", so it is appended after the first chunk; only half of it fits.
+	r.AddAgent(t0, constant(16000, 2))
+	dir, res := save(t, r)
+	if !res.Truncated {
+		t.Fatal("a chunk cut at the cap must count as truncated")
+	}
+	got := readWAV(t, filepath.Join(dir, "agent.wav")).samples
+	if len(got) != 16000 {
+		t.Fatalf("agent samples %d, want exactly the cap of 16000", len(got))
+	}
+	if got[7999] != 1 || got[8000] != 2 || got[15999] != 2 {
+		t.Fatalf("chunks not appended in arrival order: %d %d %d", got[7999], got[8000], got[15999])
+	}
+}
+
+func TestRecorderLimitAboveMaxRecordingIsClamped(t *testing.T) {
+	r := NewRecorder(t0, time.Hour)
+	r.AddAgent(t0, constant(16000*130, 1))
+	dir, res := save(t, r)
+	if !res.Truncated || res.Duration != MaxRecording {
+		t.Fatalf("result = %+v", res)
+	}
+	if n := len(readWAV(t, filepath.Join(dir, "agent.wav")).samples); n != 120*16000 {
+		t.Fatalf("agent samples %d, want the 120 s cap", n)
+	}
+}
+
+func TestRecorderMixInterpolatesThePersonTrack(t *testing.T) {
+	r := NewRecorder(t0, 0)
+	ramp := make([]int16, 24)
+	for i := range ramp {
+		ramp[i] = int16(i * 30)
+	}
+	r.AddPerson(t0, ramp)
+	dir, _ := save(t, r)
+	left := channel(readWAV(t, filepath.Join(dir, "mix.wav")), 0)
+	// 24 kHz to 16 kHz: output sample 1 lies half way between input samples 1 and 2.
+	if left[0] != 0 || left[1] != 45 || left[2] != 90 {
+		t.Fatalf("left = %v, want 0 45 90 ...", left[:3])
+	}
+}
