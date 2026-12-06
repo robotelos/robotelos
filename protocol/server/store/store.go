@@ -172,6 +172,13 @@ type Reader interface {
 	Messages(upTo uint64) []protocol.Event
 }
 
+// ReceiptReader is the read-only capability to recover a command receipt from
+// the same snapshot used for membership and journal reads. Implementations
+// expose it through Reader when a consistent authorization decision is needed.
+type ReceiptReader interface {
+	Receipt(key ReceiptKey) (ReceiptRecord, bool)
+}
+
 // Tx is a read-write transaction on one conversation. Reads see the
 // transaction's own writes. If the function that received the Tx returns an
 // error, everything it did is discarded.
