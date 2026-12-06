@@ -351,3 +351,14 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+
+### Feed recovery and startup cancellation (issue #151, R3)
+
+A subscription releases a stopped feed and acquires the shared replacement
+before returning to journal catch-up. Subscribers continue from their own
+sent positions. A pull already waiting for new journal entries wakes when
+its feed ends, even for an idle conversation. Startup reads membership
+without holding the feed or registry lock and retries transient failures using the
+existing backoff. Each subscriber can cancel its wait for startup and release
+its reference independently. The feed continues for any remaining subscribers
+and follows the existing linger policy after the last release.
