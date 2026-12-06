@@ -77,7 +77,7 @@ func TestTheTimelineListsTheAgentsStretchesAndTheOwnSoundsSinceTheCallJoined(t *
 	t.Cleanup(srv.Close)
 	path := "/v1/calls/" + call.ID + "/timeline"
 
-	if status, body := get(t, srv, path, "secret"); status != http.StatusOK || body != `{"settled":true,"agent":[],"sounds":[]}` {
+	if status, body := get(t, srv, path, "secret"); status != http.StatusOK || body != `{"settled":true,"agent":[],"sounds":[],"markers":[]}` {
 		t.Fatalf("an empty timeline: %d %s", status, body)
 	}
 	joined := time.Now()
