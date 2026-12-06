@@ -20,6 +20,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
 	"github.com/robotelos/robotelos/internal/serviceconfig"
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/runtime/internal/capabilities"
 	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
@@ -40,10 +41,12 @@ import (
 
 // The environment variables of the engine role (docs/architecture/engine-and-harness.md).
 const (
-	envEngineDB            = "ROBOTELOS_ENGINE_DATABASE_URL"
-	envEngineAppDB         = "ROBOTELOS_ENGINE_APP_DATABASE_URL"
-	envEngineOwner         = "ROBOTELOS_ENGINE_OWNER"
-	envEngineZone          = "ROBOTELOS_ENGINE_ZONE"
+	envEngineDB    = "ROBOTELOS_ENGINE_DATABASE_URL"
+	envEngineAppDB = "ROBOTELOS_ENGINE_APP_DATABASE_URL"
+	envEngineOwner = "ROBOTELOS_ENGINE_OWNER"
+	envEngineZone  = "ROBOTELOS_ENGINE_ZONE"
+	// envEngineEnvironment is the environment the process serves (local, dev, stg or prod); it is stamped on the usage rows.
+	envEngineEnvironment   = "ROBOTELOS_ENGINE_ENVIRONMENT"
 	envEngineLease         = "ROBOTELOS_ENGINE_LEASE"
 	envEnginePoll          = "ROBOTELOS_ENGINE_POLL"
 	envEngineRestaurantURL = "ROBOTELOS_ENGINE_RESTAURANT_URL"
@@ -82,11 +85,13 @@ type EngineConfig struct {
 	// AppDatabaseURL connects as robotelos_app: the report into the conversation is written the way
 	// the gateway writes it, bound by row level security.
 	AppDatabaseURL string
-	Owner          string        // names this process in the run row
-	Zone           string        // the IANA zone in which times are asked and answered
-	Lease, Poll    time.Duration // how long a claim lasts without a heartbeat, how often to look
-	Models         models.Config
-	RestaurantURL  string
+	Owner          string // names this process in the run row
+	Zone           string // the IANA zone in which times are asked and answered
+	// Environment (local, dev, stg or prod) is the environment this engine serves. It is stamped on the usage rows; empty states none.
+	Environment   string
+	Lease, Poll   time.Duration // how long a claim lasts without a heartbeat, how often to look
+	Models        models.Config
+	RestaurantURL string
 	// TaxiURL is the remote provider of the taxi, like RestaurantURL of the table. A capability without a provider is not offered.
 	TaxiURL string
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
@@ -119,6 +124,7 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		AppDatabaseURL: strings.TrimSpace(getenv(envEngineAppDB)),
 		Owner:          strings.TrimSpace(getenv(envEngineOwner)),
 		Zone:           strings.TrimSpace(getenv(envEngineZone)),
+		Environment:    strings.TrimSpace(getenv(envEngineEnvironment)),
 		RestaurantURL:  strings.TrimRight(strings.TrimSpace(getenv(envEngineRestaurantURL)), "/"),
 		TaxiURL:        strings.TrimRight(strings.TrimSpace(getenv(envEngineTaxiURL)), "/"),
 	}
@@ -131,6 +137,9 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	if cfg.Owner == "" {
 		host, _ := os.Hostname()
 		cfg.Owner = fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	if cfg.Environment != "" && !protocol.ValidEnvironment(cfg.Environment) {
+		problems = append(problems, envEngineEnvironment+" must be local, dev, stg or prod, not "+cfg.Environment)
 	}
 	if cfg.Zone == "" {
 		cfg.Zone = "UTC"
@@ -243,7 +252,7 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger)
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
 		return fmt.Errorf("models: %w", err)

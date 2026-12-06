@@ -56,6 +56,16 @@ func printUsage(w io.Writer, r *controlplanev1.UsageReport) error {
 			return fmt.Errorf("write the usage: %w", err)
 		}
 	}
+	for _, split := range []struct {
+		title string
+		rows  []*controlplanev1.UsageSplitRow
+	}{{"environment", r.GetByEnvironment()}, {"fleet", r.GetByFleet()}} {
+		for _, b := range split.rows {
+			if _, err := fmt.Fprintf(w, "  by %-13s %-36s %.0f credits\n", split.title, b.GetName(), b.GetCredits()); err != nil {
+				return fmt.Errorf("write the usage: %w", err)
+			}
+		}
+	}
 	return nil
 }
 

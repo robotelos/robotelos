@@ -50,12 +50,21 @@ type Report struct {
 	PeriodEnd time.Time
 	// Breakdown is the credits used this period by traffic class and member, largest first.
 	Breakdown []BreakdownRow
+	// ByEnvironment and ByFleet are the credits used this period by the environment and by the fleet the calls ran in, largest
+	// first. An environment the row did not state is "unknown".
+	ByEnvironment, ByFleet []SplitRow
 	// MemberBudgets are the budgets of the members of a workspace for members, with what each has used; empty without budgets.
 	MemberBudgets []MemberBudget
 	// CanManageBudgets is true when the caller may set and clear budgets: it holds usage.manage and the workspace is for members.
 	CanManageBudgets bool
 	// Provisioning is true while the account's customer is not yet set up in the meter; the figures are then zero.
 	Provisioning bool
+}
+
+// SplitRow is the credits one environment or one fleet used in the period.
+type SplitRow struct {
+	Name    string
+	Credits float64
 }
 
 // BreakdownRow is the credits one traffic class and one member used in the period.
@@ -104,6 +113,12 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 	if !v.PeriodStart.IsZero() {
 		var err error
 		if r.Breakdown, err = s.breakdownSince(ctx, actor.AccountID, v.PeriodStart); err != nil {
+			return Report{}, err
+		}
+		if r.ByEnvironment, err = s.split(ctx, actor.AccountID, v.PeriodStart, "environment"); err != nil {
+			return Report{}, err
+		}
+		if r.ByFleet, err = s.split(ctx, actor.AccountID, v.PeriodStart, "fleet"); err != nil {
 			return Report{}, err
 		}
 	}

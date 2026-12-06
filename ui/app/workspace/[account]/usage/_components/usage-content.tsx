@@ -16,6 +16,7 @@ import { getUsage } from '~/lib/usage/usage-client';
 import { formatCredits, formatDate, toUsageView } from '~/lib/usage/usage-wire';
 
 import { BudgetsCard } from './budgets-card';
+import { SplitCard } from './split-card';
 
 // The body of the usage page: the credits used this period against the allowance. The metering service is the source of the
 // figures and follows the calls by a few seconds; when it cannot be reached the page says so and shows no figure.
@@ -176,6 +177,7 @@ export function UsageContent({ accountId }: { accountId: string }) {
               </CardContent>
             </Card>
           ) : null}
+          <SplitCard byEnvironment={v.byEnvironment} byFleet={v.byFleet} />
           <BudgetsCard accountId={accountId} budgets={v.budgets} canManage={v.canManageBudgets} />
         </>
       )}

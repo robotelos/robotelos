@@ -8,6 +8,7 @@ package usage_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -224,6 +225,29 @@ func TestTheReportBreaksUsageDownByClassAndMemberAndNamesTheRenewal(t *testing.T
 	}
 	if r.PeriodEnd.IsZero() {
 		t.Fatal("the report names no renewal")
+	}
+}
+
+// The report also splits the period's credits by the environment and by the fleet the calls ran in, largest first; an event
+// without an environment (one from before it was reported) counts as unknown.
+func TestTheReportSplitsUsageByEnvironmentAndFleet(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	ev := func(id, env, fl string, credits int64) usage.Event {
+		return usage.Event{ID: id, Subject: usage.SubjectKey(f.tn.Account.ID), Time: time.Now().UTC(), Data: map[string]any{"credits": credits, "traffic_class": "live", "environment": env, "fleet": fl}}
+	}
+	if err := f.meter.Ingest(ctx, []usage.Event{ev("a", "prod", "prod-eu", 30), ev("b", "dev", "np-1", 5), ev("c", "stg", "np-1", 7), ev("d", "", "np-1", 2), ev("e", "prod", "prod-eu", 20)}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.svc.GetUsage(ctx, f.tn.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEnv := []usage.SplitRow{{Name: "prod", Credits: 50}, {Name: "stg", Credits: 7}, {Name: "dev", Credits: 5}, {Name: "unknown", Credits: 2}}
+	wantFleet := []usage.SplitRow{{Name: "prod-eu", Credits: 50}, {Name: "np-1", Credits: 14}}
+	if !slices.Equal(r.ByEnvironment, wantEnv) || !slices.Equal(r.ByFleet, wantFleet) {
+		t.Fatalf("by environment %+v and by fleet %+v, want %+v and %+v", r.ByEnvironment, r.ByFleet, wantEnv, wantFleet)
 	}
 }
 

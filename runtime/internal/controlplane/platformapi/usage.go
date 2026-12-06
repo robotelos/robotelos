@@ -42,6 +42,12 @@ func (s *usageServer) GetUsage(ctx context.Context, r *controlplanev1.GetUsageRe
 	for _, b := range rep.Breakdown {
 		out.Breakdown = append(out.Breakdown, &controlplanev1.UsageBreakdownRow{TrafficClass: b.TrafficClass, Member: b.Member, Credits: b.Credits})
 	}
+	for _, b := range rep.ByEnvironment {
+		out.ByEnvironment = append(out.ByEnvironment, &controlplanev1.UsageSplitRow{Name: b.Name, Credits: b.Credits})
+	}
+	for _, b := range rep.ByFleet {
+		out.ByFleet = append(out.ByFleet, &controlplanev1.UsageSplitRow{Name: b.Name, Credits: b.Credits})
+	}
 	for _, b := range rep.MemberBudgets {
 		out.MemberBudgets = append(out.MemberBudgets, budgetPB(b))
 	}

@@ -1129,8 +1129,10 @@ type UsageRow struct {
 	ReasoningTokens   int64  `protobuf:"varint,14,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
 	TrafficClass      string `protobuf:"bytes,15,opt,name=traffic_class,json=trafficClass,proto3" json:"traffic_class,omitempty"`
 	Status            string `protobuf:"bytes,16,opt,name=status,proto3" json:"status,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
+	Environment   string `protobuf:"bytes,17,opt,name=environment,proto3" json:"environment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UsageRow) Reset() {
@@ -1271,6 +1273,13 @@ func (x *UsageRow) GetTrafficClass() string {
 func (x *UsageRow) GetStatus() string {
 	if x != nil {
 		return x.Status
+	}
+	return ""
+}
+
+func (x *UsageRow) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
 	}
 	return ""
 }
@@ -2144,7 +2153,7 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x03R\x03seq\"2\n" +
 	"\x13ReportPoolsResponse\x12\x1b\n" +
-	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\x8f\x04\n" +
+	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\xb1\x04\n" +
 	"\bUsageRow\x12\x1d\n" +
 	"\n" +
 	"source_key\x18\x01 \x01(\tR\tsourceKey\x12\x1d\n" +
@@ -2165,7 +2174,8 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x13cached_input_tokens\x18\r \x01(\x03R\x11cachedInputTokens\x12)\n" +
 	"\x10reasoning_tokens\x18\x0e \x01(\x03R\x0freasoningTokens\x12#\n" +
 	"\rtraffic_class\x18\x0f \x01(\tR\ftrafficClass\x12\x16\n" +
-	"\x06status\x18\x10 \x01(\tR\x06status\"n\n" +
+	"\x06status\x18\x10 \x01(\tR\x06status\x12 \n" +
+	"\venvironment\x18\x11 \x01(\tR\venvironment\"n\n" +
 	"\x12ReportUsageRequest\x120\n" +
 	"\x04rows\x18\x01 \x03(\v2\x1c.robotelos.fleet.v1.UsageRowR\x04rows\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +

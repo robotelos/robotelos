@@ -178,11 +178,14 @@ func (w *Worker) Provision(ctx context.Context) (int, error) {
 	return ready, nil
 }
 
+// environmentUnknown is the environment of an event whose row did not state one: a row reported before the environment was.
+const environmentUnknown = "unknown"
+
 type inboxRow struct {
-	key, account, member, provider, model, class, status, agent, conversation, turn string
-	at                                                                              time.Time
-	input, output, cached, reasoning                                                int64
-	attempt                                                                         int
+	key, account, member, provider, model, class, status, agent, conversation, turn, environment, fleet string
+	at                                                                                                  time.Time
+	input, output, cached, reasoning                                                                    int64
+	attempt                                                                                             int
 }
 
 // Forward sends one batch of due rows of ready customers and returns how many the meter accepted. Rows are claimed with
@@ -199,8 +202,9 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	rs, err := tx.Query(ctx, `SELECT i.source_key, i.account_id::text, i.member_id, i.provider, i.model, i.traffic_class, i.status, i.agent_id, i.conversation_id, i.turn_id,
-			i.occurred_at, i.input_tokens, i.output_tokens, i.cached_input_tokens, i.reasoning_tokens, i.attempt
-		FROM usage_inbox i JOIN usage_customers c ON c.account_id = i.account_id AND c.state = 'ready'
+			i.occurred_at, i.input_tokens, i.output_tokens, i.cached_input_tokens, i.reasoning_tokens, i.attempt,
+			i.environment, f.name
+		FROM usage_inbox i JOIN fleets f ON f.id = i.fleet_id JOIN usage_customers c ON c.account_id = i.account_id AND c.state = 'ready'
 		WHERE i.forwarded_at IS NULL AND i.rejections < $3 AND i.next_attempt_at <= $1
 		ORDER BY i.next_attempt_at, i.received_at LIMIT $2 FOR UPDATE OF i SKIP LOCKED`, w.now(), w.batch, MaxRejections)
 	if err != nil {
@@ -210,7 +214,7 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 	for rs.Next() {
 		var r inboxRow
 		if err := rs.Scan(&r.key, &r.account, &r.member, &r.provider, &r.model, &r.class, &r.status, &r.agent, &r.conversation, &r.turn,
-			&r.at, &r.input, &r.output, &r.cached, &r.reasoning, &r.attempt); err != nil {
+			&r.at, &r.input, &r.output, &r.cached, &r.reasoning, &r.attempt, &r.environment, &r.fleet); err != nil {
 			rs.Close()
 			return 0, err
 		}
@@ -234,10 +238,14 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 			held[r.key] = err.Error()
 			continue
 		}
+		environment := r.environment
+		if environment == "" {
+			environment = environmentUnknown
+		}
 		events = append(events, usage.Event{ID: r.key, Subject: usage.SubjectKey(r.account), Time: r.at.UTC(), Data: map[string]any{
 			"credits": credits, "input_tokens": r.input, "output_tokens": r.output, "cached_input_tokens": r.cached, "reasoning_tokens": r.reasoning,
 			"provider": r.provider, "model": r.model, "traffic_class": r.class, "status": r.status, "member": r.member, "agent": r.agent,
-			"conversation": r.conversation, "turn": r.turn,
+			"conversation": r.conversation, "turn": r.turn, "environment": environment, "fleet": r.fleet,
 		}})
 		sent = append(sent, r.key)
 	}

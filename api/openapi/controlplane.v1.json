@@ -12144,6 +12144,31 @@
           "canManageBudgets": {
             "type": "boolean",
             "description": "can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members."
+          },
+          "byEnvironment": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1UsageSplitRow"
+            },
+            "description": "by_environment and by_fleet are the credits used this period by the environment (dev, stg, prod or unknown) and by the\nfleet the calls ran in, largest first."
+          },
+          "byFleet": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1UsageSplitRow"
+            }
+          }
+        }
+      },
+      "v1UsageSplitRow": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

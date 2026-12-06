@@ -85,6 +85,15 @@ message UsageReport {
   repeated MemberBudget member_budgets = 12;
   // can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members.
   bool can_manage_budgets = 13;
+  // by_environment and by_fleet are the credits used this period by the environment (dev, stg, prod or unknown) and by the
+  // fleet the calls ran in, largest first.
+  repeated UsageSplitRow by_environment = 14;
+  repeated UsageSplitRow by_fleet = 15;
+}
+
+message UsageSplitRow {
+  string name = 1;
+  double credits = 2;
 }
 
 message MemberBudget {

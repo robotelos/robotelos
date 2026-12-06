@@ -33,6 +33,7 @@ type UsageRow struct {
 	ReasoningTokens   int64
 	TrafficClass      string
 	Status            string
+	Environment       string
 }
 
 // UsageSource is where the rows wait: the data database. A row is marked reported one by one after the control plane

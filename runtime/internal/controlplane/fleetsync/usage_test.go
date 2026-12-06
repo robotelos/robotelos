@@ -52,6 +52,25 @@ func TestARowOfAnAccountTheFleetDoesNotServeIsRefused(t *testing.T) {
 	}
 }
 
+func TestTheEnvironmentOfARowIsStoredAndAnUnknownOneIsRefused(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	prod := usageRow(tn.Account.ID, "t/1/1")
+	prod.Environment = "prod"
+	none := usageRow(tn.Account.ID, "t/1/2")
+	qa := usageRow(tn.Account.ID, "t/1/3")
+	qa.Environment = "qa"
+	committed, refused, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "e1", 1, []fleet.UsageRow{prod, none, qa})
+	if err != nil || !slices.Equal(committed, []string{"t/1/1", "t/1/2"}) || !slices.Equal(refused, []string{"t/1/3"}) {
+		t.Fatalf("committed %v, refused %v, err %v; want the unknown environment refused alone", committed, refused, err)
+	}
+	if got := platformtest.Value[string](s.Env, `SELECT environment FROM usage_inbox WHERE source_key = 't/1/1'`); got != "prod" {
+		t.Fatalf("environment %q, want prod", got)
+	}
+	if got := platformtest.Value[string](s.Env, `SELECT environment FROM usage_inbox WHERE source_key = 't/1/2'`); got != "" {
+		t.Fatalf("environment %q, want none", got)
+	}
+}
+
 func TestARowThatIsNotValidIsRefusedWithoutFailingTheBatch(t *testing.T) {
 	s, tn, fleetID, _, _ := sequencedFixture(t)
 	bad := usageRow(tn.Account.ID, "t/1/2")

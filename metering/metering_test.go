@@ -91,7 +91,7 @@ func TestTheCreditMeterAndFeatureAgreeWithEachOther(t *testing.T) {
 	if metering.CreditMeter.EventType != metering.EventType || metering.CreditMeter.ValueProperty != "$.credits" {
 		t.Fatalf("meter = %+v", metering.CreditMeter)
 	}
-	for _, g := range []string{"provider", "model", "traffic_class", "status", "member", "agent"} {
+	for _, g := range []string{"provider", "model", "traffic_class", "status", "member", "agent", "environment", "fleet"} {
 		if metering.CreditMeter.GroupBy[g] != "$."+g {
 			t.Errorf("group by %q = %q", g, metering.CreditMeter.GroupBy[g])
 		}

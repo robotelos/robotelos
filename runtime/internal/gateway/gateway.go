@@ -91,7 +91,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		g.closePools()
 		return nil, err
 	}
-	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger)
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
 
 	g.notifier = postgres.NewListener(cfg.DatabaseURL)
 	g.store = postgres.New(appDB, cfg.devStore.storeOptions(logger,

@@ -118,6 +118,7 @@ type Meter interface {
 var (
 	CreditMeter = MeterDef{Slug: MeterCredit, Name: "AI credits", EventType: EventType, ValueProperty: "$.credits", GroupBy: map[string]string{
 		"provider": "$.provider", "model": "$.model", "traffic_class": "$.traffic_class", "status": "$.status", "member": "$.member", "agent": "$.agent",
+		"environment": "$.environment", "fleet": "$.fleet",
 	}}
 	CreditFeature = FeatureDef{Key: FeatureCredits, Name: "AI credits", MeterSlug: MeterCredit}
 )

@@ -15,11 +15,13 @@ func valid() Row {
 
 func TestARowThatCannotBeAttributedIsRefusedBeforeAnyWrite(t *testing.T) {
 	for name, mut := range map[string]func(*Row){
-		"no source key": func(r *Row) { r.SourceKey = "" },
-		"no account":    func(r *Row) { r.AccountID = "" },
-		"no time":       func(r *Row) { r.OccurredAt = time.Time{} },
-		"no provider":   func(r *Row) { r.Provider = "" },
-		"no model":      func(r *Row) { r.Model = "" },
+		"no source key":          func(r *Row) { r.SourceKey = "" },
+		"no account":             func(r *Row) { r.AccountID = "" },
+		"no time":                func(r *Row) { r.OccurredAt = time.Time{} },
+		"no provider":            func(r *Row) { r.Provider = "" },
+		"no model":               func(r *Row) { r.Model = "" },
+		"an unknown environment": func(r *Row) { r.Environment = "qa" },
+		"the local environment":  func(r *Row) { r.Environment = "local" },
 	} {
 		r := valid()
 		mut(&r)
@@ -29,6 +31,16 @@ func TestARowThatCannotBeAttributedIsRefusedBeforeAnyWrite(t *testing.T) {
 	}
 	if err := valid().validate(); err != nil {
 		t.Errorf("a complete row was refused: %v", err)
+	}
+}
+
+func TestAKnownEnvironmentOrNoneIsAccepted(t *testing.T) {
+	for _, env := range []string{"", EnvDev, EnvStg, EnvProd} {
+		r := valid()
+		r.Environment = env
+		if err := r.validate(); err != nil {
+			t.Errorf("environment %q refused: %v", env, err)
+		}
 	}
 }
 

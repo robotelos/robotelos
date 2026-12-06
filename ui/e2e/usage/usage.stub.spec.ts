@@ -28,6 +28,15 @@ test("a role with usage.read sees the entry, and the page shows used, left and t
   await expect(rows.nth(0)).toContainText("300");
   await expect(rows.nth(1)).toContainText("Testing");
   await expect(rows.nth(1)).toContainText("200");
+  // Where the credits ran: by environment (with the unreported ones named) and by fleet, largest first.
+  const byEnv = page.getByTestId("usage-by-environment-row");
+  await expect(byEnv).toHaveCount(3);
+  await expect(byEnv.nth(0)).toContainText("prod");
+  await expect(byEnv.nth(0)).toContainText("400");
+  await expect(byEnv.nth(2)).toContainText("Not reported");
+  const byFleet = page.getByTestId("usage-by-fleet-row");
+  await expect(byFleet).toHaveCount(2);
+  await expect(byFleet.nth(0)).toContainText("prod-eu");
 });
 
 test("a role without usage.read has no Usage entry in the menu", async ({ page }, testInfo) => {
