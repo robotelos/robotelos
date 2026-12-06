@@ -80,32 +80,43 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	queuedEvent := event
 	queuedEvent.Seq = 2
 	budget := 2 * eventSize(event)
-	srv, err := New(limitCfg(func(c *Config) {
+	rig := newFeedRig(t, func(c *Config) {
 		c.FeedQueueBytes, c.ConnectionQueueBytes = budget, budget
-	}))
+	})
+	creator := rig.dial(Principal{ID: "par_a", Account: "acct"})
+	convID := rig.conversation(creator)
+	f, err := rig.srv.acquireFeed(convID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(srv.Close)
+	defer rig.srv.releaseFeed(f)
+	waitFor(t, time.Second, "the conversation feed to load its member projection", func() bool {
+		return f.isMember("par_a")
+	})
+	f.mu.Lock()
+	feedPos := f.pos
+	f.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	conn := &blockedQueueConn{entered: make(chan struct{})}
-	se := &session{s: srv, conn: conn, p: Principal{ID: "par_a", Account: "acct"}, ctx: ctx}
-	sub := newSubscription(se, "conv_one", 0, true)
-	sub.live, sub.qtail = true, 0
-	if !sub.offer([]store.StoredEvent{event}, true) {
-		t.Fatal("event was refused before reaching the connection budget")
-	}
-	done := make(chan bool, 1)
-	go func() { done <- sub.drain(ctx) }()
+	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_a", Account: "acct"}, ctx: ctx}
+	sub := newSubscription(se, convID, feedPos, true)
+	sub.sentUpToDate = true
+	done := make(chan struct{})
+	go func() {
+		sub.run(ctx)
+		close(done)
+	}()
+	waitFor(t, time.Second, "the subscription to join its live feed", func() bool { return sub.isLive() })
+	event.Seq = feedPos + 1
+	queuedEvent.Seq = feedPos + 2
+	f.distribute([]store.StoredEvent{event}, true)
 	select {
 	case <-conn.entered:
 	case <-time.After(time.Second):
 		t.Fatal("subscription did not enter the blocked send")
 	}
-	if !sub.offer([]store.StoredEvent{queuedEvent}, true) {
-		t.Fatal("a second event did not queue behind the in-flight send")
-	}
+	f.distribute([]store.StoredEvent{queuedEvent}, true)
 	if got := se.deliveryQueueBytes.Load(); got != int64(budget) {
 		t.Fatalf("charged bytes while a batch is queued and one is in-flight = %d, want %d", got, budget)
 	}
@@ -113,13 +124,9 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("blocked send did not stop after session cancellation")
+		t.Fatal("subscription run did not stop after session cancellation")
 	}
-	if got := se.deliveryQueueBytes.Load(); got != int64(eventSize(queuedEvent)) {
-		t.Fatalf("charged bytes after failed send = %d, want the queued batch charge %d", got, eventSize(queuedEvent))
-	}
-	sub.discardQueued()
 	if got := se.deliveryQueueBytes.Load(); got != 0 {
-		t.Fatalf("charged bytes after subscription cleanup = %d, want 0", got)
+		t.Fatalf("charged bytes after subscription run cleanup = %d, want 0", got)
 	}
 }
