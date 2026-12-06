@@ -96,6 +96,7 @@ components:
       - runtime/internal/capabilities
       - runtime/internal/compose
       - runtime/internal/conversations
+      - runtime/internal/a2abinding
       - runtime/internal/execution
       - runtime/internal/inspect
       - runtime/internal/interaction

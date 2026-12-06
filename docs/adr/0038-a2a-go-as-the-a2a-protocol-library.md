@@ -22,6 +22,14 @@ Robotelos wants A2A for task-based agents ([plan](../architecture/a2a-migration-
 7. **Streaming and re-attach run on the conversation journal, not on a2a-go's queues.** `SendStreamingMessage` and `SubscribeToTask` follow the task's conversation journal in PostgreSQL from a cursor, woken by the same commit `NOTIFY` that MCoP streams use (`runtime/internal/conversations/postgres`), and translate journal events into A2A status and artifact events. Any gateway or engine node can serve any stream, and a stream that ends can be resumed on another node. The executor only starts work and follows the ledger; it holds no state that another node needs.
 8. **No Centrifugo for A2A delivery.** It would add a second delivery path next to the journal, with weaker guarantees (see Alternatives). Revisit only if A2A needs fan-out to very many browser or mobile viewers of one task.
 
+## Merge conditions: results so far (2026-12-05, branch `feat/a2a-binding`)
+
+- `pwsh scripts/dependency-licenses.ps1`: all dependency licenses are on the allowed list.
+- `go mod tidy`: adds `github.com/a2aproject/a2a-go/v2 v2.9.0` and `golang.org/x/mod v0.42.0` (indirect); no existing module is downgraded.
+- `go test -race` of `runtime/internal/a2abinding` and `internal/architecture`, and `golangci-lint` on both: pass. `make check` was not run.
+- The import guard of decision 2 exists: `internal/architecture/a2a_import_test.go`.
+- This ADR is still Proposed; the branch must not merge before the owner accepts it.
+
 ## Consequences
 
 - Wire types, JSON-RPC, REST, gRPC framing, SSE and card caching are not written here.

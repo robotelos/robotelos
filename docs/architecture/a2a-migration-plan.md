@@ -1,6 +1,6 @@
 # A2A plan: task-based agents over A2A 1.0, built on a2a-go
 
-> Status: TARGET | 2026-12-05 | Plan only, nothing built or run. Read: `masaic-saas` (`apps/agent-runtime/src/mastra/a2a`, `.../auth`, `packages/ext-agent-a2a`, `packages/sdk`, `docs/a2a-api-access.md`); here `protocol-v1-proposal.md` section 16, `protocol-slices.md`, ADR 0009, 0011, 0023, 0026, 0036, `db/migrations/20261113130000_goals_and_engine.sql`, `runtime/internal/mcpapi/prompts.go`. External, read through web pages on 2026-12-05: the A2A specification 1.0.0 (a2a-protocol.org, verbatim to section 11.3, later sections only as page summaries; no release date stated), `a2aproject/a2a-go` v2.9.0 (2026-11-17): README, `go.mod`, `STABILITY.md`, `CHANGELOG.md`, GitHub tags and releases, and a scratch module outside the repository that built `a2a`, `a2aclient`, `a2asrv` and `a2agrpc/v1` with Go 1.27.4 (nothing from it is committed); the ADK Go A2A quickstart. masaic-saas prompt contract for D6: `a2a-prompt-contract.ts`, `a2a-message-params.ts`, `prompt-structured-output.ts`, `agent-card.ts` (read, not run). Genkit Go: no A2A support found by search; not confirmed in its repository.
+> Status: TARGET | 2026-12-05 | Plan; M1 is partly built (see its status line), the rest is not. Read: the earlier TypeScript SaaS product (`apps/agent-runtime/src/mastra/a2a`, `.../auth`, `packages/ext-agent-a2a`, `packages/sdk`, `docs/a2a-api-access.md`); here `protocol-v1-proposal.md` section 16, `protocol-slices.md`, ADR 0009, 0011, 0023, 0026, 0036, `db/migrations/20261113130000_goals_and_engine.sql`, `runtime/internal/mcpapi/prompts.go`. External, read through web pages on 2026-12-05: the A2A specification 1.0.0 (a2a-protocol.org, verbatim to section 11.3, later sections only as page summaries; no release date stated), `a2aproject/a2a-go` v2.9.0 (2026-11-17): README, `go.mod`, `STABILITY.md`, `CHANGELOG.md`, GitHub tags and releases, and a scratch module outside the repository that built `a2a`, `a2aclient`, `a2asrv` and `a2agrpc/v1` with Go 1.27.4 (nothing from it is committed); the ADK Go A2A quickstart. The prompt contract of the earlier SaaS product for D6: `a2a-prompt-contract.ts`, `a2a-message-params.ts`, `prompt-structured-output.ts`, `agent-card.ts` (read, not run). Genkit Go: no A2A support found by search; not confirmed in its repository.
 
 ## 1. Purpose and scope
 
@@ -56,7 +56,7 @@ A2A is a second way in, for agents that are **task-based**, not conversational: 
 | D3 | Served by the data plane only | Yes, with the card and directory read from the release store (ADR 0011, 0023) |
 | D4 | `a2a-go` as dependency | Yes, with conditions. Section 5.1 and [ADR 0038](../adr/0038-a2a-go-as-the-a2a-protocol-library.md) (Proposed) |
 | D5 | A task call has no conversation | A `direct` conversation with the addressed agent, created per call; its id is the `contextId`. [ADR 0039](../adr/0039-a2a-task-calls-use-a-direct-conversation.md) (Proposed). No new kind, no nullable column |
-| D6 | Where an A2A call's input arguments and output schema come from | The agent's pinned prompt version, as in masaic-saas. Answer in section 5.2 |
+| D6 | Where an A2A call's input arguments and output schema come from | The agent's pinned prompt version, as in the earlier SaaS product. Answer in section 5.2 |
 | D7 | Meaning of `tenant` | Accept and ignore if it equals the caller's account; refuse with `TaskNotFoundError`-style opacity otherwise |
 
 ### 5.1 D4: a2a-go (verified 2026-12-05)
@@ -73,14 +73,14 @@ A2A is a second way in, for agents that are **task-based**, not conversational: 
 
 Conditions: (1) put the binding in its own package outside `protocol/`, `server/`, `client/`; only that package imports a2a-go. (2) Record the dependency in an ADR with the pinned version. (3) Run `pwsh scripts/dependency-licenses.ps1` and `make check` with the dependency added before M1 merges. (4) Do not use a2a-go's task store as the source of truth; the engine's ledger is (section 4).
 
-### 5.2 D6: prompt contract for input and output (from masaic-saas)
+### 5.2 D6: prompt contract for input and output (from the earlier SaaS product)
 
-How masaic-saas does it, read in code:
+How the earlier SaaS product does it, read in code:
 
 - An agent version points at a **prompt version**. The prompt declares `args` (name, description, required) and an output contract: `outputMode` (`text`, `object`, `array`, `enum`), `outputSchema`, `outputEnumValues`, `outputStrict`.
 - **Input.** A call carries arguments as a `data` part (an object is merged; a non-object needs `metadata.name`) and in `Message.metadata`, which wins. Text parts are the user turn. File parts and unknown parts are not delivered and are reported, never silently dropped. Keys that could reach the prototype are refused and internal-only keys are stripped, because the arguments cross a trust boundary. A required argument that is missing or blank, and an object value that the template would print as `[object Object]`, are refused with JSON-RPC -32602 **before** a task row exists and before any model call.
 - **Output.** The schema becomes a validator; an array or enum answer is wrapped in an object (`items`, `value`) so the contract is always validated as an object. A non-conforming answer is a typed error, not a completed task. The answer travels as a text part plus a `data` part.
-- **Card.** `inputModes` gains `application/json` when the prompt has arguments; `outputModes` is `application/json` instead of text when the output mode is not `text`; one card extension (`https://masaic.ai/a2a/ext/prompt-arguments/v1`) lists the arguments, the output mode, the schema and the wrapping field. The card never contains the template text, which is tenant content. The extension is `required` exactly when an argument is.
+- **Card.** `inputModes` gains `application/json` when the prompt has arguments; `outputModes` is `application/json` instead of text when the output mode is not `text`; one card extension (`https://robotelos.dev/a2a/ext/prompt-arguments/v1` (the earlier product used its own host)) lists the arguments, the output mode, the schema and the wrapping field. The card never contains the template text, which is tenant content. The extension is `required` exactly when an argument is.
 
 What Robotelos has: the stored contract, the save-time check and the release fields (`PromptRef.Args`, `PromptRef.Output`); no run-time rendering or validation was found.
 
@@ -101,6 +101,7 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
 
 ### M1: card and discovery
 - Card from a release for a `public` agent: arguments and output contract as an extension in `capabilities.extensions` (D6), `defaultInputModes` and `defaultOutputModes` from them, skills from capabilities, `defaultOutputModes` including `application/json` when the output mode is object or array, `supportedInterfaces` for the bindings served. Card signing through a2a-go if it provides it, else a small Go package for JWS and JCS.
+- Status (branch `feat/a2a-binding`, not merged): built are the package `runtime/internal/a2abinding` (card, the extension, a JSON-RPC route that refuses every operation, `Directory` interface, `Binding.Middleware` in the shape of `serve.Config.Middleware`) and the import guard. Not built: card signing and the tampered-signature check, validation against the 1.0 schema, a `Directory` over the release store (with the `public` / `internal` rule), and the mount in the gateway.
 - Acceptance: public agent served; `internal` and other-account agents give the same not-found; a tampered signature fails verification; card validates against the 1.0 schema.
 
 ### M2a: prompt contract at run time (engine, no A2A yet)
@@ -126,7 +127,7 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
 
 ## 7. Verification
 
-- Per milestone: `go test` for the changed packages, then `make check` (needs a container engine or `MASAIC_TEST_DATABASE_URL`).
+- Per milestone: `go test` for the changed packages, then `make check` (needs a container engine or `ROBOTELOS_TEST_DATABASE_URL`).
 - Interop: run the official A2A client (a2a-go `a2aclient`, and the JS SDK once) against M2 and M3. The saas tests `a2a-router.e2e.test.ts` and `a2a-mastra-interop.test.ts` are sources for cases, not code to port.
 - Do not claim exactly-once. Assert idempotency, fencing and `UNKNOWN` handling at the binding boundary.
 

@@ -150,7 +150,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) | TARGET | Specification of the Robotelos Conversation Protocol v1 |
 | [protocol-slices.md](architecture/protocol-slices.md) | IMPLEMENTED | Which protocol slices are built, and the backlog |
-| [a2a-migration-plan.md](architecture/a2a-migration-plan.md) | TARGET | Plan to bring A2A from masaic-saas into Robotelos (slice 10) |
+| [a2a-migration-plan.md](architecture/a2a-migration-plan.md) | TARGET | Plan to bring A2A from the earlier SaaS product into Robotelos (slice 10) |
 | [protocol-slice-multimodal.md](architecture/protocol-slice-multimodal.md) | TARGET | Ephemeral progress, presence and option obligations (P1 to P4 built) |
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
