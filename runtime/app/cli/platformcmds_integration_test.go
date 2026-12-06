@@ -515,18 +515,20 @@ func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
 	t.Cleanup(web.Close)
 	h.web = web.URL
 
-	out, err := h.run(owner, "mcp-server create "+acct+" --name mock --url "+h.s.McpMock.URL+"/mcp --environment dev --transport streamable_http --auth-type api_key -o json")
+	doc := writeRaw(t, "mcp.yaml", mcpServerDoc("mock", "api_key", [2]string{"dev", h.s.McpMock.URL + "/mcp"}))
+	out, err := h.runArgs(owner, "apply", "-f", doc, "--account", acct, "-o", "json")
 	if err != nil {
-		t.Fatalf("mcp-server create: %v\n%s", err, out)
+		t.Fatalf("apply McpServer: %v\n%s", err, out)
 	}
-	var created struct {
+	var applied []struct {
 		ID           string   `json:"id"`
 		Version      int      `json:"version"`
 		Environments []string `json:"environments"`
 	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.Version != 1 || len(created.Environments) != 1 || created.Environments[0] != "dev" {
+	if err := json.Unmarshal([]byte(out), &applied); err != nil || len(applied) == 0 || applied[0].ID == "" || applied[0].Version != 1 || len(applied[0].Environments) != 1 || applied[0].Environments[0] != "dev" {
 		t.Fatalf("created = %s (%v)", out, err)
 	}
+	created := applied[0]
 	bindingJSON, err := h.run(owner, "mcp-server binding show "+acct+" "+created.ID+" -o json")
 	var binding struct {
 		SecretRef string `json:"secretRef"`
@@ -893,16 +895,7 @@ func TestApplyingASkillResolvesToolsByNameAndKeepsThemAfterTheServerIsArchived(t
 	tn := h.s.NewTenant()
 	acct, owner := tn.Account.ID, tn.Owner.UserID
 
-	out, err := h.run(owner, "mcp-server create "+acct+" --name mock --url "+h.s.McpMock.URL+"/mcp --environment dev --transport streamable_http --auth-type none -o json")
-	if err != nil {
-		t.Fatalf("mcp-server create: %v\n%s", err, out)
-	}
-	var server struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(out), &server); err != nil || server.ID == "" {
-		t.Fatalf("server = %s (%v)", out, err)
-	}
+	server := struct{ ID string }{ID: h.applyMcpServerID(owner, acct, mcpServerDoc("mock", "none", [2]string{"dev", h.s.McpMock.URL + "/mcp"}))}
 	// A tool that was never synced is refused before anything is written.
 	doc := skillDoc("caller", "", "", "Call tools", "  tools:\n    - {server: mock, tool: echo}\n")
 	if _, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", doc), "--account", acct); err == nil || !strings.Contains(err.Error(), "sync-tools") {

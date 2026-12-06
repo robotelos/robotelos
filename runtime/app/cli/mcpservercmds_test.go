@@ -85,7 +85,10 @@ func storedMcpBinding(serverID, environment string) *controlplanev1.McpBinding {
 	}
 }
 
-func (f *fakeMcpServers) ListMcpBindings(_ context.Context, r *controlplanev1.ListMcpBindingsRequest) (*controlplanev1.ListMcpBindingsResponse, error) {
+func (f *fakeMcpServers) ListMcpBindings(ctx context.Context, r *controlplanev1.ListMcpBindingsRequest) (*controlplanev1.ListMcpBindingsResponse, error) {
+	if f.hook != nil {
+		return f.hook.ListMcpBindings(ctx, r)
+	}
 	f.record("ListMcpBindings:" + r.GetAccountId() + "/" + r.GetServerId())
 	return &controlplanev1.ListMcpBindingsResponse{Bindings: []*controlplanev1.McpBinding{storedMcpBinding(r.GetServerId(), "dev")}}, nil
 }
@@ -95,7 +98,10 @@ func (f *fakeMcpServers) GetMcpBinding(_ context.Context, r *controlplanev1.GetM
 	return storedMcpBinding(r.GetServerId(), r.GetEnvironment()), nil
 }
 
-func (f *fakeMcpServers) CreateMcpBinding(_ context.Context, r *controlplanev1.CreateMcpBindingRequest) (*controlplanev1.McpBinding, error) {
+func (f *fakeMcpServers) CreateMcpBinding(ctx context.Context, r *controlplanev1.CreateMcpBindingRequest) (*controlplanev1.McpBinding, error) {
+	if f.hook != nil {
+		return f.hook.CreateMcpBinding(ctx, r)
+	}
 	f.record("CreateMcpBinding:" + r.GetAccountId() + "/" + r.GetServerId() + "/" + r.GetBinding().GetEnvironment())
 	f.mu.Lock()
 	f.binding = r.GetBinding()
@@ -126,12 +132,18 @@ func (f *fakeMcpServers) ListMcpServers(ctx context.Context, r *controlplanev1.L
 	return &controlplanev1.ListMcpServersResponse{Servers: []*controlplanev1.McpServer{storedMcpServer("s1")}}, nil
 }
 
-func (f *fakeMcpServers) GetMcpServer(_ context.Context, r *controlplanev1.GetMcpServerRequest) (*controlplanev1.McpServer, error) {
+func (f *fakeMcpServers) GetMcpServer(ctx context.Context, r *controlplanev1.GetMcpServerRequest) (*controlplanev1.McpServer, error) {
+	if f.hook != nil {
+		return f.hook.GetMcpServer(ctx, r)
+	}
 	f.record("GetMcpServer:" + r.GetAccountId() + "/" + r.GetServerId())
 	return storedMcpServer(r.GetServerId()), nil
 }
 
-func (f *fakeMcpServers) CreateMcpServer(_ context.Context, r *controlplanev1.CreateMcpServerRequest) (*controlplanev1.McpServer, error) {
+func (f *fakeMcpServers) CreateMcpServer(ctx context.Context, r *controlplanev1.CreateMcpServerRequest) (*controlplanev1.McpServer, error) {
+	if f.hook != nil {
+		return f.hook.CreateMcpServer(ctx, r)
+	}
 	f.record("CreateMcpServer:" + r.GetAccountId())
 	f.change(r.GetSpec(), nil, false)
 	f.mu.Lock()
@@ -140,7 +152,10 @@ func (f *fakeMcpServers) CreateMcpServer(_ context.Context, r *controlplanev1.Cr
 	return storedMcpServer("s-new"), nil
 }
 
-func (f *fakeMcpServers) UpdateMcpServer(_ context.Context, r *controlplanev1.UpdateMcpServerRequest) (*controlplanev1.McpServer, error) {
+func (f *fakeMcpServers) UpdateMcpServer(ctx context.Context, r *controlplanev1.UpdateMcpServerRequest) (*controlplanev1.McpServer, error) {
+	if f.hook != nil {
+		return f.hook.UpdateMcpServer(ctx, r)
+	}
 	f.record("UpdateMcpServer:" + r.GetAccountId() + "/" + r.GetServerId())
 	f.change(r.GetSpec(), r.ExpectedVersion, r.GetForce())
 	return storedMcpServer(r.GetServerId()), nil
@@ -209,7 +224,7 @@ func (f *fakeMcpServers) CreateMcpBindingCredentialLink(_ context.Context, r *co
 
 func TestTheMcpServerCommandsAreTheOnesTheRegistryNames(t *testing.T) {
 	want := map[string]string{
-		"McpServers/ListMcpServers": "mcp-server list", "McpServers/GetMcpServer": "mcp-server show", "McpServers/CreateMcpServer": "mcp-server create",
+		"McpServers/ListMcpServers": "mcp-server list", "McpServers/GetMcpServer": "mcp-server show", "McpServers/CreateMcpServer": "apply McpServer",
 		"McpServers/UpdateMcpServer": "mcp-server update", "McpServers/ArchiveMcpServer": "mcp-server archive", "McpServers/UnarchiveMcpServer": "mcp-server unarchive",
 		"McpServers/DeleteMcpServer": "mcp-server delete", "McpServers/SyncMcpServerTools": "mcp-server sync-tools", "McpServers/CheckMcpServerHealth": "mcp-server check-health",
 		"McpServers/ListMcpTools": "mcp-tool list", "McpServers/GetMcpTool": "mcp-tool show", "McpServers/CallMcpTool": "mcp-tool call",
@@ -226,14 +241,12 @@ func TestTheMcpServerCommandsAreTheOnesTheRegistryNames(t *testing.T) {
 
 func TestEveryMcpServerCommandCallsItsOwnRPC(t *testing.T) {
 	e := newCLIEnv(t)
-	create := []string{"mcp-server", "create", "a1", "--name", "weather", "--url", "https://x.test/mcp", "--all-environments"}
 	for rpc, c := range map[string]struct {
 		args []string
 		want string
 	}{
 		"ListMcpServers":                 {[]string{"mcp-server", "list", "a1", "--include-archived"}, "ListMcpServers:a1/true"},
 		"GetMcpServer":                   {[]string{"mcp-server", "show", "a1", "s1"}, "GetMcpServer:a1/s1"},
-		"CreateMcpServer":                {create, "CreateMcpServer:a1"},
 		"ArchiveMcpServer":               {[]string{"mcp-server", "archive", "a1", "s1", "--expected-version", "2"}, "ArchiveMcpServer:a1/s1"},
 		"UnarchiveMcpServer":             {[]string{"mcp-server", "unarchive", "a1", "s1", "--force"}, "UnarchiveMcpServer:a1/s1"},
 		"DeleteMcpServer":                {[]string{"mcp-server", "delete", "a1", "s1", "--yes", "--force"}, "DeleteMcpServer:a1/s1"},
@@ -308,35 +321,13 @@ func TestAMcpServerChangeNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) 
 	}
 }
 
-func TestCreateMcpServerSendsEveryFlagAndHasNoWayToTakeACredential(t *testing.T) {
+func TestMcpServerHasNoWayToTakeACredential(t *testing.T) {
 	e := newCLIEnv(t)
-	args := []string{
-		"mcp-server", "create", "a1", "--name", "weather", "--title", "W", "--description", "d", "--url", "https://x.test/mcp", "--environment", "stg", "--transport", "streamable_http",
-		"--auth-type", "basic_auth", "--auth-config", "username=u", "--forward-user-token", "true",
-	}
-	if _, stderr, err := e.run(args...); err != nil {
-		t.Fatalf("create: %v (%s)", err, stderr)
-	}
-	_, spec := e.mcp.snapshot()
-	if spec == nil || spec.GetName() != "weather" || spec.GetTitle() != "W" || spec.GetDescription() != "d" ||
-		spec.GetTransport() != "streamable_http" || spec.GetAuthType() != "basic_auth" || spec.GetAuthConfig()["username"] != "u" || !spec.GetForwardUserToken() {
-		t.Fatalf("spec = %v", spec)
-	}
-	if b := e.mcp.binding; b == nil || b.GetUrl() != "https://x.test/mcp" || b.GetEnvironment() != "stg" {
-		t.Fatalf("first binding = %v", b)
-	}
-	e.mcp.reset()
-	if _, stderr, err := e.run("mcp-server", "create", "a1", "--name", "n", "--url", "https://x.test/mcp", "--all-environments"); err != nil {
-		t.Fatalf("create for all environments: %v (%s)", err, stderr)
-	}
-	if b := e.mcp.binding; b == nil || b.GetEnvironment() != "all" {
-		t.Fatalf("the default binding sent = %v", b)
-	}
 	// Neither a flag with the value nor a source for it: the value goes to the intake with `mcp-server binding set-credential`.
 	for _, flag := range []string{"--secret", "--secret-env", "--secret-file", "--credential", "--credential-env", "--api-key", "--password"} {
 		e.mcp.reset()
-		if _, _, err := e.run("mcp-server", "create", "a1", "--name", "n", flag, "sk-in-history"); err == nil {
-			t.Errorf("mcp-server create accepted %s", flag)
+		if _, _, err := e.run("mcp-server", "update", "a1", "s1", flag, "sk-in-history"); err == nil {
+			t.Errorf("mcp-server update accepted %s", flag)
 		}
 		if got, _ := e.mcp.snapshot(); len(got) != 0 {
 			t.Errorf("a refused command reached the API: %v", got)
@@ -374,15 +365,9 @@ func TestMcpServerUsageErrorsReachNoRPC(t *testing.T) {
 		{"mcp-server", "delete", "a1", "s1"},
 		{"mcp-server", "list"},
 		{"mcp-server", "show", "a1"},
-		{"mcp-server", "create", "a1"},
-		{"mcp-server", "create", "a1", "--url", "https://x.test", "--environment", "dev"},
-		{"mcp-server", "create", "a1", "--name", "n", "--environment", "stg"},
-		{"mcp-server", "create", "a1", "--name", "n", "--url", "https://x.test"},
-		{"mcp-server", "create", "a1", "--name", "n", "--url", "https://x.test", "--environment", "dev", "--all-environments"},
-		{"mcp-server", "create", "a1", "--name", "n", "--url", "https://x.test", "--all-environments", "--environment", "dev"},
 		{"mcp-server", "binding", "create", "a1", "s1", "--url", "https://x.test"},
-		{"mcp-server", "create", "a1", "--name", "n", "--auth-config", "no-equals"},
-		{"mcp-server", "create", "a1", "--name", "n", "--forward-user-token", "maybe"},
+		{"mcp-server", "update", "a1", "s1", "--auth-config", "no-equals"},
+		{"mcp-server", "update", "a1", "s1", "--forward-user-token", "maybe"},
 		{"mcp-server", "update", "a1"},
 		{"mcp-server", "binding", "credential-link", "a1"},
 		{"mcp-server", "binding", "create", "a1", "s1"},

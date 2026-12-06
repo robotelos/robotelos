@@ -41,6 +41,8 @@ import (
 type applyResult struct {
 	line    string
 	message proto.Message
+	// more are further messages of the same resource, printed after message by -o json.
+	more []proto.Message
 }
 
 type applier func(ctx context.Context, c platformClients, account string) (applyResult, error)
@@ -51,6 +53,7 @@ var applyBuilders = map[string]func(path string, raw []byte) (applier, error){
 	"AgentRelease": buildApplyAgentRelease,
 	"AgentRollout": buildApplyAgentRollout,
 	"Evaluation":   buildApplyEvaluation,
+	"McpServer":    buildApplyMcpServer,
 	"Environment":  buildApplyEnvironment,
 	"Model":        buildApplyModel,
 	"Prompt":       buildApplyPrompt,
@@ -121,6 +124,7 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 					return fmt.Errorf("%s (%s %d of %d): %w", docs[i].label, docs[i].kind, i+1, len(appliers), err)
 				}
 				messages = append(messages, r.message)
+				messages = append(messages, r.more...)
 				if format != "json" {
 					if _, err := fmt.Fprintln(stdout, r.line); err != nil {
 						return err
