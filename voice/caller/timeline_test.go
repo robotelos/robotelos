@@ -223,3 +223,44 @@ func TestTheTimelineRouteRefusesWhatItShould(t *testing.T) {
 		}
 	}
 }
+
+func TestTheServedTimelineMarksWhereTheAgentPausedAndResumed(t *testing.T) {
+	p := &heardPerson{speak: 100 * time.Millisecond}
+	c, call := startHeard(t, p, 0)
+	joined := time.Now()
+	srv := httptest.NewServer(c.Handler("secret"))
+	t.Cleanup(srv.Close)
+	path := "/v1/calls/" + call.ID + "/timeline"
+
+	// The person makes a sound; the agent stops in the middle of it and speaks again later.
+	if _, err := call.Say(t.Context(), "", "", 0, caller.Noise(100*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	var sound caller.Timeline
+	if status, body := get(t, srv, path, "secret"); status != http.StatusOK || json.Unmarshal([]byte(body), &sound) != nil || len(sound.Sounds) != 1 {
+		t.Fatalf("the sound: %d %s", status, body)
+	}
+	s := sound.Sounds[0]
+	mid := time.Duration((s.StartMS+s.EndMS)/2) * time.Millisecond
+	after := time.Duration(s.EndMS+50) * time.Millisecond
+	p.hear(joined.Add(2*time.Millisecond), joined.Add(mid))
+	p.hear(joined.Add(after), joined.Add(after+50*time.Millisecond))
+	time.Sleep(after + 200*time.Millisecond) // both stretches lie in the past, so the timeline settles
+
+	status, body := get(t, srv, path, "secret")
+	var got caller.Timeline
+	if err := json.Unmarshal([]byte(body), &got); err != nil || status != http.StatusOK {
+		t.Fatalf("%d %s %v", status, body, err)
+	}
+	if len(got.Markers) != 2 || got.Markers[0].Kind != caller.MarkerPause || got.Markers[1].Kind != caller.MarkerResume {
+		t.Fatalf("markers = %+v in %s", got.Markers, body)
+	}
+	for _, m := range got.Markers {
+		if !m.Derived {
+			t.Errorf("marker %+v is not labelled derived", m)
+		}
+	}
+	if !strings.Contains(body, `"markers":[{"kind":"pause"`) {
+		t.Errorf("the pause marker is missing from the JSON: %s", body)
+	}
+}
