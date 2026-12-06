@@ -351,3 +351,31 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+### SSE owner routing (issue #151, R4)
+
+The UI proxy sends both requests to the gateway Service. A Service can select
+different gateway pods for the stream and RPC, while subscriptions and
+negotiated state live in the process that opened the stream. Routed gateways
+include their StatefulSet pod name in the opaque connection ID. A gateway
+receiving an RPC authenticates the request and resolves the owner to its
+stable address on the headless peer Service. The owner authenticates the
+forwarded request and checks the full connection ID against its live registry.
+The single-hop peer endpoint declines requests naming any other owner.
+
+The route accepts only ordinals in the configured gateway workload, using the
+peer DNS domain and port from deployment configuration. The forwarding
+transport bypasses environment proxies and has no redirect handling. It
+copies only the authorization, identity, connection, content type and trace
+headers used by the binding. At most 128 relay requests are active per
+gateway. Request bodies use the existing message limit. The relay uses a
+2-second connect timeout, a 30-second peer request timeout and 10-second
+client body read and response write deadlines where supported. At the
+default message limit, 128 full request bodies account for 128 MiB of
+payload before allocation overhead. The limit is per process and shared
+among principals. Aggregate byte and tenant budgeting belongs to R5.
+
+When the owner disappears, its transport state ends. The client can reconnect
+through any replica and resume from its applied cursor. An in-progress command
+that already reached the protocol engine can still commit, including after
+the relay times out while waiting for a receipt. A retry of the
+same command ID and payload recovers the original receipt from the journal.
