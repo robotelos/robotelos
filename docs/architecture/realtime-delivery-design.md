@@ -601,3 +601,24 @@ recorded zero journal views per frame on main `c6a9a70` and one after this
 change at 1, 10 and 100 subscribers. This replaces stale membership with a
 constant read cost per frame. The memstore test does not measure PostgreSQL
 latency or durable wake-up latency under a flood.
+
+### 10.10 First production delivery-kernel boundary (issue #151, R6a)
+
+Connection queue admission and release now live in the internal package
+`protocol/internal/delivery/budget`, in the `ConnectionQueue` type. The protocol
+server owns the connection lifetime, creates the budget on first use, and
+reports accepted and released estimates to telemetry. The internal package
+owns only the concurrent byte limit and usage counter; it has no dependency on
+protocol policy, storage, transport or telemetry. A strict Depguard rule limits
+the extracted delivery-kernel packages to standard-library imports until a
+reviewed component needs an explicit additional dependency.
+
+The production dependency is one-way: `protocol/server` composes the internal
+budget. Callers must release each charge exactly once after the queued or
+in-flight send ends. The aggregate counter refuses underflow but cannot detect
+a duplicate release while other reservations remain outstanding. The parent
+connection queue remains shared by all subscriptions on that session. This is
+a first extracted resource-accounting component, not a claim that the full
+delivery kernel has been extracted. Feed/fan-out, subscription
+lifecycle, catch-up/recovery, writer scheduling, delivery-class ordering and
+prepared encoding remain in `protocol/server` and are separate R6a work.

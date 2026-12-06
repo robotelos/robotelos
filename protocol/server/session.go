@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/protocol/transport"
@@ -46,10 +47,11 @@ type session struct {
 	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
 	// because it reported that it cannot render them (or, on a strict server, said nothing).
 	textSurfaces atomic.Bool
-	// deliveryQueueBytes charges feed events while queued and until their transport send completes.
-	deliveryQueueBytes atomic.Int64
-	connID             string // names this connection in the presence table
-	clientKind         string
+	// queueBudget charges feed events while queued and until their transport send completes.
+	queueBudgetOnce sync.Once
+	queueBudget     *budget.ConnectionQueue
+	connID          string // names this connection in the presence table
+	clientKind      string
 }
 
 // ErrDraining is returned by Serve once Drain was called: the server takes no
@@ -137,25 +139,29 @@ func (se *session) reserveDeliveryQueueBytes(n int) bool {
 	if n <= 0 {
 		return true
 	}
-	limit := int64(se.s.connectionQueue)
-	for {
-		current := se.deliveryQueueBytes.Load()
-		if int64(n) > limit-current {
-			return false
-		}
-		if se.deliveryQueueBytes.CompareAndSwap(current, current+int64(n)) {
-			se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
-			return true
-		}
+	if !se.deliveryQueue().Reserve(n) {
+		return false
 	}
+	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
+	return true
 }
 
 func (se *session) releaseDeliveryQueueBytes(n int) {
 	if n <= 0 {
 		return
 	}
-	se.deliveryQueueBytes.Add(-int64(n))
+	if !se.deliveryQueue().Release(n) {
+		se.s.log.Error("live-feed queue accounting underflow", "connection", se.connID, "bytes", n)
+		return
+	}
 	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, -int64(n))
+}
+
+func (se *session) deliveryQueue() *budget.ConnectionQueue {
+	se.queueBudgetOnce.Do(func() {
+		se.queueBudget = budget.NewConnectionQueue(se.s.connectionQueue)
+	})
+	return se.queueBudget
 }
 
 func (se *session) reply(id string, result any, perr *protocol.Error) error {

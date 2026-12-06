@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package budget
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestConnectionQueueReservesUntilRelease(t *testing.T) {
+	q := NewConnectionQueue(10)
+	if !q.Reserve(6) || q.Used() != 6 {
+		t.Fatalf("reserve 6: used = %d", q.Used())
+	}
+	if q.Reserve(5) {
+		t.Fatal("reservation exceeding the connection budget succeeded")
+	}
+	if !q.Release(4) {
+		t.Fatal("valid release was refused")
+	}
+	if q.Used() != 2 {
+		t.Fatalf("used after release = %d, want 2", q.Used())
+	}
+	if !q.Reserve(8) || q.Used() != 10 {
+		t.Fatalf("reservation after release: used = %d, want 10", q.Used())
+	}
+}
+
+func TestConcurrentConnectionQueueReservationsStayWithinLimit(t *testing.T) {
+	const limit = 100
+	q := NewConnectionQueue(limit)
+	var wg sync.WaitGroup
+	var accepted atomic.Int32
+	for range 100 {
+		wg.Go(func() {
+			if q.Reserve(10) {
+				accepted.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if got := q.Used(); got != limit {
+		t.Fatalf("used after concurrent reservations = %d, want %d", got, limit)
+	}
+	if got := accepted.Load(); got != 10 {
+		t.Fatalf("accepted concurrent reservations = %d, want 10", got)
+	}
+	if !q.Release(limit) {
+		t.Fatal("valid final release was refused")
+	}
+	if got := q.Used(); got != 0 {
+		t.Fatalf("used after release = %d, want 0", got)
+	}
+}
+
+func TestConnectionQueueRefusesReleaseUnderflow(t *testing.T) {
+	q := NewConnectionQueue(10)
+	if q.Release(1) {
+		t.Fatal("release without a reservation succeeded")
+	}
+	if !q.Reserve(4) || q.Release(5) {
+		t.Fatal("release larger than the outstanding charge succeeded")
+	}
+	if got := q.Used(); got != 4 {
+		t.Fatalf("used after refused release = %d, want 4", got)
+	}
+}

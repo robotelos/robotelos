@@ -66,11 +66,11 @@ func TestSubscriptionsShareOneConnectionQueueBudget(t *testing.T) {
 	if secondLive {
 		t.Fatal("the over-budget subscription must fall back to journal pulling")
 	}
-	if got := se.deliveryQueueBytes.Load(); got != int64(budget) {
+	if got := se.deliveryQueue().Used(); got != int64(budget) {
 		t.Fatalf("charged bytes after over-budget fallback = %d, want %d", got, budget)
 	}
 	first.remove()
-	if got := se.deliveryQueueBytes.Load(); got != 0 {
+	if got := se.deliveryQueue().Used(); got != 0 {
 		t.Fatalf("charged bytes after the queued subscription is removed = %d, want 0", got)
 	}
 }
@@ -117,7 +117,7 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 		t.Fatal("subscription did not enter the blocked send")
 	}
 	f.distribute([]store.StoredEvent{queuedEvent}, true)
-	if got := se.deliveryQueueBytes.Load(); got != int64(budget) {
+	if got := se.deliveryQueue().Used(); got != int64(budget) {
 		t.Fatalf("charged bytes while a batch is queued and one is in-flight = %d, want %d", got, budget)
 	}
 	cancel()
@@ -126,7 +126,7 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("subscription run did not stop after session cancellation")
 	}
-	if got := se.deliveryQueueBytes.Load(); got != 0 {
+	if got := se.deliveryQueue().Used(); got != 0 {
 		t.Fatalf("charged bytes after subscription run cleanup = %d, want 0", got)
 	}
 }
