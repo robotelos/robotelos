@@ -163,7 +163,7 @@ asset_names() {
     for arch in amd64 arm64; do
       ext=tar.gz
       [ "$os" = windows ] && ext=zip
-      for base in robotelos robotelos-server; do
+      for base in robotelos robotelos-server robotelos-load; do
         echo "${base}_${v}_${os}_${arch}.$ext"
         echo "${base}_${v}_${os}_${arch}.$ext.sbom.json"
       done
@@ -208,7 +208,7 @@ release 1.2.3 true
 run robotelos/robotelos 1.2.3 "$commit"
 check "happy path: succeeds" 0 "$code" "$out"
 [ "$(count '^gh api --paginate')" = 1 ] && pass "happy: one release listing" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^gh api -H')" = 28 ] && pass "happy: 28 assets downloaded (12 archives, 12 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
+[ "$(count '^gh api -H')" = 40 ] && pass "happy: 40 assets downloaded (18 archives, 18 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
 has 'sha256sum -c checksums.txt' && pass "happy: sha256sum -c checksums.txt" || bad "calls: $(cat "$FAKE_LOG")"
 has "cosign verify-blob --bundle checksums.txt.sigstore.json $oidc --certificate-identity-regexp $id_regexp checksums.txt" && pass "happy: verify-blob of checksums.txt with the bundle" || bad "calls: $(grep verify-blob "$FAKE_LOG")"
 for img in $images; do

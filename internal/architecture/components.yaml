@@ -44,6 +44,9 @@ components:
   - name: protocol
     paths: [protocol]
     mayImport: [faultkit]
+  - name: load-main
+    paths: [protocol/cmd/robotelos-load]
+    mayImport: [protocol]
   - name: harness
     paths: [harness]
     mayImport: [api]
@@ -144,11 +147,12 @@ components:
     paths:
       - runtime/cmd/mcpmock
       - runtime/cmd/migrate
+      - runtime/internal/migratecmd
       - runtime/cmd/retention
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [db, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
@@ -180,6 +184,10 @@ exceptions:
   - from: fleet-agent-main
     to: internal/version
     reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: load-main
+    to: internal/version
+    reason: protocol/cmd/robotelos-load/run.go prints the build stamp for --version
     since: "2026-12-04"
   - from: operator-main
     to: internal/version

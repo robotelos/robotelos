@@ -296,7 +296,8 @@ func TestAnAnswerWithAChangeStillAsksBack(t *testing.T) {
 	const two = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Create two reminders"},"steps":[` +
 		`{"key":"remind","capability":"reminder.create","input":{"text":"call Anna","at":"2030-06-15T00:00:00"},"provenance":{"at":{"source":"default","confidence":0,"quote":""}}},` +
 		`{"key":"second","capability":"reminder.create","input":{"text":"call Bert","at":"2030-06-16T00:00:00"}}]}`
-	r := planDate(t, reminderOf(t, costly), "remind me", two)
+	// The check asks back a time nobody said: the request names the time of the second reminder (00:00).
+	r := planDate(t, reminderOf(t, costly), "remind me, and Bert at 00:00", two)
 	if len(r.o.Asks) != 1 {
 		t.Fatalf("asks %+v", r.o.Asks)
 	}
@@ -340,7 +341,8 @@ func TestAChangedDateBesideAnAnswerIsJudged(t *testing.T) {
 		{"no known day, cheap", unnamed, "2026-11-30T10:00:00", "unmarked", cheap},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := planDate(t, reminderOf(t, tc.catalog), "remind me tomorrow", tc.plan)
+			// The check asks back a time nobody said: the request names the 00:00 of the first and the 08:00 of the second reminder.
+			r := planDate(t, reminderOf(t, tc.catalog), "remind me tomorrow at 00:00 and Bert at 8", tc.plan)
 			rec, err := engine.AnswerObligation(r.ctx, r.appDB(), engine.ObligationAnswerRequest{
 				AccountID: r.account, ConversationID: r.conversation, TriggerEventID: "evt_a1", ObligationID: r.o.ID, Version: r.o.Version, By: r.starter,
 				Values:  map[string]json.RawMessage{"text": json.RawMessage(`"call Anna"`)},

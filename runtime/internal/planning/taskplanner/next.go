@@ -316,9 +316,6 @@ func planAsks(p PlanAnswer, cat Catalog, request string) []Ask {
 		slots := withoutBound(shared.check(s.Key, s.Capability, s.Provenance, ClassifySlotsFor(def, in, s.Provenance, request), fields, dayFields(def)), s.Bindings)
 		out = append(out, forStep(s.Key, Asks(s.Capability, slots, in))...)
 	}
-	if len(out) > MaxQuestions {
-		out = out[:MaxQuestions]
-	}
 	return out
 }
 

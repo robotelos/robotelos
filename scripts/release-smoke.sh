@@ -12,9 +12,9 @@
 # ghcr.io/robotelos/<image>@sha256:<64 hex>). gh, cosign, docker, tar and sha256sum are called by name.
 #
 # Checks:
-#   1. the draft release holds the 12 archives (robotelos_ and robotelos-server_ for linux, darwin, windows on amd64
+#   1. the draft release holds the 18 archives (robotelos_, robotelos-server_ and robotelos-load_ for linux, darwin, windows on amd64
 #      and arm64), one .sbom.json per archive, checksums.txt, checksums.txt.sigstore.json and the installers install.sh and
-#      install.ps1: 28 assets
+#      install.ps1: 40 assets
 #   2. the assets are downloaded into a fresh temporary directory (removed on exit; each by asset id, because a draft has
 #      no tag URL) and `sha256sum -c checksums.txt` passes
 #   3. cosign verify-blob --bundle of checksums.txt; cosign verify of each image digest; both with the identity of the
@@ -122,7 +122,7 @@ main() {
     for arch in amd64 arm64; do
       ext=tar.gz
       [ "$os" = windows ] && ext=zip
-      for base in robotelos robotelos-server; do
+      for base in robotelos robotelos-server robotelos-load; do
         a="${base}_${version}_${os}_${arch}.$ext"
         required+=("$a" "$a.sbom.json")
       done

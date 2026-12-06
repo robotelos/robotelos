@@ -133,3 +133,39 @@ func TestTheDecisionIsAPureFunctionOfTheAnswers(t *testing.T) {
 		t.Error("the answers must not be changed")
 	}
 }
+
+// A time the planner invented ends with a question and no bookable step; a time said in an answer is shown (RequestWithAnswers).
+func TestAnInventedTimeEndsWithAQuestionAndATimeSaidInAnAnswerIsShown(t *testing.T) {
+	_, remindDef := timeDefs()
+	cat, err := NewRegistry(remindDef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := raw(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"r","capability":"x.remind","input":{"l":"2026-11-18T19:54:00"},"provenance":{"l":{"source":"inferred","confidence":0.9}}}]}`)
+	d := NextPlanningFor([]json.RawMessage{plan}, cat, When{Request: RequestWithAnswers("Remind me on Wednesday", nil)})
+	if d.Kind != DecideClarify || !d.FromSlots || len(d.Asks) != 1 || d.Asks[0].Reason != AskConfirm || d.Asks[0].Field != "l" || d.Asks[0].Step != "r" {
+		t.Fatalf("an invented time was not asked back: %+v", d)
+	}
+	said := RequestWithAnswers("Remind me on Wednesday", []string{"at 19:54"})
+	if d := NextPlanningFor([]json.RawMessage{plan}, cat, When{Request: said}); d.Kind != DecidePlan {
+		t.Fatalf("a time said in an answer was asked again: %+v", d)
+	}
+}
+
+// Known limit: a revision (NextRevisionStale) checks a step planned again against old.Goal.Statement plus the words of the change, so a
+// time the person confirmed earlier through the answer path is not in those words and may be asked again.
+//
+// Known limit, the other way: old.Goal.Statement is words the model wrote, not words of the person. A time the model put into its own
+// goal statement therefore counts as proof of that time in a revision. The test pins this; it is not a wish.
+func TestInARevisionTheModelsOwnOldGoalStatementCountsAsProofOfATime(t *testing.T) {
+	reg := answerRegistry(t)
+	later := raw(laterReminder)
+	withTime := admitted(t, reg, strings.Replace(tableThenReminder, "A table, then a reminder", "A table, then a reminder at 10 am", 1))
+	if d := NextRevisionFor([]json.RawMessage{later}, reg, When{}, withTime, []string{"table"}); d.Kind != DecidePlan {
+		t.Errorf("a time in the old goal statement is taken as shown: %+v", d)
+	}
+	without := admitted(t, reg, tableThenReminder)
+	if d := NextRevisionFor([]json.RawMessage{later}, reg, When{}, without, []string{"table"}); d.Kind != DecideClarify || !d.FromSlots {
+		t.Errorf("without the time in the old goal statement or the change it is asked back: %+v", d)
+	}
+}

@@ -24,7 +24,8 @@ const TaxiOrWalk = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"stateme
            {"key":"on_foot","capability":"route.walk","input":{"to":"the restaurant"}}],
   "alternatives":[{"key":"ride","branches":["by_taxi","on_foot"]}]}`
 
-const askToGo = "Get me to the restaurant by 19:00"
+// The check asks back a time nobody said: the request names both times the scripted plans use (table 19:00, taxi 18:30).
+const askToGo = "Get me to the restaurant by 19:00 with a taxi at 18:30"
 
 // walker shows the way on foot; it only reads.
 type walker struct{ calls atomic.Int32 }

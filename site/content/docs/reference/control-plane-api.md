@@ -122,7 +122,7 @@ The same operations are carried over HTTP/1.1 as JSON (`/v1/fleet/revision:wait`
 
 This reference covers the Control API defined in `controlplane/v1`. It does not include the fleet coordinator API, which has separate gRPC and HTTP/1.1 transports documented above. The generated OpenAPI document also contains `Personas` and `MockUsers`, which are test-fixture services.
 
-{{< swagger-ui "/openapi/controlplane.v1.json" >}}
+{{< swagger-ui >}}
 
 ## Next steps
 
