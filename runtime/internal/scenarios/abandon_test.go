@@ -22,8 +22,9 @@ import (
 
 func cancelWorld(t *testing.T, planner ...string) *world {
 	t.Helper()
+	// The check asks back a time nobody said: the request names the 19:00 of the scripted plan.
 	w := plannerWorld(t, planner...)
-	w.interp.On("Book a table for two", InterpretWork).On("Forget it", InterpretCancel)
+	w.interp.On("Book a table for two at 19:00", InterpretWork).On("Forget it", InterpretCancel)
 	return w
 }
 
@@ -62,7 +63,7 @@ func TestAbandoningBeforeAnythingIsSentCancelsTheIntent(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	if n, inv := w.rest.Counts(); n != 0 || inv != 0 {
 		t.Fatalf("nothing may have been sent: %d %d", n, inv)
@@ -108,7 +109,7 @@ func TestAbandoningWhileAnEffectIsInFlightKeepsTheEffectAndTellsTheTruth(t *test
 	w.providers = map[string]engine.Provider{"restaurant.reserve": hold}
 	w.start(w.engine("engine-A", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.eventually("the provider to be inside the call", func() bool { return hold.Entered() })
 
 	c.send("Forget it")
@@ -137,7 +138,7 @@ func TestAbandoningWhenNothingIsRunningSaysSo(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "Done:")
+	c.say("Book a table for two at 19:00", "Done:")
 	w.eventually("the run to complete", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 1
 	})
@@ -156,7 +157,7 @@ func TestAnAbandonmentThatComesTooLateIsRejected(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("r/", false))) // the goal is achieved, the report is not sent
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	if got := w.str(`SELECT status FROM robotelos_goals`); got != "ACHIEVED" {
 		t.Fatalf("goal status %s", got)
@@ -184,7 +185,7 @@ func TestAbandoningWhilePlanningNeedsNoGoal(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("m1", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 
 	c.send("Forget it")
@@ -206,7 +207,7 @@ func TestAnAbandonmentThatIsDeliveredTwiceIsOneCommand(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 
 	app := pgtest.OpenDB(t, w.sch.App, 2)
@@ -232,7 +233,7 @@ func TestAbandoningAnOpenQuestionClosesIt(t *testing.T) {
 	w := cancelWorld(t, AskForTime)
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "Quick question")
+	c.say("Book a table for two at 19:00", "Quick question")
 	w.eventually("the question to be open", func() bool { return w.waits("OPEN") == 1 })
 	c.say("Forget it", "Stopped")
 	if w.waits("CANCELLED") != 1 || w.waits("OPEN") != 0 {
@@ -294,7 +295,7 @@ func TestALateResultAfterAnAbandonmentIsLedgeredAndEndsTheRun(t *testing.T) {
 	w.providers = map[string]engine.Provider{"restaurant.reserve": hold}
 	w.start(w.engine("engine-A", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.eventually("the provider to be inside the call", func() bool { return hold.Entered() })
 
 	c.send("Forget it")
@@ -338,7 +339,7 @@ func TestAnAbandonmentInterruptsACallThatIsInFlight(t *testing.T) {
 	w.providers = map[string]engine.Provider{"restaurant.reserve": hold}
 	w.start(w.engine("engine-A", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.eventually("the provider to be inside the call", func() bool { return hold.Entered() })
 
 	c.send("Forget it")

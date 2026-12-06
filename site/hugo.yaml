@@ -117,21 +117,26 @@ menu:
       url: "/docs/getting-started/create-your-first-agent/"
       pre: "Console, command line or Claude"
       weight: 4
+    - name: "Console tour"
+      parent: developers
+      url: "/tour/#tour-console"
+      pre: "Click through it, nothing to install"
+      weight: 5
     - name: "API and protocol reference"
       parent: developers
       url: "/docs/specification/"
       pre: "Conversation protocol and Control API"
-      weight: 5
+      weight: 6
     - name: "Deployment guides"
       parent: developers
       url: "/docs/deploy/"
       pre: "Gateways, fleets and gradual releases"
-      weight: 6
+      weight: 7
     - name: "Test and evaluate agents"
       parent: developers
       url: "/docs/test/"
       pre: "Scenario specs, personas and verdicts"
-      weight: 7
+      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"

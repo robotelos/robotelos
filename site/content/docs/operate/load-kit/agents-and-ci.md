@@ -2,7 +2,7 @@
 title: "Use the Load Kit from an agent or CI"
 linkTitle: "Agents and CI"
 description: "Run robotelos-load without a person: build the binary, branch on its exit code, read run.json, and keep tokens, hosts and run output out of commits and public pages."
-weight: 5
+weight: 6
 ---
 
 An agent or a CI job runs the same commands as a person, but it cannot look at the screen. This page lists what it needs to run `robotelos-load`, decide from the exit code, read the record, and stay inside the safe limits.

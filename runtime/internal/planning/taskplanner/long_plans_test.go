@@ -158,13 +158,9 @@ func TestLongPlansPinAnswerSchemaAllowsAtMostThreeSteps(t *testing.T) {
 }
 
 // B2. Measures: a plan of three steps with seven missing values (table: date, time, party_size; taxi: date, time; reminder: text, at).
-// Pinned: only MaxQuestions = 5 asks exist (next.go planAsks cuts the list), so two values are not asked. The engine marks open only the
-// fields that are asked (engine/planning.go), so those two go out as the planner's placeholder. Known fault: issue 37. Issue 37 flips
-// this: all seven are asked, over more rounds, or the person is told it is too much.
-func TestLongPlansPinSevenMissingValuesAreAskedAsFiveAndTwoAreNot(t *testing.T) {
-	if taskplanner.MaxQuestions != 5 {
-		t.Fatalf("MaxQuestions is %d, the pin is for 5", taskplanner.MaxQuestions)
-	}
+// Issue 37 (owner decision: rounds of at most five): all seven are asked, none is cut. The engine marks every one of them open, so no
+// step with a missing value is sent; it asks them in rounds of at most five values, whole steps in plan order.
+func TestLongPlansSevenMissingValuesAreAllAsked(t *testing.T) {
 	raw := answerOf(
 		stepJSON("table", "restaurant.reserve", `{"date":"2030-06-14","time":"00:00","party_size":1}`, nil, "date", "time", "party_size"),
 		stepJSON("taxi", "taxi.book", `{"date":"2030-06-14","time":"00:00"}`, []string{"table"}, "date", "time"),
@@ -178,15 +174,43 @@ func TestLongPlansPinSevenMissingValuesAreAskedAsFiveAndTwoAreNot(t *testing.T) 
 	for _, a := range d.Asks {
 		asked = append(asked, a.Step+"."+a.Field)
 	}
-	t.Logf("asked (%d): %v", len(asked), asked)
-	if len(d.Asks) != 5 {
-		t.Fatalf("%d asks, want 5 of the 7 missing values: %v", len(d.Asks), asked)
-	}
 	slices.Sort(asked)
-	if want := []string{"table.date", "table.party_size", "table.time", "taxi.date", "taxi.time"}; !slices.Equal(asked, want) {
-		t.Fatalf("asked %v, want %v: the two values left out are reminder.text and reminder.at", asked, want)
+	want := []string{"reminder.at", "reminder.text", "table.date", "table.party_size", "table.time", "taxi.date", "taxi.time"}
+	if !slices.Equal(asked, want) {
+		t.Fatalf("asked %v, want all seven %v", asked, want)
 	}
 	if len(d.Proposal.Steps) != 3 {
 		t.Fatalf("the proposal is kept for adoption: %+v", d.Proposal)
+	}
+}
+
+// Issue 37: values that violate the contract are asked in rounds over runs, not all at once. Six invalid values are asked five at a
+// time; the run is planned again with the answers, and the last two are asked then. No plan is kept in between, so nothing is sent.
+func TestLongPlansSixInvalidValuesAreAskedOverTwoRuns(t *testing.T) {
+	invalid := func(key, capability, input string, after []string, fields ...string) string {
+		var prov []string
+		for _, f := range fields {
+			prov = append(prov, fmt.Sprintf(`%q:{"source":"user","confidence":1,"quote":"x"}`, f))
+		}
+		return strings.Replace(stepJSON(key, capability, input, after), `"provenance":{}`, `"provenance":{`+strings.Join(prov, ",")+`}`, 1)
+	}
+	seven := answerOf(
+		invalid("table", "restaurant.reserve", `{"date":"nope","time":"99:99","party_size":0}`, nil, "date", "time", "party_size"),
+		invalid("taxi", "taxi.book", `{"date":"nope","time":"99:99"}`, []string{"table"}, "date", "time"),
+		invalid("reminder", "reminder.create", `{"text":"","at":"nope"}`, []string{"table"}, "text", "at"),
+	)
+	cat := capabilities.Registry()
+	d := taskplanner.NextPlanning([]json.RawMessage{seven}, cat)
+	if d.Kind != taskplanner.DecideClarify || len(d.Asks) != taskplanner.MaxQuestions || len(d.Proposal.Steps) != 0 {
+		t.Fatalf("six invalid values are asked five at a time, with no plan kept: kind %v, %d asks %+v, %d steps", d.Kind, len(d.Asks), d.Asks, len(d.Proposal.Steps))
+	}
+	two := answerOf(
+		stepJSON("table", "restaurant.reserve", tableInput, nil),
+		stepJSON("taxi", "taxi.book", taxiThereIn, []string{"table"}),
+		invalid("reminder", "reminder.create", `{"text":"","at":"nope"}`, []string{"table"}, "text", "at"),
+	)
+	d = taskplanner.NextPlanning([]json.RawMessage{two}, cat)
+	if d.Kind != taskplanner.DecideClarify || len(d.Asks) != 1 {
+		t.Fatalf("the last invalid value is asked in the next run: kind %v, asks %+v", d.Kind, d.Asks)
 	}
 }

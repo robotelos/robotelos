@@ -168,14 +168,21 @@ The signed `checksums.txt` lists the installers and the archives, so the `sha256
 
 ## Try a snapshot
 
-> **Not available yet.** The snapshot workflow is built but has never run, and its packages are private until the maintainer makes them public (see `MAINTAINERS.md`, "Snapshots"). The commands below work only after that.
-
-After a merge to `main`, snapshot images and Helm charts are published to GHCR. A snapshot is not a release.
+After a merge to `main`, snapshot images and Helm charts are published to GHCR and are readable without a login. A snapshot is not a release: its version starts with `0.0.0-dev`, for example `0.0.0-dev.66+40b7c85`. The newest one is the newest tag of the package `charts/robotelos-control` under the organization's Packages on GitHub (the registry writes `+` as `_`; Helm accepts the `+` form).
 
 ```sh
 docker pull ghcr.io/robotelos/robotelos-control-plane:main
-helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version <snapshot version>   # the newest version tag of the package on GitHub; it starts with 0.0.0-dev
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version 0.0.0-dev.66+40b7c85
 ```
+
+To install a snapshot on two local kind clusters, from a checkout of `main` (published mode exists on `main` once this change has merged; the script of an older snapshot commit has no `ROBOTELOS_VERSION`), set the version and run the install script. It builds nothing: the charts and the six images come from `ghcr.io/robotelos`, and the kind nodes pull the images themselves. You need Docker, kind, kubectl, Helm, openssl and curl:
+
+```sh
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
+```
+
+The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI snapshot archives are attached to each snapshot run as workflow artifacts. `scripts/k8s-install.sh down` removes everything.
 
 ## Try the web application locally
 

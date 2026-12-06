@@ -252,7 +252,8 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 		"the text is the request":        {"Remind me tomorrow at 9", "Remind me tomorrow at 9", "Remind me tomorrow at 9", true},
 		"the same in other capitals":     {"Remind me tomorrow at 9", "remind me tomorrow at 9", "remind me tomorrow at 9", true},
 		"the text is what is to be done": {"Remind me tomorrow at 9 to call mom", "call mom", "call mom", false},
-		"a text of its own, in German":   {"Erinnere mich morgen um 9 an die Miete", "die Miete", "die Miete", false},
+		// "at 9 am" is in the request: the check asks back a time nobody said.
+		"a text of its own, in German": {"Erinnere mich morgen um 9 an die Miete (at 9 am)", "die Miete", "die Miete", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := NextPlanningFor([]json.RawMessage{plan(tc.text, tc.quote)}, cat, When{Request: tc.request})
@@ -266,6 +267,31 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 				t.Fatalf("a text the person gave was asked about: %+v", d)
 			}
 		})
+	}
+}
+
+// The marker list of the time check is English only (a known limit): "um 9" carries no marker it knows, so the time is asked back, and the
+// text the person gave ("die Miete") stays as it is.
+func TestAGermanTimeWithoutAMarkerIsAskedBackAndTheTextStays(t *testing.T) {
+	def := CapabilityDef{
+		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"at", "text"},
+			"properties": map[string]any{
+				"at":   map[string]any{"type": "string", "format": "local-date-time"},
+				"text": map[string]any{"type": "string", "maxLength": 200.0},
+			},
+		},
+		Outputs: []string{"status"}, Outcome: &Outcome{Field: "status", Op: "exists"},
+	}
+	cat, err := NewRegistry(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := json.RawMessage(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"r","capability":"n.remind","input":{"at":"2026-11-18T09:00:00","text":"die Miete"},"provenance":{"at":{"source":"derived","confidence":1,"quote":"morgen um 9"},"text":{"source":"user","confidence":1,"quote":"die Miete"}}}]}`)
+	d := NextPlanningFor([]json.RawMessage{raw}, cat, When{Request: "Erinnere mich morgen um 9 an die Miete"})
+	if d.Kind != DecideClarify || len(d.Asks) != 1 || d.Asks[0].Field != "at" || d.Asks[0].Reason != AskConfirm {
+		t.Fatalf("a time without a marker is asked back, and only the time: %+v", d)
 	}
 }
 
@@ -352,5 +378,168 @@ func TestAQuoteDiffersFromTheRequestOnlyInPunctuationAndSpacing(t *testing.T) {
 	}
 	if !quoteIsIn("um 19 Uhr", "Reserviere einen Tisch um 19 Uhr.") || !quoteIsIn("二人で", "二人で予約したい") {
 		t.Error("letters of any script must still match")
+	}
+}
+
+// A time the planner wrote into a step but that the person never said is asked back, with the time on offer, and is not booked. The
+// check holds a small fixed list of English number words and phrases; it reads no model output and writes no sentence.
+
+func timeDefs() (CapabilityDef, CapabilityDef) {
+	mk := func(id, field, format string) CapabilityDef {
+		return CapabilityDef{
+			ID: id, Version: "1", Description: "Does it.", Kind: KindAction,
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{field},
+				"properties": map[string]any{field: map[string]any{"type": "string", "format": format}},
+			},
+			Outputs: []string{"status"}, Outcome: &Outcome{Field: "status", Op: "exists"},
+		}
+	}
+	return mk("x.at", "t", "local-time"), mk("x.remind", "l", "local-date-time")
+}
+
+func timeStatus(t *testing.T, request, value string, prov map[string]FieldSource) SlotStatus {
+	t.Helper()
+	atDef, remindDef := timeDefs()
+	def, field := atDef, "t"
+	if strings.Contains(value, "T") {
+		def, field = remindDef, "l"
+	}
+	in, _ := json.Marshal(map[string]string{field: value})
+	slots := ClassifySlotsFor(def, in, prov, request)
+	if len(slots) != 1 {
+		t.Fatalf("slots = %+v", slots)
+	}
+	return slots[0].Status
+}
+
+func TestATimeTheRequestShowsIsTheUsersOwn(t *testing.T) {
+	for _, tc := range []struct{ request, value string }{
+		{"Book a table at 8 pm", "20:00"},
+		{"Book a table at 20:00", "20:00"},
+		{"Book a table at eight", "20:00"},
+		{"Book a table at eight", "08:00"},
+		{"Book a table at half past seven", "19:30"},
+		{"Book a table at half past seven", "07:30"},
+		{"Book a table at quarter past seven", "19:15"},
+		{"Book a table at quarter to eight", "19:45"},
+		{"Book a table at noon", "12:00"},
+		{"Book a table at midnight", "00:00"},
+		{"Book a table tonight 19:30", "19:30"},
+		{"Book a table at 7.30 pm", "19:30"},
+		{"Book a table at 12:30 am", "00:30"},
+		{"Book a table 7 pm", "19:00"},
+		{"Book a table 8pm", "20:00"},
+		{"Book a table eight o'clock", "20:00"},
+		{"Book a table at 8 o'clock", "08:00"},
+		{"Book a table at seven thirty pm", "19:30"},
+		{"Book a table at 7 a.m.", "07:00"},
+		{"Book a table at 9", "09:00"},
+	} {
+		if got := timeStatus(t, tc.request, tc.value, nil); got != SlotFilled {
+			t.Errorf("%q shows %s but it was asked: %s", tc.request, tc.value, got)
+		}
+	}
+}
+
+func TestATimeNobodySaidIsAskedBackWhateverItsLabel(t *testing.T) {
+	user := map[string]FieldSource{"t": {Source: SourceUser, Confidence: new(1.0)}}
+	derived := map[string]FieldSource{"t": {Source: SourceDerived, Confidence: new(1.0)}}
+	sure := map[string]FieldSource{"t": {Source: SourceInferred, Confidence: new(0.9)}}
+	for name, tc := range map[string]struct {
+		request, value string
+		prov           map[string]FieldSource
+	}{
+		"no words, no label":                  {"Book a table for two", "19:54", nil},
+		"no words, labelled user":             {"Book a table for two", "19:54", user},
+		"no words, labelled derived":          {"Book a table for two", "19:54", derived},
+		"no words, inferred above threshold":  {"Book a table for two", "19:54", sure},
+		"12 am is midnight":                   {"Book a table at 12 am", "00:30", nil},
+		"7 am is not 19:00":                   {"Book a table at 7 am", "19:00", nil},
+		"minutes need their own words":        {"Book a table at 8 pm", "20:30", nil},
+		"a party size is not an hour":         {"Book a table for 8 people", "20:00", nil},
+		"a table for 8 at a name":             {"a table for 8 at Luigi's", "20:00", nil},
+		"a day of the month is not an hour":   {"Book on the 5th at 7", "05:00", nil},
+		"a date is not a time":                {"Book on 5.12", "05:12", nil},
+		"a word that is not a number":         {"Book at amsterdam", "00:00", nil},
+		"the wrong hour in another half":      {"Book at 8 pm", "08:00", nil},
+		"a quote does not show the time":      {"Book a table for two", "19:54", map[string]FieldSource{"t": {Source: SourceUser, Confidence: new(1.0), Quote: "for two"}}},
+		"a time that is nothing like a clock": {"Book at noon", "banana", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := timeStatus(t, tc.request, tc.value, tc.prov); got != SlotLowConfidence && got != SlotInvalid {
+				t.Fatalf("a time nobody said was taken: %s", got)
+			}
+		})
+	}
+}
+
+func TestAnInventedTimeIsAConfirmationWithTheTimeOnOffer(t *testing.T) {
+	atDef, _ := timeDefs()
+	slots := ClassifySlotsFor(atDef, json.RawMessage(`{"t":"19:54"}`), nil, "Book a table for two")
+	if len(slots) != 1 || slots[0].Status != SlotLowConfidence {
+		t.Fatalf("%+v", slots)
+	}
+	asks := Asks("x.at", slots, json.RawMessage(`{"t":"19:54"}`))
+	if len(asks) != 1 || asks[0].Reason != AskConfirm || string(asks[0].Assumed) != `"19:54"` {
+		t.Errorf("asks = %+v", asks)
+	}
+}
+
+func TestADefaultTimeIsLeftToItsLabelAndANumberIsNotATime(t *testing.T) {
+	def := CapabilityDef{
+		ID: "x.mix", Version: "1", Description: "Does it.", Kind: KindAction,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"t", "n"},
+			"properties": map[string]any{
+				"t": map[string]any{"type": "string", "format": "local-time"},
+				"n": map[string]any{"type": "string", "maxLength": 20.0},
+			},
+		},
+		Outputs: []string{"status"}, Outcome: &Outcome{Field: "status", Op: "exists"},
+	}
+	prov := map[string]FieldSource{"t": {Source: SourceDefault}}
+	st := statuses(ClassifySlotsFor(def, json.RawMessage(`{"t":"19:54","n":"19:54 x"}`), prov, "hello"))
+	if st["t"] != SlotMissing {
+		t.Errorf("a default stays what its label makes it: %v", st)
+	}
+	st = statuses(ClassifySlotsFor(def, json.RawMessage(`{"t":"19:54","n":"19:54 x"}`), nil, "hello"))
+	if st["n"] != SlotFilled {
+		t.Errorf("a text with no time format is not held to the words: %v", st)
+	}
+}
+
+func TestADateTimeNeedsItsTimeOfDayShown(t *testing.T) {
+	if got := timeStatus(t, "Remind me on Friday at 9 am", "2026-11-18T09:00:00", nil); got != SlotFilled {
+		t.Errorf("the time of the value is shown: %s", got)
+	}
+	if got := timeStatus(t, "Remind me on Friday", "2026-11-18T09:00:00", nil); got != SlotLowConfidence {
+		t.Errorf("no time of day was said: %s", got)
+	}
+	if !timeShown("2026-11-18T09:00:45", "Remind me at 9 am") || !timeShown("2026-11-18 09:00", "Remind me at 9 am") {
+		t.Error("seconds never need to be said")
+	}
+	if got := timeStatus(t, "Remind me at 9 am", "2026-11-18", nil); got == SlotFilled {
+		t.Errorf("a value with no time of day cannot be shown: %s", got)
+	}
+}
+
+func TestTimeWordsAreOnlyTakenWhereAMarkerStandsBesideThem(t *testing.T) {
+	for _, tc := range []struct {
+		words, value string
+		want         bool
+	}{
+		{"for two", "02:00", false},
+		{"one of us at six", "06:00", true},
+		{"one of us", "01:00", false},
+		{"it is 18.11. today", "18:11", false},
+		{"20:00", "20:00", true},
+		{"at 25", "01:00", false},
+		{"at 8 pm", "20:00:00", true},
+		{"at 8 pm", "20:00:30", true},
+	} {
+		if got := timeShown(tc.value, tc.words); got != tc.want {
+			t.Errorf("timeShown(%q, %q) = %v, want %v", tc.value, tc.words, got, tc.want)
+		}
 	}
 }
