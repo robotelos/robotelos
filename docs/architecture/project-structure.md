@@ -140,13 +140,13 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 
 | Package | Owns |
 |---|---|
-| `evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
-| `evalkit` | Classification measurements against labelled cases, with baselines. |
-| `e2e`, `e2ecli` | The end-to-end runner (specs under `e2e/testdata`) and the logic of the `robotelos-e2e` command. |
+| `evalkit/evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
+| `evalkit` (root) | Classification measurements against labelled cases, with baselines. |
+| `evalkit/e2e`, `evalkit/e2ecli` | The end-to-end runner (specs under `evalkit/e2e/testdata`) and the logic of the `robotelos-e2e` command. |
 | `scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. |
 | `catalog` | The manifest of the acceptance scenarios (S1 to S50 and the extra ones). It is not a capability catalog. |
-| `trials` | The job directory of `robotelos test run` (resumable trials). |
-| `reportstore`, `reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
+| `evalkit/trials` | The job directory of `robotelos test run` (resumable trials). |
+| `evalkit/reportstore`, `evalkit/reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
 | `controlagents` | Negative controls: protocol agents that are wrong on purpose (devtools builds only). |
 | `devstack` | A complete local instance for testing (`robotelos dev up`). |
 | `mcpmock`, `pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |
