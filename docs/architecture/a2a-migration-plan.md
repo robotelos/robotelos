@@ -101,7 +101,22 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
 
 ### M1: card and discovery
 - Card from a release for a `public` agent: arguments and output contract as an extension in `capabilities.extensions` (D6), `defaultInputModes` and `defaultOutputModes` from them, skills from capabilities, `defaultOutputModes` including `application/json` when the output mode is object or array, `supportedInterfaces` for the bindings served. Card signing through a2a-go if it provides it, else a small Go package for JWS and JCS.
-- Status (branch `feat/a2a-binding`, not merged): built are the package `runtime/internal/a2abinding` (card, the extension, a JSON-RPC route that refuses every operation, `Directory` interface, `Binding.Middleware` in the shape of `serve.Config.Middleware`) and the import guard. Not built: card signing and the tampered-signature check, validation against the 1.0 schema, a `Directory` over the release store (with the `public` / `internal` rule), and the mount in the gateway.
+- Status (branch `feat/a2a-binding`, not merged), decision of 2026-12-06: the `public` flag travels in the compiled release, because the data plane has no control plane database.
+  - Built:
+    - `runtime/internal/a2abinding`: card, the extension, a JSON-RPC route that refuses every operation, the `Directory` interface and `Binding.Middleware`.
+    - The import guard.
+    - `releases.AgentInfo.Visibility` and `.Description`, written into the release only for a public agent, so every existing digest is unchanged.
+    - `agents.resolveSource` reads both from the `agents` table.
+    - `runtime/internal/dataplane/a2adirectory`: the `Directory` over `serving_releases`. Unknown, foreign, internal, personal (`allowed_subject`), revoked and other-environment agents are all not found.
+    - The gateway option `ROBOTELOS_GATEWAY_A2A` (needs the data database, the public URL and a dev, stg or prod environment).
+    - A gateway integration test of the whole chain.
+  - Not built:
+    - Any way to set an agent's visibility. Only the database column exists; the control plane API, CLI, MCP server and UI do not write it (`multi-surface-operations.md` parity applies). Until it is built, an agent is public only by a direct update of the row.
+    - Card signing and the tampered-signature check.
+    - Validation of the card against the 1.0 schema.
+    - Canary candidates: only the stable release is served.
+    - Caching of the lookup (it reads the data database on each card request).
+  - Rules that hold: a change of an agent's visibility, description or name takes effect only through a new release and its rollout (the release is reused only while the agent document it states is still the agent's own); withdrawing a card means such a release, or a revoke of the pointer. If two served releases of an account carry one name, the pointer that moved last answers. The lookup needs PostgreSQL 16 or later (`pg_input_is_valid`).
 - Acceptance: public agent served; `internal` and other-account agents give the same not-found; a tampered signature fails verification; card validates against the 1.0 schema.
 
 ### M2a: prompt contract at run time (engine, no A2A yet)

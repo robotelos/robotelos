@@ -594,8 +594,24 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 		if latestID != "" && revision == released && (preview || latestStatus == "published") {
 			// Nothing changed since the latest release: the same content, the same release. (Publishing
 			// after a preview of the same draft is a new release: a preview is never what is published.)
-			out, err = loadReleaseByID(ctx, tx, latestID)
-			return err
+			// The draft revision does not move when the agent's name, visibility or description changes, so those
+			// are compared with what the release states: a visibility change must reach a new release.
+			latest, err := loadReleaseByID(ctx, tx, latestID)
+			if err != nil {
+				return err
+			}
+			info, err := readAgentInfo(ctx, tx, agentID)
+			if err != nil {
+				return err
+			}
+			var stored string
+			if err := tx.QueryRow(ctx, `SELECT artifact FROM agent_releases WHERE agent_version_id = $1`, latestID).Scan(&stored); err != nil {
+				return fmt.Errorf("read the latest release artifact: %w", err)
+			}
+			if releases.AgentDocMatches([]byte(stored), info) {
+				out = latest
+				return nil
+			}
 		}
 		if revision != expectedRevision {
 			return core.NewVersionConflict("agent draft", revision, expectedRevision, "the draft is at revision %d, not %d: reload it and create the release again", revision, expectedRevision)
@@ -1018,18 +1034,28 @@ func sameSpec(a, b Spec) bool {
 	return bytes.Equal(norm(a), norm(b))
 }
 
+// readAgentInfo reads what a release states about the agent itself.
+func readAgentInfo(ctx context.Context, tx pgx.Tx, agentID string) (releases.AgentInfo, error) {
+	info := releases.AgentInfo{ID: agentID}
+	if err := tx.QueryRow(ctx, `SELECT name, visibility, COALESCE(description, '') FROM agents WHERE id = $1`, agentID).
+		Scan(&info.Name, &info.Visibility, &info.Description); err != nil {
+		return info, fmt.Errorf("read agent: %w", err)
+	}
+	return info, nil
+}
+
 // resolveSource reads everything the release is made of, as the caller sees it.
 func resolveSource(ctx context.Context, tx pgx.Tx, agentID, draftID string) (releases.Source, error) {
 	var src releases.Source
-	var name string
-	if err := tx.QueryRow(ctx, `SELECT name FROM agents WHERE id = $1`, agentID).Scan(&name); err != nil {
-		return src, fmt.Errorf("read agent: %w", err)
+	info, err := readAgentInfo(ctx, tx, agentID)
+	if err != nil {
+		return src, err
 	}
-	src.Agent = releases.AgentInfo{ID: agentID, Name: name}
+	src.Agent = info
 	var interrupt, runtime, guard, voice, params, authConfig []byte
 	var promptID, personalityID string
 	var contextWindow, maxOutput *int32
-	err := tx.QueryRow(ctx, `SELECT d.ai_model_version_id::text, COALESCE(d.prompt_version_id::text, ''), COALESCE(d.personality_prompt_version_id::text, ''),
+	err = tx.QueryRow(ctx, `SELECT d.ai_model_version_id::text, COALESCE(d.prompt_version_id::text, ''), COALESCE(d.personality_prompt_version_id::text, ''),
 			d.temperature::float8, d.max_steps, d.max_output_tokens, d.interrupt_on, d.guardrails_config, d.execution_type, d.runtime_behavior, d.voice_settings,
 			COALESCE(d.execution_strategy, ''),
 			m.provider, m.provider_model_id, m.parameters, COALESCE(m.secret_ref, ''), m.auth_strategy, m.auth_config, m.context_window, m.max_output_tokens, m.capabilities
