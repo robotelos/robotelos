@@ -280,7 +280,7 @@ FUZZ_TARGETS = \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/internal/entityname:FuzzDuplicate \
-	.:runtime/internal/personas:FuzzApply \
+	.:runtime/internal/evalkit/personas:FuzzApply \
 	.:runtime/internal/controlplane/releases:FuzzCompile \
 	.:runtime/internal/controlplane/releases:FuzzCompileSchema3 \
 	.:runtime/internal/controlplane/releases:FuzzVerify \
@@ -464,7 +464,7 @@ bench-compare:
 .PHONY: voice-check voice-up voice-run voice-down
 voice-check:
 	go -C voice test -count=1 -race . ./agent/... ./caller ./gateway ./inference/...
-	go test -count=1 ./runtime/internal/evals ./runtime/internal/e2e ./runtime/internal/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
+	go test -count=1 ./runtime/internal/evalkit/evals ./runtime/internal/evalkit/e2e ./runtime/internal/evalkit/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
 	voice/scripts/chain-e2e.sh all
 voice-up:
 	voice/scripts/chain-e2e.sh up
