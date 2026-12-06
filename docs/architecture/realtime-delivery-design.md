@@ -501,3 +501,14 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
+### Feed recovery and startup cancellation (issue #151, R3)
+
+A subscription releases a stopped feed and acquires the shared replacement
+before returning to journal catch-up. Subscribers continue from their own
+sent positions. A pull already waiting for new journal entries wakes when
+its feed ends, even for an idle conversation. Startup reads membership
+without holding the feed or registry lock and retries transient failures using the
+existing backoff. Each subscriber can cancel its wait for startup and release
+its reference independently. The feed continues for any remaining subscribers
+and follows the existing linger policy after the last release.
