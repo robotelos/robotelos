@@ -245,9 +245,9 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 |---|---|---|
 | A1 | Protocol: event, command, server checks; all four transports and PostgreSQL | proposal change |
 | A2 | Client: `client.Project` shows `interrupted`, `playedMs`, `heardText`; `Conversation.MarkHeard` | A1 |
-| A3 | Voice: playout reports played, total and heard text per message (pure estimator) | none |
+| A3 | Voice: playout reports played and total audio per message; the heard-text estimator waits for question 1 of ADR 0038 | none for played and total |
 | A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question) | A1, A2, A3 |
-| A5 | Protocol: `question_event_id`; the gateway uses it | design OK |
+| A5 | Protocol: `question_event_id`; the gateway uses it | approved (finding 2); proposal change |
 | A6 | Protocol: bind rule inverted | A1, A5; must not ship before A4 |
 | A7 | Protocol: re-ask as a bumped version; `STALE` for the old one | A6 |
 | A8 | Data plane: the model note, both stores equal | A1 |
