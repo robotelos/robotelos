@@ -1,9 +1,11 @@
 # ADR 0010: Delivery layer for the Robotelos Conversation Protocol
 
+> Naming update. RoboCoP (Robotelos Conversation Protocol) replaces the former name MCoP. The delivery decision still applies to the same protocol.
+
 - **Status:** Accepted, 2026-11-25 (owner decision O7 of the architecture consolidation). Written 2026-11-14 as a draft; the decision it proposed (keep the in-house delivery layer, option A; reject option C; revisit option B on a measured need) is what was built.
 - **Implemented:** yes, for decisions 1, 2 and 5. Decisions 3 and 4 are rules for a later change and need no code. See "Amendments" at the end.
 - **Date:** 2026-11-14
-- **Scope:** How committed events and ephemeral frames reach connected clients in MCoP v1; the
+- **Scope:** How committed events and ephemeral frames reach connected clients in RoboCoP v1; the
   transports and fan-out between server replicas. Not the journal, the command model or the
   execution model (ADR 0002).
 - **Evidence:** `docs/architecture/protocol-v1-proposal.md` (sections 7, 12, 13), `docs/architecture/protocol-slices.md`,
@@ -14,7 +16,7 @@
 
 ## Context
 
-MCoP needs to push two kinds of data to connected participants:
+RoboCoP needs to push two kinds of data to connected participants:
 
 - **Committed facts** (messages, obligations, outcomes). They are durable, ordered per conversation,
   and must be replayable after a reconnect. The journal in Postgres is the source of truth (proposal
@@ -39,7 +41,7 @@ Three things are already built or specified:
    per-connection limits are configurable (queue size 1 MB, 128 subscriptions per client by default).
 
 The question is whether to keep building the delivery layer in-house on top of the Postgres bus, or to
-put Centrifugo under MCoP for connections and fan-out.
+put Centrifugo under RoboCoP for connections and fan-out.
 
 ## Options
 
@@ -48,26 +50,26 @@ put Centrifugo under MCoP for connections and fan-out.
 Our own WebSocket, SSE and gRPC bindings, the Postgres bus for ephemeral and wake-up traffic, and our
 own reconnect and resume logic in `client/follow.go` and `client/reliable.go`.
 
-- Keeps the MCoP message layer (`op`, `id`, `ok`, typed errors, `initialize` with capabilities) as the
+- Keeps the RoboCoP message layer (`op`, `id`, `ok`, typed errors, `initialize` with capabilities) as the
   wire protocol.
 - No new service to operate, no new configuration surface.
 - We own connection handling, heartbeats, auth expiry, backpressure and any future transport
   (WebTransport, unidirectional clients). Each of these is real work.
 
-### B. Centrifugo as the connection and fan-out layer under MCoP
+### B. Centrifugo as the connection and fan-out layer under RoboCoP
 
 Clients connect to Centrifugo. The backend publishes a notification `conv:<id>` with the new sequence
 number after each commit (no history, since the journal lives in Postgres). Clients fetch the events
-through MCoP `read_after` over HTTP. Ephemeral frames use a separate namespace with history off.
+through RoboCoP `read_after` over HTTP. Ephemeral frames use a separate namespace with history off.
 Commands go through an `rpc` proxy, with client publish disabled so the server stays the authority.
 Membership checks run in the subscribe proxy. The participant inbox is a user-limited channel
 `inbox#<participant_id>`.
 
 - Gains: mature connection handling, heartbeats, reconnect, WebTransport and unidirectional transports,
   and a monitoring surface, without building them.
-- Costs: a second service to deploy, configure and secure; the MCoP envelope and `initialize`
+- Costs: a second service to deploy, configure and secure; the RoboCoP envelope and `initialize`
   capability negotiation no longer ride on the wire (they would move into RPC payloads); clients need
-  Centrifugo SDKs or a compatible protocol; proxy error codes must map to MCoP errors (codes 400 to
+  Centrifugo SDKs or a compatible protocol; proxy error codes must map to RoboCoP errors (codes 400 to
   1999); no unsubscribe or disconnect proxy event, so the backend does not learn when a client leaves
   (presence has to cover that); subscription tokens skip the subscribe proxy, so they must not be used
   for authorization.
@@ -76,8 +78,8 @@ Membership checks run in the subscribe proxy. The participant inbox is a user-li
 
 ### C. Centrifugo as the protocol
 
-MCoP's commands, receipts and obligations are expressed as Centrifugo operations and channel
-publications, without an MCoP envelope.
+RoboCoP's commands, receipts and obligations are expressed as Centrifugo operations and channel
+publications, without a RoboCoP envelope.
 
 Rejected. Centrifugo has no command receipts, no idempotency keys and no notion of obligations or
 outcomes. Those would be rebuilt in proxies, and the server would no longer be the sole authority for
@@ -85,7 +87,7 @@ ordering and authorship (INV-17).
 
 ## Decision
 
-1. **Keep the MCoP protocol and journal as they are** (option C is rejected).
+1. **Keep RoboCoP and its journal as they are** (option C is rejected).
 2. **Keep option A for now.** The Postgres bus already covers multi-node fan-out for both ephemeral frames
    and commit wake-ups, and the transports are built and tested.
 3. **Revisit option B when a measured need appears**, for example: more concurrent connections than the
@@ -113,7 +115,7 @@ ordering and authorship (INV-17).
 
 - Expected number of concurrent connections per node and per deployment. Without this, option B cannot be
   justified or ruled out.
-- Whether a browser client needs WebTransport or a unidirectional stream before the MCoP client SDKs
+- Whether a browser client needs WebTransport or a unidirectional stream before the RoboCoP client SDKs
   exist.
 - Whether Centrifugo's per-connection limits (1 MB queue, 128 subscriptions) would be hit by a participant in
   many conversations.

@@ -105,7 +105,7 @@ result can be compared from one commit to the next.
 
 - The Control API: 19 services and 126 RPCs in `api/proto/robotelos/controlplane/v1`, each with an HTTP binding, reached over gRPC
   and over the REST gateway (grpc-gateway).
-- The Conversation API of the data plane (MCoP): the message layer in `protocol/`, its bindings (WebSocket, HTTP and SSE, gRPC,
+- The Conversation API of the data plane (RoboCoP): the message layer in `protocol/`, its bindings (WebSocket, HTTP and SSE, gRPC,
   the lane for data channels), the gateway role in `runtime/internal/gateway` on PostgreSQL, and the engine role behind it.
 - What lies between the planes as far as a stress run touches it: fleet sync, the release store, the outbox and the reconciler.
 - The oracle, the run record, and how a run is looked at.

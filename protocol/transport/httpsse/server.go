@@ -40,7 +40,7 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 	}
 }
 
-// Handler serves the HTTP+SSE binding of an MCoP server.
+// Handler serves the HTTP+SSE binding of a RoboCoP server.
 type Handler struct {
 	srv  *server.Server
 	auth Authenticator

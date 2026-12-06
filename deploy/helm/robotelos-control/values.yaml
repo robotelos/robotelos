@@ -76,7 +76,7 @@ ui:
   enabled: false
   # The address people open; the control plane checks it on every change request (CSRF).
   origin: http://127.0.0.1:3100
-  # The conversation gateway the UI forwards /mcop to. Empty: chat is not available.
+  # The conversation gateway the UI forwards /robocop to. Empty: chat is not available.
   protocolURL: ""
   nodePort: 30000
 

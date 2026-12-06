@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package server is the MCoP server core. It is written against
+// Package server is the RoboCoP server core. It is written against
 // transport.Conn and has no dependency on HTTP, and against store.Store, so it
 // has no idea whether conversations live in memory or in a database. By
 // default it uses memstore.
@@ -160,7 +160,7 @@ type Config struct {
 	AuthGrace time.Duration
 }
 
-// Server is an MCoP server.
+// Server is a RoboCoP server.
 type Server struct {
 	agents  map[string]AgentSpec
 	resolve func(agentID string) (AgentSpec, bool)

@@ -90,11 +90,11 @@ export default defineConfig({
           url: baseURL,
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
-          // The UI proxies /mcop to the gateway that scripts/ui-e2e.ps1 starts (e2e/playground/support/protocol-server.ts).
+          // The UI proxies /robocop to the gateway that scripts/ui-e2e.ps1 starts (e2e/playground/support/protocol-server.ts).
           // The server-side calls of the pages go to the stand-in Control API (it refuses requests without its cookie, which
           // is what the other projects meet without a stack).
           env: {
-            ROBOTELOS_PROTOCOL_URL: `http://127.0.0.1:${process.env.ROBOTELOS_E2E_PROTOCOL_PORT ?? 8791}`,
+            ROBOCOP_GATEWAY_URL: `http://127.0.0.1:${process.env.ROBOCOP_E2E_PORT ?? 8791}`,
             ROBOTELOS_WEB_API_URL: process.env.ROBOTELOS_WEB_API_URL ?? `http://127.0.0.1:${stubApiPort}`,
             NEXT_PUBLIC_ENABLE_PERSONAL_ACCOUNT_DELETION: "true",
             NEXT_PUBLIC_OIDC_ISSUER: process.env.NEXT_PUBLIC_OIDC_ISSUER ?? "http://127.0.0.1:8082/realms/robotelos",

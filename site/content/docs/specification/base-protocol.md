@@ -1,6 +1,6 @@
 ---
 title: "Base protocol"
-description: "The message layer of MCoP: the request, response and push envelopes, the operations, identifiers and limits."
+description: "The message layer of RoboCoP: the request, response and push envelopes, the operations, identifiers and limits."
 weight: 3
 ---
 
