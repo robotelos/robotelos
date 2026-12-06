@@ -55,9 +55,9 @@ override:
   - path: ^runtime/internal/devstack$
     threshold: 55
   - path: ^runtime/internal/fleetsecrets$
-    threshold: 90
+    threshold: 99
   - path: ^runtime/internal/dataplane/intake$
-    threshold: 95
+    threshold: 97
   - path: ^runtime/internal/intakegrant$
     threshold: 96
   - path: ^runtime/internal/controlplane/intakegrants$

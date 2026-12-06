@@ -93,6 +93,15 @@ func TestCheckIntakeRoleRefusesAnOverPrivilegedLogin(t *testing.T) {
 	proper, password := intakeLogin(t, adminURL, "", "robotelos_secret_intake")
 	bypass, _ := intakeLogin(t, adminURL, "BYPASSRLS", "robotelos_secret_intake")
 	reads, _ := intakeLogin(t, adminURL, "", "robotelos_secret_intake", "robotelos_engine")
+	revokes, _ := intakeLogin(t, adminURL, "", "robotelos_secret_intake", "robotelos_secret_revoker")
+	blind, _ := intakeLogin(t, adminURL, "", "robotelos_secret_revoker")
+	if _, err := pgtest.OpenDB(t, adminURL, 1).ExecContext(t.Context(), "GRANT INSERT ON fleet_secret_versions TO "+loginName(t, blind)); err != nil {
+		t.Fatal(err)
+	}
+	// A grant ties the role to the table, so DROP ROLE in the cleanup fails until it is taken back. Cleanups run last in, first out.
+	t.Cleanup(func() {
+		_, _ = pgtest.OpenDB(t, adminURL, 1).ExecContext(context.Background(), "REVOKE INSERT ON fleet_secret_versions FROM "+loginName(t, blind))
+	})
 	for _, tc := range []struct {
 		name, url, problem string
 	}{
@@ -100,6 +109,8 @@ func TestCheckIntakeRoleRefusesAnOverPrivilegedLogin(t *testing.T) {
 		{"a superuser that switched role", pgtest.WithParams(t, adminURL, "options", "-c role=robotelos_secret_intake"), "superuser"},
 		{"a login that bypasses row-level security", bypass, "bypass"},
 		{"a login that can also read", reads, "SELECT"},
+		{"a login that can also revoke", revokes, "fleet_secret_revocations"},
+		{"a login that cannot read the revocations", blind, "cannot SELECT fleet_secret_revocations"},
 		{"the proper login", proper, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,4 +225,13 @@ func TestBuildIntakeWiresTheIssuerAndTheRefresh(t *testing.T) {
 	if got := post(grant(second, intakegrant.WithIssuer(issuer))); got != http.StatusOK {
 		t.Fatalf("a grant signed with a key that was published after the first fetch: %d (the refresh is not wired)", got)
 	}
+}
+
+func loginName(t *testing.T, loginURL string) string {
+	t.Helper()
+	u, err := url.Parse(loginURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.User.Username()
 }

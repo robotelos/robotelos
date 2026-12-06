@@ -146,9 +146,9 @@ func serveIntake(ctx context.Context, ln net.Listener, h http.Handler, logger *s
 }
 
 // checkIntakeRole refuses a pool whose login would not be held by the database to the intake's one right: INSERT on
-// fleet_secret_versions, under row-level security. It looks at session_user (who logged in) and at current_user (who the
+// fleet_secret_versions, under row-level security, and SELECT (nothing else) on fleet_secret_revocations. It looks at session_user (who logged in) and at current_user (who the
 // statements run as, which a SET ROLE can change): neither may be a superuser or bypass row-level security, and both may insert
-// and nothing else. The message names the problem and never the URL, the password or a role.
+// and nothing else on the versions. The message names the problem and never the URL, the password or a role.
 func checkIntakeRole(ctx context.Context, pool *pgxpool.Pool) error {
 	var super, bypass bool
 	if err := pool.QueryRow(ctx, `SELECT COALESCE(bool_or(rolsuper), true), COALESCE(bool_or(rolbypassrls), true)
@@ -173,6 +173,18 @@ func checkIntakeRole(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		if selectp || update || del {
 			return errors.New("intake database: the login can SELECT, UPDATE or DELETE fleet_secret_versions; the intake may only INSERT")
+		}
+		var rsel, rins, rupd, rdel bool
+		if err := pool.QueryRow(ctx, fmt.Sprintf(`SELECT has_table_privilege(%[1]s, 'fleet_secret_revocations', 'SELECT'),
+			has_table_privilege(%[1]s, 'fleet_secret_revocations', 'INSERT'), has_table_privilege(%[1]s, 'fleet_secret_revocations', 'UPDATE'),
+			has_table_privilege(%[1]s, 'fleet_secret_revocations', 'DELETE')`, who)).Scan(&rsel, &rins, &rupd, &rdel); err != nil {
+			return errors.New("intake database: cannot read the privileges on fleet_secret_revocations (is the data schema migrated and on the search path?)")
+		}
+		if !rsel {
+			return errors.New("intake database: the login cannot SELECT fleet_secret_revocations; the intake reads the revocations before it writes")
+		}
+		if rins || rupd || rdel {
+			return errors.New("intake database: the login can INSERT, UPDATE or DELETE fleet_secret_revocations; the intake may only SELECT there")
 		}
 	}
 	return nil

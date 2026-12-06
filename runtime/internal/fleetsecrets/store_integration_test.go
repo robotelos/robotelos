@@ -26,10 +26,10 @@ const dataMigrations = "../../../db/data/migrations"
 func TestMain(m *testing.M) { os.Exit(pgtest.Run(m)) }
 
 type fixture struct {
-	admin, intake, engine *pgxpool.Pool
-	put, read             *Store
-	kp                    *FileKeyProvider
-	engineURL             string
+	admin, intake, engine, revoker *pgxpool.Pool
+	put, read, rev                 *Store
+	kp                             *FileKeyProvider
+	engineURL                      string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -59,11 +59,14 @@ func newFixture(t *testing.T) *fixture {
 		t.Cleanup(p.Close)
 		return p
 	}
-	f := &fixture{admin: open(""), intake: open("robotelos_secret_intake"), engine: open("robotelos_engine"), kp: testProvider(t), engineURL: roleURL("robotelos_engine")}
+	f := &fixture{admin: open(""), intake: open("robotelos_secret_intake"), engine: open("robotelos_engine"), revoker: open("robotelos_secret_revoker"), kp: testProvider(t), engineURL: roleURL("robotelos_engine")}
 	if f.put, err = NewStore(f.intake, f.kp); err != nil {
 		t.Fatal(err)
 	}
 	if f.read, err = NewStore(f.engine, f.kp); err != nil {
+		t.Fatal(err)
+	}
+	if f.rev, err = NewStore(f.revoker, f.kp); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -211,13 +214,8 @@ func TestIntakeCannotInsertForAnotherAccount(t *testing.T) {
 
 func revoke(t *testing.T, f *fixture, b Binding) {
 	t.Helper()
-	tag, err := f.admin.Exec(context.Background(), `UPDATE fleet_secret_versions SET state = 'REVOKED' WHERE account_id = $1 AND environment = $2 AND secret_id = $3 AND version_id = $4`,
-		b.AccountID, b.Environment, b.SecretID, b.VersionID)
-	if err != nil {
+	if err := f.rev.Revoke(context.Background(), b.AccountID, b.Environment, b.SecretID, b.VersionID); err != nil {
 		t.Fatal(err)
-	}
-	if tag.RowsAffected() != 1 {
-		t.Fatalf("revoke changed %d rows, want 1", tag.RowsAffected())
 	}
 }
 
