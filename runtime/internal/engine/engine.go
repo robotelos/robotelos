@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/internal/goals"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/planning/behavior"
@@ -909,7 +910,8 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
 			defer cancelModel()
 			result, err := e.cfg.Model.Complete(modelCtx, mr)
-			return result, false, e.modelError(ctx, callCtx, modelCtx, err)
+			// A limit of the account or the member is an answer, not a fault to try again: asking again is refused again.
+			return result, errors.Is(err, usage.ErrLimitReached), e.modelError(ctx, callCtx, modelCtx, err)
 		}, e.recordModelCall)
 	}
 	p, ok := e.cfg.Providers[o.Capability]

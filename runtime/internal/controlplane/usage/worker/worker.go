@@ -105,11 +105,13 @@ type LimitsFunc func(ctx context.Context) ([]usage.AccountLimit, error)
 func WithLimits(f LimitsFunc) Option { return func(w *Worker) { w.limits = f } }
 
 // PublishLimits replaces the published limit state with a freshly computed one, in one transaction. When the state cannot be
-// computed nothing is changed: the data plane keeps the last complete state until its bound runs out (it fails open, Q13).
+// computed at all nothing is changed: the data plane keeps the last state until its bound runs out (it fails open, Q13).
 func (w *Worker) PublishLimits(ctx context.Context) error {
 	if w.limits == nil {
 		return nil
 	}
+	// The state is as old as the moment its computation began: a slow computation must not look fresher than it is.
+	started := w.now()
 	limits, err := w.limits(ctx)
 	if err != nil {
 		return fmt.Errorf("compute the limits: %w", err)
@@ -119,11 +121,55 @@ func (w *Worker) PublishLimits(ctx context.Context) error {
 		return fmt.Errorf("publish the limits: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Replicas publish one at a time, and a state computed before the published one never replaces it.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('robotelos.usage_limit_state'))`); err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	var newer bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM usage_limit_meta WHERE computed_at > $1)`, started).Scan(&newer); err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	if newer {
+		return nil
+	}
+	// An account whose members could not be checked keeps the blocked members published last.
+	var unknown []string
+	for _, l := range limits {
+		if l.MembersUnknown {
+			unknown = append(unknown, l.AccountID)
+		}
+	}
+	previous := map[string][]string{}
+	if len(unknown) > 0 {
+		rows, err := tx.Query(ctx, `SELECT account_id::text, blocked_members FROM usage_limit_state WHERE account_id::text = ANY($1)`, unknown)
+		if err != nil {
+			return fmt.Errorf("publish the limits: %w", err)
+		}
+		for rows.Next() {
+			var id string
+			var members []string
+			if err := rows.Scan(&id, &members); err != nil {
+				rows.Close()
+				return fmt.Errorf("publish the limits: %w", err)
+			}
+			previous[id] = members
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("publish the limits: %w", err)
+		}
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM usage_limit_state`); err != nil {
 		return fmt.Errorf("publish the limits: %w", err)
 	}
 	for _, l := range limits {
 		members := l.BlockedMembers
+		if l.MembersUnknown {
+			members = previous[l.AccountID]
+		}
+		if l.Reason == "" && len(members) == 0 {
+			continue
+		}
 		if members == nil {
 			members = []string{}
 		}
@@ -132,7 +178,7 @@ func (w *Worker) PublishLimits(ctx context.Context) error {
 		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO usage_limit_meta (singleton, computed_at) VALUES (true, $1)
-		ON CONFLICT (singleton) DO UPDATE SET computed_at = EXCLUDED.computed_at`, w.now()); err != nil {
+		ON CONFLICT (singleton) DO UPDATE SET computed_at = EXCLUDED.computed_at`, started); err != nil {
 		return fmt.Errorf("publish the limits: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -438,7 +484,8 @@ func (w *Worker) Sweep(ctx context.Context) (int64, error) {
 func (w *Worker) Once(ctx context.Context) error {
 	var errs []error
 	if err := w.Definitions(ctx); err != nil {
-		return err // without the meter and feature nothing else can work
+		// Without the meter and feature nothing else can work, but a suspension needs no meter: it is still published.
+		return errors.Join(err, w.PublishLimits(ctx))
 	}
 	if _, err := w.Provision(ctx); err != nil {
 		errs = append(errs, err)

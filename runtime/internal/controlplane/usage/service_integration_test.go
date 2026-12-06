@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
@@ -181,8 +183,14 @@ func TestSuspensionIsItsOwnStateWithAReason(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	ctx := f.s.Env.Ctx()
-	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "abuse"); !kind(err, core.ErrNotFound) {
-		t.Fatalf("suspending an account without an allowance gave %v", err)
+	if a, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "abuse"); err != nil || !a.Suspended {
+		t.Fatalf("an account without an allowance can be suspended: %+v, %v", a, err)
+	}
+	if a, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, false, ""); err != nil || a.Suspended {
+		t.Fatalf("and the suspension can be lifted again: %+v, %v", a, err)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, uuid.NewString(), true, "abuse"); !kind(err, core.ErrNotFound) {
+		t.Fatalf("an account the usage service does not know gave %v", err)
 	}
 	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err != nil {
 		t.Fatal(err)

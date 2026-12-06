@@ -6,7 +6,6 @@
 package usage_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -129,19 +128,54 @@ func TestACustomersWorkspaceHasNoMemberLimits(t *testing.T) {
 	}
 }
 
-func TestAMeterThatIsDownPublishesNothingInsteadOfAPartialState(t *testing.T) {
+// A meter that is down must neither lift a suspension nor unblock a member: the suspension is still computed, and the account whose
+// members could not be checked says so, so that the publisher keeps what it published for it.
+func TestAMeterThatIsDownStillReportsSuspensionsAndMarksTheAccountWhoseMembersAreUnknown(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	ctx := f.s.Env.Ctx()
 	if _, err := f.svc.SetMemberBudget(ctx, f.tn.Owner, f.tn.Developer.UserID, 10, 0); err != nil {
 		t.Fatal(err)
 	}
+	other := f.s.NewTenant()
+	f.s.Env.Exec(`INSERT INTO usage_suspensions (account_id, reason) VALUES ($1, 'abuse')`, other.Account.ID)
 	f.meter.Down = true
 	got, err := f.svc.Limits(ctx)
-	if err == nil || got != nil {
-		t.Fatalf("limits = %+v, %v; a failed read must not return a state that would lift limits", got, err)
+	if err != nil {
+		t.Fatalf("a meter that is down must not fail the whole state: %v", err)
 	}
-	if !errors.Is(err, cpusage.ErrNotFound) && err.Error() == "" {
-		t.Fatal("the error says nothing")
+	if l, ok := limitOf(got, other.Account.ID); !ok || l.Reason != usage.ReasonSuspended || l.MembersUnknown {
+		t.Fatalf("the suspension of the other account = %+v (found %v)", l, ok)
+	}
+	if l, ok := limitOf(got, f.tn.Account.ID); !ok || !l.MembersUnknown || len(l.BlockedMembers) != 0 {
+		t.Fatalf("the account with budgets = %+v (found %v), want its members unknown", l, ok)
+	}
+}
+
+// A plan takes the allowance over by clearing the allowance row; a suspension is not part of that row and stays in force, or an
+// owner could lift an administrator's suspension by subscribing.
+func TestASuspensionSurvivesTheAllowanceBeingCleared(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Suspend(ctx, f.admin, f.tn.Account.ID, true, "fraud"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ClearAllowance(ctx, f.tn.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Limits(ctx)
+	if l, ok := limitOf(got, f.tn.Account.ID); err != nil || !ok || l.Reason != usage.ReasonSuspended {
+		t.Fatalf("limits = %+v, %v; the suspension must outlive the allowance", got, err)
+	}
+	r, err := f.svc.GetUsage(ctx, f.tn.Owner)
+	if err != nil || !r.Suspended || r.SuspendedReason != "fraud" {
+		t.Fatalf("report = %+v, %v; want suspended", r, err)
+	}
+	if a, err := f.svc.GetAllowance(ctx, f.admin, f.tn.Account.ID); err != nil || !a.Suspended || a.Version != 0 {
+		t.Fatalf("the administrator sees %+v, %v", a, err)
 	}
 }

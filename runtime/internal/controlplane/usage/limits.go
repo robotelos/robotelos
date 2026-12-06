@@ -20,6 +20,9 @@ type AccountLimit struct {
 	AccountID      string
 	Reason         string
 	BlockedMembers []string
+	// MembersUnknown is true when the budgets of this account's members could not be checked (the meter failed for it). The
+	// suspension, if any, is known; the blocked members are not, and the publisher keeps the ones it published last.
+	MembersUnknown bool
 }
 
 // NewLimitsService returns a Service that can compute limits and nothing else: the usage role has no application pool.
@@ -33,8 +36,9 @@ func NewLimitsService(control *pgxpool.Pool, meter Meter) (*Service, error) {
 // Limits computes, for the whole platform, which accounts are suspended and which members used up their budget. It is the state
 // the data plane's gate refuses on (slice S6); the data plane never asks the meter itself.
 //
-// It is all or nothing. When the meter cannot be read for one account it returns an error and no state: a partial state would lift
-// the limits of the accounts it left out, and the data plane keeps the last complete state until its bound runs out instead.
+// A suspension needs no meter, so it is always part of the state. When the meter cannot be read for one account, that account is
+// marked MembersUnknown and the others are still computed: the publisher keeps the blocked members it published for it, so a
+// failing meter neither lifts a suspension nor unblocks a member. Only a failure of the control database returns an error.
 // An allowance that is used up does not stop an account here: overage is billed (the default of ADR 0046); a block on exhaustion
 // needs a setting that does not exist yet.
 func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
@@ -48,7 +52,7 @@ func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
 		return l
 	}
 
-	rows, err := s.control.Query(ctx, `SELECT account_id::text FROM usage_allowances WHERE suspended`)
+	rows, err := s.control.Query(ctx, `SELECT account_id::text FROM usage_suspensions`)
 	if err != nil {
 		return nil, fmt.Errorf("read the suspensions: %w", err)
 	}
@@ -90,12 +94,15 @@ func (s *Service) Limits(ctx context.Context) ([]AccountLimit, error) {
 
 	for account, list := range budgets {
 		var used map[string]float64
-		if ready, err := s.customerReady(ctx, account); err != nil {
+		ready, err := s.customerReady(ctx, account)
+		if err != nil {
 			return nil, err
-		} else if ready {
+		}
+		if ready {
 			breakdown, err := s.breakdown(ctx, account)
 			if err != nil {
-				return nil, fmt.Errorf("account %s: %w", account, err)
+				get(account).MembersUnknown = true
+				continue
 			}
 			used = memberUsed(breakdown)
 		}

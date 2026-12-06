@@ -466,3 +466,68 @@ func TestAStateThatCannotBeComputedLeavesThePublishedOneAsItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An account whose members could not be checked keeps the blocked members it had; the others are renewed.
+func TestAnAccountWhoseMembersAreUnknownKeepsItsPublishedBlockedMembers(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	other := f.s.NewTenant()
+	current := []usage.AccountLimit{{AccountID: f.tn.Account.ID, BlockedMembers: []string{"u-1"}}, {AccountID: other.Account.ID, Reason: "suspended"}}
+	w, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithClock(func() time.Time { return f.now }),
+		worker.WithLimits(func(context.Context) ([]usage.AccountLimit, error) { return current, nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Minute)
+	current = []usage.AccountLimit{{AccountID: f.tn.Account.ID, MembersUnknown: true}} // the other suspension was lifted
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := platformtest.Value[int64](f.s.Env, `SELECT cardinality(blocked_members) FROM usage_limit_state WHERE account_id = $1`, f.tn.Account.ID); got != 1 {
+		t.Fatalf("%d blocked members kept, want 1", got)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state WHERE account_id = $1`, other.Account.ID); n != 0 {
+		t.Fatal("a lifted suspension was kept")
+	}
+}
+
+// Two replicas may publish at once: a state computed before the published one never replaces it.
+func TestAnOlderStateNeverReplacesANewerOne(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	newer := f.now.Add(time.Hour)
+	f.s.Env.Exec(`INSERT INTO usage_limit_meta (singleton, computed_at) VALUES (true, $1)`, newer)
+	w, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithClock(func() time.Time { return f.now }),
+		worker.WithLimits(limitsOf(usage.AccountLimit{AccountID: f.tn.Account.ID, Reason: "suspended"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state`); n != 0 {
+		t.Fatal("an older state replaced a newer one")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_meta WHERE computed_at = $1`, newer); n != 1 {
+		t.Fatal("the newer time was overwritten")
+	}
+}
+
+// A suspension needs no meter: when the meter's definitions cannot be ensured the pass still publishes the limits.
+func TestTheLimitsArePublishedEvenWhenTheMeterDefinitionsFail(t *testing.T) {
+	f := newFixture(t)
+	f.meter.Down = true
+	w, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithLimits(limitsOf(usage.AccountLimit{AccountID: f.tn.Account.ID, Reason: "suspended"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Once(f.s.Env.Ctx()); err == nil {
+		t.Fatal("a pass with the meter down must report an error")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state`); n != 1 {
+		t.Fatalf("%d limits published, want the suspension", n)
+	}
+}

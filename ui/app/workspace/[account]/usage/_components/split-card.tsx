@@ -49,7 +49,7 @@ function SplitTable(props: { dataTest: string; heading: string; rows: SplitView[
           <TableRow key={row.name} data-test={`${props.dataTest}-row`}>
             <TableCell>
               <div className="font-medium">{props.environment ? <Trans i18nKey={`common:usagePage.environments.${row.name}`} defaults={row.name} /> : row.name}</div>
-              <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.percent} className="mt-2 h-1.5 w-full overflow-hidden rounded bg-muted">
+              <div role="progressbar" aria-label={row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.percent} className="mt-2 h-1.5 w-full overflow-hidden rounded bg-muted">
                 <div className="h-full bg-primary" style={{ width: `${row.percent}%` }} />
               </div>
             </TableCell>

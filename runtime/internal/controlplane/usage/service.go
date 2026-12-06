@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -89,8 +91,11 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 		return Report{}, fmt.Errorf("read the customer: %w", err)
 	}
 	var credits int64
-	err = s.control.QueryRow(ctx, `SELECT credits, suspended, suspended_reason FROM usage_allowances WHERE account_id = $1`, actor.AccountID).
-		Scan(&credits, &r.Suspended, &r.SuspendedReason)
+	var err2 error
+	err = s.control.QueryRow(ctx, `SELECT credits FROM usage_allowances WHERE account_id = $1`, actor.AccountID).Scan(&credits)
+	if r.Suspended, r.SuspendedReason, err2 = s.suspension(ctx, actor.AccountID); err2 != nil {
+		return Report{}, err2
+	}
 	switch {
 	case err == nil:
 		r.Unlimited, r.Allowance = false, credits
@@ -166,15 +171,33 @@ func (s *Service) GetAllowance(ctx context.Context, adminUserID, accountID strin
 		return Allowance{}, core.Errorf(core.ErrInvalid, "the account id is not valid")
 	}
 	a := Allowance{AccountID: accountID}
-	err := s.control.QueryRow(ctx, `SELECT credits, version, suspended, suspended_reason, updated_at FROM usage_allowances WHERE account_id = $1`, accountID).
-		Scan(&a.Credits, &a.Version, &a.Suspended, &a.SuspendedReason, &a.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Allowance{}, core.Errorf(core.ErrNotFound, "the account has no allowance")
-	}
-	if err != nil {
+	err := s.control.QueryRow(ctx, `SELECT credits, version, updated_at FROM usage_allowances WHERE account_id = $1`, accountID).
+		Scan(&a.Credits, &a.Version, &a.UpdatedAt)
+	hasAllowance := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Allowance{}, fmt.Errorf("read the allowance: %w", err)
 	}
+	var serr error
+	if a.Suspended, a.SuspendedReason, serr = s.suspension(ctx, accountID); serr != nil {
+		return Allowance{}, serr
+	}
+	if !hasAllowance && !a.Suspended {
+		return Allowance{}, core.Errorf(core.ErrNotFound, "the account has no allowance")
+	}
 	return a, nil
+}
+
+// suspension reads whether the platform suspended the account, and why. A suspension does not depend on an allowance.
+func (s *Service) suspension(ctx context.Context, accountID string) (bool, string, error) {
+	var reason string
+	err := s.control.QueryRow(ctx, `SELECT reason FROM usage_suspensions WHERE account_id = $1`, accountID).Scan(&reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("read the suspension: %w", err)
+	}
+	return true, reason, nil
 }
 
 // SetAllowance sets the monthly credits of an account. The first call creates it (expectedVersion 0); later calls must name the
@@ -219,19 +242,27 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	}
 	now := s.now().UTC()
 	if exists {
-		err = tx.QueryRow(ctx, `UPDATE usage_allowances SET credits = $2, version = version + 1, updated_at = $3 WHERE account_id = $1
-			RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, credits, now).
-			Scan(&out.Credits, &out.Version, &out.Suspended, &out.SuspendedReason, &out.UpdatedAt)
+		err = tx.QueryRow(ctx, `UPDATE usage_allowances SET credits = $2, version = version + 1, updated_at = $3, updated_by = $4 WHERE account_id = $1
+			RETURNING credits, version, updated_at`, accountID, credits, now, adminUserID).
+			Scan(&out.Credits, &out.Version, &out.UpdatedAt)
 	} else {
 		err = tx.QueryRow(ctx, `INSERT INTO usage_allowances (account_id, credits, updated_by, updated_at, created_at) VALUES ($1, $2, $3, $4, $4)
-			RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, credits, adminUserID, now).
-			Scan(&out.Credits, &out.Version, &out.Suspended, &out.SuspendedReason, &out.UpdatedAt)
+			RETURNING credits, version, updated_at`, accountID, credits, adminUserID, now).
+			Scan(&out.Credits, &out.Version, &out.UpdatedAt)
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return Allowance{}, core.Errorf(core.ErrConflict, "the allowance was set at the same time; read it again")
 	}
 	if err != nil {
 		return Allowance{}, fmt.Errorf("write the allowance: %w", err)
 	}
 	out.AccountID = accountID
-	if err := s.applyToMeter(ctx, accountID, current, credits, fmt.Sprintf("%s:v%d", accountID, out.Version), now); err != nil {
+	if out.Suspended, out.SuspendedReason, err = s.suspension(ctx, accountID); err != nil {
+		return Allowance{}, err
+	}
+	// The key names the amount too: a retry with another amount after a lost answer must not find the grant of the first.
+	if err := s.applyToMeter(ctx, accountID, current, credits, fmt.Sprintf("%s:v%d:c%d", accountID, out.Version, credits), now); err != nil {
 		if errors.Is(err, ErrManagedByPlan) {
 			return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
 		}
@@ -243,8 +274,9 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	return out, nil
 }
 
-// Suspend marks the account's allowance suspended, with a reason, or lifts the suspension. It is a state of the platform and does
-// not change the meter. Suspending an account without an allowance is refused: there is nothing to suspend.
+// Suspend marks the account suspended, with a reason, or lifts the suspension. It is a state of the platform and does not change the
+// meter. A suspension stands on its own: an account without an allowance, or on a plan, can be suspended, and clearing the
+// allowance does not lift it.
 func (s *Service) Suspend(ctx context.Context, adminUserID, accountID string, suspended bool, reason string) (Allowance, error) {
 	if err := s.requireAdmin(adminUserID); err != nil {
 		return Allowance{}, err
@@ -255,26 +287,33 @@ func (s *Service) Suspend(ctx context.Context, adminUserID, accountID string, su
 	if suspended && reason == "" {
 		return Allowance{}, core.Errorf(core.ErrInvalid, "a suspension needs a reason")
 	}
-	if !suspended {
-		reason = ""
+	var exists bool
+	if err := s.control.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM usage_customers WHERE account_id = $1)`, accountID).Scan(&exists); err != nil {
+		return Allowance{}, fmt.Errorf("read the customer: %w", err)
 	}
-	var a Allowance
-	err := s.control.QueryRow(ctx, `UPDATE usage_allowances SET suspended = $2, suspended_reason = $3, suspended_at = CASE WHEN $2 THEN $4::timestamptz END,
-			version = version + 1, updated_at = $4, updated_by = $5 WHERE account_id = $1
-		RETURNING credits, version, suspended, suspended_reason, updated_at`, accountID, suspended, reason, s.now().UTC(), adminUserID).
-		Scan(&a.Credits, &a.Version, &a.Suspended, &a.SuspendedReason, &a.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Allowance{}, core.Errorf(core.ErrNotFound, "the account has no allowance to suspend")
+	if !exists {
+		return Allowance{}, core.Errorf(core.ErrNotFound, "the account is not known to the usage service")
+	}
+	var err error
+	if suspended {
+		_, err = s.control.Exec(ctx, `INSERT INTO usage_suspensions (account_id, reason, suspended_at, updated_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (account_id) DO UPDATE SET reason = EXCLUDED.reason, updated_by = EXCLUDED.updated_by`, accountID, reason, s.now().UTC(), adminUserID)
+	} else {
+		_, err = s.control.Exec(ctx, `DELETE FROM usage_suspensions WHERE account_id = $1`, accountID)
 	}
 	if err != nil {
 		return Allowance{}, fmt.Errorf("write the suspension: %w", err)
 	}
-	a.AccountID = accountID
-	return a, nil
+	a, err := s.GetAllowance(ctx, adminUserID, accountID)
+	if errors.Is(err, core.ErrNotFound) {
+		return Allowance{AccountID: accountID}, nil // lifted, and there is no allowance either
+	}
+	return a, err
 }
 
 // ClearAllowance removes the allowance row of an account, for example when a plan takes over the allowance. It is not an
-// administrator's call: the caller has checked its own authority. Clearing an account without an allowance is not an error.
+// administrator's call: the caller has checked its own authority. Clearing an account without an allowance is not an error. A
+// suspension is not part of the allowance and stays.
 func (s *Service) ClearAllowance(ctx context.Context, accountID string) error {
 	if !core.IsUUID(accountID) {
 		return core.Errorf(core.ErrInvalid, "the account id is not valid")
@@ -299,7 +338,7 @@ func (s *Service) ReapplyAllowance(ctx context.Context, accountID string) error 
 	if err != nil {
 		return fmt.Errorf("read the allowance: %w", err)
 	}
-	return s.applyToMeter(ctx, accountID, 0, credits, fmt.Sprintf("%s:v%d", accountID, version), s.now().UTC())
+	return s.applyToMeter(ctx, accountID, 0, credits, fmt.Sprintf("%s:v%d:c%d", accountID, version, credits), s.now().UTC())
 }
 
 // applyToMeter makes the account's grants in the meter add up to credits. key marks the grant it issues, so that a repeated call

@@ -183,6 +183,7 @@ function deltaText(o: PlanOptionView, locale: string): string {
 function ActionDialog({ accountId, view, action, locale, onClose, onDone }: { accountId: string; view: PlanPageView; action: Action; locale: string; onClose: () => void; onDone: () => void }) {
   const [when, setWhen] = useState<TimingChoice>('period_end');
   const subscriptionId = view.subscription?.id ?? '';
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async () => {
       if (action.kind === 'cancel') return cancelSubscription(accountId, when, subscriptionId);
@@ -191,6 +192,8 @@ function ActionDialog({ accountId, view, action, locale, onClose, onDone }: { ac
       return void (await changePlan(accountId, o.key, o.version, when, subscriptionId));
     },
     onSuccess: onDone,
+    // A failure may mean the plan changed meanwhile (a conflict, a change from another tab): the page is read again when it closes.
+    onError: () => void queryClient.invalidateQueries({ queryKey: ['billing', accountId] }),
   });
   const failure = mutation.error instanceof ControlApiError ? mutation.error : null;
   const subscribing = action.kind === 'choose' && view.state === 'none';

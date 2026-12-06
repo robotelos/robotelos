@@ -84,3 +84,14 @@ func TestInvalidMultipliersAreRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestCountsNearTheLimitOfInt64DoNotWrapAroundAndAreAnError(t *testing.T) {
+	c, _ := NewCatalog([]Multiplier{{"*", "*", 1, 1}})
+	const top = int64(^uint64(0) >> 1)
+	if got, err := c.Credits("p", "m", "ok", top, top, top); err == nil {
+		t.Fatalf("credits = %d, want an overflow error and not a wrapped figure", got)
+	}
+	if got, err := c.Credits("p", "m", "ok", top, 0, 0); err != nil || got != top {
+		t.Fatalf("credits = %d, %v; the largest single count still rates", got, err)
+	}
+}

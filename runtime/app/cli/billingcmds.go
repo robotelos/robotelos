@@ -47,7 +47,7 @@ func printInvoices(w io.Writer, invoices []*controlplanev1.Invoice) error {
 		}
 		return nil
 	}
-	day := func(t *timestamppb.Timestamp) string { return t.AsTime().UTC().Format(time.DateOnly) }
+	day := cliDay
 	for i, inv := range invoices {
 		if i > 0 {
 			if _, err := fmt.Fprintln(w); err != nil {
@@ -71,8 +71,29 @@ func printInvoices(w io.Writer, invoices []*controlplanev1.Invoice) error {
 }
 
 func printSubscription(w io.Writer, s *controlplanev1.Subscription) error {
-	_, err := fmt.Fprintf(w, "%s version %d, %s, subscription %s\n", s.GetPlanKey(), s.GetPlanVersion(), s.GetStatus(), s.GetId())
+	if _, err := fmt.Fprintf(w, "%s version %d, %s, subscription %s", s.GetPlanKey(), s.GetPlanVersion(), s.GetStatus(), s.GetId()); err != nil {
+		return fmt.Errorf("write the subscription: %w", err)
+	}
+	if s.GetActiveFrom() != nil {
+		if _, err := fmt.Fprintf(w, ", from %s", cliDay(s.GetActiveFrom())); err != nil {
+			return fmt.Errorf("write the subscription: %w", err)
+		}
+	}
+	if s.GetActiveTo() != nil {
+		if _, err := fmt.Fprintf(w, ", until %s", cliDay(s.GetActiveTo())); err != nil {
+			return fmt.Errorf("write the subscription: %w", err)
+		}
+	}
+	_, err := fmt.Fprintln(w)
 	return err
+}
+
+// cliDay is a timestamp as a UTC date; an absent one is "-" and not the first of January 1970.
+func cliDay(t *timestamppb.Timestamp) string {
+	if t == nil {
+		return "-"
+	}
+	return t.AsTime().UTC().Format(time.DateOnly)
 }
 
 func printPlanPage(w io.Writer, page *controlplanev1.PlanPage) error {

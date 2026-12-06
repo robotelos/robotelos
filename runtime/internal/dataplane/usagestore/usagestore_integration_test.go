@@ -232,3 +232,19 @@ func TestThePlatformRolesCannotTouchTheLimitTablesDirectly(t *testing.T) {
 		}
 	}
 }
+
+// A slow or second fleet agent must not put an older state over a newer one.
+func TestAnOlderLimitStateNeverReplacesANewerOne(t *testing.T) {
+	r := newRig(t)
+	newer := time.Date(2026, 12, 6, 10, 0, 10, 0, time.UTC)
+	if err := r.limitsOut.Replace(ctx, usagestore.LimitState{ComputedAt: newer, Limits: []usagestore.Limit{{AccountID: "a1", Reason: usagestore.ReasonSuspended}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.limitsOut.Replace(ctx, usagestore.LimitState{ComputedAt: newer.Add(-time.Minute)}); err != nil {
+		t.Fatalf("an older state is skipped without an error: %v", err)
+	}
+	got, ok, err := r.limitsApp.Snapshot(ctx)
+	if err != nil || !ok || !got.ComputedAt.Equal(newer) || len(got.Limits) != 1 {
+		t.Fatalf("snapshot = %+v, %v, %v; the newer state must stay", got, ok, err)
+	}
+}

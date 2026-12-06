@@ -38,9 +38,13 @@ func printUsage(w io.Writer, r *controlplanev1.UsageReport) error {
 	if r.GetSuspended() {
 		state = "suspended: " + r.GetSuspendedReason()
 	}
-	if _, err := fmt.Fprintf(w, "allowance  %s\nstate      %s\nused       %.0f credits\nleft       %.0f credits\nover       %.0f credits\n",
-		allowance, state, r.GetUsedCredits(), r.GetBalanceCredits(), r.GetOverageCredits()); err != nil {
+	if _, err := fmt.Fprintf(w, "allowance  %s\nstate      %s\nused       %.0f credits\n", allowance, state, r.GetUsedCredits()); err != nil {
 		return fmt.Errorf("write the usage: %w", err)
+	}
+	if !r.GetUnlimited() { // an unlimited account has nothing left and nothing over
+		if _, err := fmt.Fprintf(w, "left       %.0f credits\nover       %.0f credits\n", r.GetBalanceCredits(), r.GetOverageCredits()); err != nil {
+			return fmt.Errorf("write the usage: %w", err)
+		}
 	}
 	if r.GetPeriodEnd() != "" {
 		if _, err := fmt.Fprintf(w, "renews     %s\n", r.GetPeriodEnd()); err != nil {
