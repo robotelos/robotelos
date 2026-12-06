@@ -140,7 +140,7 @@ components:
       - runtime/cmd/robotelos
       - runtime/cmd/robotelos-e2e
       - cmd/robotelos
-    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-shared]
+    mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-shared]
   - name: rt-mcp
     paths:
       - runtime/internal/mcpapi

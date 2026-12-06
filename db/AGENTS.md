@@ -4,7 +4,7 @@ Instructions for working in `db/`. Full details are in `db/README.md`.
 
 ## Migrations
 
-- Never edit an applied migration (two dated exceptions, below). Add a new file: `robotelos db migrate new <name> --dir <chain>` (timestamped, see `db/README.md`). The chains are `db/migrations` (engine), `db/control/migrations` (control plane) and `db/data/migrations` (data); put the file where its tables are.
+- Never edit an applied migration (two dated exceptions, below). Add a new file: `robotelos-migrate new <engine|control|data> <name>` (timestamped, see `db/README.md`). The chains are `db/migrations` (engine), `db/control/migrations` (control plane) and `db/data/migrations` (data); put the file where its tables are.
 - Write DDL that can run twice: `IF NOT EXISTS`, and `DROP POLICY IF EXISTS` before `CREATE POLICY`. The pgTAP runner applies every migration twice.
 - Use `-- robotelos:online` only for `CREATE INDEX CONCURRENTLY`. Such a file runs outside a transaction and must be safe to rerun.
 - Roles are cluster-wide. Create them only if missing, and never with a password. Put each `CREATE ROLE` in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;` block inside the `DO` block, because two chains migrating at once can both pass the existence check (`runtime/internal/migraterace` tests it).

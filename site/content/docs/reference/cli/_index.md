@@ -40,7 +40,7 @@ Every `robotelos` command takes `--context NAME` to pick a saved connection. Wit
 
 ## Output for scripts
 
-Add `-o json` to `context list`, `db migrate status` or `dev status` to get stable JSON for scripts and CI. The default is plain text for people.
+Add `-o json` to `context list`, `robotelos-migrate status` or `dev status` to get stable JSON for scripts and CI. The default is plain text for people.
 
 ## Environment
 
@@ -48,8 +48,8 @@ Add `-o json` to `context list`, `db migrate status` or `dev status` to get stab
 |---|---|---|
 | `ROBOTELOS_CONTEXT` | all commands | Context to use when `--context` is not given |
 | `ROBOTELOS_CONFIG` | `context` | Path of the config file (default `~/.robotelos/config`) |
-| `ROBOTELOS_DATABASE_URL` | `db migrate` | PostgreSQL connection string |
-| `ROBOTELOS_MIGRATIONS_DIR` | `db migrate` | Migrations folder (default `db/migrations`) |
+| `ROBOTELOS_DATABASE_URL` | `robotelos-migrate` | PostgreSQL connection string |
+| `ROBOTELOS_MIGRATIONS_DIR` | `robotelos-migrate` | Migrations folder (default `db/migrations`) |
 
 ## Exit codes
 
