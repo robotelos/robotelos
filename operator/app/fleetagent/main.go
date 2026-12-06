@@ -217,7 +217,13 @@ type limitsSink struct{ w *usagestore.LimitsWriter }
 func (s limitsSink) ReplaceUsageLimits(ctx context.Context, l fleet.UsageLimits) error {
 	state := usagestore.LimitState{ComputedAt: l.ComputedAt}
 	for _, x := range l.Limits {
-		state.Limits = append(state.Limits, usagestore.Limit{AccountID: x.AccountID, Reason: x.Reason, BlockedMembers: x.BlockedMembers})
+		// A reason this agent does not know (a newer control plane) still means the account is stopped: one unknown value must not
+		// keep the whole state from being stored, and a stop is the safer reading.
+		reason := x.Reason
+		if reason != "" && reason != usagestore.ReasonSuspended {
+			reason = usagestore.ReasonSuspended
+		}
+		state.Limits = append(state.Limits, usagestore.Limit{AccountID: x.AccountID, Reason: reason, BlockedMembers: x.BlockedMembers})
 	}
 	return s.w.Replace(ctx, state) //nolint:wrapcheck // usagestore wraps its own errors
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
@@ -218,5 +219,26 @@ func TestACapabilityAnswerAfterShutdownIsLost(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("dispatch returned %v, want it to wrap context.Canceled", err)
+	}
+}
+
+// A limit of the account or the member is final: asking the model again is refused again, so the call is failed at once and not retried.
+func TestAModelCallRefusedByALimitIsFailedAtOnceAndNotRetried(t *testing.T) {
+	for _, p := range modelPaths {
+		t.Run(p.name, func(t *testing.T) {
+			r := newStaleRig(t)
+			r.seed("model", p.capability, "AUTHORIZED", 0)
+			st, o := r.loadAsB()
+			ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
+			defer cancel()
+			limit := funcModel(func(context.Context) error { return &usage.LimitError{Reason: usage.ReasonSuspended} })
+			var retry *modelRetry
+			if err := p.send(ctx, r.e, limit, &st, o); errors.As(err, &retry) {
+				t.Fatalf("send returned %v: a limit must not be retried", err)
+			}
+			if got := r.str(opState); got != "FAILED/1" {
+				t.Errorf("the operation is %s, want FAILED/1", got)
+			}
+		})
 	}
 }

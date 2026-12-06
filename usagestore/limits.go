@@ -65,6 +65,14 @@ func (w *LimitsWriter) Replace(ctx context.Context, s LimitState) error {
 		return err
 	}
 	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		// Two agents (or a slow one that wakes late) must not put an older state over a newer one: the newer stays.
+		var newer bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_usage_limits_state WHERE computed_at > $1)`, s.ComputedAt).Scan(&newer); err != nil {
+			return fmt.Errorf("read the time of the stored limits: %w", err)
+		}
+		if newer {
+			return nil
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM robotelos_usage_limits`); err != nil {
 			return fmt.Errorf("clear the limits: %w", err)
 		}

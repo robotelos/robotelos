@@ -105,6 +105,7 @@ export function BudgetsCard({ accountId, budgets, canManage }: { accountId: stri
                     </div>
                     <div
                       role="progressbar"
+                      aria-label={label(b.member)}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={b.percent}

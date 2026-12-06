@@ -245,3 +245,21 @@ func TestGetInvoicesWithNoneSaysSo(t *testing.T) {
 		t.Errorf("output = %q", out)
 	}
 }
+
+func TestASubscriptionShowsWhenItStartsAndEndsAndAnAbsentDateIsADash(t *testing.T) {
+	var b strings.Builder
+	s := &controlplanev1.Subscription{
+		Id: "s1", PlanKey: "pro", PlanVersion: 2, Status: "active",
+		ActiveFrom: timestamppb.New(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)), ActiveTo: timestamppb.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+	}
+	if err := printSubscription(&b, s); err != nil || !strings.Contains(b.String(), "from 2026-12-01, until 2027-01-01") {
+		t.Fatalf("out = %q, %v", b.String(), err)
+	}
+	b.Reset()
+	if err := printSubscription(&b, &controlplanev1.Subscription{Id: "s2", PlanKey: "free", Status: "active"}); err != nil || strings.Contains(b.String(), "from") || strings.Contains(b.String(), "until") {
+		t.Fatalf("out = %q, %v", b.String(), err)
+	}
+	if cliDay(nil) != "-" {
+		t.Fatal("an absent date must not print as 1970")
+	}
+}

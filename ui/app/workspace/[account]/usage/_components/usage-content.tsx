@@ -86,6 +86,7 @@ export function UsageContent({ accountId }: { accountId: string }) {
               {v.percentUsed !== null ? (
                 <div
                   role="progressbar"
+                  aria-label={i18n.t('common:usagePage.used')}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={v.percentUsed}
@@ -160,6 +161,7 @@ export function UsageContent({ accountId }: { accountId: string }) {
                           </div>
                           <div
                             role="progressbar"
+                            aria-label={i18n.t(`common:usagePage.groups.${row.group}`)}
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={row.percent}

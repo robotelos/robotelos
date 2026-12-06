@@ -76,7 +76,10 @@ func (c *Catalog) Credits(provider, model, status string, input, output, reasoni
 	if input < 0 || output < 0 || reasoning < 0 {
 		return 0, errors.New("usage: negative token count")
 	}
-	n := new(big.Int).Mul(big.NewInt(input+output+reasoning), big.NewInt(m.Num))
+	// The sum is taken in big.Int: three counts near MaxInt64 would wrap in int64 and rate a huge call as a small or negative one.
+	sum := new(big.Int).Add(big.NewInt(input), big.NewInt(output))
+	sum.Add(sum, big.NewInt(reasoning))
+	n := new(big.Int).Mul(sum, big.NewInt(m.Num))
 	den := big.NewInt(m.Den)
 	// half up: (2n + den) / (2 den)
 	n.Mul(n, big.NewInt(2)).Add(n, den)

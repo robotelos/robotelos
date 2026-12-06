@@ -43,6 +43,7 @@ type Table struct {
 	accounts map[string]AccountLimit
 	loaded   bool
 	at       time.Time
+	born     time.Time // when the table started: the age of a feed that never delivered
 	maxAge   time.Duration
 	now      func() time.Time
 }
@@ -54,7 +55,9 @@ func New(maxAge time.Duration) *Table {
 	if maxAge <= 0 {
 		maxAge = 10 * time.Minute
 	}
-	return &Table{maxAge: maxAge, now: time.Now}
+	t := &Table{maxAge: maxAge, now: time.Now}
+	t.born = t.now()
+	return t
 }
 
 // Replace installs a new state computed just now. It copies what it is given.
@@ -72,14 +75,17 @@ func (t *Table) ReplaceAt(l Limits, computedAt time.Time) {
 	t.mu.Unlock()
 }
 
-// Age says how old the state is, for an alert on a feed that stopped; false before the first state.
+// Age says how old the state is, for an alert on a feed that stopped. Before the first state it is the time since the table
+// started and the second result is false, so a feed that never delivered still ages. It is never negative: a control plane clock
+// ahead of this one reads as zero.
 func (t *Table) Age() (time.Duration, bool) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	if !t.loaded {
-		return 0, false
+	from, ok := t.at, t.loaded
+	if !ok {
+		from = t.born
 	}
-	return t.now().Sub(t.at), true
+	return max(t.now().Sub(from), 0), ok
 }
 
 // Admit refuses an origin whose account is blocked, or whose member used up the budget; every other origin is admitted. A call with

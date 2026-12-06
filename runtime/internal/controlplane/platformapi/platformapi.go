@@ -254,7 +254,7 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, billing.ErrUnavailable):
 		log.WarnContext(ctx, "control API operation: the plan catalog is unavailable", "operation", op, "error", err)
-		return status.Error(codes.Unavailable, "the plan catalog is not available right now; try again shortly")
+		return status.Error(codes.Unavailable, "the plans are not available right now; try again shortly")
 	case errors.Is(err, usage.ErrUnavailable):
 		log.WarnContext(ctx, "control API operation: the metering service is unavailable", "operation", op, "error", err)
 		return status.Error(codes.Unavailable, "the usage figures are not available right now; try again shortly")

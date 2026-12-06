@@ -128,6 +128,9 @@ func (l *UsageLoop) Once(ctx context.Context) (int, error) {
 		l.failures.Add(ctx, 1)
 		return 0, fmt.Errorf("report usage: %w", err)
 	}
+	for _, k := range committed {
+		delete(l.refusals, k) // a row that went through later (a grant arrived) is forgotten, so the map does not grow
+	}
 	dropped := l.giveUpOn(refused)
 	if len(committed) == 0 && len(dropped) == 0 {
 		// Every row was refused (an account this fleet does not serve): looping on them would never end, so it is an error.

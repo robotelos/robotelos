@@ -22,6 +22,7 @@ func newTable(t *testing.T, maxAge time.Duration) (*Table, *clock) {
 	c := &clock{t: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}
 	tb := New(maxAge)
 	tb.now = c.now
+	tb.born = c.t
 	return tb, c
 }
 
@@ -169,12 +170,21 @@ func TestConcurrentReplaceAndAdmitAreSafe(t *testing.T) {
 
 func TestTheAgeOfTheStateIsReportedForAlerting(t *testing.T) {
 	tb, c := newTable(t, time.Minute)
-	if _, ok := tb.Age(); ok {
-		t.Fatal("an age before any state")
+	c.t = c.t.Add(30 * time.Second)
+	if age, ok := tb.Age(); ok || age != 30*time.Second {
+		t.Fatalf("before any state: age = %v, %v; want the time since start and false", age, ok)
 	}
 	tb.Replace(Limits{})
 	c.t = c.t.Add(90 * time.Second)
 	if age, ok := tb.Age(); !ok || age != 90*time.Second {
 		t.Fatalf("age = %v, %v", age, ok)
+	}
+}
+
+func TestAControlPlaneClockAheadOfTheGateNeverGivesANegativeAge(t *testing.T) {
+	tb, c := newTable(t, time.Minute)
+	tb.ReplaceAt(Limits{}, c.t.Add(time.Hour))
+	if age, ok := tb.Age(); !ok || age != 0 {
+		t.Fatalf("age = %v, %v; want 0", age, ok)
 	}
 }
