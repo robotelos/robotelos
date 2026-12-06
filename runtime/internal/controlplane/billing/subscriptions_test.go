@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering"
 	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
@@ -213,10 +214,10 @@ func TestAFailedSubscribeRestoresTheStandaloneAllowance(t *testing.T) {
 	r := newRig(t)
 	r.publish(t, free())
 	r.subs.SetStandalone(acct, true)
-	r.subs.FailSubscribe(billing.ErrUnavailable)
+	r.subs.FailSubscribe(metering.ErrRejected)
 	_, err := r.svc.Subscribe(context.Background(), actor(owner), "free", 1)
-	if !errors.Is(err, billing.ErrUnavailable) {
-		t.Fatalf("Subscribe = %v, want unavailable", err)
+	if !errors.Is(err, metering.ErrRejected) {
+		t.Fatalf("Subscribe = %v, want the refusal", err)
 	}
 	if !r.subs.Standalone(acct) {
 		t.Fatal("the account lost its allowance although the subscription failed")
@@ -508,12 +509,12 @@ func TestAFailedSubscribeThatCannotRestoreTheAllowanceSaysBoth(t *testing.T) {
 	r := newRig(t)
 	r.publish(t, free())
 	r.subs.SetStandalone(acct, true)
-	r.subs.FailSubscribe(billing.ErrUnavailable)
+	r.subs.FailSubscribe(metering.ErrRejected)
 	svc, _ := billing.NewSubscriptions(billing.SubscriptionsConfig{
 		Plans: r.plans, Store: failingRestore{r.subs}, Authorize: authorize, EnsureCustomer: func(context.Context, string) error { return nil },
 	})
 	_, err := svc.Subscribe(context.Background(), actor(owner), "free", 1)
-	if !errors.Is(err, billing.ErrUnavailable) || err == nil || !strings.Contains(err.Error(), "restore the allowance") {
+	if !errors.Is(err, metering.ErrRejected) || err == nil || !strings.Contains(err.Error(), "restore the allowance") {
 		t.Fatalf("err = %v, want both the failed subscription and the failed restore", err)
 	}
 }
@@ -587,8 +588,8 @@ func TestAFailedSubscribeGivesTheAdministratorsAllowanceBackItsCredits(t *testin
 	r := rigWithHooks(t, &h, nil, nil)
 	r.publish(t, free())
 	r.subs.SetStandalone(acct, true)
-	r.subs.FailSubscribe(billing.ErrUnavailable)
-	if _, err := r.svc.Subscribe(context.Background(), actor(owner), "free", 1); !errors.Is(err, billing.ErrUnavailable) {
+	r.subs.FailSubscribe(metering.ErrRejected)
+	if _, err := r.svc.Subscribe(context.Background(), actor(owner), "free", 1); !errors.Is(err, metering.ErrRejected) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(h.cleared) != 0 || len(h.reapplied) != 1 || !r.subs.Standalone(acct) {
@@ -612,9 +613,9 @@ func TestAFailedReapplyIsReportedWithTheSubscribeFailure(t *testing.T) {
 	r := rigWithHooks(t, &h, nil, errors.New("grant refused"))
 	r.publish(t, free())
 	r.subs.SetStandalone(acct, true)
-	r.subs.FailSubscribe(billing.ErrUnavailable)
+	r.subs.FailSubscribe(metering.ErrRejected)
 	_, err := r.svc.Subscribe(context.Background(), actor(owner), "free", 1)
-	if !errors.Is(err, billing.ErrUnavailable) || !strings.Contains(err.Error(), "grant refused") {
+	if !errors.Is(err, metering.ErrRejected) || !strings.Contains(err.Error(), "grant refused") {
 		t.Fatalf("err = %v, want both failures", err)
 	}
 }
@@ -652,6 +653,7 @@ func TestASubscribeWhoseAnswerWasLostIsFoundAndNotUndone(t *testing.T) {
 	r.publish(t, free())
 	cleared, reapplied := 0, 0
 	r.svc2(t, &cleared, &reapplied)
+	r.subs.SetStandalone(acct, true)
 	r.subs.LoseSubscribeAnswer(context.DeadlineExceeded)
 	sub, err := r.svc.Subscribe(ctx, actor(owner), "free", 1)
 	if err != nil || sub.PlanKey != "free" {
@@ -674,4 +676,40 @@ func (r *rig) svc2(t *testing.T, cleared, reapplied *int) {
 		t.Fatal(err)
 	}
 	r.svc = svc
+}
+
+// When the lookup finds nothing either, the outcome stays unknown: the standalone entitlement is not restored against a
+// subscription that may still appear, and the caller is told to read the plan.
+func TestASubscribeWhoseOutcomeStaysUnknownIsNotUndone(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.publish(t, free())
+	cleared, reapplied := 0, 0
+	r.svc2(t, &cleared, &reapplied)
+	r.subs.SetStandalone(acct, true)
+	r.subs.FailSubscribe(context.DeadlineExceeded) // nothing was created
+	_, err := r.svc.Subscribe(ctx, actor(owner), "free", 1)
+	if err == nil || !strings.Contains(err.Error(), "read the plan") {
+		t.Fatalf("subscribe = %v, want an error that says the outcome is unknown", err)
+	}
+	if reapplied != 0 || cleared != 0 {
+		t.Fatalf("cleared %d, reapplied %d; an unknown outcome undoes nothing", cleared, reapplied)
+	}
+}
+
+// A refusal is an answer: the standalone entitlement and the allowance come back.
+func TestASubscribeThatTheServiceRefusedRestoresTheAllowance(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.publish(t, free())
+	cleared, reapplied := 0, 0
+	r.svc2(t, &cleared, &reapplied)
+	r.subs.SetStandalone(acct, true)
+	r.subs.FailSubscribe(errors.New("the plan is not valid"))
+	if _, err := r.svc.Subscribe(ctx, actor(owner), "free", 1); err == nil {
+		t.Fatal("subscribe succeeded")
+	}
+	if reapplied != 1 || !r.subs.Standalone(acct) {
+		t.Fatalf("reapplied %d, standalone %v; a refusal restores what was released", reapplied, r.subs.Standalone(acct))
+	}
 }

@@ -57,6 +57,7 @@ type Worker struct {
 	// fixedCatalog is true when the caller passed a catalog: the table is then not read.
 	fixedCatalog bool
 	limits       LimitsFunc
+	dbClock      bool
 	batch        int
 	retention    time.Duration
 	maxWait      time.Duration
@@ -104,6 +105,11 @@ type LimitsFunc func(ctx context.Context) ([]usage.AccountLimit, error)
 // WithLimits makes every pass publish the limit state the function computes, for the data plane's hard stop (slice S6).
 func WithLimits(f LimitsFunc) Option { return func(w *Worker) { w.limits = f } }
 
+// WithDatabaseClock stamps the published limit state with the control database's clock and not the replica's. Replicas then agree
+// on which state is newer: one whose own clock runs ahead cannot write a future time that makes the others skip their publish and
+// makes a frozen state look fresh. Without it the worker's clock is used, which the tests set.
+func WithDatabaseClock() Option { return func(w *Worker) { w.dbClock = true } }
+
 // PublishLimits replaces the published limit state with a freshly computed one, in one transaction. When the state cannot be
 // computed at all nothing is changed: the data plane keeps the last state until its bound runs out (it fails open, Q13).
 func (w *Worker) PublishLimits(ctx context.Context) error {
@@ -112,6 +118,11 @@ func (w *Worker) PublishLimits(ctx context.Context) error {
 	}
 	// The state is as old as the moment its computation began: a slow computation must not look fresher than it is.
 	started := w.now()
+	if w.dbClock {
+		if err := w.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&started); err != nil {
+			return fmt.Errorf("read the database clock: %w", err)
+		}
+	}
 	limits, err := w.limits(ctx)
 	if err != nil {
 		return fmt.Errorf("compute the limits: %w", err)

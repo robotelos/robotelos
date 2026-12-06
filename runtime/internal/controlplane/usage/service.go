@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -102,9 +103,10 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 	case !errors.Is(err, pgx.ErrNoRows):
 		return Report{}, fmt.Errorf("read the allowance: %w", err)
 	}
-	v, err := s.value(ctx, actor.AccountID)
+	v, err := s.meter.Value(ctx, CustomerKey(actor.AccountID), FeatureCredits)
 	if errors.Is(err, ErrNotFound) {
-		// The entitlement is gone and could not be made again: nothing limits the account and there is no figure.
+		// The entitlement is gone, for example after a subscription ended: nothing limits the account and there is no figure. The
+		// usage worker makes it again; a read for a person does not write to the meter.
 		return r, nil
 	}
 	if err != nil {
@@ -287,22 +289,35 @@ func (s *Service) Suspend(ctx context.Context, adminUserID, accountID string, su
 	if suspended && reason == "" {
 		return Allowance{}, core.Errorf(core.ErrInvalid, "a suspension needs a reason")
 	}
-	var exists bool
-	if err := s.control.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM usage_customers WHERE account_id = $1)`, accountID).Scan(&exists); err != nil {
-		return Allowance{}, fmt.Errorf("read the customer: %w", err)
+	// The state and its history change together.
+	tx, err := s.control.Begin(ctx)
+	if err != nil {
+		return Allowance{}, fmt.Errorf("begin: %w", err)
 	}
-	if !exists {
-		return Allowance{}, core.Errorf(core.ErrNotFound, "the account is not known to the usage service")
+	defer func() { _ = tx.Rollback(ctx) }()
+	now := s.now().UTC()
+	if !suspended {
+		reason = "" // a lift carries no reason
 	}
-	var err error
 	if suspended {
-		_, err = s.control.Exec(ctx, `INSERT INTO usage_suspensions (account_id, reason, suspended_at, updated_by) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (account_id) DO UPDATE SET reason = EXCLUDED.reason, updated_by = EXCLUDED.updated_by`, accountID, reason, s.now().UTC(), adminUserID)
+		_, err = tx.Exec(ctx, `INSERT INTO usage_suspensions (account_id, reason, suspended_at, updated_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (account_id) DO UPDATE SET reason = EXCLUDED.reason, updated_by = EXCLUDED.updated_by`, accountID, reason, now, adminUserID)
 	} else {
-		_, err = s.control.Exec(ctx, `DELETE FROM usage_suspensions WHERE account_id = $1`, accountID)
+		_, err = tx.Exec(ctx, `DELETE FROM usage_suspensions WHERE account_id = $1`, accountID)
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // the foreign key: no such account
+		return Allowance{}, core.Errorf(core.ErrNotFound, "the account is not known")
 	}
 	if err != nil {
 		return Allowance{}, fmt.Errorf("write the suspension: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO usage_suspension_log (account_id, suspended, reason, actor, at) VALUES ($1, $2, $3, $4, $5)`,
+		accountID, suspended, reason, adminUserID, now); err != nil {
+		return Allowance{}, fmt.Errorf("log the suspension: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Allowance{}, fmt.Errorf("commit the suspension: %w", err)
 	}
 	a, err := s.GetAllowance(ctx, adminUserID, accountID)
 	if errors.Is(err, core.ErrNotFound) {
@@ -358,31 +373,39 @@ func (s *Service) applyToMeter(ctx context.Context, accountID string, credits in
 	if err != nil {
 		return fmt.Errorf("read the grants in the meter: %w", err)
 	}
-	issued := false
+	// Only the grants this service issued count: they carry a key that starts with the account. A grant of the plan, or one an
+	// operator added, is not ours to add up, to void or to replace; the meter refuses us where a plan manages the entitlement.
+	var own []GrantInfo
 	var live float64
+	topUp := false
 	for _, g := range grants {
-		if g.Voided {
+		if g.Voided || !strings.HasPrefix(g.Key, accountID+":") {
 			continue
 		}
+		own = append(own, g)
 		live += g.Amount
 		if g.Key == key {
-			issued = true
+			topUp = true // the grant of this call exists but does not make up the amount: a partly failed decrease left it
 		}
+	}
+	if live == float64(credits) {
+		return nil
 	}
 	amount := float64(credits) - live
-	if float64(credits) < live {
-		// A decrease: end every grant but the one of this call, then issue the new total.
-		for _, g := range grants {
-			if !g.Voided && g.Key != key {
-				if err := s.meter.VoidGrant(ctx, g.ID); err != nil {
-					return fmt.Errorf("void a grant in the meter: %w", err)
-				}
+	if live > float64(credits) {
+		// A decrease: end every grant of ours, then issue the new total.
+		for _, g := range own {
+			if err := s.meter.VoidGrant(ctx, g.ID); err != nil {
+				return fmt.Errorf("void a grant in the meter: %w", err)
 			}
 		}
-		amount = float64(credits)
+		amount, topUp = float64(credits), false
 	}
-	if issued || amount <= 0 {
+	if amount <= 0 {
 		return nil
+	}
+	if topUp {
+		key += ":top"
 	}
 	if _, err := s.meter.CreateGrant(ctx, customer, FeatureCredits, Grant{Amount: amount, EffectiveAt: now, Priority: 1, Monthly: true, Key: key}); err != nil {
 		return fmt.Errorf("grant the credits in the meter: %w", err)

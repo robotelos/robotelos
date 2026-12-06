@@ -105,7 +105,7 @@ func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger), worker.WithLimits(limits.Limits))
+	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger), worker.WithLimits(limits.Limits), worker.WithDatabaseClock())
 	if err != nil {
 		return err
 	}

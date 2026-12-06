@@ -111,7 +111,7 @@ func (s *Service) ListMemberBudgets(ctx context.Context, actor core.Actor) ([]Me
 	if ready, err := s.customerReady(ctx, actor.AccountID); err != nil {
 		return nil, err
 	} else if ready {
-		if breakdown, err = s.breakdown(ctx, actor.AccountID); err != nil {
+		if breakdown, err = s.breakdown(ctx, actor.AccountID, false); err != nil {
 			return nil, err
 		}
 	}
@@ -183,23 +183,34 @@ func (s *Service) customerReady(ctx context.Context, accountID string) (bool, er
 	return state == "ready", nil
 }
 
-// value reads the entitlement of the account. An entitlement that is missing (a subscription ended and took it with it) is made
-// again once, so that the account is metered and its members' budgets keep working; only then is it read again. Without this a
-// member budget would stop blocking until a person noticed.
-func (s *Service) value(ctx context.Context, accountID string) (Value, error) {
+// healedValue reads the entitlement of the account. An entitlement that is missing (a subscription ended and took it with it) is made
+// again once, so that the account is metered and its members' budgets keep working. Only the usage worker heals: a read for a
+// person must not write to the meter, where it could meet a subscription that is being made. When the entitlement cannot be made,
+// the error says so and is not "not found", so the caller does not read it as "no usage". A new entitlement starts its period when it
+// is made (the meter's default), so the figures of the month are not recovered by it.
+func (s *Service) healedValue(ctx context.Context, accountID string) (Value, error) {
 	v, err := s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
 	if !errors.Is(err, ErrNotFound) {
 		return v, err
 	}
 	if herr := s.meter.EnsureEntitlement(ctx, CustomerKey(accountID), FeatureCredits); herr != nil {
-		return Value{}, err // the entitlement could not be made: it is still not found
+		if errors.Is(herr, ErrManagedByPlan) {
+			return Value{}, err // a plan manages it: there is nothing for us to make
+		}
+		return Value{}, fmt.Errorf("make the entitlement again: %w", herr)
 	}
 	return s.meter.Value(ctx, CustomerKey(accountID), FeatureCredits)
 }
 
 // breakdown reads the credits of the current period by traffic class and member, largest first. A missing entitlement is no usage.
-func (s *Service) breakdown(ctx context.Context, accountID string) ([]BreakdownRow, error) {
-	v, err := s.value(ctx, accountID)
+func (s *Service) breakdown(ctx context.Context, accountID string, heal bool) ([]BreakdownRow, error) {
+	read := s.meter.Value
+	if heal {
+		read = func(ctx context.Context, _, _ string) (Value, error) {
+			return s.healedValue(ctx, accountID)
+		}
+	}
+	v, err := read(ctx, CustomerKey(accountID), FeatureCredits)
 	if errors.Is(err, ErrNotFound) || (err == nil && v.PeriodStart.IsZero()) {
 		return nil, nil
 	}

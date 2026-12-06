@@ -531,3 +531,25 @@ func TestTheLimitsArePublishedEvenWhenTheMeterDefinitionsFail(t *testing.T) {
 		t.Fatalf("%d limits published, want the suspension", n)
 	}
 }
+
+// With the database clock, the published time comes from the database and not from the replica: a replica whose clock is a day
+// ahead does not write a future time.
+func TestThePublishedTimeComesFromTheDatabaseWhenAskedTo(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	ahead := time.Now().Add(24 * time.Hour)
+	w, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithClock(func() time.Time { return ahead }), worker.WithDatabaseClock(),
+		worker.WithLimits(func(context.Context) ([]usage.AccountLimit, error) { return nil, nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_meta WHERE computed_at > now() + interval '1 hour'`); n != 0 {
+		t.Fatal("computed_at is a day ahead: the replica's clock was used")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_meta`); n != 1 {
+		t.Fatalf("%d meta rows, want 1", n)
+	}
+}
