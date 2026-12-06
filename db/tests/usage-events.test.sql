@@ -11,7 +11,7 @@ SELECT col_is_pk('robotelos_usage_events', ARRAY['source_key'], 'one call writes
 SELECT columns_are('robotelos_usage_events', ARRAY[
   'source_key', 'account_id', 'occurred_at', 'conversation_id', 'turn_id', 'attempt',
   'agent_id', 'member_id', 'provider', 'model', 'input_tokens', 'output_tokens', 'cached_input_tokens',
-  'reasoning_tokens', 'traffic_class', 'status', 'reported_at'
+  'reasoning_tokens', 'traffic_class', 'status', 'reported_at', 'environment'
 ], 'the column list is exact: counts and identifiers, no prompt, answer or fact');
 SELECT is_empty(
   $$ SELECT c.conname FROM pg_constraint c

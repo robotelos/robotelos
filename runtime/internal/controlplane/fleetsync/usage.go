@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -106,6 +107,36 @@ func (c *Coordinator) ReportUsage(ctx context.Context, fleetID, epoch string, se
 		return nil, nil, err
 	}
 	return committed, refused, nil
+}
+
+// GetUsageLimits returns the limit state of the accounts the fleet was granted, with the time the control plane computed it. Row
+// level security shows the fleet no other account. Before the first computation the time is zero and there are no limits.
+func (c *Coordinator) GetUsageLimits(ctx context.Context, fleetID string) (fleet.UsageLimits, error) {
+	var out fleet.UsageLimits
+	err := c.inFleetTx(ctx, fleetID, func(tx pgx.Tx) error {
+		var at *time.Time
+		if err := tx.QueryRow(ctx, `SELECT max(computed_at) FROM usage_limit_meta`).Scan(&at); err != nil {
+			return fmt.Errorf("read the time of the limit state: %w", err)
+		}
+		if at == nil {
+			return nil
+		}
+		out.ComputedAt = at.UTC()
+		rows, err := tx.Query(ctx, `SELECT account_id::text, reason, blocked_members FROM usage_limit_state ORDER BY account_id`)
+		if err != nil {
+			return fmt.Errorf("read the limit state: %w", err)
+		}
+		out.Limits, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (fleet.UsageLimit, error) {
+			var l fleet.UsageLimit
+			err := r.Scan(&l.AccountID, &l.Reason, &l.BlockedMembers)
+			return l, err
+		})
+		if err != nil {
+			return fmt.Errorf("read the limit state: %w", err)
+		}
+		return nil
+	})
+	return out, err
 }
 
 func grantedAccounts(ctx context.Context, tx pgx.Tx, fleetID string) (map[uuid.UUID]bool, error) {

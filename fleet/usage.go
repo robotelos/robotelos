@@ -49,6 +49,19 @@ type UsageReporter interface {
 	ReportUsage(ctx context.Context, epoch string, seq int64, rows []UsageRow) (committed, refused []string, err error)
 }
 
+// UsageLimit is what stops one account on a fleet: the account itself (Reason set) or the members who used up their budget.
+type UsageLimit struct {
+	AccountID      string
+	Reason         string
+	BlockedMembers []string
+}
+
+// UsageLimits is the limit state of the accounts a fleet serves. A zero ComputedAt means the control plane has none yet.
+type UsageLimits struct {
+	ComputedAt time.Time
+	Limits     []UsageLimit
+}
+
 // maxRefusals is how often the control plane may refuse one row before the agent stops sending it. A grant of the
 // fleet can arrive after its first usage, so one refusal proves little; a row refused this often is lost for good,
 // and the agent says so in its log. The control plane counts every refusal (robotelos.usage.report.refused).

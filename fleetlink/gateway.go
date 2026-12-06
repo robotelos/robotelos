@@ -139,6 +139,12 @@ func (c *GatewayClient) ReportPools(ctx context.Context, in *fleetv1.ReportPools
 	return out, c.call(ctx, http.MethodPost, "/v1/fleet/pools", in, out)
 }
 
+// GetUsageLimits implements fleetv1.FleetSyncClient.
+func (c *GatewayClient) GetUsageLimits(ctx context.Context, _ *fleetv1.GetUsageLimitsRequest, _ ...grpc.CallOption) (*fleetv1.UsageLimits, error) {
+	out := &fleetv1.UsageLimits{}
+	return out, c.call(ctx, http.MethodGet, "/v1/fleet/usage-limits", nil, out)
+}
+
 // ReportUsage implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) ReportUsage(ctx context.Context, in *fleetv1.ReportUsageRequest, _ ...grpc.CallOption) (*fleetv1.ReportUsageResponse, error) {
 	out := &fleetv1.ReportUsageResponse{}

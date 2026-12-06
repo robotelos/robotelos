@@ -22,6 +22,9 @@ var ctx = context.Background()
 type rig struct {
 	app, engine *usagestore.Writer
 	reader      *usagestore.Reader
+	limitsOut   *usagestore.LimitsWriter
+	limitsApp   *usagestore.LimitsReader
+	limitsEng   *usagestore.LimitsReader
 }
 
 // newRig migrates a private schema and opens one pool per role that touches usage rows.
@@ -49,7 +52,19 @@ func newRig(t *testing.T) rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rig{app: app, engine: engine, reader: reader}
+	lw, err := usagestore.NewLimitsWriter(as("robotelos_usage_reader"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, err := usagestore.NewLimitsReader(as("robotelos_app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	le, err := usagestore.NewLimitsReader(as("robotelos_engine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rig{app: app, engine: engine, reader: reader, limitsOut: lw, limitsApp: la, limitsEng: le}
 }
 
 func row(account string, n int) usagestore.Row {
@@ -163,5 +178,57 @@ func TestARowTheDatabaseRefusesIsNotStored(t *testing.T) {
 	bad.InputTokens = -1
 	if _, err := r.app.Insert(ctx, bad); err == nil {
 		t.Fatal("a negative count was stored")
+	}
+}
+
+func TestTheLimitStateIsReplacedWholeAndBothPlatformRolesReadIt(t *testing.T) {
+	r := newRig(t)
+	if _, found, err := r.limitsApp.Snapshot(ctx); err != nil || found {
+		t.Fatalf("before any state: found %v, err %v", found, err)
+	}
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	first := usagestore.LimitState{ComputedAt: at, Limits: []usagestore.Limit{
+		{AccountID: "acct_1", Reason: usagestore.ReasonSuspended},
+		{AccountID: "acct_2", BlockedMembers: []string{"u-1", "u-2"}},
+	}}
+	if err := r.limitsOut.Replace(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	for name, rd := range map[string]*usagestore.LimitsReader{"app": r.limitsApp, "engine": r.limitsEng} {
+		got, found, err := rd.Snapshot(ctx)
+		if err != nil || !found || !got.ComputedAt.Equal(at) || len(got.Limits) != 2 {
+			t.Fatalf("%s read %+v found %v: %v", name, got, found, err)
+		}
+		if got.Limits[0].Reason != "suspended" || len(got.Limits[1].BlockedMembers) != 2 {
+			t.Errorf("%s read %+v", name, got.Limits)
+		}
+	}
+	// The next state replaces it: a lifted limit is gone, and a state without limits is still a state.
+	later := at.Add(time.Minute)
+	if err := r.limitsOut.Replace(ctx, usagestore.LimitState{ComputedAt: later}); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := r.limitsApp.Snapshot(ctx)
+	if err != nil || !found || len(got.Limits) != 0 || !got.ComputedAt.Equal(later) {
+		t.Fatalf("after lifting everything: %+v found %v: %v", got, found, err)
+	}
+}
+
+// The tables list members of every account: a platform role cannot read or change them, only the snapshot function reads them.
+func TestThePlatformRolesCannotTouchTheLimitTablesDirectly(t *testing.T) {
+	base := pgtest.BaseURL(t)
+	s := pgtest.NewSchema(t, base, pgtest.MigrationsDir)
+	for _, role := range []string{"robotelos_app", "robotelos_engine"} {
+		pool, err := pgxpool.New(ctx, pgtest.WithParams(t, base, "search_path", s.Name, "options", "-c role="+role))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		if _, err := pool.Exec(ctx, `SELECT * FROM robotelos_usage_limits`); err == nil {
+			t.Errorf("%s read the limit table", role)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM robotelos_usage_limits`); err == nil {
+			t.Errorf("%s changed the limit table", role)
+		}
 	}
 }

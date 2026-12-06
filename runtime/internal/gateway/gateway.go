@@ -21,6 +21,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/internal/conversations/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/usagegate"
 	"github.com/robotelos/robotelos/runtime/internal/usagerecord"
 	"github.com/robotelos/robotelos/usagestore"
 )
@@ -38,6 +39,7 @@ type Gateway struct {
 	appDB     *sql.DB
 	workerDB  *sql.DB
 	dataPool  *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
+	stopGate  func()        // stops the loader that keeps the hard stop current
 	usagePool *pgxpool.Pool // the application database, as robotelos_app: where the usage of model calls is written
 	store     *postgres.Store
 	server    *server.Server
@@ -92,6 +94,16 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		return nil, err
 	}
 	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0038, S6): the gate refuses a model call of an account or member the control plane named, from a state
+	// the fleet agent keeps in this database. It fails open when the state is missing or old.
+	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
+	if err != nil {
+		g.closePools()
+		return nil, err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	g.stopGate = stopGate
+	cfg.Models.Gate = gate
 
 	g.notifier = postgres.NewListener(cfg.DatabaseURL)
 	g.store = postgres.New(appDB, cfg.devStore.storeOptions(logger,
@@ -227,6 +239,9 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 }
 
 func (g *Gateway) closePools() {
+	if g.stopGate != nil {
+		g.stopGate()
+	}
 	_ = g.appDB.Close()
 	_ = g.workerDB.Close()
 	if g.dataPool != nil {

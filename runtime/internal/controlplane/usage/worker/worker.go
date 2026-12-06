@@ -56,6 +56,7 @@ type Worker struct {
 	catalog *usage.Catalog
 	// fixedCatalog is true when the caller passed a catalog: the table is then not read.
 	fixedCatalog bool
+	limits       LimitsFunc
 	batch        int
 	retention    time.Duration
 	maxWait      time.Duration
@@ -95,6 +96,49 @@ func New(pool *pgxpool.Pool, m usage.Meter, catalog *usage.Catalog, opts ...Opti
 		return nil, errors.New("usage worker: batch must be 1 to 5000 and retention at least one hour")
 	}
 	return w, nil
+}
+
+// LimitsFunc computes the limit state of the platform (usage.Service.Limits).
+type LimitsFunc func(ctx context.Context) ([]usage.AccountLimit, error)
+
+// WithLimits makes every pass publish the limit state the function computes, for the data plane's hard stop (slice S6).
+func WithLimits(f LimitsFunc) Option { return func(w *Worker) { w.limits = f } }
+
+// PublishLimits replaces the published limit state with a freshly computed one, in one transaction. When the state cannot be
+// computed nothing is changed: the data plane keeps the last complete state until its bound runs out (it fails open, Q13).
+func (w *Worker) PublishLimits(ctx context.Context) error {
+	if w.limits == nil {
+		return nil
+	}
+	limits, err := w.limits(ctx)
+	if err != nil {
+		return fmt.Errorf("compute the limits: %w", err)
+	}
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `DELETE FROM usage_limit_state`); err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	for _, l := range limits {
+		members := l.BlockedMembers
+		if members == nil {
+			members = []string{}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO usage_limit_state (account_id, reason, blocked_members) VALUES ($1, $2, $3)`, l.AccountID, l.Reason, members); err != nil {
+			return fmt.Errorf("publish the limit of account %s: %w", l.AccountID, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO usage_limit_meta (singleton, computed_at) VALUES (true, $1)
+		ON CONFLICT (singleton) DO UPDATE SET computed_at = EXCLUDED.computed_at`, w.now()); err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("publish the limits: %w", err)
+	}
+	return nil
 }
 
 // Definitions makes sure the meter and the feature exist. It runs at start and before a pass that finds the meter without them.
@@ -410,6 +454,9 @@ func (w *Worker) Once(ctx context.Context) error {
 		}
 	}
 	if _, err := w.Sweep(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if err := w.PublishLimits(ctx); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)

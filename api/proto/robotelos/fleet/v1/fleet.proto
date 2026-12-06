@@ -39,6 +39,11 @@ service FleetSync {
   rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse) {
     option (google.api.http) = {post: "/v1/fleet/usage" body: "*"};
   }
+  // GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
+  // who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+  rpc GetUsageLimits(GetUsageLimitsRequest) returns (UsageLimits) {
+    option (google.api.http) = {get: "/v1/fleet/usage-limits"};
+  }
 }
 
 message WaitRevisionRequest {
@@ -217,6 +222,21 @@ message ReportUsageResponse {
   // that is not valid). The agent keeps them as unreported and gives up on one after repeated refusals, so that refused
   // rows cannot hold back the rows behind them.
   repeated string refused = 2;
+}
+
+message GetUsageLimitsRequest {}
+message UsageLimits {
+  // computed_at is when the control plane computed this state, as RFC 3339; empty when it has not computed one yet. The agent
+  // writes nothing then, so the data plane keeps failing open instead of trusting an empty state.
+  string computed_at = 1;
+  repeated AccountUsageLimit limits = 2;
+}
+message AccountUsageLimit {
+  string account_id = 1;
+  // reason is "suspended" when the account may not spend at all; empty when only members are blocked.
+  string reason = 2;
+  // blocked_members are the user ids who used up their budget.
+  repeated string blocked_members = 3;
 }
 
 // FleetWatch announces changes of the fleet's desired state as they happen (ADR 0015). It replaces

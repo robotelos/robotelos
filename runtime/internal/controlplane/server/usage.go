@@ -101,7 +101,11 @@ func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("connect control database: %w", err)
 	}
-	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger))
+	limits, err := usage.NewLimitsService(pool, meter)
+	if err != nil {
+		return err
+	}
+	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger), worker.WithLimits(limits.Limits))
 	if err != nil {
 		return err
 	}

@@ -201,6 +201,13 @@ func TestAutoSaysWhenItSwitchesTransport(t *testing.T) {
 	}
 }
 
+func (s *scripted) GetUsageLimits(context.Context, *fleetv1.GetUsageLimitsRequest, ...grpc.CallOption) (*fleetv1.UsageLimits, error) {
+	if err := s.answer(); err != nil {
+		return nil, err
+	}
+	return &fleetv1.UsageLimits{}, nil
+}
+
 func (s *scripted) ReportUsage(context.Context, *fleetv1.ReportUsageRequest, ...grpc.CallOption) (*fleetv1.ReportUsageResponse, error) {
 	if err := s.answer(); err != nil {
 		return nil, err

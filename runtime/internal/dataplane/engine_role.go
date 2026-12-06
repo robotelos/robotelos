@@ -35,6 +35,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
+	"github.com/robotelos/robotelos/runtime/internal/usagegate"
 	"github.com/robotelos/robotelos/runtime/internal/usagerecord"
 	"github.com/robotelos/robotelos/usagestore"
 )
@@ -253,6 +254,14 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0038, S6): see the gateway. The state is read through the same role that writes the usage.
+	limitsReader, err := usagestore.NewLimitsReader(usagePool)
+	if err != nil {
+		return err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	defer stopGate()
+	cfg.Models.Gate = gate
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
 		return fmt.Errorf("models: %w", err)

@@ -200,6 +200,21 @@ func (s *grpcService) ReportPools(ctx context.Context, r *fleetv1.ReportPoolsReq
 	return &fleetv1.ReportPoolsResponse{}, nil
 }
 
+func (s *grpcService) GetUsageLimits(ctx context.Context, _ *fleetv1.GetUsageLimitsRequest) (*fleetv1.UsageLimits, error) {
+	state, err := s.c.GetUsageLimits(ctx, identityOf(ctx).ID)
+	if err != nil {
+		return nil, s.fail(ctx, "GetUsageLimits", err)
+	}
+	out := &fleetv1.UsageLimits{}
+	if !state.ComputedAt.IsZero() {
+		out.ComputedAt = state.ComputedAt.UTC().Format(time.RFC3339Nano)
+	}
+	for _, l := range state.Limits {
+		out.Limits = append(out.Limits, &fleetv1.AccountUsageLimit{AccountId: l.AccountID, Reason: l.Reason, BlockedMembers: l.BlockedMembers})
+	}
+	return out, nil
+}
+
 func (s *grpcService) ReportUsage(ctx context.Context, r *fleetv1.ReportUsageRequest) (*fleetv1.ReportUsageResponse, error) {
 	rows := make([]fleet.UsageRow, 0, len(r.GetRows()))
 	for _, x := range r.GetRows() {

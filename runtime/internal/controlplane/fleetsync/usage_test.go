@@ -114,3 +114,24 @@ func TestAUsageReportNeedsAnEpochAndANumber(t *testing.T) {
 		t.Error("a report without a batch number was accepted")
 	}
 }
+
+// A fleet reads the limit state of the accounts it serves and of no other, with the time it was computed.
+func TestAFleetReadsTheLimitStateOfItsOwnAccountsOnly(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	other := s.NewTenant()
+	ctx := s.Env.Ctx()
+	got, err := s.Coordinator.GetUsageLimits(ctx, fleetID)
+	if err != nil || !got.ComputedAt.IsZero() || len(got.Limits) != 0 {
+		t.Fatalf("before any state: %+v, %v", got, err)
+	}
+	computed := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	s.Env.Exec(`INSERT INTO usage_limit_meta (singleton, computed_at) VALUES (true, $1)`, computed)
+	s.Env.Exec(`INSERT INTO usage_limit_state (account_id, reason, blocked_members) VALUES ($1, 'suspended', '{}'), ($2, '', '{u-9}')`, tn.Account.ID, other.Account.ID)
+	got, err = s.Coordinator.GetUsageLimits(ctx, fleetID)
+	if err != nil || !got.ComputedAt.Equal(computed) {
+		t.Fatalf("state %+v, %v", got, err)
+	}
+	if len(got.Limits) != 1 || got.Limits[0].AccountID != tn.Account.ID || got.Limits[0].Reason != "suspended" {
+		t.Fatalf("limits %+v, want only the served account's", got.Limits)
+	}
+}

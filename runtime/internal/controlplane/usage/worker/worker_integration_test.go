@@ -7,6 +7,8 @@ package worker_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
@@ -390,5 +392,77 @@ func TestADriftedMeterIsReportedAndNotChanged(t *testing.T) {
 	}
 	if got, _ := f.meter.Definition(ctx, usage.MeterCredit); got.ValueProperty != "$.tokens" {
 		t.Fatal("the drift check changed the meter")
+	}
+}
+
+func limitsOf(ls ...usage.AccountLimit) worker.LimitsFunc {
+	return func(context.Context) ([]usage.AccountLimit, error) { return ls, nil }
+}
+
+// The limit state the data plane refuses on is replaced whole: a limit that was lifted leaves, and the time says how fresh it is.
+func TestTheLimitStateIsPublishedWholeAndReplacedByTheNext(t *testing.T) {
+	var current []usage.AccountLimit
+	f := newFixture(t)
+	w, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithClock(func() time.Time { return f.now }),
+		worker.WithLimits(func(context.Context) ([]usage.AccountLimit, error) { return current, nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := f.s.Env.Ctx()
+	other := f.s.NewTenant()
+	current = []usage.AccountLimit{
+		{AccountID: f.tn.Account.ID, Reason: "suspended"},
+		{AccountID: other.Account.ID, BlockedMembers: []string{"u-1", "u-2"}},
+	}
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state`); n != 2 {
+		t.Fatalf("%d limits published, want 2", n)
+	}
+	if got := platformtest.Value[string](f.s.Env, `SELECT reason FROM usage_limit_state WHERE account_id = $1`, f.tn.Account.ID); got != "suspended" {
+		t.Fatalf("reason %q", got)
+	}
+	if got := platformtest.Value[int64](f.s.Env, `SELECT cardinality(blocked_members) FROM usage_limit_state WHERE account_id = $1`, other.Account.ID); got != 2 {
+		t.Fatalf("%d blocked members, want 2", got)
+	}
+	f.now = f.now.Add(time.Minute)
+	current = nil // every limit was lifted
+	if err := w.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state`); n != 0 {
+		t.Fatalf("%d limits remain after all were lifted", n)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_meta WHERE computed_at = $1`, f.now); n != 1 {
+		t.Fatal("the time of the state was not renewed")
+	}
+}
+
+// A state that cannot be computed changes nothing: lifting every limit because the meter was down would be worse than a stale one.
+func TestAStateThatCannotBeComputedLeavesThePublishedOneAsItIs(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	ok, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithLimits(limitsOf(usage.AccountLimit{AccountID: f.tn.Account.ID, Reason: "suspended"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ok.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	broken, err := worker.New(f.s.Env.Control, f.meter, nil, worker.WithLimits(func(context.Context) ([]usage.AccountLimit, error) { return nil, errors.New("meter down") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := broken.PublishLimits(ctx); err == nil {
+		t.Fatal("a failed computation must be an error")
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_limit_state`); n != 1 {
+		t.Fatalf("%d limits remain, want the published one", n)
+	}
+	// A worker without the function publishes nothing and fails nothing.
+	none, _ := worker.New(f.s.Env.Control, f.meter, nil)
+	if err := none.PublishLimits(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
