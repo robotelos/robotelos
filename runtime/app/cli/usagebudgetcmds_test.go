@@ -21,6 +21,11 @@ type fakeUsageClient struct {
 	listed  *controlplanev1.ListMemberBudgetsRequest
 	set     *controlplanev1.SetMemberBudgetRequest
 	cleared *controlplanev1.ClearMemberBudgetRequest
+	report  *controlplanev1.UsageReport
+}
+
+func (f *fakeUsageClient) GetUsage(context.Context, *controlplanev1.GetUsageRequest, ...grpc.CallOption) (*controlplanev1.UsageReport, error) {
+	return f.report, nil
 }
 
 func (f *fakeUsageClient) ListMemberBudgets(_ context.Context, r *controlplanev1.ListMemberBudgetsRequest, _ ...grpc.CallOption) (*controlplanev1.ListMemberBudgetsResponse, error) {
@@ -93,6 +98,23 @@ func TestUsageBudgetUsageErrorsFailBeforeAnyCall(t *testing.T) {
 		}
 		if f.listed != nil || f.set != nil || f.cleared != nil {
 			t.Errorf("%s reached the server", name)
+		}
+	}
+}
+
+func TestUsageShowListsCreditsByEnvironmentAndFleet(t *testing.T) {
+	f := &fakeUsageClient{report: &controlplanev1.UsageReport{
+		AccountId: "acct-1", UsedCredits: 57,
+		ByEnvironment: []*controlplanev1.UsageSplitRow{{Name: "prod", Credits: 50}, {Name: "unknown", Credits: 7}},
+		ByFleet:       []*controlplanev1.UsageSplitRow{{Name: "prod-eu", Credits: 57}},
+	}}
+	out, err := runInvocation(t, platformClients{Usage: f}, "get", "usage", "--account", "acct-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"by environment", "prod", "unknown", "by fleet", "prod-eu"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
 }

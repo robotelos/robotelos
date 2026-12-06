@@ -326,6 +326,10 @@
     "loadError": "Usage could not be loaded.",
     "renews": "Renews on {{date}}",
     "breakdown": "Where the credits went",
+    "split": "Where the credits ran",
+    "environment": "Environment",
+    "fleet": "Fleet",
+    "environments": { "dev": "dev", "stg": "stg", "prod": "prod", "unknown": "Not reported" },
     "trafficClass": "Kind of use",
     "member": "Member",
     "groups": {

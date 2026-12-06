@@ -199,6 +199,8 @@ message UsageRow {
   int64 reasoning_tokens = 14;
   string traffic_class = 15;
   string status = 16;
+  // environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
+  string environment = 17;
 }
 message ReportUsageRequest {
   repeated UsageRow rows = 1;

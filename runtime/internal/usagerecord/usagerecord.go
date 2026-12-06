@@ -31,13 +31,27 @@ type Recorder struct {
 	failures metric.Int64Counter
 	attempts int
 	wait     time.Duration
+	// environment is the environment the process serves (dev, stg or prod), or empty.
+	environment string
 }
 
 var _ models.UsageRecorder = (*Recorder)(nil)
 
-// New returns a Recorder over the writer. The recorder tries a write three times, 50 ms apart.
-func New(w *usagestore.Writer, p obs.Providers, log *slog.Logger) *Recorder {
-	return newRecorder(w, p, log, 3, 50*time.Millisecond)
+// New returns a Recorder over the writer. The recorder tries a write three times, 50 ms apart. Every row it writes names
+// the environment of the process (dev, stg or prod); a local run, which has no tenant meter, names none.
+func New(w *usagestore.Writer, p obs.Providers, log *slog.Logger, environment string) *Recorder {
+	r := newRecorder(w, p, log, 3, 50*time.Millisecond)
+	r.environment = environmentOf(environment)
+	return r
+}
+
+// environmentOf maps the environment a process states to the one a row may name.
+func environmentOf(env string) string {
+	switch env {
+	case usagestore.EnvDev, usagestore.EnvStg, usagestore.EnvProd:
+		return env
+	}
+	return ""
 }
 
 func newRecorder(s store, p obs.Providers, log *slog.Logger, attempts int, wait time.Duration) *Recorder {
@@ -52,7 +66,7 @@ func (r *Recorder) RecordUsage(ctx context.Context, c models.UsageCall) {
 		ConversationID: c.Origin.ConversationID, TurnID: c.Origin.TurnID, Attempt: c.Origin.Attempt,
 		AgentID: c.Origin.AgentID, MemberID: c.Origin.MemberID, Provider: c.Provider, Model: c.Model,
 		InputTokens: c.Input, OutputTokens: c.Output, CachedInputTokens: c.Cached, ReasoningTokens: c.Reasoning,
-		TrafficClass: c.Origin.TrafficClass, Status: c.Status,
+		TrafficClass: c.Origin.TrafficClass, Status: c.Status, Environment: r.environment,
 	}
 	var err error
 	for range r.attempts {

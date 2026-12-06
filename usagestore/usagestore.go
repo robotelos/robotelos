@@ -28,6 +28,13 @@ const (
 	TrafficTestWorkflow   = "test_workflow"
 )
 
+// The environments a row may name. A process that serves no tenant environment (a local run) states none.
+const (
+	EnvDev  = "dev"
+	EnvStg  = "stg"
+	EnvProd = "prod"
+)
+
 // The outcomes of a call. A failed call has zero tokens; an unmetered call is one whose provider
 // stated no usage.
 const (
@@ -59,6 +66,8 @@ type Row struct {
 	ReasoningTokens   int64
 	TrafficClass      string
 	Status            string
+	// Environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
+	Environment string
 }
 
 func (r Row) validate() error {
@@ -71,6 +80,11 @@ func (r Row) validate() error {
 		return errors.New("a usage row needs the time of the call")
 	case r.Provider == "" || r.Model == "":
 		return errors.New("a usage row needs a provider and a model")
+	}
+	switch r.Environment {
+	case "", EnvDev, EnvStg, EnvProd:
+	default:
+		return fmt.Errorf("a usage row names the environment dev, stg or prod, not %q", r.Environment)
 	}
 	return nil
 }
@@ -100,11 +114,11 @@ func (w *Writer) Insert(ctx context.Context, r Row) (bool, error) {
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO robotelos_usage_events
 			(source_key, account_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id, provider, model,
-			 input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			 input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 			ON CONFLICT DO NOTHING`,
 			r.SourceKey, r.AccountID, r.OccurredAt, r.ConversationID, r.TurnID, r.Attempt, r.AgentID, r.MemberID, r.Provider, r.Model,
-			r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status)
+			r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment)
 		if err != nil {
 			return fmt.Errorf("insert the usage row: %w", err)
 		}
@@ -134,7 +148,7 @@ func (rd *Reader) Unreported(ctx context.Context, limit int) ([]Row, error) {
 		return nil, fmt.Errorf("the batch size is 1 to %d, not %d", MaxBatch, limit)
 	}
 	rows, err := rd.pool.Query(ctx, `SELECT source_key, account_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id,
-			provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status
+			provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment
 		FROM robotelos_usage_events WHERE reported_at IS NULL ORDER BY occurred_at, source_key LIMIT $1`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read unreported usage: %w", err)
@@ -142,7 +156,7 @@ func (rd *Reader) Unreported(ctx context.Context, limit int) ([]Row, error) {
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Row, error) {
 		var u Row
 		err := r.Scan(&u.SourceKey, &u.AccountID, &u.OccurredAt, &u.ConversationID, &u.TurnID, &u.Attempt, &u.AgentID, &u.MemberID,
-			&u.Provider, &u.Model, &u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.ReasoningTokens, &u.TrafficClass, &u.Status)
+			&u.Provider, &u.Model, &u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.ReasoningTokens, &u.TrafficClass, &u.Status, &u.Environment)
 		u.OccurredAt = u.OccurredAt.UTC()
 		return u, err
 	})

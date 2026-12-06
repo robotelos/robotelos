@@ -18,6 +18,13 @@ export interface ApiUsageReport {
   breakdown?: { trafficClass?: string; member?: string; credits?: number }[];
   memberBudgets?: ApiMemberBudget[];
   canManageBudgets?: boolean;
+  byEnvironment?: ApiSplitRow[];
+  byFleet?: ApiSplitRow[];
+}
+
+export interface ApiSplitRow {
+  name?: string;
+  credits?: number;
 }
 
 export interface ApiMemberBudget {
@@ -49,6 +56,9 @@ export interface UsageView {
   /** When the allowance renews, as an ISO date, or empty when the metering service did not say. */
   periodEnd: string;
   breakdown: UsageBreakdownView[];
+  /** The credits used this period by environment and by fleet, largest first. An environment that was not reported is `unknown`. */
+  byEnvironment: SplitView[];
+  byFleet: SplitView[];
   /** The budgets of the workspace's members, the most used first; empty for a workspace without budgets. */
   budgets: BudgetView[];
   /** True when the caller may set and clear budgets (owners of a workspace for members). */
@@ -73,6 +83,13 @@ export interface UsageBreakdownView {
   group: TrafficGroup;
   /** The member's id, or empty when the call was not made on behalf of a member. */
   member: string;
+  credits: number;
+  /** 0 to 100 of the credits used this period. */
+  percent: number;
+}
+
+export interface SplitView {
+  name: string;
   credits: number;
   /** 0 to 100 of the credits used this period. */
   percent: number;
@@ -103,6 +120,20 @@ export function toBreakdown(rows: ApiUsageReport['breakdown'], used: number): Us
   return [...merged.values()]
     .map((r) => ({ ...r, percent: used > 0 ? Math.min(100, Math.round((r.credits / used) * 100)) : 0 }))
     .sort((a, b) => b.credits - a.credits);
+}
+
+/** The credits per environment or fleet: one row per name, what used nothing left out, the largest first. */
+export function toSplit(rows: ApiSplitRow[] | undefined, used: number): SplitView[] {
+  const merged = new Map<string, number>();
+  for (const r of rows ?? []) {
+    const credits = r.credits ?? 0;
+    if (credits <= 0) continue;
+    const name = r.name || 'unknown';
+    merged.set(name, (merged.get(name) ?? 0) + credits);
+  }
+  return [...merged.entries()]
+    .map(([name, credits]) => ({ name, credits, percent: used > 0 ? Math.min(100, Math.round((credits / used) * 100)) : 0 }))
+    .sort((a, b) => b.credits - a.credits || a.name.localeCompare(b.name));
 }
 
 function whole(value: string | number | undefined): number {
@@ -138,6 +169,8 @@ export function toUsageView(report: ApiUsageReport): UsageView {
     suspendedReason: report.suspendedReason ?? '',
     periodEnd: report.periodEnd ?? '',
     breakdown: toBreakdown(report.breakdown, used),
+    byEnvironment: toSplit(report.byEnvironment, used),
+    byFleet: toSplit(report.byFleet, used),
     budgets: toBudgets(report.memberBudgets),
     canManageBudgets: report.canManageBudgets ?? false,
   };

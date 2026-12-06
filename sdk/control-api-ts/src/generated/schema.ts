@@ -3820,6 +3820,17 @@ export interface components {
             memberBudgets?: components["schemas"]["v1MemberBudget"][];
             /** @description can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members. */
             canManageBudgets?: boolean;
+            /**
+             * @description by_environment and by_fleet are the credits used this period by the environment (dev, stg, prod or unknown) and by the
+             *     fleet the calls ran in, largest first.
+             */
+            byEnvironment?: components["schemas"]["v1UsageSplitRow"][];
+            byFleet?: components["schemas"]["v1UsageSplitRow"][];
+        };
+        v1UsageSplitRow: {
+            name?: string;
+            /** Format: double */
+            credits?: number;
         };
         v1VoiceCatalogEntry: {
             id?: string;

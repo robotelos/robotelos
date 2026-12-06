@@ -56,6 +56,19 @@ func TestACallBecomesOneRowWithItsOriginAndCounts(t *testing.T) {
 	}
 }
 
+// The process runs in one environment, so the recorder stamps it on every row; a local run states none (no tenant meter).
+func TestARowCarriesTheEnvironmentOfTheProcess(t *testing.T) {
+	for env, want := range map[string]string{"dev": "dev", "stg": "stg", "prod": "prod", "local": "", "": ""} {
+		s := &fakeStore{}
+		r := recorder(s, obstest.New(t))
+		r.environment = environmentOf(env)
+		r.RecordUsage(context.Background(), call())
+		if len(s.rows) != 1 || s.rows[0].Environment != want {
+			t.Errorf("process in %q: rows %+v, want environment %q", env, s.rows, want)
+		}
+	}
+}
+
 func TestAWriteThatFailsTwiceIsRetriedAndStoredOnce(t *testing.T) {
 	s := &fakeStore{failFirst: 2}
 	o := obstest.New(t)

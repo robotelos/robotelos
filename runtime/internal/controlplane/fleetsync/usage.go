@@ -33,6 +33,8 @@ func CreateInstruments(mp metric.MeterProvider) { usageInstruments(mp) }
 var (
 	usageClasses  = map[string]bool{"live": true, "control_plane": true, "evaluation": true, "test_playground": true, "test_automation": true, "test_workflow": true}
 	usageStatuses = map[string]bool{"ok": true, "failed": true, "unmetered": true}
+	// usageEnvironments are the environments a row may name; empty is a row of a process that states none.
+	usageEnvironments = map[string]bool{"": true, "dev": true, "stg": true, "prod": true}
 )
 
 // MaxUsageBatch is the most rows one report may carry.
@@ -60,16 +62,16 @@ func (c *Coordinator) ReportUsage(ctx context.Context, fleetID, epoch string, se
 		var refusedKeys []string
 		for _, r := range rows {
 			account, err := uuid.Parse(r.AccountID)
-			if err != nil || r.SourceKey == "" || r.Provider == "" || r.Model == "" || !usageClasses[r.TrafficClass] || !usageStatuses[r.Status] ||
+			if err != nil || r.SourceKey == "" || r.Provider == "" || r.Model == "" || !usageClasses[r.TrafficClass] || !usageStatuses[r.Status] || !usageEnvironments[r.Environment] ||
 				r.InputTokens < 0 || r.OutputTokens < 0 || r.CachedInputTokens < 0 || r.ReasoningTokens < 0 || r.Attempt < 0 || !granted[account] {
 				refusedKeys = append(refusedKeys, r.SourceKey)
 				continue
 			}
 			batch.Queue(`INSERT INTO usage_inbox (source_key, account_id, fleet_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id,
-					provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING`,
+					provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT DO NOTHING`,
 				r.SourceKey, account, fleetID, r.OccurredAt, r.ConversationID, r.TurnID, r.Attempt, r.AgentID, r.MemberID,
-				r.Provider, r.Model, r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status)
+				r.Provider, r.Model, r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment)
 			keys = append(keys, r.SourceKey)
 		}
 		results := tx.SendBatch(ctx, batch)

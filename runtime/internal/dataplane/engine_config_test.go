@@ -56,6 +56,26 @@ func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
 	}
 }
 
+// The environment of the process is stamped on every usage row (ADR 0038); it is optional, and a wrong one is named.
+func TestTheEngineEnvironmentIsReadAndCheckedOrLeftEmpty(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.Environment != "" {
+		t.Fatalf("no environment: %+v %v", cfg, err)
+	}
+	for _, v := range []string{"dev", "stg", "prod", "local"} {
+		e := engineEnv()
+		e["ROBOTELOS_ENGINE_ENVIRONMENT"] = " " + v + " "
+		if cfg, err := LoadEngineConfig(env(e)); err != nil || cfg.Environment != v {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "qa"
+	if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+		t.Fatalf("an unknown environment must be named: %v", err)
+	}
+}
+
 func TestEveryBadEngineSettingIsNamedAtOnce(t *testing.T) {
 	e := engineEnv()
 	e["ROBOTELOS_ENGINE_ZONE"], e["ROBOTELOS_ENGINE_LEASE"], e["ROBOTELOS_ENGINE_POLL"] = "Mars/Olympus", "soon", "-1s"

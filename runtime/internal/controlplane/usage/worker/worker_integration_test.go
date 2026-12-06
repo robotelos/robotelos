@@ -124,6 +124,35 @@ func TestRowsAreRatedForwardedOnceAndCountAgainstTheAllowance(t *testing.T) {
 	}
 }
 
+// The event names the environment the process reported and the fleet it came through, so the meter can split by both; a row
+// from before the environment was reported counts as unknown.
+func TestAnEventNamesItsEnvironmentAndItsFleet(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	if err := f.w.Once(ctx); err != nil { // provisions the customer
+		t.Fatal(err)
+	}
+	f.inbox(t, "t/1/1", f.tn.Account.ID, 1000, "ok")
+	f.inbox(t, "t/1/2", f.tn.Account.ID, 1000, "ok")
+	f.s.Env.Exec(`UPDATE usage_inbox SET environment = 'prod' WHERE source_key = 't/1/2'`)
+	if err := f.w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fleetName := platformtest.Value[string](f.s.Env, `SELECT name FROM fleets WHERE id = $1`, f.fleetID)
+	got := map[string]map[string]any{}
+	for _, e := range f.meter.Ingested {
+		got[e.ID] = e.Data
+	}
+	if got["t/1/1"]["environment"] != "unknown" || got["t/1/2"]["environment"] != "prod" {
+		t.Fatalf("environments %v and %v, want unknown and prod", got["t/1/1"]["environment"], got["t/1/2"]["environment"])
+	}
+	for k, d := range got {
+		if d["fleet"] != fleetName {
+			t.Errorf("%s: fleet %v, want %s", k, d["fleet"], fleetName)
+		}
+	}
+}
+
 // The meter accepts an event for a subject it does not know and counts it for nobody, so a row must wait for its customer.
 func TestARowWaitsUntilItsCustomerIsReady(t *testing.T) {
 	f := newFixture(t)

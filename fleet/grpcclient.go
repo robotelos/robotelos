@@ -233,7 +233,7 @@ func (g *GRPCControl) ReportUsage(ctx context.Context, epoch string, seq int64, 
 			SourceKey: r.SourceKey, AccountId: r.AccountID, OccurredAt: r.OccurredAt.UTC().Format(time.RFC3339Nano),
 			ConversationId: r.ConversationID, TurnId: r.TurnID, Attempt: int32(r.Attempt), AgentId: r.AgentID, MemberId: r.MemberID,
 			Provider: r.Provider, Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
-			CachedInputTokens: r.CachedInputTokens, ReasoningTokens: r.ReasoningTokens, TrafficClass: r.TrafficClass, Status: r.Status,
+			CachedInputTokens: r.CachedInputTokens, ReasoningTokens: r.ReasoningTokens, TrafficClass: r.TrafficClass, Status: r.Status, Environment: r.Environment,
 		})
 	}
 	resp, err := g.client.ReportUsage(ctx, req)

@@ -20,7 +20,7 @@ type getUsageToolInput struct {
 // addUsageTools offers what the account has used of its allowance.
 func addUsageTools(server *mcp.Server, client controlplanev1.UsageClient, logger *slog.Logger) {
 	readonly := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	add(server, client, logger, AuthoringToolForMethod["Usage/GetUsage"], "Show the credits the account has used this period, what is left of its allowance, and whether the allowance is suspended. Owners and maintainers only. The figures follow the metering service by a few seconds.", readonly, func(ctx context.Context, c controlplanev1.UsageClient, in getUsageToolInput) (*controlplanev1.UsageReport, error) {
+	add(server, client, logger, AuthoringToolForMethod["Usage/GetUsage"], "Show the credits the account has used this period, what is left of its allowance, whether the allowance is suspended, and the credits by traffic class, member, environment (dev, stg, prod) and fleet. Owners and maintainers only. The figures follow the metering service by a few seconds.", readonly, func(ctx context.Context, c controlplanev1.UsageClient, in getUsageToolInput) (*controlplanev1.UsageReport, error) {
 		return c.GetUsage(ctx, &controlplanev1.GetUsageRequest{AccountId: in.AccountID})
 	})
 	add(server, client, logger, AuthoringToolForMethod["Usage/ListMemberBudgets"], "List the budgets of the workspace's members with what each member has used this period in every traffic class (test runs count too). A workspace for customers has none. Needs usage.read (owners, maintainers).", readonly, func(ctx context.Context, c controlplanev1.UsageClient, in getUsageToolInput) (*controlplanev1.ListMemberBudgetsResponse, error) {

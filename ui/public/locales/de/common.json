@@ -326,6 +326,10 @@
     "loadError": "Die Nutzung konnte nicht geladen werden.",
     "renews": "Erneuert sich am {{date}}",
     "breakdown": "Wofür die Credits verbraucht wurden",
+    "split": "Wo die Credits liefen",
+    "environment": "Umgebung",
+    "fleet": "Flotte",
+    "environments": { "dev": "dev", "stg": "stg", "prod": "prod", "unknown": "Nicht gemeldet" },
     "trafficClass": "Art der Nutzung",
     "member": "Mitglied",
     "groups": {

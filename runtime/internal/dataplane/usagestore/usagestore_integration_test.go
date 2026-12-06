@@ -115,6 +115,33 @@ func TestTheReaderSeesEveryAccountAndMarksRowsOneByOne(t *testing.T) {
 	}
 }
 
+func TestTheEnvironmentOfARowIsStoredAndReadBack(t *testing.T) {
+	r := newRig(t)
+	ctx := t.Context()
+	for i, env := range []string{"", "dev", "stg", "prod"} {
+		x := row("acct_env", i)
+		x.Environment = env
+		if _, err := r.engine.Insert(ctx, x); err != nil {
+			t.Fatalf("environment %q: %v", env, err)
+		}
+	}
+	got, err := r.reader.Unreported(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, x := range got {
+		if x.AccountID == "acct_env" {
+			seen[x.Environment] = true
+		}
+	}
+	for _, env := range []string{"", "dev", "stg", "prod"} {
+		if !seen[env] {
+			t.Errorf("a row of environment %q did not come back", env)
+		}
+	}
+}
+
 func TestUnreportedHonoursTheLimit(t *testing.T) {
 	r := newRig(t)
 	for i := 1; i <= 3; i++ {

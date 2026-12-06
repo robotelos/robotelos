@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatCredits, formatDate, toBreakdown, toBudgets, toUsageView } from './usage-wire';
+import { formatCredits, formatDate, toBreakdown, toBudgets, toSplit, toUsageView } from './usage-wire';
 
 describe('toUsageView', () => {
   it('says provisioning before anything else, with no figures to trust', () => {
@@ -116,5 +116,35 @@ describe('toBudgets', () => {
     expect(v.canManageBudgets).toBe(true);
     expect(v.budgets).toHaveLength(1);
     expect(toUsageView({ unlimited: true }).canManageBudgets).toBe(false);
+  });
+});
+
+describe('toSplit', () => {
+  it('names each environment or fleet with its share, largest first, and leaves out what used nothing', () => {
+    const rows = toSplit(
+      [
+        { name: 'dev', credits: 5 },
+        { name: 'prod', credits: 45 },
+        { name: 'stg', credits: 0 },
+        { name: '', credits: 50 },
+      ],
+      100,
+    );
+    expect(rows.map((r) => [r.name, r.credits, r.percent])).toEqual([
+      ['unknown', 50, 50],
+      ['prod', 45, 45],
+      ['dev', 5, 5],
+    ]);
+  });
+
+  it('adds up rows of one name and has no share without usage', () => {
+    expect(toSplit([{ name: 'prod', credits: 1 }, { name: 'prod', credits: 2 }], 0)).toEqual([{ name: 'prod', credits: 3, percent: 0 }]);
+    expect(toSplit(undefined, 10)).toEqual([]);
+  });
+
+  it('reaches the view of the report', () => {
+    const v = toUsageView({ usedCredits: 10, byEnvironment: [{ name: 'prod', credits: 10 }], byFleet: [{ name: 'prod-eu', credits: 10 }] });
+    expect(v.byEnvironment[0]).toMatchObject({ name: 'prod', percent: 100 });
+    expect(v.byFleet[0]).toMatchObject({ name: 'prod-eu' });
   });
 });

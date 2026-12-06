@@ -195,6 +195,36 @@ func (s *Service) breakdown(ctx context.Context, accountID string) ([]BreakdownR
 	return s.breakdownSince(ctx, accountID, v.PeriodStart)
 }
 
+// split reads the credits of the period by one property of the events, largest first. A group without the property is unknown.
+func (s *Service) split(ctx context.Context, accountID string, since time.Time, property string) ([]SplitRow, error) {
+	slices, err := s.meter.Query(ctx, SubjectKey(accountID), since, s.now().Add(time.Minute), []string{property})
+	if err != nil {
+		return nil, fmt.Errorf("read the usage by %s from the meter: %w", property, err)
+	}
+	totals := map[string]float64{}
+	for _, sl := range slices {
+		if sl.Value <= 0 {
+			continue
+		}
+		name := sl.Group[property]
+		if name == "" {
+			name = "unknown"
+		}
+		totals[name] += sl.Value
+	}
+	out := make([]SplitRow, 0, len(totals))
+	for name, credits := range totals {
+		out = append(out, SplitRow{Name: name, Credits: credits})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Credits != out[j].Credits {
+			return out[i].Credits > out[j].Credits
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
 func (s *Service) breakdownSince(ctx context.Context, accountID string, since time.Time) ([]BreakdownRow, error) {
 	// The meter answers in minute windows and drops the one a "to" in its middle would cut: ask until the next minute.
 	slices, err := s.meter.Query(ctx, SubjectKey(accountID), since, s.now().Add(time.Minute), []string{"traffic_class", "member"})
