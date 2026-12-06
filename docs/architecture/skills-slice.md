@@ -45,9 +45,37 @@ The field numbers 9 (spec), 16 (skill) and 12 (version) carry `tool_ids`, added 
 
 ## MCP and CLI
 
-Seven tools (`list_skills`, `get_skill`, `list_skill_versions`, `create_skill`, `update_skill`, `duplicate_skill`, `delete_skill`) and seven commands (`robotelos skill list|show|versions|create|update|duplicate|delete`). `update` and `delete` read the skill first and build the change on that version unless `expected_version` (`--expected-version`) or `force` (`--force`) is given. Skills have no credential, and a test walks the input schemas of the tools for anything that looks like one.
+Seven tools (`list_skills`, `get_skill`, `list_skill_versions`, `create_skill`, `update_skill`, `duplicate_skill`, `delete_skill`) and five commands (`robotelos skill list|show|versions|duplicate|delete`); `skill create` and `skill update` were removed, see `apply -f` below. `delete` reads the skill first and builds the change on that version unless `expected_version` (`--expected-version`) or `force` (`--force`) is given. Skills have no credential, and a test walks the input schemas of the tools for anything that looks like one.
 
-TARGET (2026-11-26, not built): `Skill` becomes an `apply` kind that replaces `skill create` and `skill update`, and renaming, described in this document, goes (names become immutable); see [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md).
+**`apply -f`** (2026-12-06, issue #189, MA-DECL-07): `robotelos apply -f skill.yaml` creates and updates a skill. `skill create` and `skill update` were removed and answer "unknown command" with a pointer to `apply -f`; `list`, `show`, `versions`, `duplicate` and `delete` stay. Example:
+
+```yaml
+apiVersion: robotelos.io/v1
+kind: Skill
+metadata:
+  name: deployment-diagnostics
+spec:
+  description: Diagnose a failed rollout
+  instructions: |
+    Read the rollout, then the release it points at, and say what failed.
+  modality: text
+  channels: [web]
+  tools:
+    - server: deployments
+      tool: get_rollout
+```
+
+`metadata` takes `name`, an optional `scope` (`team` or `personal`) and an optional `generation`, which must equal the skill's version, else nothing is written. `spec` keys, camelCase: `description`, `instructions` (required), `modality`, `channels`, `examples`, `features`, `tools`. Any other key is refused before a request, so no tool id (`toolIds`) can be put in a file.
+
+The file is the whole state: `UpdateSkill` replaces the whole spec, so an omitted `tools`, `examples` or `features` is cleared. Two fields have server defaults: omitted `channels` become `["web"]` and an omitted `modality` becomes `text`.
+
+`tools` is a list of `{server: NAME, tool: NAME}`. Apply resolves each entry to the tool id by exact server name and exact tool name, so the file reads the same in every account. An entry the skill already allows is kept even if the tool was removed since or its server was archived, so an unchanged apply keeps working. A new entry whose server does not exist, or whose tool was never synced or is no longer offered by the server, is refused before any write; the message names the entry and points to `mcp-server sync-tools`. Apply of a skill does not sync tools.
+
+Scope: with no `scope` in the file, a name found in exactly one scope is that skill; found in both is refused naming both; found in none is created as a team skill. A file that names the other scope is a separate skill. Apply never moves a skill between scopes, never renames one, and never sends `force`. A personal skill is visible only to its owner, so a personal skill of another user is not found and apply creates a new one in the caller's scope.
+
+The skill is found by its exact name, matched in the CLI over `ListSkills` (the list matches by substring). Output is one line: `skill/NAME created version N`, `skill/NAME unchanged version N`, or `skill/NAME changed: was version N (updated_at T), now version M`. It prints no instructions, examples or features; `-o json` prints the returned skill, content included, as `skill show -o json` does.
+
+Notes. The API still allows a rename; the CLI cannot rename a skill until names become immutable (MA-DECL-22, TARGET of [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md)). This section comes from issue #189 and from reading its text, not from a test run for this document.
 
 ## The tools a skill version may use
 

@@ -770,69 +770,83 @@ func TestAPromptDescriptionChangeKeepsTheVersionAndMovesUpdatedAt(t *testing.T) 
 	}
 }
 
-// A skill from the command line, against the real services and the real database: the lock, the personal scope and the
-// refusals of the database reach the person who typed the command.
+// skillDoc is a Skill file; extra is more spec lines (each indented two spaces, ending in a newline).
+func skillDoc(name, scope, generation, instructions, extra string) string {
+	meta := "  name: " + name + "\n"
+	if scope != "" {
+		meta += "  scope: " + scope + "\n"
+	}
+	if generation != "" {
+		meta += "  generation: " + generation + "\n"
+	}
+	return "apiVersion: robotelos.io/v1\nkind: Skill\nmetadata:\n" + meta + "spec:\n  instructions: " + instructions + "\n" + extra
+}
+
+// savedSkill is what `apply -o json` prints for one skill: the Skill itself.
+type savedSkill struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Scope     string   `json:"scope"`
+	Version   int      `json:"version"`
+	UpdatedAt string   `json:"updatedAt"`
+	ToolIDs   []string `json:"toolIds"`
+}
+
+func applySkillJSON(t *testing.T, h *cliHarness, user, acct, doc string) savedSkill {
+	t.Helper()
+	out, err := h.runArgs(user, "apply", "-f", writeRaw(t, "skill.yaml", doc), "--account", acct, "-o", "json")
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	var saved []savedSkill
+	if err := json.Unmarshal([]byte(out), &saved); err != nil || len(saved) != 1 || saved[0].ID == "" {
+		t.Fatalf("apply -o json = %s (%v), want one saved skill", out, err)
+	}
+	return saved[0]
+}
+
+// A skill from a file, against the real services and the real database: the generation check, the personal scope and
+// the refusals of the database reach the person who typed the command.
 func TestASkillFromTheCommandLine(t *testing.T) {
 	h := newCLIHarness(t)
 	tn := h.s.NewTenant()
 	acct, owner, dev, reporter := tn.Account.ID, tn.Owner.UserID, tn.Developer.UserID, tn.Reporter.UserID
 
-	out, err := h.run(owner, "skill create "+acct+" --name refund-policy --instructions Explain --modality both --channel web --channel phone -o json")
-	if err != nil {
-		t.Fatalf("skill create: %v\n%s", err, out)
-	}
-	var created struct {
-		ID      string `json:"id"`
-		Version int    `json:"version"`
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.ID == "" || created.Version != 1 {
-		t.Fatalf("created = %s (%v)", out, err)
+	created := applySkillJSON(t, h, owner, acct, skillDoc("refund-policy", "", "", "Explain", "  modality: both\n  channels: [web, phone]\n"))
+	if created.Version != 1 || created.Scope != "team" {
+		t.Fatalf("created = %+v", created)
 	}
 	id := created.ID
 	if out, err := h.run(reporter, "skill show "+acct+" "+id); err != nil || !strings.Contains(out, "Explain") {
 		t.Fatalf("a reporter's show = %v\n%s", err, out)
 	}
-	if _, err := h.run(reporter, "skill update "+acct+" "+id+" --instructions Nope"); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
-		t.Fatalf("a reporter's update = %v, want PermissionDenied", err)
+	if _, err := h.runArgs(reporter, "apply", "-f", writeRaw(t, "skill.yaml", skillDoc("refund-policy", "", "", "Nope", "")), "--account", acct); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's apply = %v, want PermissionDenied", err)
 	}
-	// A change that names a version the skill has left is refused, and force goes through.
-	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hi --expected-version 1"); err != nil {
-		t.Fatalf("update on version 1: %v", err)
+	// A file based on the version the skill is at is applied; one based on a version it has left is refused.
+	if second := applySkillJSON(t, h, owner, acct, skillDoc("refund-policy", "", "1", "Hi", "")); second.ID != id || second.Version != 2 {
+		t.Fatalf("second = %+v, want version 2 of the same skill", second)
 	}
-	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hey --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
-		t.Fatalf("a stale update = %v, want Aborted", err)
+	if _, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", skillDoc("refund-policy", "", "1", "Hey", "")), "--account", acct); err == nil || !strings.Contains(err.Error(), "generation") || !strings.Contains(err.Error(), "version 2") {
+		t.Fatalf("a stale generation = %v, want a refusal that names version 2", err)
 	}
-	if _, err := h.run(owner, "skill update "+acct+" "+id+" --instructions Hey --expected-version 1 --force"); err != nil {
-		t.Fatalf("a forced update: %v", err)
-	}
-	// A rename stores no version: the lock number stays where it was.
-	// (protojson does not promise its spacing, so the output is read as JSON.)
-	var renamed struct {
-		Name    string `json:"name"`
-		Version int    `json:"version"`
-	}
-	if out, err := h.run(owner, "skill update "+acct+" "+id+" --name refunds -o json"); err != nil || json.Unmarshal([]byte(out), &renamed) != nil || renamed.Name != "refunds" || renamed.Version != 3 {
-		t.Fatalf("a rename = %v\n%s; want it saved on version 3", err, out)
-	}
-	if out, err := h.run(owner, "skill versions "+acct+" "+id); err != nil || strings.Count(out, "\n") < 4 {
+	if out, err := h.run(owner, "skill versions "+acct+" "+id); err != nil || strings.Count(out, "\n") < 3 {
 		t.Fatalf("versions = %v\n%s", err, out)
 	}
 	// A personal skill belongs to its owner.
-	if out, err := h.run(dev, "skill create "+acct+" --name notes --instructions mine --scope personal -o json"); err != nil {
-		t.Fatalf("a personal skill: %v\n%s", err, out)
-	} else {
-		var personal struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal([]byte(out), &personal); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.run(owner, "skill show "+acct+" "+personal.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
-			t.Fatalf("another member's show of a personal skill = %v, want NotFound", err)
-		}
+	personal := applySkillJSON(t, h, dev, acct, skillDoc("notes", "personal", "", "mine", ""))
+	if personal.Scope != "personal" {
+		t.Fatalf("personal = %+v", personal)
+	}
+	if _, err := h.run(owner, "skill show "+acct+" "+personal.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("another member's show of a personal skill = %v, want NotFound", err)
+	}
+	// The owner's file of the same name is another skill: the personal one is not theirs to see.
+	if other := applySkillJSON(t, h, owner, acct, skillDoc("notes", "", "", "theirs", "")); other.ID == personal.ID || other.Scope != "team" {
+		t.Fatalf("other = %+v", other)
 	}
 	copied, err := h.run(owner, "skill duplicate "+acct+" "+id)
-	if err != nil || !strings.Contains(copied, "refunds-2") {
+	if err != nil || !strings.Contains(copied, "refund-policy-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
 	if out, err := h.run(owner, "skill delete "+acct+" "+id+" --yes"); err != nil {
@@ -840,6 +854,97 @@ func TestASkillFromTheCommandLine(t *testing.T) {
 	}
 	if _, err := h.run(owner, "skill show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
 		t.Fatalf("show after delete = %v, want NotFound", err)
+	}
+}
+
+func TestApplyingTheSkillFileTwiceKeepsTheVersionAndUpdatedAt(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+	doc := skillDoc("twice", "", "", "Same text", "  description: d\n  examples: [one, two]\n  features: {contextDependent: true}\n")
+	first := applySkillJSON(t, h, owner, acct, doc)
+	second := applySkillJSON(t, h, owner, acct, doc)
+	if second.ID != first.ID || second.Version != 1 || second.UpdatedAt != first.UpdatedAt {
+		t.Fatalf("first = %+v, second = %+v, want the same version and updated_at", first, second)
+	}
+	if out, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", doc), "--account", acct); err != nil || !strings.Contains(out, "skill/twice unchanged version 1") {
+		t.Fatalf("a third apply = %v\n%s", err, out)
+	}
+	// What the file leaves out is cleared; the channels and the modality fall back to their defaults.
+	cleared := applySkillJSON(t, h, owner, acct, skillDoc("twice", "", "", "Same text", ""))
+	if cleared.Version != 2 {
+		t.Fatalf("cleared = %+v, want version 2", cleared)
+	}
+	var shown struct {
+		Examples []string       `json:"examples"`
+		Features map[string]any `json:"features"`
+		Modality string         `json:"modality"`
+		Channels []string       `json:"channels"`
+	}
+	if out, err := h.run(owner, "skill show "+acct+" "+first.ID+" -o json"); err != nil || json.Unmarshal([]byte(out), &shown) != nil || len(shown.Examples) != 0 || len(shown.Features) != 0 || shown.Modality != "text" || len(shown.Channels) != 1 || shown.Channels[0] != "web" {
+		t.Fatalf("show = %v\n%s", err, out)
+	}
+}
+
+// Tools are named by server and tool in the file and resolve to the stored ids; an unchanged apply keeps working after
+// the server of a tool is archived, and a new tool of an archived server is refused.
+func TestApplyingASkillResolvesToolsByNameAndKeepsThemAfterTheServerIsArchived(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+
+	out, err := h.run(owner, "mcp-server create "+acct+" --name mock --url "+h.s.McpMock.URL+"/mcp --environment dev --transport streamable_http --auth-type none -o json")
+	if err != nil {
+		t.Fatalf("mcp-server create: %v\n%s", err, out)
+	}
+	var server struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(out), &server); err != nil || server.ID == "" {
+		t.Fatalf("server = %s (%v)", out, err)
+	}
+	// A tool that was never synced is refused before anything is written.
+	doc := skillDoc("caller", "", "", "Call tools", "  tools:\n    - {server: mock, tool: echo}\n")
+	if _, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", doc), "--account", acct); err == nil || !strings.Contains(err.Error(), "sync-tools") {
+		t.Fatalf("an unsynced tool = %v, want a refusal that points to sync-tools", err)
+	}
+	if out, err := h.run(owner, "skill list "+acct+" --query caller"); err != nil || strings.Contains(out, "caller") {
+		t.Fatalf("a refused apply stored a skill: %v\n%s", err, out)
+	}
+	if out, err := h.run(owner, "mcp-server sync-tools "+acct+" "+server.ID); err != nil {
+		t.Fatalf("sync-tools: %v\n%s", err, out)
+	}
+	var list struct {
+		Tools []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	raw, err := h.run(owner, "mcp-tool list "+acct+" "+server.ID+" -o json")
+	if err != nil || json.Unmarshal([]byte(raw), &list) != nil {
+		t.Fatalf("mcp-tool list = %v\n%s", err, raw)
+	}
+	ids := map[string]string{}
+	for _, tool := range list.Tools {
+		ids[tool.Name] = tool.ID
+	}
+	if ids["echo"] == "" || ids["fail"] == "" {
+		t.Fatalf("tools = %s", raw)
+	}
+
+	first := applySkillJSON(t, h, owner, acct, doc)
+	if len(first.ToolIDs) != 1 || first.ToolIDs[0] != ids["echo"] {
+		t.Fatalf("stored tools = %v, want [%s]", first.ToolIDs, ids["echo"])
+	}
+	if out, err := h.run(owner, "mcp-server archive "+acct+" "+server.ID); err != nil {
+		t.Fatalf("archive: %v\n%s", err, out)
+	}
+	if again := applySkillJSON(t, h, owner, acct, doc); again.Version != 1 || again.UpdatedAt != first.UpdatedAt || len(again.ToolIDs) != 1 || again.ToolIDs[0] != ids["echo"] {
+		t.Fatalf("again = %+v, want the same skill unchanged after the server was archived", again)
+	}
+	more := skillDoc("caller", "", "", "Call tools", "  tools:\n    - {server: mock, tool: echo}\n    - {server: mock, tool: fail}\n")
+	if _, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", more), "--account", acct); err == nil || !strings.Contains(err.Error(), "archived") || !strings.Contains(err.Error(), "fail") {
+		t.Fatalf("a new tool of an archived server = %v, want a refusal that names it", err)
 	}
 }
 

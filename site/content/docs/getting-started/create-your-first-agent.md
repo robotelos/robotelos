@@ -41,7 +41,7 @@ An agent points at a **model** and a **prompt**. If your account has none yet, c
 Tools (MCP servers) and skills are optional. Add them when the agent needs to act on something.
 
 {{% alert title="Where this is going" color="info" %}}
-The direction is that everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it. Today `apply` covers agents, versions, rollouts, evaluations and environments. Models, prompts, skills and MCP servers are still created in the console, by Claude through MCP, or with their own commands. The plan is to move them to `apply -f` and to remove the separate create and update commands, with no aliases. Names will then replace ids in references.
+The direction is that everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it. Today `apply` covers agents, versions, rollouts, evaluations, environments, models, prompts and skills. MCP servers are still created in the console, by Claude through MCP, or with their own commands. The plan is to move them to `apply -f` and to remove the separate create and update commands, with no aliases. Names will then replace ids in references.
 {{% /alert %}}
 
 ## Way 1: the web console
@@ -130,6 +130,8 @@ Applying the same file twice changes nothing, so you can run it from CI.
    ```
 
    Then run `robotelos apply -f prompt.yaml`. It prints `prompt/support-prompt created version 1`. Run it again and it prints `prompt/support-prompt unchanged version 1`. If you edit the file, the file wins: the stored prompt becomes what the file says, and the line reads `prompt/support-prompt changed: was version 1 (updated_at ...), now version 2`. Add `scope: personal` under `metadata` for a prompt only you can see; without it a new prompt is shared with the team.
+   A skill is a file too, if the agent needs one. Write `skill.yaml` with `apiVersion: robotelos.io/v1`, `kind: Skill`, `metadata.name`, and under `spec` a `description`, the `instructions` text, and optionally `tools: [{server: NAME, tool: NAME}]`. Tools are named by MCP server and tool name, not by id, and must already be synced (`robotelos mcp-server sync-tools`); a tool that was never synced is refused with that hint. The file is the whole state, so the `tools` and `examples` lists and the `features` object you leave out are cleared. `robotelos apply -f skill.yaml` prints `skill/NAME created version 1`, or `unchanged version 1` when nothing changed. Apply never renames a skill and never moves it between team and personal.
+
 4. **Describe the agent** in a file such as `support.yaml`:
 
    ```yaml

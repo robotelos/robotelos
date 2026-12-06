@@ -32,6 +32,8 @@ type fakeMcpServers struct {
 	confirm bool
 	args    map[string]any
 	callEnv string
+	// hook, when set, answers the three RPCs that skill apply uses (skillapply_test.go).
+	hook controlplanev1.McpServersServer
 }
 
 func (f *fakeMcpServers) record(call string) {
@@ -116,7 +118,10 @@ func (f *fakeMcpServers) DeleteMcpBinding(_ context.Context, r *controlplanev1.D
 	return &emptypb.Empty{}, nil
 }
 
-func (f *fakeMcpServers) ListMcpServers(_ context.Context, r *controlplanev1.ListMcpServersRequest) (*controlplanev1.ListMcpServersResponse, error) {
+func (f *fakeMcpServers) ListMcpServers(ctx context.Context, r *controlplanev1.ListMcpServersRequest) (*controlplanev1.ListMcpServersResponse, error) {
+	if f.hook != nil {
+		return f.hook.ListMcpServers(ctx, r)
+	}
 	f.record(fmt.Sprintf("ListMcpServers:%s/%v", r.GetAccountId(), r.GetIncludeArchived()))
 	return &controlplanev1.ListMcpServersResponse{Servers: []*controlplanev1.McpServer{storedMcpServer("s1")}}, nil
 }
@@ -169,12 +174,18 @@ func (f *fakeMcpServers) CheckMcpServerHealth(_ context.Context, r *controlplane
 	return storedMcpBinding(r.GetServerId(), "dev"), nil
 }
 
-func (f *fakeMcpServers) ListMcpTools(_ context.Context, r *controlplanev1.ListMcpToolsRequest) (*controlplanev1.ListMcpToolsResponse, error) {
+func (f *fakeMcpServers) ListMcpTools(ctx context.Context, r *controlplanev1.ListMcpToolsRequest) (*controlplanev1.ListMcpToolsResponse, error) {
+	if f.hook != nil {
+		return f.hook.ListMcpTools(ctx, r)
+	}
 	f.record("ListMcpTools:" + r.GetAccountId() + "/" + r.GetServerId())
 	return &controlplanev1.ListMcpToolsResponse{Tools: []*controlplanev1.McpTool{{Id: "t1", Name: "forecast", Version: 2, Description: "Forecast"}}}, nil
 }
 
-func (f *fakeMcpServers) GetMcpTool(_ context.Context, r *controlplanev1.GetMcpToolRequest) (*controlplanev1.McpTool, error) {
+func (f *fakeMcpServers) GetMcpTool(ctx context.Context, r *controlplanev1.GetMcpToolRequest) (*controlplanev1.McpTool, error) {
+	if f.hook != nil {
+		return f.hook.GetMcpTool(ctx, r)
+	}
 	f.record("GetMcpTool:" + r.GetAccountId() + "/" + r.GetToolId())
 	schema, _ := structpb.NewStruct(map[string]any{"type": "object"})
 	return &controlplanev1.McpTool{Id: r.GetToolId(), Name: "forecast", Version: 2, ServerName: "weather", InputSchema: schema}, nil

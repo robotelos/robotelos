@@ -90,18 +90,25 @@ func TestTheAssistantFilesImportFromTheCommandLine(t *testing.T) {
 				t.Fatalf("skill.json = %+v", file)
 			}
 			instructionsFile := filepath.Join(dir, "instructions.md")
-			args := []string{"skill", "create", acct, "--name", file.Name, "--description", file.Description,
-				"--instructions-file", instructionsFile, "--modality", file.Modality}
-			for _, c := range file.Channels {
-				args = append(args, "--channel", c)
-			}
 			var examples []string
 			examplesFile := filepath.Join(dir, "examples.json")
 			if _, err := os.Stat(examplesFile); err == nil {
 				if err := json.Unmarshal([]byte(read(examplesFile)), &examples); err != nil {
 					t.Fatal(err)
 				}
-				args = append(args, "--examples-file", examplesFile)
+			}
+			// The Skill file: JSON strings and lists are YAML, so the long parts go in as they are.
+			quote := func(v any) string {
+				raw, err := json.Marshal(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			document := "apiVersion: robotelos.io/v1\nkind: Skill\nmetadata:\n  name: " + file.Name + "\nspec:\n  description: " + quote(file.Description) +
+				"\n  instructions: " + quote(read(instructionsFile)) + "\n  modality: " + file.Modality + "\n  channels: " + quote(file.Channels) + "\n"
+			if len(examples) > 0 {
+				document += "  examples: " + quote(examples) + "\n"
 			}
 			type skill struct {
 				ID           string   `json:"id"`
@@ -112,9 +119,13 @@ func TestTheAssistantFilesImportFromTheCommandLine(t *testing.T) {
 				Channels     []string `json:"channels"`
 				Examples     []string `json:"examples"`
 			}
-			var created, stored skill
-			create(&created, args...)
-			show(&stored, "skill", created.ID)
+			var created []skill
+			var stored skill
+			out, err := h.runArgs(dev, "apply", "-f", writeRaw(t, "skill.yaml", document), "--account", acct, "-o", "json")
+			if err != nil || json.Unmarshal([]byte(out), &created) != nil || len(created) != 1 {
+				t.Fatalf("apply of %s = %v\n%s", name, err, out)
+			}
+			show(&stored, "skill", created[0].ID)
 			if stored.Name != name || stored.Description != file.Description || stored.Modality != file.Modality {
 				t.Errorf("stored = %q %q %q, want what skill.json says", stored.Name, stored.Description, stored.Modality)
 			}

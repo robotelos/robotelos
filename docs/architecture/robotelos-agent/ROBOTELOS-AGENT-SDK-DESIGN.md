@@ -21,7 +21,7 @@ Decisions are not restated here. They are in the ADRs under `docs/adr/` (new num
 2. Every dependency of an agent is a versioned resource of the account and is pinned by the **id of a version**, not by a name and a number. All ids are UUIDs. VERIFIED: `AgentSpec` (`platform.proto:238-276`), tables in `db/control/migrations/20261117100001_control_plane_resources.sql`.
 3. A published version is immutable and compiles to one content-addressed release. The release is the same artifact in every environment. What differs per environment (the address and the credential reference of an MCP server) is pinned by the rollout generation, not by the release. VERIFIED: `releases.Compile` and the `ServerRef` comment (`runtime/internal/controlplane/releases/compile.go:136-146, 165-193`), `agent_rollout_connections` (`db/control/migrations/20261118380000_deployment_connections.sql`).
 4. No request and no release carries a credential value. A model and an MCP binding carry a reference (`secret://models/<id>`, `secret://mcp-bindings/<id>`); the value is written at the credential intake. VERIFIED: `runtime/internal/controlplane/models/spec.go:57-65`, `runtime/internal/controlplane/mcpservers/spec.go:45`, `ErrSecretInRelease` in `compile.go:29-31`.
-5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/cmd/robotelos/platformcmds.go:60-166`) and `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
+5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/app/cli/platformcmds.go`, line numbers not re-read) and `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
 6. The execution strategy is one scalar value per agent version: `goal_task` or `react` (ADR 0020). The two strategies are separate and are kept comparable on the same tasks. `react` uses Skills and MCP tools only. `goal_task` uses the Goal Manager, the Task Planner and the Behavior Tree with semantic capabilities.
 
 ## 2. Resource model
@@ -324,7 +324,7 @@ status:
 | Id | Question | What blocks on it |
 |---|---|---|
 | DO1 | **DECIDED 2026-11-26:** add version lists for `Model` and `McpServer` (CLI, MCP, UI); the shape of the lookup by id is left to MA-DECL-03. Background: `Models` and `McpServers` have no RPC that lists versions, and no kind has a lookup by version id (VERIFIED in `api/proto/robotelos/controlplane/v1`: only `ListPromptVersions`, `ListSkillVersions` and `ListAgentVersions` exist). `name@version` and `get -o yaml` need additive API work of an undecided shape | references with a version; `get -o yaml` with names; MA-DECL-03, 04 |
-| DO2 | **DECIDED in part 2026-11-26** (D9: the file wins, `diff` shows it, apply reports what it overwrites, naming who, when and which surface; the existing `metadata.generation` input precondition stays and `get` writes `generation` only into `status`). Decided for `Prompt` on 2026-12-06: the file wins; `metadata.generation` is an optional precondition equal to the prompt's version. Still OPEN: whether and how the other new kinds offer such a precondition. Background: write precondition of `apply`: model, prompt and skill updates need `expected_version` or `force` (VERIFIED: `models.proto`, `prompts.proto`, `skills.proto`), and so do MCP server and binding updates (`mcp_servers.proto:318-328, 461-471`), channel updates (`channels.proto:89-94`) and persona and mock user updates (`test_fixtures.proto:149-150, 163-164`); ADR 0018 decision 5 says a plain `apply` is last write wins | every update through `apply`; MA-DECL-02 onwards |
+| DO2 | **DECIDED in part 2026-11-26** (D9: the file wins, `diff` shows it, apply reports what it overwrites, naming who, when and which surface; the existing `metadata.generation` input precondition stays and `get` writes `generation` only into `status`). Decided for `Prompt` on 2026-12-06: the file wins; `metadata.generation` is an optional precondition equal to the prompt's version (the same for `Model` and `Skill`, issues #188 and #189). Still OPEN: whether and how the other new kinds offer such a precondition. Background: write precondition of `apply`: model, prompt and skill updates need `expected_version` or `force` (VERIFIED: `models.proto`, `prompts.proto`, `skills.proto`), and so do MCP server and binding updates (`mcp_servers.proto:318-328, 461-471`), channel updates (`channels.proto:89-94`) and persona and mock user updates (`test_fixtures.proto:149-150, 163-164`); ADR 0018 decision 5 says a plain `apply` is last write wins | every update through `apply`; MA-DECL-02 onwards |
 | DO3 | **SUPERSEDED 2026-11-26** by D5 and ADR 0032 (design open, MA-DECL-31). Background: after a binding change, applying the same rollout again is a no-op (VERIFIED: `planActivation`, `runtime/internal/controlplane/deploy/rollout.go:179-204`, returns no activation for the same release without a candidate), so the new address does not reach the environment | the `McpServerBinding` kind being useful on its own; MA-DECL-06 |
 | DO4 | **DECIDED 2026-11-26:** creating a server still requires a binding and apply sends both in one call; one transport per server; the `init` template writes `streamable_http`. Background: `CreateMcpServer` requires `initial_binding` (`mcp_servers.proto:312`); separate `McpServer` and `McpServerBinding` kinds need a rule for creation | MA-DECL-06 |
 | DO5 | **DECIDED 2026-11-26:** applying a file without a version again resolves to the newest version; with a version the reference stays frozen (see "References and resolution" above) | nothing; built by MA-DECL-14 and MA-DECL-04 |
@@ -352,9 +352,9 @@ status:
 
 ## 6. Walkthrough: an agent with skills and MCP tools (`react`)
 
-This is what a developer does. Every command and flag below is VERIFIED against the usage strings in `runtime/cmd/robotelos` (`modelcmds.go`, `promptcmds.go`, `skillcmds.go`, `mcpservercmds.go`, `mcpbindingcmds.go`, `resources.go`). The verb commands take the account id as their first argument; `apply`, `get`, `approve` and `advance` take `--account` or use the active account.
+This is what a developer does. Every command and flag below was VERIFIED against the usage strings in `runtime/cmd/robotelos` (`modelcmds.go`, `promptcmds.go`, `skillcmds.go`, `mcpservercmds.go`, `mcpbindingcmds.go`, `resources.go`) before that code moved to `runtime/app/cli`; the `skill` step was changed on 2026-12-06 from issue #189 and not re-verified. The verb commands take the account id as their first argument; `apply`, `get`, `approve` and `advance` take `--account` or use the active account.
 
-This is today's walkthrough. Steps 1 and 2 already use documents of `apply -f` (kinds `Model` and `Prompt`, MA-DECL-05 and MA-DECL-02); `set-credential` stays a command. In the TARGET of section 5.5 the remaining `create` commands of steps 3, 4 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
+This is today's walkthrough. Steps 1, 2 and 4 already use documents of `apply -f` (kinds `Model`, `Prompt` and `Skill`, MA-DECL-05, MA-DECL-02 and MA-DECL-07); `set-credential` stays a command. In the TARGET of section 5.5 the remaining `create` commands of steps 3 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
 
 ```sh
 robotelos login
@@ -378,9 +378,12 @@ robotelos mcp-server binding set-credential <account-id> <server-id> --environme
 robotelos mcp-server sync-tools <account-id> <server-id> --environment dev
 robotelos mcp-tool list <account-id> <server-id>
 
-# 4. Skill: instruction text and the MCP tools it may use (tool ids from the list above).
-robotelos skill create <account-id> --name deployment-diagnostics --description "Diagnose a failed rollout" \
-  --instructions-file skill.md --tool <tool-id> --tool <tool-id>
+# 4. Skill: a file (kind Skill, MA-DECL-07). Tools are named by server and tool name, not by id;
+#    a tool that was never synced (step 3) is refused with a pointer to sync-tools.
+#    skill.yaml: apiVersion robotelos.io/v1, kind Skill, metadata.name deployment-diagnostics,
+#    spec.description "Diagnose a failed rollout", spec.instructions "...",
+#    spec.tools [{server: deployments, tool: NAME}]. The file is the whole state.
+robotelos apply -f skill.yaml --account <account-id>
 
 # 5. Read the version ids the agent pins (field versionId).
 robotelos model show <account-id> <model-id> -o json

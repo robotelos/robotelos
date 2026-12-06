@@ -92,7 +92,7 @@ The five source skills name `app`, `web`, `ivr`, `slack`, `github`, `gitlab`, `d
 
 ## Import
 
-PowerShell, from the repository root, signed in with `robotelos`. Each skill is created new; nothing is updated. The prompt is applied from a file, so running the import again updates it from the file and leaves it unchanged when the file did not change.
+PowerShell, from the repository root, signed in with `robotelos`. The prompt and each skill are applied from files, so running the import again updates them from the files and leaves them unchanged when a file did not change.
 
 `apply -f` has no way to read the content from another file, so the prompt file carries the text of `assistant/prompt.md` in `spec.content`. Write `assistant/prompt.yaml` like this (the content is the whole of `assistant/prompt.md`, indented under `content: |`):
 
@@ -114,23 +114,33 @@ robotelos apply -f assistant/prompt.yaml --account $account
 
 foreach ($dir in Get-ChildItem assistant/skills -Directory) {
     $skill = Get-Content (Join-Path $dir.FullName 'skill.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    $cli = @('skill', 'create', $account,
-        '--name', $skill.name,
-        '--description', $skill.description,
-        '--modality', $skill.modality,
-        '--instructions-file', (Join-Path $dir.FullName 'instructions.md'))
-    foreach ($channel in $skill.channels) { $cli += @('--channel', $channel) }
+    $spec = [ordered]@{
+        description  = $skill.description
+        instructions = Get-Content (Join-Path $dir.FullName 'instructions.md') -Raw -Encoding UTF8
+        modality     = $skill.modality
+        channels     = @($skill.channels)
+    }
     $examples = Join-Path $dir.FullName 'examples.json'
-    if (Test-Path $examples) { $cli += @('--examples-file', $examples) }
-    & robotelos @cli
+    if (Test-Path $examples) { $spec.examples = @(Get-Content $examples -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    $doc = [ordered]@{
+        apiVersion = 'robotelos.io/v1'
+        kind       = 'Skill'
+        metadata   = @{ name = $skill.name }
+        spec       = $spec
+    }
+    $file = Join-Path ([IO.Path]::GetTempPath()) "$($skill.name).json"
+    $doc | ConvertTo-Json -Depth 5 | Set-Content $file -Encoding UTF8
+    robotelos apply -f $file --account $account
 }
 ```
 
-The test `TestTheAssistantFilesImportFromTheCommandLine` (`runtime/cmd/robotelos`) imports the same files through the CLI code against a real Control API and PostgreSQL. It does not run this PowerShell.
+`apply -f` has no way to read the instructions from another file either, so the loop writes one file per skill with the text of `instructions.md` inside. The loop writes JSON, which is YAML, and `apply -f` reads it with a YAML decoder (`splitDocuments` and `decodeStrict` in `runtime/app/cli/resources.go`), so a JSON file is accepted; the loop itself was not run here. The file is the whole state, so the import also clears anything added to these skills by hand. These skill files have no `tools`; see Open.
+
+The test `TestTheAssistantFilesImportFromTheCommandLine` (`runtime/app/cli`) imports the same files through the CLI code against a real Control API and PostgreSQL. It does not run this PowerShell.
 
 ## Open
 
-- The tools are not linked to the skills. `skill create --tool` takes tool ids, which exist only after the Robotelos MCP server is registered and synced in the account. The import does not use the tool names in `skill.json`.
+- The tools are not linked to the skills. A skill file can name tools as `tools: [{server: NAME, tool: NAME}]`, which resolve only after the Robotelos MCP server is registered and its tools are synced in the account (`mcp-server sync-tools`); apply does not sync. The import does not use the tool names in `skill.json`, which are bare tool names without a server name.
 - The agent itself, its model, and the `react` runtime with `fetch_skill` and approvals (MA-ASSIST-02).
 - No MCP tool lists environments, deploys, rolls out or promotes (MA-ASSIST-03, proposed).
 - Not checked: whether the listed tools return every version id that pinning an agent needs, and whether `set_model_credential` belongs in model-and-prompts.
