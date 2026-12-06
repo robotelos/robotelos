@@ -87,7 +87,7 @@ func TestABudgetOfZeroBlocksTheMemberBeforeAnyUse(t *testing.T) {
 	}
 }
 
-func TestAMemberWhoLeftIsNotListedAndAClearedBudgetBlocksNoOne(t *testing.T) {
+func TestAClearedBudgetBlocksNoOne(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	ctx := f.s.Env.Ctx()
@@ -177,5 +177,23 @@ func TestASuspensionSurvivesTheAllowanceBeingCleared(t *testing.T) {
 	}
 	if a, err := f.svc.GetAllowance(ctx, f.admin, f.tn.Account.ID); err != nil || !a.Suspended || a.Version != 0 {
 		t.Fatalf("the administrator sees %+v, %v", a, err)
+	}
+}
+
+// A budget row outlives the membership (it is not deleted when someone leaves); it must not block anyone and must not be listed.
+func TestAMemberWhoLeftTheAccountIsNotBlockedByTheBudgetTheyLeftBehind(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	member := f.tn.Developer.UserID
+	if _, err := f.svc.SetMemberBudget(ctx, f.tn.Owner, member, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Env.Exec(`DELETE FROM accounts_memberships WHERE account_id = $1 AND user_id = $2`, f.tn.Account.ID, member)
+	if got, err := f.svc.Limits(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("limits = %+v, %v; someone who left must not stay blocked", got, err)
+	}
+	if list, err := f.svc.ListMemberBudgets(ctx, f.tn.Owner); err != nil || len(list) != 0 {
+		t.Fatalf("budgets = %+v, %v; someone who left is not listed", list, err)
 	}
 }
