@@ -47,6 +47,8 @@ type Config struct {
 
 	HTTPAddr string // HTTP with SSE, WebSocket, /healthz and /readyz
 	GRPCAddr string // gRPC; empty disables it
+	// SSEOwner and SSEPeerDomain enable routing between pods on the gateway HTTP port.
+	SSEOwner, SSEPeerDomain string
 
 	// TokensFile lists development tokens (see LoadTokens). It is not meant for
 	// production. At least one of TokensFile and a JWT key source is required;
@@ -218,6 +220,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
 		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
 		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
+		SSEOwner:          getenv("ROBOCOP_SSE_OWNER"),
+		SSEPeerDomain:     getenv("ROBOCOP_SSE_PEER_DOMAIN"),
 		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
 		JWTSecretFile:     getenv("ROBOTELOS_GATEWAY_JWT_SECRET_FILE"),
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
