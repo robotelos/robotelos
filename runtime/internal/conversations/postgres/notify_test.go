@@ -48,22 +48,23 @@ func TestPollIsLongWhileTheListenerIsConnected(t *testing.T) {
 	defer l.Close()
 	s := New(nil, WithListener(l))
 	defer func() { _ = s.Close() }()
-	if got := s.pollNow(); got != 2*time.Second {
+	if got := s.pollNow("example"); got != 2*time.Second {
 		t.Fatalf("not connected: poll %v, want 2s", got)
 	}
 	l.mu.Lock()
 	l.connected = true
+	l.active = map[string]bool{"example": true}
 	l.mu.Unlock()
-	if got := s.pollNow(); got != 30*time.Second {
+	if got := s.pollNow("example"); got != 30*time.Second {
 		t.Fatalf("connected: poll %v, want 30s", got)
 	}
 	fixed := New(nil, WithListener(l), WithPollInterval(time.Second))
 	defer func() { _ = fixed.Close() }()
-	if got := fixed.pollNow(); got != time.Second {
+	if got := fixed.pollNow("example"); got != time.Second {
 		t.Fatalf("an explicit interval must win, got %v", got)
 	}
 	plain := New(nil)
-	if got := plain.pollNow(); got != 100*time.Millisecond {
+	if got := plain.pollNow("example"); got != 100*time.Millisecond {
 		t.Fatalf("without notifications: poll %v, want 100ms", got)
 	}
 }
