@@ -104,15 +104,15 @@ for mode in auth denied network mixed silent; do
 done
 FAKE_DOCKER_MODE=bogus preflight 0.1.0
 check "image check: docker exit 99 fails closed" 1 "$code" "$out" "cannot tell"
-# No docker at all: the shell's own "not found" must not count as absence.
-minimal_path="$(dirname "$(command -v git)"):/usr/bin:/bin"
-if PATH="$minimal_path" command -v docker >/dev/null 2>&1; then
-  echo "skip image check: docker missing (docker is on the minimal PATH)"
-else
-  out="$(cd "$repo" && PATH="$minimal_path" bash "$script" 0.1.0 2>&1)"
-  code=$?
-  if [ "$code" = 1 ] && [[ "$out" == *"cannot tell"* ]]; then pass "image check: docker missing fails closed"; else bad "docker missing: $code $out"; fi
-fi
+# No docker at all: the shell's own "not found" (exit 127) must not count as absence. A stub first on PATH answers exactly
+# that, so the case never reaches a real docker or the real registry (it did once, and failed when the first packages
+# existed: CI run of PR 136).
+mkdir -p "$work/nodocker"
+printf '#!/usr/bin/env bash\necho "docker: command not found" >&2\nexit 127\n' >"$work/nodocker/docker"
+chmod +x "$work/nodocker/docker"
+out="$(cd "$repo" && PATH="$work/nodocker:$(dirname "$(command -v git)"):/usr/bin:/bin" bash "$script" 0.1.0 2>&1)"
+code=$?
+check "image check: docker missing fails closed" 1 "$code" "$out" "cannot tell"
 
 # Every other failure, one each; they all use --skip-image-and-release-checks to stay independent of docker.
 GITHUB_REF=refs/heads/feature preflight --skip-image-and-release-checks 0.1.0

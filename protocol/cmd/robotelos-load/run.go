@@ -13,10 +13,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if version.HandleFlag("robotelos-load", args, stdout) {
+		return 0
+	}
 	return runContext(context.Background(), args, stdout, stderr)
 }
 

@@ -128,7 +128,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 				}
 			}
 			return e.adoptWith(ctx, st, plan, func(tx *sql.Tx) error {
-				return e.openTaskInputs(ctx, tx, st, d.Asks, data, when, answers[len(answers)-1])
+				// The person is told the first round; the steps of the later rounds wait as well, and are told in their turn.
+				first := d
+				first.Asks = firstRoundAsks(d.Asks)
+				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1])
 			})
 		}
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))

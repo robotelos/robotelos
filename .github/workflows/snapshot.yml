@@ -94,6 +94,16 @@ jobs:
       # The same command as the job dryrun in release.yml.
       - name: Snapshot release build
         run: make release-snapshot
+      # Before the login and every push: a failure further down must not cost the binaries (run 47355140039).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snapshot-archives
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          retention-days: 14
+          if-no-files-found: error
       # After the build, so that no write token sits in the Docker config while the build hooks run.
       # UNVERIFIED (plan R8.3): the workflow token may push to ghcr.io.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -129,15 +139,6 @@ jobs:
             [ -n "$ref" ] || continue
             cosign sign --yes "$ref"
           done < "$RUNNER_TEMP/chart-digests.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: snapshot-archives
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/checksums.txt
-          retention-days: 14
-          if-no-files-found: error
 
   # Anonymous, read-only: no login. Fails with "set the package to public (MAINTAINERS.md)" while a package is private.
   # That is the expected state of the first run; the failure must not be masked.
