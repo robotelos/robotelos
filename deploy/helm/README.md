@@ -373,3 +373,6 @@ TLS through.
 - The data plane chart installs the operator and the agent. A fleet's runtime pools (and so the stub or real runtime
   pods) are declared in the control plane and appear when the control plane has them for that fleet.
 - The gateway and the engine of the charts are for development: they run on the data plane's development PostgreSQL only.
+- Both charts set `terminationGracePeriodSeconds` (control plane 45 s, data plane 60 s) above the bounded shutdown of
+  their roles; the budget per role is in [lock-and-shutdown-audit.md](../../docs/architecture/lock-and-shutdown-audit.md).
+  It was checked by rendering the charts, not by terminating pods on a cluster.

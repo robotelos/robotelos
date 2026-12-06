@@ -17,6 +17,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       {{- include "robotelos.pullSecrets" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: engine
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
