@@ -124,19 +124,15 @@ components:
       - runtime/internal/cliconfig
       - runtime/internal/catalog
       - runtime/internal/controlagents
-      - runtime/internal/e2e
-      - runtime/internal/e2ecli
-      - runtime/internal/evals
-      - runtime/internal/judge
-      - runtime/internal/personas
-      - runtime/internal/simuser
-      - runtime/internal/trials
-      - runtime/internal/reportstore
       - runtime/internal/capabilities/sandbox
       - runtime/cmd/robotelos
       - runtime/cmd/robotelos-e2e
       - cmd/robotelos
-    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-shared]
+    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-shared]
+  - name: rt-evalkit
+    paths:
+      - runtime/internal/evalkit
+    mayImport: [api, protocol, rt-dataplane]
   - name: rt-mcp
     paths:
       - runtime/internal/mcpapi
@@ -149,11 +145,10 @@ components:
       - runtime/cmd/mcpmock
       - runtime/cmd/migrate
       - runtime/cmd/retention
-      - runtime/internal/evalkit
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [rt-cli, rt-dataplane, rt-shared]
+    mayImport: [rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
@@ -166,8 +161,8 @@ components:
       - runtime/internal/controlplane/obstest
       - runtime/internal/obs/obstest
       - runtime/internal/models/modelstest
-      - runtime/internal/reportstore/reportstoretest
-    mayImport: [api, fleet, internal, rt-cli, rt-controlplane, rt-dataplane, rt-domain, rt-shared, rt-tools]
+      - runtime/internal/evalkit/reportstore/reportstoretest
+    mayImport: [api, fleet, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
   # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
   # and release_test.go checks it. It needs only the address helper of the shared platform package.
@@ -192,9 +187,19 @@ exceptions:
     since: "2026-12-04"
   - from: rt-cli
     to: internal/version
-    reason: cmd/robotelos, runtime/app/cli/versioncmd.go and runtime/internal/trials report the build stamp
+    reason: cmd/robotelos and runtime/app/cli/versioncmd.go report the build stamp
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version
     reason: runtime/cmd/migrate/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: rt-evalkit
+    to: internal/version
+    reason: runtime/internal/evalkit/trials reports the build stamp
+    since: "2026-12-04"
+  # e2ecli imports catalog and catalog imports evals, so rt-cli and rt-evalkit depend on each other. There is no Go import
+  # cycle. catalog stays in rt-cli for now; resolve this in a later step of the repository structure plan.
+  - from: rt-evalkit
+    to: runtime/internal/catalog
+    reason: runtime/internal/evalkit/e2ecli imports catalog, which imports evals; catalog stays in rt-cli until a later step
     since: "2026-12-04"

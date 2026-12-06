@@ -739,12 +739,12 @@ TARGET, none built, no box ticked. Only what Parts B to D decide and no other ta
 - [ ] **MT-8. Suite COMP** (Part D; T9). Files: new `ri/e2e/testdata/compare/` and the runner fields of D.3 in `ri/e2e`. Needs: ReAct task 38, stage 2 tasks S2-1 to S2-6. **OWNER GATE:** Part F question 6, and the agreement of the eval platform's owner, who owns `ri/e2e`.
   - First failing test: `TestAComparisonTrialRecordsTheFieldsOfD3ForBothStrategies`.
   - Acceptance: at least one spec per class of D.1 item 4; effects read back from one record (the MCP mock keeps none today: the task decides between an effect record in the mock and the sandbox with an MCP front, and says which).
-  - Verify: `go test ./runtime/internal/e2e/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/e2e/ -count=1`.
 - [ ] **MT-9. Replay lane** (C.8). Files: `ri/evals/wrappers.go` (a recorded planner model), `ri/evals/cassette.go`, new `ri/evalkit/replay_test.go`, new cassette file under `ri/evalkit/testdata/`. Needs: planning task 9 (baseline B1).
   - First failing test: `TestTheRecordedHeldPlannerAnswersReplayWithoutAModel`.
   - Acceptance: runs in `make check` without a model host; a changed prompt or request fails with the case id, not silently.
-  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evals/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evalkit/evals/ -count=1`.
 - [ ] **MT-10. Run header, benchmark lines and paired comparison** (C.6, C.7). Files: `ri/evalkit/report.go`, `ri/evalkit/report_test.go`, `ri/evals/stats.go`, `ri/evals/stats_test.go`, `runtime/cmd/robotelos-eval/main.go`. Needs: planning task 6.
   - First failing test: `TestAReportCarriesTheRunHeader`; then `TestThePairedComparisonOfTwoRunsIsAnExactTwoSidedBinomialTest`.
   - Acceptance: the header fields of C.6, `tokens: absent` and `seed: none` where true; Wilson interval printed; old baseline files still load.
-  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evals/ ./runtime/cmd/robotelos-eval/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evalkit/evals/ ./runtime/cmd/robotelos-eval/ -count=1`.

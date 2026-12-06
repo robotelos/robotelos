@@ -527,10 +527,10 @@ Read on `feat/goal-agent-unified` at `a69cbf64`. Paths are on that branch unless
 | Piece | Where | Status |
 |---|---|---|
 | The target states what it is: `environment` (`local`, `dev`, `stg`, `prod`) and `effects_mode` (`sandbox`, `real`) in `/.well-known/robotelos` | `protocol/discovery.go`; gateway settings `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_GATEWAY_EFFECTS` (`runtime/internal/gateway/config.go:278-286`); `robotelos dev up` states `local` and `sandbox` (`runtime/internal/devstack/devstack.go:422-423`) | Built there. On `main` the document has protocol versions and transports only |
-| The guard before any run (`verifyTarget`): it refuses a target that states nothing (treated as production), one that states `prod`, an `--environment` that differs from the statement, a `--discovery-url` document that does not list the target's own address, and real or unstated effects with more than one run per spec | `runtime/internal/e2ecli/verify.go` | Built there. `robotelos-e2e` on `main` trusts its `--environment` flag and refuses `prod` (`runtime/cmd/robotelos-e2e/main.go:118-123`) |
-| A target is described by flags: `--url`, `--transport`, `--token-env` (the name of a variable, never a value), `--agent`, `--environment`, `--discovery-url`, `--inspect-url`, `--effects-url`, `--parallel` | `runtime/internal/e2ecli/e2ecli.go:80-120` | Built there |
+| The guard before any run (`verifyTarget`): it refuses a target that states nothing (treated as production), one that states `prod`, an `--environment` that differs from the statement, a `--discovery-url` document that does not list the target's own address, and real or unstated effects with more than one run per spec | `runtime/internal/evalkit/e2ecli/verify.go` | Built there. `robotelos-e2e` on `main` trusts its `--environment` flag and refuses `prod` (`runtime/cmd/robotelos-e2e/main.go:118-123`) |
+| A target is described by flags: `--url`, `--transport`, `--token-env` (the name of a variable, never a value), `--agent`, `--environment`, `--discovery-url`, `--inspect-url`, `--effects-url`, `--parallel` | `runtime/internal/evalkit/e2ecli/e2ecli.go:80-120` | Built there |
 | Exit codes 0 to 5 and the verdict `INCOMPLETE` | `e2ecli.TestCodes` (`e2ecli.go:43`), `e2ecli/codes.go` | Built there |
-| Thresholds per environment (`--budgets`); reports filed under suite, profile with the stated environment, and channel | `runtime/internal/e2e/budget.go`; `e2ecli.go:260` with `runtime/internal/reportstore` | Built there |
+| Thresholds per environment (`--budgets`); reports filed under suite, profile with the stated environment, and channel | `runtime/internal/evalkit/e2e/budget.go`; `e2ecli.go:260` with `runtime/internal/evalkit/reportstore` | Built there |
 | `robotelos test run`, `lint`, `controls`; development tools only with the tag `devtools` | `runtime/cmd/robotelos/testcmds.go`, `controlscmd_devtools.go`, `internal/architecture/release_test.go` | Built there |
 | Any run against production (`prod-safe` scenarios, one run, no faults, a synthetic account) | proposal, section 10 | Proposed. Production is always refused today |
 | Job file and job directory with intent before contact, resume; `robotelos test upload` | proposal 5.2 and 7.4, slices S3 and S5 | Proposed |
@@ -921,17 +921,17 @@ What follows for the plan:
 
 | Piece | Where | Status |
 |---|---|---|
-| Scenario format (`evals.Spec`), criteria, verdict, simulated user (scripted only) | `runtime/internal/evals` | On `main` |
-| End-to-end runner over the protocol, 15 specs | `runtime/internal/e2e`, `runtime/cmd/robotelos-e2e`, `runtime/internal/e2e/testdata/specs` | On `main` |
+| Scenario format (`evals.Spec`), criteria, verdict, simulated user (scripted only) | `runtime/internal/evalkit/evals` | On `main` |
+| End-to-end runner over the protocol, 15 specs | `runtime/internal/evalkit/e2e`, `runtime/cmd/robotelos-e2e`, `runtime/internal/evalkit/e2e/testdata/specs` | On `main` |
 | Evaluation kit for interpreter, planner and narrator against a model | `runtime/internal/evalkit`, `runtime/cmd/robotelos-eval` | On `main` |
-| Report store (immutable reports by suite, profile and channel; memory and file) | `runtime/internal/reportstore` | On `main`; used by `robotelos-e2e` only |
+| Report store (immutable reports by suite, profile and channel; memory and file) | `runtime/internal/evalkit/reportstore` | On `main`; used by `robotelos-e2e` only |
 | Inspection of a conversation's runs (counts only) | `runtime/internal/inspect`, gateway route | On `main` |
 | Personas and Mock Users: Control API (12 RPCs), CLI, MCP tools, pages | `test_fixtures.proto`, `cp/testfixtures`, `ui/app/workspace/[account]/tests` | On `main` |
 | `Evaluation` as evidence for a promotion (`RecordEvaluation`) | `platform.proto` | On `main` |
 | Test SDK and conformance suite for the protocol | `protocol/protocoltest`, `protocol/conformance` | On `main` (this is the "Test SDK" of `sdk-strategy.md`: an in-memory server for testing a client or an agent) |
 | Voice chain with spec files | `voice/scripts/chain-e2e.sh`, `chain-specs`, `chain-specs-voice` | On `main` |
 | **The platform proposal** | `docs/architecture/robotelos-agent/PROPOSAL-EVAL-PLATFORM.md` | Branch `feat/goal-agent-unified` only; proposal, owner decisions D1, D4, D6 taken |
-| Verdict rule with `INCOMPLETE` (S1a); spec lint (B1); preflight (B2); effect bounds (B3); `runtime/internal/e2ecli` (B4a); `robotelos test run` and `robotelos test lint` with exit codes 0 to 5 (B4b); the target states `environment` and `effects_mode` in the discovery document (B5a, B5b); build tag `devtools` (S2a); `robotelos test controls` with four wrong-on-purpose agents (S2b) | `runtime/cmd/robotelos/testcmds.go`, `runtime/internal/e2ecli`, `runtime/internal/controlagents`, `protocol/discovery.go`, `internal/architecture/release_test.go` | Built on that branch (82 commits ahead of `main`); not on `main` |
+| Verdict rule with `INCOMPLETE` (S1a); spec lint (B1); preflight (B2); effect bounds (B3); `runtime/internal/evalkit/e2ecli` (B4a); `robotelos test run` and `robotelos test lint` with exit codes 0 to 5 (B4b); the target states `environment` and `effects_mode` in the discovery document (B5a, B5b); build tag `devtools` (S2a); `robotelos test controls` with four wrong-on-purpose agents (S2b) | `runtime/cmd/robotelos/testcmds.go`, `runtime/internal/evalkit/e2ecli`, `runtime/internal/controlagents`, `protocol/discovery.go`, `internal/architecture/release_test.go` | Built on that branch (82 commits ahead of `main`); not on `main` |
 | Job directory, resume, regrade, diff, HTML report (S3); personas as files (S4); upload and result pages with `test_jobs`, `test_trials`, `test_scores`, `test_artifacts` (S5); provider faults and `robotelos test oracle` (S6); stored definitions, workers, judges, schedules (S7 to S11) | the proposal, sections 11, 12 and 16 | **Proposed only.** No table, API or page for test results exists on any branch I read |
 
 So the extensions the owner mentions are: the CLI (`robotelos test run`, `lint`, `controls`), the data plane (the discovery statement,
@@ -966,7 +966,7 @@ exist yet.
 
 ### 9.4 What the stress suite must not depend on while that work is unfinished
 
-- No import of `runtime/internal/e2ecli`, `controlagents` or anything else that exists only on the branch.
+- No import of `runtime/internal/evalkit/e2ecli`, `controlagents` or anything else that exists only on the branch.
 - No `robotelos test` verb in ST1 to ST6: make targets, `go test` and `robotelos-load` are the front door until the merge.
 - No table, migration, proto or page for results.
 - No use of the discovery statement before it is on `main`; until then the loopback rule of 7.3. ST10 is the first slice that
@@ -1487,7 +1487,7 @@ result page; `docs/development/concurrent-worktrees.md`, which `docs/README.md` 
 - Anything about Agent Substrate, Kubernetes pools or a live cluster is unverified, as `AGENTS.md` requires, and no slice of this
   plan depends on it.
 - For sections 7.4 to 7.9, read and not run: on the eval branch at `a69cbf64` the files `protocol/discovery.go`,
-  `runtime/internal/e2ecli/verify.go`, `codes.go` and the flags of `e2ecli.go`, `runtime/cmd/robotelos/testcmds.go`, the two gateway
+  `runtime/internal/evalkit/e2ecli/verify.go`, `codes.go` and the flags of `e2ecli.go`, `runtime/cmd/robotelos/testcmds.go`, the two gateway
   settings and the two lines of `devstack.go`; on `main` `runtime/internal/cliconfig/config.go`, the inspection's count names,
   the RPC lists of Accounts, PlatformAdmin, Models and McpServers, and `deploy/helm/README.md`. The budgets file and the report key
   were seen by name and line only.
