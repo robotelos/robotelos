@@ -351,3 +351,12 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry.

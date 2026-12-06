@@ -203,6 +203,7 @@ func (s *Store) Close() error {
 type waiter struct {
 	ch   chan struct{}
 	head uint64 // written before ch is closed
+	refs int    // protected by Store.mu
 }
 
 func (s *Store) waiterFor(id string) *waiter {
@@ -213,7 +214,17 @@ func (s *Store) waiterFor(id string) *waiter {
 		w = &waiter{ch: make(chan struct{})}
 		s.wake[id] = w
 	}
+	w.refs++
 	return w
+}
+
+func (s *Store) releaseWaiter(id string, w *waiter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.refs--
+	if w.refs == 0 && s.wake[id] == w {
+		delete(s.wake, id)
+	}
 }
 
 // signal wakes the waiters of the conversation. head is the head the commit reached, or 0 when it
@@ -517,31 +528,34 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 	}
 	defer release()
 	for {
-		// Register before looking, so that a commit between the look and the
-		// wait is not missed.
-		w := s.waiterFor(id)
-		head, err := s.head(ctx, id)
-		switch {
-		case err != nil:
+		ready, err := s.waitForJournal(ctx, id, after)
+		if ready || err != nil {
 			return err
-		case head > after:
-			return nil
 		}
-		t := time.NewTimer(s.pollNow())
-		select {
-		case <-w.ch:
-			t.Stop()
-			if w.head > after {
-				return nil // the commit said where the journal ends: no read needed
-			}
-			continue
-		case <-t.C:
-			s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		}
-		t.Stop()
+	}
+}
+
+// waitForJournal holds a reference from before the head read through the
+// wait. A timer or cancellation releases it even when nothing was signaled.
+func (s *Store) waitForJournal(ctx context.Context, id string, after uint64) (bool, error) {
+	w := s.waiterFor(id)
+	defer s.releaseWaiter(id, w)
+	poll := s.pollNow()
+	head, err := s.head(ctx, id)
+	if err != nil || head > after {
+		return head > after, err
+	}
+	t := time.NewTimer(poll)
+	defer t.Stop()
+	select {
+	case <-w.ch:
+		// When the notification carried the head, no additional read is needed.
+		return w.head > after, nil
+	case <-t.C:
+		s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
+		return false, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 }
 
