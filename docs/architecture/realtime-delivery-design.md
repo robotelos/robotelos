@@ -541,3 +541,15 @@ The server releases the lock before writing to the transport.
 This boundary starts when the feed applies the removal. Journal commits a feed
 has yet to observe, existing transport buffers, and ephemeral traffic are
 separate revocation concerns.
+
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry. Polling remains channel-aware: a reader chooses its
+fallback interval before the head read, so a newly registered listener can use
+the short poll until its LISTEN is applied.
