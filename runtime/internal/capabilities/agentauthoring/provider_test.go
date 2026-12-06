@@ -21,7 +21,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/engine"
 )
 

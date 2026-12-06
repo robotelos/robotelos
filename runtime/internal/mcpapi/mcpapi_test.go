@@ -36,10 +36,10 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/authoring"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const testAudience = "robotelos-api"

@@ -29,12 +29,12 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

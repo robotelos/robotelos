@@ -7,10 +7,10 @@ package db
 
 import "embed"
 
-// Migrations holds the migration chains, as shipped in the binary: the engine's in "migrations" and the
-// control plane's in "control/migrations". Its files are the same files as db/migrations and
-// db/control/migrations on disk; a test keeps them in step. The data database's chain is
-// db/data/migrations and is not embedded: the fleet agent's installation applies it.
+// Migrations holds the migration chains, as shipped in the binary: the engine's in "migrations", the
+// control plane's in "control/migrations" and the data database's in "data/migrations". Its files are the
+// same files as db/migrations, db/control/migrations and db/data/migrations on disk. The data chain shares
+// version numbers with the control chain, so it is applied to its own database and never merged with another.
 //
-//go:embed migrations/*.sql control/migrations/*.sql
+//go:embed migrations/*.sql control/migrations/*.sql data/migrations/*.sql
 var Migrations embed.FS

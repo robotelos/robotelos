@@ -42,6 +42,7 @@ expect "scripts/release-preflight.sh" true pull_request "scripts/release-preflig
 expect "cmd/" true pull_request "cmd/robotelos/main.go"
 expect "runtime/cmd/" true pull_request "runtime/cmd/migrate/main.go"
 expect "operator/cmd/" true pull_request "operator/cmd/x/main.go"
+expect "protocol/cmd/" true pull_request "protocol/cmd/robotelos-load/main.go"
 expect "internal/version/" true pull_request "internal/version/version.go"
 expect "go.mod" true pull_request "go.mod"
 expect "go.sum" true pull_request "go.sum"

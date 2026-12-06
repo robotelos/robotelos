@@ -44,6 +44,9 @@ components:
   - name: protocol
     paths: [protocol]
     mayImport: [faultkit]
+  - name: load-main
+    paths: [protocol/cmd/robotelos-load]
+    mayImport: [protocol]
   - name: harness
     paths: [harness]
     mayImport: [api]
@@ -79,7 +82,7 @@ components:
       - runtime/internal/promptcontract
       - runtime/internal/web
       - cmd/robotelos-control-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, rt-shared]
+    mayImport: [api, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/internal/dataplane
@@ -102,7 +105,11 @@ components:
       - runtime/app/dataplane
       - runtime/cmd/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-shared]
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared]
+  - name: rt-domain
+    paths:
+      - runtime/internal/domain
+    mayImport: [api, rt-shared]
   - name: rt-shared
     paths:
       - runtime/internal/admission
@@ -144,12 +151,13 @@ components:
     paths:
       - runtime/cmd/mcpmock
       - runtime/cmd/migrate
+      - runtime/internal/migratecmd
       - runtime/cmd/retention
       - runtime/internal/evalkit
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [rt-cli, rt-dataplane, rt-shared]
+    mayImport: [db, rt-cli, rt-dataplane, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
@@ -163,29 +171,8 @@ components:
       - runtime/internal/obs/obstest
       - runtime/internal/models/modelstest
       - runtime/internal/reportstore/reportstoretest
-    mayImport: [api, fleet, internal, rt-cli, rt-controlplane, rt-dataplane, rt-shared, rt-tools]
+    mayImport: [api, fleet, internal, rt-cli, rt-controlplane, rt-dataplane, rt-domain, rt-shared, rt-tools]
 exceptions:
-  # The data plane allow list in .golangci.yml (rule data-plane) keeps these
-  # three packages importable from the data plane: the legacy dispatch outbox
-  # and delegated signing stay on their current paths (ADR 0011, ADR 0033).
-  - from: rt-dataplane
-    to: runtime/internal/controlplane/dispatch
-    reason: legacy dispatch outbox stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033
-    since: "2026-12-04"
-  - from: rt-dataplane
-    to: runtime/internal/controlplane/executions
-    reason: legacy execution service stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033
-    since: "2026-12-04"
-  - from: rt-dataplane
-    to: runtime/internal/controlplane/delegation
-    reason: delegated signing stays on its current path; Depguard data-plane allow list, ADR 0011 and ADR 0033. capabilities/agentauthoring and capabilities/platform import it as well; they are outside the Depguard data-plane globs and covered only by this entry
-    since: "2026-12-04"
-  # The control plane dispatch outbox opens execution hosts. Not covered by
-  # the Depguard control-plane deny list, which names dataplane, gateway and engine only.
-  - from: rt-controlplane
-    to: runtime/internal/execution/hosts
-    reason: dispatch and its tunnel use the execution host abstraction owned by the data plane side; no versioned contract replaces it yet (ADR 0011, ADR 0033)
-    since: "2026-12-04"
   # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
   # and release_test.go checks it. It needs only the address helper of the shared platform package.
   - from: rt-mcp
@@ -202,6 +189,10 @@ exceptions:
   - from: fleet-agent-main
     to: internal/version
     reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
+    since: "2026-12-04"
+  - from: load-main
+    to: internal/version
+    reason: protocol/cmd/robotelos-load/run.go prints the build stamp for --version
     since: "2026-12-04"
   - from: operator-main
     to: internal/version

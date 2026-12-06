@@ -17,7 +17,8 @@ import (
 // Several goals in one conversation (docs/architecture/robotelos-agent/DESIGN-MULTI-GOAL.md, layer 1). Both requests are for a ride that
 // needs the person's yes, with the same step key: everything that was keyed by the conversation or by the step alone must be keyed by the run.
 
-const secondRide = "Get me a second ride by 21:00"
+// The check asks back a time nobody said: the request names the taxi time the scripted plan uses.
+const secondRide = "Get me a second ride by 21:00 with a taxi at 18:30"
 
 // twoRides starts two requests in one conversation and waits until both asked for a yes.
 func twoRides(t *testing.T) (w *world, first, second string) {
@@ -209,7 +210,8 @@ func TestTheSixthRequestIsRefusedAndStartsNoRun(t *testing.T) {
 // The person hears it: the sixth request in a conversation starts nothing, and they are told that too much is open.
 func TestTheSixthRequestIsToldToThePerson(t *testing.T) {
 	w, _, _ := replanWorld(t, JustATaxi, JustATaxi, JustATaxi, JustATaxi, JustATaxi)
-	texts := []string{askToGo, "Get me ride two", "Get me ride three", "Get me ride four", "Get me ride five", "Get me ride six"}
+	// The check asks back a time nobody said: each request names the taxi time of the scripted plan.
+	texts := []string{askToGo, "Get me ride two with a taxi at 18:30", "Get me ride three with a taxi at 18:30", "Get me ride four with a taxi at 18:30", "Get me ride five with a taxi at 18:30", "Get me ride six with a taxi at 18:30"}
 	for _, text := range texts[1:] {
 		w.interp.On(text, InterpretWork)
 	}

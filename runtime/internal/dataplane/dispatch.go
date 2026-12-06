@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/executions"
+	"github.com/robotelos/robotelos/runtime/internal/dataplane/dispatch"
+	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/execution/hosts/substrate"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"

@@ -499,8 +499,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return true, e.openApproval(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
-		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted.
-		return false, nil
+		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
+		// answered, the person is told what this round asks (rounds.go).
+		return e.openNextRound(ctx, st)
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
 		key := opKeyFor(st.Plan, in.NodeKey)
