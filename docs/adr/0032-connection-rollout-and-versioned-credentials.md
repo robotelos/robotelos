@@ -43,6 +43,14 @@ The owner decided on 2026-12-06 to build `McpServer` through `robotelos apply -f
 - The kind `McpServerBinding` as a file stays blocked (MA-DECL-06) until this design is built.
 - Source: the issue and its plan check; not a test run for this document.
 
+## Secrets today, as reported on 2026-12-06
+
+Reported by the Kubernetes Setup session (fleet secrets work), not verified against a live cluster or read by the author of this section.
+
+- On `main` there is no value store: tables hold only an opaque `secret_ref` (`secret://<kind>/<id>`, enforced by CHECK constraints in `db/control/migrations`). Nothing resolves a `secret_ref` to a value yet.
+- Target (`docs/architecture/design-secrets.md`, not on `main`): encrypted, immutable versions in the fleet's data database; only the engine role reads them; only the intake role writes them; the control plane never sees a value. The value reaches the fleet through a short-lived signed grant that the control plane issues and the client presents to the fleet's intake.
+- Consequences for apply: a file never carries a value or a `secret_ref`; `set-credential` stays a command and later fetches a grant. Rotation and the run-time switch to a new version belong to this design and are not built. A future `McpServerBinding` file would carry only the URL and the reference, and stays blocked with it (decision of 2026-12-06: keep it unbuilt).
+
 ## Verification
 
 None: nothing is designed in detail or built.
