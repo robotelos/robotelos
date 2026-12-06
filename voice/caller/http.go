@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/voice/gateway"
 )
 
-// Handler is the caller's HTTP API (the contract of runtime/internal/e2e HTTPChannel):
+// Handler is the caller's HTTP API (the contract of runtime/internal/evalkit/e2e HTTPChannel):
 //
 //	POST   /v1/calls           {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language} -> 201 {id}
 //	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms}                   -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}

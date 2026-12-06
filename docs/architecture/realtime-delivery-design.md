@@ -351,3 +351,51 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+### 10.9 PostgreSQL listener reconciliation (issue #151, R1)
+
+The listener tracks counted local interest separately from the subscriptions applied on each
+PostgreSQL connection. The serving goroutine alternates reconciliation with bounded batches of
+notifications buffered by pgx. Interest is ready after successful LISTEN on the active
+connection, independently of calls that change other channels. Each LISTEN or UNLISTEN statement and
+each dial attempt has a 2 s deadline. A failed attempt discards the connection's applied state. The next
+connection starts with an empty set. Duplicate holders share a subscription and releasing the
+last holder removes it. Reconnect callbacks run after the first successfully applied snapshot.
+Channels added during that SQL round may still be pending. The drain limit bounds work per
+round. Bounding pgx's internal notification buffer under a sustained notification flood remains
+part of R5.
+
+Durable readers register local interest even while the listener is offline. On an established
+connection they give a new channel up to 2 s to become active before falling back to journal
+polling. They choose the polling interval before reading the head, so a read started before its
+channel is ready uses the 2 s fallback. A successful reconnect wakes existing readers to check
+the journal again. A reader already waiting on a healthy 30 s timer keeps that deadline until
+it wakes or reconnect signals a re-read. The commit transaction boundary is unchanged.
+
+Ephemeral Watch waits for interest to be applied or for cancellation or listener shutdown.
+Initial presence is published only after Watch succeeds. Presence registered before an outage
+can remain visible during reconnect. It indicates interest, and ephemeral frames sent during
+that window may be lost.
+
+| R1 finding on `c6a9a70` | Severity and impact | Reproduction and correction |
+| --- | --- | --- |
+| `listener.go`, initial LISTEN used a snapshot of desired interest | High. An addition or release during SQL could leave the connection indefinitely out of sync. | `TestListenerReconcilesChurnDuringConnectAndReconnect` controls SQL completion and verifies the desired set on two connections. |
+| `listener.go`, duplicate Add and failed LISTEN could return success before interest was active | High. The server could advertise ephemeral interest prematurely. | `TestListenerFailedListenAndCloseDoNotReportReadiness` verifies pending additions through SQL failure and closed-listener errors. `TestPresenceIsNotAdvertisedWhenBusWatchFails` checks the presence boundary. |
+| `listener.go`, mutations pending during failed UNLISTEN | Medium. Stale state and abandoned references can affect following generations. | `TestListenerReopensAfterFailedUnlistenAndDropsCanceledInterest` verifies failed UNLISTEN, canceled and idempotently released interest, and restoration of remaining interest. |
+
+The initial fix was narrowed after review and testing: global readiness could make active
+channels wait behind unrelated interest churn. `TestListenerServicesActiveChannelsDuringUnrelatedChurn`
+reproduces that scheduling failure. The PostgreSQL idle-waiter test also reported 144 statements
+over four seconds with the initial global-readiness implementation.
+`TestListenerReplacesAConnectionStalledDuringListen` covers the operation deadline.
+`TestListenerReconcilesWhenEachCommandMeetsItsDeadline` ensures a successful group of
+statements can take longer than any individual statement's deadline.
+
+The upstream PostgreSQL outbox listener re-establishes LISTEN after a receive failure. The
+Centrifuge node coordinates first and last channel subscriptions, and its writer services a
+bounded queue. Robotelos keeps its single shared PostgreSQL connection and uses its journal
+for recovery. There is no new broker or wire change.
+
+Issue #151 calls for independently reviewable changes. This slice covers listener reconciliation.
+The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
+bounds. Complete the workload and fault baselines before setting production latency objectives or
+making the later performance changes. Keep ADR 0010 as the delivery-layer decision.

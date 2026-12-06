@@ -66,6 +66,11 @@ type Principal struct {
 	ExpiresAt time.Time
 }
 
+// SameIdentity reports whether both credentials represent the same account and subject.
+func (p Principal) SameIdentity(other Principal) bool {
+	return p.ID == other.ID && p.Account == other.Account
+}
+
 // Config configures a Server.
 type Config struct {
 	Agents []AgentSpec
