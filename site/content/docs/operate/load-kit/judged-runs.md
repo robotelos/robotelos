@@ -1,7 +1,7 @@
 ---
 title: "Judged runs and baselines"
 description: "Start the local judged stack, describe a target in a target file, judge a suite by fixed queries, accept a baseline from six runs, and run against it."
-weight: 3
+weight: 4
 ---
 
 A judged run does more than time deliveries. It asks Prometheus, through Grafana, what the server did during the run, and compares the answers with a baseline you accepted earlier. This page walks the whole path: stack, target, first runs, baseline, judged run.
@@ -110,7 +110,7 @@ On the local stack, in a second window, from the repository root, use the comman
 go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs
 ```
 
-`-buildvcs=true` stamps the commit into the build. Without it the record has no commit, and no baseline can be accepted from it. You can also build once with `go build -buildvcs=true -o robotelos-load ./protocol/cmd/robotelos-load`.
+`-buildvcs=true` stamps the commit into the build. Without it the record has no commit, and no baseline can be accepted from it. You can also build once with `go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load`.
 
 Each case is timed like this:
 
