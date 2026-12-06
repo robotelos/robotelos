@@ -197,3 +197,52 @@ func TestAMemberWhoLeftTheAccountIsNotBlockedByTheBudgetTheyLeftBehind(t *testin
 		t.Fatalf("budgets = %+v, %v; someone who left is not listed", list, err)
 	}
 }
+
+// A meter that hangs must not be asked once per account: after the first failure the others are marked unknown without a call.
+func TestAFailingMeterIsAskedOnceAndNotOncePerAccount(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if _, err := f.svc.SetMemberBudget(ctx, f.tn.Owner, f.tn.Developer.UserID, 10, 0); err != nil {
+		t.Fatal(err)
+	}
+	other := f.s.NewTenant()
+	f.s.Env.Exec(`INSERT INTO usage_customers (account_id, customer_key, state) VALUES ($1, $2, 'ready')`, other.Account.ID, cpusage.CustomerKey(other.Account.ID))
+	f.s.Env.Exec(`INSERT INTO usage_member_budgets (account_id, member_id, credits) VALUES ($1, $2, 10)`, other.Account.ID, other.Developer.UserID)
+	f.meter.Down = true
+	before := f.meter.Calls["Value"]
+	got, err := f.svc.Limits(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.meter.Calls["Value"] - before; calls != 1 {
+		t.Fatalf("the meter was asked %d times, want once", calls)
+	}
+	for _, id := range []string{f.tn.Account.ID, other.Account.ID} {
+		if l, ok := limitOf(got, id); !ok || !l.MembersUnknown {
+			t.Fatalf("account %s = %+v (found %v), want its members unknown", id, l, ok)
+		}
+	}
+}
+
+// A subscription that ended takes the entitlement with it. The budgets of its members must keep working: the entitlement is made
+// again and the member who used up the budget is blocked, not let through.
+func TestAMemberBudgetStillBlocksAfterTheEntitlementWasDropped(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	over := f.tn.Developer.UserID
+	if _, err := f.svc.SetMemberBudget(ctx, f.tn.Owner, over, 10, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.spend(t, "e1", "live", over, 20)
+	f.meter.DropEntitlement(cpusage.CustomerKey(f.tn.Account.ID))
+	got, err := f.svc.Limits(ctx)
+	if l, ok := limitOf(got, f.tn.Account.ID); err != nil || !ok || !slices.Equal(l.BlockedMembers, []string{over}) {
+		t.Fatalf("limits = %+v, %v; the member must stay blocked", got, err)
+	}
+	f.meter.DropEntitlement(cpusage.CustomerKey(f.tn.Account.ID))
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 50, 0); err != nil {
+		t.Fatalf("an allowance can be set after the entitlement was dropped: %v", err)
+	}
+}

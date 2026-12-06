@@ -22,6 +22,7 @@ type Subscriptions struct {
 	seq        int
 	calls      int
 	failSub    error
+	lostAnswer error // the subscription is made, then the call fails: its outcome is unknown to the caller
 	failRead   error
 }
 
@@ -34,6 +35,13 @@ func NewSubscriptions() *Subscriptions {
 
 // Calls is how many calls reached the store.
 func (s *Subscriptions) Calls() int { s.mu.Lock(); defer s.mu.Unlock(); return s.calls }
+
+// LoseSubscribeAnswer makes Subscribe create the subscription and then fail with err, as a timeout after the service accepted it.
+func (s *Subscriptions) LoseSubscribeAnswer(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lostAnswer = err
+}
 
 // FailSubscribe makes Subscribe return err.
 func (s *Subscriptions) FailSubscribe(err error) { s.mu.Lock(); defer s.mu.Unlock(); s.failSub = err }
@@ -96,6 +104,9 @@ func (s *Subscriptions) Subscribe(_ context.Context, customerKey, planKey string
 	}
 	sub := metering.Subscription{ID: s.next(), PlanKey: planKey, PlanVersion: version, Status: metering.SubscriptionActive, ActiveFrom: time.Now()}
 	s.subs[customerKey] = []metering.Subscription{sub}
+	if s.lostAnswer != nil {
+		return metering.Subscription{}, s.lostAnswer
+	}
 	return sub, nil
 }
 

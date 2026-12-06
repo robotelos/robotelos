@@ -154,6 +154,8 @@ func option(p Plan, cur *Plan, sub, pending *Subscription) PlanOption {
 		o.Selectable, o.Reason = false, fmt.Sprintf("the plan is billed in %s and the account in %s", p.Currency, cur.Currency)
 	case pending != nil:
 		o.Selectable, o.Reason = false, "a change is already scheduled for the end of the period"
+	case sub != nil && !sub.ActiveTo.IsZero():
+		o.Selectable, o.Reason = false, "the subscription is cancelled and ends "+sub.ActiveTo.UTC().Format("2006-01-02")+"; choose a plan after it ends"
 	}
 	return o
 }
@@ -229,6 +231,15 @@ func (s *Subscriptions) Subscribe(ctx context.Context, actor core.Actor, planKey
 		return Subscription{}, fmt.Errorf("release the standalone allowance: %w", err)
 	}
 	sub, err := s.cfg.Store.Subscribe(ctx, key, planKey, version)
+	if err != nil && !definiteRefusal(err) {
+		// The outcome is unknown (a timeout after the service accepted the request, for instance). Look before undoing anything: if
+		// the subscription exists, it is the answer, and restoring the standalone entitlement would fight the plan.
+		if subs, lerr := s.cfg.Store.List(ctx, key); lerr == nil {
+			if cur, _ := pick(subs); cur != nil && cur.PlanKey == planKey && cur.PlanVersion == version {
+				sub, err = *cur, nil
+			}
+		}
+	}
 	if err != nil {
 		if released {
 			rerr := s.cfg.Store.RestoreStandalone(ctx, key)
@@ -247,6 +258,13 @@ func (s *Subscriptions) Subscribe(ctx context.Context, actor core.Actor, planKey
 		}
 	}
 	return sub, nil
+}
+
+// definiteRefusal says that the metering service answered and said no, so nothing was created. Any other error (a timeout, a broken
+// connection, an unclassified one) leaves the outcome unknown.
+func definiteRefusal(err error) bool {
+	return errors.Is(err, metering.ErrRejected) || errors.Is(err, metering.ErrInvalid) || errors.Is(err, metering.ErrNotFound) ||
+		errors.Is(err, metering.ErrFailedPrecondition) || errors.Is(err, metering.ErrConflict) || errors.Is(err, metering.ErrManagedByPlan)
 }
 
 // ChangeRequest moves a subscribed account to another plan version.
@@ -298,6 +316,9 @@ func (s *Subscriptions) Change(ctx context.Context, actor core.Actor, r ChangeRe
 	}
 	if pending != nil {
 		return Subscription{}, core.Errorf(core.ErrFailedPrecondition, "a change is already scheduled; cancel it or wait for the end of the period")
+	}
+	if !cur.ActiveTo.IsZero() {
+		return Subscription{}, core.Errorf(core.ErrFailedPrecondition, "the subscription is cancelled and ends %s; choose a plan after it ends", cur.ActiveTo.UTC().Format("2006-01-02"))
 	}
 	from, err := s.cfg.Plans.GetPlan(ctx, cur.PlanKey, cur.PlanVersion)
 	if err != nil {

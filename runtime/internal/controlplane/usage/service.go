@@ -102,9 +102,9 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 	case !errors.Is(err, pgx.ErrNoRows):
 		return Report{}, fmt.Errorf("read the allowance: %w", err)
 	}
-	v, err := s.meter.Value(ctx, CustomerKey(actor.AccountID), FeatureCredits)
+	v, err := s.value(ctx, actor.AccountID)
 	if errors.Is(err, ErrNotFound) {
-		// The entitlement is gone, for example after a subscription ended: nothing limits the account and there is no figure.
+		// The entitlement is gone and could not be made again: nothing limits the account and there is no figure.
 		return r, nil
 	}
 	if err != nil {
@@ -206,7 +206,7 @@ func (s *Service) suspension(ctx context.Context, accountID string) (bool, strin
 // becomes the new amount less the usage of the period. A zero allowance is an allowance of zero, not the absence of one.
 //
 // The row and the meter are not one transaction. The row is changed first inside a transaction that stays open while the meter
-// is asked; when the meter refuses, the row is rolled back. Every grant carries a key made of the account and the new version. When
+// is asked; when the meter refuses, the row is rolled back. Every grant carries a key made of the account, the new version and the amount; the amount to issue is taken against the grants the meter holds. When
 // the outcome of a call to the meter is unknown (a timeout, or a commit that failed after the meter accepted) the row is rolled
 // back and the administrator repeats the call: it computes the same key, finds the grant that exists and issues no second one.
 func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID string, credits, expectedVersion int64) (Allowance, error) {
@@ -262,7 +262,7 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 		return Allowance{}, err
 	}
 	// The key names the amount too: a retry with another amount after a lost answer must not find the grant of the first.
-	if err := s.applyToMeter(ctx, accountID, current, credits, fmt.Sprintf("%s:v%d:c%d", accountID, out.Version, credits), now); err != nil {
+	if err := s.applyToMeter(ctx, accountID, credits, fmt.Sprintf("%s:v%d:c%d", accountID, out.Version, credits), now); err != nil {
 		if errors.Is(err, ErrManagedByPlan) {
 			return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
 		}
@@ -338,25 +338,39 @@ func (s *Service) ReapplyAllowance(ctx context.Context, accountID string) error 
 	if err != nil {
 		return fmt.Errorf("read the allowance: %w", err)
 	}
-	return s.applyToMeter(ctx, accountID, 0, credits, fmt.Sprintf("%s:v%d:c%d", accountID, version, credits), s.now().UTC())
+	return s.applyToMeter(ctx, accountID, credits, fmt.Sprintf("%s:v%d:c%d", accountID, version, credits), s.now().UTC())
 }
 
-// applyToMeter makes the account's grants in the meter add up to credits. key marks the grant it issues, so that a repeated call
-// whose first attempt had an unknown outcome finds that grant instead of issuing another.
-func (s *Service) applyToMeter(ctx context.Context, accountID string, current, credits int64, key string, now time.Time) error {
+// applyToMeter makes the account's live grants in the meter add up to credits. key marks the grant it issues, so that a repeated
+// call whose first attempt had an unknown outcome finds that grant instead of issuing another. The difference is taken against
+// the grants the meter really holds, not against the row: a grant that a rolled-back call left behind is counted, and a retry with
+// another amount neither doubles it nor leaves it standing.
+func (s *Service) applyToMeter(ctx context.Context, accountID string, credits int64, key string, now time.Time) error {
 	customer := CustomerKey(accountID)
 	grants, err := s.meter.ListGrants(ctx, customer, FeatureCredits)
+	if errors.Is(err, ErrNotFound) {
+		// The entitlement is missing (a subscription ended): make it again, then there are no grants yet.
+		if herr := s.meter.EnsureEntitlement(ctx, customer, FeatureCredits); herr != nil {
+			return fmt.Errorf("make the entitlement in the meter: %w", herr)
+		}
+		grants, err = s.meter.ListGrants(ctx, customer, FeatureCredits)
+	}
 	if err != nil {
 		return fmt.Errorf("read the grants in the meter: %w", err)
 	}
 	issued := false
+	var live float64
 	for _, g := range grants {
-		if g.Key == key && !g.Voided {
+		if g.Voided {
+			continue
+		}
+		live += g.Amount
+		if g.Key == key {
 			issued = true
 		}
 	}
-	amount := credits - current
-	if credits < current {
+	amount := float64(credits) - live
+	if float64(credits) < live {
 		// A decrease: end every grant but the one of this call, then issue the new total.
 		for _, g := range grants {
 			if !g.Voided && g.Key != key {
@@ -365,12 +379,12 @@ func (s *Service) applyToMeter(ctx context.Context, accountID string, current, c
 				}
 			}
 		}
-		amount = credits
+		amount = float64(credits)
 	}
 	if issued || amount <= 0 {
 		return nil
 	}
-	if _, err := s.meter.CreateGrant(ctx, customer, FeatureCredits, Grant{Amount: float64(amount), EffectiveAt: now, Priority: 1, Monthly: true, Key: key}); err != nil {
+	if _, err := s.meter.CreateGrant(ctx, customer, FeatureCredits, Grant{Amount: amount, EffectiveAt: now, Priority: 1, Monthly: true, Key: key}); err != nil {
 		return fmt.Errorf("grant the credits in the meter: %w", err)
 	}
 	return nil
