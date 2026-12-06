@@ -73,12 +73,13 @@ type Store struct {
 	wake     map[string]*waiter // conversation id -> closed when it gets new events
 	turnWake chan struct{}      // closed when turns may have been queued
 
-	outMu   sync.Mutex
-	outbox  map[string]uint64 // conversation -> newest head, waiting for the next NOTIFY batch
-	outTurn bool              // a turn was queued
-	cancel  context.CancelFunc
-	bg      sync.WaitGroup
-	closeDB bool
+	outMu        sync.Mutex
+	outbox       map[string]uint64   // conversation -> newest head
+	outReconcile map[uint32]struct{} // shards needing a journal read after overflow
+	outTurn      bool                // a turn was queued
+	cancel       context.CancelFunc
+	bg           sync.WaitGroup
+	closeDB      bool
 }
 
 var (
@@ -125,8 +126,11 @@ func WithNotify(listenURL string) Option { return func(s *Store) { s.listenURL =
 // process holds one. The caller closes it. It replaces WithNotify's own connection.
 func WithListener(l *Listener) Option { return func(s *Store) { s.lis = l } }
 
-// WithCommitShards changes how many channels commits are announced on (at least 1).
-func WithCommitShards(n int) Option { return func(s *Store) { s.shards = max(n, 1) } }
+// WithCommitShards changes how many channels commits are announced on. Values
+// below 1 or above 1,024 select the nearest supported bound.
+func WithCommitShards(n int) Option {
+	return func(s *Store) { s.shards = min(max(n, 1), maxCommitShards) }
+}
 
 // WithNotifyPrefix changes the prefix of the notification channels. Channels are shared by the
 // whole database, so tests that share a database give each store its own.
@@ -142,7 +146,8 @@ func WithTelemetry(mp metric.MeterProvider, tp trace.TracerProvider) Option {
 func New(db *sql.DB, opts ...Option) *Store {
 	s := &Store{
 		db: db, poll: 100 * time.Millisecond, lockTimeout: 10 * time.Second, defaultClass: "content-1y",
-		wake: map[string]*waiter{}, turnWake: make(chan struct{}), outbox: map[string]uint64{},
+		wake: map[string]*waiter{}, turnWake: make(chan struct{}),
+		outbox: map[string]uint64{}, outReconcile: map[uint32]struct{}{},
 		prefix: "robotelos", shards: DefaultCommitShards,
 	}
 	for _, o := range opts {
@@ -292,12 +297,23 @@ func (s *Store) pollNow(channel string) time.Duration {
 // DefaultCommitShards is how many channels the commits of the conversations are announced on.
 const DefaultCommitShards = 64
 
+// Bound the amount of outstanding reconciliation state for all configurations.
+const maxCommitShards = 1024
+
+func (s *Store) commitShard(conversationID string) uint32 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(conversationID))
+	return h.Sum32() % uint32(s.shards)
+}
+
 // commitChannel is the channel a commit of the conversation is announced on: <prefix>_c_<shard>.
 // A process listens to a channel only while it waits for a conversation on it.
 func (s *Store) commitChannel(conversationID string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(conversationID))
-	return fmt.Sprintf("%s_c_%d", s.prefix, h.Sum32()%uint32(s.shards))
+	return s.commitShardChannel(s.commitShard(conversationID))
+}
+
+func (s *Store) commitShardChannel(shard uint32) string {
+	return fmt.Sprintf("%s_c_%d", s.prefix, shard)
 }
 
 // commitPayload is what a commit notification says: the conversation and the head it reached.
@@ -325,10 +341,11 @@ func (s *Store) queueCommit(id string, head uint64) {
 		return
 	}
 	s.outMu.Lock()
-	if head >= s.outbox[id] {
-		s.outbox[id] = head
-	}
+	coalesced := s.enqueueCommitHint(id, head)
 	s.outMu.Unlock()
+	if coalesced {
+		s.metrics.Count(context.Background(), s.metrics.CommitHintsCoalesced, 1)
+	}
 }
 
 func (s *Store) queueTurn() {
@@ -362,7 +379,71 @@ func (s *Store) Watch(ctx context.Context, conversationID string) (func(), error
 	return release, err
 }
 
-// notifyLoop flushes queued notifications every few milliseconds in one statement.
+const (
+	maxQueuedCommitHints = 1024
+	maxCommitHintBatch   = 128
+	reconcilePayload     = "r"
+)
+
+// enqueueCommitHint is called under outMu. Existing heads remain coalesced by
+// conversation. An unadmitted exact hint becomes one journal recheck per shard.
+func (s *Store) enqueueCommitHint(id string, head uint64) bool {
+	if previous, ok := s.outbox[id]; ok {
+		s.outbox[id] = max(previous, head)
+		return false
+	}
+	// A uint64 head takes at most 20 decimal bytes, plus its separator.
+	if len(s.outbox) >= maxQueuedCommitHints || len(id) > maxNotifyPayload-21 {
+		s.outReconcile[s.commitShard(id)] = struct{}{}
+		return true
+	}
+	s.outbox[id] = head
+	return false
+}
+
+type commitHint struct {
+	id   string
+	head uint64
+}
+
+type commitHintBatch struct {
+	hints     []commitHint
+	reconcile []uint32
+	turn      bool
+}
+
+func (b commitHintBatch) len() int {
+	n := len(b.hints) + len(b.reconcile)
+	if b.turn {
+		n++
+	}
+	return n
+}
+
+func (s *Store) takeCommitHints() commitHintBatch {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	batch := commitHintBatch{turn: s.outTurn}
+	s.outTurn = false
+	// A continuing stream of shard hints still leaves room for exact heads.
+	for shard := range s.outReconcile {
+		if len(batch.reconcile) == maxCommitHintBatch/2 {
+			break
+		}
+		batch.reconcile = append(batch.reconcile, shard)
+		delete(s.outReconcile, shard)
+	}
+	for id, head := range s.outbox {
+		if batch.len() == maxCommitHintBatch {
+			break
+		}
+		batch.hints = append(batch.hints, commitHint{id: id, head: head})
+		delete(s.outbox, id)
+	}
+	return batch
+}
+
+// notifyLoop sends bounded SQL statements outside the producer lock.
 func (s *Store) notifyLoop(ctx context.Context) {
 	defer s.bg.Done()
 	t := time.NewTicker(10 * time.Millisecond)
@@ -373,37 +454,50 @@ func (s *Store) notifyLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		s.outMu.Lock()
-		if len(s.outbox) == 0 && !s.outTurn {
-			s.outMu.Unlock()
+		batch := s.takeCommitHints()
+		if batch.len() == 0 {
 			continue
 		}
-		var args []any
-		var sb strings.Builder
-		sb.WriteString("SELECT ")
-		for id, head := range s.outbox {
-			if len(args) > 0 {
-				sb.WriteString(", ")
-			}
-			fmt.Fprintf(&sb, "pg_notify($%d, $%d)", len(args)+1, len(args)+2)
-			args = append(args, s.commitChannel(id), commitPayload(id, head))
+		if err := s.sendCommitHints(ctx, batch); err != nil && ctx.Err() == nil {
+			s.requeue(batch)
 		}
-		if s.outTurn {
-			if len(args) > 0 {
-				sb.WriteString(", ")
-			}
-			fmt.Fprintf(&sb, "pg_notify($%d, 't')", len(args)+1)
-			args = append(args, s.prefix)
-		}
-		batch, turn := s.outbox, s.outTurn
-		s.outbox, s.outTurn = map[string]uint64{}, false
-		s.outMu.Unlock()
-		// One statement for the batch. A failed one is queued again, behind newer heads.
-		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		_, err := s.db.ExecContext(cctx, sb.String(), args...)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			s.requeue(batch, turn) // the next flush tries again
+	}
+}
+
+func (s *Store) sendCommitHints(ctx context.Context, batch commitHintBatch) error {
+	channels := make([]string, 0, batch.len())
+	payloads := make([]string, 0, batch.len())
+	for _, hint := range batch.hints {
+		channels = append(channels, s.commitChannel(hint.id))
+		payloads = append(payloads, commitPayload(hint.id, hint.head))
+	}
+	for _, shard := range batch.reconcile {
+		channels = append(channels, s.commitShardChannel(shard))
+		payloads = append(payloads, reconcilePayload)
+	}
+	if batch.turn {
+		channels = append(channels, s.prefix)
+		payloads = append(payloads, "t")
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(cctx,
+		`SELECT pg_notify(t.c, t.p) FROM unnest($1::text[], $2::text[]) AS t(c, p)`,
+		pgArray(channels), pgArray(payloads)); err != nil {
+		return fmt.Errorf("send commit hints: %w", err)
+	}
+	return nil
+}
+
+// signalShard forces only the shard's active waiters to read authoritative heads.
+func (s *Store) signalShard(shard uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, w := range s.wake {
+		if s.commitShard(id) == shard {
+			close(w.ch)
+			delete(s.wake, id)
 		}
 	}
 }
@@ -415,6 +509,14 @@ func (s *Store) onNotify(channel, payload string) {
 		s.metrics.Count(context.Background(), s.metrics.ListenWakeups, 1, telemetry.KeySource.String("notify"))
 		s.signalTurns()
 	case strings.HasPrefix(channel, s.prefix+"_c_"):
+		if payload == reconcilePayload {
+			shard, err := strconv.ParseUint(strings.TrimPrefix(channel, s.prefix+"_c_"), 10, 32)
+			if err == nil && shard < uint64(s.shards) {
+				s.metrics.Count(context.Background(), s.metrics.ListenWakeups, 1, telemetry.KeySource.String("reconcile"))
+				s.signalShard(uint32(shard))
+			}
+			return
+		}
 		id, head, ok := parseCommitPayload(payload)
 		if !ok {
 			return
@@ -1295,14 +1397,21 @@ func (s *Store) ReleaseTurn(ctx context.Context, conversationID, turnID, owner s
 	return store.ErrReleaseBudgetSpent
 }
 
-// requeue puts a batch that could not be sent back, keeping a newer head where one has been queued since.
-func (s *Store) requeue(batch map[string]uint64, turn bool) {
+// requeue keeps newer pending heads and degrades excess retries to bounded shard hints.
+func (s *Store) requeue(batch commitHintBatch) {
+	coalesced := int64(0)
 	s.outMu.Lock()
-	defer s.outMu.Unlock()
-	for id, head := range batch {
-		if head > s.outbox[id] {
-			s.outbox[id] = head
+	for _, hint := range batch.hints {
+		if s.enqueueCommitHint(hint.id, hint.head) {
+			coalesced++
 		}
 	}
-	s.outTurn = s.outTurn || turn
+	for _, shard := range batch.reconcile {
+		s.outReconcile[shard] = struct{}{}
+	}
+	s.outTurn = s.outTurn || batch.turn
+	s.outMu.Unlock()
+	if coalesced > 0 {
+		s.metrics.Count(context.Background(), s.metrics.CommitHintsCoalesced, coalesced)
+	}
 }
