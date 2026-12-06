@@ -1,6 +1,6 @@
 # Documentation index
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified: every file under `docs/` is listed below exactly once (compared with a directory listing on 2026-12-01), and each class repeats the banner of the document or the status lines of the ADR.
+> Status: IMPLEMENTED | 2026-12-06 | Verified: every file under `docs/` is listed below exactly once (compared with a directory listing on 2026-12-06 for the files added by the voice marker and recording documents; the earlier check was 2026-12-01), and each class repeats the banner of the document or the status lines of the ADR.
 
 This is the index of all documents under `docs/`: where to start, which document is the authority for which concept, and the
 status of every document. The code is the only proof of what shipped; a plan is never evidence that something exists.
@@ -118,7 +118,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
-| [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b) and turn detection (V3c) | Proposed | no |
+| [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; findings 1 to 4 and the model note approved 2026-12-06, four items pending) and turn detection (V3c, Proposed) | Proposed | no |
+| [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -187,7 +188,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
-| [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b and V3c not built) |
+| [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b designed in section 4, Proposed in ADR 0038; V3c not built) |
+| [design-e2e-audio-recording.md](architecture/design-e2e-audio-recording.md) | TARGET | Audio recording of test calls at the simulated caller (ADR 0040; not built) |
 | [design-one-e2e-runner.md](architecture/design-one-e2e-runner.md) | TARGET | One end-to-end solution for voice and text: the scenario runner (slices 1 to 3 built) |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
