@@ -94,3 +94,5 @@ The page number of the address is turned into the tokens to follow (`readPageByN
 page); versions are read by token. Tests: `prompt-api.test.ts`. The live tests "saving prompt details creates a new prompt
 version" and "prompt version compare page loads from query params" change the template to get version 2 (a rename keeps version 1);
 they passed on 2026-11-24 in a live run of the affected specs (not the whole suite).
+
+**`get prompt`** (2026-12-06, issue #219, MA-DECL-04 in part): `robotelos get prompt [NAME] [-o text|json|yaml|name] [--scope team|personal]` lists or reads prompts. `-o yaml` writes a file that `apply -f` reads back (`robotelos get prompt NAME -o yaml | robotelos apply -f -`): `spec` holds the keys apply reads, with names and never ids, and a `status` block (version, updatedAt) that apply ignores; there is no `metadata.generation`. A name in both scopes is refused and the message says to set `--scope`. Taken from unit tests and PostgreSQL integration tests run for this change (`go test ./runtime/app/cli`, `go test -tags=integration ./runtime/app/cli -run 'Get|Apply'`).

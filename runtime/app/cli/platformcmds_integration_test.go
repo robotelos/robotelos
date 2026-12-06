@@ -105,11 +105,17 @@ func (h *cliHarness) run(user, line string) (string, error) {
 // runArgs is run for arguments that contain spaces.
 func (h *cliHarness) runArgs(user string, args ...string) (string, error) {
 	h.t.Helper()
+	return h.runArgsIn(user, nil, args...)
+}
+
+// runArgsIn is runArgs with standard input.
+func (h *cliHarness) runArgsIn(user string, stdin io.Reader, args ...string) (string, error) {
+	h.t.Helper()
 	command, rest, ok := findPlatformCommand(args)
 	if !ok {
 		h.t.Fatalf("no command matches %q", args)
 	}
-	invoke, err := buildPlatformForTest(command, rest)
+	invoke, err := buildPlatformForTestIn(command, rest, stdin)
 	if err != nil {
 		return "", err
 	}
