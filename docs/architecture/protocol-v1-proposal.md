@@ -472,6 +472,13 @@ Three message shapes, all JSON objects, all bounded by the negotiated `max_messa
 | **gRPC** | a bidirectional stream `Connect(stream Message) returns (stream Message)`, each message a JSON `bytes` payload | yes | an IDL is needed; use `bytes`, not `google.protobuf.Struct` (numbers become `float64` and digests unstable **[V-other]**); browsers need gRPC-Web or Connect; best for gateways and agents |
 | **In-memory, stdio** | a pair of channels or pipes | yes | tests, local tools and the first end-to-end test |
 
+For HTTP and SSE, the account and subject authenticated by the transport credential on every
+RPC must match the identity that opened the stream. Optional end-user claims do not change this
+identity. The server checks the match before reading the RPC body or admitting a command.
+An authenticated caller with a mismatched identity gets the same response as a caller naming
+an unknown stream. Credentials renewed for the same identity can still use the stream.
+All bindings apply the same account and subject check to `refresh_auth`.
+
 ### 12.4 What a transport must provide
 
 Ordered, reliable delivery of whole messages (or an emulation of it); an authenticated peer bound **server-side** to a principal, account and

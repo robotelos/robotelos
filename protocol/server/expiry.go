@@ -75,7 +75,7 @@ func (se *session) refreshAuth(env protocol.Envelope) error {
 		count("refused")
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeNotAuthenticated, Message: "token refused"})
 	}
-	if p.ID != se.p.ID || p.Account != se.p.Account {
+	if !p.SameIdentity(se.p) {
 		count("other_principal")
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeNotAuthenticated, Message: "token is for another principal"})
 	}
