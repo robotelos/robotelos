@@ -92,11 +92,25 @@ The five source skills name `app`, `web`, `ivr`, `slack`, `github`, `gitlab`, `d
 
 ## Import
 
-PowerShell, from the repository root, signed in with `robotelos`. Each skill and the prompt are created new; nothing is updated.
+PowerShell, from the repository root, signed in with `robotelos`. Each skill is created new; nothing is updated. The prompt is applied from a file, so running the import again updates it from the file and leaves it unchanged when the file did not change.
+
+`apply -f` has no way to read the content from another file, so the prompt file carries the text of `assistant/prompt.md` in `spec.content`. Write `assistant/prompt.yaml` like this (the content is the whole of `assistant/prompt.md`, indented under `content: |`):
+
+```yaml
+apiVersion: robotelos.io/v1
+kind: Prompt
+metadata:
+  name: robotelos-platform-agent-system-prompt
+spec:
+  description: System prompt for the ROBOTELOS platform control-plane agent
+  type: chat
+  content: |
+    <the text of assistant/prompt.md>
+```
 
 ```powershell
 $account = '<account-id>'
-robotelos prompt create $account --name robotelos-platform-agent-system-prompt --description 'System prompt for the ROBOTELOS platform control-plane agent' --type chat --content-file assistant/prompt.md
+robotelos apply -f assistant/prompt.yaml --account $account
 
 foreach ($dir in Get-ChildItem assistant/skills -Directory) {
     $skill = Get-Content (Join-Path $dir.FullName 'skill.json') -Raw -Encoding UTF8 | ConvertFrom-Json

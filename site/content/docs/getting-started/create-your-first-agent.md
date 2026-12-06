@@ -103,7 +103,19 @@ Applying the same file twice changes nothing, so you can run it from CI.
 
 1. **Connect.** For a local instance, `robotelos dev up` saves a connection called `dev` and selects it. For another instance, run `robotelos context set NAME --api ADDR --issuer URL --login --use`, then `robotelos login` and `robotelos whoami`.
 2. **Choose the account:** `robotelos account use ID`, or add `--account ID` to a command.
-3. **Make sure a model and a prompt exist.** For the model, `robotelos model create` records it and `robotelos model set-credential` sets the credential from an environment variable or a file, never from an argument. For the prompt, `robotelos prompt create`. These commands are on their way out in favour of `apply -f`.
+3. **Make sure a model and a prompt exist.** For the model, `robotelos model create` records it and `robotelos model set-credential` sets the credential from an environment variable or a file, never from an argument. The model commands are on their way out in favour of `apply -f`. The prompt is already a file. Write `prompt.yaml`:
+
+   ```yaml
+   apiVersion: robotelos.io/v1
+   kind: Prompt
+   metadata:
+     name: support-prompt
+   spec:
+     type: chat
+     content: You answer questions about our product, briefly and politely.
+   ```
+
+   Then run `robotelos apply -f prompt.yaml`. It prints `prompt/support-prompt created version 1`. Run it again and it prints `prompt/support-prompt unchanged version 1`. If you edit the file, the file wins: the stored prompt becomes what the file says, and the line reads `prompt/support-prompt changed: was version 1 (updated_at ...), now version 2`. Add `scope: personal` under `metadata` for a prompt only you can see; without it a new prompt is shared with the team.
 4. **Describe the agent** in a file such as `support.yaml`:
 
    ```yaml

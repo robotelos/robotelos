@@ -48,17 +48,26 @@ func TestTheAssistantFilesImportFromTheCommandLine(t *testing.T) {
 
 	promptFile := filepath.Join(root, "prompt.md")
 	content := read(promptFile)
-	var saved struct {
+	// A prompt is applied from a file; the content goes in as a JSON string, which YAML reads as it is.
+	quoted, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	promptDocument := "apiVersion: robotelos.io/v1\nkind: Prompt\nmetadata:\n  name: robotelos-platform-agent-system-prompt\nspec:\n  type: chat\n  content: " + string(quoted) + "\n"
+	var applied []struct {
 		Prompt struct {
 			ID string `json:"id"`
 		} `json:"prompt"`
 	}
-	create(&saved, "prompt", "create", acct, "--name", "robotelos-platform-agent-system-prompt", "--type", "chat", "--content-file", promptFile)
+	out, err := h.runArgs(dev, "apply", "-f", writeRaw(t, "prompt.yaml", promptDocument), "--account", acct, "-o", "json")
+	if err != nil || json.Unmarshal([]byte(out), &applied) != nil || len(applied) != 1 {
+		t.Fatalf("apply of the prompt = %v\n%s", err, out)
+	}
 	var prompt struct {
 		Content    string `json:"content"`
 		PromptType string `json:"promptType"`
 	}
-	show(&prompt, "prompt", saved.Prompt.ID)
+	show(&prompt, "prompt", applied[0].Prompt.ID)
 	if prompt.Content != content || prompt.PromptType != "chat" {
 		t.Errorf("stored prompt = %+v, want the chat prompt of %s", prompt, promptFile)
 	}

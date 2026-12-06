@@ -619,88 +619,99 @@ func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
 	}
 }
 
-// A prompt from the command line, against the real services and the real database: the lock, the personal scope and the
-// refusals of the database reach the person who typed the command.
+// promptDoc is a Prompt file; extra is more spec lines (each indented two spaces, ending in a newline).
+func promptDoc(name, scope, generation, content, extra string) string {
+	meta := "  name: " + name + "\n"
+	if scope != "" {
+		meta += "  scope: " + scope + "\n"
+	}
+	if generation != "" {
+		meta += "  generation: " + generation + "\n"
+	}
+	return "apiVersion: robotelos.io/v1\nkind: Prompt\nmetadata:\n" + meta + "spec:\n  type: chat\n  content: " + content + "\n" + extra
+}
+
+// savedByApply decodes what `apply -o json` prints for one prompt: a list of the saved prompts.
+type savedByApply struct {
+	Prompt struct {
+		ID           string `json:"id"`
+		Version      int    `json:"version"`
+		VersionCount int    `json:"versionCount"`
+		UpdatedAt    string `json:"updatedAt"`
+		Description  string `json:"description"`
+	} `json:"prompt"`
+}
+
+func applyPromptJSON(t *testing.T, h *cliHarness, user, acct, doc string) savedByApply {
+	t.Helper()
+	out, err := h.runArgs(user, "apply", "-f", writeRaw(t, "prompt.yaml", doc), "--account", acct, "-o", "json")
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	var saved []savedByApply
+	if err := json.Unmarshal([]byte(out), &saved); err != nil || len(saved) != 1 || saved[0].Prompt.ID == "" {
+		t.Fatalf("apply -o json = %s (%v), want one saved prompt", out, err)
+	}
+	return saved[0]
+}
+
+// A prompt from the command line, against the real services and the real database: the generation check, the personal
+// scope and the refusals of the database reach the person who typed the command.
 func TestAPromptFromTheCommandLine(t *testing.T) {
 	h := newCLIHarness(t)
 	tn := h.s.NewTenant()
 	acct, owner, dev, reporter := tn.Account.ID, tn.Owner.UserID, tn.Developer.UserID, tn.Reporter.UserID
+	applyFile := func(user, doc string) (string, error) {
+		t.Helper()
+		return h.runArgs(user, "apply", "-f", writeRaw(t, "prompt.yaml", doc), "--account", acct)
+	}
 
-	out, err := h.run(owner, "prompt create "+acct+" --name greeter --content Hello --type chat -o json")
-	if err != nil {
-		t.Fatalf("prompt create: %v\n%s", err, out)
-	}
-	var created struct {
-		Prompt struct {
-			ID      string `json:"id"`
-			Version int    `json:"version"`
-		} `json:"prompt"`
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Prompt.ID == "" || created.Prompt.Version != 1 {
-		t.Fatalf("created = %s (%v)", out, err)
+	created := applyPromptJSON(t, h, owner, acct, promptDoc("greeter", "", "", "Hello", ""))
+	if created.Prompt.Version != 1 {
+		t.Fatalf("created = %+v", created)
 	}
 	id := created.Prompt.ID
 	if out, err := h.run(reporter, "prompt show "+acct+" "+id); err != nil || !strings.Contains(out, "Hello") {
 		t.Fatalf("a reporter's show = %v\n%s", err, out)
 	}
-	if _, err := h.run(reporter, "prompt update "+acct+" "+id+" --content Nope"); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
-		t.Fatalf("a reporter's update = %v, want PermissionDenied", err)
+	if _, err := applyFile(reporter, promptDoc("greeter", "", "", "Nope", "")); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("a reporter's apply = %v, want PermissionDenied", err)
 	}
-	// A change that names a version the prompt has left is refused, and force goes through.
-	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hi --expected-version 1"); err != nil {
-		t.Fatalf("update on version 1: %v", err)
+	// A file based on the version the prompt has is applied: a new version.
+	if out, err := applyFile(owner, promptDoc("greeter", "", "1", "Hi", "")); err != nil || !strings.Contains(out, "now version 2") {
+		t.Fatalf("apply on generation 1 = %v\n%s", err, out)
 	}
-	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hey --expected-version 1"); err == nil || !strings.Contains(err.Error(), "Aborted") {
-		t.Fatalf("a stale update = %v, want Aborted", err)
+	// A file based on a version the prompt has left is refused with both numbers, and nothing is written.
+	_, err := applyFile(owner, promptDoc("greeter", "", "1", "Hey", ""))
+	if err == nil || !strings.Contains(err.Error(), "generation is 1") || !strings.Contains(err.Error(), "version 2") {
+		t.Fatalf("a stale generation = %v, want a refusal that names generation 1 and version 2", err)
 	}
-	if _, err := h.run(owner, "prompt update "+acct+" "+id+" --content Hey --expected-version 1 --force"); err != nil {
-		t.Fatalf("a forced update: %v", err)
+	if out, err := h.run(owner, "prompt show "+acct+" "+id); err != nil || !strings.Contains(out, "Hi") || strings.Contains(out, "Hey") {
+		t.Fatalf("show after the refused apply = %v\n%s", err, out)
 	}
-	// A rename is saved and is no version: the lock number stays at 3 (the next change may still name it).
-	out, err = h.run(owner, "prompt update "+acct+" "+id+" --name greeter-renamed --expected-version 3 -o json")
-	var renamed struct {
-		Prompt struct {
-			Name         string `json:"name"`
-			Version      int    `json:"version"`
-			VersionCount int    `json:"versionCount"`
-		} `json:"prompt"`
-	}
-	if err != nil || json.Unmarshal([]byte(out), &renamed) != nil || renamed.Prompt.Name != "greeter-renamed" || renamed.Prompt.Version != 3 || renamed.Prompt.VersionCount != 3 {
-		t.Fatalf("a rename = %v\n%s", err, out)
+	// Without a generation the file is applied to whatever version is stored.
+	if out, err := applyFile(owner, promptDoc("greeter", "", "", "Hey", "")); err != nil || !strings.Contains(out, "now version 3") {
+		t.Fatalf("apply without a generation = %v\n%s", err, out)
 	}
 	if out, err := h.run(owner, "prompt versions "+acct+" "+id); err != nil || strings.Count(out, "\n") < 4 {
 		t.Fatalf("versions = %v\n%s", err, out)
 	}
 	// A mode that leaves a contract nobody stated is refused before the call; a contract no answer can satisfy is refused
 	// by the service, which names the node.
-	if _, err := h.run(owner, "prompt create "+acct+" --name broken --content x --output-mode enum"); err == nil || !strings.Contains(err.Error(), "output_enum_values") {
+	if _, err := applyFile(owner, promptDoc("broken", "", "", "x", "  outputMode: enum\n")); err == nil || !strings.Contains(err.Error(), "output_enum_values") {
 		t.Fatalf("an enum without values = %v, want a refusal naming output_enum_values", err)
 	}
-	unsatisfiable := filepath.Join(t.TempDir(), "schema.json")
-	if err := os.WriteFile(unsatisfiable, []byte(`{"type":"object","required":["n"],"properties":{"n":{"type":"number","minimum":5,"maximum":3}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.run(owner, "prompt create "+acct+" --name unsatisfiable --content x --output-mode object --output-schema-file "+unsatisfiable); err == nil || !strings.Contains(err.Error(), "InvalidArgument") {
+	unsatisfiable := "  outputMode: object\n  outputSchema:\n    type: object\n    required: [n]\n    properties:\n      n: {type: number, minimum: 5, maximum: 3}\n"
+	if _, err := applyFile(owner, promptDoc("unsatisfiable", "", "", "x", unsatisfiable)); err == nil || !strings.Contains(err.Error(), "InvalidArgument") {
 		t.Fatalf("a contract no answer can satisfy = %v, want InvalidArgument", err)
 	}
 	// A personal prompt belongs to its owner.
-	if out, err := h.run(dev, "prompt create "+acct+" --name notes --content mine --scope personal -o json"); err != nil {
-		t.Fatalf("a personal prompt: %v\n%s", err, out)
-	} else {
-		var personal struct {
-			Prompt struct {
-				ID string `json:"id"`
-			} `json:"prompt"`
-		}
-		if err := json.Unmarshal([]byte(out), &personal); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.run(owner, "prompt show "+acct+" "+personal.Prompt.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
-			t.Fatalf("another member's show of a personal prompt = %v, want NotFound", err)
-		}
+	personal := applyPromptJSON(t, h, dev, acct, promptDoc("notes", "personal", "", "mine", ""))
+	if _, err := h.run(owner, "prompt show "+acct+" "+personal.Prompt.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("another member's show of a personal prompt = %v, want NotFound", err)
 	}
 	copied, err := h.run(owner, "prompt duplicate "+acct+" "+id)
-	if err != nil || !strings.Contains(copied, "greeter-renamed-2") {
+	if err != nil || !strings.Contains(copied, "greeter-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
 	if out, err := h.run(owner, "prompt delete "+acct+" "+id+" --yes"); err != nil {
@@ -708,6 +719,42 @@ func TestAPromptFromTheCommandLine(t *testing.T) {
 	}
 	if _, err := h.run(owner, "prompt show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
 		t.Fatalf("show after delete = %v, want NotFound", err)
+	}
+}
+
+// Applying the same file twice stores nothing the second time, in the real database: the version and updated_at stay.
+func TestApplyingThePromptFileTwiceKeepsTheVersionAndUpdatedAt(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+	doc := promptDoc("twice", "", "", "Same text", "  description: says it twice\n")
+
+	first := applyPromptJSON(t, h, owner, acct, doc)
+	second := applyPromptJSON(t, h, owner, acct, doc)
+	if first.Prompt.Version != 1 || second.Prompt.ID != first.Prompt.ID || second.Prompt.Version != 1 || second.Prompt.VersionCount != 1 {
+		t.Fatalf("first = %+v, second = %+v, want one prompt that stayed at version 1", first, second)
+	}
+	if first.Prompt.UpdatedAt == "" || second.Prompt.UpdatedAt != first.Prompt.UpdatedAt {
+		t.Fatalf("updated_at moved: %q -> %q", first.Prompt.UpdatedAt, second.Prompt.UpdatedAt)
+	}
+	if out, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "prompt.yaml", doc), "--account", acct); err != nil || !strings.Contains(out, "prompt/twice unchanged version 1") {
+		t.Fatalf("a third apply = %v\n%s", err, out)
+	}
+}
+
+// A change of the description alone is not a new version but is a change: updated_at moves, the version stays.
+func TestAPromptDescriptionChangeKeepsTheVersionAndMovesUpdatedAt(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+
+	first := applyPromptJSON(t, h, owner, acct, promptDoc("described", "", "", "Same text", "  description: before\n"))
+	second := applyPromptJSON(t, h, owner, acct, promptDoc("described", "", "", "Same text", "  description: after\n"))
+	if second.Prompt.ID != first.Prompt.ID || second.Prompt.Version != 1 || second.Prompt.VersionCount != 1 || second.Prompt.Description != "after" {
+		t.Fatalf("first = %+v, second = %+v, want the same prompt at version 1 with the new description", first, second)
+	}
+	if second.Prompt.UpdatedAt == "" || second.Prompt.UpdatedAt == first.Prompt.UpdatedAt {
+		t.Fatalf("updated_at did not move: %q -> %q", first.Prompt.UpdatedAt, second.Prompt.UpdatedAt)
 	}
 }
 
