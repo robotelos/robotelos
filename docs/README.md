@@ -118,7 +118,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
-| [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174; evidence in `spikes/web-embed/`) | Proposed | no |
+| [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

@@ -1,7 +1,7 @@
 # ADR 0039: Web console distribution: Next.js server, static export or Go-served SPA
 
 - **Status:** Proposed (2026-12-06). Decides issue #174. Needs review before any implementation.
-- **Implemented:** no. Evidence only: the throwaway spike in `spikes/web-embed/`.
+- **Implemented:** no. Evidence only: a throwaway spike, run once and not kept in the repository.
 - **Scope:** How the web console under `ui/` is built and shipped. Not the Hugo website (`site/`), not the Wails console (`apps/console/`), not the Control API contract.
 - **Relates to:** [ADR 0012](0012-react-web-and-go-backend.md) (Next.js stays under `ui/`), [ADR 0007](0007-web-architecture-and-identity.md) (embedded Vite SPA, hosting part superseded), [ADR 0011](0011-two-servers-control-and-data-plane.md), issues #139 and #140 (no server code in the CLI release).
 
@@ -27,9 +27,9 @@ Already client-only: `app/[[...path]]/page.tsx` loads its routes with `ssr: fals
 
 A real attempt, `output: "export"` in a scratch copy, failed first on `force-dynamic` in `/mcop/[...path]`; after the three route handlers were removed it failed on `/[[...path]]` missing `generateStaticParams()`. The full error list was **not** collected (the attempt stopped at the first error each run). A non-export build time and output size were **not measured**.
 
-### Evidence 2: bounded spike for the Go-served option
+### Evidence 2: bounded spike for the Go-served option (not kept)
 
-`spikes/web-embed/` is a stdlib-only nested module (not run by CI or `make check`). Its tests, run with `GOWORK=off go test -count=1 ./...`, pass for: SPA deep-link fallback with 404 for unknown `/assets/*` and `/api/*`; `immutable` cache headers for hashed assets and `no-cache` for `index.html`; `/api` reverse proxy with cookie and `Set-Cookie` passthrough; `Origin` check (mismatch and `null` get 403 on POST/PUT/PATCH/DELETE; absent `Origin` is allowed as a non-browser client); SSE passthrough (immediate flush, `Last-Event-ID` forwarded, client cancel cancels upstream, no buffering); graceful shutdown. Measured on Windows 11, stub bundle only: binary 6.44 MiB with `-ldflags="-s -w"`; cold start to first 200 about 175 to 190 ms (1.16 s on the first run, probably antivirus scanning the new file). These numbers say nothing about a real console bundle and were not taken on Linux. The Next.js image size and start time were not measured either, so no size or speed comparison is claimed. What it shows is only that Go can serve the static-asset, cache, cookie, proxy and streaming-passthrough behavior a SPA needs. It is **weaker than `ui/lib/robotelos-proxy.ts`** in three ways: it accepts a request with no `Origin`, compares only the host (not the scheme) and has no configured public origin (`ROBOTELOS_WEB_ORIGIN`), and it has no `/auth` route or `/auth/logout` protection. It forwards `Last-Event-ID` but does not test an SSE reconnect. Memory use and a build-tag strategy were not studied. A real implementation must reproduce the stricter proxy behavior; the spike does not prove it.
+The spike was a stdlib-only Go module with its own `go.mod`, written test first and discarded after this study because Next.js is kept. Its httptest tests passed for: SPA deep-link fallback with 404 for unknown `/assets/*` and `/api/*`; `immutable` cache headers for hashed assets and `no-cache` for `index.html`; `/api` reverse proxy with cookie and `Set-Cookie` passthrough; `Origin` check (mismatch and `null` get 403 on POST/PUT/PATCH/DELETE; absent `Origin` is allowed as a non-browser client); SSE passthrough (immediate flush, `Last-Event-ID` forwarded, client cancel cancels upstream, no buffering); graceful shutdown. Measured on Windows 11, stub bundle only: binary 6.44 MiB with `-ldflags="-s -w"`; cold start to first 200 about 175 to 190 ms (1.16 s on the first run, probably antivirus scanning the new file). These numbers say nothing about a real console bundle and were not taken on Linux. The Next.js image size and start time were not measured either, so no size or speed comparison is claimed. What it shows is only that Go can serve the static-asset, cache, cookie, proxy and streaming-passthrough behavior a SPA needs. It is **weaker than `ui/lib/robotelos-proxy.ts`** in three ways: it accepts a request with no `Origin`, compares only the host (not the scheme) and has no configured public origin (`ROBOTELOS_WEB_ORIGIN`), and it has no `/auth` route or `/auth/logout` protection. It forwards `Last-Event-ID` but does not test an SSE reconnect. Memory use and a build-tag strategy were not studied. A real implementation must reproduce the stricter proxy behavior; the spike does not prove it.
 
 ## Options
 
@@ -49,12 +49,11 @@ A real attempt, `output: "export"` in a scratch copy, failed first on `force-dyn
 
 - No code in `ui/`, the Helm chart or release workflows changes now.
 - The unresolved items above (full export error list, Next image size and start time, Linux numbers for the spike) must be measured before any decision to implement C.
-- `internal/architecture` now skips nested Go modules when it lists packages, so spikes with their own `go.mod` do not need a component entry.
 - Whether the release publishes a `robotelos-ui` image is separate: ADR 0037 lists it as a planned target (R4 to R8); this ADR does not change that.
 
 ## Testing and distribution of a future C
 
-Parity checks: the existing Playwright suite in `ui/` run against the Go-served bundle; deep-link and cookie tests as in the spike; `Origin` tests at least as strict as the current proxy (absent `Origin`, scheme, configured public origin, `/auth/logout`); an SSE reconnect test against the real `/mcop`.
+Parity checks: the existing Playwright suite in `ui/` run against the Go-served bundle; deep-link and cookie tests as in the spike (to be rewritten, the code is not kept); `Origin` tests at least as strict as the current proxy (absent `Origin`, scheme, configured public origin, `/auth/logout`); an SSE reconnect test against the real `/mcop`.
 
 ## Open items for the owner
 

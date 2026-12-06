@@ -100,10 +100,6 @@ func listPackages(root string) (map[string][]string, error) {
 			if path != root && (strings.HasPrefix(name, ".") || name == "testdata" || name == "node_modules") {
 				return filepath.SkipDir
 			}
-			// A directory with its own go.mod is a nested module, outside this graph.
-			if _, statErr := os.Stat(filepath.Join(path, "go.mod")); path != root && statErr == nil {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -628,37 +624,5 @@ func TestCheckReleaseTestPathsReportsAMissingDirectory(t *testing.T) {
 	problems := checkReleaseTestPaths(t, root)
 	if len(problems) != 1 || !strings.Contains(problems[0], "absent/") {
 		t.Fatalf("problems = %q, want only absent/", problems)
-	}
-}
-
-func TestListPackagesSkipsNestedModules(t *testing.T) {
-	root := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("go.mod", "module example.com/root\n")
-	write("internal/a/a.go", "package a\n")
-	write("spikes/s/go.mod", "module example.com/spike\n")
-	write("spikes/s/main.go", "package main\n")
-	write("spikes/s/sub/sub.go", "package sub\n")
-
-	pkgs, err := listPackages(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := pkgs["internal/a"]; !ok {
-		t.Errorf("root module package missing: %v", sortedMapKeys(pkgs))
-	}
-	for dir := range pkgs {
-		if strings.HasPrefix(dir, "spikes") {
-			t.Errorf("nested module package %q must be skipped", dir)
-		}
 	}
 }
