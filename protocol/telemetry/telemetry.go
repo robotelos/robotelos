@@ -87,6 +87,10 @@ type Metrics struct {
 	FeedFallbacks       metric.Int64Counter
 	TransportBytes      metric.Int64Counter
 
+	EphemeralBusFrames  metric.Int64UpDownCounter
+	EphemeralBusBytes   metric.Int64UpDownCounter
+	EphemeralBusDropped metric.Int64Counter
+
 	RequestDuration  metric.Float64Histogram
 	Commands         metric.Int64Counter
 	CommandsReplayed metric.Int64Counter
@@ -178,6 +182,9 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.AuthRequests = i64c("robotelos.auth.requests", "{request}", "Authentication decisions by provider and result")
 	m.SubscriptionsActive = i64u("robotelos.subscriptions.active", "{subscription}", "Open conversation streams")
 	m.FeedsActive = i64u("robotelos.feeds.active", "{feed}", "Conversation feeds in this process: one reader of the journal per followed conversation")
+	m.EphemeralBusFrames = i64u("robotelos.ephemeral.bus.frames", "{frame}", "Ephemeral bus frames queued or in a PostgreSQL send")
+	m.EphemeralBusBytes = i64u("robotelos.ephemeral.bus.bytes", "By", "Ephemeral bus payload and channel bytes queued or in a PostgreSQL send")
+	m.EphemeralBusDropped = i64c("robotelos.ephemeral.bus.dropped", "{frame}", "Ephemeral frames dropped by the PostgreSQL bus, by reason")
 	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: too slow; gap: missed an event; stopped: the feed ended)")
 	m.TransportBytes = i64c("robotelos.transport.bytes", "By", "Bytes carried by the message layer")
 
