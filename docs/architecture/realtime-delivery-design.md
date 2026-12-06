@@ -399,3 +399,15 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
