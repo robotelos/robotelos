@@ -22,11 +22,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	FleetSync_WaitRevision_FullMethodName = "/robotelos.fleet.v1.FleetSync/WaitRevision"
-	FleetSync_GetSnapshot_FullMethodName  = "/robotelos.fleet.v1.FleetSync/GetSnapshot"
-	FleetSync_ReportStatus_FullMethodName = "/robotelos.fleet.v1.FleetSync/ReportStatus"
-	FleetSync_ReportPools_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportPools"
-	FleetSync_ReportUsage_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportUsage"
+	FleetSync_WaitRevision_FullMethodName   = "/robotelos.fleet.v1.FleetSync/WaitRevision"
+	FleetSync_GetSnapshot_FullMethodName    = "/robotelos.fleet.v1.FleetSync/GetSnapshot"
+	FleetSync_ReportStatus_FullMethodName   = "/robotelos.fleet.v1.FleetSync/ReportStatus"
+	FleetSync_ReportPools_FullMethodName    = "/robotelos.fleet.v1.FleetSync/ReportPools"
+	FleetSync_ReportUsage_FullMethodName    = "/robotelos.fleet.v1.FleetSync/ReportUsage"
+	FleetSync_GetUsageLimits_FullMethodName = "/robotelos.fleet.v1.FleetSync/GetUsageLimits"
 )
 
 // FleetSyncClient is the client API for FleetSync service.
@@ -53,6 +54,9 @@ type FleetSyncClient interface {
 	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
 	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
 	ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error)
+	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
+	// who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+	GetUsageLimits(ctx context.Context, in *GetUsageLimitsRequest, opts ...grpc.CallOption) (*UsageLimits, error)
 }
 
 type fleetSyncClient struct {
@@ -113,6 +117,16 @@ func (c *fleetSyncClient) ReportUsage(ctx context.Context, in *ReportUsageReques
 	return out, nil
 }
 
+func (c *fleetSyncClient) GetUsageLimits(ctx context.Context, in *GetUsageLimitsRequest, opts ...grpc.CallOption) (*UsageLimits, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UsageLimits)
+	err := c.cc.Invoke(ctx, FleetSync_GetUsageLimits_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetSyncServer is the server API for FleetSync service.
 // All implementations must embed UnimplementedFleetSyncServer
 // for forward compatibility.
@@ -137,6 +151,9 @@ type FleetSyncServer interface {
 	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
 	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
 	ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error)
+	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
+	// who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+	GetUsageLimits(context.Context, *GetUsageLimitsRequest) (*UsageLimits, error)
 	mustEmbedUnimplementedFleetSyncServer()
 }
 
@@ -161,6 +178,9 @@ func (UnimplementedFleetSyncServer) ReportPools(context.Context, *ReportPoolsReq
 }
 func (UnimplementedFleetSyncServer) ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReportUsage not implemented")
+}
+func (UnimplementedFleetSyncServer) GetUsageLimits(context.Context, *GetUsageLimitsRequest) (*UsageLimits, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetUsageLimits not implemented")
 }
 func (UnimplementedFleetSyncServer) mustEmbedUnimplementedFleetSyncServer() {}
 func (UnimplementedFleetSyncServer) testEmbeddedByValue()                   {}
@@ -273,6 +293,24 @@ func _FleetSync_ReportUsage_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetSync_GetUsageLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUsageLimitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetSyncServer).GetUsageLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetSync_GetUsageLimits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetSyncServer).GetUsageLimits(ctx, req.(*GetUsageLimitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetSync_ServiceDesc is the grpc.ServiceDesc for FleetSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -299,6 +337,10 @@ var FleetSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportUsage",
 			Handler:    _FleetSync_ReportUsage_Handler,
+		},
+		{
+			MethodName: "GetUsageLimits",
+			Handler:    _FleetSync_GetUsageLimits_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

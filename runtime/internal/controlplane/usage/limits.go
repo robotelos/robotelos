@@ -5,8 +5,12 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/protocol/usage"
 )
@@ -16,6 +20,14 @@ type AccountLimit struct {
 	AccountID      string
 	Reason         string
 	BlockedMembers []string
+}
+
+// NewLimitsService returns a Service that can compute limits and nothing else: the usage role has no application pool.
+func NewLimitsService(control *pgxpool.Pool, meter Meter) (*Service, error) {
+	if control == nil || meter == nil {
+		return nil, errors.New("usage service: a control pool and a meter are required")
+	}
+	return &Service{control: control, meter: meter, now: time.Now}, nil
 }
 
 // Limits computes, for the whole platform, which accounts are suspended and which members used up their budget. It is the state

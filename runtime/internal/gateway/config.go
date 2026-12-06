@@ -30,7 +30,7 @@ import (
 // RequiredSchemaVersion is the newest migration the gateway needs. It refuses to
 // start on an older schema and says to run the migration command. A test keeps
 // it equal to the newest file in db/migrations and db/control/migrations.
-const RequiredSchemaVersion = "20261206120000"
+const RequiredSchemaVersion = "20261206140000"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {

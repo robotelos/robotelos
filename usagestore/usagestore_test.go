@@ -64,3 +64,27 @@ func TestBatchSizeIsBounded(t *testing.T) {
 		t.Errorf("marking nothing = %d, %v", n, err)
 	}
 }
+
+func TestALimitStateThatCannotBeStoredIsRefusedBeforeAnyWrite(t *testing.T) {
+	at := time.Now()
+	for name, s := range map[string]LimitState{
+		"no time":       {Limits: nil},
+		"no account":    {ComputedAt: at, Limits: []Limit{{}}},
+		"a bad reason":  {ComputedAt: at, Limits: []Limit{{AccountID: "a", Reason: "angry"}}},
+		"a doubled one": {ComputedAt: at, Limits: []Limit{{AccountID: "a"}, {AccountID: "a"}}},
+	} {
+		if err := s.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ok := LimitState{ComputedAt: at, Limits: []Limit{{AccountID: "a", Reason: ReasonSuspended}, {AccountID: "b", BlockedMembers: []string{"u"}}}}
+	if err := ok.validate(); err != nil {
+		t.Errorf("a complete state was refused: %v", err)
+	}
+	if _, err := NewLimitsWriter(nil); err == nil {
+		t.Error("a nil pool was accepted by the writer")
+	}
+	if _, err := NewLimitsReader(nil); err == nil {
+		t.Error("a nil pool was accepted by the reader")
+	}
+}

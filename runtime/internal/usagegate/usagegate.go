@@ -57,14 +57,18 @@ func New(maxAge time.Duration) *Table {
 	return &Table{maxAge: maxAge, now: time.Now}
 }
 
-// Replace installs a new state. It copies what it is given.
-func (t *Table) Replace(l Limits) {
+// Replace installs a new state computed just now. It copies what it is given.
+func (t *Table) Replace(l Limits) { t.ReplaceAt(l, t.now()) }
+
+// ReplaceAt installs a new state that the control plane computed at the given time. The state ages from that time, so a feed that
+// stopped copying shows as an old state and not as a fresh one.
+func (t *Table) ReplaceAt(l Limits, computedAt time.Time) {
 	accounts := make(map[string]AccountLimit, len(l.Accounts))
 	for id, a := range l.Accounts {
 		accounts[id] = AccountLimit{Reason: a.Reason, BlockedMembers: slices.Clone(a.BlockedMembers)}
 	}
 	t.mu.Lock()
-	t.accounts, t.loaded, t.at = accounts, true, t.now()
+	t.accounts, t.loaded, t.at = accounts, true, computedAt
 	t.mu.Unlock()
 }
 
