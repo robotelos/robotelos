@@ -113,6 +113,8 @@ components:
   - name: rt-shared
     paths:
       - runtime/internal/admission
+      - runtime/internal/fleetsecrets
+      - runtime/internal/fleetsecrets/keyprovidertest
       - runtime/internal/intakegrant
       - runtime/internal/selector
       - runtime/internal/migrate
