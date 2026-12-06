@@ -541,3 +541,15 @@ The server releases the lock before writing to the transport.
 This boundary starts when the feed applies the removal. Journal commits a feed
 has yet to observe, existing transport buffers, and ephemeral traffic are
 separate revocation concerns.
+
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
