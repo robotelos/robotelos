@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -45,5 +46,30 @@ func TestStoreRefusesInvalidBindingBeforeTheDatabase(t *testing.T) {
 	}
 	if _, err := s.Open(context.Background(), Binding{}); !errors.Is(err, ErrInvalidBinding) {
 		t.Fatalf("want ErrInvalidBinding, got %v", err)
+	}
+}
+
+// A failed commit is the one failure of Put after which the version may exist: the answer of the server can be lost. It is
+// ErrOutcomeUnknown. A commit the server answered with an error, or with a rollback, did not write.
+func TestCommitErrorSaysWhenTheOutcomeIsUnknown(t *testing.T) {
+	lost := errors.New("connection reset by peer")
+	err := commitError(lost)
+	if !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, lost) {
+		t.Fatalf("a lost answer must be ErrOutcomeUnknown and keep its cause, got %v", err)
+	}
+	if errors.Is(err, ErrVersionExists) {
+		t.Fatal("an unknown outcome is not a duplicate")
+	}
+	if err := commitError(context.DeadlineExceeded); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("a timeout during commit is unknown, got %v", err)
+	}
+	for name, definite := range map[string]error{
+		"rolled back by the server": pgx.ErrTxCommitRollback,
+		"error from the server":     &pgconn.PgError{Code: "40001"},
+	} {
+		got := commitError(fmt.Errorf("wrapped: %w", definite))
+		if errors.Is(got, ErrOutcomeUnknown) || !errors.Is(got, definite) {
+			t.Errorf("%s: the commit did not write, got %v", name, got)
+		}
 	}
 }
