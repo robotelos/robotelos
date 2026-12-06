@@ -546,7 +546,6 @@ const (
 	Deployments_SetEnvironmentEnabled_FullMethodName = "/robotelos.controlplane.v1.Deployments/SetEnvironmentEnabled"
 	Deployments_DeployAgentRelease_FullMethodName    = "/robotelos.controlplane.v1.Deployments/DeployAgentRelease"
 	Deployments_RollbackDeployment_FullMethodName    = "/robotelos.controlplane.v1.Deployments/RollbackDeployment"
-	Deployments_RevokeDeployment_FullMethodName      = "/robotelos.controlplane.v1.Deployments/RevokeDeployment"
 	Deployments_GetDeploymentStatus_FullMethodName   = "/robotelos.controlplane.v1.Deployments/GetDeploymentStatus"
 	Deployments_ListDeployments_FullMethodName       = "/robotelos.controlplane.v1.Deployments/ListDeployments"
 	Deployments_RecordEvaluation_FullMethodName      = "/robotelos.controlplane.v1.Deployments/RecordEvaluation"
@@ -567,7 +566,6 @@ type DeploymentsClient interface {
 	// DeployAgentRelease assigns a release to development or staging. Production is reached by promotion.
 	DeployAgentRelease(ctx context.Context, in *DeployAgentReleaseRequest, opts ...grpc.CallOption) (*Deployment, error)
 	RollbackDeployment(ctx context.Context, in *RollbackDeploymentRequest, opts ...grpc.CallOption) (*Deployment, error)
-	RevokeDeployment(ctx context.Context, in *RevokeDeploymentRequest, opts ...grpc.CallOption) (*Deployment, error)
 	GetDeploymentStatus(ctx context.Context, in *GetDeploymentStatusRequest, opts ...grpc.CallOption) (*DeploymentStatus, error)
 	ListDeployments(ctx context.Context, in *ListDeploymentsRequest, opts ...grpc.CallOption) (*ListDeploymentsResponse, error)
 	RecordEvaluation(ctx context.Context, in *RecordEvaluationRequest, opts ...grpc.CallOption) (*Evaluation, error)
@@ -631,16 +629,6 @@ func (c *deploymentsClient) RollbackDeployment(ctx context.Context, in *Rollback
 	return out, nil
 }
 
-func (c *deploymentsClient) RevokeDeployment(ctx context.Context, in *RevokeDeploymentRequest, opts ...grpc.CallOption) (*Deployment, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Deployment)
-	err := c.cc.Invoke(ctx, Deployments_RevokeDeployment_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *deploymentsClient) GetDeploymentStatus(ctx context.Context, in *GetDeploymentStatusRequest, opts ...grpc.CallOption) (*DeploymentStatus, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeploymentStatus)
@@ -686,7 +674,6 @@ type DeploymentsServer interface {
 	// DeployAgentRelease assigns a release to development or staging. Production is reached by promotion.
 	DeployAgentRelease(context.Context, *DeployAgentReleaseRequest) (*Deployment, error)
 	RollbackDeployment(context.Context, *RollbackDeploymentRequest) (*Deployment, error)
-	RevokeDeployment(context.Context, *RevokeDeploymentRequest) (*Deployment, error)
 	GetDeploymentStatus(context.Context, *GetDeploymentStatusRequest) (*DeploymentStatus, error)
 	ListDeployments(context.Context, *ListDeploymentsRequest) (*ListDeploymentsResponse, error)
 	RecordEvaluation(context.Context, *RecordEvaluationRequest) (*Evaluation, error)
@@ -714,9 +701,6 @@ func (UnimplementedDeploymentsServer) DeployAgentRelease(context.Context, *Deplo
 }
 func (UnimplementedDeploymentsServer) RollbackDeployment(context.Context, *RollbackDeploymentRequest) (*Deployment, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RollbackDeployment not implemented")
-}
-func (UnimplementedDeploymentsServer) RevokeDeployment(context.Context, *RevokeDeploymentRequest) (*Deployment, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method RevokeDeployment not implemented")
 }
 func (UnimplementedDeploymentsServer) GetDeploymentStatus(context.Context, *GetDeploymentStatusRequest) (*DeploymentStatus, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDeploymentStatus not implemented")
@@ -838,24 +822,6 @@ func _Deployments_RollbackDeployment_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Deployments_RevokeDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RevokeDeploymentRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(DeploymentsServer).RevokeDeployment(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Deployments_RevokeDeployment_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DeploymentsServer).RevokeDeployment(ctx, req.(*RevokeDeploymentRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _Deployments_GetDeploymentStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetDeploymentStatusRequest)
 	if err := dec(in); err != nil {
@@ -936,10 +902,6 @@ var Deployments_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RollbackDeployment",
 			Handler:    _Deployments_RollbackDeployment_Handler,
-		},
-		{
-			MethodName: "RevokeDeployment",
-			Handler:    _Deployments_RevokeDeployment_Handler,
 		},
 		{
 			MethodName: "GetDeploymentStatus",
@@ -1406,6 +1368,7 @@ const (
 	AgentRollouts_ApplyAgentRollout_FullMethodName         = "/robotelos.controlplane.v1.AgentRollouts/ApplyAgentRollout"
 	AgentRollouts_GetAgentRollout_FullMethodName           = "/robotelos.controlplane.v1.AgentRollouts/GetAgentRollout"
 	AgentRollouts_AdvanceAgentRollout_FullMethodName       = "/robotelos.controlplane.v1.AgentRollouts/AdvanceAgentRollout"
+	AgentRollouts_RevokeAgentRollout_FullMethodName        = "/robotelos.controlplane.v1.AgentRollouts/RevokeAgentRollout"
 	AgentRollouts_ListAgentRolloutRevisions_FullMethodName = "/robotelos.controlplane.v1.AgentRollouts/ListAgentRolloutRevisions"
 )
 
@@ -1425,6 +1388,10 @@ type AgentRolloutsClient interface {
 	// or makes the candidate the stable version when it is on its last step. It is how a person
 	// releases a step that has no pause.
 	AdvanceAgentRollout(ctx context.Context, in *AdvanceAgentRolloutRequest, opts ...grpc.CallOption) (*AgentRollout, error)
+	// RevokeAgentRollout stops the environment serving the agent: it sets spec.revoked on the current
+	// spec, as a new generation, and keeps the version and the history. Revoking a revoked rollout
+	// changes nothing. expected_generation, when set, must still be current or the call is aborted.
+	RevokeAgentRollout(ctx context.Context, in *RevokeAgentRolloutRequest, opts ...grpc.CallOption) (*AgentRollout, error)
 	// ListAgentRolloutRevisions lists the generations of a rollout, newest first.
 	ListAgentRolloutRevisions(ctx context.Context, in *ListAgentRolloutRevisionsRequest, opts ...grpc.CallOption) (*ListAgentRolloutRevisionsResponse, error)
 }
@@ -1467,6 +1434,16 @@ func (c *agentRolloutsClient) AdvanceAgentRollout(ctx context.Context, in *Advan
 	return out, nil
 }
 
+func (c *agentRolloutsClient) RevokeAgentRollout(ctx context.Context, in *RevokeAgentRolloutRequest, opts ...grpc.CallOption) (*AgentRollout, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentRollout)
+	err := c.cc.Invoke(ctx, AgentRollouts_RevokeAgentRollout_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentRolloutsClient) ListAgentRolloutRevisions(ctx context.Context, in *ListAgentRolloutRevisionsRequest, opts ...grpc.CallOption) (*ListAgentRolloutRevisionsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListAgentRolloutRevisionsResponse)
@@ -1493,6 +1470,10 @@ type AgentRolloutsServer interface {
 	// or makes the candidate the stable version when it is on its last step. It is how a person
 	// releases a step that has no pause.
 	AdvanceAgentRollout(context.Context, *AdvanceAgentRolloutRequest) (*AgentRollout, error)
+	// RevokeAgentRollout stops the environment serving the agent: it sets spec.revoked on the current
+	// spec, as a new generation, and keeps the version and the history. Revoking a revoked rollout
+	// changes nothing. expected_generation, when set, must still be current or the call is aborted.
+	RevokeAgentRollout(context.Context, *RevokeAgentRolloutRequest) (*AgentRollout, error)
 	// ListAgentRolloutRevisions lists the generations of a rollout, newest first.
 	ListAgentRolloutRevisions(context.Context, *ListAgentRolloutRevisionsRequest) (*ListAgentRolloutRevisionsResponse, error)
 	mustEmbedUnimplementedAgentRolloutsServer()
@@ -1513,6 +1494,9 @@ func (UnimplementedAgentRolloutsServer) GetAgentRollout(context.Context, *GetAge
 }
 func (UnimplementedAgentRolloutsServer) AdvanceAgentRollout(context.Context, *AdvanceAgentRolloutRequest) (*AgentRollout, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AdvanceAgentRollout not implemented")
+}
+func (UnimplementedAgentRolloutsServer) RevokeAgentRollout(context.Context, *RevokeAgentRolloutRequest) (*AgentRollout, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RevokeAgentRollout not implemented")
 }
 func (UnimplementedAgentRolloutsServer) ListAgentRolloutRevisions(context.Context, *ListAgentRolloutRevisionsRequest) (*ListAgentRolloutRevisionsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListAgentRolloutRevisions not implemented")
@@ -1592,6 +1576,24 @@ func _AgentRollouts_AdvanceAgentRollout_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentRollouts_RevokeAgentRollout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeAgentRolloutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRolloutsServer).RevokeAgentRollout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRollouts_RevokeAgentRollout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRolloutsServer).RevokeAgentRollout(ctx, req.(*RevokeAgentRolloutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentRollouts_ListAgentRolloutRevisions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListAgentRolloutRevisionsRequest)
 	if err := dec(in); err != nil {
@@ -1628,6 +1630,10 @@ var AgentRollouts_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdvanceAgentRollout",
 			Handler:    _AgentRollouts_AdvanceAgentRollout_Handler,
+		},
+		{
+			MethodName: "RevokeAgentRollout",
+			Handler:    _AgentRollouts_RevokeAgentRollout_Handler,
 		},
 		{
 			MethodName: "ListAgentRolloutRevisions",
