@@ -115,6 +115,13 @@ func (f *feed) isStopped() bool {
 	return f.stopped
 }
 
+// isMember reports the membership projection at the feed's current position.
+func (f *feed) isMember(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.members[id]
+}
+
 // run reads the starting position, then follows the journal until it is stopped.
 func (f *feed) run() {
 	s := f.s
