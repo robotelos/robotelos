@@ -148,7 +148,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 		// both replay and new command admission.
 		joined := joinedMember(tx, p.ID)
 		rec, hasReceipt := tx.Receipt(key)
-		if joined {
+		switch {
+		case joined:
 			if hasReceipt {
 				if rec.Digest == digest {
 					rcp = rec.Receipt
@@ -158,13 +159,13 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 				}
 				return nil
 			}
-		} else if hasReceipt && canRecoverReceipt(tx, p.ID, cmd, rec, digest) {
+		case hasReceipt && canRecoverReceipt(tx, p.ID, cmd, rec, digest):
 			// Preserve a lost response to the exact self-leave that produced the
 			// current leave projection. Other revoked receipts stay inaccessible.
 			rcp = rec.Receipt
 			s.metrics.Count(ctx, s.metrics.CommandsReplayed, 1, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
 			return nil
-		} else if hasReceipt || !canIssueCommand(tx, p.ID, cmd) {
+		case hasReceipt || !canIssueCommand(tx, p.ID, cmd):
 			rcp = unknownConversation(cmd)
 			return nil
 		}
