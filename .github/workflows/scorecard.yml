@@ -10,6 +10,12 @@ on:
   schedule:
     - cron: "41 4 * * 2"
 
+# Only the score and the SARIF are published, so a newer run supersedes an older
+# one. Scheduled and branch_protection_rule runs share the group with pushes.
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
 # Everything is denied at the top; the job grants what it needs.
 permissions: read-all
 

@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // fakePrompts records which RPC the tool reached and with what.

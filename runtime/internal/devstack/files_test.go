@@ -5,16 +5,11 @@ package devstack
 
 import (
 	"bytes"
-	"context"
-	"errors"
-	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 // regularFile creates a regular file, so that any path below it cannot be created.
@@ -25,20 +20,6 @@ func regularFile(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
-}
-
-// closedPortURL returns a loopback database URL whose port has no listener.
-func closedPortURL(t *testing.T) string {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("postgres://u:p@127.0.0.1:%d/db?sslmode=disable&connect_timeout=2", port)
 }
 
 func TestDirWritableCreatesTheDirectoryAndLeavesNoProbeFile(t *testing.T) {
@@ -95,34 +76,6 @@ func TestWriteEnvFileFailsWhenTheStateDirIsAFile(t *testing.T) {
 	err := writeEnvFile(o, State{PostgresPassword: "abc123"})
 	if err == nil || !strings.HasPrefix(err.Error(), "create "+o.StateDir+": ") {
 		t.Fatalf("want the create-directory error, got %v", err)
-	}
-}
-
-func TestWaitForPostgresTimesOutOnAClosedPort(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	err := waitForPostgres(ctx, closedPortURL(t), time.Nanosecond)
-	if err == nil || !strings.HasPrefix(err.Error(), "PostgreSQL did not become ready within 1ns: ") {
-		t.Fatalf("want the timeout error, got %v", err)
-	}
-}
-
-func TestWaitForPostgresStopsWhenTheContextIsCancelled(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	start := time.Now()
-	// The timeout is far away (and short enough to fail the test, not hang it, without the case): only the cancellation can end the wait. Without the ctx.Done case the call keeps
-	// retrying until the timeout and then wraps the open error, which also matches context.Canceled, so the
-	// duration and the message prefix are what tell the two apart.
-	err := waitForPostgres(ctx, closedPortURL(t), 30*time.Second)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("want context.Canceled, got %v", err)
-	}
-	if strings.HasPrefix(err.Error(), "PostgreSQL did not become ready") {
-		t.Fatalf("the wait must end on the cancellation, not on the timeout: %v", err)
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("a cancelled context must end the wait at once, it took %s", elapsed)
 	}
 }
 

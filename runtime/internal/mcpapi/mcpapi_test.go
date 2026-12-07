@@ -30,15 +30,16 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/authoring"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const testAudience = "robotelos-api"
@@ -103,6 +104,7 @@ type harness struct {
 	personas  *fakePersonas
 	mockUsers *controlplanev1.UnimplementedMockUsersServer
 	voices    *fakeVoices
+	rollouts  *fakeRollouts
 }
 
 func newHarness(t *testing.T) *harness {
@@ -139,6 +141,8 @@ func newHarness(t *testing.T) *harness {
 	controlplanev1.RegisterMockUsersServer(grpcServer, mockUsers)
 	voices := &fakeVoices{}
 	controlplanev1.RegisterVoiceCatalogServer(grpcServer, voices)
+	rollouts := &fakeRollouts{}
+	controlplanev1.RegisterAgentRolloutsServer(grpcServer, rollouts)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
@@ -154,14 +158,14 @@ func newHarness(t *testing.T) *harness {
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := NewHandler(Config{
-		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Verifier: authenticator,
+		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Verifier: authenticator,
 		PublicURL: web.URL, AuthorizationServer: idpServer.URL, Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux.Handle("/", handler)
-	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices}
+	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, rollouts: rollouts}
 }
 
 func (h *harness) token(overrides map[string]string) string {
@@ -243,6 +247,17 @@ func TestEveryRPCOfEveryServiceHasExactlyOneMCPTool(t *testing.T) {
 		if !slices.Contains(authoringRPCs, rpc) {
 			t.Fatalf("AuthoringToolForMethod names %s, which is not an RPC of an authoring service", rpc)
 		}
+	}
+	// The rollout service is covered only where a tool exists: revoke. The other four RPCs have no tool by design.
+	rolloutMethods := controlplanev1.File_robotelos_controlplane_v1_platform_proto.Services().ByName("AgentRollouts").Methods()
+	for rpc, tool := range RolloutToolForMethod {
+		if rolloutMethods.ByName(protoreflect.Name(strings.TrimPrefix(rpc, "AgentRollouts/"))) == nil || !strings.HasPrefix(rpc, "AgentRollouts/") {
+			t.Fatalf("RolloutToolForMethod names %s, which is not an RPC of AgentRollouts", rpc)
+		}
+		if want[tool] {
+			t.Fatalf("the tool %s serves two RPCs", tool)
+		}
+		want[tool] = true
 	}
 	h := newHarness(t)
 	listed, err := h.connect(t, h.token(nil)).ListTools(context.Background(), nil)

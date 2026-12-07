@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 // A read that gives a version and a write that is fenced by it. The model plans only the write; the planner derives the read and the binding,

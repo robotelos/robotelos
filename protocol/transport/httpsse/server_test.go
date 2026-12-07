@@ -113,3 +113,35 @@ func TestSetKeepAliveDefaults(t *testing.T) {
 		t.Fatalf("defaults: %v %v", h.pingEvery, h.writeTimeout)
 	}
 }
+
+func TestRPCBindsStreamToAuthenticatedAccountAndSubject(t *testing.T) {
+	h := newTestHandler(t)
+	owner := server.Principal{ID: "subject", Account: "acct_a"}
+	h.conns["test-stream"] = newServerConn(owner)
+	h.auth = BearerTokens(map[string]server.Principal{
+		"renewed":       {ID: owner.ID, Account: owner.Account, Display: "Updated", ExpiresAt: time.Now().Add(time.Hour)},
+		"other-account": {ID: owner.ID, Account: "acct_b"},
+		"other-subject": {ID: "other", Account: owner.Account},
+	})
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{
+		{"renewed", http.StatusBadRequest},
+		{"other-account", http.StatusNotFound},
+		{"other-subject", http.StatusNotFound},
+		{"invalid", http.StatusUnauthorized},
+	} {
+		t.Run(tc.token, func(t *testing.T) {
+			// A malformed body reaches validation only after authentication and stream ownership.
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", http.NoBody)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			req.Header.Set(ConnectionHeader, "test-stream")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+		})
+	}
+}

@@ -2,7 +2,7 @@
 title: "Load Kit reference"
 linkTitle: "Reference"
 description: "Every robotelos-load flag with its default, the environment variables, the target file keys, the fields of the run record and of a query result, and the constants."
-weight: 6
+weight: 7
 ---
 
 This page lists exact facts. For how to use them, see the other pages of the [Load Kit](/docs/operate/load-kit/). The flags are the output of `robotelos-load -h`. That command exits with 2.
@@ -158,7 +158,7 @@ Each entry of `queries` is one query for one label set.
 | `error`, `unreachable` | Why the backend gave no answer. |
 | `reason` | What there is to tell a person: a regression, why it was not judged, or an improvement. |
 | `confirmation` | On a timing that was above its limit: `values` of the repetitions and the `median`. |
-| `links` | On a finding: `explore` and `traces`. |
+| `links` | On a finding: `explore`, `run_traces` (by run id) and `traces` (by time window). |
 
 A baseline file has `environment`, `load` and, per query name, `hash`, `commit` and `series`, each series with `median`, `min`, `max` and `n`.
 

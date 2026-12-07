@@ -1,6 +1,6 @@
 # The conversation model: listener, workers and narrator
 
-> Status: TARGET | 2026-11-25 | Agreed with the owner on 2026-11-14 (its own first line). Built: parts; verified by existence only: `runtime/internal/narrator`, `runtime/internal/interaction`, progress and choices (`protocol-slice-multimodal.md`). Not checked requirement by requirement.
+> Status: TARGET | 2026-11-25 | Agreed with the owner on 2026-11-14 (its own first line). Built: parts; verified by existence only: `runtime/dataplane/narrator`, `runtime/dataplane/interaction`, progress and choices (`protocol-slice-multimodal.md`). Not checked requirement by requirement.
 
 Status when written: proposal, 2026-11-14, agreed in discussion with the project owner. Nothing here is built. It changes parts of what is built (section 8) and builds on `interaction-reliability.md` (how a turn is classified) and ADR 0002 (the engine).
 
@@ -105,4 +105,4 @@ Status ("how is it going?") is answered from the run's facts and does not touch 
 4. **Narrator cost and latency.** Is a second model call acceptable for every reply, or only where the classification call cannot also produce the text?
 5. **Claim check strictness.** Facts-only claims are strict; how much free explanation is allowed around them?
 6. **Parallel work.** Can one conversation have several active runs, and how does "that" resolve with more than one?
-7. **Protocol.** Shape of agent messages outside a turn, and of the interrupted-message marker (needs an ADR or a slice in `protocol-slices.md`).
+7. **Protocol.** Shape of agent messages outside a turn (open), and of the interrupted-message marker (proposed in [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md): the event `robotelos.heard`, slice 12 of `protocol-slices.md`; not built).

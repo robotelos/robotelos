@@ -5,6 +5,7 @@ description: "Run Robotelos, build agents, operate them in production and learn 
 no_list: true
 cascade:
   - type: docs
+    outputs: [HTML, MARKDOWN]
     target:
       path: "/docs/**"
 ---

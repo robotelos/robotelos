@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the coverage job has to run. A pull request that changes only documentation, the site, the
-  # design assets or workflows other than this one cannot move a coverage number, and the coverage job takes
-  # 27 to 39 minutes. Everything else runs it, and so does any run this job cannot decide: it fails safe.
+  # Decides whether code-focused jobs have to run. A pull request that changes only documentation, the site,
+  # design assets or the site workflow does not affect those checks. Everything else runs them, and so does any
+  # run this job cannot decide: it fails safe.
   changes:
     name: changed files
     runs-on: ubuntu-latest
@@ -38,25 +38,25 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ "${EVENT}" != "pull_request" ]; then
-            echo "not a pull request: coverage runs"
+            echo "not a pull request: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           # One line per path: "F <path>" for a changed file, "P <path>" for the previous path of a rename.
           if ! lines="$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[] | "F " + .filename, (if .previous_filename then "P " + .previous_filename else empty end)')"; then
-            echo "could not list the changed files: coverage runs"
+            echo "could not list the changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if ! total="$(gh api "repos/${REPO}/pulls/${PR}" --jq '.changed_files')"; then
-            echo "could not read the number of changed files: coverage runs"
+            echo "could not read the number of changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           # The files API returns at most 3000 files. A shorter list than the pull request has is incomplete.
           listed="$(printf '%s\n' "${lines}" | grep -c '^F ')"
           if [ "${listed}" != "${total}" ]; then
-            echo "listed ${listed} of ${total} changed files: coverage runs"
+            echo "listed ${listed} of ${total} changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
@@ -64,10 +64,12 @@ jobs:
           while IFS= read -r line; do
             f="${line#? }"
             case "${f}" in
-              .github/workflows/ci.yml) code=true ;;
-              docs/* | site/* | design/* | .github/*) ;;
-              # Any other file below the top level, Markdown included: Go embeds and reads some of it
-              # (runtime/internal/prompts embeds files/*.md).
+              # Keep site builds for site changes in the separate site workflow. Changes to other workflows
+              # still run code checks; changing CI itself must never classify as site-only.
+              .github/workflows/site.yaml) ;;
+              docs/* | site/* | design/*) ;;
+              # Any other path, including nested Markdown: Go embeds and reads some of it
+              # (runtime/dataplane/prompts embeds files/*.md).
               */*) code=true ;;
               *.md) ;;
               *) code=true ;;
@@ -79,6 +81,8 @@ jobs:
 
   web-e2e:
     name: web account-flow browser tests
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     # ubuntu-latest moved to 26.04, which Playwright 1.58 does not support for browser installs.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -116,6 +120,8 @@ jobs:
 
   generate:
     name: protobuf generation
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,6 +158,8 @@ jobs:
 
   test:
     name: test
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -203,6 +211,8 @@ jobs:
   # exceeded that job's 25 minutes (CI run 47335061706). A job of its own runs in parallel with its own limit.
   release-crossbuild:
     name: release cross-build
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -221,8 +231,7 @@ jobs:
   coverage:
     name: coverage floors
     needs: changes
-    # Skipped only when the changes job found nothing but documentation and similar files; "ready to merge" accepts
-    # that one skip and no other.
+    # Skipped only when the changes job found nothing but documentation and similar files.
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
@@ -250,6 +259,8 @@ jobs:
 
   integration:
     name: integration (PostgreSQL via Testcontainers)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -261,11 +272,13 @@ jobs:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
-        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
+        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
 
   # The LiveKit media packages need native libraries (libopus, libsoxr).
   voice:
     name: voice gateway
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -288,6 +301,8 @@ jobs:
   # tests against a LiveKit server started by testcontainers.
   voice-chain:
     name: voice chain
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -304,6 +319,8 @@ jobs:
 
   vulncheck:
     name: govulncheck
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -320,6 +337,8 @@ jobs:
 
   lint:
     name: golangci-lint
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -342,6 +361,8 @@ jobs:
   # no secrets, no upload.
   release-build:
     name: release build (snapshot)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -393,7 +414,7 @@ jobs:
         run: make release-snapshot
 
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
-  # job above failed or was cancelled, and a branch rule can require this one name instead of every job.
+  # required job failed or was cancelled, and accepts code-focused jobs skipped by the changes classifier.
   ready:
     name: ready to merge
     if: ${{ always() }}
@@ -407,12 +428,12 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
         run: |
           echo "job results: ${NEEDS}"
-          # Every job must have succeeded. The one exception: coverage is skipped when the changes job reported
-          # code=false. If the changes job itself failed, CODE is empty and the skip does not count.
+          # Every job must have succeeded. Code-focused jobs may be skipped only when the changes job reported
+          # code=false. If the changes job itself failed, CODE is empty and no skip counts as expected.
           bad="$(echo "${NEEDS}" | jq -r --arg code "${CODE}" '
             to_entries
             | map(select((.value.result == "success"
-                          or (.key == "coverage" and .value.result == "skipped" and $code == "false")) | not))
+                          or (.key != "changes" and .value.result == "skipped" and $code == "false")) | not))
             | map(.key + ": " + .value.result)
             | .[]')"
           if [ -n "${bad}" ]; then

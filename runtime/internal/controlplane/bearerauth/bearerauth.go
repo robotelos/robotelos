@@ -18,7 +18,7 @@ import (
 
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // IdentityProvisioner links a verified external identity to a Robotelos user.

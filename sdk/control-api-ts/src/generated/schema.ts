@@ -160,6 +160,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}/rollout:revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * RevokeAgentRollout stops the environment serving the agent: it sets spec.revoked on the current
+         *     spec, as a new generation, and keeps the version and the history. Revoking a revoked rollout
+         *     changes nothing. expected_generation, when set, must still be current or the call is aborted.
+         */
+        post: operations["AgentRollouts_RevokeAgentRollout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}/status": {
         parameters: {
             query?: never;
@@ -170,22 +191,6 @@ export interface paths {
         get: operations["Deployments_GetDeploymentStatus"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}:revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["Deployments_RevokeDeployment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1651,6 +1656,13 @@ export interface components {
              */
             expectedGeneration?: string;
         };
+        AgentRolloutsRevokeAgentRolloutBody: {
+            /**
+             * Format: int64
+             * @description expected_generation, when set, must still be current or the call is aborted.
+             */
+            expectedGeneration?: string;
+        };
         AgentsCreateAgentBody: {
             /**
              * @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over
@@ -1734,10 +1746,6 @@ export interface components {
             evidence?: {
                 [key: string]: unknown;
             };
-        };
-        DeploymentsRevokeDeploymentBody: {
-            /** Format: int64 */
-            expectedGeneration?: string;
         };
         DeploymentsRollbackDeploymentBody: {
             /** Format: int64 */
@@ -2041,7 +2049,8 @@ export interface components {
         v1AgentRolloutSpec: {
             /**
              * Format: int32
-             * @description version is the published version to serve. Unset stops the environment serving the agent.
+             * @description version is the published version to serve. It is required in every apply; an apply without it
+             *     is refused. A revoked rollout keeps its stable version here.
              *     While a canary or blue/green runs it is the candidate; applying the stable version again ends
              *     the candidate, and applying the candidate with no strategy makes it the stable version.
              */
@@ -2049,6 +2058,13 @@ export interface components {
             strategy?: components["schemas"]["v1RolloutStrategy"];
             /** @description paused holds a canary or blue/green where it is. */
             paused?: boolean;
+            /**
+             * @description revoked stops the environment serving the agent. It is a lasting desired state, like paused,
+             *     not an action: it stays set until an apply says false or applies a new version. The version
+             *     is still required and must be the stable version the rollout stores; a revoked rollout keeps
+             *     it. A revoke takes no strategy and no paused, and it ends a candidate that is running.
+             */
+            revoked?: boolean;
         };
         v1AgentRolloutStatus: {
             /** @description state is ACTIVE or REVOKED. */
@@ -3848,6 +3864,43 @@ export interface operations {
             };
         };
     };
+    AgentRollouts_RevokeAgentRollout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                agentId: string;
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRolloutsRevokeAgentRolloutBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1AgentRollout"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
     Deployments_GetDeploymentStatus: {
         parameters: {
             query?: never;
@@ -3868,43 +3921,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1DeploymentStatus"];
-                };
-            };
-            /** @description An unexpected error response. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["rpcStatus"];
-                };
-            };
-        };
-    };
-    Deployments_RevokeDeployment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                accountId: string;
-                agentId: string;
-                environment: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeploymentsRevokeDeploymentBody"];
-            };
-        };
-        responses: {
-            /** @description A successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["v1Deployment"];
                 };
             };
             /** @description An unexpected error response. */

@@ -449,3 +449,27 @@ func (s *Store) DryRunMigrations(ctx context.Context, migrations []migrate.Migra
 func (s *Store) Repair(ctx context.Context, migrations []migrate.Migration, version string, status migrate.RepairStatus) error {
 	return migrate.Repair(ctx, s.db, migrations, version, status)
 }
+
+// ApplyMigrations applies already loaded migrations, so that a caller can choose the chain itself. See migrate.Apply.
+func (s *Store) ApplyMigrations(ctx context.Context, migrations []migrate.Migration) error {
+	return migrate.Apply(ctx, s.db, migrations)
+}
+
+// InspectMigrations compares already loaded migrations with the database without changing it. See migrate.Inspect.
+func (s *Store) InspectMigrations(ctx context.Context, migrations []migrate.Migration) (migrate.Report, error) {
+	return migrate.Inspect(ctx, s.db, migrations)
+}
+
+// RoleAttributes reads what pg_roles says about a role, so that a caller can refuse to join a login role to a
+// role that is not a plain NOLOGIN group. exists is false for an unknown role.
+func (s *Store) RoleAttributes(ctx context.Context, name string) (exists, canLogin, superuser, bypassRLS bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1`, name).
+		Scan(&canLogin, &superuser, &bypassRLS)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, false, fmt.Errorf("read role %s: %w", name, err)
+	}
+	return true, canLogin, superuser, bypassRLS, nil
+}

@@ -59,7 +59,7 @@ This page is for an AI agent or a script that runs scenario tests and reports th
 5. Check the specs before you run them:
 
    ```bash
-   ./robotelos test lint runtime/internal/e2e/testdata/specs
+   ./robotelos test lint runtime/internal/evalkit/e2e/testdata/specs
    ```
 
    The last line is `N specs, M issues`. Exit 0 means no issue. Exit 1 means weak specs: report them and do not edit them. Exit 2 means a spec could not be read.
@@ -83,7 +83,7 @@ This run uses the specs' own scripted users. The `live` profile grades what does
 2. Run. In PowerShell:
 
    ```powershell
-   .\robotelos.exe test run runtime/internal/e2e/testdata/specs `
+   .\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/specs `
      --url http://127.0.0.1:8787 --agent concierge --profile live `
      --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
      --k 3 --job-dir $job --out "$job.report.json"
@@ -93,7 +93,7 @@ This run uses the specs' own scripted users. The `live` profile grades what does
    In bash:
 
    ```bash
-   ./robotelos test run runtime/internal/e2e/testdata/specs \
+   ./robotelos test run runtime/internal/evalkit/e2e/testdata/specs \
      --url http://127.0.0.1:8787 --agent concierge --profile live \
      --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
      --k 3 --job-dir "$job" --out "$job.report.json"
@@ -109,7 +109,7 @@ This run uses the specs' own scripted users. The `live` profile grades what does
 A live run uses a model to play the user. It needs a `devtools` build, a stack started with `ROBOTELOS_GATEWAY_AGENT=goal`, and Ollama.
 
 ```powershell
-.\robotelos.exe test run runtime/internal/e2e/testdata/model-user `
+.\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/model-user `
   --url http://127.0.0.1:8787 --agent concierge `
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
   --profile live --job-dir $job --out "$job.report.json" `
@@ -117,7 +117,7 @@ A live run uses a model to play the user. It needs a `devtools` build, a stack s
 ```
 
 ```bash
-./robotelos test run runtime/internal/e2e/testdata/model-user \
+./robotelos test run runtime/internal/evalkit/e2e/testdata/model-user \
   --url http://127.0.0.1:8787 --agent concierge \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --profile live --job-dir "$job" --out "$job.report.json" \

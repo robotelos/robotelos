@@ -13,7 +13,7 @@ hero:
   primary: { label: "Get Started", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Explore the Platform", url: "platform/" }
   status: "Pre-release"
-  note: "Apache-2.0. The protocol and SDKs are available; the durable engine and fleets are experimental."
+  note: "Apache-2.0. Robotelos is actively under development."
   note_link: { label: "Status", url: "platform/#maturity" }
 
 personas:

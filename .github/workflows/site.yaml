@@ -19,14 +19,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   # Keep in sync with module.hugoVersion.min in site/hugo.yaml.
   HUGO_VERSION: 0.170.0
 jobs:
   build:
+    concurrency:
+      group: site-build-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -73,6 +73,17 @@ jobs:
       env:
         BASE_URL: ${{ steps.pages.outputs.base_url }}
       run: bash build.sh build --environment production --minify --gc ${BASE_URL:+--baseURL "${BASE_URL}/"}
+    - name: Verify published OpenAPI document
+      working-directory: site
+      run: test -s public/openapi/controlplane.v1.json
+    - name: Verify Swagger UI runtime asset
+      working-directory: site
+      run: test -s public/js/control-api-reference.js
+    - name: Verify interactive API specification
+      run: |
+        grep -Fq 'Robotelos Control API' site/public/docs/reference/control-plane-api/index.html
+        grep -Fq 'js/control-api-reference.js' site/public/docs/reference/control-plane-api/index.html
+        grep -Fq 'spec:{' site/public/docs/reference/control-plane-api/index.html
     - name: Upload artifact
       if: github.event_name != 'pull_request'
       uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
@@ -81,6 +92,10 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     needs: build
+    # A running deploy finishes; a pending one is replaced by a newer one.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

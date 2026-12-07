@@ -43,6 +43,20 @@ make k8s-install-verify    # check it (see below)
 make k8s-install-down      # delete both clusters
 ```
 
+To install what a snapshot or release published, without building anything, set `ROBOTELOS_VERSION` to a chart version such as
+`0.0.0-dev.66+40b7c85` (the registry shows its `+` as `_`):
+
+```bash
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up       # charts from oci://ghcr.io/robotelos/charts, images from ghcr.io/robotelos
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
+```
+
+It needs only Docker, `kind`, `kubectl`, `helm`, `openssl` and `curl` (no Go, no GoReleaser, no `make`), and a checkout for the
+script and the development observability chart; use a checkout of `main` that includes this change (older snapshot commits have no `ROBOTELOS_VERSION`), because the script passes its own `--set` values to the published charts. The kind nodes pull the images. The release publishes no UI image yet (plan R5.4),
+so this installation has no UI: the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. Checked on
+2026-12-04 with the final script and `0.0.0-dev.66+40b7c85`: `up` and `verify` passed on fresh clusters. Reusing clusters that another checkout created fails
+at the databases (their passwords differ from this checkout's `.k8s-install`): run `down` first.
+
 `scripts/k8s-install.sh up` creates `robotelos-install-nonprod` (control plane and the nonprod data plane) and
 `robotelos-install-prod` (the prod data plane only). The UI is on `http://127.0.0.1:3100`. Sign in as `admin@robotelos.ai`
 (password `RobotelosLocal-Admin1!`) or `dev@robotelos.ai` (`RobotelosLocal-Dev1!`); both are development users of the realm in

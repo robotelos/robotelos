@@ -26,16 +26,16 @@ weight: 3
 
 The token for the local instance is written to `~/.robotelos/dev/token`. The generated secrets are kept in `~/.robotelos/dev/state.json`, readable by you only.
 
-## Database: `db migrate`
+## Database: `robotelos-migrate`
 
 | Command | What it does |
 |---|---|
-| `robotelos db migrate status` | Lists each migration as applied, pending or changed. |
-| `robotelos db migrate up` | Applies the pending migrations. Refuses if an applied file has changed. |
-| `robotelos db migrate up --dry-run` | Runs the pending migrations in a transaction and rolls it back, so you can check them. |
-| `robotelos db migrate new NAME --dir CHAIN` | Creates an empty, timestamped migration file in the chain you name (`db/migrations`, `db/control/migrations` or `db/data/migrations`). |
+| `robotelos-migrate status` | Lists each migration as applied, pending or changed. |
+| `robotelos-migrate up` | Applies the pending migrations. Refuses if an applied file has changed. |
+| `robotelos-migrate up --dry-run` | Runs the pending migrations in a transaction and rolls it back, so you can check them. |
+| `robotelos-migrate new CHAIN NAME` | Creates an empty, timestamped migration file in the chain you name (`engine`, `control` or `data`). |
 | `robotelos db rotate-epoch --yes` | After the control database was restored to an earlier point, starts a new epoch of its desired state, so that every fleet takes the snapshot it is given next whatever its revision. Reads `ROBOTELOS_DATABASE_URL`, the control database. |
-| `robotelos db migrate repair --status applied\|reverted --yes VERSION` | Fixes the version table after a manual change. Runs no SQL; refuses a changed file. |
+| `robotelos-migrate repair --status applied\|reverted --yes VERSION` | Fixes the version table after a manual change. Runs no SQL; refuses a changed file. |
 
 `up`, `status` and `--dry-run` read the database address from `ROBOTELOS_DATABASE_URL`. This keeps the password out of the command line. Use `--dir` or `ROBOTELOS_MIGRATIONS_DIR` to choose another migrations folder.
 

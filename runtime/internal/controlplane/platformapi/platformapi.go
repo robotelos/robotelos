@@ -25,7 +25,6 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/audit"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/channels"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
@@ -41,6 +40,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/skills"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/voicecatalog"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // Services are the lifecycle services the API exposes.

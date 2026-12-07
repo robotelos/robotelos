@@ -526,31 +526,6 @@ func (s *Service) Rollback(ctx context.Context, actor core.Actor, in RollbackInp
 	return out, err
 }
 
-// Revoke stops an environment from serving an agent, as a new generation, keeping the history.
-func (s *Service) Revoke(ctx context.Context, actor core.Actor, agentID, environment string, expectedGeneration int64) (Deployment, error) {
-	var out Deployment
-	err := core.InTx(ctx, s.pool, actor, core.PermDeploymentsManage, func(ctx context.Context, tx pgx.Tx) error {
-		env, err := loadEnv(ctx, tx, environment)
-		if err != nil {
-			return err
-		}
-		if err := lockTarget(ctx, tx, agentID, env.id); err != nil {
-			return err
-		}
-		cur, ok, err := currentActive(ctx, tx, agentID, env.id)
-		if err != nil {
-			return fmt.Errorf("read active version: %w", err)
-		}
-		if !ok {
-			return core.Errorf(core.ErrFailedPrecondition, "nothing is deployed to %s", env.name)
-		}
-		v := versionRow{versionID: cur.VersionID, releaseID: cur.ReleaseID, digest: cur.Digest, number: cur.VersionNumber}
-		out, err = activate(ctx, tx, actor, activation{agentID: agentID, env: env, version: v, kind: "revoke", expected: expectedGeneration, state: "REVOKED"})
-		return err
-	})
-	return out, err
-}
-
 // GetActive returns what an environment serves for an agent.
 func (s *Service) GetActive(ctx context.Context, actor core.Actor, agentID, environment string) (Active, error) {
 	var a Active

@@ -47,13 +47,13 @@ Code paths below are repository-relative. "Unverified" means not read or not run
 | API client with an IdP token | Bearer token verified against the provider | `runtime/internal/controlplane/bearerauth/bearerauth.go` |
 | API client with a Control API token | Signed by the control plane; lifetime 5 minutes, a verifier accepts up to 10 plus 5 s leeway; carries account, role, scopes | `runtime/internal/controlplane/apiaccess/apiaccess.go:36-42` |
 | Conversation client | Conversation token for the gateway, 5 minutes | `runtime/internal/controlplane/conversationaccess/issuer.go:23` |
-| Engine calling the Control API for a person | Signed delegation assertion per attempt (account, subject, run, operation, scopes, command id), at most 2 minutes | `runtime/internal/controlplane/delegation/delegation.go:41,62-66`; [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) |
+| Engine calling the Control API for a person | Signed delegation assertion per attempt (account, subject, run, operation, scopes, command id), at most 2 minutes | `runtime/internal/domain/delegation/delegation.go:41,62-66`; [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) |
 | Fleet agent | mTLS, client certificate required | `runtime/internal/controlplane/server/fleets.go:126-145` |
 | Person entering a secret | One-time link; only its hash is stored | `runtime/internal/controlplane/secretintake/secretintake.go:119-126,210-228` |
 | Voice worker | HS256 grant, 2 minutes by default, single use through a replay store that is process-local by default. No non-test importer of the package was found: built, not wired | `voice/agent/grant/grant.go:97-165` |
 | Service account, API key | None found. ADR 0007 decision 7 (Proposed) says Robotelos would issue them | |
 
-The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apiidentity/principal.go`).
+The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentity/principal.go`).
 
 ### 1.2 Authorization as built
 
@@ -68,13 +68,13 @@ The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apii
 | Platform admin | `SECURITY DEFINER` functions, EXECUTE granted to `robotelos_control` only; the admin set is checked in Go | `db/control/migrations/20261124110000_platform_accounts.sql:8-54`; `runtime/internal/controlplane/platformadmin/platformadmin.go:21-33` |
 | Gateway | Only a joined participant sends (an invitee may only answer the invitation) or reads; unknown otherwise; removal ends subscriptions; a session ends at token expiry plus a grace | `protocol/server/commands.go:155-160`, `session.go:160-166`, `feed.go:245-247`, `expiry.go:15-34` |
 | Approvals | Responders fixed when raised; the answer must match the request digest, version and expiry | `protocol/server/approvals.go:25-50,166-192` |
-| Engine obligations | Responder, version and expiry checked; no membership re-check (the data plane has no membership tables, ADR 0013) | `runtime/internal/engine/obligation.go:108-123` |
-| Capability policy | `taskplanner.Policy.Authorize(account, key)`, asked at plan admission, replan admission and catalog filtering. The only product implementation allows everything | `runtime/internal/planning/taskplanner/plan.go:95-97,158-180`; `runtime/internal/engine/planning.go:109,137,170-188`, `replan.go:350`; `runtime/internal/dataplane/engine_role.go:199-207` |
-| Dispatch | A fenced transaction moves the Operation to `DISPATCHING`; no policy is asked there | `runtime/internal/engine/engine.go:771-795` |
-| Agent authoring | Delegated call; the Control API checks membership live; a refusal on a retry is `UNKNOWN` | `runtime/internal/capabilities/agentauthoring/provider.go:143-160,230-250` |
+| Engine obligations | Responder, version and expiry checked; no membership re-check (the data plane has no membership tables, ADR 0013) | `runtime/dataplane/engine/obligation.go:108-123` |
+| Capability policy | `taskplanner.Policy.Authorize(account, key)`, asked at plan admission, replan admission and catalog filtering. The only product implementation allows everything | `runtime/dataplane/planning/taskplanner/plan.go:95-97,158-180`; `runtime/dataplane/engine/planning.go:109,137,170-188`, `replan.go:350`; `runtime/dataplane/engine_role.go:199-207` |
+| Dispatch | A fenced transaction moves the Operation to `DISPATCHING`; no policy is asked there | `runtime/dataplane/engine/engine.go:771-795` |
+| Agent authoring | Delegated call; the Control API checks membership live; a refusal on a retry is `UNKNOWN` | `runtime/dataplane/capabilities/agentauthoring/provider.go:143-160,230-250` |
 | MCP outbound (control plane) | The account's binding credential, opened per call; egress guard; a tool not marked read-only needs `confirm` in a test call | `runtime/internal/controlplane/mcpservers/bindings.go:378-396`, `mcpservers.go:732,866-868`; `runtime/internal/mcpclient/guard.go:86-141` |
 | MCP inbound | Scopes `mcp:read`, `mcp:write` decide which tools a client may call; the Control API still decides what the person may do | `runtime/internal/mcpapi/mcpapi.go:328-353` |
-| Model credential | Read from the environment | `runtime/internal/models/config.go` (Azure block, about line 115). Other run-time handling unverified |
+| Model credential | Read from the environment | `runtime/dataplane/models/config.go` (Azure block, about line 115). Other run-time handling unverified |
 | Control audit | `audit_events` table in the control database | `db/control/migrations/20261117100001_control_plane_resources.sql:805` |
 
 ### 1.3 The two strategies are separate paths
@@ -84,7 +84,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apii
 | Unit of authority | Semantic capability id | MCP tool pinned in the release (`tools[]`) |
 | Policy question (ADR 0020 decision 10) | Capability ids | The reserved key `mcp`, one answer for all MCP tools of the account |
 | On this branch | Runs; policy is allow-all | Does not run: the fleet agent refuses the strategy (`fleet/agent.go:367-372`) |
-| Elsewhere | | Being built on the local branch `feat/react-m1` (read at `7945f856`): a tool request not in the release is settled as failed (`runtime/internal/react/next.go`); no call of `Authorize` with `mcp` was found. Its dispatch, approvals and credentials are **unverified** |
+| Elsewhere | | Being built on the local branch `feat/react-m1` (read at `7945f856`): a tool request not in the release is settled as failed (`runtime/dataplane/react/next.go`); no call of `Authorize` with `mcp` was found. Its dispatch, approvals and credentials are **unverified** |
 
 ## 2. Gap analysis
 
@@ -95,7 +95,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/controlplane/apii
 | G3 | The release capability list (ADR 0019 decision 2) is not built | Confirmed (ADR: Implemented no) | No per-agent upper bound |
 | G4 | No task-scoped grant. A run carries the subject (`Request.Origin.Subject`, `engine/engine.go:710`), no actor chain | Confirmed for the fields read | Nothing to attenuate or revoke per task |
 | G5 | Data-plane effects (not through the Control API) have no check of the invoking user's current permission | Confirmed by design of ADR 0013 | A removed member's running work continues |
-| G6 | `SubmitAnswer` and `CancelWait` take no principal; any joined member whose message reaches the agent can answer or close another person's open question | Open question; possibly against ADR 0029 decision 8 | `engine/waits.go:96-144`; `runtime/internal/goalagent/agent.go:350,366,535` |
+| G6 | `SubmitAnswer` and `CancelWait` take no principal; any joined member whose message reaches the agent can answer or close another person's open question | Open question; possibly against ADR 0029 decision 8 | `engine/waits.go:96-144`; `runtime/dataplane/goalagent/agent.go:350,366,535` |
 | G7 | A responder removed from the account or conversation between recording and applying an answer keeps the answer | Open question | `engine/obligation.go:108-123` |
 | G8 | Conversation and API tokens cannot be revoked before expiry (no revocation list found) | By design, bounded | Lag up to token lifetime plus grace |
 | G9 | `SECURITY DEFINER` platform functions trust the caller; the admin check is in Go only | Defence-in-depth gap, not a tenant isolation defect | A bug or injection in a `robotelos_control` path reads across accounts |
