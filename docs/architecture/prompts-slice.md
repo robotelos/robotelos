@@ -54,10 +54,12 @@ and `prompt_versions(id, prompt_id, account_id, version, content, args jsonb, me
 
 ## MCP and CLI
 
-Seven tools (`list_prompts`, `get_prompt`, `list_prompt_versions`, `create_prompt`, `update_prompt`, `duplicate_prompt`, `delete_prompt`) and seven commands (`robotelos prompt list|show|versions|create|update|duplicate|delete`). `update` and `delete` read the prompt first and build the change on that version unless
+Seven tools (`list_prompts`, `get_prompt`, `list_prompt_versions`, `create_prompt`, `update_prompt`, `duplicate_prompt`, `delete_prompt`) and, in the CLI, `robotelos prompt list|show|versions|duplicate|delete` plus `robotelos apply -f prompt.yaml` for create and update (`prompt create` and `prompt update` were removed in issue #184). `delete` reads the prompt first and builds the change on that version unless
 `expected_version` (`--expected-version`) or `force` (`--force`) is given. Prompts have no credential, and a test walks the input schemas of the tools for anything that looks like one.
 
-TARGET (2026-11-26, not built): `Prompt` becomes an `apply` kind that replaces `prompt create` and `prompt update`, and renaming, described in this document, goes (names become immutable); see [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md).
+`apply -f` (2026-12-06, issue #184, MA-DECL-02): a file `apiVersion: robotelos.io/v1`, `kind: Prompt`, `metadata: {name, scope (team or personal, optional), generation (optional)}` and a `spec` with camelCase keys (`description`, `type`, `content`, `args`, `messages`, `features`, `outputMode`, `outputSchema`, `outputEnum`, `outputExamples`, `outputStrict`). The prompt is found by its exact name, matched in the CLI over `ListPrompts` (the list matches by substring). Found in both scopes and the file names no scope: refused, set `metadata.scope`. With a scope, the other scope's prompt of the same name is a separate prompt. A stored prompt is never moved between scopes. The file wins: everything the file leaves out takes the default of a new prompt. `metadata.generation`, when set, must equal the stored version, else nothing is written. The output is one line: `prompt/NAME created version N`, `prompt/NAME unchanged version N`, or `prompt/NAME changed: was version N (updated_at T), now version M`, followed by `warning:` lines of the contract check. This is verified by reading `runtime/app/cli/promptapply.go`, not by a test run for this document.
+
+**Known gap until MA-DECL-22:** the CLI cannot rename a prompt. `apply` finds the prompt by name and never sends a new name, and `prompt update --name` is gone. The API still allows a rename (`PUT` with a new `name` in the spec); names become immutable in the TARGET of [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md), which removes the rename from the API as well.
 
 ## Decided by the owner (2026-11-18)
 
