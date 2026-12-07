@@ -23,6 +23,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `success_criteria` | yes | At least one check. |
 | `expected_effects` | no | What the provider's own record must show was done. |
 | `stop_conditions` | yes | `max_turns` and `max_seconds`, both above 0. `quiet_ms` is optional. |
+| `end` | no | `"on_goal"` ends the run early. Needs a `user` block and a goal that can be read: an expected effect with a count or `min` above 0, or a required `state_equals` check. Absent: the run goes to its limits. See [End a run when its goal is met](#end-a-run-when-its-goal-is-met). |
 | `user` | no | A simulated user in place of `branches`. |
 
 Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `runtime/internal/evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
@@ -67,6 +68,18 @@ The counters named by `state_equals` come from the target's inspection. The ship
 
 ### Effects
 
+
+### End a run when its goal is met
+
+By default a run with a `user` block goes on until the person is done or a limit is reached. With `"end": "on_goal"` it stops earlier, with the stop reason `goal_reached`, once the goal holds and the agent has answered again.
+
+- The goal here is not the spec's `goal` text. Only two things count: every `expected_effects` entry holds against the provider's record (the same comparison as the final grading, without its settle time), and every required `state_equals` criterion that applies to the profile holds. `expected_agent_drafts` and judged criteria are not part of it.
+- The reply that first shows the goal never ends the run. The run stops at the next reply with text, if the goal still holds then. If it no longer holds (a second booking, for example), the run goes on.
+- `user_repeats`, `agent_repeats` and a technical error win over `goal_reached`. If `max_turns` or `max_seconds` is reached before another reply, the stop stays as it is and the run is `INCOMPLETE`.
+- A failed read of the provider or the inspection during the run is a technical error.
+- The final grading is unchanged and reads the settled record, but an early stop no longer sees over-counts that a later turn would have caused.
+
+Without `end`, the run goes to its limits, as before.
 `expected_effects` names a `capability` and either an exact `count` or a window with `min` and `max`, and optionally the `input` the provider must have stored. The runner reads the provider's record with `--effects-url`. Conversation text cannot satisfy it.
 
 ### A user block

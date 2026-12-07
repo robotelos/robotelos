@@ -859,6 +859,11 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 	if s.User != nil {
 		rules = evals.NewStopRules(s.Stop)
 	}
+	var goal *goalCheck
+	var watch goalWatch
+	if rules != nil {
+		goal = newGoalCheck(s, t, o.Profile, conv.ID(), beforeEffects)
+	}
 	var unrunnable string
 turns:
 	// With rules the user is asked once more after the last turn allowed: it may be done.
@@ -993,6 +998,19 @@ turns:
 			if !rest.rested {
 				stop = evals.StopMaxSeconds // work was still under way when the time of the run ended
 				break
+			}
+			if goal != nil {
+				gctx, stopGoal := context.WithDeadline(ctx, timeUp)
+				ends, err := watch.after(reply, func() (bool, error) { return goal.holds(gctx) })
+				stopGoal()
+				if err != nil {
+					res.Transcript = tr
+					return fail("%v", err)
+				}
+				if ends {
+					stop = evals.StopGoalReached
+					break
+				}
 			}
 		}
 		if len(out.findings) > 0 {
