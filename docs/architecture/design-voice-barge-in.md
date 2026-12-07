@@ -216,7 +216,7 @@ Committed messages are shared with text clients, so they are never shortened. A 
   and for the model note. Repeats with the same `command_id` are idempotent.
 - `ObligationContent.question_event_id` names the question message of a choice.
 - Inverted bind rule: a spoken answer binds only if a marker from the same sender with `played_ms > 0` exists for the question.
-  The gateway writes a marker for every choice question, also when fully played (the bind rule needs it; the markers for other messages are a pending recommendation). A tap and a typed answer bind without one.
+  The gateway writes a marker for every choice question, also when fully played (the bind rule needs it; markers for other messages follow ADR 0038 M6, decided 2026-12-07). A tap and a typed answer bind without one.
 - Re-ask: the same obligation raised again with a bumped version. An answer to the old version is `STALE`. `superseded` keeps its
   meaning of the proposal, section 14.
 - Order at the gateway: marker first, then the person's utterance, on one connection. If the marker send fails, the utterance is
