@@ -227,6 +227,7 @@ func (s *grpcService) ReportUsage(ctx context.Context, r *fleetv1.ReportUsageReq
 			Attempt: int(x.GetAttempt()), AgentID: x.GetAgentId(), MemberID: x.GetMemberId(), Provider: x.GetProvider(), Model: x.GetModel(),
 			InputTokens: x.GetInputTokens(), OutputTokens: x.GetOutputTokens(), CachedInputTokens: x.GetCachedInputTokens(),
 			ReasoningTokens: x.GetReasoningTokens(), TrafficClass: x.GetTrafficClass(), Status: x.GetStatus(), Environment: x.GetEnvironment(),
+			VoiceSeconds: x.GetVoiceSeconds(),
 		})
 	}
 	committed, refused, err := s.c.ReportUsage(ctx, identityOf(ctx).ID, r.GetEpoch(), r.GetSeq(), rows)

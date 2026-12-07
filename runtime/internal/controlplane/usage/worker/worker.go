@@ -206,24 +206,30 @@ func (w *Worker) Definitions(ctx context.Context) error {
 	if err := w.meter.EnsureFeature(ctx, usage.CreditFeature); err != nil {
 		return fmt.Errorf("ensure the credit feature: %w", err)
 	}
-	w.checkDrift(ctx)
+	if err := w.meter.EnsureMeter(ctx, usage.VoiceMeter); err != nil {
+		return fmt.Errorf("ensure the voice meter: %w", err)
+	}
+	if err := w.meter.EnsureFeature(ctx, usage.VoiceFeature); err != nil {
+		return fmt.Errorf("ensure the voice feature: %w", err)
+	}
+	w.checkDrift(ctx, usage.CreditMeter)
+	w.checkDrift(ctx, usage.VoiceMeter)
 	return nil
 }
 
 // checkDrift compares the meter as the meter holds it with the definition in code, and reports a difference. It changes nothing: an
 // operator may have changed the meter on purpose, and a meter's aggregation cannot be changed without losing its history.
-func (w *Worker) checkDrift(ctx context.Context) {
-	got, err := w.meter.Definition(ctx, usage.CreditMeter.Slug)
+func (w *Worker) checkDrift(ctx context.Context, want usage.MeterDef) {
+	got, err := w.meter.Definition(ctx, want.Slug)
 	if err != nil {
-		w.logger.Warn("usage: the credit meter could not be read for the drift check", "error", err)
+		w.logger.Warn("usage: a meter could not be read for the drift check", "meter", want.Slug, "error", err)
 		return
 	}
-	want := usage.CreditMeter
 	if got.EventType == want.EventType && got.ValueProperty == want.ValueProperty && maps.Equal(got.GroupBy, want.GroupBy) {
 		return
 	}
 	driftCount.Add(ctx, 1)
-	w.logger.Error("usage: the credit meter differs from its definition in code; nothing was changed",
+	w.logger.Error("usage: a meter differs from its definition in code; nothing was changed", "meter", want.Slug,
 		"event_type", got.EventType, "value_property", got.ValueProperty, "group_by", got.GroupBy)
 }
 
@@ -285,7 +291,7 @@ const environmentUnknown = "unknown"
 type inboxRow struct {
 	key, account, member, provider, model, class, status, agent, conversation, turn, environment, fleet string
 	at                                                                                                  time.Time
-	input, output, cached, reasoning                                                                    int64
+	input, output, cached, reasoning, voiceSeconds                                                      int64
 	attempt                                                                                             int
 }
 
@@ -304,7 +310,7 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 	}
 	rs, err := tx.Query(ctx, `SELECT i.source_key, i.account_id::text, i.member_id, i.provider, i.model, i.traffic_class, i.status, i.agent_id, i.conversation_id, i.turn_id,
 			i.occurred_at, i.input_tokens, i.output_tokens, i.cached_input_tokens, i.reasoning_tokens, i.attempt,
-			i.environment, f.name
+			i.environment, f.name, i.voice_seconds
 		FROM usage_inbox i JOIN fleets f ON f.id = i.fleet_id JOIN usage_customers c ON c.account_id = i.account_id AND c.state = 'ready'
 		WHERE i.forwarded_at IS NULL AND i.rejections < $3 AND i.next_attempt_at <= $1
 		ORDER BY i.next_attempt_at, i.received_at LIMIT $2 FOR UPDATE OF i SKIP LOCKED`, w.now(), w.batch, MaxRejections)
@@ -315,7 +321,7 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 	for rs.Next() {
 		var r inboxRow
 		if err := rs.Scan(&r.key, &r.account, &r.member, &r.provider, &r.model, &r.class, &r.status, &r.agent, &r.conversation, &r.turn,
-			&r.at, &r.input, &r.output, &r.cached, &r.reasoning, &r.attempt, &r.environment, &r.fleet); err != nil {
+			&r.at, &r.input, &r.output, &r.cached, &r.reasoning, &r.attempt, &r.environment, &r.fleet, &r.voiceSeconds); err != nil {
 			rs.Close()
 			return 0, err
 		}
@@ -334,6 +340,12 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 		held   = map[string]string{} // source key -> why it cannot be rated
 	)
 	for _, r := range claimed {
+		if r.voiceSeconds > 0 {
+			// A voice call is not rated: its minutes are the quantity a plan prices.
+			events = append(events, voiceEvent(r))
+			sent = append(sent, r.key)
+			continue
+		}
 		credits, err := catalog.Credits(r.provider, r.model, r.status, r.input, r.output, r.reasoning)
 		if err != nil {
 			held[r.key] = err.Error()
@@ -541,4 +553,16 @@ func truncate(s string) string {
 		return s[:500]
 	}
 	return s
+}
+
+// voiceEvent is the event of a finished voice call: its length in minutes, and the seconds it was counted from.
+func voiceEvent(r inboxRow) usage.Event {
+	environment := r.environment
+	if environment == "" {
+		environment = environmentUnknown
+	}
+	return usage.Event{ID: r.key, Type: usage.EventTypeVoice, Subject: usage.SubjectKey(r.account), Time: r.at.UTC(), Data: map[string]any{
+		"minutes": float64(r.voiceSeconds) / 60, "seconds": r.voiceSeconds, "member": r.member, "agent": r.agent,
+		"environment": environment, "fleet": r.fleet,
+	}}
 }

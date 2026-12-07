@@ -254,6 +254,7 @@ func (g *GRPCControl) ReportUsage(ctx context.Context, epoch string, seq int64, 
 			ConversationId: r.ConversationID, TurnId: r.TurnID, Attempt: int32(r.Attempt), AgentId: r.AgentID, MemberId: r.MemberID,
 			Provider: r.Provider, Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 			CachedInputTokens: r.CachedInputTokens, ReasoningTokens: r.ReasoningTokens, TrafficClass: r.TrafficClass, Status: r.Status, Environment: r.Environment,
+			VoiceSeconds: r.VoiceSeconds,
 		})
 	}
 	resp, err := g.client.ReportUsage(ctx, req)

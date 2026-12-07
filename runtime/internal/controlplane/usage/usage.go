@@ -18,6 +18,9 @@ const (
 	EventSource    = metering.EventSource
 	MeterCredit    = metering.MeterCredit
 	FeatureCredits = metering.FeatureCredits
+	EventTypeVoice = metering.EventTypeVoice
+	MeterVoice     = metering.MeterVoice
+	FeatureVoice   = metering.FeatureVoice
 )
 
 type (
@@ -39,6 +42,8 @@ var (
 
 	CreditMeter   = metering.CreditMeter
 	CreditFeature = metering.CreditFeature
+	VoiceMeter    = metering.VoiceMeter
+	VoiceFeature  = metering.VoiceFeature
 )
 
 // SubjectKey and CustomerKey are the keys of an account's subject and customer.

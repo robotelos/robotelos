@@ -30,6 +30,7 @@ type Meter struct {
 	Ingested        []metering.Event // the events that counted, in order
 	defs            map[string]metering.MeterDef
 	counted         map[string][]metering.Event // customer key -> the events that counted for it
+	countedVoice    map[string][]metering.Event // customer key -> the voice events that counted for it
 	nextID          int
 }
 
@@ -238,7 +239,12 @@ func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (meteri
 }
 
 // Query implements metering.Meter. It sums the events that counted for the subject's customer, whatever their time.
-func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy []string) ([]metering.Slice, error) {
+func (m *Meter) Query(ctx context.Context, subject string, from, to time.Time, groupBy []string) ([]metering.Slice, error) {
+	return m.QueryMeter(ctx, metering.MeterCredit, subject, from, to, groupBy)
+}
+
+// QueryMeter implements metering.Meter. The voice meter sums the minutes of the voice events that counted; the credit meter the credits.
+func (m *Meter) QueryMeter(_ context.Context, slug, subject string, _, _ time.Time, groupBy []string) ([]metering.Slice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Query"); err != nil {
@@ -248,9 +254,13 @@ func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy
 	if !ok {
 		return nil, metering.ErrNotFound
 	}
+	events, field := m.counted[key], "credits"
+	if slug == metering.MeterVoice {
+		events, field = m.countedVoice[key], "minutes"
+	}
 	index := map[string]int{}
 	var out []metering.Slice
-	for _, e := range m.counted[key] {
+	for _, e := range events {
 		group := map[string]string{}
 		var ib strings.Builder
 		for _, g := range groupBy {
@@ -259,13 +269,19 @@ func (m *Meter) Query(_ context.Context, subject string, _, _ time.Time, groupBy
 			ib.WriteString("\x00" + v)
 		}
 		id := ib.String()
-		credits, _ := e.Data["credits"].(int64)
+		var value float64
+		switch v := e.Data[field].(type) {
+		case int64:
+			value = float64(v)
+		case float64:
+			value = v
+		}
 		if i, ok := index[id]; ok {
-			out[i].Value += float64(credits)
+			out[i].Value += value
 			continue
 		}
 		index[id] = len(out)
-		out = append(out, metering.Slice{Group: group, Value: float64(credits)})
+		out = append(out, metering.Slice{Group: group, Value: value})
 	}
 	return out, nil
 }
@@ -291,6 +307,13 @@ func (m *Meter) Ingest(_ context.Context, events []metering.Event) error {
 		key, ok := m.subjects[e.Subject]
 		if !ok {
 			continue // accepted, attributed to nobody
+		}
+		if e.Type == metering.EventTypeVoice {
+			if m.countedVoice == nil {
+				m.countedVoice = map[string][]metering.Event{}
+			}
+			m.countedVoice[key] = append(m.countedVoice[key], e)
+			continue
 		}
 		if credits, ok := e.Data["credits"].(int64); ok {
 			m.customers[key].used[metering.FeatureCredits] += float64(credits)

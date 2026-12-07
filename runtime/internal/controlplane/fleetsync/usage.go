@@ -64,15 +64,15 @@ func (c *Coordinator) ReportUsage(ctx context.Context, fleetID, epoch string, se
 		for _, r := range rows {
 			account, err := uuid.Parse(r.AccountID)
 			if err != nil || r.SourceKey == "" || r.Provider == "" || r.Model == "" || !usageClasses[r.TrafficClass] || !usageStatuses[r.Status] || !usageEnvironments[r.Environment] ||
-				r.InputTokens < 0 || r.OutputTokens < 0 || r.CachedInputTokens < 0 || r.ReasoningTokens < 0 || r.Attempt < 0 || !granted[account] {
+				r.InputTokens < 0 || r.OutputTokens < 0 || r.CachedInputTokens < 0 || r.ReasoningTokens < 0 || r.Attempt < 0 || !validVoice(r) || !granted[account] {
 				refusedKeys = append(refusedKeys, r.SourceKey)
 				continue
 			}
 			batch.Queue(`INSERT INTO usage_inbox (source_key, account_id, fleet_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id,
-					provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT DO NOTHING`,
+					provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment, voice_seconds)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) ON CONFLICT DO NOTHING`,
 				r.SourceKey, account, fleetID, r.OccurredAt, r.ConversationID, r.TurnID, r.Attempt, r.AgentID, r.MemberID,
-				r.Provider, r.Model, r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment)
+				r.Provider, r.Model, r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment, r.VoiceSeconds)
 			keys = append(keys, r.SourceKey)
 		}
 		results := tx.SendBatch(ctx, batch)
@@ -182,4 +182,12 @@ func recordBatchNumber(ctx context.Context, tx pgx.Tx, fleetID, epoch string, se
 		}
 	}
 	return gap, nil
+}
+
+// validVoice says whether the seconds of a row make sense: never negative, and a voice call carries no tokens.
+func validVoice(r fleet.UsageRow) bool {
+	if r.VoiceSeconds < 0 {
+		return false
+	}
+	return r.VoiceSeconds == 0 || r.InputTokens+r.OutputTokens+r.CachedInputTokens+r.ReasoningTokens == 0
 }

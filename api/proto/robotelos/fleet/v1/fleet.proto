@@ -206,6 +206,8 @@ message UsageRow {
   string status = 16;
   // environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
   string environment = 17;
+  // voice_seconds is the length of a finished voice call. A row with seconds is a voice call and carries no tokens.
+  int64 voice_seconds = 18;
 }
 message ReportUsageRequest {
   repeated UsageRow rows = 1;

@@ -553,3 +553,31 @@ func TestThePublishedTimeComesFromTheDatabaseWhenAskedTo(t *testing.T) {
 		t.Fatalf("%d meta rows, want 1", n)
 	}
 }
+
+// A voice call is sent as an event of its own with its minutes and no credits: it is not rated, and it counts on the voice
+// meter and never on the credits.
+func TestAVoiceCallIsForwardedAsMinutesAndNotRated(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	if err := f.w.Once(ctx); err != nil { // provisions the customer
+		t.Fatal(err)
+	}
+	f.s.Env.Exec(`INSERT INTO usage_inbox (source_key, account_id, fleet_id, occurred_at, provider, model, traffic_class, status, voice_seconds, environment, received_at, next_attempt_at)
+		VALUES ('call/1', $1, $2, $3, 'robotelos', 'voice-call', 'live', 'ok', 150, 'prod', $3, $3)`, f.tn.Account.ID, f.fleetID, f.now)
+	if err := f.w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.meter.Ingested) != 1 {
+		t.Fatalf("%d events reached the meter, want the one voice call", len(f.meter.Ingested))
+	}
+	e := f.meter.Ingested[0]
+	if e.Type != usage.EventTypeVoice || e.ID != "call/1" || e.Data["minutes"] != 2.5 || e.Data["seconds"] != int64(150) || e.Data["environment"] != "prod" {
+		t.Fatalf("event %+v, want a voice call of 2.5 minutes in prod", e)
+	}
+	if _, ok := e.Data["credits"]; ok {
+		t.Fatal("a voice call was rated into credits")
+	}
+	if n := platformtest.Value[int64](f.s.Env, `SELECT count(*) FROM usage_inbox WHERE source_key = 'call/1' AND forwarded_at IS NOT NULL`); n != 1 {
+		t.Fatal("the voice call was not marked forwarded")
+	}
+}

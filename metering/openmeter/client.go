@@ -122,7 +122,7 @@ func (c *Client) Ingest(ctx context.Context, events []metering.Event) error {
 	batch := make([]map[string]any, len(events))
 	for i, e := range events {
 		batch[i] = map[string]any{
-			"specversion": "1.0", "id": e.ID, "source": metering.EventSource, "type": metering.EventType,
+			"specversion": "1.0", "id": e.ID, "source": metering.EventSource, "type": e.CloudEventType(),
 			"subject": e.Subject, "time": e.Time.UTC().Format(time.RFC3339Nano), "data": e.Data,
 		}
 	}
@@ -297,6 +297,11 @@ func (c *Client) Value(ctx context.Context, customerKey, featureKey string) (met
 // Query sums the meter's value of one subject between from and to, grouped by the properties. The meter answers in windows;
 // they are summed per group here.
 func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, groupBy []string) ([]metering.Slice, error) {
+	return c.QueryMeter(ctx, metering.MeterCredit, subject, from, to, groupBy)
+}
+
+// QueryMeter is Query on the meter with the given slug.
+func (c *Client) QueryMeter(ctx context.Context, slug, subject string, from, to time.Time, groupBy []string) ([]metering.Slice, error) {
 	q := url.Values{}
 	q.Set("subject", subject)
 	q.Set("from", from.UTC().Format(time.RFC3339))
@@ -310,7 +315,7 @@ func (c *Client) Query(ctx context.Context, subject string, from, to time.Time, 
 			Value   float64            `json:"value"`
 		} `json:"data"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v1/meters/"+url.PathEscape(metering.MeterCredit)+"/query?"+q.Encode(), "", nil, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v1/meters/"+url.PathEscape(slug)+"/query?"+q.Encode(), "", nil, &out); err != nil {
 		return nil, err
 	}
 	index := map[string]int{}

@@ -34,6 +34,8 @@ type UsageRow struct {
 	TrafficClass      string
 	Status            string
 	Environment       string
+	// VoiceSeconds is the length of a finished voice call; such a row carries no tokens.
+	VoiceSeconds int64
 }
 
 // UsageSource is where the rows wait: the data database. A row is marked reported one by one after the control plane

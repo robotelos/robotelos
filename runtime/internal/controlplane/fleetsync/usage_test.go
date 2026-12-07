@@ -135,3 +135,24 @@ func TestAFleetReadsTheLimitStateOfItsOwnAccountsOnly(t *testing.T) {
 		t.Fatalf("limits %+v, want only the served account's", got.Limits)
 	}
 }
+
+func TestAVoiceCallIsStoredWithItsSecondsAndAMalformedOneIsRefused(t *testing.T) {
+	s, tn, fleetID, _, _ := sequencedFixture(t)
+	call := usageRow(tn.Account.ID, "call/1")
+	call.Provider, call.Model, call.InputTokens, call.OutputTokens, call.TurnID, call.Attempt = "robotelos", "voice-call", 0, 0, "", 0
+	call.VoiceSeconds = 125
+	withTokens := call
+	withTokens.SourceKey, withTokens.InputTokens = "call/2", 3
+	negative := call
+	negative.SourceKey, negative.VoiceSeconds = "call/3", -1
+	committed, refused, err := s.Coordinator.ReportUsage(s.Env.Ctx(), fleetID, "e1", 1, []fleet.UsageRow{call, withTokens, negative})
+	if err != nil || !slices.Equal(committed, []string{"call/1"}) || !slices.Equal(refused, []string{"call/2", "call/3"}) {
+		t.Fatalf("committed %v, refused %v, err %v; want the well formed call stored and the other two refused", committed, refused, err)
+	}
+	if got := platformtest.Value[int64](s.Env, `SELECT voice_seconds FROM usage_inbox WHERE source_key = 'call/1'`); got != 125 {
+		t.Fatalf("voice_seconds %d, want 125", got)
+	}
+	if got := platformtest.Value[int64](s.Env, `SELECT voice_seconds FROM usage_inbox WHERE source_key = 'call/1' AND input_tokens = 0`); got != 125 {
+		t.Fatal("a voice call stored tokens")
+	}
+}

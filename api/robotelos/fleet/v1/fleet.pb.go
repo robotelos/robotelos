@@ -1130,7 +1130,9 @@ type UsageRow struct {
 	TrafficClass      string `protobuf:"bytes,15,opt,name=traffic_class,json=trafficClass,proto3" json:"traffic_class,omitempty"`
 	Status            string `protobuf:"bytes,16,opt,name=status,proto3" json:"status,omitempty"`
 	// environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
-	Environment   string `protobuf:"bytes,17,opt,name=environment,proto3" json:"environment,omitempty"`
+	Environment string `protobuf:"bytes,17,opt,name=environment,proto3" json:"environment,omitempty"`
+	// voice_seconds is the length of a finished voice call. A row with seconds is a voice call and carries no tokens.
+	VoiceSeconds  int64 `protobuf:"varint,18,opt,name=voice_seconds,json=voiceSeconds,proto3" json:"voice_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1282,6 +1284,13 @@ func (x *UsageRow) GetEnvironment() string {
 		return x.Environment
 	}
 	return ""
+}
+
+func (x *UsageRow) GetVoiceSeconds() int64 {
+	if x != nil {
+		return x.VoiceSeconds
+	}
+	return 0
 }
 
 type ReportUsageRequest struct {
@@ -2305,7 +2314,7 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x03R\x03seq\"2\n" +
 	"\x13ReportPoolsResponse\x12\x1b\n" +
-	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\xb1\x04\n" +
+	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\xd6\x04\n" +
 	"\bUsageRow\x12\x1d\n" +
 	"\n" +
 	"source_key\x18\x01 \x01(\tR\tsourceKey\x12\x1d\n" +
@@ -2327,7 +2336,8 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x10reasoning_tokens\x18\x0e \x01(\x03R\x0freasoningTokens\x12#\n" +
 	"\rtraffic_class\x18\x0f \x01(\tR\ftrafficClass\x12\x16\n" +
 	"\x06status\x18\x10 \x01(\tR\x06status\x12 \n" +
-	"\venvironment\x18\x11 \x01(\tR\venvironment\"n\n" +
+	"\venvironment\x18\x11 \x01(\tR\venvironment\x12#\n" +
+	"\rvoice_seconds\x18\x12 \x01(\x03R\fvoiceSeconds\"n\n" +
 	"\x12ReportUsageRequest\x120\n" +
 	"\x04rows\x18\x01 \x03(\v2\x1c.robotelos.fleet.v1.UsageRowR\x04rows\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +

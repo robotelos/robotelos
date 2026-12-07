@@ -97,3 +97,24 @@ func TestTheCreditMeterAndFeatureAgreeWithEachOther(t *testing.T) {
 		}
 	}
 }
+
+func TestTheVoiceMeterAndFeatureAgreeWithEachOtherAndSumMinutes(t *testing.T) {
+	if metering.VoiceFeature.MeterSlug != metering.VoiceMeter.Slug || metering.VoiceFeature.Key != metering.FeatureVoice {
+		t.Fatalf("feature %+v does not measure meter %+v", metering.VoiceFeature, metering.VoiceMeter)
+	}
+	if metering.VoiceMeter.EventType != metering.EventTypeVoice || metering.VoiceMeter.ValueProperty != "$.minutes" {
+		t.Fatalf("meter = %+v", metering.VoiceMeter)
+	}
+	if metering.EventTypeVoice == metering.EventType || metering.MeterVoice == metering.MeterCredit {
+		t.Fatal("a voice call must not share the event type or the meter of a model call")
+	}
+}
+
+func TestAnEventIsAModelCallUnlessItSaysOtherwise(t *testing.T) {
+	if got := (metering.Event{}).CloudEventType(); got != metering.EventType {
+		t.Errorf("an event without a type is %q, want the model call", got)
+	}
+	if got := (metering.Event{Type: metering.EventTypeVoice}).CloudEventType(); got != metering.EventTypeVoice {
+		t.Errorf("a voice event is %q", got)
+	}
+}

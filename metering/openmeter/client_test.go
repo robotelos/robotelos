@@ -242,3 +242,32 @@ func TestAGrantOnAnEntitlementThatAPlanManagesIsStatedAsSuch(t *testing.T) {
 		t.Errorf("VoidGrant = %v, want ErrManagedByPlan", err)
 	}
 }
+
+func TestAVoiceEventIsSentWithItsOwnTypeAndAModelCallKeepsTheDefault(t *testing.T) {
+	c, calls := server(t, map[string][]answer{"POST /api/v1/events": {{204, ""}}})
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	err := c.Ingest(context.Background(), []metering.Event{
+		{ID: "call/1", Type: metering.EventTypeVoice, Subject: "acct:a", Time: at, Data: map[string]any{"minutes": 2.5}},
+		{ID: "t/1/1", Subject: "acct:a", Time: at, Data: map[string]any{"credits": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch []map[string]any
+	if err := json.Unmarshal((*calls)[0].body, &batch); err != nil || len(batch) != 2 {
+		t.Fatalf("body %s: %v", (*calls)[0].body, err)
+	}
+	if batch[0]["type"] != metering.EventTypeVoice || batch[1]["type"] != metering.EventType {
+		t.Errorf("types %v and %v, want the voice type and the model call type", batch[0]["type"], batch[1]["type"])
+	}
+}
+
+func TestQueryMeterAsksTheMeterOfTheSlug(t *testing.T) {
+	c, _ := server(t, map[string][]answer{
+		"GET /api/v1/meters/voice_minutes/query": {{200, `{"data":[{"groupBy":{"environment":"prod"},"value":12.5},{"groupBy":{"environment":"prod"},"value":0.5}]}`}},
+	})
+	got, err := c.QueryMeter(context.Background(), metering.MeterVoice, "acct:a", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC), []string{"environment"})
+	if err != nil || len(got) != 1 || got[0].Value != 13 || got[0].Group["environment"] != "prod" {
+		t.Fatalf("QueryMeter = %+v, %v; want prod summed to 13", got, err)
+	}
+}

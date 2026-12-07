@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/metering"
 	"github.com/robotelos/robotelos/metering/meteringtest"
@@ -180,5 +181,31 @@ func TestMeterOfTheFakeIsSafeUnderConcurrentUse(t *testing.T) {
 	m.DropEntitlement("acct:1")
 	if _, err := m.Value(ctx, "acct:1", metering.CreditFeature.Key); !errors.Is(err, metering.ErrNotFound) {
 		t.Fatalf("value without an entitlement = %v, want not found", err)
+	}
+}
+
+func TestVoiceMinutesAreSummedOnTheirOwnMeterAndNeverTouchTheCredits(t *testing.T) {
+	ctx := context.Background()
+	m := meteringtest.NewMeter()
+	if _, err := m.EnsureCustomer(ctx, "acct:a", "A", []string{"acct:a"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	err := m.Ingest(ctx, []metering.Event{
+		{ID: "c/1", Type: metering.EventTypeVoice, Subject: "acct:a", Time: at, Data: map[string]any{"minutes": 1.5, "environment": "prod"}},
+		{ID: "c/2", Type: metering.EventTypeVoice, Subject: "acct:a", Time: at, Data: map[string]any{"minutes": 2.0, "environment": "prod"}},
+		{ID: "c/2", Type: metering.EventTypeVoice, Subject: "acct:a", Time: at, Data: map[string]any{"minutes": 2.0, "environment": "prod"}},
+		{ID: "t/1", Subject: "acct:a", Time: at, Data: map[string]any{"credits": int64(7), "environment": "prod"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	voice, err := m.QueryMeter(ctx, metering.MeterVoice, "acct:a", at, at, []string{"environment"})
+	if err != nil || len(voice) != 1 || voice[0].Value != 3.5 {
+		t.Fatalf("voice = %+v, %v; want 3.5 minutes, the duplicate counted once", voice, err)
+	}
+	credits, err := m.Query(ctx, "acct:a", at, at, []string{"environment"})
+	if err != nil || len(credits) != 1 || credits[0].Value != 7 {
+		t.Fatalf("credits = %+v, %v; want 7, untouched by the voice calls", credits, err)
 	}
 }

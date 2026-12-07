@@ -13,6 +13,11 @@ const (
 	EventType   = "robotelos.model.call"
 	EventSource = "robotelos"
 	MeterCredit = "ai_credits"
+	// EventTypeVoice, MeterVoice and FeatureVoice carry the minutes of finished voice calls (ADR 0041, slice S8). A voice call is
+	// not rated into credits: its minutes are a quantity of their own, and a plan prices them.
+	EventTypeVoice = "robotelos.voice.call"
+	MeterVoice     = "voice_minutes"
+	FeatureVoice   = "voice_minutes"
 	// FeatureCredits is the one feature of the first slice: the credits spent on model calls. The key follows the meter's pattern.
 	FeatureCredits = "ai_credits"
 )
@@ -27,7 +32,9 @@ func CustomerKey(accountID string) string { return SubjectKey(accountID) }
 // Event is one metered fact in the meter's terms (a CloudEvent). Its ID is the source key of the usage row, so sending it again
 // counts once.
 type Event struct {
-	ID      string
+	ID string
+	// Type is the CloudEvent type. Empty means a model call (EventType).
+	Type    string
 	Subject string
 	Time    time.Time
 	// Data holds the properties the meter sums or groups by: credits, the counts, provider, model, traffic class, status, member.
@@ -110,6 +117,8 @@ type Meter interface {
 	Value(ctx context.Context, customerKey, featureKey string) (Value, error)
 	// Query sums the credits of a subject between from and to, grouped by the named event properties.
 	Query(ctx context.Context, subject string, from, to time.Time, groupBy []string) ([]Slice, error)
+	// QueryMeter is Query on the meter with the given slug, for example the voice meter.
+	QueryMeter(ctx context.Context, slug, subject string, from, to time.Time, groupBy []string) ([]Slice, error)
 	Ingest(ctx context.Context, events []Event) error
 }
 
@@ -122,3 +131,19 @@ var (
 	}}
 	CreditFeature = FeatureDef{Key: FeatureCredits, Name: "AI credits", MeterSlug: MeterCredit}
 )
+
+// VoiceMeter and VoiceFeature are the definitions of the voice minutes, fixed in code. The meter sums the minutes of the events.
+var (
+	VoiceMeter = MeterDef{Slug: MeterVoice, Name: "Voice minutes", EventType: EventTypeVoice, ValueProperty: "$.minutes", GroupBy: map[string]string{
+		"environment": "$.environment", "fleet": "$.fleet", "agent": "$.agent",
+	}}
+	VoiceFeature = FeatureDef{Key: FeatureVoice, Name: "Voice minutes", MeterSlug: MeterVoice}
+)
+
+// CloudEventType returns the CloudEvent type of the event: a model call unless it says otherwise.
+func (e Event) CloudEventType() string {
+	if e.Type == "" {
+		return EventType
+	}
+	return e.Type
+}
