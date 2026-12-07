@@ -314,3 +314,23 @@ groups:
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-usage-gate-stale
+        title: The usage gate works on an old limit state
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: The data plane has not received a fresh limit state for over ten minutes, so it lets calls through that a suspension or a member budget should stop. Check the usage role and the fleet agent's sync.
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max(robotelos_usage_gate_state_age_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [600]}}]}
