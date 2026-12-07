@@ -59,6 +59,7 @@ spec:
       {{- end }}
     spec:
       automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       {{- if not .Values.gateway.externalConfig }}
       initContainers:
         - name: wait-for-database
@@ -66,9 +67,8 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           command: [sh, -c, "until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos; do sleep 1; done"]
         - name: migrate
-          image: {{ .Values.images.runtime }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [/migrate]
           env:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: owner-url}}
@@ -108,11 +108,8 @@ spec:
       {{- end }}
       containers:
         - name: gateway
-          image: {{ default .Values.images.runtime .Values.gateway.image | quote }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          {{- if not .Values.gateway.image }}
-          command: [/dataplane]
-          {{- end }}
           env:
             - {name: ROBOTELOS_DATAPLANE_ROLES, value: gateway}
             {{- if not .Values.gateway.externalConfig }}

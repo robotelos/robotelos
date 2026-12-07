@@ -231,7 +231,7 @@ If a fleet is away, the rollout stays short of *Ready* and the fleet's own line 
 - A fleet that is not running does not activate anything, and the rollout does not claim *Ready* until it does.
 - An agent that restarts with an empty cache converges to the same state and writes nothing twice.
 - A change based on a stale generation (`metadata.generation`) is refused with `Aborted`, and the data plane is unchanged.
-- Stopping an environment (a rollout with no version) needs a maintainer, and the data plane stops serving it. Applying a version again serves it as a new generation.
+- Stopping an environment (`robotelos revoke rollout AGENT ENVIRONMENT`, or `revoked: true` in the rollout) needs a maintainer, and the data plane stops serving it. The rollout keeps its version and shows `REVOKED`. Applying `revoked: false` or a version again serves it as a new generation.
 - After a rejection the same request can be made again and approved; a promotion that was already decided cannot be decided twice.
 
 ## Next steps

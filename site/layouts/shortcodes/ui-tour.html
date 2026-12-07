@@ -2,17 +2,5 @@
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
 */ -}}
-{{- /* Usage: {{< ui-tour >}}. Steps come from data/console_tour.yaml. Screenshots only; no backend. Works without JS as a list of figures. */ -}}
-{{- $t := site.Data.console_tour -}}
-{{- $js := resources.Get "js/ui-tour.js" | minify | fingerprint -}}
-<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}">
-  {{ range $i, $s := $t.steps }}
-  <figure class="ui-tour__step" data-box="{{ delimit $s.box "," }}">
-    <div class="ui-tour__shot">
-      <img src="{{ $s.image }}" alt="{{ $s.title }}" loading="{{ if eq $i 0 }}eager{{ else }}lazy{{ end }}" width="{{ $t.width }}" height="{{ $t.height }}">
-    </div>
-    <figcaption><strong>{{ $s.title }}.</strong> {{ $s.text }}</figcaption>
-  </figure>
-  {{ end }}
-</div>
-<script src="{{ $js.RelPermalink }}" defer></script>
+{{- /* Usage: {{< ui-tour >}} or {{< ui-tour end="/docs/..." label="Start building" >}} */ -}}
+{{ partial "ui-tour.html" (dict "end_url" (.Get "end") "end_label" (.Get "label")) }}

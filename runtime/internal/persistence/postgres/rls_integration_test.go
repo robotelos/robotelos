@@ -38,7 +38,7 @@ func newExecution(tenant, n string) persistence.NewExecution {
 func TestExecutionsAreSeparatedByAccount(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 
 	store, err := Open(ctx, sd.App, WithWorkerDatabaseURL(sd.Worker))
 	if err != nil {

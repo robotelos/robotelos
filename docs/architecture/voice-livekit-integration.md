@@ -269,7 +269,7 @@ Sources: vendor material (Cekura, Hamming, Coval, Retell; self-reported, no inde
 - Start small (a happy path, an interruption, a tool call), then grow; simulation misses live traffic, so replay real calls and monitor production (Cekura). Load: raise concurrency in steps, find the break, check recovery, compare latency and quality at low and peak load (Retell, Future AGI). Regression: a baseline per version, a gate on the metrics (Hamming, Coval).
 - Judges: transcript judges agree well with humans when the transcript is accurate (C3: correlations above 0.87); they miss paralinguistics (TRACE); audio judges add non-lexical signal but are opaque, costly and sometimes less stable when audio and text are combined (LALM-as-a-Judge). Calibrate against human labels before a judge gates anything.
 
-**What the eval SDK has and lacks** (`robotelos-e2e`, `runtime/internal/e2e`, `evals`)
+**What the eval SDK has and lacks** (`robotelos-e2e`, `runtime/internal/evalkit/e2e`, `evals`)
 
 | Have | Lack, by value |
 |---|---|

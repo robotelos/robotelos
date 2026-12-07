@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/migrate"
 )
 
 func TestOutputFlagAcceptsTextAndJSONOnly(t *testing.T) {
@@ -67,35 +66,6 @@ func TestContextListJSON(t *testing.T) {
 		if c.Name == "prod" && (!c.Current || c.Project != "acme" || c.Server != "https://robotelos.example.com") {
 			t.Fatalf("prod entry: %+v", c)
 		}
-	}
-}
-
-func TestMigrateStatusJSON(t *testing.T) {
-	ms := []migrate.Migration{
-		{Version: "20261113120000", Name: "20261113120000_a.sql", Checksum: "aa"},
-		{Version: "20261113120100", Name: "20261113120100_b.sql", Checksum: "bb"},
-	}
-	report := migrate.Compare(ms, map[string]string{"20261113120000": "aa", "20990101000000": "zz"})
-	var out bytes.Buffer
-	if err := writeMigrateStatusJSON(&out, report); err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Entries []struct {
-			Version string `json:"version"`
-			File    string `json:"file"`
-			State   string `json:"state"`
-		} `json:"entries"`
-		Orphans []string `json:"orphans"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, out.String())
-	}
-	if len(got.Entries) != 2 || got.Entries[0].State != "applied" || got.Entries[1].State != "pending" {
-		t.Fatalf("entries: %+v", got.Entries)
-	}
-	if len(got.Orphans) != 1 || got.Orphans[0] != "20990101000000" {
-		t.Fatalf("orphans: %v", got.Orphans)
 	}
 }
 

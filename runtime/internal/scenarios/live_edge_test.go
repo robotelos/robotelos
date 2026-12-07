@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // Edge cases of a conversation with a real model (Ollama), to find the gaps between the interpreter, the plan and the engine that a script

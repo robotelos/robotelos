@@ -9,8 +9,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 // A change of the work may keep the key of the step whose question it cancels. The new step is asked about with a question of its own,

@@ -1,0 +1,14 @@
+{{ .Page.Store.Set "hasSwaggerUI" true }}
+{{ $spec := readFile "static/openapi/controlplane.v1.json" | transform.Unmarshal }}
+<div id="swagger-ui" class="control-api-explorer"></div>
+<script>
+  window.addEventListener("load", () => {
+    window.ui = SwaggerUIBundle({
+      spec: {{ $spec }},
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      filter: true,
+      supportedSubmitMethods: []
+    });
+  });
+</script>

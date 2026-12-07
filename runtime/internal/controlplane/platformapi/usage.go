@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 )
 

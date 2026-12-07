@@ -1,6 +1,6 @@
 # Design: answers to a question about a date
 
-> Status: TARGET | 2026-11-26 | Built: re-ask with the reason; the engine composes dates (`runtime/internal/engine/dateanswer.go`, `obligation.go`, `openinputs.go`, `runtime/internal/goalagent/obligations.go`); the interpreter writes day and time (prompt `interaction-interpreter` 17). `qwen3:8b` puts a day beside a time said alone (see Measured); a day that nothing confirms is asked back (see "When a day is asked back").
+> Status: TARGET | 2026-11-26 | Built: re-ask with the reason; the engine composes dates (`runtime/dataplane/engine/dateanswer.go`, `obligation.go`, `openinputs.go`, `runtime/dataplane/goalagent/obligations.go`); the interpreter writes day and time (prompt `interaction-interpreter` 17). `qwen3:8b` puts a day beside a time said alone (see Measured); a day that nothing confirms is asked back (see "When a day is asked back").
 
 ## What
 
@@ -47,7 +47,7 @@ Decided by the owner (2026-11-26) because the model invents days (below). The **
 
 ## Naming the date
 
-The facts `goal.achieved` and `progress.step_done` carry `dates`: for each finished step of this run, the values of format `date` and `local-date-time` it was sent with, and the `local-time` values beside a `date` (`runtime/internal/engine/saiddates.go`). An approval question has them in its `details` already. Rule 18 of the narrator prompt (14) asks for the day with the month's name and the time in the fact's figures. The narrator evalkit checks it by code (grader `names-date`, case member `says`; a date written as `YYYY-MM-DD` fails).
+The facts `goal.achieved` and `progress.step_done` carry `dates`: for each finished step of this run, the values of format `date` and `local-date-time` it was sent with, and the `local-time` values beside a `date` (`runtime/dataplane/engine/saiddates.go`). An approval question has them in its `details` already. Rule 18 of the narrator prompt (14) asks for the day with the month's name and the time in the fact's figures. The narrator evalkit checks it by code (grader `names-date`, case member `says`; a date written as `YYYY-MM-DD` fails).
 
 Narrator measured 2026-11-26, `qwen3:8b`, all 76 cases, k=2, three wordings; the second is kept (`narrator@14#ee31c347042a`; the third was worse: `names-date` 4, `no-promise` 9).
 

@@ -20,7 +20,7 @@ import {
 import { cn } from '~/lib/utils';
 
 import { actionsFor, explainError, type Action } from '../_lib/actions';
-import { ApiError, perform, type RolloutScreen } from '../_lib/api';
+import { ApiError, act, type RolloutScreen } from '../_lib/api';
 import { assess } from '../_lib/assess';
 import type { Headline } from '../_lib/headline';
 import { t } from '../_lib/i18n';
@@ -37,6 +37,7 @@ const done = (id: Action['id']): string => {
     case 'resume': return t('Resumed. The plan continues from the current step.');
     case 'makeStable': return t('Done. The candidate serves every new conversation once every fleet confirms it.');
     case 'abort': return t('Stopped. The stable release serves all new conversations again.');
+    case 'stop': return t('Stopped serving. Nothing is served here until a version is applied again.');
     case 'rollback': return t('Going back. The earlier release is assigned again as a new generation.');
   }
 };
@@ -62,7 +63,7 @@ export function Steering(props: { screen: RolloutScreen; headline: Headline; acc
     setBusy(true);
     setOutcome(null);
     try {
-      const answer = (await perform(action.request)) as { status?: { pendingPromotion?: string } } | null;
+      const answer = (await act(action)) as { status?: { pendingPromotion?: string } } | null;
       const promotion = action.approval ? answer?.status?.pendingPromotion : '';
       setOutcome({ kind: 'ok', text: promotion ? t('Sent for approval as promotion {id}. Nothing changes until it is approved.', { id: promotion }) : done(action.id) });
     } catch (e) {

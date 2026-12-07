@@ -21,7 +21,7 @@ func TestCreateTeamAccountCreatesOwnerMembershipAndScopesAccountList(t *testing.
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	firstUser := uuid.NewString()
 	secondUser := uuid.NewString()
@@ -136,7 +136,7 @@ func TestMembersByAccountIDResolvesOnlyStableIDsForMembers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	owner, outsider := uuid.NewString(), uuid.NewString()
 	for _, userID := range []string{owner, outsider} {
@@ -177,7 +177,7 @@ func TestUpdatePersonalAccountChangesNameAndPictureForOwnerOnly(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_users (user_id, email, display_name) VALUES ($1, $2, 'Alex')`, userID, userID+"@example.test"); err != nil {
@@ -244,7 +244,7 @@ func TestDeletePersonalAccountRemovesUserWhenNotTeamOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -297,7 +297,7 @@ func TestDeletePersonalAccountRequiresIdentityDeleterWhenExternallyLinked(t *tes
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -333,7 +333,7 @@ func TestDeletePersonalAccountInvokesIdentityDeleterAfterDatabaseRemoval(t *test
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -375,7 +375,7 @@ func TestDeletePersonalAccountBlocksWhenUserOwnsTeamAccount(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -424,7 +424,7 @@ func TestDeletePersonalAccountBlocksWhenUserOwnsPersonalPersona(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -462,7 +462,7 @@ func TestDeletePersonalAccountBlocksWhenUserOwnsPersonalMockUser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -500,7 +500,7 @@ func TestDeletePersonalAccountSkipsNonMatchingExternalIssuer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	userID := uuid.NewString()
 	email := userID + "@example.test"
@@ -547,7 +547,7 @@ func TestDeletePersonalAccountSkipsNonMatchingExternalIssuer(t *testing.T) {
 func TestAccountsCarryThePermissionsOfTheCallersRole(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	owner, developer := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{owner, developer} {
@@ -598,7 +598,7 @@ func TestAccountsCarryThePermissionsOfTheCallersRole(t *testing.T) {
 func TestAnAccountHasAKindChosenAtCreation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, schema.Admin, 2)
 	owner := uuid.NewString()
 	if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_users (user_id, email) VALUES ($1, $2)`, owner, owner+"@example.test"); err != nil {

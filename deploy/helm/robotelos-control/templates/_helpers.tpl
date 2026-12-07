@@ -1,3 +1,23 @@
+{{/* The one place an owned image is named: registry/repository:tag, or registry/repository@digest.
+     Precedence: component digest, component tag, image.tag, the chart's appVersion ("+" becomes "-": an image tag
+     cannot hold it). Arguments: root (the chart's root context), c (one component of .Values.image). */}}
+{{- define "robotelos.image" -}}
+{{- $repo := printf "%s/%s" .root.Values.image.registry (required "image component needs a repository" .c.repository) -}}
+{{- if .c.digest -}}
+{{- printf "%s@%s" $repo .c.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (.c.tag | default .root.Values.image.tag | default .root.Chart.AppVersion | replace "+" "-") -}}
+{{- end -}}
+{{- end -}}
+{{/* imagePullSecrets of a pod spec; nothing when none are set. */}}
+{{- define "robotelos.pullSecrets" -}}
+{{- with .Values.imagePullSecrets -}}
+imagePullSecrets:
+{{- range . }}
+  - name: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
 {{- define "robotelos.labels" -}}
 app.kubernetes.io/part-of: robotelos
 app.kubernetes.io/managed-by: {{ .Release.Service }}

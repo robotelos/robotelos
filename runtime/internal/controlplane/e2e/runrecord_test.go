@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/oracle"
 )
@@ -113,7 +114,7 @@ func TestTheGoTestRuleMakesTheRecordSayWhatGoTestSays(t *testing.T) {
 }
 
 func TestTheCommitOfARunIsTheOneOfTheWorkingTree(t *testing.T) {
-	if _, err := os.Stat("../../../../go.mod"); err != nil {
+	if _, err := repo.Root(); err != nil {
 		t.Skip("not in a checkout")
 	}
 	if got := gitInfo(context.Background()); len(got.Commit) != 40 {

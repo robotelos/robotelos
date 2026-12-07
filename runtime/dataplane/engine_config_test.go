@@ -1,0 +1,385 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package dataplane
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"database/sql"
+	"encoding/pem"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+)
+
+func engineEnv() map[string]string {
+	return map[string]string{
+		"ROBOTELOS_DATAPLANE_ROLES":         "engine",
+		"ROBOTELOS_ENGINE_DATABASE_URL":     "postgres://engine@db/robotelos",
+		"ROBOTELOS_ENGINE_APP_DATABASE_URL": "postgres://app@db/robotelos",
+		"ROBOTELOS_MODELS_OLLAMA_URL":       "http://127.0.0.1:11434",
+		"ROBOTELOS_MODELS_NARRATOR":         "qwen3:8b",
+		"ROBOTELOS_MODELS_PLANNER":          "qwen3:8b",
+	}
+}
+
+func TestTheEngineConfigurationHasSensibleDefaults(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Zone != "UTC" || cfg.Lease != 75*time.Second || cfg.Poll != 100*time.Millisecond || cfg.Owner == "" {
+		t.Errorf("%+v", cfg)
+	}
+	if cfg.Models.Planner.Name != "qwen3:8b" || cfg.Models.Interpreter.Name != "" {
+		t.Errorf("the engine needs the planner and the narrator, not the interpreter: %+v", cfg.Models)
+	}
+}
+
+func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ZONE"], e["ROBOTELOS_ENGINE_OWNER"], e["ROBOTELOS_ENGINE_LEASE"], e["ROBOTELOS_ENGINE_POLL"] = "Europe/Berlin", "engine-7", "90s", "250ms"
+	cfg, err := LoadEngineConfig(env(e))
+	if err != nil || cfg.Zone != "Europe/Berlin" || cfg.Owner != "engine-7" || cfg.Lease != 90*time.Second || cfg.Poll != 250*time.Millisecond {
+		t.Errorf("%+v %v", cfg, err)
+	}
+}
+
+// The environment of the process is stamped on every usage row (ADR 0041); it is optional, and a wrong one is named.
+func TestTheEngineEnvironmentIsReadAndCheckedOrLeftEmpty(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.Environment != "" {
+		t.Fatalf("no environment: %+v %v", cfg, err)
+	}
+	for _, v := range []string{"dev", "stg", "prod", "local"} {
+		e := engineEnv()
+		e["ROBOTELOS_ENGINE_ENVIRONMENT"] = " " + v + " "
+		if cfg, err := LoadEngineConfig(env(e)); err != nil || cfg.Environment != v {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "qa"
+	if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+		t.Fatalf("an unknown environment must be named: %v", err)
+	}
+}
+
+func TestEveryBadEngineSettingIsNamedAtOnce(t *testing.T) {
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ZONE"], e["ROBOTELOS_ENGINE_LEASE"], e["ROBOTELOS_ENGINE_POLL"] = "Mars/Olympus", "soon", "-1s"
+	delete(e, "ROBOTELOS_ENGINE_DATABASE_URL")
+	_, err := LoadEngineConfig(env(e))
+	if err == nil {
+		t.Fatal("a bad configuration must be refused")
+	}
+	for _, want := range []string{"ROBOTELOS_ENGINE_ZONE", "ROBOTELOS_ENGINE_LEASE", "ROBOTELOS_ENGINE_POLL", "ROBOTELOS_ENGINE_DATABASE_URL"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error must name %s: %v", want, err)
+		}
+	}
+}
+
+// A claim must outlast one model call, or another engine takes the run over while it waits.
+func TestTheEngineLeaseMustOutlastTheModelTimeout(t *testing.T) {
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_LEASE"] = "74s"
+	_, err := LoadEngineConfig(env(e))
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_LEASE must be at least 1m15s") {
+		t.Errorf("a lease shorter than the model timeout plus 15s: %v", err)
+	}
+	e["ROBOTELOS_ENGINE_LEASE"] = "75s"
+	if _, err := LoadEngineConfig(env(e)); err != nil {
+		t.Errorf("75s: %v", err)
+	}
+}
+
+// The policy of the engine role until accounts have entitlements allows every capability of the
+// catalog, and says so in one place.
+func TestTheEnginePolicyAllowsTheCatalog(t *testing.T) {
+	if err := (allowAll{}).Authorize(t.Context(), "acct", "reminder.create"); err != nil {
+		t.Errorf("%v", err)
+	}
+}
+
+// The engine is assembled from its parts: the domain capabilities, the platform capabilities of
+// the report and the progress lines, and the models of planning and of the report.
+func TestTheEngineIsAssembledWithTheDomainAndThePlatformCapabilities(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := models.Open(t.Context(), cfg.Models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, closeAll, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	for _, want := range []string{capabilities.ReminderCreate, engine.ReportCapability, engine.ProgressCapability} {
+		if !slices.Contains(built.Capabilities, want) {
+			t.Errorf("%s is missing from %v", want, built.Capabilities)
+		}
+	}
+	cfg.Zone = "Mars/Olympus"
+	if _, _, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet()); err == nil {
+		t.Error("an unknown zone must be refused when the engine is assembled")
+	}
+}
+
+func TestTheTestCapabilitiesAreOffUnlessTheOperatorAsksAndMustBeABoolean(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.TestCapabilities {
+		t.Fatalf("they are off by default: %+v %v", cfg, err)
+	}
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_TEST_CAPABILITIES"] = "true"
+	if cfg, err = LoadEngineConfig(env(m)); err != nil || !cfg.TestCapabilities {
+		t.Errorf("%+v %v", cfg, err)
+	}
+	m["ROBOTELOS_ENGINE_TEST_CAPABILITIES"] = "maybe"
+	if _, err = LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_TEST_CAPABILITIES") {
+		t.Errorf("a malformed value is named: %v", err)
+	}
+}
+
+// With the flag the engine can plan and run test.hold; without it the capability does not exist for
+// the planner, whatever a person asks.
+func TestTheEngineOffersTheHoldCapabilityOnlyWhenTheOperatorAsksForTestCapabilities(t *testing.T) {
+	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Lookup(capabilities.TestHold); ok {
+		t.Error("the product catalog has no test.hold")
+	}
+	if _, ok := providers[capabilities.TestHold]; ok {
+		t.Error("and no provider for it")
+	}
+	reg, providers, _, err = catalogAndProviders(EngineConfig{Zone: "UTC", TestCapabilities: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Lookup(capabilities.TestHold); !ok {
+		t.Error("the test catalog has test.hold")
+	}
+	if _, ok := providers[capabilities.TestHold]; !ok {
+		t.Error("and its provider")
+	}
+	for _, id := range []string{capabilities.TestRide, capabilities.TestWalk} {
+		if _, ok := reg.Lookup(id); !ok {
+			t.Errorf("the test catalog has %s", id)
+		}
+		if _, ok := providers[id]; !ok {
+			t.Errorf("and the provider of %s", id)
+		}
+	}
+}
+
+func edKeyFile(t *testing.T) string {
+	t.Helper()
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(priv)
+	path := filepath.Join(t.TempDir(), "engine-delegation.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestTheEngineActsForUsersOnlyWhenItHasBothTheControlAPIAndItsKey(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.AuthoringEnabled() {
+		t.Fatalf("no setting = %+v, %v; want agent authoring off", cfg, err)
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_CONTROLAPI_ADDR"], e["ROBOTELOS_ENGINE_DELEGATION_KEY_FILE"] = "127.0.0.1:8787", edKeyFile(t)
+	cfg, err = LoadEngineConfig(env(e))
+	if err != nil || !cfg.AuthoringEnabled() || cfg.ControlAPIAddr != "127.0.0.1:8787" || len(cfg.DelegationKey) == 0 {
+		t.Fatalf("both set = %+v, %v; want agent authoring on", cfg, err)
+	}
+}
+
+func TestOneOfTheTwoAuthoringSettingsAloneAndABadKeyAreRefusedAtStartup(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "bad.pem")
+	_ = os.WriteFile(bad, []byte("nope"), 0o600)
+	for name, set := range map[string]map[string]string{
+		"an address without a key":         {"ROBOTELOS_ENGINE_CONTROLAPI_ADDR": "127.0.0.1:8787"},
+		"a key without an address":         {"ROBOTELOS_ENGINE_DELEGATION_KEY_FILE": edKeyFile(t)},
+		"a key file that is not a key":     {"ROBOTELOS_ENGINE_CONTROLAPI_ADDR": "127.0.0.1:8787", "ROBOTELOS_ENGINE_DELEGATION_KEY_FILE": bad},
+		"an address that is not host:port": {"ROBOTELOS_ENGINE_CONTROLAPI_ADDR": "not-an-address", "ROBOTELOS_ENGINE_DELEGATION_KEY_FILE": edKeyFile(t)},
+	} {
+		e := engineEnv()
+		maps.Copy(e, set)
+		if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_") {
+			t.Errorf("%s: err = %v, want the setting named", name, err)
+		}
+	}
+}
+
+func TestAgentAuthoringIsOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForIt(t *testing.T) {
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	if _, ok := reg.Lookup(capabilities.AgentCreateDraft); ok {
+		t.Error("the catalog offers agent.create_draft without a Control API")
+	}
+	if _, ok := providers[capabilities.AgentCreateDraft]; ok {
+		t.Error("and a provider for it")
+	}
+
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	if _, ok := reg.Lookup(capabilities.AgentCreateDraft); !ok {
+		t.Error("a configured engine does not offer agent.create_draft")
+	}
+	if _, ok := providers[capabilities.AgentCreateDraft]; !ok {
+		t.Error("and has no provider for it")
+	}
+}
+
+func TestTheEnginesKeyIdIsOptionalAndNamesItsKeyAtTheControlAPI(t *testing.T) {
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_CONTROLAPI_ADDR"], e["ROBOTELOS_ENGINE_DELEGATION_KEY_FILE"] = "127.0.0.1:8787", edKeyFile(t)
+	cfg, err := LoadEngineConfig(env(e))
+	if err != nil || cfg.DelegationKeyID != "" {
+		t.Fatalf("no key id = %+v, %v; want none: a single-key Control API needs none", cfg.DelegationKeyID, err)
+	}
+	e["ROBOTELOS_ENGINE_DELEGATION_KEY_ID"] = " engine-eu-1 "
+	if cfg, err = LoadEngineConfig(env(e)); err != nil || cfg.DelegationKeyID != "engine-eu-1" {
+		t.Fatalf("key id = %q, %v; want engine-eu-1", cfg.DelegationKeyID, err)
+	}
+	// An id without the Control API settings is a mistake worth naming.
+	only := engineEnv()
+	only["ROBOTELOS_ENGINE_DELEGATION_KEY_ID"] = "engine-eu-1"
+	if _, err := LoadEngineConfig(env(only)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_DELEGATION_KEY_ID") {
+		t.Fatalf("an id alone = %v, want it named", err)
+	}
+}
+
+// A capability the engine cannot run is not offered to the planner: a plan with a step nobody can send is a plan that fails after the
+// person was told it was on its way. The table and the taxi are offered when a provider for them is configured, and not otherwise.
+func TestACapabilityWithoutAProviderIsNotOffered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg        EngineConfig
+		table, cab bool
+	}{
+		"no provider":      {EngineConfig{Zone: "UTC"}, false, false},
+		"a restaurant":     {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1"}, true, false},
+		"a taxi service":   {EngineConfig{Zone: "UTC", TaxiURL: "http://127.0.0.1:1"}, false, true},
+		"both":             {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1", TaxiURL: "http://127.0.0.1:2"}, true, true},
+		"tests and a taxi": {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false, true},
+	} {
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, hasTable := reg.Lookup(capabilities.RestaurantReserve)
+		_, hasTaxi := reg.Lookup(capabilities.TaxiBook)
+		if hasTable != tc.table || hasTaxi != tc.cab {
+			t.Errorf("%s: the catalog offers the table %v and the taxi %v, want %v and %v", name, hasTable, hasTaxi, tc.table, tc.cab)
+		}
+		for _, d := range reg.List() {
+			if _, has := providers[d.ID]; !has {
+				t.Errorf("%s: %s is offered and has no provider", name, d.ID)
+			}
+		}
+	}
+}
+
+func TestTheTaxiProviderIsConfiguredByItsOwnAddress(t *testing.T) {
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_TAXI_URL"] = "http://127.0.0.1:8793/"
+	cfg, err := LoadEngineConfig(env(m))
+	if err != nil || cfg.TaxiURL != "http://127.0.0.1:8793" {
+		t.Errorf("taxi url %q (%v): the trailing slash goes", cfg.TaxiURL, err)
+	}
+}
+
+// A question about a missing value waits for the answer a while; the operator can say how long, and a value that is no duration, or not
+// positive, is named. Open slots themselves are not a setting: a plan with open values is always adopted and its steps wait for the answer.
+func TestTheLifetimeOfAQuestionIsConfiguredAndCheck(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.InputTTL != 0 {
+		t.Fatalf("by default the engine's own lifetime applies: %v %v", cfg.InputTTL, err)
+	}
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_INPUT_TTL"] = "45m"
+	if cfg, err = LoadEngineConfig(env(m)); err != nil || cfg.InputTTL != 45*time.Minute {
+		t.Errorf("a lifetime of a question: %+v %v", cfg, err)
+	}
+	m["ROBOTELOS_ENGINE_INPUT_TTL"] = "-1m"
+	if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_INPUT_TTL") {
+		t.Errorf("a lifetime that is not positive is named: %v", err)
+	}
+	m["ROBOTELOS_ENGINE_OPEN_SLOTS"] = "false"
+	m["ROBOTELOS_ENGINE_INPUT_TTL"] = "5m"
+	if _, err := LoadEngineConfig(env(m)); err != nil {
+		t.Errorf("a setting that no longer exists is ignored, not an error: %v", err)
+	}
+}
+
+// The reads of the platform (the models, prompts, skills, MCP servers, agents and deployments of the workspace) are capabilities of the planner
+// exactly when the engine can reach the Control API for the person of a run: each one that is offered has a provider, and none without.
+func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTheControlAPI(t *testing.T) {
+	ids := func(reg *taskplanner.Registry) []string {
+		var out []string
+		for _, d := range reg.List() {
+			if strings.HasPrefix(d.ID, "platform.") {
+				out = append(out, d.ID)
+			}
+		}
+		return out
+	}
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	_ = providers
+	if got := ids(reg); len(got) != 0 {
+		t.Errorf("without a Control API the catalog offers %v", got)
+	}
+
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll()
+	offered := ids(reg)
+	if len(offered) < 20 {
+		t.Fatalf("a configured engine offers %d platform reads, want at least 20", len(offered))
+	}
+	for _, id := range offered {
+		if _, ok := providers[id]; !ok {
+			t.Errorf("%s is offered and has no provider", id)
+		}
+	}
+	for id := range providers {
+		if strings.HasPrefix(id, "platform.") {
+			if _, ok := reg.Lookup(id); !ok {
+				t.Errorf("%s has a provider and is not offered", id)
+			}
+		}
+	}
+}

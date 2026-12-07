@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the coverage job has to run. A pull request that changes only documentation, the site, the
-  # design assets or workflows other than this one cannot move a coverage number, and the coverage job takes
-  # 27 to 39 minutes. Everything else runs it, and so does any run this job cannot decide: it fails safe.
+  # Decides whether code-focused jobs have to run. A pull request that changes only documentation, the site,
+  # design assets or the site workflow does not affect those checks. Everything else runs them, and so does any
+  # run this job cannot decide: it fails safe.
   changes:
     name: changed files
     runs-on: ubuntu-latest
@@ -38,25 +38,25 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ "${EVENT}" != "pull_request" ]; then
-            echo "not a pull request: coverage runs"
+            echo "not a pull request: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           # One line per path: "F <path>" for a changed file, "P <path>" for the previous path of a rename.
           if ! lines="$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[] | "F " + .filename, (if .previous_filename then "P " + .previous_filename else empty end)')"; then
-            echo "could not list the changed files: coverage runs"
+            echo "could not list the changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if ! total="$(gh api "repos/${REPO}/pulls/${PR}" --jq '.changed_files')"; then
-            echo "could not read the number of changed files: coverage runs"
+            echo "could not read the number of changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           # The files API returns at most 3000 files. A shorter list than the pull request has is incomplete.
           listed="$(printf '%s\n' "${lines}" | grep -c '^F ')"
           if [ "${listed}" != "${total}" ]; then
-            echo "listed ${listed} of ${total} changed files: coverage runs"
+            echo "listed ${listed} of ${total} changed files: code checks run"
             echo "code=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
@@ -64,10 +64,12 @@ jobs:
           while IFS= read -r line; do
             f="${line#? }"
             case "${f}" in
-              .github/workflows/ci.yml) code=true ;;
-              docs/* | site/* | design/* | .github/*) ;;
-              # Any other file below the top level, Markdown included: Go embeds and reads some of it
-              # (runtime/internal/prompts embeds files/*.md).
+              # Keep site builds for site changes in the separate site workflow. Changes to other workflows
+              # still run code checks; changing CI itself must never classify as site-only.
+              .github/workflows/site.yaml) ;;
+              docs/* | site/* | design/*) ;;
+              # Any other path, including nested Markdown: Go embeds and reads some of it
+              # (runtime/dataplane/prompts embeds files/*.md).
               */*) code=true ;;
               *.md) ;;
               *) code=true ;;
@@ -79,6 +81,8 @@ jobs:
 
   web-e2e:
     name: web account-flow browser tests
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     # ubuntu-latest moved to 26.04, which Playwright 1.58 does not support for browser installs.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -116,6 +120,8 @@ jobs:
 
   generate:
     name: protobuf generation
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,12 +158,16 @@ jobs:
 
   test:
     name: test
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
@@ -179,12 +189,49 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
+      - name: Build a binary with the computed version
+        run: |
+          make binary-robotelos
+          want="$(make --no-print-directory version | sed -n 's/^VERSION=//p')"
+          test -n "$want"
+          got="$(dist/robotelos --version)"
+          echo "$got"
+          case "$got" in
+            "robotelos $want "*) ;;
+            *) echo "dist/robotelos --version does not report $want"; exit 1 ;;
+          esac
+      - name: Test the release path gate
+        run: make release-gate-test
+      # The version rules of scripts/buildversion run in the Go tests above; this runs the bash tests of the release scripts
+      # (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a fake docker.
+      - name: Test the release scripts
+        run: make release-scripts-test
+
+  # The cross-build of every release binary used to be the last step of `test`; with the race-detector tests it
+  # exceeded that job's 25 minutes (CI run 47335061706). A job of its own runs in parallel with its own limit.
+  release-crossbuild:
+    name: release cross-build
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      # Every main package for every system and architecture of .goreleaser.yaml (read from it), built and discarded.
+      # Always runs, so that a pull request that the release-build gate skips still proves the cross-build.
+      - name: Cross-build the release binaries
+        run: bash scripts/release-crossbuild.sh
 
   coverage:
     name: coverage floors
     needs: changes
-    # Skipped only when the changes job found nothing but documentation and similar files; "ready to merge" accepts
-    # that one skip and no other.
+    # Skipped only when the changes job found nothing but documentation and similar files.
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
@@ -212,6 +259,8 @@ jobs:
 
   integration:
     name: integration (PostgreSQL via Testcontainers)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -223,11 +272,13 @@ jobs:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
-        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
+        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
 
   # The LiveKit media packages need native libraries (libopus, libsoxr).
   voice:
     name: voice gateway
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -250,6 +301,8 @@ jobs:
   # tests against a LiveKit server started by testcontainers.
   voice-chain:
     name: voice chain
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -266,6 +319,8 @@ jobs:
 
   vulncheck:
     name: govulncheck
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -282,6 +337,8 @@ jobs:
 
   lint:
     name: golangci-lint
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -299,12 +356,69 @@ jobs:
           version: v2.15.0
           args: --timeout=10m
 
+  # A snapshot release build with nothing published (ADR 0037, plan R3.7): GoReleaser builds the archives, the SBOMs
+  # and the six images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
+  # no secrets, no upload.
+  release-build:
+    name: release build (snapshot)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # The job always runs, so that `ready` never sees `skipped`; this step decides whether the steps below run.
+      # A push to main always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      - name: Decide whether to build
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash scripts/release-gate.sh "$EVENT_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          go-version: "1.27.4"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        if: steps.gate.outputs.build == 'true'
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.build == 'true'
+      # Pinned explicitly: the action would otherwise install its own default syft.
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        if: steps.gate.outputs.build == 'true'
+        with:
+          syft-version: v1.57.2
+      # The same version as license.yml; the GoReleaser hook runs it once per binary.
+      - name: Install go-licenses
+        if: steps.gate.outputs.build == 'true'
+        run: go install github.com/google/go-licenses/v2@v2.0.1
+      # Records whether the runner has QEMU/binfmt handlers (plan R8.1, answered from this log: it has none).
+      - name: Record binfmt and buildx state
+        if: steps.gate.outputs.build == 'true'
+        run: |
+          ls /proc/sys/fs/binfmt_misc || true
+          docker buildx inspect --bootstrap
+      - name: Check the GoReleaser configuration
+        if: steps.gate.outputs.build == 'true'
+        run: make release-check
+      # Builds, then runs scripts/release-verify.sh, which also counts one SBOM per archive (syft is on PATH here).
+      - name: Snapshot release build
+        if: steps.gate.outputs.build == 'true'
+        run: make release-snapshot
+
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
-  # job above failed or was cancelled, and a branch rule can require this one name instead of every job.
+  # required job failed or was cancelled, and accepts code-focused jobs skipped by the changes classifier.
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, coverage, integration, voice, voice-chain, vulncheck, lint]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -314,12 +428,12 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
         run: |
           echo "job results: ${NEEDS}"
-          # Every job must have succeeded. The one exception: coverage is skipped when the changes job reported
-          # code=false. If the changes job itself failed, CODE is empty and the skip does not count.
+          # Every job must have succeeded. Code-focused jobs may be skipped only when the changes job reported
+          # code=false. If the changes job itself failed, CODE is empty and no skip counts as expected.
           bad="$(echo "${NEEDS}" | jq -r --arg code "${CODE}" '
             to_entries
             | map(select((.value.result == "success"
-                          or (.key == "coverage" and .value.result == "skipped" and $code == "false")) | not))
+                          or (.key != "changes" and .value.result == "skipped" and $code == "false")) | not))
             | map(.key + ": " + .value.result)
             | .[]')"
           if [ -n "${bad}" ]; then

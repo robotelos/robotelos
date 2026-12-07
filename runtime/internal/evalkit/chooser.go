@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/evals"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // The chooser (interaction.Chooser) picks which piece of work a wish is about when several are open. It is measured on labelled turns: the

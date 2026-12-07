@@ -7,7 +7,13 @@ package main
 import (
 	"os"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/app/mcpserver"
 )
 
-func main() { os.Exit(mcpserver.Execute()) }
+func main() {
+	if version.HandleFlag("robotelos-mcp-server", os.Args[1:], os.Stdout) {
+		return
+	}
+	os.Exit(mcpserver.Execute())
+}

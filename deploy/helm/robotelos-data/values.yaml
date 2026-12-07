@@ -1,13 +1,39 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
+# Third-party image and pull policy of every pod.
 images:
-  # The gateway and the migrations; used with gateway.enabled and with releaseStore.dev.
-  runtime: robotelos-runtime:dev
   postgres: postgres:17.6-alpine
-  operator: robotelos-runtime-operator:e2e
-  fleetAgent: robotelos-fleet-agent:e2e
   pullPolicy: IfNotPresent
+
+# Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
+imagePullSecrets: []
+
+# The images this chart owns. The release images have a fixed entrypoint, so the role of the data plane is chosen by
+# ROBOTELOS_DATAPLANE_ROLES, not by a command. One helper (robotelos.image) builds every reference:
+# <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.
+# Precedence: component digest, component tag, image.tag, the chart's appVersion ("+" replaced by "-").
+image:
+  # Moves every owned image, for example to a mirror.
+  registry: ghcr.io/robotelos
+  # Empty: the chart's appVersion. Packaging sets it (helm package --app-version).
+  tag: ""
+  dataPlane:   # gateway, engine and dispatch roles
+    repository: robotelos-data-plane
+    tag: ""
+    digest: ""
+  fleetAgent:
+    repository: robotelos-fleet-agent
+    tag: ""
+    digest: ""
+  operator:
+    repository: robotelos-operator
+    tag: ""
+    digest: ""
+  migrate:     # init containers; ROBOTELOS_MIGRATIONS_DIR is set explicitly
+    repository: robotelos-migrate
+    tag: ""
+    digest: ""
 
 # Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required.
 controlPlane:
@@ -50,7 +76,6 @@ devDatabase:
 # database keeps its data in the pod. For development and tests.
 gateway:
   enabled: false
-  image: ""
   replicas: 1
   grpcEnabled: false
   # External settings use envFrom and optional mounts. Provision the database separately.
@@ -81,10 +106,9 @@ gateway:
 # models below on an Ollama server. Needs gateway.enabled.
 engine:
   enabled: false
-  # External settings mode: with envFrom set, the chart renders a plain engine Deployment from image, envFrom, volumes and
+  # External settings mode: with envFrom set, the chart renders a plain engine Deployment from envFrom, volumes and
   # volumeMounts (see templates/dataplane.yaml) and the models below are not used. Without envFrom, the chart renders the
-  # development engine (templates/engine.yaml).
-  image: robotelos/robotelos-data-plane:dev
+  # development engine (templates/engine.yaml). Both use image.dataPlane.
   replicas: 1
   envFrom: []
   volumes: []

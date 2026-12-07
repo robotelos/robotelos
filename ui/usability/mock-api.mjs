@@ -92,15 +92,17 @@ export function createMock({ port = 0, ui = "http://127.0.0.1:3000" } = {}) {
     if (releases) return json(res, 200, { releases: Array.from({ length: latest[releases[1]] ?? 1 }, (_, i) => ({ id: `v${i + 1}`, number: i + 1, status: "published" })) });
     const agent = /\/agents\/([^/]+)$/.exec(path);
     if (agent) { const a = agents.find((x) => x.id === agent[1]); return a ? json(res, 200, a) : json(res, 404, { message: "agent not found" }); }
-    const roll = /\/agents\/([^/]+)\/environments\/([^/]+)\/rollout(:advance)?$/.exec(path);
+    const roll = /\/agents\/([^/]+)\/environments\/([^/]+)\/rollout(:advance|:revoke)?$/.exec(path);
     if (roll) {
       const key = `${roll[1]}/${roll[2]}`;
       const current = state.rollouts[key];
       if (req.method === "GET") return current ? json(res, 200, current) : json(res, 404, { message: "not deployed" });
       const body = await bodyOf(req);
-      note("write", `${req.method} ${roll[3] ? "advance" : "apply"} ${JSON.stringify(roll[3] ? {} : { version: body.spec?.version, paused: body.spec?.paused })} on ${key}`);
+      const verb = roll[3] === ":revoke" ? "revoke" : roll[3] ? "advance" : "apply";
+      note("write", `${req.method} ${verb} ${JSON.stringify(roll[3] ? {} : { version: body.spec?.version, paused: body.spec?.paused })} on ${key}`);
       if (!current) return json(res, 404, { message: "not deployed" });
-      if (roll[3]) state.rollouts[key] = advanced(current);
+      if (verb === "revoke") state.rollouts[key] = revoked(current);
+      else if (roll[3]) state.rollouts[key] = advanced(current);
       else state.rollouts[key] = applied(current, body.spec ?? {});
       return json(res, 200, state.rollouts[key]);
     }
@@ -125,6 +127,12 @@ function applied(r, spec) {
     currentVersion: version, previousVersion: r.status.currentVersion, observedGeneration: generation, observations: [obs("us-dev", { generation })],
   }, { version, paused: false });
   return { ...next, generation };
+}
+
+/** revoked is a rollout after Stop: the same version, spec.revoked, state REVOKED, a new generation. */
+function revoked(r) {
+  if (r.status.state === "REVOKED") return r;
+  return { ...r, generation: String(Number(r.generation) + 1), spec: { ...r.spec, revoked: true }, status: { ...r.status, state: "REVOKED", candidateVersion: 0, split: null } };
 }
 
 function advanced(r) {
