@@ -121,7 +121,7 @@ func TestACustomersWorkspaceHasNoMemberLimits(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	f.s.Env.Exec(`INSERT INTO usage_member_budgets (account_id, member_id, credits) VALUES ($1, $2, 0)`, f.tn.Account.ID, f.tn.Developer.UserID)
-	f.makeCustomersAudience(t)
+	f.makeCustomersKind(t)
 	got, err := f.svc.Limits(f.s.Env.Ctx())
 	if err != nil || len(got) != 0 {
 		t.Fatalf("limits = %+v, %v; a customers workspace has no member budgets", got, err)

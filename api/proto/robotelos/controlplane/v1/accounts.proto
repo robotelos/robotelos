@@ -154,9 +154,9 @@ message CreateAccountRequest {
       expression: "this.trim() != ''"
     }
   ];
-  // audience says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+  // kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
   // set here and cannot change afterwards.
-  string audience = 2 [(buf.validate.field).string = {in: ["", "members", "customers"]}];
+  string kind = 2 [(buf.validate.field).string = {in: ["", "members", "customers"]}];
 }
 
 message Account {
@@ -169,8 +169,8 @@ message Account {
   // permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
   // cannot use; the server still checks every call.
   repeated string permissions = 7;
-  // audience is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it.
-  string audience = 8;
+  // kind is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it.
+  string kind = 8;
 }
 
 message GetAccountMembersRequest {

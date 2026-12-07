@@ -25,7 +25,7 @@ type fakeAccountOperations struct {
 	listedFor          string
 	createdFor         string
 	createdName        string
-	createdAudience    string
+	createdKind    string
 	list               []accounts.Account
 	create             accounts.Account
 	createErr          error
@@ -174,8 +174,8 @@ func TestInvitationOperationsUseAuthenticatedIdentityAndMapTokenOnce(t *testing.
 	}
 }
 
-func (f *fakeAccountOperations) CreateTeamAccount(_ context.Context, userID, name, audience string) (accounts.Account, error) {
-	f.createdFor, f.createdName, f.createdAudience = userID, name, audience
+func (f *fakeAccountOperations) CreateTeamAccount(_ context.Context, userID, name, kind string) (accounts.Account, error) {
+	f.createdFor, f.createdName, f.createdKind = userID, name, kind
 	return f.create, f.createErr
 }
 
@@ -298,23 +298,23 @@ func TestCreateAccountMapsValidationAndUsesAuthenticatedUser(t *testing.T) {
 	}
 }
 
-func TestCreateAccountPassesTheAudienceAndAnswersWithIt(t *testing.T) {
-	operations := &fakeAccountOperations{create: accounts.Account{ID: "a1", Name: "Shop", AccountRole: "owner", Audience: "customers"}}
+func TestCreateAccountPassesTheKindAndAnswersWithIt(t *testing.T) {
+	operations := &fakeAccountOperations{create: accounts.Account{ID: "a1", Name: "Shop", AccountRole: "owner", Kind: "customers"}}
 	server, err := New(operations, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := apiidentity.WithPrincipal(context.Background(), apiidentity.Principal{UserID: "user-1"})
-	account, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Audience: "customers"})
+	account, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Kind: "customers"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if operations.createdAudience != "customers" || account.GetAudience() != "customers" {
-		t.Fatalf("audience: asked %q, answered %q", operations.createdAudience, account.GetAudience())
+	if operations.createdKind != "customers" || account.GetKind() != "customers" {
+		t.Fatalf("kind: asked %q, answered %q", operations.createdKind, account.GetKind())
 	}
-	// A refused audience is the caller's mistake, not a server error.
-	operations.createErr = accounts.ErrInvalidAudience
-	if _, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Audience: "everyone"}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("invalid audience code = %v, want InvalidArgument", status.Code(err))
+	// A refused kind is the caller's mistake, not a server error.
+	operations.createErr = accounts.ErrInvalidKind
+	if _, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Kind: "everyone"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid kind code = %v, want InvalidArgument", status.Code(err))
 	}
 }

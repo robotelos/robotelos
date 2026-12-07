@@ -595,7 +595,7 @@ func TestAccountsCarryThePermissionsOfTheCallersRole(t *testing.T) {
 	}
 }
 
-func TestAnAccountHasAnAudienceChosenAtCreation(t *testing.T) {
+func TestAnAccountHasAKindChosenAtCreation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir)
@@ -615,18 +615,18 @@ func TestAnAccountHasAnAudienceChosenAtCreation(t *testing.T) {
 	}
 
 	byDefault, err := service.CreateTeamAccount(ctx, owner, "Colleagues", "")
-	if err != nil || byDefault.Audience != AudienceMembers {
-		t.Fatalf("default audience: %+v, %v", byDefault, err)
+	if err != nil || byDefault.Kind != KindMembers {
+		t.Fatalf("default kind: %+v, %v", byDefault, err)
 	}
-	shop, err := service.CreateTeamAccount(ctx, owner, "Shop", AudienceCustomers)
-	if err != nil || shop.Audience != AudienceCustomers {
-		t.Fatalf("customers audience: %+v, %v", shop, err)
+	shop, err := service.CreateTeamAccount(ctx, owner, "Shop", KindCustomers)
+	if err != nil || shop.Kind != KindCustomers {
+		t.Fatalf("customers kind: %+v, %v", shop, err)
 	}
-	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "everyone"); !errors.Is(err, ErrInvalidAudience) {
-		t.Fatalf("an unknown audience must be refused, got %v", err)
+	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "everyone"); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("an unknown kind must be refused, got %v", err)
 	}
-	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "Members"); !errors.Is(err, ErrInvalidAudience) {
-		t.Fatalf("the audience is case sensitive, got %v", err)
+	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "Members"); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("the kind is case sensitive, got %v", err)
 	}
 
 	listed, err := service.List(ctx, owner)
@@ -635,16 +635,16 @@ func TestAnAccountHasAnAudienceChosenAtCreation(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, a := range listed {
-		got[a.Name] = a.Audience
+		got[a.Name] = a.Kind
 	}
-	if got["Shop"] != AudienceCustomers || got["Colleagues"] != AudienceMembers {
-		t.Fatalf("the list must carry the audience, got %v", got)
+	if got["Shop"] != KindCustomers || got["Colleagues"] != KindMembers {
+		t.Fatalf("the list must carry the kind, got %v", got)
 	}
 	selected, err := service.SelectableAccount(ctx, owner, shop.ID)
-	if err != nil || selected.Audience != AudienceCustomers {
+	if err != nil || selected.Kind != KindCustomers {
 		t.Fatalf("selected account: %+v, %v", selected, err)
 	}
-	if _, err := admin.ExecContext(ctx, `UPDATE accounts SET audience = 'members' WHERE id = $1`, shop.ID); err == nil {
-		t.Fatal("the audience of an account must not change")
+	if _, err := admin.ExecContext(ctx, `UPDATE accounts SET kind = 'members' WHERE id = $1`, shop.ID); err == nil {
+		t.Fatal("the kind of an account must not change")
 	}
 }
