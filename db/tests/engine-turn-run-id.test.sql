@@ -1,5 +1,5 @@
 -- pgTAP: an agent turn keeps the load run id of the command that queued it, empty when
--- there was none (migration 20261207100000).
+-- there was none (migration 20261207100300).
 
 BEGIN;
 
