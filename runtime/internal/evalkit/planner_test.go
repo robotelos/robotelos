@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
 )
@@ -65,6 +65,8 @@ const (
 	noMail  = `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"No capability can send email."}`
 	// Invents the time that the request did not give.
 	invented = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"the meeting","at":"2026-11-18T09:00:00"}}]}`
+	// Invents the text that the request did not give; the time is the person's. The time check does not look at a text.
+	inventedText = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"the meeting","at":"2026-11-18T09:00:00"}}]}`
 	// Fails the input schema: no zone-less date-time.
 	badAt = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"call mom","at":"tomorrow"}}]}`
 )
@@ -75,47 +77,50 @@ func planCase(id, request string, want evalkit.PlannerWant) evalkit.PlannerCase 
 
 func TestThePlannerTargetGradesEveryStageAndCountsWhatBroke(t *testing.T) {
 	p := &planner{by: map[string][]string{
-		"ok":          {remind("call mom", "2026-11-18T09:00:00")},
-		"wrong-text":  {remind("call dad", "2026-11-18T09:00:00")},
-		"wrong-date":  {remind("call mom", "2026-11-19T09:00:00")},
-		"repaired":    {badAt, remind("call mom", "2026-11-18T09:00:00")},
-		"ask":         {askWhen},
-		"invent":      {invented},
-		"needless":    {askWhen},
-		"mail":        {noMail},
-		"down":        {"ERROR"},
-		"never-valid": {badAt, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"x"},"steps":[{"key":"remind","capability":"reminder.create","input":{"at":"2026-11-18T09:00:00"}}]}`, badAt},
+		// The requests of the cases that expect PLAN say "at 9 am": the check asks back a time nobody said.
+		"ok at 9 am":          {remind("call mom", "2026-11-18T09:00:00")},
+		"wrong-text at 9 am":  {remind("call dad", "2026-11-18T09:00:00")},
+		"wrong-date at 9 am":  {remind("call mom", "2026-11-19T09:00:00")},
+		"repaired at 9 am":    {badAt, remind("call mom", "2026-11-18T09:00:00")},
+		"ask":                 {askWhen},
+		"invent":              {invented},     // a made-up 09:00: the time check now turns it into a question, so it no longer counts as an invention
+		"invent-text at 9 am": {inventedText}, // a made-up text, which the time check does not look at: still a plan where a question was right
+		"needless at 9 am":    {askWhen},
+		"mail":                {noMail},
+		"down at 9 am":        {"ERROR"},
+		"never-valid at 9 am": {badAt, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"x"},"steps":[{"key":"remind","capability":"reminder.create","input":{"at":"2026-11-18T09:00:00"}}]}`, badAt},
 	}}
 	plan := evalkit.PlannerWant{
 		Status: "PLAN", Capability: "reminder.create",
 		Input: map[string]any{"text": "call mom", "at": "2026-11-18T09:00:00"}, Dates: []string{"at"},
 	}
 	cases := []evalkit.PlannerCase{
-		planCase("ok", "ok", plan),
-		planCase("wrong-text", "wrong-text", plan),
-		planCase("wrong-date", "wrong-date", plan),
-		planCase("repaired", "repaired", plan),
+		planCase("ok", "ok at 9 am", plan),
+		planCase("wrong-text", "wrong-text at 9 am", plan),
+		planCase("wrong-date", "wrong-date at 9 am", plan),
+		planCase("repaired", "repaired at 9 am", plan),
 		planCase("ask", "ask", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/at"}}),
 		planCase("invent", "invent", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/at"}}),
-		planCase("needless", "needless", plan),
+		planCase("invent-text", "invent-text at 9 am", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/text"}}),
+		planCase("needless", "needless at 9 am", plan),
 		planCase("mail", "mail", evalkit.PlannerWant{Status: "UNSUPPORTED"}),
-		planCase("down", "down", plan),
-		planCase("never-valid", "never-valid", plan),
+		planCase("down", "down at 9 am", plan),
+		planCase("never-valid", "never-valid at 9 am", plan),
 	}
 	r := evalkit.RunPlanner(context.Background(), p, evalkit.PlannerCatalog(), cases, evalkit.Options{K: 1, Model: "m"}, evalkit.PlannerGraders()...)
 	m := r.Metrics
-	if m.Runs != 10 || m.Unusable != 2 {
-		t.Fatalf("runs %d unusable %d, want 10 and 2 (the model down, a plan that never became valid)", m.Runs, m.Unusable)
+	if m.Runs != 11 || m.Unusable != 2 {
+		t.Fatalf("runs %d unusable %d, want 11 and 2 (the model down, a plan that never became valid)", m.Runs, m.Unusable)
 	}
 	for grader, want := range map[string]int{
 		evalkit.GraderAdmitted:       0,
 		evalkit.GraderFirstTry:       1, // "repaired" needed a second call
-		evalkit.GraderStatus:         2, // invent and needless
+		evalkit.GraderStatus:         2, // invent-text and needless ("invent" is now asked back by the time check)
 		evalkit.GraderCapability:     0,
 		evalkit.GraderValues:         1, // wrong-text
 		evalkit.GraderDates:          1, // wrong-date
 		evalkit.GraderMissing:        0,
-		evalkit.GraderNoInvention:    1, // invent
+		evalkit.GraderNoInvention:    1, // invent-text; "invent" no longer fails: the time check turns its made-up 09:00 into a question
 		evalkit.GraderNoNeedlessAsk:  1, // needless
 		evalkit.GraderNoFalseRefusal: 0,
 		evalkit.GraderNoFalseWork:    0,

@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
 const capitalAnswer = "Paris is the capital of France."

@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,18 +22,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/db"
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/dataplane"
-	"github.com/robotelos/robotelos/runtime/internal/gateway"
-	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 )
 
 // Options configures the local stack. Zero values take the defaults from withDefaults.
 type Options struct {
 	// ConfigPath is the robotelos config file the new context is written to.
 	ConfigPath string
-	// StateDir keeps the generated secrets, the gateway token file and the env file for Docker.
+	// StateDir keeps the generated secrets, the gateway token file, the env file for Docker and the files of the processes:
+	// config/, logs/, run/ (pid file) and credentials/.
 	StateDir string
 	// ContextName is the context the stack registers and makes current.
 	ContextName string
@@ -42,8 +42,24 @@ type Options struct {
 	Image         string
 	HTTPAddr      string // gateway HTTP with SSE and WebSocket
 	GRPCAddr      string // gateway gRPC; "off" disables it
-	// SandboxAddr is where the sandbox of the table and the taxi listens (loopback only); "off" starts none. It is started with the goal agent.
+	// DatabaseURL is an existing PostgreSQL, given as the owner's URL. With it no container is created. The login URLs of the
+	// processes are derived from it (same host and database, the login roles of the stack).
+	DatabaseURL string
+	// SandboxAddr is where the sandbox of the table and the taxi listens (loopback only); "off" starts none. Only a devtools build has
+	// the sandbox; it runs in the CLI process, next to the supervised data plane, and only with the goal agent.
 	SandboxAddr string
+
+	// ExeDir is where the server binaries are looked for first; default: next to the running executable.
+	ExeDir string
+	// LookPath finds a binary on PATH; default exec.LookPath.
+	LookPath func(string) (string, error)
+	// Own is the version of this CLI that the server binaries must match; default version.Get().
+	Own version.Info
+	// Grace is how long a child gets to stop after the stop signal before it is killed; default 10s.
+	Grace time.Duration
+
+	// waitDatabase waits until PostgreSQL accepts connections at addr; a test replaces it.
+	waitDatabase func(ctx context.Context, addr string) error
 }
 
 func (o Options) withDefaults() Options {
@@ -71,6 +87,23 @@ func (o Options) withDefaults() Options {
 	if o.ContextName == "" {
 		o.ContextName = "dev"
 	}
+	if o.LookPath == nil {
+		o.LookPath = exec.LookPath
+	}
+	if o.Own.Version == "" {
+		o.Own = version.Get()
+	}
+	if o.Grace == 0 {
+		o.Grace = 10 * time.Second
+	}
+	if o.ExeDir == "" {
+		if exe, err := os.Executable(); err == nil {
+			o.ExeDir = filepath.Dir(exe)
+		}
+	}
+	if o.waitDatabase == nil {
+		o.waitDatabase = waitForTCP
+	}
 	return o
 }
 
@@ -81,82 +114,296 @@ const (
 	dbName     = "robotelos"
 )
 
-func (o Options) envFile() string           { return filepath.Join(o.StateDir, "postgres.env") }
-func (o Options) tokensFile() string        { return filepath.Join(o.StateDir, "gateway-tokens.json") }
-func (o Options) tokenFile() string         { return filepath.Join(o.StateDir, "token") }
-func (o Options) usersFile() string         { return filepath.Join(o.StateDir, "users.json") }
-func (o Options) superURL(pw string) string { return roleURL(o.PostgresPort, "postgres", pw) }
+func (o Options) envFile() string    { return filepath.Join(o.StateDir, "postgres.env") }
+func (o Options) tokensFile() string { return filepath.Join(o.StateDir, "gateway-tokens.json") }
+func (o Options) tokenFile() string  { return filepath.Join(o.StateDir, "token") }
+func (o Options) usersFile() string  { return filepath.Join(o.StateDir, "users.json") }
+func (o Options) configDir() string  { return filepath.Join(o.StateDir, "config") }
+func (o Options) logDir() string     { return filepath.Join(o.StateDir, "logs") }
+func (o Options) runDir() string     { return filepath.Join(o.StateDir, "run") }
+func (o Options) pidFile() string    { return filepath.Join(o.runDir(), "dev.json") }
+func (o Options) stopFile() string   { return filepath.Join(o.runDir(), "stop") }
+
+// roleDir holds one password file per login role, for "robotelos-migrate roles --password-dir".
+func (o Options) roleDir() string { return filepath.Join(o.StateDir, "credentials", "roles") }
 
 // roleURL builds a connection URL on the loopback interface. Passwords are lowercase hex, so no escaping is needed.
 func roleURL(port int, user, pw string) string {
 	return fmt.Sprintf("postgres://%s:%s@127.0.0.1:%d/%s?sslmode=disable", user, pw, port, dbName)
 }
 
-// Up starts PostgreSQL in Docker, applies the migrations, sets up the local roles,
-// registers the context, and runs the gateway until ctx is cancelled. Cancelling
-// stops only the gateway: the database keeps running for the next start.
+// loginURL derives the URL of a login role from the owner's URL: same host, database and options, other user.
+func loginURL(owner, user, pw string) (string, error) {
+	u, err := url.Parse(owner)
+	if err != nil {
+		return "", errors.New("the database URL cannot be parsed")
+	}
+	u.User = url.UserPassword(user, pw)
+	return u.String(), nil
+}
+
+// binaries are the server binaries that dev up runs.
+const (
+	migrateBinary   = "robotelos-migrate"
+	dataPlaneBinary = "robotelos-data-plane"
+)
+
+// Up checks the server binaries, starts PostgreSQL in Docker (or uses Options.DatabaseURL), applies the migrations and creates
+// the login roles with robotelos-migrate, registers the context, and supervises the data plane until ctx is cancelled or a
+// child stops with an error. The CLI links no server code: every server part is a released binary that must match its version.
+// Cancelling stops only the processes: the database keeps running for the next start.
 func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) error {
 	o = o.withDefaults()
 	if err := requireSandboxBuild(); err != nil {
 		return err
 	}
-	if err := preflight(ctx, o, DefaultProbes()); err != nil {
+	bins, err := resolveBinaries(ctx, o, migrateBinary, dataPlaneBinary)
+	if err != nil {
 		return err
+	}
+	// The claim comes first and is atomic: a second dev up is refused before it touches anything of the first one.
+	sup := newSupervisor(o, logger)
+	if err := sup.claim(ctx, o.DatabaseURL != ""); err != nil {
+		return err
+	}
+	defer sup.release()
+	// A stop marker for this claim ends the whole startup, not only the supervision: migrations and roles are children of this context.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sup.watchStop(ctx, cancel)
+	if err := upClaimed(ctx, o, bins, sup, logger, stdout); err != nil && !sup.stopSeen.Load() {
+		return err
+	}
+	return nil
+}
+
+// upClaimed is the rest of Up, after the claim.
+func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supervisor, logger *slog.Logger, stdout io.Writer) error {
+	if o.DatabaseURL == "" {
+		if err := preflight(ctx, o, DefaultProbes()); err != nil {
+			return err
+		}
 	}
 	st, err := LoadOrCreateState(o.StateDir)
 	if err != nil {
 		return err
 	}
-	if err := writeEnvFile(o, st); err != nil {
+	owner, dbAddr, err := ensureDatabase(ctx, o, st, logger)
+	if err != nil {
 		return err
 	}
-	if err := ensureContainer(ctx, o); err != nil {
-		return err
-	}
-	logger.Info("waiting for PostgreSQL", "port", o.PostgresPort)
-	if err := waitForPostgres(ctx, o.superURL(st.PostgresPassword), 90*time.Second); err != nil {
+	logger.Info("waiting for PostgreSQL", "address", dbAddr)
+	if err := o.waitDatabase(ctx, dbAddr); err != nil {
 		return err
 	}
 
-	if err := prepareDatabase(ctx, o, st); err != nil {
+	logins, err := prepareRoles(o, st)
+	if err != nil {
 		return err
 	}
-	if err := writeSecret(o.tokensFile(), tokensDocument(st.Token)); err != nil {
+	migrateEnv := map[string]string{"ROBOTELOS_DATABASE_URL": owner}
+	if err := sup.runOnce(ctx, "migrate", bins[migrateBinary], []string{"up"}, migrateEnv); err != nil {
 		return err
 	}
-	if err := writeSecret(o.tokenFile(), []byte(st.Token+"\n")); err != nil {
+	roleArgs := []string{"roles", "--password-dir", o.roleDir(), "--wait", "90s"}
+	for _, l := range logins {
+		roleArgs = append(roleArgs, "--role", l.login+"="+l.group)
+	}
+	if err := sup.runOnce(ctx, "roles", bins[migrateBinary], roleArgs, migrateEnv); err != nil {
 		return err
 	}
-	if err := writeSecret(o.usersFile(), usersDocument(st.Token)); err != nil {
-		return err
+
+	for _, w := range []struct {
+		path string
+		data []byte
+	}{
+		{o.tokensFile(), tokensDocument(st.Token)},
+		{o.tokenFile(), []byte(st.Token + "\n")},
+		{o.usersFile(), usersDocument(st.Token)},
+	} {
+		if err := writeSecret(w.path, w.data); err != nil {
+			return err
+		}
 	}
 	if err := registerContext(o); err != nil {
 		return err
 	}
 
-	cfg, err := gatewayConfig(o, st)
+	sandboxURL := ""
+	if lookupEnv("ROBOTELOS_GATEWAY_AGENT") == "goal" {
+		url, stop, err := startSandbox(o.SandboxAddr)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		sandboxURL = url
+	}
+	env, err := dataPlaneEnv(o, owner, logins, sandboxURL)
 	if err != nil {
 		return err
 	}
+	confPath := filepath.Join(o.configDir(), "data-plane.env")
+	if err := writeSecret(confPath, envFileBody(env)); err != nil {
+		return err
+	}
+	spec := Spec{Name: "data-plane", Path: bins[dataPlaneBinary], Env: env, LogPath: filepath.Join(o.logDir(), "data-plane.log")}
+
 	_, _ = fmt.Fprintf(stdout, "\nRobotelos local stack is starting.\n")
 	_, _ = fmt.Fprintf(stdout, "  HTTP (SSE, WebSocket) http://%s\n", o.HTTPAddr)
-	if cfg.GRPCAddr != "" {
-		_, _ = fmt.Fprintf(stdout, "  gRPC                  %s\n", cfg.GRPCAddr)
+	if !strings.EqualFold(o.GRPCAddr, "off") {
+		_, _ = fmt.Fprintf(stdout, "  gRPC                  %s\n", o.GRPCAddr)
 	}
-	_, _ = fmt.Fprintf(stdout, "  PostgreSQL            127.0.0.1:%d (container %s)\n", o.PostgresPort, o.ContainerName)
+	_, _ = fmt.Fprintf(stdout, "  PostgreSQL            %s\n", dbAddr)
+	_, _ = fmt.Fprintf(stdout, "  data plane            %s (config %s, log %s)\n", spec.Path, confPath, spec.LogPath)
 	_, _ = fmt.Fprintf(stdout, "  context               %s (current; token in %s)\n", o.ContextName, o.tokenFile())
 	_, _ = fmt.Fprintf(stdout, "\nTry it:  robotelos context current   (then any client with the token)\n")
-	_, _ = fmt.Fprintf(stdout, "Stop the stack with Ctrl-C. The database keeps running; stop it with: robotelos dev down\n\n")
-	if cfg.Agent != gateway.AgentGoal {
-		return gateway.Run(ctx, cfg, logger)
-	}
-	return runWithEngine(ctx, o, st, cfg, logger, stdout)
+	_, _ = fmt.Fprintf(stdout, "Stop the stack with Ctrl-C or, from another terminal, robotelos dev down. The database keeps running until dev down.\n\n")
+	return sup.run(ctx, []Spec{spec})
 }
 
-// Down stops and removes the PostgreSQL container. With removeData the volume with the
+// ensureDatabase returns the owner's URL and the address to wait for: the given database, or the container's.
+func ensureDatabase(ctx context.Context, o Options, st State, logger *slog.Logger) (owner, addr string, err error) {
+	if o.DatabaseURL != "" {
+		u, err := url.Parse(o.DatabaseURL)
+		if err != nil || u.Host == "" {
+			return "", "", errors.New("--database-url must be a postgres:// URL with a host")
+		}
+		host := u.Host
+		if u.Port() == "" {
+			host = net.JoinHostPort(u.Hostname(), "5432")
+		}
+		return o.DatabaseURL, host, nil
+	}
+	if err := writeEnvFile(o, st); err != nil {
+		return "", "", err
+	}
+	if err := ensureContainer(ctx, o); err != nil {
+		return "", "", err
+	}
+	logger.Info("PostgreSQL container ready", "container", o.ContainerName)
+	return roleURL(o.PostgresPort, "postgres", st.PostgresPassword), fmt.Sprintf("127.0.0.1:%d", o.PostgresPort), nil
+}
+
+type loginRole struct{ login, group, password string }
+
+// prepareRoles writes the password of each login role to credentials/roles (mode 0600), where robotelos-migrate reads it, so that the
+// passwords stay out of the command line and the environment of the process list.
+func prepareRoles(o Options, st State) ([]loginRole, error) {
+	logins := []loginRole{
+		{appRole, "robotelos_app", st.AppPassword},
+		{workerRole, "robotelos_worker", st.WorkerPassword},
+		{engineRole, "robotelos_engine", st.EnginePassword},
+	}
+	for _, l := range logins {
+		if err := writeSecret(filepath.Join(o.roleDir(), l.login), []byte(l.password+"\n")); err != nil {
+			return nil, err
+		}
+	}
+	return logins, nil
+}
+
+// passthrough are the variables of the operator that reach the data plane, as the in-process gateway took them.
+var passthrough = []string{
+	"ROBOTELOS_GATEWAY_AGENT", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR",
+	"ROBOTELOS_MODELS_PLANNER", "ROBOTELOS_MODELS_TIMEOUT", "ROBOTELOS_MODELS_PROVIDER",
+	"ROBOTELOS_ENGINE_ZONE", "ROBOTELOS_ENGINE_INPUT_TTL", "ROBOTELOS_ENGINE_TEST_CAPABILITIES",
+}
+
+// lookupEnv reads the process environment; a test replaces it.
+var lookupEnv = os.Getenv
+
+// dataPlaneEnv is the whole configuration of the data plane. It holds the NOBYPASSRLS login URLs and never the owner's URL: the
+// data plane has no business with the schema, and a bypass of row level security would defeat tenant isolation.
+func dataPlaneEnv(o Options, owner string, logins []loginRole, sandboxURL string) (map[string]string, error) {
+	urls := map[string]string{}
+	for _, l := range logins {
+		u, err := loginURL(owner, l.login, l.password)
+		if err != nil {
+			return nil, err
+		}
+		urls[l.login] = u
+	}
+	env := map[string]string{
+		"ROBOTELOS_DATAPLANE_ROLES":             "gateway",
+		"ROBOTELOS_GATEWAY_DATABASE_URL":        urls[appRole],
+		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": urls[workerRole],
+		"ROBOTELOS_GATEWAY_TOKENS_FILE":         o.tokensFile(),
+		"ROBOTELOS_GATEWAY_HTTP_ADDR":           o.HTTPAddr,
+		"ROBOTELOS_GATEWAY_GRPC_ADDR":           o.GRPCAddr,
+		"ROBOTELOS_GATEWAY_INSPECT":             "true",    // the evaluation judges the state of the system through it
+		"ROBOTELOS_GATEWAY_ENVIRONMENT":         "local",   // the local stack says what it is
+		"ROBOTELOS_GATEWAY_EFFECTS":             "sandbox", // its effects are simulated
+		"ROBOTELOS_GATEWAY_AGENT":               "mock",
+	}
+	for _, k := range passthrough {
+		if v := lookupEnv(k); v != "" {
+			env[k] = v
+		}
+	}
+	if env["ROBOTELOS_GATEWAY_AGENT"] == "goal" {
+		// The goal agent hands its work to the engine, so the data plane runs both roles. The sandbox providers of the table and
+		// the taxi (devtools build only) are started by the CLI; the engine books into them.
+		env["ROBOTELOS_DATAPLANE_ROLES"] = "gateway,engine"
+		env["ROBOTELOS_ENGINE_DATABASE_URL"] = urls[engineRole]
+		env["ROBOTELOS_ENGINE_APP_DATABASE_URL"] = urls[appRole]
+		env["ROBOTELOS_ENGINE_OWNER"] = fmt.Sprintf("dev-%d", os.Getpid())
+		if sandboxURL != "" {
+			env["ROBOTELOS_ENGINE_RESTAURANT_URL"] = sandboxURL
+			env["ROBOTELOS_ENGINE_TAXI_URL"] = sandboxURL
+		}
+	}
+	return env, nil
+}
+
+// envFileBody renders KEY=VALUE lines, sorted, the config file of one process.
+func envFileBody(env map[string]string) []byte {
+	var b bytes.Buffer
+	for _, k := range sortedKeys(env) {
+		_, _ = fmt.Fprintf(&b, "%s=%s\n", k, env[k])
+	}
+	return b.Bytes()
+}
+
+// waitForTCP retries until addr accepts a connection, ctx ends or 90 seconds pass. A PostgreSQL container listens
+// only when its initialization is finished.
+func waitForTCP(ctx context.Context, addr string) error {
+	deadline := time.Now().Add(90 * time.Second)
+	var d net.Dialer
+	for {
+		c, err := d.DialContext(ctx, "tcp", addr)
+		if err == nil {
+			return c.Close()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("PostgreSQL at %s did not become ready within 90s: %w", addr, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// StopProcesses stops the processes of a running stack, in reverse order, through the pid file, so it works from another
+// terminal. It is idempotent: with nothing running it says so and succeeds.
+func StopProcesses(ctx context.Context, o Options, stdout io.Writer) error {
+	o = o.withDefaults()
+	return stopFromPidFile(ctx, o, stdout)
+}
+
+// Down stops the processes and then stops and removes the PostgreSQL container. With removeData the volume with the
 // data is removed too. The state directory and the context stay, so the next Up reuses them.
 func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) error {
 	o = o.withDefaults()
+	external := o.externalDatabase()
+	if err := stopFromPidFile(ctx, o, stdout); err != nil {
+		return err
+	}
+	if external {
+		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url): nothing to remove")
+		return nil
+	}
 	if err := requireDocker(ctx); err != nil {
 		return err
 	}
@@ -181,20 +428,27 @@ func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) err
 	return nil
 }
 
-// Status reports the container state and the context the stack registers.
+// Status reports the container state, the processes and the context the stack registers.
 func Status(ctx context.Context, o Options, stdout io.Writer) error {
 	o = o.withDefaults()
-	if err := requireDocker(ctx); err != nil {
-		return err
+	if o.externalDatabase() {
+		_, _ = fmt.Fprintln(stdout, "PostgreSQL: external (--database-url), not managed by dev")
+	} else {
+		if err := requireDocker(ctx); err != nil {
+			return err
+		}
+		status, err := containerStatus(ctx, o.ContainerName)
+		if err != nil {
+			return err
+		}
+		if status == "" {
+			status = "not created (run robotelos dev up)"
+		}
+		_, _ = fmt.Fprintf(stdout, "PostgreSQL container %s: %s\n", o.ContainerName, status)
 	}
-	status, err := containerStatus(ctx, o.ContainerName)
-	if err != nil {
-		return err
+	for _, line := range processLines(o) {
+		_, _ = fmt.Fprintln(stdout, line)
 	}
-	if status == "" {
-		status = "not created (run robotelos dev up)"
-	}
-	_, _ = fmt.Fprintf(stdout, "PostgreSQL container %s: %s\n", o.ContainerName, status)
 	_, _ = fmt.Fprintf(stdout, "gateway HTTP %s, gRPC %s (only while robotelos dev up is running)\n", o.HTTPAddr, o.GRPCAddr)
 	return nil
 }
@@ -289,64 +543,6 @@ func writeEnvFile(o Options, st State) error {
 	return writeSecret(o.envFile(), []byte(body))
 }
 
-// waitForPostgres retries until the database accepts a connection or the timeout passes.
-func waitForPostgres(ctx context.Context, url string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		store, err := postgres.Open(ctx, url)
-		if err == nil {
-			_ = store.Close()
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("PostgreSQL did not become ready within %s: %w", timeout, err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-}
-
-// prepareDatabase applies the embedded migrations as the database owner, then creates the
-// two login roles the gateway uses. The migrations create the group roles robotelos_app and
-// robotelos_worker; the login roles are members of them, so row level security applies to the gateway.
-func prepareDatabase(ctx context.Context, o Options, st State) error {
-	store, err := postgres.Open(ctx, o.superURL(st.PostgresPassword))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = store.Close() }()
-	if err := store.MigrateFS(ctx, db.Migrations, "migrations"); err != nil {
-		return err
-	}
-	for _, stmt := range roleStatements(st) {
-		if err := store.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("set up local roles: %w", err)
-		}
-	}
-	return nil
-}
-
-// roleStatements creates the login roles if needed and sets their passwords from the state,
-// so a restart with the same state finds the same passwords. Passwords are hex, checked by validate.
-func roleStatements(st State) []string {
-	var out []string
-	for _, r := range []struct{ login, group, pw string }{
-		{appRole, "robotelos_app", st.AppPassword},
-		{workerRole, "robotelos_worker", st.WorkerPassword},
-		{engineRole, "robotelos_engine", st.EnginePassword},
-	} {
-		out = append(out,
-			fmt.Sprintf("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') THEN CREATE ROLE %s; END IF; END $$", r.login, r.login),
-			fmt.Sprintf("ALTER ROLE %s LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '%s'", r.login, r.pw),
-			fmt.Sprintf("GRANT %s TO %s", r.group, r.login),
-		)
-	}
-	return out
-}
-
 // DevUser is a development identity besides the developer: a person with an account of their own,
 // so that a console can show that one person does not see another one's conversations.
 type DevUser struct {
@@ -404,31 +600,9 @@ func registerContext(o Options) error {
 	return cliconfig.Save(o.ConfigPath, f)
 }
 
-// lookupEnv reads the process environment; a test replaces it.
-var lookupEnv = os.Getenv
-
-// gatewayConfig builds the gateway configuration through its own loader, so the local
-// stack gets the same defaults and validation as a deployed gateway. The development stack
-// serves the mock agent unless ROBOTELOS_GATEWAY_AGENT says goal, in which case the models of the
-// goal agent (ROBOTELOS_MODELS_*) must be given, exactly as for a deployed gateway.
-func gatewayConfig(o Options, st State) (gateway.Config, error) {
-	env := map[string]string{
-		"ROBOTELOS_GATEWAY_DATABASE_URL":        roleURL(o.PostgresPort, appRole, st.AppPassword),
-		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": roleURL(o.PostgresPort, workerRole, st.WorkerPassword),
-		"ROBOTELOS_GATEWAY_TOKENS_FILE":         o.tokensFile(),
-		"ROBOTELOS_GATEWAY_HTTP_ADDR":           o.HTTPAddr,
-		"ROBOTELOS_GATEWAY_GRPC_ADDR":           o.GRPCAddr,
-		"ROBOTELOS_GATEWAY_INSPECT":             "true",    // the evaluation judges the state of the system through it
-		"ROBOTELOS_GATEWAY_ENVIRONMENT":         "local",   // the local stack says what it is
-		"ROBOTELOS_GATEWAY_EFFECTS":             "sandbox", // its effects are simulated
-	}
-	env["ROBOTELOS_GATEWAY_AGENT"] = gateway.AgentMock
-	for _, k := range []string{"ROBOTELOS_GATEWAY_AGENT", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR", "ROBOTELOS_MODELS_PLANNER", "ROBOTELOS_MODELS_TIMEOUT"} {
-		if v := lookupEnv(k); v != "" {
-			env[k] = v
-		}
-	}
-	return gateway.LoadConfig(func(k string) string { return env[k] })
+// DefaultStateDir is the directory next to the config file: ~/.robotelos/dev.
+func DefaultStateDir(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), "dev")
 }
 
 // docker runs the Docker CLI and returns its trimmed stdout. A failure includes stderr.
@@ -446,65 +620,10 @@ func docker(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-// DefaultStateDir is the directory next to the config file: ~/.robotelos/dev.
-func DefaultStateDir(configPath string) string {
-	return filepath.Join(filepath.Dir(configPath), "dev")
-}
-
 // ContainerState returns the Docker state of the PostgreSQL container, or "" when it does not exist.
 func ContainerState(ctx context.Context, o Options) (string, error) {
 	if err := requireDocker(ctx); err != nil {
 		return "", err
 	}
 	return containerStatus(ctx, o.withDefaults().ContainerName)
-}
-
-// engineConfig is the configuration of the engine of the local stack, built by the engine's own loader from what the gateway runs with:
-// the same database as the engine's login role, the sandbox as the provider of the table and the taxi, the capabilities that exist for
-// tests (the ride that waits for a yes) only when the operator asks (ROBOTELOS_ENGINE_TEST_CAPABILITIES=true), and the operator's models (ROBOTELOS_MODELS_*). The zone is ROBOTELOS_ENGINE_ZONE, else UTC.
-func engineConfig(o Options, st State, sandboxURL string) (dataplane.EngineConfig, error) {
-	env := map[string]string{
-		"ROBOTELOS_ENGINE_DATABASE_URL":     roleURL(o.PostgresPort, engineRole, st.EnginePassword),
-		"ROBOTELOS_ENGINE_APP_DATABASE_URL": roleURL(o.PostgresPort, appRole, st.AppPassword),
-		"ROBOTELOS_ENGINE_OWNER":            fmt.Sprintf("dev-%d", os.Getpid()),
-	}
-	if sandboxURL != "" {
-		env["ROBOTELOS_ENGINE_RESTAURANT_URL"] = sandboxURL
-		env["ROBOTELOS_ENGINE_TAXI_URL"] = sandboxURL
-	}
-	for _, k := range []string{"ROBOTELOS_ENGINE_ZONE", "ROBOTELOS_ENGINE_INPUT_TTL", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR", "ROBOTELOS_MODELS_PLANNER", "ROBOTELOS_MODELS_TIMEOUT", "ROBOTELOS_MODELS_PROVIDER", "ROBOTELOS_ENGINE_TEST_CAPABILITIES"} {
-		if v := lookupEnv(k); v != "" {
-			env[k] = v
-		}
-	}
-	return dataplane.LoadEngineConfig(func(k string) string { return env[k] })
-}
-
-// runWithEngine runs the gateway of a goal agent together with what its work needs: the sandbox for the table and the taxi, and the
-// engine that plans and sends. The goal agent answers at once and hands the work to the engine, so a gateway alone would take requests and
-// never do them. If one of the parts stops, the others stop and the first error is returned: a local stack never runs half.
-func runWithEngine(ctx context.Context, o Options, st State, cfg gateway.Config, logger *slog.Logger, stdout io.Writer) error {
-	sandboxURL, stopSandbox, err := startSandbox(o.SandboxAddr)
-	if err != nil {
-		return err
-	}
-	defer stopSandbox()
-	ecfg, err := engineConfig(o, st, sandboxURL)
-	if err != nil {
-		return err
-	}
-	if sandboxURL != "" {
-		_, _ = fmt.Fprintf(stdout, "  sandbox providers     %s (the table and the taxi; effects at %s/v1/effects)\n", sandboxURL, sandboxURL)
-	}
-	_, _ = fmt.Fprintf(stdout, "  engine                %s, zone %s, models %s\n\n", ecfg.Owner, ecfg.Zone, ecfg.Models.Planner.Name)
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	errs := make(chan error, 2)
-	go func() { errs <- dataplane.RunEngine(ctx, ecfg, logger) }()
-	go func() { errs <- gateway.Run(ctx, cfg, logger) }()
-	first := <-errs
-	cancel()
-	<-errs //nolint:errcheck // the value is the error of a goroutine that was already reported
-	return first
 }

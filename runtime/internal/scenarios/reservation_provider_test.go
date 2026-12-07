@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/reservation"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 func TestReservationProviderEffectSurvivesEngineRestartAndReconcilesByStableKey(t *testing.T) {

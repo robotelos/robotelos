@@ -143,3 +143,23 @@ AgentExecutions on the Substrate host, is now `dispatch`; it is still the defaul
 
 Both roles may run in one process (`ROBOTELOS_DATAPLANE_ROLES=gateway,engine`); they still talk only through
 the database. The engine refuses to start on a database older than the code needs.
+
+## The intake role
+
+`ROBOTELOS_DATAPLANE_ROLES=intake` runs the fleet's own credential intake (docs/architecture/design-secrets.md, section 4; issue 181). It serves
+`POST /v1/intake` on its own listener: `Authorization: Bearer <grant>`, `Content-Type: application/octet-stream` or `text/plain`, the raw value as the
+body (at most 64 KiB). The grant is the control plane's signed single-use grant; account, environment, secret and version come only from it. The
+answer is `{"has_credential":true,"version_id":"..."}`. Exposure (Service, Ingress, TLS, NetworkPolicy, CORS, rate limits) is not part of this role yet.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ROBOTELOS_INTAKE_JWKS_URL` | required | the control plane's published keys, an absolute http or https URL |
+| `ROBOTELOS_INTAKE_FLEET_ID` | required | this fleet's id (UUID); a grant for another fleet is refused |
+| `ROBOTELOS_INTAKE_FLEET_CLASS` | required | `prod` (serves environment prod) or `nonprod` (serves dev and stg); a grant for an environment of the other class is refused |
+| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants (`robotelos-web` in the control plane's default) |
+| `ROBOTELOS_INTAKE_DATABASE_URL` | required | a login that is a member of `robotelos_secret_intake` (INSERT only on `fleet_secret_versions`). Never an owner or a superuser: row-level security would not apply. The login role itself is created by the deployment, not by a migration |
+| `ROBOTELOS_INTAKE_KEY_FILE` | required | the base64 master key of the development file key provider; the process refuses to start unless `ROBOTELOS_ENVIRONMENT` is `development` or `test` |
+| `ROBOTELOS_INTAKE_ADDR` | required | the listener, `host:port` |
+
+`ROBOTELOS_ENVIRONMENT` (development, test, production) is the process's environment. It is not the secret environment (dev, stg, prod) of a grant.
+The role refuses to start and names every missing or bad setting.

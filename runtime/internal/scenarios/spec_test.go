@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // TestSpecs runs every scenario spec in testdata/specs against the real composition

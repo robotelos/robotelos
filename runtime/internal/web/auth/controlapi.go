@@ -24,8 +24,8 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // Extension adds services to the Control API behind the same authentication: the gRPC services

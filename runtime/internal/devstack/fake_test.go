@@ -1,0 +1,158 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package devstack
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// The tests start real child processes without a real server: the test binary copies itself under the release names, and when it
+// is started under such a name it behaves as the fake described by the file "<binary>.fake" next to it. A real server binary would need
+// PostgreSQL and a build of the whole module; the supervisor does not care what the child does, only how it starts, exits and stops.
+func TestMain(m *testing.M) {
+	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	if strings.HasPrefix(name, "robotelos-") {
+		fakeMain(name)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+type fakeConfig struct {
+	Version     string // the line printed for --version
+	Record      string // every start appends "<name> <args>" here, and the environment goes to <Record>.<name>.env
+	Exit        int    // a non-zero status to exit with after FailAfterMs
+	FailAfterMs int
+	Block       bool // run until told to stop
+	IgnoreStop  bool // with Block: ignore the stop signal, so that only a kill ends it
+}
+
+func fakeMain(name string) {
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(70)
+	}
+	var cfg fakeConfig
+	if raw, err := os.ReadFile(exe + ".fake"); err == nil {
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println(cfg.Version)
+		return
+	}
+	// Take the stop signal before the record line is written: a test that
+	// cancels as soon as it sees the line must not beat the handler.
+	var stop chan os.Signal
+	if cfg.Block {
+		stop = make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	}
+	if cfg.Record != "" {
+		f, err := os.OpenFile(cfg.Record, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, _ = fmt.Fprintf(f, "%s %s %d\n", name, strings.Join(args, " "), os.Getpid())
+			_ = f.Close()
+		}
+		_ = os.WriteFile(cfg.Record+"."+name+".env", []byte(strings.Join(os.Environ(), "\n")), 0o600)
+	}
+	if cfg.Exit != 0 {
+		time.Sleep(time.Duration(cfg.FailAfterMs) * time.Millisecond)
+		os.Exit(cfg.Exit)
+	}
+	if cfg.Block {
+		if cfg.IgnoreStop {
+			// Notified but never read: the signal is taken and the process goes on.
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
+		<-stop
+		// A stop signal arrived: the child stopped by itself, it was not killed.
+		if cfg.Record != "" {
+			_ = os.WriteFile(cfg.Record+".graceful", nil, 0o600)
+		}
+	}
+}
+
+// versionLine is what a release binary prints for --version.
+func versionLine(name, version string) string {
+	return fmt.Sprintf("%s %s (commit 0123456, built 2026-01-02T03:04:05Z, %s)", name, version, runtime.Version())
+}
+
+// fakeBinary installs a copy of the test binary as dir/<name> and its behavior next to it.
+func fakeBinary(t *testing.T, dir, name string, cfg fakeConfig) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	dst := filepath.Join(dir, name)
+	src, err := os.Open(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = src.Close() }()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst+".fake", raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeServer installs the two binaries dev up needs, both at version 1.2.3, and returns the record file.
+func fakeServer(t *testing.T, dir string) (record string) {
+	t.Helper()
+	record = filepath.Join(dir, "record.txt")
+	fakeBinary(t, dir, "robotelos-migrate", fakeConfig{Version: versionLine("robotelos-migrate", "1.2.3"), Record: record})
+	fakeBinary(t, dir, "robotelos-data-plane", fakeConfig{Version: versionLine("robotelos-data-plane", "1.2.3"), Record: record, Block: true})
+	return record
+}
+
+// killStrays ends a fake process that a failed test left behind.
+func killStrays(t *testing.T, pids ...int) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, pid := range pids {
+			if pid > 0 && alive(pid) {
+				_ = forceKill(pid)
+			}
+		}
+	})
+}
+
+func startFake(t *testing.T, path string) (pid int, exited <-chan struct{}) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), path)
+	prepare(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	killStrays(t, cmd.Process.Pid)
+	return cmd.Process.Pid, done
+}

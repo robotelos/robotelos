@@ -16,7 +16,7 @@
         "TestS1_CrashDuringPlanningAsksTheModelAgain"
       ],
       "specs": [
-        "e2e/testdata/specs/work-reminder-en.json",
+        "evalkit/e2e/testdata/specs/work-reminder-en.json",
         "scenarios/testdata/specs/book-table.json",
         "scenarios/testdata/specs/typos-book-table.json"
       ]
@@ -66,7 +66,7 @@
         "TestWhatTheChangeDoesNotTouchStaysAndKeepsItsQuestion"
       ],
       "specs": [
-        "e2e/testdata/specs/replan-while-waiting.json"
+        "evalkit/e2e/testdata/specs/replan-while-waiting.json"
       ]
     },
     {
@@ -81,7 +81,7 @@
         "TestTheSixthRequestIsToldToThePerson"
       ],
       "specs": [
-        "e2e/testdata/portfolio/portfolio-parallel-goals-en.json"
+        "evalkit/e2e/testdata/portfolio/portfolio-parallel-goals-en.json"
       ]
     },
     {
@@ -115,8 +115,8 @@
         "TestAFactThatChangesWhileTheWorkWaitsIsAppliedAfterItGoesOn"
       ],
       "specs": [
-        "e2e/testdata/portfolio/portfolio-pause-resume-en.json",
-        "e2e/testdata/portfolio/portfolio-pause-then-forget-en.json"
+        "evalkit/e2e/testdata/portfolio/portfolio-pause-resume-en.json",
+        "evalkit/e2e/testdata/portfolio/portfolio-pause-then-forget-en.json"
       ]
     },
     {
@@ -327,7 +327,7 @@
         "TestAChangeRevisesThePlanOfTheNamedGoalOnly"
       ],
       "specs": [
-        "e2e/testdata/portfolio/portfolio-cancel-names-one-goal-en.json"
+        "evalkit/e2e/testdata/portfolio/portfolio-cancel-names-one-goal-en.json"
       ]
     },
     {
@@ -359,11 +359,11 @@
         "TestNarrator_UserWordsStayData"
       ],
       "specs": [
-        "e2e/testdata/specs/chat-greeting.json",
+        "evalkit/e2e/testdata/specs/chat-greeting.json",
         "scenarios/testdata/specs/chitchat.json",
         "scenarios/testdata/specs/chitchat-then-work.json",
         "scenarios/testdata/specs/shouted-question.json",
-        "e2e/testdata/specs/ask-for-ids.json"
+        "evalkit/e2e/testdata/specs/ask-for-ids.json"
       ]
     },
     {
@@ -382,9 +382,9 @@
         "TestAQuestionThatLapsedIsNotOfferedToTheInterpreter"
       ],
       "specs": [
-        "e2e/testdata/specs/clarify-then-answer-en.json",
-        "e2e/testdata/specs/question-needs-time.json",
-        "e2e/testdata/specs/clarify-loop-guard.json"
+        "evalkit/e2e/testdata/specs/clarify-then-answer-en.json",
+        "evalkit/e2e/testdata/specs/question-needs-time.json",
+        "evalkit/e2e/testdata/specs/clarify-loop-guard.json"
       ]
     },
     {
@@ -396,7 +396,7 @@
         "full"
       ],
       "specs": [
-        "e2e/testdata/specs/unsupported-mail.json"
+        "evalkit/e2e/testdata/specs/unsupported-mail.json"
       ]
     },
     {
@@ -420,8 +420,8 @@
         "TestAbandoningAStepThatOnlyWaitsLeavesNothingToSettle"
       ],
       "specs": [
-        "e2e/testdata/specs/cancel-while-running.json",
-        "e2e/testdata/specs/cancel-nothing-running.json"
+        "evalkit/e2e/testdata/specs/cancel-while-running.json",
+        "evalkit/e2e/testdata/specs/cancel-nothing-running.json"
       ]
     },
     {
@@ -474,32 +474,32 @@
         "TestLiveEdge"
       ],
       "specs": [
-        "e2e/testdata/edge/edge-answer-about-something-else.json",
-        "e2e/testdata/edge/edge-answer-and-change.json",
-        "e2e/testdata/edge/edge-both-values-in-one-answer.json",
-        "e2e/testdata/edge/edge-change-after-booked.json",
-        "e2e/testdata/edge/edge-fillers.json",
-        "e2e/testdata/edge/edge-forget-then-new.json",
-        "e2e/testdata/edge/edge-instruction-in-answer.json",
-        "e2e/testdata/edge/edge-last-word-counts.json",
-        "e2e/testdata/edge/edge-misspelt-number.json",
-        "e2e/testdata/edge/edge-never-mind-while-asked.json",
-        "e2e/testdata/edge/edge-new-request-instead-of-answer.json",
-        "e2e/testdata/edge/edge-nothing-missing.json",
-        "e2e/testdata/edge/edge-number-is-a-phrase.json",
-        "e2e/testdata/edge/edge-number-out-of-range.json",
-        "e2e/testdata/edge/edge-one-value-now-one-later.json",
-        "e2e/testdata/edge/edge-other-language.json",
-        "e2e/testdata/edge/edge-question-in-between.json",
-        "e2e/testdata/edge/edge-same-answer-twice.json",
-        "e2e/testdata/edge/edge-same-as-last-time.json",
-        "e2e/testdata/edge/edge-second-value-first.json",
-        "e2e/testdata/edge/edge-self-correction.json",
-        "e2e/testdata/edge/edge-two-messages-at-once.json",
-        "e2e/testdata/edge/edge-vague-answer.json",
-        "e2e/testdata/edge/edge-what-do-you-mean.json",
-        "e2e/testdata/edge/edge-words-around-number.json",
-        "e2e/testdata/edge/edge-yes-confirms-assumption.json"
+        "evalkit/e2e/testdata/edge/edge-answer-about-something-else.json",
+        "evalkit/e2e/testdata/edge/edge-answer-and-change.json",
+        "evalkit/e2e/testdata/edge/edge-both-values-in-one-answer.json",
+        "evalkit/e2e/testdata/edge/edge-change-after-booked.json",
+        "evalkit/e2e/testdata/edge/edge-fillers.json",
+        "evalkit/e2e/testdata/edge/edge-forget-then-new.json",
+        "evalkit/e2e/testdata/edge/edge-instruction-in-answer.json",
+        "evalkit/e2e/testdata/edge/edge-last-word-counts.json",
+        "evalkit/e2e/testdata/edge/edge-misspelt-number.json",
+        "evalkit/e2e/testdata/edge/edge-never-mind-while-asked.json",
+        "evalkit/e2e/testdata/edge/edge-new-request-instead-of-answer.json",
+        "evalkit/e2e/testdata/edge/edge-nothing-missing.json",
+        "evalkit/e2e/testdata/edge/edge-number-is-a-phrase.json",
+        "evalkit/e2e/testdata/edge/edge-number-out-of-range.json",
+        "evalkit/e2e/testdata/edge/edge-one-value-now-one-later.json",
+        "evalkit/e2e/testdata/edge/edge-other-language.json",
+        "evalkit/e2e/testdata/edge/edge-question-in-between.json",
+        "evalkit/e2e/testdata/edge/edge-same-answer-twice.json",
+        "evalkit/e2e/testdata/edge/edge-same-as-last-time.json",
+        "evalkit/e2e/testdata/edge/edge-second-value-first.json",
+        "evalkit/e2e/testdata/edge/edge-self-correction.json",
+        "evalkit/e2e/testdata/edge/edge-two-messages-at-once.json",
+        "evalkit/e2e/testdata/edge/edge-vague-answer.json",
+        "evalkit/e2e/testdata/edge/edge-what-do-you-mean.json",
+        "evalkit/e2e/testdata/edge/edge-words-around-number.json",
+        "evalkit/e2e/testdata/edge/edge-yes-confirms-assumption.json"
       ]
     },
     {
@@ -564,8 +564,8 @@
         "TestAYesWhereNothingWaitsForOneApprovesNothing"
       ],
       "specs": [
-        "e2e/testdata/specs/approval-yes.json",
-        "e2e/testdata/specs/approval-no-fallback.json"
+        "evalkit/e2e/testdata/specs/approval-yes.json",
+        "evalkit/e2e/testdata/specs/approval-no-fallback.json"
       ]
     },
     {
@@ -588,7 +588,7 @@
         "TestAThirdChangeOfTheSameRunIsRefusedAndTold"
       ],
       "specs": [
-        "e2e/testdata/specs/replan-while-waiting.json"
+        "evalkit/e2e/testdata/specs/replan-while-waiting.json"
       ]
     },
     {
@@ -672,7 +672,7 @@
         "TestUnprovenAppliedOutcomeIsUnknownAndCannotCreateFacts"
       ],
       "specs": [
-        "e2e/testdata/specs/reserve-table-en.json"
+        "evalkit/e2e/testdata/specs/reserve-table-en.json"
       ]
     }
   ]

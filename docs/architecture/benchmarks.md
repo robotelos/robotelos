@@ -118,7 +118,7 @@ target is reads per event that do not depend on the number of subscribers.
 
 ## Baseline on PostgreSQL (2026-11-15, postgres:17.6-alpine in Docker, i5-13600K, 2 runs of 100 events)
 
-Benchmarks: `runtime/internal/conversations/postgres/delivery_bench_integration_test.go` (tag `integration`, database from
+Benchmarks: `runtime/dataplane/conversations/postgres/delivery_bench_integration_test.go` (tag `integration`, database from
 `ROBOTELOS_TEST_DATABASE_URL`). One server process, application pool of 60 connections, cross-process notification on. A pgx
 tracer counts the statements the pool sends; a transaction is one `BEGIN`. Two runs only, so no benchstat interval.
 
@@ -254,10 +254,11 @@ re-judged; every other result keeps its first value.
 
 **Grafana links.** Every finding of a judged run, that is a result that is FAIL or NOT_JUDGED, gets links into the Grafana the
 run was judged with, over the window of the first run. PASS and NOT_APPLICABLE results get none. They are in `run.json`
-(`links.explore`, `links.traces` on the query result), in the "Findings" of `report.md` and on stderr.
+(`links.explore`, `links.run_traces`, `links.traces` on the query result), in the "Findings" of `report.md` and on stderr.
 
 - `explore` is the query exactly as asked, in Explore, evaluated at the same time, so the instant value shown is the judged one.
-- `traces` is a Tempo search for the spans of the series, for queries that declare it in `queries.json`:
+- `run_traces` is a Tempo search for the request spans that carry the run id (baggage member `robotelos.load.run.id`, set per case by the load tool) and, below them, the spans of the series. It needs a valid run id. The store spans of a turn are in their own trace (issue 126) and are not found by it. The judge's warm-up is untagged; the warm-up events of a scenario are tagged. The link text is tested; the Tempo result is not verified live.
+- `traces` is a Tempo search for the spans of the series over the time window, for queries that declare it in `queries.json`:
   `"trace": {"span": "robotelos.store.{robotelos_store_operation}", "except": ["claim_turn"]}` (`claim_turn` has no spans). A timing
   with a baseline it is compared with searches only spans slower than its limit. There is no trace link when a label of the span
   is missing (also for a series that only the baseline has), excepted or not a plain name (`A-Za-z0-9_.`). The `trace` block is
@@ -425,7 +426,7 @@ Rules for reading it:
 ### Recording the baseline on a Linux host (M5)
 
 Everything the run needs is built; the run itself is for a dedicated Linux host with nothing else on it, a PostgreSQL
-instance and a data plane server with the gateway role (`runtime/cmd/dataplane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
+instance and a data plane server with the gateway role (`runtime/dataplane/cmd/dataplane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
 `db/AGENTS.md` and `runtime/cmd/migrate`; **this recipe starts from a working gateway, and the whole path was not run on a
 Linux host when it was written.** What was tested is each piece: the suite against a server in the same process over all
 three bindings, the metrics reader and the profile fetch against fake endpoints, and the diagnostics listener inside a gateway

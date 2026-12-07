@@ -45,6 +45,15 @@ Conversations are tested end to end by the specs of the scenario runner, by text
 pwsh voice/scripts/chain-e2e.ps1
 ```
 
+To measure how often the barge-in spec `stop` fails, repeat only that spec with BARGE_IN=on against a running stack started
+with the default profile (not `CHAIN_PROFILE=local`, which has no barge-in pairs). The runner prints `N of K runs passed`;
+the script exits non-zero if any run fails (K is a whole number of at least 1, default 30). A stop run on its own may fail at
+a different rate than inside the suite. On Windows run it in Git Bash:
+
+```sh
+bash voice/scripts/chain-e2e.sh up; bash voice/scripts/chain-e2e.sh stop-repeat 30; bash voice/scripts/chain-e2e.sh down
+```
+
 Tests against the real services skip themselves without credentials:
 
 - `inference.TestLive` and `livekit.TestLiveSpokenConversation` need `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and (for the
@@ -102,7 +111,9 @@ For a sound without words, `say` takes `noise_ms` (1 to 10000) instead of `text`
 noise, not answered (`listen_ms` is ignored), also with `talk_over_ms`. With the fake speech services the recognizer is told, and
 returns an empty final transcript. `GET /v1/calls/{id}/timeline?settle_ms=N` (N 0 to 15000) answers once N ms have passed since both
 the last agent audio and the person's last sound: `{"settled", "agent": [{"start_ms", "end_ms"}], "sounds": [{"start_ms", "end_ms",
-"over", "typed"}]}`, in ms since the call joined; `settled` is false when that did not happen within 30 s.
+"over", "typed"}], "markers": [{"kind", "at_ms", "derived"}]}`, in ms since the call joined; `settled` is false when that did not happen
+within 30 s. `markers` (`pause` and `resume`, always `derived: true`, `[]` when none) are inferred, not observed: an agent stretch that
+ends during an own sound and is followed by a later stretch gives a pause at its end and a resume at the next start.
 
 For text typed while the agent speaks, `POST /v1/calls/{id}/mark` takes `{"after_ms": N}` (0 to 60000): it waits like
 `talk_over_ms`, publishes no audio, records a sound of no length with `over` and `typed` true and answers `{"at_ms"}`. It does not
@@ -131,6 +142,17 @@ Known limits (design 3.8 and 3.9):
 - A reply to a message older than the last 256 of the person's own is spoken.
 - A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
 - The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
+
+## Recording test calls (planned, not built)
+
+The simulated caller will be able to record a test call so a failed run can be listened to
+([design](../docs/architecture/design-e2e-audio-recording.md), [ADR 0040](../docs/adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)).
+Nothing here exists yet:
+
+- `CALLER_RECORDING=on` in the environment of `voice-caller` allows recording; the start request of a call must also ask for it.
+- `robotelos test run --record-audio` and `--record-dir` keep `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`. The flag is
+  refused with the text channel and unless `--environment local`.
+- Limits: 120 s per call, 7 days for CI artifacts, 50 MB per CI run. The gateway and the product never store audio.
 
 ## Limits of this first version
 

@@ -17,10 +17,10 @@ import (
 	"github.com/spf13/pflag"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/e2ecli"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
-	"github.com/robotelos/robotelos/runtime/internal/personas"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2ecli"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/personas"
 )
 
 // exitError ends the command with a given exit status. A non-empty Msg is printed after "robotelos: ".

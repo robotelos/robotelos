@@ -97,6 +97,26 @@ case "$out" in
 *) fail "$(basename "$cli_archive"): robotelos version printed '$out', which does not contain $VERSION" ;;
 esac
 
+# 5b. the load test archive of this host: the binary reports the version, the archive holds LICENSE and third-party
+load_archive="$dist/robotelos-load_${VERSION}_${host_os}_${host_arch}.$ext"
+[ -f "$load_archive" ] || fail "$load_archive is missing"
+mkdir -p "$work/load"
+if [ "$ext" = zip ]; then
+	if command -v unzip >/dev/null 2>&1; then
+		unzip -q "$load_archive" -d "$work/load"
+	else
+		powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$load_archive")' -DestinationPath '$(cygpath -w "$work/load")'" >/dev/null
+	fi
+else
+	tar -xzf "$load_archive" -C "$work/load"
+fi
+[ -f "$work/load/LICENSE" ] && [ -d "$work/load/third-party" ] || fail "$load_archive lacks LICENSE or third-party/"
+out=$("$work/load/${exe/robotelos/robotelos-load}" --version 2>&1) || fail "$load_archive: robotelos-load --version failed: $out"
+case "$out" in
+"robotelos-load $VERSION "*) ok "$(basename "$load_archive"): robotelos-load --version reports $VERSION" ;;
+*) fail "$(basename "$load_archive"): robotelos-load --version printed '$out'" ;;
+esac
+
 # 6. one SBOM per archive. With `sboms: artifacts: archive` GoReleaser writes <archive>.sbom.json next to every
 # archive, so the counts must be equal and not zero. Only checked when syft ran (make sets RELEASE_REQUIRE_SBOM=1
 # when syft is on PATH; without syft the SBOMs are skipped on purpose). In snapshot mode dockers_v2 adds no image

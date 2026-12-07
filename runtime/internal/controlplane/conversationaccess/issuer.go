@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 // ErrNotConfigured means neither a signer nor a shared secret of at least 32 bytes is configured.
