@@ -413,12 +413,100 @@ jobs:
         if: steps.gate.outputs.build == 'true'
         run: make release-snapshot
 
+  dependency-review:
+    name: dependency review
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  dco:
+    name: DCO signoff
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Read pull-request commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: gh api --paginate --slurp "repos/${REPO}/pulls/${PR}/commits" > "${RUNNER_TEMP}/pr-commits.json"
+      - name: Verify author sign-off on every commit
+        env:
+          COMMITS_FILE: ${{ runner.temp }}/pr-commits.json
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          pages = json.loads(Path(os.environ["COMMITS_FILE"]).read_text())
+          commits = [item for page in pages for item in (page if isinstance(page, list) else [page])]
+          missing = []
+
+          for item in commits:
+              # Merge commits and bot-authored commits do not represent a contributor's source commit.
+              if len(item.get("parents", [])) > 1:
+                  continue
+              author = item.get("author") or {}
+              if author.get("type") == "Bot" or (author.get("login") or "").endswith("[bot]"):
+                  continue
+
+              commit = item["commit"]
+              author_email = ((commit.get("author") or {}).get("email") or "").strip().casefold()
+              if not author_email:
+                  missing.append(item["sha"][:12] + " (commit author email unavailable)")
+                  continue
+
+              trailers = subprocess.run(
+                  ["git", "interpret-trailers", "--parse"],
+                  input=commit.get("message", ""),
+                  text=True,
+                  capture_output=True,
+                  check=True,
+              ).stdout.splitlines()
+              signoff_emails = []
+              for trailer in trailers:
+                  match = re.match(r"^Signed-off-by:\s*.*<([^<>]+)>\s*$", trailer, re.IGNORECASE)
+                  if match:
+                      signoff_emails.append(match.group(1).strip().casefold())
+              if author_email not in signoff_emails:
+                  missing.append(item["sha"][:12] + " (" + author_email + ")")
+
+          if missing:
+              print("Every non-merge, non-bot commit needs a Signed-off-by trailer matching its author email.")
+              print("Create or amend commits with: git commit -s")
+              print("Missing sign-off: " + ", ".join(missing))
+              raise SystemExit(1)
+
+          print(f"DCO sign-off verified for {len(commits)} pull-request commits.")
+          PY
+
+  osv-pr:
+    name: OSV-Scanner pull request
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    with:
+      upload-sarif: ${{ github.event.pull_request.head.repo.fork == false }}
+      fail-on-vuln: true
+
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
   # required job failed or was cancelled, and accepts code-focused jobs skipped by the changes classifier.
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, dependency-review, dco, osv-pr]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -426,14 +514,18 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           CODE: ${{ needs.changes.outputs.code }}
+          EVENT: ${{ github.event_name }}
         run: |
           echo "job results: ${NEEDS}"
           # Every job must have succeeded. Code-focused jobs may be skipped only when the changes job reported
           # code=false. If the changes job itself failed, CODE is empty and no skip counts as expected.
-          bad="$(echo "${NEEDS}" | jq -r --arg code "${CODE}" '
+          bad="$(echo "${NEEDS}" | jq -r --arg code "${CODE}" --arg event "${EVENT}" '
             to_entries
             | map(select((.value.result == "success"
-                          or (.key != "changes" and .value.result == "skipped" and $code == "false")) | not))
+                          or (.key != "changes" and .value.result == "skipped" and $code == "false")
+                          or (.key == "dependency-review" and .value.result == "skipped" and $event != "pull_request")
+                          or (.key == "dco" and .value.result == "skipped" and $event != "pull_request")
+                          or (.key == "osv-pr" and .value.result == "skipped" and $event != "pull_request")) | not))
             | map(.key + ": " + .value.result)
             | .[]')"
           if [ -n "${bad}" ]; then

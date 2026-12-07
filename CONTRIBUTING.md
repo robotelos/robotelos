@@ -56,7 +56,7 @@ make hooks            # or: sh scripts/install-hooks.sh
 
 ## Licensing
 
-Robotelos is licensed under Apache-2.0. By submitting a contribution, you agree that it is licensed under the same terms. Do not copy code from other projects unless its license allows it, and say where it came from.
+Robotelos is licensed under Apache-2.0. Submit only work you created or are legally authorized to contribute. Every non-merge commit in a pull request must include a Developer Certificate of Origin (DCO) sign-off from its author. Create commits with `git commit -s`; the `Signed-off-by` email must match the commit author's email. CI checks every pull-request commit. By submitting a contribution, you represent that you have the right to submit it and agree that it is licensed under Apache-2.0. Do not copy code from other projects unless its license allows it, and say where it came from.
 
 ## Conduct
 

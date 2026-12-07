@@ -213,7 +213,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [observability.md](architecture/observability.md) | IMPLEMENTED | OpenTelemetry: logs, metrics, traces; the metric catalog |
 | [test-pyramid.md](architecture/test-pyramid.md) | TARGET | Three test layers and one end-to-end suite |
 | [fault-injection-strategy.md](architecture/fault-injection-strategy.md) | TARGET | Fault tiers and phases; phase 0 built |
-| [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; three of the workflows it names do not exist |
+| [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; Dependency Review, OSV-Scanner and DCO gate PRs; CodeQL merge protection is a repository ruleset |
 | [control-plane-test-coverage.md](architecture/control-plane-test-coverage.md) | HISTORICAL (record) | Coverage measurement of 2026-11-19 |
 | [feature-candidates.md](architecture/feature-candidates.md) | HISTORICAL (record) | Features considered from Centrifuge, Centrifugo and Watermill |
 | [authorization/README.md](architecture/authorization/README.md) | PROPOSED | Authorization: analysis, domain model, enforcement points, threat model, plan and test scenarios |
