@@ -21,7 +21,7 @@ The story texts below are the ones of 2026-11-21 with their dated status notes. 
 
 | Story | State | Evidence (code or ledger) | What is left, and where it continues |
 |---|---|---|---|
-| MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `runtime/internal/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
+| MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `runtime/internal/evalkit/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
 | MA-E2E-02 scripted model fixtures | In part | Scenario B runs with only the model scripted (ledger I14; `runtime/internal/models/modelstest`) | A fixture selectable per spec with visible failure on mismatch, exhaustion and unused entries: not verified as built. `evals/cassette.go` exists and is used by a test only; the measurement design plans a replay lane on it |
 | MA-API-01 idempotent agent draft command | **Done** | ledger I01; `db/control/migrations/20261122101500_agent_create_command_receipts.sql` | The MCP tool forwards a command id the caller supplies (MA-PARITY-01); the CLI sends none, `apply` is idempotent by name |
 | MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/internal/controlplane/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
@@ -59,15 +59,15 @@ limit, a satisfied branch, an omitted `required` field, an older JSON spec, the
 open-obligation criterion through the existing network runner, and generated
 gateway pagination/authentication/draft mapping with the API fake.
 
-- **Objective / component:** Extend `runtime/internal/evals.Spec` and
-  `runtime/internal/e2e.Run` for receipt, goal/task revision, obligation,
+- **Objective / component:** Extend `runtime/internal/evalkit/evals.Spec` and
+  `runtime/internal/evalkit/e2e.Run` for receipt, goal/task revision, obligation,
   operation/effect, and public API read-back barriers.
-- **Current references:** `runtime/internal/evals/spec.go`, `check.go`;
-  `runtime/internal/e2e/e2e.go`; current JSON in
-  `runtime/internal/e2e/testdata/specs/`; `runtime/cmd/robotelos-e2e`.
+- **Current references:** `runtime/internal/evalkit/evals/spec.go`, `check.go`;
+  `runtime/internal/evalkit/e2e/e2e.go`; current JSON in
+  `runtime/internal/evalkit/e2e/testdata/specs/`; `runtime/cmd/robotelos-e2e`.
 - **Proposed changes / files:** Add optional JSON fields and evaluators in
-  `runtime/internal/evals`; implement barrier polling/timeout reporting in
-  `runtime/internal/e2e`; add focused specs/tests. Preserve all existing keys
+  `runtime/internal/evalkit/evals`; implement barrier polling/timeout reporting in
+  `runtime/internal/evalkit/e2e`; add focused specs/tests. Preserve all existing keys
   and meanings.
 - **Dependencies:** Planning review accepted.
 - **Acceptance / tests:** Old corpus decodes unchanged; old assertions still
@@ -85,7 +85,7 @@ gateway pagination/authentication/draft mapping with the API fake.
 - **Current references:** `runtime/internal/evalkit`; `runtime/internal/dataplane/e2e_integration_test.go`;
   `runtime/internal/scenarios/fakes.go`; model ports in `runtime/internal`.
 - **Proposed changes / files:** Add fixture manifest and model cassette support
-  under `runtime/internal/evals` or existing testdata; wire through dataplane
+  under `runtime/internal/evalkit/evals` or existing testdata; wire through dataplane
   integration setup.
 - **Dependencies:** MA-E2E-01; review of structured output contracts.
 - **Acceptance / tests:** Fixture scripts model responses only; real goal path,
@@ -171,7 +171,7 @@ check in the runner.
 - **Objective / component:** Route deployed-agent status question through
   public read capability and avoid creating durable work.
 - **Current references:** `runtime/internal/goalagent`; capability registry;
-  `runtime/internal/controlplane/agents`; `runtime/internal/e2e`.
+  `runtime/internal/controlplane/agents`; `runtime/internal/evalkit/e2e`.
 - **Proposed changes / files:** Add minimal query path to the assistant
   composition using same release/authorization resolution; no Goal creation.
 - **Dependencies:** MA-E2E-01, MA-AGENT-01 or shared routing contract, release
@@ -219,7 +219,7 @@ check in the runner.
   same public effect identity, idempotency, approval and reconciliation rules
   as every other platform agent.
 - **Current references:** `runtime/internal/engine`; provider contracts in
-  `runtime/internal/capabilities`; `runtime/internal/e2e/effects_test.go`;
+  `runtime/internal/capabilities`; `runtime/internal/evalkit/e2e/effects_test.go`;
   Control API receipts.
 - **Proposed changes / files:** Add authoring adapter binding to shared effect
   authority only if current API operation is not already authoritative. Keep
@@ -261,7 +261,7 @@ check in the runner.
 - **Objective / component:** Produce a bounded evidence-based comparison for
   matched diagnostics tasks, without changing platform architecture.
 - **Current references:** MA-REACT-01 and scenario X; existing eval reporting
-  in `runtime/internal/evalkit` and `runtime/internal/e2e`.
+  in `runtime/internal/evalkit` and `runtime/internal/evalkit/e2e`.
 - **Proposed changes / files:** Add comparison manifest/report support or
   checked-in report artifact in the agreed evaluation location.
 - **Dependencies:** MA-REACT-01 and stable evaluation prompts/fixtures.
@@ -475,7 +475,7 @@ check in the runner.
 - **Objective:** `get -o yaml` of a rollout and of an environment re-applies as a no-op.
 - **Dependencies:** MA-DECL-02. (DO11, DO17 decided.)
 - **First failing test:** `TestGetRolloutYAMLReappliesUnchanged`; then `TestGetEnvironmentYAMLReappliesUnchanged`.
-- **Acceptance:** applying the output changes nothing and creates no generation; an omitted rollout `spec.version` keeps meaning stop serving, so the output of a serving rollout names the version; a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request; `generation` appears only in `status`; `apply` ignores `status`.
+- **Acceptance:** applying the output changes nothing and creates no generation; `spec.version` is required in every rollout apply and stopping is the field `spec.revoked` (issue #62, 2026-12-04), so the output of a serving or revoked rollout names the version, and a revoked one also shows `revoked: true`; a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request; `generation` appears only in `status`; `apply` ignores `status`.
 
 ### MA-DECL-13 — `Persona`, `MockUser`, `Channel` (later)
 
@@ -637,9 +637,9 @@ check in the runner.
 
 - **Objective / component:** Cover local real WebRTC speech, text handoff and
   interruption with durable execution independently recoverable.
-- **Current references:** `runtime/internal/e2e/voice_test.go`;
+- **Current references:** `runtime/internal/evalkit/e2e/voice_test.go`;
   `runtime/internal/dataplane/live_voice_integration_test.go`;
-  `runtime/internal/e2e/httpchannel.go`.
+  `runtime/internal/evalkit/e2e/httpchannel.go`.
 - **Proposed changes / files:** Add L/R specs and event barriers; connect local
   speech services in the existing voice lane without making media session own
   Goal lifetime.

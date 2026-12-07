@@ -17,7 +17,7 @@ import (
 	_ "time/tzdata" // the zones of the cases must load on every host
 
 	"github.com/robotelos/robotelos/runtime/internal/capabilities"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/prompts"
 )

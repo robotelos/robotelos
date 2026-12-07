@@ -9,7 +9,7 @@ This document has two parts. **Part 1** is the product-level catalog (scenarios 
 ## Part 1: product scenarios
 
 Status of part 1: implementation specification, 2026-11-21. This catalog is intended to
-extend the existing Go `runtime/internal/evals.Spec` and `runtime/internal/e2e.Run`
+extend the existing Go `runtime/internal/evalkit/evals.Spec` and `runtime/internal/evalkit/e2e.Run`
 contracts in place. It is not a second runner or a replacement corpus. The
 first scenarios are acceptance gates for the public Control API and the
 platform-owned Goal Manager, Task Planner, Behavior Tree, capability registry,

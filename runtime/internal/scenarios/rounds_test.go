@@ -150,7 +150,7 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 
 // Exactly five values: one round, as before. No report of a second round exists.
 func TestRoundsFiveValuesAreOneRound(t *testing.T) {
-	const request, answer = "Book a table and a taxi for Friday", "four people at 19:00, the taxi at 18:30, on the 14th"
+	const request, answer = "Book a table and a taxi for Friday, and remind me at midnight (00:00)", "four people at 19:00, the taxi at 18:30, on the 14th"
 	w := plannerWorld(t, threeSteps([]string{"date", "time", "party_size"}, []string{"date", "time"}, nil))
 	withReminder(w)
 	w.interp.On(request, InterpretWork).On(answer, InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30"))
@@ -283,17 +283,17 @@ func TestRoundsAPartialAnswerInTheSecondRoundIsKept(t *testing.T) {
 func TestRoundsAValueThatWasCutAloneStillHoldsItsStep(t *testing.T) {
 	w := plannerWorld(t, threeSteps([]string{"date", "time", "party_size"}, []string{"date", "time"}, []string{"text"}))
 	withReminder(w)
-	w.interp.On("Book a table, a taxi and a reminder", InterpretWork).
-		On("the table and the taxi", InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")).
+	w.interp.On("Book a table, a taxi and a reminder at 00:00", InterpretWork).
+		On("the table at 19:00 and the taxi at 18:30", InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")).
 		On("remind me to get ready", InterpretValues("reminder.text", "Get ready"))
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table, a taxi and a reminder", "Quick question")
+	c.say("Book a table, a taxi and a reminder at 00:00", "Quick question")
 	w.eventually("three steps to wait", func() bool { return w.openObligations() == 3 })
 	if got := w.openOf(); !strings.Contains(got, `reminder:["text"]`) {
 		t.Errorf("the value left out of the first round is marked open: %s", got)
 	}
-	c.send("the table and the taxi")
+	c.send("the table at 19:00 and the taxi at 18:30")
 	w.approveUntil("the second round to be told", func() bool { return w.roundReports() == 1 })
 	time.Sleep(500 * time.Millisecond)
 	if got := w.stepOps("reminder"); got != 0 {

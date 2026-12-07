@@ -376,6 +376,7 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 		Spec       struct {
 			Version  *int `yaml:"version"`
 			Paused   bool `yaml:"paused"`
+			Revoked  bool `yaml:"revoked"`
 			Strategy *struct {
 				Type        string `yaml:"type"`
 				Match       string `yaml:"match"`
@@ -397,20 +398,22 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 	if doc.Metadata.Environment == "" {
 		return nil, fmt.Errorf("%s: metadata.environment is required", label)
 	}
-	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused}
+	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused, Revoked: doc.Spec.Revoked}
 	if st := doc.Spec.Strategy; st != nil {
 		spec.Strategy = &controlplanev1.RolloutStrategy{Type: st.Type, Match: st.Match, AutoPromote: st.AutoPromote}
 		for _, step := range st.Steps {
 			spec.Strategy.Steps = append(spec.Strategy.Steps, &controlplanev1.CanaryStep{Percent: int32(step.Percent), Pause: step.Pause, Match: step.Match})
 		}
 	}
-	if doc.Spec.Version != nil {
-		if err := positive(label, "spec.version", *doc.Spec.Version); err != nil {
-			return nil, err
-		}
-		v := int32(*doc.Spec.Version)
-		spec.Version = &v
+	// A rollout names a version always: to stop one, set revoked: true on the version it serves.
+	if doc.Spec.Version == nil {
+		return nil, fmt.Errorf("%s: spec.version is required", label)
 	}
+	if err := positive(label, "spec.version", *doc.Spec.Version); err != nil {
+		return nil, err
+	}
+	v := int32(*doc.Spec.Version)
+	spec.Version = &v
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		id, err := agentOf(ctx, c, acct, doc.Metadata.Agent)
 		if err != nil {
@@ -839,7 +842,11 @@ func versionOrDash(r *controlplanev1.AgentRollout) string {
 	if r.GetSpec().Version == nil {
 		return "-"
 	}
-	return strconv.Itoa(int(r.GetSpec().GetVersion()))
+	version := strconv.Itoa(int(r.GetSpec().GetVersion()))
+	if r.GetSpec().GetRevoked() {
+		version += " (revoked)"
+	}
+	return version
 }
 
 func getRollout(name string) (reader, error) {
@@ -861,6 +868,9 @@ func getRollout(name string) (reader, error) {
 			serving := versionOrDash(r)
 			if st.GetCandidateVersion() != 0 {
 				serving = strconv.Itoa(int(st.GetCurrentVersion())) // the stable version; the candidate is shown below
+				if r.GetSpec().GetRevoked() {
+					serving += " (revoked)"
+				}
 			}
 			_, _ = fmt.Fprintf(w, "agentrollout/%s/%s\ngeneration: %d\nversion: %s\nstate: %s\ndigest: %s\nprevious version: %s\nphase: %s (observed generation %d)\n",
 				agent, env, r.GetGeneration(), serving, st.GetState(), orDash(short(st.GetDigest())), orDash(zeroDash(st.GetPreviousVersion())), st.GetPhase(), st.GetObservedGeneration())
@@ -1269,4 +1279,57 @@ func environmentVersion(ctx context.Context, c platformClients, acct, name strin
 		}
 	}
 	return 0, fmt.Errorf("environment %q does not exist (dev, stg or prod)", name)
+}
+
+// buildRevoke stops an environment serving an agent. It is a verb over spec.revoked, as advance is over a step: the
+// rollout keeps its version and its history, and serving again is an apply with a version.
+func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
+	var account string
+	var generation int64
+	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]"
+	cmd.Short = "Stop an environment serving an agent (serving again is an apply with a version)"
+	flags := cmd.Flags()
+	output := outputFlag(flags)
+	flags.StringVar(&account, "account", "", accountUsage)
+	flags.Int64Var(&generation, "generation", -1, "the generation the stop is based on; refused if the rollout has moved")
+	return func(positional []string) (platformInvocation, error) {
+		if err := validateOutput(*output); err != nil {
+			return nil, err
+		}
+		if len(positional) < 2 || len(positional) > 3 || positional[0] != "rollout" {
+			return nil, fmt.Errorf("usage: robotelos %s", usage)
+		}
+		// AGENT/ENVIRONMENT, like the other rollout verbs, or AGENT ENVIRONMENT as two words.
+		ref := positional[1]
+		if len(positional) == 3 {
+			ref += "/" + positional[2]
+		}
+		agent, env, err := splitName(ref, "agent/environment, for example support/dev")
+		if err != nil {
+			return nil, err
+		}
+		var expected *int64
+		if generation >= 0 {
+			expected = &generation
+		}
+		format := *output
+		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
+			acct, err := accountOf(ctx, c, account)
+			if err != nil {
+				return err
+			}
+			id, err := agentOf(ctx, c, acct, agent)
+			if err != nil {
+				return err
+			}
+			r, err := c.Rollouts.RevokeAgentRollout(ctx, &controlplanev1.RevokeAgentRolloutRequest{AccountId: acct, AgentId: id, Environment: env, ExpectedGeneration: expected})
+			if err != nil {
+				return err
+			}
+			return emit(stdout, format, r, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "agentrollout/%s/%s generation %d revoked\n", agent, env, r.GetGeneration())
+				return err
+			})
+		}, nil
+	}
 }

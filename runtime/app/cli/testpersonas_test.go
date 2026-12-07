@@ -25,8 +25,8 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/e2ecli"
-	"github.com/robotelos/robotelos/runtime/internal/trials"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2ecli"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
 )
 
 // fakePersonas serves ListPersonas in pages of two, matching a part of the name as the server does.

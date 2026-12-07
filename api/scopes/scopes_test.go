@@ -55,7 +55,7 @@ func TestEveryRegisteredMethodExistsAndEveryScopeIsWellFormed(t *testing.T) {
 // with the identity provider's token and the database lookup, where a human is asked.
 func TestWhatIsDangerousIsNeverInAScope(t *testing.T) {
 	forbidden := []string{
-		"Credential", "CallMcpTool", "/DeployAgentRelease", "/RollbackDeployment", "/RevokeDeployment", "Promotion", "Rollout", "Fleet", "RuntimePool",
+		"Credential", "CallMcpTool", "/DeployAgentRelease", "/RollbackDeployment", "/RevokeAgentRollout", "Promotion", "Rollout", "Fleet", "RuntimePool",
 		"RecordEvaluation", "SetEnvironmentEnabled", "SetPromotionPolicy", "/robotelos.controlplane.v1.Accounts/",
 	}
 	for _, s := range scopes.All() {

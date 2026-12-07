@@ -192,8 +192,9 @@ metadata:
   environment: dev                    # dev, stg or prod
   generation: 3                       # optional: refuse if the rollout has moved on
 spec:
-  version: 1                          # leave out to stop serving the agent
+  version: 1                          # required in every apply
   paused: false
+  revoked: false                      # true stops serving the agent; the version stays in the spec
   strategy:                           # leave out for immediate
     type: canary                      # immediate, canary or blueGreen
     steps:
@@ -261,7 +262,7 @@ The per-type `create` and `update` commands are removed. A command is removed **
 
 - A reference **without** a version is resolved again on every apply, to the newest version. The diff and the apply output show it.
 - A reference **with** a version stays frozen.
-- This applies to dependency references only. An omitted `spec.version` of an `AgentRollout` still means stop serving (section 5.3).
+- This applies to dependency references only. `spec.version` of an `AgentRollout` is required in every apply ("spec.version is required"); stopping is the field `spec.revoked: true` (2026-12-04, issue #62; [design](../design-delete-rollout.md), section 4; section 5.3).
 - "Re-applying is a no-op" means: nothing changes when the newest versions equal the resolved ones. An outdated reference without a version re-applies as a change.
 - "Newest" is the current version of the resource. For a sub-agent it is the current published version, never a draft or a preview (`AgentSpec.sub_agent_release_ids` in `platform.proto`); MA-DECL-08 orders a folder accordingly. A reference to an archived resource fails (see "Owner decisions of 2026-11-26" below). A reference that names an MCP tool the resolved server version no longer has is refused.
 
@@ -339,7 +340,7 @@ status:
 | DO14 | **DECIDED 2026-11-26** (D6): `agent update` goes. Background: fate of `agent update`: its `--name` renames, which a file identified by name does not express (`runtime/cmd/robotelos/agentcmds.go:29`; related to DO7) | removal of `agent update` |
 | DO15 | **DECIDED 2026-11-26** (D2): existing drafts count as pinned | nothing |
 | DO16 | **DECIDED 2026-11-26** (D3): an unchanged id keeps the stored intent, a changed id is pinned; no "follow newest" control in the UI for now | nothing |
-| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading: `readRollout` and the apply without a version in `runtime/internal/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way | MA-DECL-20 |
+| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading, before issue #62 removed the apply without a version: `readRollout` and the apply without a version in `runtime/internal/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way. **Amended 2026-12-04 (issue #62):** a revoked rollout keeps its stable version in the spec and shows `spec.revoked: true` and `status.state: REVOKED`, so `get -o yaml | apply` is round trip safe; an apply without `spec.version` is `INVALID_ARGUMENT` | MA-DECL-20 |
 | DO18 | **DECIDED in part 2026-11-26:** the owner explicitly OK'd CLI-first. `apply -f` for `Prompt` is built in the CLI first (2026-12-06, issue #184); the MCP and UI form follows in MA-DECL-32. Still OPEN: what form `apply`, `diff`, `init`, `get -o yaml` and `delete` take in the MCP tools and the web UI (MA-DECL-32). Also: MCP tool inputs name ids, so MCP too has no "follow newest" way, while the owner stated that exception only for the UI | the MCP and UI form of these five operations (MA-DECL-32). The CLI stories do not wait for it |
 | DO19 | **DECIDED 2026-11-26:** only `robotelos diff` | nothing; MA-DECL-09 |
 | DO20 | **Deferred to MA-DECL-32 for the MCP tools and the web UI (2026-12-06); decided for the CLI `Prompt` apply:** the output line says `changed: was version N (updated_at T), now version M`. Open question: What an MCP tool reports, and what the web UI shows, about an overwrite or a difference (decision 9) | MA-DECL-02, 09, 32 |
@@ -468,7 +469,7 @@ VERIFIED. This table is today; section 5.5 changes the CLI column as TARGET and 
 | Create an agent | `Agents.CreateAgent` | `apply` kind `Agent` | `create_agent` | Command id: API yes; MCP tool yes, when the caller gives one; CLI no (section 4) |
 | Select the strategy | `AgentSpec.strategy` | `spec.strategy` | input `strategy` of `create_agent` and `update_agent_draft` | The web UI has no strategy control |
 | Guardrails | `guardrails_input`, `guardrails_output` | no manifest key | inputs `guardrails_input`, `guardrails_output` (`runtime/internal/mcpapi/agents.go:67-68`) | The manifest lacks the key |
-| Rollouts, promotions, environments | yes | yes | no tool (`runtime/internal/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`) | The parity map of the MCP adapter covers the authoring services only |
+| Rollouts, promotions, environments | yes | yes | no tool (`runtime/internal/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`), except `revoke_agent_rollout` (issue #62) | The parity map of the MCP adapter covers the authoring services only |
 | Credentials | never in the Control API | `set-credential` writes to the intake over HTTP | `set_model_credential` and `set_mcp_binding_credential` return a one-time link | By design |
 
 ## 10. Not yet available

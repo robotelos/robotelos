@@ -77,7 +77,7 @@ The three session notes were deleted on 2026-11-27 (D1 to D3). The tables below 
 | 2 | Commits `05db01e`, `97f1d08`, `d265d50`, `02fe3c0` and what they hold | History | The git history; ledger rows I25, P30, L08, L09, E01 |
 | 3 | Bounded retry of a failing system report (`engine.MaxReportAttempts` = 5, back-off up to 30 seconds) | Yes, built | Code (`runtime/internal/engine/engine.go`) and `TestAReportThatCannotBeWrittenIsGivenUpAndDoesNotStarveOthers`. **The ledger does not name the constant**; note for the ledger owner, section 5 question 4 |
 | 4 | Open design question: should a person always be told, in fixed words, when a stop report is given up? | Answered | Decision O12: no hard-coded natural-language text in code |
-| 5 | "Run all 26 live edge cases once more" | Done | Ledger row E24 and the edge specs under `runtime/internal/e2e/testdata/edge` |
+| 5 | "Run all 26 live edge cases once more" | Done | Ledger row E24 and the edge specs under `runtime/internal/evalkit/e2e/testdata/edge` |
 | 6 | Open items of the voice-quality plan (Q1b, Q4 to Q10, Q12, Q13) | Open | `docs/architecture/voice-quality-test-plan.md` |
 | 7 | τ²-bench first for a public score | Proposal | `STUDY-TOD-ROBUSTNESS-AND-BENCHMARKS.md` section 5.4; the decision is ADR 0028 and `measurement-design.md` |
 | 8 | Known model limits (`qwen3.8:27b` fails the question-first answer-and-change path; `qwen3:8b` reads a bare "no" wrongly) | Yes, as measured then | Ledger (both are named there) |
