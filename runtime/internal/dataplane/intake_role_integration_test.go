@@ -13,13 +13,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,7 +66,10 @@ func intakeLogin(t *testing.T, adminURL, attrs string, memberOf ...string) (logi
 	}
 	name, password := "t_login_"+hex.EncodeToString(b[:]), hex.EncodeToString(b[:])+"pw"
 	admin := pgtest.OpenDB(t, adminURL, 1)
-	stmt := fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' %s IN ROLE %s`, name, password, attrs, strings.Join(memberOf, ", "))
+	stmt := fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' %s`, name, password, attrs)
+	if len(memberOf) > 0 {
+		stmt += " IN ROLE " + strings.Join(memberOf, ", ")
+	}
 	if _, err := admin.ExecContext(t.Context(), stmt); err != nil {
 		t.Fatalf("create the login role: %v", err)
 	}
@@ -213,5 +219,230 @@ func TestBuildIntakeWiresTheIssuerAndTheRefresh(t *testing.T) {
 	time.Sleep(20 * time.Millisecond) // past the minimum refresh gap
 	if got := post(grant(second, intakegrant.WithIssuer(issuer))); got != http.StatusOK {
 		t.Fatalf("a grant signed with a key that was published after the first fetch: %d (the refresh is not wired)", got)
+	}
+}
+
+// A login that is not what the intake needs is refused with a message that names the problem, not the URL or the password.
+func TestCheckIntakeRoleRefusesALoginWithoutTheRightOrWithoutTheSchema(t *testing.T) {
+	migrated := intakeSchema(t)
+	stranger, strangerPassword := intakeLogin(t, migrated, "")
+	// A login that can see the schema but holds no right on the table: the check reads its privileges and finds no INSERT.
+	seeing, seeingPassword := intakeLogin(t, migrated, "")
+	var schema string
+	admin := intakePool(t, migrated)
+	if err := admin.QueryRow(t.Context(), "SELECT current_schema()").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	user, err := url.Parse(seeing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(t.Context(), fmt.Sprintf("GRANT USAGE ON SCHEMA %s TO %s", schema, user.User.Username())); err != nil {
+		t.Fatal(err)
+	}
+	// The grant ties the role to the schema, so DROP ROLE in the role cleanup fails until it is taken back (cleanups run last in, first out).
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), fmt.Sprintf("REVOKE USAGE ON SCHEMA %s FROM %s", schema, user.User.Username()))
+	})
+	unmigrated := pgtest.EmptySchema(t, pgtest.BaseURL(t))
+	bare, barePassword := intakeLogin(t, unmigrated, "")
+	for _, tc := range []struct {
+		name, url, password, problem string
+	}{
+		{"not a member of robotelos_secret_intake and cannot see the schema", stranger, strangerPassword, "cannot read the privileges"},
+		{"not a member of robotelos_secret_intake but sees the schema", seeing, seeingPassword, "cannot INSERT"},
+		{"the data schema is not migrated", bare, barePassword, "cannot read the privileges"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkIntakeRole(t.Context(), intakePool(t, tc.url))
+			if err == nil || !strings.Contains(err.Error(), tc.problem) {
+				t.Fatalf("want a refusal naming %q, got %v", tc.problem, err)
+			}
+			if strings.Contains(err.Error(), tc.password) || strings.Contains(err.Error(), "postgres://") {
+				t.Fatalf("the message holds a URL or a password: %v", err)
+			}
+		})
+	}
+}
+
+func intakeKeys(t *testing.T) fleetsecrets.KeyProvider {
+	t.Helper()
+	kp, err := fleetsecrets.NewFileKeyProviderFromKey(bytes.Repeat([]byte{9}, 32), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kp
+}
+
+// Every part that buildIntake wires can refuse, and the refusal names the part. A wrong password is refused at the connection
+// and its text never reaches the error.
+func TestBuildIntakeRefusesWhatItCannotWire(t *testing.T) {
+	adminURL := intakeSchema(t)
+	login, password := intakeLogin(t, adminURL, "", "robotelos_secret_intake")
+	u, err := url.Parse(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger, _ := intakeLogin(t, adminURL, "")
+	wrongPassword := "not-" + password
+	wrong := *u
+	wrong.User = url.UserPassword(u.User.Username(), wrongPassword)
+	good := IntakeConfig{JWKSURL: "https://control.example/jwks.json", FleetID: uuid.NewString(), FleetClass: "nonprod", DatabaseURL: login, Issuer: "robotelos-web", Keys: intakeKeys(t)}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*IntakeConfig)
+		want   string
+	}{
+		{"a wrong password", func(c *IntakeConfig) { c.DatabaseURL = wrong.String() }, "intake database: cannot connect"},
+		{"a login that is not a member of robotelos_secret_intake", func(c *IntakeConfig) { c.DatabaseURL = stranger }, "intake database: cannot read the privileges"},
+		{"no key provider", func(c *IntakeConfig) { c.Keys = nil }, "intake store"},
+		{"a JWKS URL that is not http or https", func(c *IntakeConfig) { c.JWKSURL = "ftp://control.example/jwks" }, "intake keys"},
+		{"a fleet id that is not a UUID", func(c *IntakeConfig) { c.FleetID = "fleet-1" }, "intake verifier"},
+		{"no issuer", func(c *IntakeConfig) { c.Issuer = "" }, "intake verifier"},
+		{"a fleet class that is not prod or nonprod", func(c *IntakeConfig) { c.FleetClass = "dev" }, "fleet class"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := good
+			tc.mutate(&cfg)
+			h, closeIntake, err := buildIntake(t.Context(), cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if err == nil {
+				closeIntake()
+				t.Fatalf("want a refusal naming %q, got a handler %v", tc.want, h)
+			}
+			if h != nil || closeIntake != nil {
+				t.Fatal("a refused build returns neither a handler nor a close function")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q in %v", tc.want, err)
+			}
+			for _, secret := range []string{password, wrongPassword, "postgres://"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("the error holds a URL or a password: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// listenLog is a log handler that hands the address of the "intake listening" line to a channel.
+type listenLog struct {
+	addr chan string
+	once *sync.Once
+}
+
+func newListenLog() listenLog { return listenLog{addr: make(chan string, 1), once: &sync.Once{}} }
+
+func (listenLog) Enabled(context.Context, slog.Level) bool { return true }
+func (l listenLog) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "intake listening" {
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "address" {
+			l.once.Do(func() { l.addr <- a.Value.String() })
+		}
+		return true
+	})
+	return nil
+}
+func (l listenLog) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l listenLog) WithGroup(string) slog.Handler      { return l }
+
+func intakeRoleEnv(t *testing.T, login, addr string) map[string]string {
+	t.Helper()
+	e := intakeEnv(t)
+	e["ROBOTELOS_INTAKE_DATABASE_URL"] = login
+	e["ROBOTELOS_INTAKE_ADDR"] = addr
+	e["ROBOTELOS_INTAKE_JWKS_URL"] = "http://127.0.0.1:1/jwks.json" // never fetched: the requests below are refused before a grant is verified
+	return e
+}
+
+// The role serves the intake until its context ends, answers with the handler's refusals, and then stops cleanly and frees the
+// port.
+func TestTheIntakeRoleServesAndStopsWithItsContext(t *testing.T) {
+	login, _ := intakeLogin(t, intakeSchema(t), "", "robotelos_secret_intake")
+	logs := newListenLog()
+	rs, err := build(env(intakeRoleEnv(t, login, "127.0.0.1:0")), slog.New(logs))
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("%v, %v", rs, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- rs[0].Run(ctx) }()
+	var addr string
+	select {
+	case addr = <-logs.addr:
+	case err := <-done:
+		t.Fatalf("the role ended before it listened: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the role did not listen")
+	}
+	get, err := doRequest(t, http.MethodGet, "http://"+addr+IntakePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = get.Body.Close()
+	if get.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", get.StatusCode)
+	}
+	post, err := doRequest(t, http.MethodPost, "http://"+addr+IntakePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = post.Body.Close()
+	if post.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("POST without a grant: %d", post.StatusCode)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a stop by the context is not an error: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the role did not stop")
+	}
+	if c, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", addr); err == nil {
+		_ = c.Close()
+		t.Fatal("the port is still open")
+	}
+}
+
+// An address that is already taken is a startup error that names the address, not a silent role.
+func TestTheIntakeRoleFailsToStartOnATakenAddress(t *testing.T) {
+	login, _ := intakeLogin(t, intakeSchema(t), "", "robotelos_secret_intake")
+	held, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	addr := held.Addr().String()
+	rs, err := build(env(intakeRoleEnv(t, login, addr)), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("%v, %v", rs, err)
+	}
+	err = rs[0].Run(t.Context())
+	var opErr *net.OpError
+	if err == nil || !errors.As(err, &opErr) || !strings.Contains(err.Error(), "listen for the intake on "+addr) {
+		t.Fatalf("want a wrapped listen error naming %s, got %v", addr, err)
+	}
+}
+
+// A role whose database cannot be used does not listen: the build error is the role's error.
+func TestTheIntakeRoleFailsToStartWhenTheDatabaseRefusesIt(t *testing.T) {
+	login, password := intakeLogin(t, intakeSchema(t), "", "robotelos_secret_intake")
+	u, err := url.Parse(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(u.User.Username(), "not-"+password)
+	rs, err := build(env(intakeRoleEnv(t, u.String(), "127.0.0.1:0")), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("%v, %v", rs, err)
+	}
+	err = rs[0].Run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "intake database: cannot connect") || strings.Contains(err.Error(), password) {
+		t.Fatalf("got %v", err)
 	}
 }

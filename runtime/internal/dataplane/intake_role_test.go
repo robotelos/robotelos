@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const intakeFleet = "8f2c1a52-2f7e-4f0b-9a58-0d6a3a7d2b11"
@@ -176,4 +178,52 @@ func doRequest(t *testing.T, method, url string) (*http.Response, error) {
 		return nil, fmt.Errorf("request: %w", err)
 	}
 	return resp, nil
+}
+
+// Serving on a listener that cannot accept fails at once, even while the context lives, and says what failed.
+func TestServeIntakeFailsAtOnceOnAClosedListener(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- serveIntake(t.Context(), ln, http.NotFoundHandler(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "serve the intake") || errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serveIntake did not return")
+	}
+}
+
+// A pool that cannot be asked is refused with a fixed message that holds no URL.
+func TestCheckIntakeRoleRefusesAPoolThatCannotBeAsked(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://intake:hunter2-pw@127.0.0.1:1/robotelos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	err = checkIntakeRole(t.Context(), pool)
+	if err == nil || !strings.Contains(err.Error(), "cannot read the role of the login") {
+		t.Fatalf("got %v", err)
+	}
+	if strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "postgres://") {
+		t.Fatalf("the message holds a URL or a password: %v", err)
+	}
+}
+
+// A URL that does not parse is refused before any connection, and the message holds no part of the URL.
+func TestBuildIntakeRefusesAnUnparsableDatabaseURL(t *testing.T) {
+	cfg := IntakeConfig{DatabaseURL: "postgres://u:hunter2-pw@db:notaport/x"}
+	h, closeIntake, err := buildIntake(t.Context(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil || h != nil || closeIntake != nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "not valid") {
+		t.Fatalf("%v, %v, %v", h, closeIntake != nil, err)
+	}
 }

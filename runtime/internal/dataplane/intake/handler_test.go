@@ -867,3 +867,28 @@ func TestTheAccountIdIsNeverLogged(t *testing.T) {
 		}
 	}
 }
+
+// The verifier accepts any spelling of a UUID, the store only the canonical lower-case one. A grant whose account or version is
+// spelled otherwise is verified and then refused as unstorable (422), and nothing is written.
+func TestAGrantWithANonCanonicalUUIDIsUnprocessableAndWritesNothing(t *testing.T) {
+	for name, mutate := range map[string]func(*ids){
+		"upper-case account": func(i *ids) { i.account = strings.ToUpper(i.account) },
+		"upper-case version": func(i *ids) { i.version = strings.ToUpper(i.version) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "nonprod") // one rig and log per case, so a log line of one case cannot satisfy the other
+			i := r.ids("dev")
+			mutate(&i)
+			got := r.post(r.forged(i, func(map[string]any) {}), testValue)
+			if got.code != http.StatusUnprocessableEntity || strings.Contains(got.body, "has_credential") {
+				t.Fatalf("%d %s", got.code, got.body)
+			}
+			if len(r.store.calls) != 0 {
+				t.Fatalf("%d writes, want none", len(r.store.calls))
+			}
+			if !strings.Contains(r.logs.String(), `"reason":"binding"`) {
+				t.Fatalf("the refusal is not logged as a binding problem: %s", r.logs)
+			}
+		})
+	}
+}
