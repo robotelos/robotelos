@@ -44,3 +44,17 @@ Rollout order: agents first, then control plane.
 - D3 (adds): intakegrants.Issue records the version in its own transaction and gets its production caller from the issuing route in A.
 - D9 (adds): the revoke route resolves the version by version id (no kind or environment in `{id}`); the response never shows more than state.
 - D8 (adds): the revoker login uses a named variable `ROBOTELOS_FLEET_REVOKER_DATABASE_URL`; the release writer's variable is not reused.
+
+## v5 amendments (round 4; override earlier text)
+
+- D2 (fix): for a non-capable request the server strips `secret_revocations` FIRST and computes the digest over the stripped snapshot, so an old agent's Verify (items and pools only) always matches. Old-client tests use a NON-EMPTY revocation set and call Verify on gRPC, WebSocket and SSE.
+- Step split (replaces v4 split): 
+  - 0a wire: proto, generated code, digest, capability, gateway query parameter, golden digest and old-client tests. Owns api/ and fleet/ wire types only.
+  - 0b control DB: migrations, pgTAP, and the report validation as a new file with its own local types (no generated wire types). Owns db/control and the validation file.
+  - 0c fleet base: secretrevoke, StoreKey, Store.Revoke and intake.SecretID delegation, all internal/architecture entries.
+  - 0d glue (after 0a and 0b): ReportSecrets handler in fleetsync/grpc.go, the kind "secret" stream mapping and applySet changes in observe.go, wiring 0b's validation to 0a's types. Owns fleetsync/grpc.go and observe.go.
+  A needs 0a, 0b, 0d. B needs 0a, 0c, 0d (for the report endpoint). J needs A and B.
+- One-transaction rule (revocation row, outbox row, audit row) is an acceptance criterion of step A, with a test that a failure of any one rolls back all three.
+- D3: the version is recorded inside the existing transaction of intakegrants.Issue (intakegrants.go:109), before the grant is signed; a failed record means no grant.
+- D8: the revoker URL has the `_FILE` form like the other agent secrets (operator/app/fleetagent/config.go).
+- Event CHECK: secret events carry no account in fleet_events (CHECK at 20261118300000_fleet_events.sql:30); the account-scoped state lives only in secret_version_states, and 0b changes the CHECK additively or secret events carry fleet level data only. 0b states which in its migration header.
