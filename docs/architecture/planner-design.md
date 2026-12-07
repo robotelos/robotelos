@@ -195,7 +195,7 @@ A second target in the evaluation kit, the same loop as the interpreter (dev and
 
 Work item 1 is built, test first (each package was red before its code existed):
 
-- `runtime/internal/planning/inputschema`: the profile (`Check`) and its validator (`Validate`, every issue with its path and a code, sorted), `Example`. Coverage 97 %. The formats are `date`, `date-time` and `local-date-time` (no zone, as the prompt asks the model to write it). Not built: a differential test against `google/jsonschema-go` as oracle (planned in section 5).
+- `runtime/dataplane/planning/inputschema`: the profile (`Check`) and its validator (`Validate`, every issue with its path and a code, sorted), `Example`. Coverage 97 %. The formats are `date`, `date-time` and `local-date-time` (no zone, as the prompt asks the model to write it). Not built: a differential test against `google/jsonschema-go` as oracle (planned in section 5).
 - `taskplanner.CapabilityDef` has `Description`, `InputSchema`, `Outcome` and `Kind`; `taskplanner.Registry` checks every entry when it is registered (id, version, description of at most 300 characters, kind, outputs, a schema inside the profile, an outcome that reads an output), lists sorted by id and has a content digest that does not depend on the order of registration. A mutation of the sort and of the kind check each fails a test.
 - `Catalog.List()` is part of the interface (sorted), and the engine no longer finds it by type assertion.
 
@@ -225,7 +225,7 @@ Deviations: every issue code of a plan or a clarification is repairable within t
 
 Not measured: the planner prompt and the new narrator kinds have not been run against a real model. Item 6 (the planner target in the evaluation kit, datasets, the first baseline on `qwen3:8b`) is next.
 
-First measurement against a real model (2026-11-16, `qwen3:8b` on Ollama through Genkit, schema enforced, thinking off, temperature 0; `go test -run TestLivePlannerAgainstOllama` in `runtime/internal/models`, opt-in with `ROBOTELOS_EVAL_OLLAMA_URL`). Twelve cases, English and German, with a catalog of two capabilities and a fixed "now" (Monday 2026-11-16, 14:05, Berlin); expected times are computed from it:
+First measurement against a real model (2026-11-16, `qwen3:8b` on Ollama through Genkit, schema enforced, thinking off, temperature 0; `go test -run TestLivePlannerAgainstOllama` in `runtime/dataplane/models`, opt-in with `ROBOTELOS_EVAL_OLLAMA_URL`). Twelve cases, English and German, with a catalog of two capabilities and a fixed "now" (Monday 2026-11-16, 14:05, Berlin); expected times are computed from it:
 
 | Result | Count |
 |---|---|

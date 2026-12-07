@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
 // Only the judge asks its Ollama server for a larger context window.

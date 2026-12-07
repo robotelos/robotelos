@@ -3,7 +3,7 @@
 - **Status:** Accepted by the project owner on 2026-11-11. Supersedes ADR 0001 in part
   (durable progression and the three distinct durability records; see "What stays from
   ADR 0001" for the rest).
-- **Implemented:** partly (2026-11-25). Built: the engine and the Operation ledger (`runtime/internal/engine`; tables `robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`) and the outcome `UNKNOWN`. Not built: the bidirectional Harness stream (`harness.proto` has `Start` and `Inspect` only); its message set is taken up by ADR 0021.
+- **Implemented:** partly (2026-11-25). Built: the engine and the Operation ledger (`runtime/dataplane/engine`; tables `robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`) and the outcome `UNKNOWN`. Not built: the bidirectional Harness stream (`harness.proto` has `Start` and `Inspect` only); its message set is taken up by ADR 0021.
 - **Date:** 2026-11-11
 - **Scope:** Robotelos Go durable execution contract, before the engine is built
 - **Evidence:** an independent architecture review (A to D, not published), and

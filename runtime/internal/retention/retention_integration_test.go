@@ -14,7 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
-	"github.com/robotelos/robotelos/runtime/internal/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

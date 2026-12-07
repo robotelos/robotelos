@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/simuser"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 func TestACancelWhileAModelIsOpeningExitsAsCancelled(t *testing.T) {

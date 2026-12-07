@@ -31,7 +31,7 @@ a server-side read model for the overview (it is slow at 140 agents), `Watch` an
 
 **Non-negotiable rules:**
 
-- Read `docs/README.md`, ADR 0001 to 0003, 0005, 0011 to 0013, `deployment-units.md`, `db/README.md`, `runtime/internal/engine`, `runtime/internal/controlplane` and `runtime/internal/dataplane` (the last three on `feat/goal-manager`). Read the earlier version's ADR-0060 and ADR-0067 and its `agent_versions` / `active_agent_versions` schema, the migration source. `docs/robotelos-target` and `runtime-refactoring` were not found in the earlier version; locate them or drop the reference. Record findings in `docs/architecture/`.
+- Read `docs/README.md`, ADR 0001 to 0003, 0005, 0011 to 0013, `deployment-units.md`, `db/README.md`, `runtime/dataplane/engine`, `runtime/internal/controlplane` and `runtime/dataplane` (the last three on `feat/goal-manager`). Read the earlier version's ADR-0060 and ADR-0067 and its `agent_versions` / `active_agent_versions` schema, the migration source. `docs/robotelos-target` and `runtime-refactoring` were not found in the earlier version; locate them or drop the reference. Record findings in `docs/architecture/`.
 - Reuse existing components when their contracts satisfy the PRD; propose ADRs for breaking differences. Backward compatibility is not mandatory if it blocks a sounder design, but migrations must be explicit.
 - **Do not implement per-agent Kubernetes Deployments by default.** A runtime may host multiple logical agents owned by different principals.
 - No Git repository as required deployment state. No Supabase-specific data API. Use PostgreSQL directly for logical resources. Use **Kubebuilder/controller-runtime** for Kubernetes runtime infrastructure.
@@ -84,14 +84,14 @@ Adapt to actual repo layout. Suggested packages (these are logical boundaries, n
 
 ```text
 runtime/cmd/controlplane/          # existing; new roles: releases, fleet-coordinator
-runtime/cmd/dataplane/             # existing; roles gateway, engine
+runtime/dataplane/cmd/dataplane/             # existing; roles gateway, engine
 cmd/fleet-agent/                   # new deployable (outbound fleet sync, local projection)
 cmd/runtime-operator/              # new deployable (controller-runtime); own top-level package
 runtime/internal/controlplane/     # accounts (exists); agents, releases, deployments, promotions,
                                    #   runtimepools (intent), fleets, outbox
-runtime/internal/dataplane/        # exists; compiled-release reader, active pointers, admission
-runtime/internal/engine/           # exists (ADR 0002); pins release by value
-runtime/internal/execution/hosts/  # exists; Substrate adapter. Kubernetes pool adapter beside it
+runtime/dataplane/        # exists; compiled-release reader, active pointers, admission
+runtime/dataplane/engine/           # exists (ADR 0002); pins release by value
+runtime/dataplane/internal/execution/hosts/  # exists; Substrate adapter. Kubernetes pool adapter beside it
 operator/                          # new top-level package: CRD types, controllers (Kubernetes types stay here)
 fleet/                             # new top-level package: coordinator client, local reconciler, cache
 api/proto/robotelos/controlplane/v1/  # protobuf-first Control API (agents, releases, deployments, pools)
@@ -192,7 +192,7 @@ Define these as distinct persisted models with explicit ownership:
 4. Implement status writeback with desired generation, observed generation, release digest and `Ready/Degraded` conditions.
 5. Add minimal CLI/API path (`apply`, `publish`, `deploy`, `get status`) and deterministic runtime fake (real integration later).
 
-**Dependency:** the E2E test needs the ADR 0002 engine (`runtime/internal/engine`, on `feat/goal-manager`) or a fake of its run-start port. M2 includes **execution pinning**: the run stores release id, digest and schema version, and a pointer change does not affect existing runs. It does not wait for M6.
+**Dependency:** the E2E test needs the ADR 0002 engine (`runtime/dataplane/engine`, on `feat/goal-manager`) or a fake of its run-start port. M2 includes **execution pinning**: the run stores release id, digest and schema version, and a pointer change does not affect existing runs. It does not wait for M6.
 
 **FIRST E2E TEST — required before continuing:**
 

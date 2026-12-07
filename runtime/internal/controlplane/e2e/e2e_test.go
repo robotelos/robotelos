@@ -384,10 +384,14 @@ func TestRevokingUnloadsTheReleaseAndCompletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	converge(t, s, st)
-	rv, err := s.Deploy.Revoke(ctx, tn.Maintainer, a.ID, "dev", 1)
-	if err != nil {
+	if _, err := s.Deploy.RevokeRollout(ctx, tn.Maintainer, a.ID, "dev", nil); err != nil {
 		t.Fatal(err)
 	}
+	revisions, err := s.Deploy.ListRolloutRevisions(ctx, tn.Reporter, a.ID, "dev", 1)
+	if err != nil || len(revisions) != 1 || revisions[0].Kind != "revoke" {
+		t.Fatalf("the newest revision = %+v, %v; want the revoke", revisions, err)
+	}
+	rv := revisions[0]
 	converge(t, s, st)
 	if _, ok := st.runtime.Loaded(key(tn.Account.ID, a.ID, "dev")); ok {
 		t.Fatal("a revoked release is still served")

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // Answers to a question about a typed value (docs/architecture/robotelos-agent/DESIGN-TYPED-DATE-ANSWERS.md).

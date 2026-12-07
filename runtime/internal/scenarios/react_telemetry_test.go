@@ -19,12 +19,12 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/robotelos/robotelos/runtime/internal/compose"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // recordedLogs keeps every record an engine logs.

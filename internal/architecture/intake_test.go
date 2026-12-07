@@ -12,7 +12,7 @@ import (
 // nothing that opens the control database or the application's persistence, and neither does the verifier it uses
 // (design-secrets.md, section 4; issue 181).
 func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
-	const pkg = modulePath + "runtime/internal/dataplane/intake"
+	const pkg = modulePath + "runtime/dataplane/internal/intake"
 	forbidden := []string{
 		modulePath + "runtime/internal/controlplane",
 		modulePath + "runtime/internal/persistence",

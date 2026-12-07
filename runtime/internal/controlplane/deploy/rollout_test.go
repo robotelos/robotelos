@@ -146,29 +146,6 @@ func TestApplyingAnEarlierVersionIsARollbackToThatRelease(t *testing.T) {
 	}
 }
 
-func TestApplyingNoVersionStopsServingAndTheRolloutCanServeAgain(t *testing.T) {
-	f := newFixture(t)
-	a, _ := f.publish(t, "support")
-	f.apply(t, a, "dev", ver(1), gen(0))
-
-	if _, err := f.deploy.ApplyRollout(f.env.Ctx(), f.developer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{}, ExpectedGeneration: gen(1)}); !errors.Is(err, core.ErrForbidden) {
-		t.Fatalf("a developer revoking = %v, want ErrForbidden", err)
-	}
-	revoke := deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{}, ExpectedGeneration: gen(1)}
-	r, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, revoke)
-	if err != nil || r.Generation != 2 || r.Spec.Version != nil || r.Status.State != "REVOKED" {
-		t.Fatalf("revoke = %+v, %v; want generation 2, no version, state REVOKED", r, err)
-	}
-	revoke.ExpectedGeneration = gen(2)
-	if again, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, revoke); err != nil || again.Generation != 2 {
-		t.Fatalf("revoking twice = %+v, %v; want no new generation", again, err)
-	}
-	back := f.apply(t, a, "dev", ver(1), gen(2))
-	if back.Generation != 3 || back.Status.State != "ACTIVE" || back.Spec.Version == nil {
-		t.Fatalf("serving again = %+v, want generation 3 and ACTIVE", back)
-	}
-}
-
 func TestApplyRolloutRefusesWhatIsNotAllowed(t *testing.T) {
 	f := newFixture(t)
 	a, _ := f.publish(t, "support")
@@ -187,7 +164,8 @@ func TestApplyRolloutRefusesWhatIsNotAllowed(t *testing.T) {
 		"a version below one":                       {f.developer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(0)}}, core.ErrInvalid},
 		"a reporter":                                {f.reporter, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1)}}, core.ErrForbidden},
 		"a user of another account":                 {outsider, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1)}}, core.ErrForbidden},
-		"no version when nothing is deployed":       {f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{}}, core.ErrFailedPrecondition},
+		"no version":                                {f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{}}, core.ErrInvalid},
+		"revoking when nothing is deployed":         {f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true}}, core.ErrNotFound},
 	}
 	for name, c := range cases {
 		if _, err := f.deploy.ApplyRollout(ctx, c.actor, c.in); !errors.Is(err, c.want) {

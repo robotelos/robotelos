@@ -116,7 +116,7 @@ func TestARevokedReleaseStaysInTheSnapshotSoFleetsUnloadIt(t *testing.T) {
 	fleet := s.Env.NewFleet("nonprod", tn.Account)
 	a, _ := s.Publish(t, tn, "support")
 	deployDev(t, s, tn, a.ID, 1, 0)
-	if _, err := s.Deploy.Revoke(s.Env.Ctx(), tn.Maintainer, a.ID, "dev", 1); err != nil {
+	if _, err := s.Deploy.RevokeRollout(s.Env.Ctx(), tn.Maintainer, a.ID, "dev", nil); err != nil {
 		t.Fatal(err)
 	}
 	snap, _ := s.Coordinator.Snapshot(s.Env.Ctx(), fleet.ID)

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/prompts"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
 const specJSON = `{

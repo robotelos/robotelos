@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // Measurement M0 of issue 48 (https://github.com/robotelos/robotelos/issues/48): plans of four to six steps, with a scripted planner and no model.

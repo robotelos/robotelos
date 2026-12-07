@@ -12,10 +12,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/mcpconn"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // Provider runs the tool calls of ReAct. One Provider serves one engine environment.
