@@ -13,6 +13,7 @@ Ship a pull request a reviewer can land without follow-up questions.
 - Branch: `<type>/<issue>-<slug>` with `feat/`, `fix/`, `chore/` or `docs/`.
 - Rebase on `main` before review so the diff is current.
 - One commit per logical change. Add the co-author lines the session asks for.
+- Sign off every commit with `git commit -s`, matching the commit author (DCO, see `AGENTS.md`, "Commits"). Re-sign after a rebase with `git rebase --signoff origin/main`.
 - Review your own diff against `$(git merge-base origin/main HEAD)`. A two-dot diff shows
   `main`'s commits as reversions.
 - Never commit a credential, token, key or local `.env` file (see `credentials`).
