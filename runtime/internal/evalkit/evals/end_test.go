@@ -8,8 +8,10 @@ import (
 	"testing"
 )
 
-const userBlock = `"user":{"mode":"model"}`
-const effect = `"expected_effects":[{"capability":"restaurant.reserve","count":1}]`
+const (
+	userBlock = `"user":{"mode":"model"}`
+	effect    = `"expected_effects":[{"capability":"restaurant.reserve","count":1}]`
+)
 
 func TestASpecMayEndOnItsGoal(t *testing.T) {
 	for name, rest := range map[string]string{

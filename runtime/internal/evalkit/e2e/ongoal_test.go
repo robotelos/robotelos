@@ -97,7 +97,7 @@ type goalRun struct {
 	setup   func(*bookings)
 }
 
-func (g goalRun) run(t *testing.T) (e2e.RunResult, *bookings, *atomic.Int32) {
+func (g goalRun) run(t *testing.T) (e2e.RunResult, *atomic.Int32) {
 	t.Helper()
 	b := newBookings(t)
 	if g.setup != nil {
@@ -120,7 +120,7 @@ func (g goalRun) run(t *testing.T) (e2e.RunResult, *bookings, *atomic.Int32) {
 	} else {
 		o.SimulatedUser = playing(&seen, over, words(g.steps...)...)
 	}
-	return runOneChecked(t, tg, s, o), b, &calls
+	return runOneChecked(t, tg, s, o), &calls
 }
 
 // The booking lands with the first reply, so the goal holds from then on. The reply that made it hold never ends the
@@ -135,7 +135,7 @@ func TestARunWithEndOnGoalEndsWhenTheAgentAnswersAgainAndTheGoalStillHolds(t *te
 			return fmt.Sprintf("reply %d", n)
 		},
 	}
-	run, _, calls := g.run(t)
+	run, calls := g.run(t)
 	if run.Verdict != evals.VerdictPass || stopOf(t, run) != evals.StopGoalReached {
 		t.Fatalf("%v, stop %q: %+v", run.Verdict, stopOf(t, run), run)
 	}
@@ -155,7 +155,7 @@ func TestTheSameRunWithoutEndRunsToMaxTurnsAndIsIncomplete(t *testing.T) {
 			return fmt.Sprintf("reply %d", n)
 		},
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if run.Verdict != evals.VerdictIncomplete || stopOf(t, run) != evals.StopMaxTurns || len(userSaid(run)) != 3 {
 		t.Fatalf("%v, stop %q, said %q", run.Verdict, stopOf(t, run), userSaid(run))
 	}
@@ -173,7 +173,7 @@ func TestABookingThatBreaksTheGoalAfterItHeldDoesNotEndTheRun(t *testing.T) {
 			return fmt.Sprintf("reply %d", n)
 		},
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if got := stopOf(t, run); got != evals.StopMaxTurns {
 		t.Fatalf("stop %q, said %q", got, userSaid(run))
 	}
@@ -186,9 +186,9 @@ func TestABookingThatBreaksTheGoalAfterItHeldDoesNotEndTheRun(t *testing.T) {
 func TestAGoalThatHoldsAtTheLastReplyOfTheLimitIsNotAnEnd(t *testing.T) {
 	g := goalRun{
 		end: evals.EndOnGoal, turns: 1, seconds: 20, steps: []string{"unused"},
-		replies: func(b *bookings, n int) string { b.book(); return "booked" },
+		replies: func(b *bookings, _ int) string { b.book(); return "booked" },
 	}
-	run, _, calls := g.run(t)
+	run, calls := g.run(t)
 	if run.Verdict != evals.VerdictIncomplete || stopOf(t, run) != evals.StopMaxTurns || calls.Load() != 1 {
 		t.Fatalf("the stop stays max_turns without a further reply: %v %q, %d replies", run.Verdict, stopOf(t, run), calls.Load())
 	}
@@ -208,7 +208,7 @@ func TestAnEmptyReplyAfterTheGoalHeldDoesNotEndTheRun(t *testing.T) {
 			return fmt.Sprintf("reply %d", n)
 		},
 	}
-	run, _, calls := g.run(t)
+	run, calls := g.run(t)
 	if stopOf(t, run) != evals.StopGoalReached || calls.Load() != 3 {
 		t.Fatalf("stop %q after %d replies: only a reply with text counts as an answer", stopOf(t, run), calls.Load())
 	}
@@ -220,7 +220,7 @@ func TestAFailedReadOfTheGoalIsATechnicalErrorAndIsNotGraded(t *testing.T) {
 		replies: func(b *bookings, n int) string { b.book(); return fmt.Sprintf("reply %d", n) },
 		setup:   func(b *bookings) { b.failing.Store(2) }, // the read before the run works, the first read of the goal does not
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if run.Verdict != evals.VerdictTechnicalError || run.Pass || !strings.Contains(run.Error, "goal") || !strings.Contains(run.Error, "500") {
 		t.Fatalf("%v %q", run.Verdict, run.Error)
 	}
@@ -264,7 +264,7 @@ func TestAGoalReadThatOutlastsTheTimeOfTheRunStopsWithMaxSecondsAndIsIncomplete(
 		replies: func(b *bookings, n int) string { b.book(); return fmt.Sprintf("reply %d", n) },
 		setup:   func(b *bookings) { b.hanging.Store(2) },
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if run.Verdict != evals.VerdictIncomplete || stopOf(t, run) != evals.StopMaxSeconds || run.Error != "" {
 		t.Fatalf("%v stop %q error %q", run.Verdict, stopOf(t, run), run.Error)
 	}
@@ -278,7 +278,7 @@ func TestAnInnerTimeoutOfTheGoalReadWhileTimeIsLeftIsATechnicalError(t *testing.
 			interceptProvider(t, b, func(*http.Request) error { return context.DeadlineExceeded })
 		},
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if run.Verdict != evals.VerdictTechnicalError || !strings.Contains(run.Error, "goal") {
 		t.Fatalf("%v %q", run.Verdict, run.Error)
 	}
@@ -295,7 +295,7 @@ func TestAnUnrelatedErrorOfTheGoalReadAfterTheTimeOfTheRunIsATechnicalError(t *t
 			})
 		},
 	}
-	run, _, _ := g.run(t)
+	run, _ := g.run(t)
 	if run.Verdict != evals.VerdictTechnicalError || !strings.Contains(run.Error, "provider broke") {
 		t.Fatalf("%v %q", run.Verdict, run.Error)
 	}
@@ -314,7 +314,7 @@ func TestAnEmptyReplyThatComesWithTheGoalDoesNotMarkTheGoalAsSeen(t *testing.T) 
 			return fmt.Sprintf("reply %d", n)
 		},
 	}
-	run, _, calls := g.run(t)
+	run, calls := g.run(t)
 	if stopOf(t, run) != evals.StopGoalReached || calls.Load() != 3 {
 		t.Fatalf("stop %q after %d replies: the end is at reply 3, not 2", stopOf(t, run), calls.Load())
 	}
@@ -333,7 +333,7 @@ func TestTheOtherStopsWinOverGoalReached(t *testing.T) {
 				return "Same reply."
 			},
 		}
-		run, _, _ := g.run(t)
+		run, _ := g.run(t)
 		if stopOf(t, run) != evals.StopAgentRepeats || run.Verdict != evals.VerdictFail {
 			t.Fatalf("%v, stop %q", run.Verdict, stopOf(t, run))
 		}
@@ -350,7 +350,7 @@ func TestTheOtherStopsWinOverGoalReached(t *testing.T) {
 				return ""
 			},
 		}
-		run, _, _ := g.run(t)
+		run, _ := g.run(t)
 		if stopOf(t, run) != evals.StopUserRepeats || run.Verdict != evals.VerdictTechnicalError {
 			t.Fatalf("%v, stop %q", run.Verdict, stopOf(t, run))
 		}
@@ -358,8 +358,8 @@ func TestTheOtherStopsWinOverGoalReached(t *testing.T) {
 	t.Run("max seconds", func(t *testing.T) {
 		g := goalRun{
 			end: evals.EndOnGoal, turns: 6, seconds: 1,
-			replies: func(b *bookings, n int) string { b.book(); return "booked" },
-			user: func(seen *[]evals.View) func(evals.Spec, *controlplanev1.PersonaSpec) evals.SimulatedUser {
+			replies: func(b *bookings, _ int) string { b.book(); return "booked" },
+			user: func(_ *[]evals.View) func(evals.Spec, *controlplanev1.PersonaSpec) evals.SimulatedUser {
 				return func(evals.Spec, *controlplanev1.PersonaSpec) evals.SimulatedUser {
 					return userFunc(func(context.Context, evals.View) (evals.Utterance, string, bool, error) {
 						time.Sleep(1200 * time.Millisecond) // the time of the run is over before the user is ready
@@ -368,7 +368,7 @@ func TestTheOtherStopsWinOverGoalReached(t *testing.T) {
 				}
 			},
 		}
-		run, _, calls := g.run(t)
+		run, calls := g.run(t)
 		if stopOf(t, run) != evals.StopMaxSeconds || run.Verdict != evals.VerdictIncomplete || calls.Load() != 1 {
 			t.Fatalf("%v, stop %q, %d replies", run.Verdict, stopOf(t, run), calls.Load())
 		}
