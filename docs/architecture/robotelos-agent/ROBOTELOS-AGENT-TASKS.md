@@ -371,6 +371,8 @@ check in the runner.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
 
+- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references and `get` for Agent.
+
 - **Objective:** `get prompt NAME -o yaml` re-applies as a no-op; an `Agent` references a prompt or personality by name with optional version, resolved by the server at apply time and shown in the output and in `status`.
 - **Dependencies:** MA-DECL-02, MA-DECL-03, MA-DECL-14; DO1.
 - **First failing test:** `TestGetPromptYAMLReappliesUnchanged`; then `TestApplyAgentPinsAPromptReferenceByName`.

@@ -113,3 +113,5 @@ form is written to the credential intake at the model's `secretRef` after the mo
 Client: `ui/app/workspace/[account]/models/_lib/server/model-api.ts`, tested in `model-api.test.ts`. The live test
 "a rename keeps the version and the credential, a new key replaces it" expects version 2 after a credential rotation (a rotation is
 no version, see Rules).
+
+**`get model`** (2026-12-06, issue #219, MA-DECL-04 in part): `robotelos get model [NAME] [-o text|json|yaml|name]` lists or reads models, archived ones included. `-o yaml` writes a file that `apply -f` reads back (`robotelos get model NAME -o yaml | robotelos apply -f -`): `spec` holds the keys apply reads, with names and never ids, and a `status` block (version, updatedAt, archived) that apply ignores; there is no `metadata.generation`. `authConfig` is written in yaml and cleared in `-o json`; `secretRef` is never printed. Taken from unit tests and PostgreSQL integration tests run for this change (`go test ./runtime/app/cli`, `go test -tags=integration ./runtime/app/cli -run 'Get|Apply'`).
