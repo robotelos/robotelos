@@ -1,7 +1,7 @@
 ---
 title: "Read the results"
 description: "Read a verdict, an exit code and a run record, follow the Explore and trace links of a finding, and decide whether a failure is a regression or noise."
-weight: 4
+weight: 5
 ---
 
 A run with `-out` ends with a verdict, an exit code and a directory of files. This page tells you what each of them means and what to do when the verdict is not PASS.
@@ -79,12 +79,15 @@ Each query of a judged run gives one result per label set:
 
 ## Explore and trace links
 
-A finding is a query result that is FAIL or NOT_JUDGED. Each gets links into the Grafana the run was judged with, over the window of the run:
+A finding is a query result that is FAIL or NOT_JUDGED. Each gets links into the Grafana the run was judged with, over the window of the run. The load tool sends the run id of every case as a baggage member, and the server puts it on its request spans as `robotelos.load.run.id`:
 
 - `explore` opens the query exactly as it was asked, at the same time, so the instant value shown is the judged one.
-- `traces` is a Tempo search for the spans of the series, for a query that declares a `trace` in `queries.json`. For a timing with a baseline it searches only spans slower than the limit.
+- `run_traces` ("Traces, this run") is a Tempo search for the request spans that carry the run id, and below them the spans of the series: `{ span.robotelos.load.run.id = "<id>" } >> { name = "robotelos.store.<op>" && duration > <limit> }`. It needs a valid run id and exactly one Tempo data source.
+- `traces` ("Traces, time window") is the Tempo search for the spans of the series over the window, for a query that declares a `trace` in `queries.json`, without the run id. It lists the slow spans of every run in that window. For a timing with a baseline both searches only find spans slower than the limit.
 
-They are in `run.json` (`links.explore`, `links.traces` on the query result), in the Findings of `report.md` and on stderr. PASS and NOT_APPLICABLE results have none. Links change no verdict and no exit code, and a baseline never holds them.
+Limits. The store spans of a turn are in a trace of their own, linked to the request span, so the run-id search does not find them (issue 126). The judge's own warm-up, before the measured window, is not tagged. The warm-up events a scenario sends itself are tagged with the id of the case. The link text is tested; the search result is not verified, because it is not known whether Tempo accepts the `>>` operator with an unquoted dotted attribute name.
+
+They are in `run.json` (`links.explore`, `links.run_traces`, `links.traces` on the query result), in the Findings of `report.md` and on stderr. PASS and NOT_APPLICABLE results have none. Links change no verdict and no exit code, and a baseline never holds them.
 
 You may not get a link. Explore needs exactly one Prometheus data source in the Grafana. Traces need exactly one Tempo data source, otherwise the record has a warning (`no trace links: Grafana has N Tempo datasources, exactly 1 is needed`). A series with a label that is not a plain name, or a query that excepts the label value, has no trace link.
 

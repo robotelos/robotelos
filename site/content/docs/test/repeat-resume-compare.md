@@ -40,7 +40,7 @@ One run of a scenario tells you little about an agent that answers differently e
 2. Run each spec five times, two at a time. In PowerShell:
 
    ```powershell
-   .\robotelos.exe test run runtime/internal/e2e/testdata/specs `
+   .\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/specs `
      --url http://127.0.0.1:8787 --agent concierge --profile live `
      --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
      --k 5 --parallel 2 --job-dir $job --out "$job.report.json"
@@ -49,7 +49,7 @@ One run of a scenario tells you little about an agent that answers differently e
    In bash:
 
    ```bash
-   ./robotelos test run runtime/internal/e2e/testdata/specs \
+   ./robotelos test run runtime/internal/evalkit/e2e/testdata/specs \
      --url http://127.0.0.1:8787 --agent concierge --profile live \
      --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
      --k 5 --parallel 2 --job-dir "$job" --out "$job.report.json"
@@ -136,7 +136,7 @@ The result goes to `DIR/regrades/N`. Exit codes match `test run`. Exit code 2 wr
 A baseline is an earlier report written with `--out`. Give it to a later run:
 
 ```bash
-./robotelos test run runtime/internal/e2e/testdata/specs \
+./robotelos test run runtime/internal/evalkit/e2e/testdata/specs \
   --url http://127.0.0.1:8787 --agent concierge --profile live --k 5 \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --job-dir "$job" --baseline baseline.json

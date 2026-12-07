@@ -22,9 +22,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
-	"github.com/robotelos/robotelos/runtime/internal/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/personas"
-	"github.com/robotelos/robotelos/runtime/internal/trials"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/personas"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
 )
 
 // asUserCLI runs the real robotelos command line against the real server as a user, with the login a token of the environment gives.

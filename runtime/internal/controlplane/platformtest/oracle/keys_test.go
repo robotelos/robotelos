@@ -18,7 +18,7 @@ import (
 // A key to a partitioned table also exists as a clone on every partition (conparentid <> 0). CP-T1 must read the key
 // once: the list has no key twice, and every key it lists is a key of a table, not of a partition.
 func TestTheForeignKeysOfTheTenantRuleAreEachListedOnce(t *testing.T) {
-	env := platformtest.New(t, platformtest.WithMigrationsDir("../../../../../db/migrations"))
+	env := platformtest.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	db := stdlib.OpenDBFromPool(env.Admin)
 	defer func() { _ = db.Close() }()
 	keys, err := foreignKeys(context.Background(), db)

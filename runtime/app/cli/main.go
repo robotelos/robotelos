@@ -3,7 +3,7 @@
 
 // Package cli is the operator's command line tool for the Robotelos platform.
 // Commands are grouped by the resource they act on, as in the Supabase and
-// Temporal CLIs: "robotelos db migrate ..." today, more groups as the platform grows.
+// Temporal CLIs: "robotelos dev ..." today, more groups as the platform grows.
 package cli
 
 import (
@@ -12,9 +12,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/otelsetup"
 )
 
@@ -25,7 +25,7 @@ func Execute() int {
 	defer stop()
 	// Telemetry follows the standard OTEL_* environment and sends nothing unless it is configured.
 	// A command is short-lived, so what it recorded is flushed before it exits.
-	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-cli", ServiceVersion: buildVersion(), Stdout: io.Discard})
+	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-cli", ServiceVersion: version.Get().Version, Stdout: io.Discard})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "robotelos: telemetry:", err)
 		return 2
@@ -36,11 +36,4 @@ func Execute() int {
 		_ = tel.Shutdown(flush)
 	}()
 	return exitStatus(runWithInput(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv, defaultDeps()), os.Stderr)
-}
-
-func buildVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
 }

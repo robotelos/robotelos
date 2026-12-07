@@ -5,7 +5,7 @@
 - **Date:** 2026-11-30
 - **Scope:** How people and organizations that are not account members use a tenant's deployed agents: identity, admission, tools, their own connections, visibility of their data, channels, limits, retention. Not the rights of Members ([ADR 0035](0035-fine-grained-authorization.md), Proposed).
 - **Depends on:** ADR 0002, 0005, 0013, 0023, 0029, 0035. Touches ADR 0007, 0025, 0031, 0032.
-- **Detail:** [architecture/authorization/customer-access.md](../architecture/authorization/customer-access.md) (PROPOSED design: flows, enforcement, threats, slices, tests).
+- **Detail:** [architecture/authorization/party-access.md](../architecture/authorization/party-access.md) (PROPOSED design: flows, enforcement, threats, slices, tests).
 
 ## Context
 

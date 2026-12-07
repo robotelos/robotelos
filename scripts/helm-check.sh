@@ -25,6 +25,38 @@ helm lint "${data}" "${data_args[@]}" >/dev/null && pass "robotelos-data lints"
 printf '%s\n---\n%s\n' "${c}" "${d}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null && pass "everything the charts render is valid Kubernetes"
 
 has() { grep -qE "$2" <<<"$1"; }
+pkgdir="$(mktemp -d)"; trap 'rm -rf "${pkgdir}"' EXIT
+# The images a render names, one per line, without quotes.
+images_of() { grep -E '^[[:space:]]*(- )?image:' <<<"$1" | sed -E 's/^[[:space:]]*(- )?image:[[:space:]]*//; s/^"//; s/"$//' || true; }
+# What the charts own is released under one registry (ADR 0037): every image of a render is a pinned third-party image
+# or lives under the registry; none is untagged, tagged dev, e2e or latest (exact words: 0.0.0-dev is the placeholder
+# tag of an unpackaged chart), and none is started with a command that assumes the old combined image.
+check_images() { # label, rendered, registry, tag ("" for any) -> exits through fail
+  local label="$1" out="$2" reg="$3" tag="$4" img name t owned=0
+  while IFS= read -r img; do
+    [ -n "${img}" ] || continue
+    case "${img}" in postgres:*|quay.io/keycloak/keycloak:*|grafana/alloy:*) continue;; esac
+    case "${img}" in "${reg}/"*) ;; *) fail "${label}: the image ${img} is not under ${reg}/";; esac
+    owned=$((owned + 1))
+    name="${img##*/}"
+    case "${name}" in *@sha256:*) continue;; esac
+    case "${name}" in *:*) ;; *) fail "${label}: the image ${img} has no tag";; esac
+    t="${name#*:}"
+    case "${t}" in dev|e2e|latest) fail "${label}: the image ${img} has the tag ${t}";; esac
+    [ -z "${tag}" ] || [ "${t}" = "${tag}" ] || fail "${label}: the image ${img} has not the tag ${tag}"
+  done <<<"$(images_of "${out}")"
+  [ "${owned}" -gt 0 ] || fail "${label}: no image of the release registry"
+  has "${out}" 'command: \[/(migrate|dataplane|controlplane|mcp)\]' && fail "${label}: a command assumes the old combined image"
+  return 0
+}
+# The checker itself: it must reject what it claims to reject.
+for bad in 'ghcr.io/robotelos/robotelos-x' 'ghcr.io/robotelos/robotelos-x:dev' 'ghcr.io/robotelos/robotelos-x:e2e' \
+  'ghcr.io/robotelos/robotelos-x:latest' 'robotelos/robotelos-x:1.0.0' 'robotelos-runtime:dev'; do
+  (check_images self "        - image: \"${bad}\"" ghcr.io/robotelos "") >/dev/null 2>&1 && fail "the image check accepts ${bad}"
+done
+(check_images self '        - image: "ghcr.io/robotelos/robotelos-x:0.0.0-dev"' ghcr.io/robotelos "0.0.0-dev") >/dev/null 2>&1 || fail "the image check rejects the placeholder tag 0.0.0-dev"
+(check_images self '        - image: "ghcr.io/robotelos/robotelos-x:1.0.0"
+          command: [/migrate]' ghcr.io/robotelos "") >/dev/null 2>&1 && fail "the image check accepts an old command override"
 for name in robotelos-fleet-agent robotelos-runtime-operator AgentRuntimePool; do
   has "${c}" "${name}" && fail "the control plane chart renders ${name}"
 done
@@ -90,7 +122,7 @@ pass "without the development secret store the chart refuses to expose the web p
 # Control API with TLS. Its clients need the realm's scopes, listed beside Keycloak's own (a realm file that names
 # any client scope has to name all of them).
 mcp="$(helm template robotelos-control "${control}" "${control_args[@]}")"
-for want in 'command: \[/mcp\]' 'name: ROBOTELOS_MCP_PUBLIC_URL, value: "https://127.0.0.1:8791"' \
+for want in 'image: "?ghcr.io/robotelos/robotelos-mcp-server:0.0.0-dev"?' 'name: ROBOTELOS_MCP_PUBLIC_URL, value: "https://127.0.0.1:8791"' \
   'name: ROBOTELOS_MCP_TLS_CERT_FILE' 'name: ROBOTELOS_MCP_API_ADDR, value: "robotelos-control-api:8444"' \
   'name: ROBOTELOS_MCP_API_CA_FILE' 'name: robotelos-mcp-tls' 'nodePort: 30791' 'port: 8791, protocol: TCP'; do
   has "${mcp}" "${want}" || fail "the MCP server is incomplete: no ${want}"
@@ -104,16 +136,16 @@ pass "mcp.enabled=false renders nothing of the MCP server"
 mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set controlAPI.enabled=false 2>&1 || true)"
 has "${mcp}" 'the MCP server needs the Control API' || fail "the MCP server renders without the Control API"
 pass "the MCP server refuses to render without the Control API"
-grep -q 'go build -trimpath -o /out/mcp ./cmd/robotelos-mcp-server' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image does not build the MCP server"
-grep -q 'go-licenses save .*./cmd/robotelos-mcp-server' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image ships no licences for the MCP server"
-pass "the runtime image holds the MCP server and its licences"
+grep -q 'id: robotelos-mcp-server' "${root}/.goreleaser.yaml" || fail "the release builds no MCP server image"
+grep -q 'build/licenses/robotelos-mcp-server' "${root}/.goreleaser.yaml" || fail "the release ships no licences for the MCP server"
+pass "the release builds the MCP server image with its licences"
 for scope in '"basic"' '"robotelos-api"' '"mcp:read"' '"mcp:write"' '"Trusted Hosts"'; do
   grep -q "\"name\": ${scope}" "${control}/files/robotelos-realm.json" || fail "the development realm has no ${scope}"
 done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
   'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
@@ -153,7 +185,7 @@ rs_args=("${data_args[@]}" --set releaseStore.dev=true --set devDatabase.ownerSe
 rs="$(helm template robotelos-data "${data}" "${rs_args[@]}")"
 agent="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/fleet-agent.yaml)"
 for want in 'name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE, value: /etc/robotelos/release-db/writer-url' 'secretName: robotelos-release-db' \
-  'key: writer-url' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"' 'command: \[/migrate\]'; do
+  'key: writer-url' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"' 'image: "?ghcr.io/robotelos/robotelos-migrate:0.0.0-dev"?'; do
   has "${agent}" "${want}" || fail "the fleet agent has no data database: no ${want}"
 done
 has "${agent}" 'ROBOTELOS_FLEET_RELEASE_DIR' && fail "the fleet agent has both a release directory and a data database"
@@ -187,8 +219,10 @@ for not in ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE initContainers release-db; do
   has "${off}" "${not}" && fail "releaseStore.dev=false still renders ${not}"
 done
 pass "without releaseStore.dev the fleet agent activates releases in a directory"
-grep -q '^COPY db/data/migrations /migrations/data$' "${root}/deploy/runtime/Dockerfile" || fail "the runtime image does not hold the data migrations"
-pass "the runtime image holds the data migrations"
+for m in app control data; do
+  grep -qE "^COPY db/(control/|data/)?migrations/ /migrations/${m}/\$" "${root}/deploy/release/Dockerfile.migrate" || fail "the migrate image does not hold the ${m} migrations"
+done
+pass "the migrate image holds the app, control and data migrations the charts name"
 
 # Grafana for the kind installation: a development chart of its own, and optional chart values that make the control
 # plane and the gateway export to it.
@@ -284,12 +318,12 @@ if has "${d}" '^  name: robotelos-engine$'; then
   fail "the optional engine renders by default"
 fi
 external="$(helm template robotelos-data "${data}" "${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true \
-  --set 'gateway.image=robotelos/robotelos-data-plane:test,gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings')"
+  --set image.dataPlane.tag=test --set 'gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings')"
 for want in '^  name: robotelos-gateway$' '^  name: robotelos-engine$' 'value: gateway' 'value: "engine"' \
-  'image: "robotelos/robotelos-data-plane:test"' 'name: gateway-settings' 'name: engine-settings' 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: "off"'; do
+  'image: "?ghcr.io/robotelos/robotelos-data-plane:test"?' 'name: gateway-settings' 'name: engine-settings' 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: "off"'; do
   has "${external}" "${want}" || fail "the standalone gateway and engine lack ${want}"
 done
-has "${external}" 'name: robotelos-conversation-db|command: \[/dataplane\]|targetPort: grpc|name: robotelos-gateway-logins' && fail "the external gateway still includes development configuration"
+has "${external}" 'name: robotelos-conversation-db|targetPort: grpc|name: robotelos-gateway-logins' && fail "the external gateway still includes development configuration"
 helm template robotelos-data "${data}" "${data_args[@]}" --set engine.enabled=true >/dev/null 2>&1 && fail "the engine renders without settings"
 helm template robotelos-data "${data}" "${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true >/dev/null 2>&1 && fail "the external gateway renders without settings"
 printf '%s\n' "${external}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null
@@ -302,15 +336,15 @@ for want in 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: ":8788"' 'containerPort: 
   has "${gateway_grpc}" "${want}" || fail "the gRPC gateway lacks ${want}"
 done
 pass "the gateway and engine render as independent workloads with configurable images and listeners"
-mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set mcp.image=robotelos/robotelos-mcp-server:test)"
-has "${mcp}" 'image: "robotelos/robotelos-mcp-server:test"' || fail "the standalone MCP image is not selected"
-has "${mcp}" 'command: \[/mcp\]' && fail "the standalone MCP image cannot use the legacy command override"
-pass "the MCP Deployment can use its standalone image"
-api="$(helm template robotelos-control "${control}" "${control_args[@]}" --set images.controlPlane=robotelos/robotelos-control-plane:test)"
-has "${api}" 'image: "robotelos/robotelos-control-plane:test"' || fail "the standalone Control Plane image is not selected"
-has "${api}" 'command: \[/controlplane\]' && fail "the standalone Control Plane image cannot use the legacy command override"
-has "${api}" 'command: \[/migrate\]' || fail "the standalone Control Plane image lost its migration init container"
-pass "the Control Plane can use its standalone image while keeping migrations"
+mcp="$(helm template robotelos-control "${control}" "${control_args[@]}" --set image.mcpServer.tag=test)"
+has "${mcp}" 'image: "?ghcr.io/robotelos/robotelos-mcp-server:test"?' || fail "the MCP image tag is not selected"
+check_images "mcp tag" "${mcp}" ghcr.io/robotelos ""
+pass "the MCP Deployment takes its own image tag"
+api="$(helm template robotelos-control "${control}" "${control_args[@]}" --set image.controlPlane.tag=test)"
+has "${api}" 'image: "?ghcr.io/robotelos/robotelos-control-plane:test"?' || fail "the Control Plane image tag is not selected"
+has "${api}" 'image: "?ghcr.io/robotelos/robotelos-migrate:0.0.0-dev"?' || fail "the Control Plane lost its migration init container, or the migrate image follows the Control Plane's tag"
+has "${api}" 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' || fail "the control plane's migrate container does not name its migrations"
+pass "the Control Plane takes its own image tag while keeping migrations"
 # Profiling goes with externally provisioned gateway settings and operator volumes, next to the engine workload.
 profiled_external="$(helm template robotelos-data "${data}" "${data_args[@]}" \
   --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true,profiling.enabled=true,profiling.pyroscopeURL=http://p:4040 \
@@ -415,7 +449,7 @@ pass "without engine.enabled nothing of the engine is rendered and the gateway s
 eng_args=("${gw_args[@]}" --set engine.enabled=true --set engine.models.ollamaURL=http://ollama.example:11434)
 eng="$(helm template robotelos-data "${data}" "${eng_args[@]}")"
 engdeploy="$(helm template robotelos-data "${data}" "${eng_args[@]}" -s templates/engine.yaml)"
-for want in 'name: robotelos-engine' 'command: \[/dataplane\]' 'name: ROBOTELOS_DATAPLANE_ROLES, value: engine' \
+for want in 'name: robotelos-engine' 'name: ROBOTELOS_DATAPLANE_ROLES, value: engine' \
   'name: ROBOTELOS_ENGINE_HTTP_ADDR, value: ":8790"' 'key: engine-url' 'key: app-url' \
   'name: ROBOTELOS_MODELS_NARRATOR, value: "qwen3:8b"' 'name: ROBOTELOS_MODELS_PLANNER, value: "qwen3:8b"' \
   'name: ROBOTELOS_MODELS_OLLAMA_URL, value: "http://ollama\.example:11434"' 'name: wait-for-login' \
@@ -492,13 +526,90 @@ has "$(dash "${senderless}")" 'profiles\.json|robotelos-profiles' && fail "witho
 has "$(dash "${senderless}")" '^  store\.json: ' || fail "without profileSenders the other dashboards are gone"
 with="$(sum_of "${o}")"; without="$(sum_of "${senderless}")"
 [ -n "${with}" ] && [ -n "${without}" ] && [ "${with}" != "${without}" ] || fail "the checksum annotation does not follow the profiles dashboard"
-copy="$(mktemp -d)"; trap 'rm -rf "${copy}"' EXIT
+copy="$(mktemp -d)"; trap 'rm -rf "${copy}" "${pkgdir}"' EXIT
 cp -R "${obs}/." "${copy}"
 echo ' ' >>"${copy}/files/profiling/profiles.json"
 [ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}")")" != "${with}" ] || fail "a changed profiles dashboard leaves the checksum annotation as it was"
 [ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}" --set-json 'profileSenders=[]')")" = "${without}" ] || fail "without profileSenders the checksum annotation follows the profiles dashboard"
 pass "the profiles dashboard and its part of the checksum are there only with profileSenders"
 
+# The images the two charts own (ADR 0037): one registry, one tag, each image through the chart's helper. The renders turn
+# on what the default render leaves out (the UI, the gateway, the engine in both modes, the development release store,
+# released agents), or the check would not look at those images.
+ext_args=("${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true
+  --set 'gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings')
+images_all() { # registry, tag, helm template arguments for every render...
+  local reg="$1" tag="$2"; shift 2
+  check_images "control default" "$(helm template robotelos-control "${control}" "${control_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "control ui" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true "$@")" "${reg}" "${tag}"
+  check_images "data default" "$(helm template robotelos-data "${data}" "${data_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data gateway" "$(helm template robotelos-data "${data}" "${gw_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data engine" "$(helm template robotelos-data "${data}" "${eng_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data external gateway and engine" "$(helm template robotelos-data "${data}" "${ext_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data release store" "$(helm template robotelos-data "${data}" "${rs_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data released agents" "$(helm template robotelos-data "${data}" "${ra_args[@]}" "$@")" "${reg}" "${tag}"
+}
+images_all ghcr.io/robotelos 0.0.0-dev
+pass "every image the charts own is ghcr.io/robotelos/<name>:0.0.0-dev (the chart's appVersion), in every render, with no old command override"
+images_all example.test/mirror 0.0.0-dev --set image.registry=example.test/mirror
+for rendered in "$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set image.registry=example.test/mirror)" \
+  "$(helm template robotelos-data "${data}" "${ra_args[@]}" --set image.registry=example.test/mirror)"; do
+  has "${rendered}" 'ghcr\.io/robotelos' && fail "image.registry leaves an image at ghcr.io/robotelos"
+done
+pass "image.registry moves every owned image"
+images_all ghcr.io/robotelos 1.2.3 --set-string image.tag=1.2.3
+pass "image.tag is the tag of every owned image"
+# Precedence: component digest, component tag, image.tag, appVersion.
+sha="sha256:$(printf 'a%.0s' $(seq 1 64))"
+mixed="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set-string image.tag=1.2.3 --set image.mcpServer.tag=9.9.9 \
+  --set "image.controlPlane.digest=${sha}" --set image.controlPlane.tag=8.8.8)"
+for want in "image: \"?ghcr.io/robotelos/robotelos-control-plane@${sha}\"?" 'image: "?ghcr.io/robotelos/robotelos-mcp-server:9.9.9"?' \
+  'image: "?ghcr.io/robotelos/robotelos-migrate:1.2.3"?' 'image: "?ghcr.io/robotelos/robotelos-ui:1.2.3"?'; do
+  has "${mixed}" "${want}" || fail "the control chart's image precedence is wrong: no ${want}"
+done
+has "${mixed}" 'robotelos-control-plane:' && fail "a digest leaves a tag on the control plane image"
+mixed="$(helm template robotelos-data "${data}" "${ra_args[@]}" --set-string image.tag=1.2.3 --set image.fleetAgent.tag=9.9.9 \
+  --set "image.dataPlane.digest=${sha}" --set image.dataPlane.tag=8.8.8)"
+for want in "image: \"?ghcr.io/robotelos/robotelos-data-plane@${sha}\"?" 'image: "?ghcr.io/robotelos/robotelos-fleet-agent:9.9.9"?' \
+  'image: "?ghcr.io/robotelos/robotelos-operator:1.2.3"?' 'image: "?ghcr.io/robotelos/robotelos-migrate:1.2.3"?'; do
+  has "${mixed}" "${want}" || fail "the data chart's image precedence is wrong: no ${want}"
+done
+has "${mixed}" 'robotelos-data-plane:' && fail "a digest leaves a tag on the data plane image"
+pass "image precedence is component digest, component tag, image.tag, appVersion, in both charts"
+# What packaging does: appVersion from the version, "+" written as "-" because an image tag has no "+".
+for pair in "control:${control}" "data:${data}"; do
+  helm package "${pair#*:}" --app-version 0.0.0-dev.3+abc1234 -d "${pkgdir}" >/dev/null
+done
+pkg_control="$(ls "${pkgdir}"/robotelos-control-*.tgz)"; pkg_data="$(ls "${pkgdir}"/robotelos-data-*.tgz)"
+check_images "packaged control" "$(helm template robotelos-control "${pkg_control}" "${control_args[@]}" --set ui.enabled=true)" ghcr.io/robotelos 0.0.0-dev.3-abc1234
+check_images "packaged data" "$(helm template robotelos-data "${pkg_data}" "${ra_args[@]}")" ghcr.io/robotelos 0.0.0-dev.3-abc1234
+pass "a packaged chart's tag is its appVersion with + written as -"
+for chart in "${control}" "${data}"; do
+  grep -qE '^version: 0\.0\.0-dev$' "${chart}/Chart.yaml" && grep -qE '^appVersion: "0\.0\.0-dev"$' "${chart}/Chart.yaml" || fail "${chart}/Chart.yaml has not the placeholder version 0.0.0-dev"
+done
+pass "both charts carry the placeholder version 0.0.0-dev, which packaging replaces"
+# Pull secrets go on every pod of a chart, and nowhere without being asked.
+pulls="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set 'imagePullSecrets={regcred}')"
+[ "$(grep -cE '^ +containers:' <<<"${pulls}")" = "$(grep -cE '^ +imagePullSecrets:' <<<"${pulls}")" ] && has "${pulls}" 'name: "?regcred' || fail "the control chart does not put imagePullSecrets on every pod"
+has "${c}" 'imagePullSecrets' && fail "the control chart renders imagePullSecrets without being asked"
+pulls="$(helm template robotelos-data "${data}" "${ra_args[@]}" --set 'imagePullSecrets={regcred}')"
+[ "$(grep -cE '^ +containers:' <<<"${pulls}")" = "$(grep -cE '^ +imagePullSecrets:' <<<"${pulls}")" ] && has "${pulls}" 'name: "?regcred' || fail "the data chart does not put imagePullSecrets on every pod"
+has "${d}" 'imagePullSecrets' && fail "the data chart renders imagePullSecrets without being asked"
+pass "imagePullSecrets reach every pod of both charts, and are absent by default"
+# The UI is off in published use (no UI image is released): nothing of it, not even its port or its line in the notes.
+for not in robotelos-ui 'port: 3000' ROBOTELOS_WEB_ORIGIN; do
+  has "${c}" "${not}" && fail "ui.enabled=false still renders ${not}"
+done
+# helm template does not render the notes; a client-side dry run of an install does, without a cluster.
+notes="$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" | sed -n '/^NOTES:/,$p')"
+has "${notes}" 'UI' && fail "ui.enabled=false still prints the UI in the notes"
+has "${notes}" 'Fleets' || fail "the notes do not render at all"
+uir="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true)"
+for want in 'name: robotelos-ui' 'port: 3000' 'name: ROBOTELOS_WEB_ORIGIN' 'image: "?ghcr.io/robotelos/robotelos-ui:0.0.0-dev"?'; do
+  has "${uir}" "${want}" || fail "ui.enabled=true renders no ${want}"
+done
+has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
+pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
 # Tenant usage (ADR 0041): off by default. With usage.enabled the usage role is a unit of its own, and the accounts role is told where the
 # meter is; the address is required, and the token only ever comes from a secret.
 has "${c}" 'robotelos-usage|ROBOTELOS_OPENMETER_URL' && fail "without usage.enabled the control plane chart renders a part of usage"

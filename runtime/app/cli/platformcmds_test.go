@@ -88,7 +88,7 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 			if kind != "promotion" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered decision", rpc, way)
 			}
-		case "advance":
+		case "advance", "revoke":
 			if kind != "rollout" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered verb on a rollout", rpc, way)
 			}
@@ -174,6 +174,8 @@ func TestUsageErrorsAreReportedBeforeAnyConnection(t *testing.T) {
 		"rollout no agent":    write("r1.yaml", head+"kind: AgentRollout\nmetadata:\n  environment: dev\nspec:\n  version: 1\n"),
 		"rollout no env":      write("r2.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\nspec:\n  version: 1\n"),
 		"rollout bad version": write("r3.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 0\n"),
+		"rollout no version":  write("r5.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  paused: true\n"),
+		"rollout empty spec":  write("r6.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\n"),
 		"rollout unknown key": write("r4.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  vrsion: 1\n"),
 		"a promotion":         write("p1.yaml", head+"kind: Promotion\nspec:\n  agent: support\n  version: 1\n  from: dev\n  to: prod\n"),
 		"evaluation no name":  write("e1.yaml", head+"kind: Evaluation\nspec:\n  agent: support\n  version: 1\n  environment: dev\n  passed: true\n"),
@@ -193,6 +195,11 @@ func TestUsageErrorsAreReportedBeforeAnyConnection(t *testing.T) {
 		"apply a rollout without agent": {"apply -f " + files["rollout no agent"], "metadata.agent is required"},
 		"apply a rollout without env":   {"apply -f " + files["rollout no env"], "metadata.environment is required"},
 		"apply a rollout, version zero": {"apply -f " + files["rollout bad version"], "positive number"},
+		"apply a rollout no version":    {"apply -f " + files["rollout no version"], "spec.version is required"},
+		"apply a rollout empty spec":    {"apply -f " + files["rollout empty spec"], "spec.version is required"},
+		"revoke without a rollout":      {"revoke", "usage: robotelos revoke rollout"},
+		"revoke something else":         {"revoke agent support/dev", "usage: robotelos revoke rollout"},
+		"revoke without an environment": {"revoke rollout support", "agent/environment"},
 		"apply a rollout with a typo":   {"apply -f " + files["rollout unknown key"], "vrsion"},
 		"apply a promotion":             {"apply -f " + files["a promotion"], `unknown kind "Promotion"`},
 		"apply an evaluation no name":   {"apply -f " + files["evaluation no name"], "spec.name is required"},
@@ -224,7 +231,7 @@ func TestUsageErrorsAreReportedBeforeAnyConnection(t *testing.T) {
 		}
 	}
 	// A valid file and arguments build without touching the network.
-	for _, line := range []string{"apply -f " + good, "get agents", "get rollout support/dev", "get release support/2", "approve promotion p1 --comment ok"} {
+	for _, line := range []string{"apply -f " + good, "get agents", "get rollout support/dev", "get release support/2", "revoke rollout support/dev", "revoke rollout support dev --generation 3", "approve promotion p1 --comment ok"} {
 		command, rest, _ := findPlatformCommand(strings.Fields(line))
 		if _, err := buildPlatformForTest(command, rest); err != nil {
 			t.Errorf("%q: %v", line, err)

@@ -17,18 +17,19 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/internal/repo"
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleetsync"
 	usageworker "github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/goalagent"
-	"github.com/robotelos/robotelos/runtime/internal/inspect"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/usagegate"
-	"github.com/robotelos/robotelos/runtime/internal/usagerecord"
 )
 
 // recorded is what a constructor said about an instrument.
@@ -140,15 +141,15 @@ func (m *meter) Float64ObservableGauge(n string, o ...metric.Float64ObservableGa
 var instrumented = []string{
 	"fleet",
 	"protocol/telemetry",
+	"runtime/dataplane/engine",
+	"runtime/dataplane/goalagent",
+	"runtime/dataplane/inspect",
+	"runtime/dataplane/models",
+	"runtime/dataplane/usagegate",
+	"runtime/dataplane/usagerecord",
 	"runtime/internal/controlplane/deploy",
 	"runtime/internal/controlplane/fleetsync",
 	"runtime/internal/controlplane/usage/worker",
-	"runtime/internal/engine",
-	"runtime/internal/goalagent",
-	"runtime/internal/inspect",
-	"runtime/internal/models",
-	"runtime/internal/usagegate",
-	"runtime/internal/usagerecord",
 }
 
 // catalog runs every instrument constructor and returns the series Prometheus will know.
@@ -192,7 +193,7 @@ func catalog(t *testing.T) map[string]bool {
 // dashboards refuse its metrics without saying why, so the list is checked against the sources.
 func TestTheCatalogCoversEveryPackageThatCreatesInstruments(t *testing.T) {
 	creates := regexp.MustCompile(`\.(Int64|Float64)(Observable)?(Counter|UpDownCounter|Histogram|Gauge)\(`)
-	root := filepath.Join("..", "..", "..")
+	root := repo.Path(t)
 	var found []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

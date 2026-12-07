@@ -12,6 +12,14 @@ SPDX-License-Identifier: Apache-2.0
 <link rel="icon" type="image/svg+xml" href="{{ "favicon.svg" | relURL }}">
 <link rel="icon" type="image/png" sizes="32x32" href="{{ "images/robotelos-icon-32.png" | relURL }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ "images/robotelos-icon-180.png" | relURL }}">
+{{ with .OutputFormats.Get "html" }}
+  <link rel="canonical" href="{{ .Permalink }}">
+{{ end }}
+{{ range .AlternativeOutputFormats }}
+  {{ if eq .MediaType.Type "text" }}
+    <link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .Permalink | safeURL }}">
+  {{ end }}
+{{ end }}
 <script>
   (function () {
     try {
@@ -32,3 +40,7 @@ SPDX-License-Identifier: Apache-2.0
     });
   })();
 </script>
+{{ if eq .RelPermalink "/docs/reference/control-plane-api/" }}
+  {{ partialCached "hugomods/swagger-ui/assets/css" . }}
+  {{ partialCached "hugomods/swagger-ui/assets/js" . }}
+{{ end }}

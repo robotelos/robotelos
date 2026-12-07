@@ -14,9 +14,10 @@ spec:
       labels: {app: robotelos-runtime-operator}
     spec:
       serviceAccountName: robotelos-runtime-operator
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
       containers:
         - name: operator
-          image: {{ .Values.images.operator }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.operator) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["--namespace={{ .Release.Namespace }}", "--leader-elect=true"]
           readinessProbe:

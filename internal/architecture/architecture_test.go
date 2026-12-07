@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const modulePath = "github.com/robotelos/robotelos/"
@@ -54,7 +56,7 @@ var forbidden = map[string][]string{
 }
 
 func TestTopLevelPackagesRespectDependencyDirection(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := repo.Path(t)
 	fset := token.NewFileSet()
 	checked := 0
 	for dir, banned := range forbidden {
@@ -97,7 +99,7 @@ func TestTopLevelPackagesRespectDependencyDirection(t *testing.T) {
 // take it too. Any import whose first path element has a dot is a third-party
 // package; only its tests may use goleak.
 func TestFaultkitUsesOnlyTheStandardLibrary(t *testing.T) {
-	root := filepath.Join("..", "..", "faultkit")
+	root := repo.Path(t, "faultkit")
 	fset := token.NewFileSet()
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

@@ -210,11 +210,11 @@ func TestStoppingAnEnvironmentAlsoEndsTheCandidate(t *testing.T) {
 	f := newFixture(t)
 	a, _ := f.stableAndNext(t)
 	f.applyStrategy(t, a, "dev", 2, canary(5), false, nil)
-	r, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev"})
+	r, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status.State != "REVOKED" || r.Status.CandidateVersion != 0 || r.Status.Split != nil || r.Spec.Version != nil {
+	if r.Status.State != "REVOKED" || r.Status.CandidateVersion != 0 || r.Status.Split != nil || r.Spec.Version == nil || *r.Spec.Version != 1 || !r.Spec.Revoked {
 		t.Fatalf("rollout = %+v", r)
 	}
 }
@@ -270,7 +270,7 @@ func TestACanaryNeedsSomethingToCompareAgainst(t *testing.T) {
 		t.Fatalf("a canary on an empty environment = %v, want ErrFailedPrecondition", err)
 	}
 	f.apply(t, a, "dev", ver(1), nil)
-	if _, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev"}); err != nil {
+	if _, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true}}); err != nil {
 		t.Fatal(err)
 	}
 	f.republish(t, a.ID, 0.3)

@@ -102,7 +102,7 @@ Only what the slices need, each agreed before it is built:
 | **V4** console voice tab | Token binding, session start, LiveKit React components, captions in the conversation view. | The owner talks to the agent from the console |
 | **V5** multimodal | Presence and ephemeral progress (conversation-model slice 1b), option pickers answered by voice or tap (slice 4), captions-only mode, then IMS and SIP through LiveKit SIP. | Scenarios for deaf-user mode and for answer races pass |
 
-V3 is split ([design-voice-barge-in.md](design-voice-barge-in.md), section 2): V3a (stop, resume after noise, drop stale speech) is built, off by default; V3b (the interrupted marker) and V3c (turn detection) are not built. V3's "Done when" is not met: V3a was tested against a local LiveKit server with fake speech services and an echo agent, and nothing was measured at level 2.
+V3 is split ([design-voice-barge-in.md](design-voice-barge-in.md), section 2): V3a (stop, resume after noise, drop stale speech) is built, off by default; V3b (the interrupted marker; designed in [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), Proposed) and V3c (turn detection) are not built. V3's "Done when" is not met: V3a was tested against a local LiveKit server with fake speech services and an echo agent, and nothing was measured at level 2.
 
 V1 to V3 need only committed messages, which exist (V3b also needs a protocol change). V5 depends on slices 1 and 4 of the conversation plan.
 

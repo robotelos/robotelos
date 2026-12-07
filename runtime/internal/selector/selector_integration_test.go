@@ -25,7 +25,7 @@ func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
 // The rows PostgreSQL returns for a selector are exactly the rows the Kubernetes library accepts,
 // for arbitrary label sets.
 func TestPostgreSQLAgreesWithTheKubernetesSelectorLibrary(t *testing.T) {
-	env := platformtest.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	env := platformtest.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	ctx := context.Background()
 	if _, err := env.Admin.Exec(ctx, `CREATE TABLE selector_probe (id int PRIMARY KEY, labels jsonb NOT NULL)`); err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestPostgreSQLAgreesWithTheKubernetesSelectorLibrary(t *testing.T) {
 // A selector only narrows the rows the transaction may already see. With row level security on, even
 // hostile selectors see nothing of another account, and the table survives.
 func TestASelectorNeverSeesAnotherAccountsRows(t *testing.T) {
-	env := platformtest.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	env := platformtest.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	ctx := context.Background()
 	mine, theirs := env.NewAccount(), env.NewAccount()
 	for _, q := range []string{

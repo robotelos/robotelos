@@ -1,12 +1,38 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Images are built by scripts/k8s-install.sh and loaded into kind, never pulled.
+# Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
+imagePullSecrets: []
+
+# The images this chart owns. The release images have a fixed entrypoint, so nothing here sets a command: the process
+# is configured by its environment. One helper (robotelos.image) builds every reference:
+# <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.
+# Precedence: component digest, component tag, image.tag, the chart's appVersion ("+" replaced by "-").
+# The local kind installation (scripts/k8s-install.sh) sets image.tag to its snapshot tag and loads the images.
+image:
+  # Moves every owned image, for example to a mirror.
+  registry: ghcr.io/robotelos
+  # Empty: the chart's appVersion. Packaging sets it (helm package --app-version).
+  tag: ""
+  controlPlane:
+    repository: robotelos-control-plane
+    tag: ""
+    digest: ""
+  mcpServer:
+    repository: robotelos-mcp-server
+    tag: ""
+    digest: ""
+  migrate:     # the init container of the control plane; ROBOTELOS_MIGRATIONS_DIR is set explicitly
+    repository: robotelos-migrate
+    tag: ""
+    digest: ""
+  ui:          # rendered only with ui.enabled
+    repository: robotelos-ui
+    tag: ""
+    digest: ""
+
+# Third-party image and the pull policy of every image.
 images:
-  runtime: robotelos-runtime:dev
-  # Optional standalone Control Plane image. Init migrations use images.runtime.
-  controlPlane: ""
-  ui: robotelos-ui:dev
   postgres: postgres:17.6-alpine
   pullPolicy: IfNotPresent
 
@@ -45,6 +71,9 @@ keycloak:
   nodePort: 30081
 
 ui:
+  # Off: the release publishes no UI image until the UI is released, so a published installation has none. The local kind
+  # installation builds the image and sets this to true.
+  enabled: false
   # The address people open; the control plane checks it on every change request (CSRF).
   origin: http://127.0.0.1:3100
   # The conversation gateway the UI forwards /mcop to. Empty: chat is not available.
@@ -75,8 +104,6 @@ gatewayNamespace: robotelos-data
 # API certificate its secret also has to hold the signing CA as ca.crt.
 mcp:
   enabled: true
-  # Optional independently built robotelos-mcp-server image. Empty uses images.runtime.
-  image: ""
   nodePort: 30791
   publicURL: https://127.0.0.1:8791
   existingTLSSecret: ""

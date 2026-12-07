@@ -9,12 +9,17 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // The schema was rewritten once, on 2026-12-02, with the owner's approval (db/AGENTS.md), so that
 // a fresh install runs no cluster-wide role rename. These tests keep the chains on the current
 // names and the rename migrations out of them.
-var migrationDirs = []string{"../../../db/migrations", "../../../db/control/migrations", "../../../db/data/migrations"}
+func migrationDirs(tb testing.TB) []string {
+	tb.Helper()
+	return []string{repo.Path(tb, "db", "migrations"), repo.Path(tb, "db", "control", "migrations"), repo.Path(tb, "db", "data", "migrations")}
+}
 
 var (
 	createRole = regexp.MustCompile(`(?i)\bCREATE\s+ROLE\s+"?([A-Za-z0-9_]+)`)
@@ -27,7 +32,7 @@ var (
 // confusable with, the roles of other products on the same server.
 func TestEveryMigrationRoleCarriesTheProductPrefix(t *testing.T) {
 	checked, roles := 0, 0
-	for _, dir := range migrationDirs {
+	for _, dir := range migrationDirs(t) {
 		files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
 		if err != nil {
 			t.Fatal(err)
@@ -60,7 +65,7 @@ func TestEveryMigrationRoleCarriesTheProductPrefix(t *testing.T) {
 }
 
 func TestNoMigrationRenamesRolesAtRunTime(t *testing.T) {
-	for _, dir := range migrationDirs {
+	for _, dir := range migrationDirs(t) {
 		files, err := filepath.Glob(filepath.Join(dir, "*_robotelos_identity.sql"))
 		if err != nil {
 			t.Fatal(err)

@@ -25,7 +25,7 @@ A persona says who the simulated user is: how they speak, how much they know, ho
 
 ## The persona file
 
-A persona file is one JSON object. These two ship with the repository in `runtime/internal/e2e/testdata/model-user/personas/`:
+A persona file is one JSON object. These two ship with the repository in `runtime/internal/evalkit/e2e/testdata/model-user/personas/`:
 
 ```json
 {
@@ -80,7 +80,7 @@ Put `persona_ref` in the spec. The value is a path into the `personas/` folder b
 The path must start with `personas/`, be relative, use `/` and contain no `..`. Anything else is an error, and `robotelos test lint` reports it. Check your specs:
 
 ```bash
-./robotelos test lint runtime/internal/e2e/testdata/model-user
+./robotelos test lint runtime/internal/evalkit/e2e/testdata/model-user
 ```
 
 The last line is `N specs, M issues`. Exit code 0 means no issue, 1 means issues were found, 2 means a spec could not be read.
@@ -90,21 +90,21 @@ The last line is `N specs, M issues`. Exit code 0 means no issue, 1 means issues
 `--persona FILE` plays every spec of the run with that file instead of its own persona, also a spec that has a `persona_ref`:
 
 ```powershell
-.\robotelos.exe test run runtime/internal/e2e/testdata/model-user `
+.\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/model-user `
   --url http://127.0.0.1:8787 --agent concierge `
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
   --profile live --job-dir $job `
   --user-model qwen3:8b --user-model-url http://127.0.0.1:11434 `
-  --persona runtime/internal/e2e/testdata/model-user/personas/hesitant.json
+  --persona runtime/internal/evalkit/e2e/testdata/model-user/personas/hesitant.json
 ```
 
 ```bash
-./robotelos test run runtime/internal/e2e/testdata/model-user \
+./robotelos test run runtime/internal/evalkit/e2e/testdata/model-user \
   --url http://127.0.0.1:8787 --agent concierge \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --profile live --job-dir "$job" \
   --user-model qwen3:8b --user-model-url http://127.0.0.1:11434 \
-  --persona runtime/internal/e2e/testdata/model-user/personas/hesitant.json
+  --persona runtime/internal/evalkit/e2e/testdata/model-user/personas/hesitant.json
 ```
 
 Set `$job` first to a directory that does not hold a job yet. See [Repeat, resume and compare](/docs/test/repeat-resume-compare/).
@@ -114,7 +114,7 @@ Set `$job` first to a directory that does not hold a job yet. See [Repeat, resum
 `--persona account:NAME` plays every spec with the persona of that exact name in your account. You do not save it to a file first. Create it once with `robotelos persona create` (see [below](#personas-and-mock-users-in-your-account)), then:
 
 ```bash
-./robotelos test run runtime/internal/e2e/testdata/model-user \
+./robotelos test run runtime/internal/evalkit/e2e/testdata/model-user \
   --url http://127.0.0.1:8787 --agent concierge \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --profile live --job-dir "$job" \
@@ -134,12 +134,12 @@ Give `--persona` a comma-separated list. Every spec then runs `--k` times with e
 
 ```powershell
   --k 3 --user-temperature 0.7 `
-  --persona "as-written,runtime/internal/e2e/testdata/model-user/personas/hesitant.json,runtime/internal/e2e/testdata/model-user/personas/direct-expert.json"
+  --persona "as-written,runtime/internal/evalkit/e2e/testdata/model-user/personas/hesitant.json,runtime/internal/evalkit/e2e/testdata/model-user/personas/direct-expert.json"
 ```
 
 ```bash
   --k 3 --user-temperature 0.7 \
-  --persona "as-written,runtime/internal/e2e/testdata/model-user/personas/hesitant.json,runtime/internal/e2e/testdata/model-user/personas/direct-expert.json"
+  --persona "as-written,runtime/internal/evalkit/e2e/testdata/model-user/personas/hesitant.json,runtime/internal/evalkit/e2e/testdata/model-user/personas/direct-expert.json"
 ```
 
 A list has limits:

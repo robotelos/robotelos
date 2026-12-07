@@ -762,6 +762,57 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}/rollout:revoke": {
+      "post": {
+        "summary": "RevokeAgentRollout stops the environment serving the agent: it sets spec.revoked on the current\nspec, as a new generation, and keeps the version and the history. Revoking a revoked rollout\nchanges nothing. expected_generation, when set, must still be current or the call is aborted.",
+        "operationId": "AgentRollouts_RevokeAgentRollout",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1AgentRollout"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AgentRolloutsRevokeAgentRolloutBody"
+            }
+          }
+        ],
+        "tags": [
+          "AgentRollouts"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}/status": {
       "get": {
         "operationId": "Deployments_GetDeploymentStatus",
@@ -797,56 +848,6 @@
             "in": "path",
             "required": true,
             "type": "string"
-          }
-        ],
-        "tags": [
-          "Deployments"
-        ]
-      }
-    },
-    "/api/v1/accounts/{accountId}/agents/{agentId}/environments/{environment}:revoke": {
-      "post": {
-        "operationId": "Deployments_RevokeDeployment",
-        "responses": {
-          "200": {
-            "description": "A successful response.",
-            "schema": {
-              "$ref": "#/definitions/v1Deployment"
-            }
-          },
-          "default": {
-            "description": "An unexpected error response.",
-            "schema": {
-              "$ref": "#/definitions/rpcStatus"
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "accountId",
-            "in": "path",
-            "required": true,
-            "type": "string"
-          },
-          {
-            "name": "agentId",
-            "in": "path",
-            "required": true,
-            "type": "string"
-          },
-          {
-            "name": "environment",
-            "in": "path",
-            "required": true,
-            "type": "string"
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/DeploymentsRevokeDeploymentBody"
-            }
           }
         ],
         "tags": [
@@ -6270,6 +6271,16 @@
         }
       }
     },
+    "AgentRolloutsRevokeAgentRolloutBody": {
+      "type": "object",
+      "properties": {
+        "expectedGeneration": {
+          "type": "string",
+          "format": "int64",
+          "description": "expected_generation, when set, must still be current or the call is aborted."
+        }
+      }
+    },
     "AgentsCreateAgentBody": {
       "type": "object",
       "properties": {
@@ -6454,15 +6465,6 @@
         },
         "evidence": {
           "type": "object"
-        }
-      }
-    },
-    "DeploymentsRevokeDeploymentBody": {
-      "type": "object",
-      "properties": {
-        "expectedGeneration": {
-          "type": "string",
-          "format": "int64"
         }
       }
     },
@@ -7164,7 +7166,7 @@
         "version": {
           "type": "integer",
           "format": "int32",
-          "description": "version is the published version to serve. Unset stops the environment serving the agent.\nWhile a canary or blue/green runs it is the candidate; applying the stable version again ends\nthe candidate, and applying the candidate with no strategy makes it the stable version."
+          "description": "version is the published version to serve. It is required in every apply; an apply without it\nis refused. A revoked rollout keeps its stable version here.\nWhile a canary or blue/green runs it is the candidate; applying the stable version again ends\nthe candidate, and applying the candidate with no strategy makes it the stable version."
         },
         "strategy": {
           "$ref": "#/definitions/v1RolloutStrategy",
@@ -7173,6 +7175,10 @@
         "paused": {
           "type": "boolean",
           "description": "paused holds a canary or blue/green where it is."
+        },
+        "revoked": {
+          "type": "boolean",
+          "description": "revoked stops the environment serving the agent. It is a lasting desired state, like paused,\nnot an action: it stays set until an apply says false or applies a new version. The version\nis still required and must be the stable version the rollout stores; a revoked rollout keeps\nit. A revoke takes no strategy and no paused, and it ends a candidate that is running."
         }
       }
     },

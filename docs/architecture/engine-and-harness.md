@@ -1,6 +1,6 @@
 # Engine and Harness: where the line runs, and how the goal path enters the production processes
 
-> Status: TARGET | 2026-11-25 | Built: section 6. Verified: `ROBOTELOS_GATEWAY_AGENT` defaults to `goal` (`runtime/internal/gateway/config.go`); the roles `gateway`, `engine`, `dispatch` exist (`runtime/internal/dataplane/roles.go`). Sections 1 and 3 were rewritten from the code on 2026-11-25 (read, not run); sections 2, 4 and 5 are the design as written. Terms: `docs/architecture/README.md`; step executor and providers: ADR 0021 and ADR 0022. Path pinned by a migration.
+> Status: TARGET | 2026-11-25 | Built: section 6. Verified: `ROBOTELOS_GATEWAY_AGENT` defaults to `goal` (`runtime/dataplane/gateway/config.go`); the roles `gateway`, `engine`, `dispatch` exist (`runtime/dataplane/roles.go`). Sections 1 and 3 were rewritten from the code on 2026-11-25 (read, not run); sections 2, 4 and 5 are the design as written. Terms: `docs/architecture/README.md`; step executor and providers: ADR 0021 and ADR 0022. Path pinned by a migration.
 
 Status when written: design for agreement, 2026-11-17. Nothing here was built then. It answers two requests of the product owner: think about how
 the separation between the engine and the harness makes sense, and put the goal agent, the engine and the planner into the
@@ -13,14 +13,14 @@ Rewritten on 2026-11-25 from the code. When this design was written (2026-11-17)
 
 | Piece | Where | What it is |
 |---|---|---|
-| Engine | `runtime/internal/engine` | claim with a fence epoch, decisions bound to the facts they read, the Operation ledger, planning calls, admission, Goal, evaluation of the behavior tree, dispatch to capability providers, waits for input and approval, the report to the conversation. |
-| Goal agent | `runtime/internal/goalagent` | the protocol agent: interprets a turn, submits a run, has the narrator write the reply. |
-| Composition | `runtime/internal/compose` | builds agent and engine from their dependencies; used by the data plane roles. |
-| Data plane, role `gateway` | `runtime/internal/gateway` | the conversation protocol on PostgreSQL. Its agent is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (default) or `mock`. |
-| Data plane, role `engine` | `runtime/internal/dataplane/engine_role.go` | runs the engine above. |
-| Data plane, role `dispatch` | `runtime/internal/dataplane/dispatch.go` | the older outbox worker that starts AgentExecutions on the Substrate host (the scaffold of ADR 0001). It is the default role when none is named. |
+| Engine | `runtime/dataplane/engine` | claim with a fence epoch, decisions bound to the facts they read, the Operation ledger, planning calls, admission, Goal, evaluation of the behavior tree, dispatch to capability providers, waits for input and approval, the report to the conversation. |
+| Goal agent | `runtime/dataplane/goalagent` | the protocol agent: interprets a turn, submits a run, has the narrator write the reply. |
+| Composition | `runtime/dataplane/compose` | builds agent and engine from their dependencies; used by the data plane roles. |
+| Data plane, role `gateway` | `runtime/dataplane/gateway` | the conversation protocol on PostgreSQL. Its agent is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (default) or `mock`. |
+| Data plane, role `engine` | `runtime/dataplane/engine_role.go` | runs the engine above. |
+| Data plane, role `dispatch` | `runtime/dataplane/internal/dispatch.go` | the older outbox worker that starts AgentExecutions on the Substrate host (the scaffold of ADR 0001). It is the default role when none is named. |
 | Harness | `harness/`, `api/proto/robotelos/harness/v1` | the contract (`Start`, `Inspect`), transports, a conformance suite. |
-| Execution host | `runtime/internal/execution/hosts/substrate` | places a harness on an actor. |
+| Execution host | `runtime/dataplane/internal/execution/hosts/substrate` | places a harness on an actor. |
 
 ## 2. The line
 
@@ -47,7 +47,7 @@ Rules that follow:
 3. **A harness is a provider, not a second engine.** The engine starts it as an Operation of kind capability (`agent.run`). The
    provider opens the Harness stream for the claimed `(run, epoch)` and the harness speaks `Invoke`, `Model`, `Emit` and
    `Yield` to the engine (ADR 0002). Every `Invoke` is an engine Operation (authorized, recorded before sending, idempotent,
-   `UNKNOWN` resolved by evidence); every `Model` call is an engine Operation made with `runtime/internal/models`. So the
+   `UNKNOWN` resolved by evidence); every `Model` call is an engine Operation made with `runtime/dataplane/models`. So the
    harness has no keys, no database and no way out except through the engine, and the ledger stays the single record.
 4. **Genkit and the model keys live in the engine.** The harness side only has the typed Agent SDK. The same `models` package
    serves the interpreter, the narrator, the planner and the harness's `Model` messages.
@@ -60,7 +60,7 @@ Rules that follow:
 
 Rewritten on 2026-11-25; the text of 2026-11-17 announced these as changes to come.
 
-- **Done: the data plane's roles say what they do.** `engine` runs the engine (`runtime/internal/engine` through `compose`). The old outbox worker is the role `dispatch`, which stays the default so that existing deployments behave as before.
+- **Done: the data plane's roles say what they do.** `engine` runs the engine (`runtime/dataplane/engine` through `compose`). The old outbox worker is the role `dispatch`, which stays the default so that existing deployments behave as before.
 - **Not built: the outbox worker behind an `agent.run` provider.** It waits for delegation and the step executor (ADR 0021, ADR 0022).
 - **One extension point for what runs a step: `engine.Provider`** (`Invoke`, `Lookup`). A domain capability and, later, an agent run are both providers. The engine has waits for input and approval; the wait for a harness `Yield` is not built.
 - **The harness contract is unchanged:** `Start` and `Inspect`; the stream messages are not built.
@@ -124,9 +124,9 @@ without change. The mock agent stays for the in-memory development server and fo
 
 Built, test first, and run through real processes:
 
-- **Roles.** `ROBOTELOS_DATAPLANE_ROLES` knows `gateway`, `engine` and `dispatch`. `dispatch` is the old outbox worker that starts AgentExecutions on the Substrate host and stays the default when no role is named, so existing deployments behave as before. `engine` is the new engine of ADR 0002 (`runtime/internal/dataplane/engine_role.go`): it opens the engine database role and the application role, checks the schema version, opens the models, builds the engine through `compose.Engine` with the domain capabilities and runs it. Its configuration is read and checked at start (`LoadEngineConfig`); a missing database or model is a start-up error.
+- **Roles.** `ROBOTELOS_DATAPLANE_ROLES` knows `gateway`, `engine` and `dispatch`. `dispatch` is the old outbox worker that starts AgentExecutions on the Substrate host and stays the default when no role is named, so existing deployments behave as before. `engine` is the new engine of ADR 0002 (`runtime/dataplane/engine_role.go`): it opens the engine database role and the application role, checks the schema version, opens the models, builds the engine through `compose.Engine` with the domain capabilities and runs it. Its configuration is read and checked at start (`LoadEngineConfig`); a missing database or model is a start-up error.
 - **Gateway.** The agent is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (the default) serves the goal agent as `concierge`, built through `compose.Agent` from the models of the environment (`ROBOTELOS_MODELS_*`, read by `models.LoadConfig`); `mock` serves the mock agent. A gateway without its models does not start. `robotelos dev up` stays the development mode: it serves the mock unless `ROBOTELOS_GATEWAY_AGENT=goal` and the models are given, and the goal agent needs a build with `-tags devtools` (a release build refuses it at the start).
-- **The first domain capability, `reminder.create`.** Migration `20261117100000_reminders.sql` (table with row level security, unique idempotency key), its pgTAP test, the catalog entry and the provider (`runtime/internal/capabilities`): the reminder is named by the idempotency key, `Lookup` answers from the key, the local time is turned into an instant in the engine's zone. `engine.Call` carries the account.
+- **The first domain capability, `reminder.create`.** Migration `20261117100000_reminders.sql` (table with row level security, unique idempotency key), its pgTAP test, the catalog entry and the provider (`runtime/dataplane/capabilities`): the reminder is named by the idempotency key, `Lookup` answers from the key, the local time is turned into an instant in the engine's zone. `engine.Call` carries the account.
 - **Deployment examples** and the README of `deploy/gateway` list the new variables and an engine deployment.
 
 Tests: configuration and assembly are unit tests; `reminders` (once under repeated attempts, zone, lookup, contract) and the whole path are integration tests. **The whole path** (`dataplane/goal_path_integration_test.go`): the data plane runs the roles `gateway,engine` on PostgreSQL; a person connects over WebSocket, asks for a reminder, the goal agent interprets the turn, the engine plans it from a frozen call whose context carries tomorrow's date, calls `reminder.create`, and the report reaches the client; one reminder exists for the right account at tomorrow 09:00 in Berlin; the Goal is achieved and the run completed. With a scripted model it runs in four seconds. **With a real model** (`qwen3:8b` on Ollama, opt-in with `ROBOTELOS_EVAL_OLLAMA_URL`) the same test passes in twelve seconds: the agent confirms the request at once and reports the reminder at the end.

@@ -1,7 +1,7 @@
 ---
 title: "Scenarios and transports"
 description: "Choose a load scenario (fanout, many, idle or reconnect) and a transport, set its size, and run it against a server you started or one that is already served."
-weight: 2
+weight: 3
 ---
 
 A scenario is the shape of the load. A transport is the binding the connections use. This page lists what each scenario measures, its flags, and how to point it at a served target.

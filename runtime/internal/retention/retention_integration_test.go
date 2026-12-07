@@ -14,11 +14,9 @@ import (
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
-	"github.com/robotelos/robotelos/runtime/internal/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
-
-const migrationsDir = "../../../db/migrations"
 
 type fixture struct {
 	sch   pgtest.Schema
@@ -28,7 +26,7 @@ type fixture struct {
 
 func newFixture(t *testing.T, cfg Config) fixture {
 	t.Helper()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	p, err := New(pgtest.OpenDB(t, sch.Retention, 4), cfg, nil)
 	if err != nil {
 		t.Fatal(err)

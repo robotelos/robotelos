@@ -26,8 +26,8 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const (
@@ -158,6 +158,7 @@ type cliEnv struct {
 	agents      *fakeAgents
 	voices      *fakeVoices
 	personas    *fakePersonas
+	channels    *fakeChannelsServer
 	intake      *fakeIntake
 	getenv      func(string) string
 	deps        deps
@@ -193,6 +194,8 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	controlplanev1.RegisterVoiceCatalogServer(server, voices)
 	personas := &fakePersonas{}
 	controlplanev1.RegisterPersonasServer(server, personas)
+	channels := &fakeChannelsServer{}
+	controlplanev1.RegisterChannelsServer(server, channels)
 	intake := newFakeIntake(t)
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -214,7 +217,7 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	}
 	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": testToken}
 	return &cliEnv{
-		credentials: credentials, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, voices: voices, personas: personas, intake: intake, config: config, address: listener.Addr().String(), getenv: func(k string) string { return values[k] },
+		credentials: credentials, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, voices: voices, personas: personas, channels: channels, intake: intake, config: config, address: listener.Addr().String(), getenv: func(k string) string { return values[k] },
 		deps: deps{store: cliauth.NewMemoryStore()},
 	}
 }
