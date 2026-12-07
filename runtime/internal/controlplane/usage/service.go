@@ -129,11 +129,11 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 			return Report{}, err
 		}
 	}
-	audience, members, err := s.workspace(ctx, actor, core.PermUsageRead)
+	kind, members, err := s.workspace(ctx, actor, core.PermUsageRead)
 	if err != nil {
 		return Report{}, err
 	}
-	if audience == AudienceMembers {
+	if kind == KindMembers {
 		switch err := core.InTx(ctx, s.app, actor, core.PermUsageManage, func(context.Context, pgx.Tx) error { return nil }); {
 		case err == nil:
 			r.CanManageBudgets = true

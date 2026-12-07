@@ -28,7 +28,7 @@ var (
 	ErrDeleteBlockedByOwnedResource  = errors.New("remove or transfer resources you still own before deleting your account")
 	ErrIdentityDeletionNotConfigured = errors.New("identity provider deletion is not configured on this server")
 	ErrInvalidPictureURL             = errors.New("picture_url must be empty or an https URL")
-	ErrInvalidAudience               = errors.New("audience must be members or customers")
+	ErrInvalidKind                   = errors.New("kind must be members or customers")
 )
 
 // IdentityDeleter removes a person in the OIDC provider (for example Keycloak).
@@ -52,9 +52,9 @@ type Account struct {
 	IsPersonalAccount bool   `json:"is_personal_account"`
 	AccountRole       string `json:"account_role"`
 	PictureURL        string `json:"picture_url,omitempty"`
-	// Audience is who uses the workspace's agents: AudienceMembers or AudienceCustomers (ADR 0038, point 8). It is set when the
+	// Kind is who uses the workspace's agents: KindMembers or KindCustomers (ADR 0038, point 8). It is set when the
 	// account is created and cannot change.
-	Audience string `json:"audience,omitempty"`
+	Kind string `json:"kind,omitempty"`
 	// Permissions are what the caller's role may do in the account (role_permissions), sorted, so a page can hide what it
 	// would refuse. The server still checks every call.
 	Permissions []string `json:"permissions,omitempty"`
@@ -192,7 +192,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	if _, err := tx.Exec(ctx, `SELECT set_config('robotelos.user_id', $1, true)`, userID); err != nil {
 		return nil, fmt.Errorf("set account query identity: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.audience, `+rolePermissionsSQL+` FROM accounts a JOIN accounts_memberships m ON m.account_id = a.id WHERE m.user_id = $1 ORDER BY a.is_personal_account DESC, a.name, a.id`, userID)
+	rows, err := tx.Query(ctx, `SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL+` FROM accounts a JOIN accounts_memberships m ON m.account_id = a.id WHERE m.user_id = $1 ORDER BY a.is_personal_account DESC, a.name, a.id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("query account memberships: %w", err)
 	}
@@ -200,7 +200,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	var result []Account
 	for rows.Next() {
 		var account Account
-		if err := rows.Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Audience, &account.Permissions); err != nil {
+		if err := rows.Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions); err != nil {
 			return nil, fmt.Errorf("scan account membership: %w", err)
 		}
 		result = append(result, account)
@@ -268,8 +268,8 @@ func (s *Service) SetActiveAccount(ctx context.Context, userID, accountID string
 		FROM accounts a
 		JOIN accounts_memberships m ON m.account_id = a.id AND m.user_id = $1
 		WHERE u.user_id = $1 AND a.id = $2
-		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.audience, `+rolePermissionsSQL, userID, accountID).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Audience, &account.Permissions)
+		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL, userID, accountID).
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
@@ -300,11 +300,11 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	}
 	var account Account
 	err = tx.QueryRow(ctx, `
-		SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.audience, `+rolePermissionsSQL+`
+		SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL+`
 		FROM accounts a
 		JOIN accounts_memberships m ON m.account_id = a.id AND m.user_id = $1
 		WHERE a.id = $2`, userID, accountID).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Audience, &account.Permissions)
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
@@ -317,27 +317,27 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	return account, nil
 }
 
-// The two audiences of a workspace (ADR 0038, point 8): its members use the agents, or its customers do.
+// The two kinds of workspace (ADR 0038, point 8): its members use the agents, or its customers do.
 const (
-	AudienceMembers   = "members"
-	AudienceCustomers = "customers"
+	KindMembers   = "members"
+	KindCustomers = "customers"
 )
 
 // CreateTeamAccount creates a team account and its owner membership in one
 // transaction. Callers pass the authenticated user from the server session.
-// The audience is AudienceMembers or AudienceCustomers; empty means members. It cannot change afterwards.
-func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName, audience string) (Account, error) {
+// The kind is KindMembers or KindCustomers; empty means members. It cannot change afterwards.
+func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName, kind string) (Account, error) {
 	userID = strings.TrimSpace(userID)
 	displayName = strings.TrimSpace(displayName)
 	if userID == "" {
 		return Account{}, errors.New("user id is required")
 	}
-	switch audience {
+	switch kind {
 	case "":
-		audience = AudienceMembers
-	case AudienceMembers, AudienceCustomers:
+		kind = KindMembers
+	case KindMembers, KindCustomers:
 	default:
-		return Account{}, ErrInvalidAudience
+		return Account{}, ErrInvalidKind
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -348,7 +348,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName, au
 		return Account{}, fmt.Errorf("set account owner context: %w", err)
 	}
 	accountID := uuid.NewString()
-	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner", Audience: audience}
+	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner", Kind: kind}
 	baseSlug := accountSlugBase(displayName)
 	created := false
 	for suffix := range 10000 {
@@ -356,7 +356,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName, au
 		if suffix > 0 {
 			account.Slug = fmt.Sprintf("%s-%d", baseSlug, suffix)
 		}
-		err := tx.QueryRow(ctx, `INSERT INTO accounts (id, primary_owner_user_id, name, slug, is_personal_account, audience, created_by, updated_by) VALUES ($1, $2, $3, $4, false, $5, $2, $2) ON CONFLICT (slug) DO NOTHING RETURNING id`, account.ID, userID, account.Name, account.Slug, audience).Scan(&account.ID)
+		err := tx.QueryRow(ctx, `INSERT INTO accounts (id, primary_owner_user_id, name, slug, is_personal_account, kind, created_by, updated_by) VALUES ($1, $2, $3, $4, false, $5, $2, $2) ON CONFLICT (slug) DO NOTHING RETURNING id`, account.ID, userID, account.Name, account.Slug, kind).Scan(&account.ID)
 		if err == nil {
 			created = true
 			break
@@ -427,11 +427,11 @@ func (s *Service) UpdatePersonalAccount(ctx context.Context, userID string, name
 		FROM accounts_memberships m
 		WHERE a.primary_owner_user_id = $1 AND a.is_personal_account = true
 		  AND m.user_id = $1 AND m.account_id = a.id
-		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.audience, `+rolePermissionsSQL,
+		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL,
 		strings.Join(setClauses, ", "))
 	var account Account
 	err = tx.QueryRow(ctx, query, args...).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Audience, &account.Permissions)
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}

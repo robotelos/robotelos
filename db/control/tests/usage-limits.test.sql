@@ -14,7 +14,7 @@ SELECT function_privs_are('robotelos_usage_member_budgets_in_force', ARRAY[]::te
 INSERT INTO robotelos_users (user_id, email) VALUES
   ('00000000-0000-0000-0000-0000000000c1', 'in@example.test'),
   ('00000000-0000-0000-0000-0000000000c2', 'gone@example.test');
-INSERT INTO accounts (id, primary_owner_user_id, name, slug, audience) VALUES
+INSERT INTO accounts (id, primary_owner_user_id, name, slug, kind) VALUES
   ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 'Members', 'm', 'members'),
   ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000c1', 'Customers', 'c', 'customers');
 INSERT INTO accounts_memberships (user_id, account_id, account_role) VALUES

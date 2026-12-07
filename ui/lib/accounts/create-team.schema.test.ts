@@ -41,10 +41,10 @@ describe('CreateTeamSchema', () => {
     expect(CreateTeamSchema.safeParse({}).success).toBe(false);
   });
 
-  it('takes the audience members or customers and defaults to members', () => {
-    expect(CreateTeamSchema.parse({ name: 'Team A' }).audience).toBe('members');
-    expect(CreateTeamSchema.parse({ name: 'Shop', audience: 'customers' }).audience).toBe('customers');
-    expect(CreateTeamSchema.safeParse({ name: 'Shop', audience: 'everyone' }).success).toBe(false);
+  it('takes the kind members or customers and defaults to members', () => {
+    expect(CreateTeamSchema.parse({ name: 'Team A' }).kind).toBe('members');
+    expect(CreateTeamSchema.parse({ name: 'Shop', kind: 'customers' }).kind).toBe('customers');
+    expect(CreateTeamSchema.safeParse({ name: 'Shop', kind: 'everyone' }).success).toBe(false);
   });
 });
 

@@ -23,27 +23,27 @@ func (f *svcFixture) spend(t *testing.T, id, class, member string, credits int64
 	}
 }
 
-// makeCustomersAudience switches the workspace audience as the database owner with the trigger off: the audience is immutable for
+// makeCustomersKind switches the workspace kind as the database owner with the trigger off: the kind is immutable for
 // every login of the product, so a test cannot reach it any other way.
-func (f *svcFixture) makeCustomersAudience(t *testing.T) {
+func (f *svcFixture) makeCustomersKind(t *testing.T) {
 	t.Helper()
-	f.s.Env.Exec(`DO $$ BEGIN SET LOCAL session_replication_role = replica; UPDATE accounts SET audience = 'customers' WHERE id = '` + f.tn.Account.ID + `'; END $$`)
+	f.s.Env.Exec(`DO $$ BEGIN SET LOCAL session_replication_role = replica; UPDATE accounts SET kind = 'customers' WHERE id = '` + f.tn.Account.ID + `'; END $$`)
 }
 
 func TestAWorkspaceIsForMembersUnlessItWasCreatedForCustomers(t *testing.T) {
 	f := newSvc(t)
-	if got := f.s.Env.Count(`SELECT count(*) FROM accounts WHERE id = $1 AND audience = 'members'`, f.tn.Account.ID); got != 1 {
-		t.Fatalf("a new account has audience members: count = %d", got)
+	if got := f.s.Env.Count(`SELECT count(*) FROM accounts WHERE id = $1 AND kind = 'members'`, f.tn.Account.ID); got != 1 {
+		t.Fatalf("a new account has kind members: count = %d", got)
 	}
 }
 
-func TestTheAudienceCannotChangeAfterCreation(t *testing.T) {
+func TestTheKindCannotChangeAfterCreation(t *testing.T) {
 	f := newSvc(t)
-	if _, err := f.s.Env.Admin.Exec(f.s.Env.Ctx(), `UPDATE accounts SET audience = 'customers' WHERE id = $1`, f.tn.Account.ID); err == nil {
-		t.Fatal("the audience changed after creation")
+	if _, err := f.s.Env.Admin.Exec(f.s.Env.Ctx(), `UPDATE accounts SET kind = 'customers' WHERE id = $1`, f.tn.Account.ID); err == nil {
+		t.Fatal("the kind changed after creation")
 	}
-	if _, err := f.s.Env.Admin.Exec(f.s.Env.Ctx(), `UPDATE accounts SET audience = 'everyone' WHERE id = $1`, f.tn.Account.ID); err == nil {
-		t.Fatal("an unknown audience was stored")
+	if _, err := f.s.Env.Admin.Exec(f.s.Env.Ctx(), `UPDATE accounts SET kind = 'everyone' WHERE id = $1`, f.tn.Account.ID); err == nil {
+		t.Fatal("an unknown kind was stored")
 	}
 	// Other columns still change.
 	if _, err := f.s.Env.Admin.Exec(f.s.Env.Ctx(), `UPDATE accounts SET name = 'Renamed' WHERE id = $1`, f.tn.Account.ID); err != nil {
@@ -219,7 +219,7 @@ func TestSixteenOwnersCreatingTheSameBudgetGiveOneWinner(t *testing.T) {
 func TestAWorkspaceForCustomersHasNoMemberBudgets(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
-	f.makeCustomersAudience(t)
+	f.makeCustomersKind(t)
 	ctx := f.s.Env.Ctx()
 	if _, err := f.svc.SetMemberBudget(ctx, f.tn.Owner, f.tn.Developer.UserID, 10, 0); !kind(err, core.ErrFailedPrecondition) {
 		t.Fatalf("err = %v, want failed precondition", err)
@@ -256,7 +256,7 @@ func TestTheReportSaysWhoMayManageBudgets(t *testing.T) {
 			t.Errorf("%s: CanManageBudgets = %v, %v; want %v", name, r.CanManageBudgets, err, tc.want)
 		}
 	}
-	f.makeCustomersAudience(t)
+	f.makeCustomersKind(t)
 	if r, _ := f.svc.GetUsage(ctx, f.tn.Owner); r.CanManageBudgets {
 		t.Error("a workspace for customers has no member budgets to manage")
 	}

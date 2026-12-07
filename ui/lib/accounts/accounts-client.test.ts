@@ -39,18 +39,18 @@ describe('accounts-client', () => {
     post.mockReset();
   });
 
-  it('creates an account with the audience and returns the one the server set', async () => {
+  it('creates an account with the kind and returns the one the server set', async () => {
     post.mockResolvedValue({
-      data: { id: 'team-1', name: 'Shop', accountRole: 'owner', audience: 'customers' },
+      data: { id: 'team-1', name: 'Shop', accountRole: 'owner', kind: 'customers' },
       response: { ok: true },
     });
     const { createAccount } = await import('./accounts-client');
     const account = await createAccount('Shop', 'customers');
-    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Shop', audience: 'customers' } });
-    expect(account.audience).toBe('customers');
+    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Shop', kind: 'customers' } });
+    expect(account.kind).toBe('customers');
   });
 
-  it('leaves the audience out when none is chosen, so the server default applies', async () => {
+  it('leaves the kind out when none is chosen, so the server default applies', async () => {
     post.mockResolvedValue({ data: { id: 'team-2', name: 'Docs' }, response: { ok: true } });
     const { createAccount } = await import('./accounts-client');
     await createAccount('Docs');

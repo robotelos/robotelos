@@ -436,8 +436,8 @@ func (f *fakeAccounts) SetActiveAccount(ctx context.Context, request *controlpla
 
 func (f *fakeAccounts) CreateAccount(ctx context.Context, request *controlplanev1.CreateAccountRequest) (*controlplanev1.Account, error) {
 	call := "CreateAccount:" + request.GetName()
-	if request.GetAudience() != "" {
-		call += "/" + request.GetAudience()
+	if request.GetKind() != "" {
+		call += "/" + request.GetKind()
 	}
 	f.called(ctx, call)
 	return &controlplanev1.Account{Id: "new"}, nil
@@ -558,19 +558,19 @@ func TestAWriteScopeIncludesReading(t *testing.T) {
 	}
 }
 
-func TestCreateAccountPassesTheAudience(t *testing.T) {
+func TestCreateAccountPassesTheKind(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, h.token(map[string]string{"scope": `"mcp:write"`}))
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_account", Arguments: map[string]any{"name": "Shop", "audience": "customers"}})
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_account", Arguments: map[string]any{"name": "Shop", "kind": "customers"}})
 	if err != nil || result.IsError {
-		t.Fatalf("create_account with an audience = %+v, %v", result, err)
+		t.Fatalf("create_account with a kind = %+v, %v", result, err)
 	}
 	found := false
 	for _, call := range calledTools(h) {
 		found = found || call == "CreateAccount:Shop/customers"
 	}
 	if !found {
-		t.Fatalf("the audience did not reach the Control API: %v", calledTools(h))
+		t.Fatalf("the kind did not reach the Control API: %v", calledTools(h))
 	}
 }
 

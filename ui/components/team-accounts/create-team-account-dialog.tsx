@@ -59,7 +59,7 @@ import {
   workspaceHomePath,
 } from '~/lib/accounts/accounts-wire';
 import {
-  AUDIENCES,
+  KINDS,
   CreateTeamSchema,
 } from '~/lib/accounts/create-team.schema';
 
@@ -98,14 +98,14 @@ function NewTeamForm({ onClose }: { onClose: () => void }) {
 
   const form = useForm({
     resolver: zodResolver(CreateTeamSchema),
-    defaultValues: { name: '', audience: 'members' as const },
+    defaultValues: { name: '', kind: 'members' as const },
   });
 
-  const submit = form.handleSubmit(({ name, audience }) => {
+  const submit = form.handleSubmit(({ name, kind }) => {
     setFailure(null);
     startTransition(async () => {
       try {
-        const account = await createAccount(name.trim(), audience);
+        const account = await createAccount(name.trim(), kind);
         // Becoming the active project is best effort: the project exists either way and can be
         // opened by its address.
         await setActiveAccount(account.id).catch(() => undefined);
@@ -149,37 +149,37 @@ function NewTeamForm({ onClose }: { onClose: () => void }) {
           />
 
           <FormField
-            name="audience"
+            name="kind"
             render={({ field }) => (
               <FormItem>
                 <FormLabel>
-                  <Trans i18nKey="teams:audienceLabel" />
+                  <Trans i18nKey="teams:kindLabel" />
                 </FormLabel>
-                <div role="radiogroup" aria-label="audience" className="flex flex-col space-y-2">
-                  {AUDIENCES.map((value) => (
+                <div role="radiogroup" aria-label="kind" className="flex flex-col space-y-2">
+                  {KINDS.map((value) => (
                     <label key={value} className="flex items-start space-x-2 text-sm">
                       <input
                         type="radio"
-                        name="audience"
+                        name="kind"
                         value={value}
                         checked={field.value === value}
                         onChange={() => field.onChange(value)}
-                        data-test={`audience-${value}`}
+                        data-test={`kind-${value}`}
                         className="mt-1"
                       />
                       <span>
                         <span className="font-medium">
-                          <Trans i18nKey={value === 'members' ? 'teams:audienceMembers' : 'teams:audienceCustomers'} />
+                          <Trans i18nKey={value === 'members' ? 'teams:kindMembers' : 'teams:kindCustomers'} />
                         </span>
                         <span className="text-muted-foreground block">
-                          <Trans i18nKey={value === 'members' ? 'teams:audienceMembersHint' : 'teams:audienceCustomersHint'} />
+                          <Trans i18nKey={value === 'members' ? 'teams:kindMembersHint' : 'teams:kindCustomersHint'} />
                         </span>
                       </span>
                     </label>
                   ))}
                 </div>
                 <FormDescription>
-                  <Trans i18nKey="teams:audienceDescription" />
+                  <Trans i18nKey="teams:kindDescription" />
                 </FormDescription>
               </FormItem>
             )}

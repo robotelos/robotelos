@@ -47,7 +47,7 @@ function mapAccount(account: SdkAccount | undefined): ApiAccount {
     accountRole: account.accountRole,
     pictureUrl: account.pictureUrl,
     permissions: account.permissions,
-    audience: account.audience === 'customers' ? 'customers' : account.audience === 'members' ? 'members' : undefined,
+    kind: account.kind === 'customers' ? 'customers' : account.kind === 'members' ? 'members' : undefined,
   };
 }
 
@@ -106,8 +106,8 @@ export async function listAccounts(): Promise<ApiAccount[]> {
   return (listed.accounts ?? []).map((account) => mapAccount(account));
 }
 
-export const createAccount = async (name: string, audience?: 'members' | 'customers'): Promise<ApiAccount> =>
-  mapAccount(unwrap(await client().POST('/api/v1/accounts', { body: audience ? { name, audience } : { name } })));
+export const createAccount = async (name: string, kind?: 'members' | 'customers'): Promise<ApiAccount> =>
+  mapAccount(unwrap(await client().POST('/api/v1/accounts', { body: kind ? { name, kind } : { name } })));
 
 export const setActiveAccount = async (accountId: string) => {
   const selected = unwrap(

@@ -15,11 +15,11 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 )
 
-// AudienceMembers and AudienceCustomers are the two kinds of workspace (ADR 0038, slice S5). The audience is set when the account is
+// KindMembers and KindCustomers are the two kinds of workspace (ADR 0038, slice S5). The kind is set when the account is
 // created and cannot change.
 const (
-	AudienceMembers   = "members"
-	AudienceCustomers = "customers"
+	KindMembers   = "members"
+	KindCustomers = "customers"
 )
 
 // MemberBudget is the credits one member of a members workspace may use per period, with what the member has used.
@@ -45,12 +45,12 @@ func memberUsed(rows []BreakdownRow) map[string]float64 {
 	return out
 }
 
-// workspace reads the audience of the account and the ids of its members, under the actor's own login and the given permission.
-func (s *Service) workspace(ctx context.Context, actor core.Actor, perm core.Permission) (audience string, members map[string]bool, err error) {
+// workspace reads the kind of the account and the ids of its members, under the actor's own login and the given permission.
+func (s *Service) workspace(ctx context.Context, actor core.Actor, perm core.Permission) (kind string, members map[string]bool, err error) {
 	members = map[string]bool{}
 	err = core.InTx(ctx, s.app, actor, perm, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT audience FROM accounts WHERE id = $1`, actor.AccountID).Scan(&audience); err != nil {
-			return fmt.Errorf("read the audience: %w", err)
+		if err := tx.QueryRow(ctx, `SELECT kind FROM accounts WHERE id = $1`, actor.AccountID).Scan(&kind); err != nil {
+			return fmt.Errorf("read the kind: %w", err)
 		}
 		rows, err := tx.Query(ctx, `SELECT user_id::text FROM accounts_memberships WHERE account_id = $1`, actor.AccountID)
 		if err != nil {
@@ -66,7 +66,7 @@ func (s *Service) workspace(ctx context.Context, actor core.Actor, perm core.Per
 		}
 		return rows.Err()
 	})
-	return audience, members, err
+	return kind, members, err
 }
 
 // budgets lists the account's budgets of current members, with what each has used according to the breakdown.
@@ -100,11 +100,11 @@ func (s *Service) budgets(ctx context.Context, accountID string, members map[str
 // ListMemberBudgets returns the budgets of the actor's account with the members' usage. A workspace for customers has none, and
 // that is not an error.
 func (s *Service) ListMemberBudgets(ctx context.Context, actor core.Actor) ([]MemberBudget, error) {
-	audience, members, err := s.workspace(ctx, actor, core.PermUsageRead)
+	kind, members, err := s.workspace(ctx, actor, core.PermUsageRead)
 	if err != nil {
 		return nil, err
 	}
-	if audience != AudienceMembers {
+	if kind != KindMembers {
 		return nil, nil
 	}
 	var breakdown []BreakdownRow
@@ -121,11 +121,11 @@ func (s *Service) ListMemberBudgets(ctx context.Context, actor core.Actor) ([]Me
 // SetMemberBudget sets what a member may use per period. The first call names version 0; later calls name the version they read
 // or fail with a conflict. Only a workspace for members has budgets, and the member must belong to the account.
 func (s *Service) SetMemberBudget(ctx context.Context, actor core.Actor, member string, credits, expectedVersion int64) (MemberBudget, error) {
-	audience, members, err := s.workspace(ctx, actor, core.PermUsageManage)
+	kind, members, err := s.workspace(ctx, actor, core.PermUsageManage)
 	if err != nil {
 		return MemberBudget{}, err
 	}
-	if audience != AudienceMembers {
+	if kind != KindMembers {
 		return MemberBudget{}, core.Errorf(core.ErrFailedPrecondition, "a workspace for customers has no member budgets")
 	}
 	if !core.IsUUID(member) || !members[member] {
