@@ -145,7 +145,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -169,7 +169,7 @@ k8s-install-down:
 test-k8s-install:
 	scripts/helm-check.sh
 	scripts/k8s-install.sh verify
-	ROBOTELOS_INSTALL_UI=http://127.0.0.1:3100 $(GO) test -tags 'integration k8sinstall' -count=1 -timeout 30m -run TestInstall -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_INSTALL_UI=http://127.0.0.1:3100 $(GO) test -tags 'integration k8sinstall' -count=1 -timeout 30m -run TestInstall -v ./runtime/controlplane/internal/e2e
 	cd ui && ROBOTELOS_INSTALL_UI=http://127.0.0.1:3100 pnpm exec playwright test --project=install
 
 test-k8s-envtest:
@@ -186,7 +186,7 @@ k8s-e2e-down:
 	scripts/k8s-e2e.sh down
 
 test-k8s-e2e: k8s-e2e-up
-	ROBOTELOS_K8S_CONTEXT=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 20m -run TestKind -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_K8S_CONTEXT=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 20m -run TestKind -v ./runtime/controlplane/internal/e2e
 
 # Chaos Mesh in the nonprod kind cluster (needs helm). The chaos test runs the fleet agent as a pod in that
 # cluster and has Chaos Mesh cut, slow and kill what lies between it and the control plane on the host.
@@ -194,23 +194,23 @@ k8s-chaos-up: k8s-e2e-up
 	scripts/k8s-e2e.sh chaos
 
 test-k8s-chaos: k8s-chaos-up
-	ROBOTELOS_CHAOS=1 ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 30m -run TestChaos -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_CHAOS=1 ROBOTELOS_K8S_CONTEXT_NONPROD=kind-robotelos-nonprod ROBOTELOS_K8S_CONTEXT_PROD=kind-robotelos-prod $(GO) test -tags 'integration k8se2e' -count=1 -timeout 30m -run TestChaos -v ./runtime/controlplane/internal/e2e
 
 # Load tests of the control plane, against real PostgreSQL: idle fleets waiting by polling and by notification,
 # and many concurrent clients on the Platform API endpoints. The numbers are logged (-v).
 test-load:
-	ROBOTELOS_LOAD=1 $(GO) test -tags integration -count=1 -timeout 20m -run 'TestLoad' -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_LOAD=1 $(GO) test -tags integration -count=1 -timeout 20m -run 'TestLoad' -v ./runtime/controlplane/internal/e2e
 
 # Soak: the Platform API under a moderate load for ROBOTELOS_SOAK_SECONDS (default 40) while database connections are
 # killed and the API server is restarted; checks recovery, consistency, leaks and drift.
 test-soak:
-	ROBOTELOS_SOAK=1 $(GO) test -tags integration -count=1 -timeout 30m -run 'TestStability' -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_SOAK=1 $(GO) test -tags integration -count=1 -timeout 30m -run 'TestStability' -v ./runtime/controlplane/internal/e2e
 
 # Serves a real control plane (PostgreSQL in a container, reconciler, fleet agents, Platform API)
 # with seeded demo data for the management view of the console (apps/console). It prints one
 # ROBOTELOS_DEMO_READY line with the address, account id and test tokens, and runs until Ctrl+C.
 demo-control-plane:
-	ROBOTELOS_DEMO=1 $(GO) test -tags integration -run '^TestServeDemoControlPlane$$' -timeout 0 -count=1 -v ./runtime/internal/controlplane/e2e
+	ROBOTELOS_DEMO=1 $(GO) test -tags integration -run '^TestServeDemoControlPlane$$' -timeout 0 -count=1 -v ./runtime/controlplane/internal/e2e
 
 # Fault-injection tests (docs/architecture/fault-injection-strategy.md): proxy faults, killed and
 # frozen worker processes, lost commits, database-side faults. Needs Docker or Podman. Failed
@@ -228,13 +228,13 @@ test-faults:
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
 # updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
 test-race-control:
-	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts \
-		./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake \
-		./runtime/internal/controlplane/secretstore ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/releases \
-		./runtime/internal/controlplane/apiserver ./runtime/internal/controlplane/core/page ./runtime/internal/mcpapi ./runtime/internal/promptcontract \
-		./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/accounts \
-		./runtime/internal/controlplane/channels ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/platformadmin \
-		./runtime/internal/controlplane/fleets ./runtime/internal/selector ./runtime/internal/controlplane/platformtest/oracle
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m ./runtime/controlplane/agents ./runtime/controlplane/models ./runtime/controlplane/internal/prompts \
+		./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake \
+		./runtime/controlplane/internal/secretstore ./runtime/controlplane/platformapi ./runtime/controlplane/releases \
+		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./runtime/internal/mcpapi ./runtime/controlplane/internal/promptcontract \
+		./runtime/controlplane/deploy ./runtime/controlplane/internal/reconcile ./runtime/controlplane/fleetsync ./runtime/controlplane/accounts \
+		./runtime/controlplane/internal/channels ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/platformadmin \
+		./runtime/controlplane/fleets ./runtime/internal/selector ./runtime/controlplane/internal/platformtest/oracle
 
 # Fuzzing. Go fuzzes exactly one target per package per run, so every target is one entry of FUZZ_TARGETS:
 #   moduleDir:pkg:Name[:tag]
@@ -257,37 +257,37 @@ FUZZ_TARGETS = \
 	.:protocol/server:FuzzSessionMessages \
 	.:protocol/client:FuzzClientDecodesServerMessages \
 	.:protocol/e2e:FuzzSubmitMessageContent \
-	.:runtime/internal/controlplane/models:FuzzCheckCredential \
-	.:runtime/internal/controlplane/models:FuzzCheckCredentialAcceptsOnlyWhatItsStrategyMeans \
-	.:runtime/internal/controlplane/models:FuzzNormalize \
-	.:runtime/internal/controlplane/prompts:FuzzFingerprints \
-	.:runtime/internal/controlplane/prompts:FuzzCheckContract \
-	.:runtime/internal/promptcontract:FuzzCheck \
-	.:runtime/internal/controlplane/skills:FuzzNormalizeAndFingerprints \
-	.:runtime/internal/controlplane/agents:FuzzValidName \
-	.:runtime/internal/controlplane/agents:FuzzCheckMetadata \
-	.:runtime/internal/controlplane/agents:FuzzSpecValidate \
-	.:runtime/internal/controlplane/agents:FuzzSamePins \
-	.:runtime/internal/controlplane/agents:FuzzSameSpec \
-	.:runtime/internal/controlplane/apiserver:FuzzGatewayREST \
-	.:runtime/internal/controlplane/mcpservers:FuzzNormalize \
-	.:runtime/internal/controlplane/mcpservers:FuzzBindingSpec \
-	.:runtime/internal/controlplane/mcpservers:FuzzCheckCredential \
-	.:runtime/internal/controlplane/mcpservers:FuzzAuthHeaders \
-	.:runtime/internal/controlplane/secretstore:FuzzValidRef \
-	.:runtime/internal/controlplane/secretstore:FuzzPutGet \
-	.:runtime/internal/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
+	.:runtime/controlplane/models:FuzzCheckCredential \
+	.:runtime/controlplane/models:FuzzCheckCredentialAcceptsOnlyWhatItsStrategyMeans \
+	.:runtime/controlplane/models:FuzzNormalize \
+	.:runtime/controlplane/internal/prompts:FuzzFingerprints \
+	.:runtime/controlplane/internal/prompts:FuzzCheckContract \
+	.:runtime/controlplane/internal/promptcontract:FuzzCheck \
+	.:runtime/controlplane/internal/skills:FuzzNormalizeAndFingerprints \
+	.:runtime/controlplane/agents:FuzzValidName \
+	.:runtime/controlplane/agents:FuzzCheckMetadata \
+	.:runtime/controlplane/agents:FuzzSpecValidate \
+	.:runtime/controlplane/agents:FuzzSamePins \
+	.:runtime/controlplane/agents:FuzzSameSpec \
+	.:runtime/controlplane/apiserver:FuzzGatewayREST \
+	.:runtime/controlplane/internal/mcpservers:FuzzNormalize \
+	.:runtime/controlplane/internal/mcpservers:FuzzBindingSpec \
+	.:runtime/controlplane/internal/mcpservers:FuzzCheckCredential \
+	.:runtime/controlplane/internal/mcpservers:FuzzAuthHeaders \
+	.:runtime/controlplane/internal/secretstore:FuzzValidRef \
+	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
+	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
-	.:runtime/internal/entityname:FuzzDuplicate \
+	.:runtime/controlplane/internal/entityname:FuzzDuplicate \
 	.:runtime/internal/evalkit/personas:FuzzApply \
-	.:runtime/internal/controlplane/releases:FuzzCompile \
-	.:runtime/internal/controlplane/releases:FuzzCompileSchema3 \
-	.:runtime/internal/controlplane/releases:FuzzVerify \
+	.:runtime/controlplane/releases:FuzzCompile \
+	.:runtime/controlplane/releases:FuzzCompileSchema3 \
+	.:runtime/controlplane/releases:FuzzVerify \
 	.:runtime/internal/selector:FuzzSelectorSQLMatchesItsArguments \
-	.:runtime/internal/controlplane/e2e:FuzzAgentNameRuleMatchesTheDatabase:integration \
-	.:runtime/internal/controlplane/accountapi:FuzzUpdatePersonalAccountRequest \
-	.:runtime/internal/controlplane/accountapi:FuzzDeletePersonalAccountRequest \
+	.:runtime/controlplane/internal/e2e:FuzzAgentNameRuleMatchesTheDatabase:integration \
+	.:runtime/controlplane/internal/accountapi:FuzzUpdatePersonalAccountRequest \
+	.:runtime/controlplane/internal/accountapi:FuzzDeletePersonalAccountRequest \
 	.:fleet:FuzzDirRuntimeKeysStayInsideTheDirectory \
 	.:fleet:FuzzIDFromCertificateNeverNamesAFleetItCannotRebuild \
 	.:platform:FuzzCompareAnswersConsistently \

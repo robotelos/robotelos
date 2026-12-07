@@ -232,7 +232,7 @@ def fleet_sync_loop():
 
 def server_roles():
     d = D("server-roles", "ddsr", 840, 328, "Two servers and their roles", "The control plane server runs the accounts, executions and fleets roles on its own PostgreSQL. The data plane server runs the gateway and engine roles on a data database per fleet.")
-    d.zone(20, 28, 392, 220, "Control plane server · runtime/cmd/controlplane")
+    d.zone(20, 28, 392, 220, "Control plane server · runtime/controlplane/cmd/controlplane")
     d.zone(428, 28, 392, 220, "Data plane server · runtime/dataplane/cmd/dataplane")
     for i, (t, s) in enumerate([("accounts", ["identity, policy"]), ("executions", ["agents, deploys"]), ("fleets", ["sync with agents"])]):
         d.node(36 + i * 124, 52, 112, 60, t, s, eyebrow="role")

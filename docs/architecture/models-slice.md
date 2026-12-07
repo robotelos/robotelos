@@ -1,6 +1,6 @@
 # Models slice (on the control plane)
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Models` (`models.proto`), package `runtime/internal/controlplane/models`, table `ai_models`. The body was not re-checked claim by claim.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Models` (`models.proto`), package `runtime/controlplane/models`, table `ai_models`. The body was not re-checked claim by claim.
 
 First management slice of the web UI, built on the control plane's tables and on `core` (step 2 of
 [web-slices-on-control-plane.md](web-slices-on-control-plane.md)). The version on `main` (PR 25) kept its own tables
@@ -86,7 +86,7 @@ table that loaded every model must page; `include_archived` and `query` are part
 
 ## Verification
 
-`go test -tags=integration ./runtime/internal/controlplane/{models,intake,platformapi,agents,deploy,e2e,fleetsync,reconcile,server} ./runtime/cmd/robotelos ./runtime/internal/pgtap ./runtime/internal/migrate`, `go test ./...`, `make check`. pgTAP: `db/control/tests/ai-models.test.sql` and `credential-links.test.sql`.
+`go test -tags=integration ./runtime/controlplane/{models,platformapi,agents,deploy,fleetsync} ./runtime/controlplane/internal/{e2e,reconcile,server} ./runtime/internal/controlplane/intake ./runtime/cmd/robotelos ./runtime/internal/pgtap ./runtime/internal/migrate`, `go test ./...`, `make check`. pgTAP: `db/control/tests/ai-models.test.sql` and `credential-links.test.sql`.
 
 ## The pages (done 2026-11-24)
 

@@ -46,11 +46,11 @@ override:
     threshold: 47
   - path: ^runtime/dataplane/gateway$
     threshold: 47
-  - path: ^runtime/internal/web/auth$
+  - path: ^runtime/controlplane/internal/web/auth$
     threshold: 23
   - path: ^runtime/dataplane$
     threshold: 46
-  - path: ^runtime/internal/controlplane/server$
+  - path: ^runtime/controlplane/internal/server$
     threshold: 42
   - path: ^runtime/internal/devstack$
     threshold: 55
@@ -58,7 +58,7 @@ override:
     threshold: 90
   - path: ^runtime/internal/intakegrant$
     threshold: 96
-  - path: ^runtime/internal/controlplane/intakegrants$
+  - path: ^runtime/controlplane/internal/intakegrants$
     threshold: 94
 
 exclude:
@@ -66,8 +66,8 @@ exclude:
     - \.pb(\.gw)?\.go$                           # generated protobuf, gRPC and grpc-gateway code
     - ^api/robotelos/.*/v1$                         # generated protocol packages
     - (^|/)cmd(/|$)                              # command entry points: wiring, run end to end
-    - ^runtime/internal/controlplane/(platformtest|e2e)(/|$)   # the Test SDK and the end-to-end tests
-    - ^runtime/internal/controlplane/accounts(/|$)   # the one exclusion that stays for a package with a database: with the integration tests counted it is at 46%, because invitations.go has no test at all (0%) and members.go half of one. It is a missing-test gap, not a gate gap: it needs tests, and the exclusion goes when they exist
+    - ^runtime/(internal/)?controlplane/(internal/)?(platformtest|e2e)(/|$)   # the Test SDK and the end-to-end tests
+    - ^runtime/controlplane/accounts(/|$)   # the one exclusion that stays for a package with a database: with the integration tests counted it is at 46%, because invitations.go has no test at all (0%) and members.go half of one. It is a missing-test gap, not a gate gap: it needs tests, and the exclusion goes when they exist
 
   # Error plumbing (`if err != nil { return err }`) is not worth a test of its own.
   single-return-error-checks: true

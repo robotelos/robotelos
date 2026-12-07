@@ -3,8 +3,8 @@
   <title id="ddsr-t">Two servers and their roles</title>
   <desc id="ddsr-d">The control plane server runs the accounts, executions and fleets roles on its own PostgreSQL. The data plane server runs the gateway and engine roles on a data database per fleet.</desc>
   {{ partial "diagrams/dd-styles.inc.html" (dict "id" "ddsr") }}
-  <rect x="20" y="28" width="392" height="220" rx="8" fill="rgba(250,250,250,0.02)" stroke="rgba(250,250,250,0.12)" stroke-width="1"/><text x="34" y="48" fill="#71717a" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.12em" text-anchor="start">CONTROL PLANE SERVER · RUNTIME/CMD/CONTROLPLANE</text>
-  <rect x="428" y="28" width="392" height="220" rx="8" fill="rgba(250,250,250,0.02)" stroke="rgba(250,250,250,0.12)" stroke-width="1"/><text x="442" y="48" fill="#71717a" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.12em" text-anchor="start">DATA PLANE SERVER · RUNTIME/CMD/DATAPLANE</text>
+  <rect x="20" y="28" width="392" height="220" rx="8" fill="rgba(250,250,250,0.02)" stroke="rgba(250,250,250,0.12)" stroke-width="1"/><text x="34" y="48" fill="#71717a" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.12em" text-anchor="start">CONTROL PLANE SERVER · RUNTIME/CONTROLPLANE/CMD/CONTROLPLANE</text>
+  <rect x="428" y="28" width="392" height="220" rx="8" fill="rgba(250,250,250,0.02)" stroke="rgba(250,250,250,0.12)" stroke-width="1"/><text x="442" y="48" fill="#71717a" font-size="7" font-family="ui-monospace, monospace" letter-spacing="0.12em" text-anchor="start">DATA PLANE SERVER · RUNTIME/DATAPLANE/CMD/DATAPLANE</text>
   <path d="M92,112 L92,160" fill="none" stroke="#a1a1aa" stroke-width="1.2" stroke-linejoin="round" marker-end="url(#ddsr-arrow)"/>
   <path d="M216,112 L216,160" fill="none" stroke="#a1a1aa" stroke-width="1.2" stroke-linejoin="round" marker-end="url(#ddsr-arrow)"/>
   <path d="M340,112 L340,160" fill="none" stroke="#a1a1aa" stroke-width="1.2" stroke-linejoin="round" marker-end="url(#ddsr-arrow)"/>

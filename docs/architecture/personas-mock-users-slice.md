@@ -1,6 +1,6 @@
 # Personas and Mock Users slice
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: services `Personas` and `MockUsers` (`test_fixtures.proto`), package `runtime/internal/controlplane/testfixtures`, tables `personas`, `mock_users`. The body was not re-checked claim by claim.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: services `Personas` and `MockUsers` (`test_fixtures.proto`), package `runtime/controlplane/testfixtures`, tables `personas`, `mock_users`. The body was not re-checked claim by claim.
 
 This slice adds Go Control API resources and the migrated `tests/personas` and
 `tests/mock_users` pages. It follows the existing `core.InTx`, account-scoped
