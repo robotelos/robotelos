@@ -59,6 +59,7 @@ import {
   workspaceHomePath,
 } from '~/lib/accounts/accounts-wire';
 import {
+  AUDIENCES,
   CreateTeamSchema,
 } from '~/lib/accounts/create-team.schema';
 
@@ -97,14 +98,14 @@ function NewTeamForm({ onClose }: { onClose: () => void }) {
 
   const form = useForm({
     resolver: zodResolver(CreateTeamSchema),
-    defaultValues: { name: '' },
+    defaultValues: { name: '', audience: 'members' as const },
   });
 
-  const submit = form.handleSubmit(({ name }) => {
+  const submit = form.handleSubmit(({ name, audience }) => {
     setFailure(null);
     startTransition(async () => {
       try {
-        const account = await createAccount(name.trim());
+        const account = await createAccount(name.trim(), audience);
         // Becoming the active project is best effort: the project exists either way and can be
         // opened by its address.
         await setActiveAccount(account.id).catch(() => undefined);
@@ -143,6 +144,43 @@ function NewTeamForm({ onClose }: { onClose: () => void }) {
                   <Trans i18nKey="teams:teamNameDescription" />
                 </FormDescription>
                 <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            name="audience"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  <Trans i18nKey="teams:audienceLabel" />
+                </FormLabel>
+                <div role="radiogroup" aria-label="audience" className="flex flex-col space-y-2">
+                  {AUDIENCES.map((value) => (
+                    <label key={value} className="flex items-start space-x-2 text-sm">
+                      <input
+                        type="radio"
+                        name="audience"
+                        value={value}
+                        checked={field.value === value}
+                        onChange={() => field.onChange(value)}
+                        data-test={`audience-${value}`}
+                        className="mt-1"
+                      />
+                      <span>
+                        <span className="font-medium">
+                          <Trans i18nKey={value === 'members' ? 'teams:audienceMembers' : 'teams:audienceCustomers'} />
+                        </span>
+                        <span className="text-muted-foreground block">
+                          <Trans i18nKey={value === 'members' ? 'teams:audienceMembersHint' : 'teams:audienceCustomersHint'} />
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <FormDescription>
+                  <Trans i18nKey="teams:audienceDescription" />
+                </FormDescription>
               </FormItem>
             )}
           />

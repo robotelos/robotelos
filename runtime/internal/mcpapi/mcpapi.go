@@ -173,7 +173,8 @@ type accountInput struct {
 }
 
 type createAccountInput struct {
-	Name string `json:"name" jsonschema:"the name of the new team account"`
+	Name     string `json:"name" jsonschema:"the name of the new team account"`
+	Audience string `json:"audience,omitempty" jsonschema:"who uses the workspace's agents: members (the default) or customers; it cannot change later"`
 }
 
 type updatePersonalAccountInput struct {
@@ -219,7 +220,7 @@ func newServer(client controlplanev1.AccountsClient, models controlplanev1.Model
 		})
 	add(server, client, logger, "create_account", "Create a team account owned by the signed-in user.", nil,
 		func(ctx context.Context, c controlplanev1.AccountsClient, in createAccountInput) (*controlplanev1.Account, error) {
-			return c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: in.Name})
+			return c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: in.Name, Audience: in.Audience})
 		})
 	add(server, client, logger, "update_personal_account", "Update the signed-in user's personal account name and/or avatar URL.", nil,
 		func(ctx context.Context, c controlplanev1.AccountsClient, in updatePersonalAccountInput) (*controlplanev1.Account, error) {

@@ -2290,6 +2290,8 @@ export interface components {
              *     cannot use; the server still checks every call.
              */
             permissions?: string[];
+            /** @description audience is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it. */
+            audience?: string;
         };
         v1AccountInvitation: {
             id?: string;
@@ -2605,6 +2607,11 @@ export interface components {
         };
         v1CreateAccountRequest: {
             name?: string;
+            /**
+             * @description audience says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+             *     set here and cannot change afterwards.
+             */
+            audience?: string;
         };
         v1CreateAgentReceipt: {
             commandId?: string;

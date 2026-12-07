@@ -397,8 +397,11 @@ func (x *ListAccountsResponse) GetAccounts() []*Account {
 }
 
 type CreateAccountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// audience says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+	// set here and cannot change afterwards.
+	Audience      string `protobuf:"bytes,2,opt,name=audience,proto3" json:"audience,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -440,6 +443,13 @@ func (x *CreateAccountRequest) GetName() string {
 	return ""
 }
 
+func (x *CreateAccountRequest) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
 type Account struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -450,7 +460,9 @@ type Account struct {
 	PictureUrl        string                 `protobuf:"bytes,6,opt,name=picture_url,json=pictureUrl,proto3" json:"picture_url,omitempty"`
 	// permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
 	// cannot use; the server still checks every call.
-	Permissions   []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	Permissions []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// audience is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it.
+	Audience      string `protobuf:"bytes,8,opt,name=audience,proto3" json:"audience,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -532,6 +544,13 @@ func (x *Account) GetPermissions() []string {
 		return x.Permissions
 	}
 	return nil
+}
+
+func (x *Account) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
 }
 
 type GetAccountMembersRequest struct {
@@ -1414,10 +1433,11 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\x17confirm_email.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x03\x18\xc0\x02R\fconfirmEmail\"\x15\n" +
 	"\x13ListAccountsRequest\"V\n" +
 	"\x14ListAccountsResponse\x12>\n" +
-	"\baccounts\x18\x01 \x03(\v2\".robotelos.controlplane.v1.AccountR\baccounts\"o\n" +
+	"\baccounts\x18\x01 \x03(\v2\".robotelos.controlplane.v1.AccountR\baccounts\"\xa8\x01\n" +
 	"\x14CreateAccountRequest\x12W\n" +
 	"\x04name\x18\x01 \x01(\tBC\xbaH@\xba\x016\n" +
-	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\"\xd7\x01\n" +
+	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\x127\n" +
+	"\baudience\x18\x02 \x01(\tB\x1b\xbaH\x18r\x16R\x00R\amembersR\tcustomersR\baudience\"\xf3\x01\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1426,7 +1446,8 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\faccount_role\x18\x05 \x01(\tR\vaccountRole\x12\x1f\n" +
 	"\vpicture_url\x18\x06 \x01(\tR\n" +
 	"pictureUrl\x12 \n" +
-	"\vpermissions\x18\a \x03(\tR\vpermissions\"E\n" +
+	"\vpermissions\x18\a \x03(\tR\vpermissions\x12\x1a\n" +
+	"\baudience\x18\b \x01(\tR\baudience\"E\n" +
 	"\x18GetAccountMembersRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +
