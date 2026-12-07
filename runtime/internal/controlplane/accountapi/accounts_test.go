@@ -25,7 +25,7 @@ type fakeAccountOperations struct {
 	listedFor          string
 	createdFor         string
 	createdName        string
-	createdKind    string
+	createdKind        string
 	list               []accounts.Account
 	create             accounts.Account
 	createErr          error

@@ -173,8 +173,8 @@ type accountInput struct {
 }
 
 type createAccountInput struct {
-	Name     string `json:"name" jsonschema:"the name of the new team account"`
-	Kind     string `json:"kind,omitempty" jsonschema:"who uses the workspace's agents: members (the default) or customers; it cannot change later"`
+	Name string `json:"name" jsonschema:"the name of the new team account"`
+	Kind string `json:"kind,omitempty" jsonschema:"who uses the workspace's agents: members (the default) or customers; it cannot change later"`
 }
 
 type updatePersonalAccountInput struct {
