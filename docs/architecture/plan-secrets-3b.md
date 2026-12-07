@@ -58,3 +58,8 @@ Rollout order: agents first, then control plane.
 - D3: the version is recorded inside the existing transaction of intakegrants.Issue (intakegrants.go:109), before the grant is signed; a failed record means no grant.
 - D8: the revoker URL has the `_FILE` form like the other agent secrets (operator/app/fleetagent/config.go).
 - Event CHECK: secret events carry no account in fleet_events (CHECK at 20261118300000_fleet_events.sql:30); the account-scoped state lives only in secret_version_states, and 0b changes the CHECK additively or secret events carry fleet level data only. 0b states which in its migration header.
+
+## v6 amendment (round 5; overrides v5 ownership text)
+
+- 0a owns: api/ and fleet/ wire types, `fleetlink/` (auto.go, gateway.go: interface assertions, the capability query parameter), and the GetSnapshot / SnapshotToProto part of runtime/internal/controlplane/fleetsync/grpc.go (strip first, then digest), with the old-client tests.
+- 0d (after 0a and 0b) owns only: the ReportSecrets handler, observe.go (kind "secret" mapping, validation wiring) and sequenced.go (applySet).
