@@ -30,9 +30,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/reconcile"
 )
 
-// RevocationSnapshotRetention is how long a secret revocation stays in a fleet's snapshot after that fleet reported it
-// APPLIED (plan-secrets-3b.md D10, owner decision: retention per fleet). An entry this fleet has not applied is never
-// dropped, whatever its age.
+// RevocationSnapshotRetention is the age, counted from the revocation's requested_at, after which a revocation leaves a
+// fleet's snapshot, and only if that fleet's own state for it is APPLIED (plan-secrets-3b.md D10, owner decision:
+// retention per fleet). The entry is dropped when both hold: this fleet's state is APPLIED AND requested_at is older than
+// the retention. An entry this fleet has not applied is never dropped, whatever its age.
 const RevocationSnapshotRetention = 30 * 24 * time.Hour
 
 // ErrUnauthenticated means the credential is unknown or revoked.

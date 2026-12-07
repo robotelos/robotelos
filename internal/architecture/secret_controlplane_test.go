@@ -46,6 +46,26 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 	}
 }
 
+// Nor do they link either one transitively, in what they build (go list -deps, with and without the integration tag).
+// Test binaries are left out on purpose: the end-to-end tests of runtime/controlplane/internal/e2e start a real data plane
+// in process (runtime/dataplane), which holds the fleet's intake and store; the direct check above covers the tests.
+func TestTheControlPlaneAndTheCLILinkNoFleetSecretStore(t *testing.T) {
+	banned := []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
+	for _, tag := range []string{"", "integration"} {
+		deps := goList(t, repoRoot(t), tag, "-mod=readonly", "-deps", "./runtime/controlplane/...", "./runtime/app/cli/...")
+		if len(deps) < 50 {
+			t.Fatalf("go list -deps returned %d packages: the walk is broken", len(deps))
+		}
+		for _, dep := range deps {
+			for _, b := range banned {
+				if dep == b || strings.HasPrefix(dep, b+"/") {
+					t.Errorf("tag %q: the control plane or the CLI links %s", tag, dep)
+				}
+			}
+		}
+	}
+}
+
 // No control-plane Go file names the fleet's own tables: those live in the fleet's data database, which the control plane
 // never reaches.
 func TestNoControlPlaneFileNamesTheFleetSecretTables(t *testing.T) {
