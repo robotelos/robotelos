@@ -43,7 +43,8 @@ func lockAgent(ctx context.Context, tx pgx.Tx, id string) (int32, error) {
 	return version, nil
 }
 
-// UpdateAgent changes the name, the description and the category of an agent, if it is still at the version the caller
+// UpdateAgent changes the description, the category and the visibility of an agent (its name never changes and must be
+// sent as it is stored), if it is still at the version the caller
 // built the change on (ExpectVersion) or Force is given. The values replace the stored ones. Sending what is stored
 // changes nothing, so a retry is safe.
 func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, in Metadata, opts ...Option) (Agent, error) {
@@ -66,6 +67,9 @@ func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, 
 		stored, err := loadAgent(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if in.Name != stored.Name {
+			return core.Errorf(core.ErrFailedPrecondition, "the name of an agent never changes: it is the address of the agent in A2A, as the id is; make a new agent to use another name")
 		}
 		visibility, err := checkVisibility(in.Visibility, stored)
 		if err != nil {

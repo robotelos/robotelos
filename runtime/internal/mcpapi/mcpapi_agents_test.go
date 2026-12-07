@@ -162,7 +162,7 @@ func TestEveryAgentToolCallsItsOwnRPCAsTheCaller(t *testing.T) {
 		"CreateAgentRelease": {map[string]any{"account_id": "a1", "agent_id": "x1", "preview": true}, "GetAgentDraft:a1/x1,CreateAgentRelease:a1/x1/true"},
 		"ListAgentReleases":  {map[string]any{"account_id": "a1", "agent_id": "x1"}, "ListAgentReleases:a1/x1"},
 		"GetAgentRelease":    {map[string]any{"account_id": "a1", "agent_id": "x1", "version": 3}, "GetAgentRelease:a1/x1/3"},
-		"UpdateAgent":        {map[string]any{"account_id": "a1", "agent_id": "x1", "name": "support-two"}, "GetAgent:a1/x1,UpdateAgent:a1/x1"},
+		"UpdateAgent":        {map[string]any{"account_id": "a1", "agent_id": "x1", "description": "second line"}, "GetAgent:a1/x1,UpdateAgent:a1/x1"},
 		"DuplicateAgent":     {map[string]any{"account_id": "a1", "agent_id": "x1", "personal": true}, "DuplicateAgent:a1/x1/true"},
 		"DeleteAgent":        {map[string]any{"account_id": "a1", "agent_id": "x1"}, "GetAgent:a1/x1,DeleteAgent:a1/x1"},
 	} {
@@ -237,7 +237,7 @@ func TestUpdateAgentToolChangesOnlyWhatItIsToldTo(t *testing.T) {
 	if h.agents.update.GetCategory() != "billing" || *h.agents.expectedVersion != 2 {
 		t.Fatalf("a named version and a new category = %+v", h.agents.update)
 	}
-	_, calls := callAgentTool(t, h, "UpdateAgent", map[string]any{"account_id": "a1", "agent_id": "x1", "force": true, "name": "other"})
+	_, calls := callAgentTool(t, h, "UpdateAgent", map[string]any{"account_id": "a1", "agent_id": "x1", "force": true, "description": "other"})
 	if h.agents.expectedVersion != nil || !h.agents.force || strings.Join(calls, ",") != "GetAgent:a1/x1,UpdateAgent:a1/x1" {
 		t.Fatalf("a forced update names no version: %v, force %v", h.agents.expectedVersion, h.agents.force)
 	}

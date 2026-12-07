@@ -19,6 +19,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/mcpservers"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/models"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/prompts"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/skills"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/testfixtures"
@@ -254,7 +255,7 @@ func lockOps() []lockOp {
 	}
 	ops = append(ops,
 		lockOp{name: "agent update", create: createAgent, read: versionAt("/agents/", ""), call: func(t *testing.T, a *api, id string, v *int, force bool) (int, map[string]any) {
-			return a.rest(t, "PUT", acct(a)+"/agents/"+id, owner(a), withBody(map[string]any{"name": uniqueName("agent"), "description": "renamed"}, v, force))
+			return a.rest(t, "PUT", acct(a)+"/agents/"+id, owner(a), withBody(map[string]any{"name": platformtest.Value[string](a.s.Env, `SELECT name FROM agents WHERE id = $1`, id), "description": uniqueName("described")}, v, force))
 		}},
 		lockOp{name: "agent delete", create: createAgent, read: versionAt("/agents/", ""), call: func(t *testing.T, a *api, id string, v *int, force bool) (int, map[string]any) {
 			return a.rest(t, "DELETE", withQuery(acct(a)+"/agents/"+id, v, force), owner(a), nil)

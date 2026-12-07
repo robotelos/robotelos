@@ -171,7 +171,7 @@ func TestTheAgentCommandsCallTheirOwnRPC(t *testing.T) {
 		args []string
 		want string
 	}{
-		"Agents/UpdateAgent":    {[]string{"agent", "update", "a1", agentID, "--name", "support-two"}, "GetAgent:a1/" + agentID + ",UpdateAgent:a1/" + agentID},
+		"Agents/UpdateAgent":    {[]string{"agent", "update", "a1", agentID, "--description", "second line"}, "GetAgent:a1/" + agentID + ",UpdateAgent:a1/" + agentID},
 		"Agents/DuplicateAgent": {[]string{"agent", "duplicate", "a1", agentID, "--personal"}, "DuplicateAgent:a1/" + agentID + "/true"},
 		"Agents/DeleteAgent":    {[]string{"agent", "delete", "a1", agentID, "--yes"}, "GetAgent:a1/" + agentID + ",DeleteAgent:a1/" + agentID},
 	} {
@@ -495,5 +495,16 @@ func TestAgentOfReportsAnAbsentAgentWithTheSentinel(t *testing.T) {
 	}
 	if !errors.Is(err, errAgentNotFound) {
 		t.Errorf("errors.Is(%v, errAgentNotFound) = false", err)
+	}
+}
+
+// The name of an agent is its address in A2A and never changes: the command has no way to send another.
+func TestAgentUpdateHasNoNameOption(t *testing.T) {
+	e := newCLIEnv(t)
+	if _, _, err := e.run("agent", "update", "a1", agentID, "--name", "support-two"); err == nil {
+		t.Fatal("agent update accepted --name")
+	}
+	if e.agents.update != nil {
+		t.Fatalf("an update was sent: %+v", e.agents.update)
 	}
 }

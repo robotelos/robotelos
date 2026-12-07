@@ -272,24 +272,24 @@ func TestAnArchivedServerIsNotPinnedAnyMore(t *testing.T) {
 	}
 }
 
-func TestARenameStoresNoVersionAndOnlyAStaleVersionConflicts(t *testing.T) {
+func TestAnAgentKeepsItsNameAndAMetadataUpdateStoresNoVersionAndOnlyAStaleVersionConflicts(t *testing.T) {
 	f := newFixture(t)
 	agent, draft := f.create(t, "support")
 
-	renamed, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support-two", Description: "new", Category: "ops"}, agents.ExpectVersion(int32(agent.Version)))
+	updated, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support", Description: "new", Category: "ops"}, agents.ExpectVersion(int32(agent.Version)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if renamed.Version != agent.Version || renamed.Name != "support-two" || renamed.Category != "ops" {
-		t.Fatalf("a rename = %+v, want the same version %d", renamed, agent.Version)
+	if updated.Version != agent.Version || updated.Name != "support" || updated.Category != "ops" {
+		t.Fatalf("an update = %+v, want the same version %d", updated, agent.Version)
 	}
-	// Two renames built on the same version both go through: the later one wins, nobody is refused.
-	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support-three"}, agents.ExpectVersion(int32(agent.Version))); err != nil {
-		t.Fatalf("a second rename on the same version = %v", err)
+	// Two updates built on the same version both go through: the later one wins, nobody is refused.
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support", Description: "newer"}, agents.ExpectVersion(int32(agent.Version))); err != nil {
+		t.Fatalf("a second update on the same version = %v", err)
 	}
 	// An identical update writes nothing.
 	audits := len(f.env.AuditActions(f.acct.ID))
-	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support-three"}, agents.ExpectVersion(int32(agent.Version))); err != nil {
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support", Description: "newer"}, agents.ExpectVersion(int32(agent.Version))); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(f.env.AuditActions(f.acct.ID)); got != audits {
@@ -302,13 +302,13 @@ func TestARenameStoresNoVersionAndOnlyAStaleVersionConflicts(t *testing.T) {
 	if _, err := f.svc.UpdateDraft(f.env.Ctx(), f.actor, agent.ID, draft.Revision, spec); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support-four"}, agents.ExpectVersion(int32(agent.Version)))
+	_, err = f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support", Description: "again"}, agents.ExpectVersion(int32(agent.Version)))
 	var conflict *core.VersionConflict
 	if !errors.As(err, &conflict) {
-		t.Fatalf("a rename built on a version the agent has left = %v, want a version conflict", err)
+		t.Fatalf("an update built on a version the agent has left = %v, want a version conflict", err)
 	}
-	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support-four"}, agents.Force()); err != nil {
-		t.Fatalf("a forced rename = %v", err)
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "support", Description: "again"}, agents.Force()); err != nil {
+		t.Fatalf("a forced update = %v", err)
 	}
 	for _, v := range []int32{0, -1} {
 		if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "x"}, agents.ExpectVersion(v)); !errors.Is(err, core.ErrInvalid) {
@@ -317,10 +317,6 @@ func TestARenameStoresNoVersionAndOnlyAStaleVersionConflicts(t *testing.T) {
 	}
 	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "Bad Name"}, agents.Force()); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("an invalid name = %v", err)
-	}
-	f.create(t, "taken")
-	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "taken"}, agents.Force()); !errors.Is(err, core.ErrConflict) {
-		t.Fatalf("a name that is taken = %v, want ErrConflict", err)
 	}
 }
 
@@ -656,4 +652,28 @@ func (f *fixture) listAgents(ctx context.Context, actor core.Actor, params agent
 func (f *fixture) listReleases(ctx context.Context, actor core.Actor, agentID string) ([]agents.Release, error) {
 	got, err := f.svc.ListReleases(ctx, actor, agentID, page.First(agents.ReleasePageSpec, 100))
 	return got.Releases, err
+}
+
+// The name is the address of the agent in A2A, as stable as its id.
+func TestTheNameOfAnAgentNeverChanges(t *testing.T) {
+	f := newFixture(t)
+	agent, _ := f.create(t, "stable-name")
+	audits := len(f.env.AuditActions(f.acct.ID))
+	for _, name := range []string{"other-name", "Stable-Name", "stable-name-2"} {
+		_, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: name, Description: "changed"}, agents.Force())
+		if !errors.Is(err, core.ErrFailedPrecondition) && !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("a rename to %q = %v, want it refused", name, err)
+		}
+	}
+	read, err := f.svc.GetAgent(f.env.Ctx(), f.actor, agent.ID)
+	if err != nil || read.Name != "stable-name" || read.Description != "d" {
+		t.Fatalf("after refused renames: %+v, %v; the agent must be as it was", read, err)
+	}
+	if got := len(f.env.AuditActions(f.acct.ID)); got != audits {
+		t.Errorf("refused renames wrote %d audit events", got-audits)
+	}
+	// A rename together with other changes changes none of them.
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "stable-name", Description: "kept"}, agents.Force()); err != nil {
+		t.Fatalf("the same name with a new description = %v", err)
+	}
 }

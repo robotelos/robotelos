@@ -106,7 +106,6 @@ type updateAgentInput struct {
 	AgentID         string  `json:"agent_id" jsonschema:"the agent ID"`
 	ExpectedVersion *int32  `json:"expected_version,omitempty" jsonschema:"the version of the agent the change was built on (its version field); an agent that has moved on is refused with VERSION_CONFLICT. Leave out to use the version just read."`
 	Force           bool    `json:"force,omitempty" jsonschema:"store on top of the agent as it is now although it has moved on; only after a VERSION_CONFLICT was seen and the user chose to overwrite"`
-	Name            *string `json:"name,omitempty" jsonschema:"a new name"`
 	Description     *string `json:"description,omitempty" jsonschema:"a new description; an empty string clears it"`
 	Category        *string `json:"category,omitempty" jsonschema:"a new category; an empty string clears it"`
 	Visibility      *string `json:"visibility,omitempty" jsonschema:"internal or public. A public team agent is offered to other systems through A2A from its next release; a personal agent cannot be public. Leave out to keep it."`
@@ -313,9 +312,6 @@ func addAgentTools(server *mcp.Server, client controlplanev1.AgentsClient, logge
 				expected = &version
 			}
 			req.ExpectedVersion = expected
-			if in.Name != nil {
-				req.Name = *in.Name
-			}
 			if in.Description != nil {
 				req.Description = *in.Description
 			}

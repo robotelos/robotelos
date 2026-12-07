@@ -42,7 +42,7 @@ func platformWriteScript() modelstest.Script {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no agent named"}`
 			}
 			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Rename the agent"},`+
-				`"steps":[{"key":"rename","capability":"platform.agents.update","input":{"agentId":%q,"name":"billing-support-2","expectedVersion":%s},`+
+				`"steps":[{"key":"rename","capability":"platform.agents.update","input":{"agentId":%q,"name":"billing-agent","description":"billing support","expectedVersion":%s},`+
 				`"provenance":{"agentId":{"source":"user","confidence":1,"quote":%q},"expectedVersion":{"source":"user","confidence":1,"quote":%q}}}]}`,
 				m[1], m[2], m[1], "version "+m[2])
 		},
@@ -67,6 +67,10 @@ func startRenameStack(t *testing.T) (*authoringStack, string, string) {
 
 func (s *authoringStack) agentNamed(name string) int {
 	return int(s.Env.Count(`SELECT count(*) FROM agents WHERE account_id = $1 AND name = $2`, s.tn.Account.ID, name))
+}
+
+func (s *authoringStack) agentDescribed(text string) int {
+	return int(s.Env.Count(`SELECT count(*) FROM agents WHERE account_id = $1 AND description = $2`, s.tn.Account.ID, text))
 }
 
 func (s *authoringStack) waitFor(t *testing.T, what string, ok func() bool) {
@@ -96,8 +100,8 @@ func TestAWriteOfThePlatformWaitsForTheYesAndThenRunsAsThePerson(t *testing.T) {
 	s.waitFor(t, "the question for the yes", func() bool {
 		return s.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
 	})
-	if n := s.agentNamed("billing-agent"); n != 1 || s.agentNamed("billing-support-2") != 0 {
-		t.Fatalf("before the yes the agent was changed: billing-agent %d, billing-support-2 %d", n, s.agentNamed("billing-support-2"))
+	if n := s.agentNamed("billing-agent"); n != 1 || s.agentDescribed("billing support") != 0 {
+		t.Fatalf("before the yes the agent was changed: billing-agent %d, described %d", n, s.agentDescribed("billing support"))
 	}
 	if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'platform.agents.update' AND state = 'SUCCEEDED'`); n != 0 {
 		t.Fatalf("%d update operations succeeded before the yes", n)
@@ -105,8 +109,8 @@ func TestAWriteOfThePlatformWaitsForTheYesAndThenRunsAsThePerson(t *testing.T) {
 
 	c.send(t, "Yes, go ahead")
 	c.waitSaid(t, "Done:", 60*time.Second)
-	if s.agentNamed("billing-support-2") != 1 || s.agentNamed("billing-agent") != 0 {
-		t.Fatalf("after the yes: billing-agent %d, billing-support-2 %d", s.agentNamed("billing-agent"), s.agentNamed("billing-support-2"))
+	if s.agentDescribed("billing support") != 1 || s.agentNamed("billing-agent") != 1 {
+		t.Fatalf("after the yes: billing-agent %d, described %d", s.agentNamed("billing-agent"), s.agentDescribed("billing support"))
 	}
 	if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'platform.agents.update' AND state = 'SUCCEEDED'`); n != 1 {
 		t.Fatalf("update operations that succeeded = %d, want 1", n)
@@ -133,8 +137,8 @@ func TestANoToAWriteOfThePlatformChangesNothing(t *testing.T) {
 		return s.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 0
 	})
 	time.Sleep(500 * time.Millisecond) // the engine has had time to do wrongly what it must not do
-	if s.agentNamed("billing-agent") != 1 || s.agentNamed("billing-support-2") != 0 {
-		t.Fatalf("a no changed the agent: billing-agent %d, billing-support-2 %d", s.agentNamed("billing-agent"), s.agentNamed("billing-support-2"))
+	if s.agentNamed("billing-agent") != 1 || s.agentDescribed("billing support") != 0 {
+		t.Fatalf("a no changed the agent: billing-agent %d, described %d", s.agentNamed("billing-agent"), s.agentDescribed("billing support"))
 	}
 	if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'platform.agents.update' AND state IN ('SUCCEEDED', 'DISPATCHING', 'UNKNOWN')`); n != 0 {
 		t.Fatalf("%d update operations went out after a no", n)
@@ -152,7 +156,7 @@ func platformDerivedScript() modelstest.Script {
 			return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no agent named"}`
 		}
 		return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Rename the agent"},`+
-			`"steps":[{"key":"rename","capability":"platform.agents.update","input":{"agentId":%q,"name":"billing-support-2"},`+
+			`"steps":[{"key":"rename","capability":"platform.agents.update","input":{"agentId":%q,"name":"billing-agent","description":"billing support"},`+
 			`"provenance":{"agentId":{"source":"user","confidence":1,"quote":%q}}}]}`, m[1], m[1])
 	}
 	return script
@@ -181,14 +185,14 @@ func TestAWriteOfThePlatformNeedsNoVersionInTheRequestBecauseThePlannerDerivesTh
 	if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'platform.agents.get' AND state = 'SUCCEEDED'`); n != 1 {
 		t.Fatalf("reads that succeeded before the yes = %d, want 1 (derived by the planner)", n)
 	}
-	if s.agentNamed("billing-agent") != 1 || s.agentNamed("billing-support-2") != 0 {
+	if s.agentNamed("billing-agent") != 1 || s.agentDescribed("billing support") != 0 {
 		t.Fatalf("before the yes the agent was changed")
 	}
 
 	c.send(t, "Yes, go ahead")
 	c.waitSaid(t, "Done:", 60*time.Second)
-	if s.agentNamed("billing-support-2") != 1 || s.agentNamed("billing-agent") != 0 {
-		t.Fatalf("after the yes: billing-agent %d, billing-support-2 %d", s.agentNamed("billing-agent"), s.agentNamed("billing-support-2"))
+	if s.agentDescribed("billing support") != 1 || s.agentNamed("billing-agent") != 1 {
+		t.Fatalf("after the yes: billing-agent %d, described %d", s.agentNamed("billing-agent"), s.agentDescribed("billing support"))
 	}
 	// The write was sent with a version, and the plan holds the reference and not the number.
 	sent := s.str(`SELECT input::text FROM robotelos_engine_operations WHERE capability = 'platform.agents.update' AND state = 'SUCCEEDED'`)

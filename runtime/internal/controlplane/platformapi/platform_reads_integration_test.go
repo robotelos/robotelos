@@ -143,18 +143,18 @@ func TestThePlatformWritesAreFencedByTheVersionThePersonSaw(t *testing.T) {
 
 	// A stale version changes nothing, and force does not get round it.
 	stale := int(seen.Version) + 5
-	if _, err := run("platform.agents.update", `{"agentId":"`+agentID+`","name":"renamed-agent","expectedVersion":`+itoa(stale)+`,"force":true}`); err == nil || !errors.Is(err, engine.ErrRefused) {
+	if _, err := run("platform.agents.update", `{"agentId":"`+agentID+`","name":"fenced-agent","description":"changed","expectedVersion":`+itoa(stale)+`,"force":true}`); err == nil || !errors.Is(err, engine.ErrRefused) {
 		t.Fatalf("a stale version was accepted: %v", err)
 	}
 	if n := a.s.Env.Count(`SELECT count(*) FROM agents WHERE account_id = $1 AND name = 'fenced-agent'`, a.tn.Account.ID); n != 1 {
 		t.Fatalf("the agent was changed by a stale version (%d named fenced-agent)", n)
 	}
 	// The version the person saw changes it.
-	if _, err := run("platform.agents.update", `{"agentId":"`+agentID+`","name":"renamed-agent","expectedVersion":`+itoa(int(seen.Version))+`}`); err != nil {
+	if _, err := run("platform.agents.update", `{"agentId":"`+agentID+`","name":"fenced-agent","description":"changed","expectedVersion":`+itoa(int(seen.Version))+`}`); err != nil {
 		t.Fatalf("the update with the current version: %v", err)
 	}
-	if n := a.s.Env.Count(`SELECT count(*) FROM agents WHERE account_id = $1 AND name = 'renamed-agent'`, a.tn.Account.ID); n != 1 {
-		t.Fatalf("agents named renamed-agent = %d, want 1", n)
+	if n := a.s.Env.Count(`SELECT count(*) FROM agents WHERE account_id = $1 AND name = 'fenced-agent' AND description = 'changed'`, a.tn.Account.ID); n != 1 {
+		t.Fatalf("agents named fenced-agent with the new description = %d, want 1", n)
 	}
 
 	// Archiving a model and bringing it back.

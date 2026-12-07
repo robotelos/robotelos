@@ -434,5 +434,6 @@
   "releaseCount": "Releases",
   "latestRelease": "Neuestes Release",
   "noVersions": "Keine Releases gefunden",
-  "noVersionsDescription": "Speichere Änderungen als Entwurf und erstelle ein Release, wenn er bereit zum Deployen ist."
+  "noVersionsDescription": "Speichere Änderungen als Entwurf und erstelle ein Release, wenn er bereit zum Deployen ist.",
+  "agentNameFixedDesc": "Der Name ändert sich nie: Andere Systeme sprechen den Agenten damit an. Für einen anderen Namen legen Sie einen neuen Agenten an."
 }

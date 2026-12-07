@@ -557,18 +557,21 @@ export function AgentForm({
                         id="name"
                         data-test="agent-edit-name-input"
                         value={config.name || ''}
-                        onChange={(e) =>
-                          updateConfig((prev) => ({
-                            ...prev,
-                            name: e.target.value,
-                          }))
-                        }
-                        placeholder={t('agentNamePlaceholder', {
-                          defaultValue: 'Enter agent name',
-                        })}
+                        readOnly
+                        aria-describedby="agent-name-fixed"
                         maxLength={64}
                         autoComplete="off"
                       />
+                      <p
+                        id="agent-name-fixed"
+                        className="text-xs text-muted-foreground"
+                        data-test="agent-name-fixed"
+                      >
+                        {t('agentNameFixedDesc', {
+                          defaultValue:
+                            'The name never changes: it is how other systems address this agent. Make a new agent to use another name.',
+                        })}
+                      </p>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="description">

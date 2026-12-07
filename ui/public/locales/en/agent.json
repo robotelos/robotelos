@@ -434,5 +434,6 @@
   "releaseCount": "Releases",
   "latestRelease": "Latest release",
   "noVersions": "No releases found",
-  "noVersionsDescription": "Save changes as a draft, then create a release when it is ready to deploy."
+  "noVersionsDescription": "Save changes as a draft, then create a release when it is ready to deploy.",
+  "agentNameFixedDesc": "The name never changes: it is how other systems address this agent. Make a new agent to use another name."
 }

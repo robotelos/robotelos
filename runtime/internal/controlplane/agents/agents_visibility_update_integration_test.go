@@ -50,12 +50,12 @@ func TestAnUpdateWithoutVisibilityKeepsIt(t *testing.T) {
 	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "keeps-it", Visibility: agents.VisibilityPublic}, agents.Force()); err != nil {
 		t.Fatal(err)
 	}
-	renamed, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "keeps-it-2"}, agents.Force())
+	renamed, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, agents.Metadata{Name: "keeps-it", Description: "described"}, agents.Force())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if renamed.Visibility != agents.VisibilityPublic {
-		t.Fatalf("a rename that names no visibility changed it to %q", renamed.Visibility)
+		t.Fatalf("an update that names no visibility changed it to %q", renamed.Visibility)
 	}
 }
 

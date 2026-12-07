@@ -108,7 +108,7 @@ test.describe('an agent is offered through A2A from its General settings', () =>
     ).toBe('internal');
   });
 
-  test('a rename alone leaves a public agent public', async ({
+  test('a change of the description alone leaves a public agent public', async ({
     page,
     request,
     baseURL,
@@ -118,8 +118,7 @@ test.describe('an agent is offered through A2A from its General settings', () =>
     await page.getByTestId('agent-unsaved-changes-save').click();
     await expect(page.getByTestId('agent-unsaved-changes-bar')).toHaveCount(0);
 
-    const renamed = `${agentName}-renamed`;
-    await page.getByTestId('agent-edit-name-input').fill(renamed);
+    await page.getByTestId('agent-description-input').fill('A new description');
     await page.getByTestId('agent-unsaved-changes-save').click();
     await expect(page.getByTestId('agent-unsaved-changes-bar')).toHaveCount(0);
 
@@ -127,10 +126,12 @@ test.describe('an agent is offered through A2A from its General settings', () =>
       WORKSPACE_SLUG,
       agentId,
     );
-    expect(stored.name).toBe(renamed);
+    expect(stored.name).toBe(agentName);
+    expect(stored.description).toBe('A new description');
     expect(stored.visibility).toBe('public');
+    // The address of the agent is its name, and the name stays.
     await expect(page.getByTestId('agent-card-path')).toHaveText(
-      `/a2a/v1/agents/${renamed}/.well-known/agent-card.json`,
+      `/a2a/v1/agents/${agentName}/.well-known/agent-card.json`,
     );
   });
 });

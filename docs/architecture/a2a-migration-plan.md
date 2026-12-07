@@ -118,7 +118,7 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
     - Card signing and the tampered-signature check.
     - Validation of the card against the 1.0 schema.
     - Canary candidates: only the stable release is served.
-  - Rules that hold: a change of an agent's visibility, description or name takes effect only through a new release and its rollout (the release is reused only while the agent document it states is still the agent's own); withdrawing a card means such a release, or a revoke of the pointer. If two served releases of an account carry one name, the pointer that moved last answers, whatever its visibility: a newer internal agent of that name hides an older public one. The lookup needs PostgreSQL 16 or later (`pg_input_is_valid`).
+  - Rules that hold: a change of an agent's visibility or description takes effect only through a new release and its rollout (the release is reused only while the agent document it states is still the agent's own; the name never changes, so it is the stable address of the agent in A2A); withdrawing a card means such a release, or a revoke of the pointer. If two served releases of an account carry one name, the pointer that moved last answers, whatever its visibility: a newer internal agent of that name hides an older public one. The lookup needs PostgreSQL 16 or later (`pg_input_is_valid`).
 - Acceptance: public agent served; `internal` and other-account agents give the same not-found; a tampered signature fails verification; card validates against the 1.0 schema.
 
 ### M2a: prompt contract at run time (engine, no A2A yet)

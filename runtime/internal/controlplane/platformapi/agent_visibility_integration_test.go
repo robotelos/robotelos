@@ -40,10 +40,14 @@ func TestVisibilityIsChangedAndReadBackThroughTheControlAPI(t *testing.T) {
 		t.Fatalf("GetAgent = %v, %v; want public", got, err)
 	}
 
-	// A rename that names no visibility keeps it.
-	renamed, err := a.agents.UpdateAgent(ctx, &controlplanev1.UpdateAgentRequest{AccountId: a.tn.Account.ID, AgentId: agent.GetId(), Name: "extractor-2", Force: true})
-	if err != nil || renamed.GetVisibility() != "public" {
-		t.Fatalf("a rename = %v, %v; want it to stay public", renamed, err)
+	// An update that names no visibility keeps it.
+	updated, err = a.agents.UpdateAgent(ctx, &controlplanev1.UpdateAgentRequest{AccountId: a.tn.Account.ID, AgentId: agent.GetId(), Name: agent.GetName(), Description: "described", Force: true})
+	if err != nil || updated.GetVisibility() != "public" {
+		t.Fatalf("an update = %v, %v; want it to stay public", updated, err)
+	}
+	// The name is the address in A2A and never changes: the API refuses it.
+	if _, err = a.agents.UpdateAgent(ctx, &controlplanev1.UpdateAgentRequest{AccountId: a.tn.Account.ID, AgentId: agent.GetId(), Name: "extractor-2", Force: true}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("a rename = %v, want FailedPrecondition", err)
 	}
 }
 

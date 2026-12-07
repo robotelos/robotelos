@@ -25,12 +25,11 @@ func agentDetail(w io.Writer, a *controlplanev1.Agent) error {
 }
 
 func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var name, description, category, visibility stringFlag
+	var description, category, visibility stringFlag
 	var lock lockFlags
-	output := commandOutput(cmd, "agent update <account-id> <agent> [--name N] [--description D] [--category C] [--visibility internal|public] [--expected-version N | --force] [-o text|json]", 2)
+	output := commandOutput(cmd, "agent update <account-id> <agent> [--description D] [--category C] [--visibility internal|public] [--expected-version N | --force] [-o text|json]", 2)
 	{
 		f := cmd.Flags()
-		f.Var(&name, "name", "lower case letters, digits and single hyphens, 1 to 64 characters")
 		f.Var(&description, "description", "what the agent is for")
 		f.Var(&category, "category", "a label to group agents by")
 		f.Var(&visibility, "visibility", "internal (the default) or public; a public team agent is offered through A2A from its next release")
@@ -41,8 +40,8 @@ func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if err != nil {
 			return nil, err
 		}
-		if !name.set && !description.set && !category.set && !visibility.set {
-			return nil, errors.New("name what changes: --name, --description, --category or --visibility")
+		if !description.set && !category.set && !visibility.set {
+			return nil, errors.New("name what changes: --description, --category or --visibility")
 		}
 		if visibility.set {
 			switch strings.TrimSpace(visibility.value) {
@@ -77,7 +76,7 @@ func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			for _, f := range []struct {
 				flag stringFlag
 				into *string
-			}{{name, &req.Name}, {description, &req.Description}, {category, &req.Category}, {visibility, &req.Visibility}} {
+			}{{description, &req.Description}, {category, &req.Category}, {visibility, &req.Visibility}} {
 				if f.flag.set {
 					*f.into = strings.TrimSpace(f.flag.value)
 				}
