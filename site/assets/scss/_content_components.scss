@@ -1445,3 +1445,15 @@ img[src^="/images/create-agent/"] {
   border-radius: 10px;
   box-shadow: 0 0 0 5px rgba(165, 180, 252, 0.07), 0 14px 36px rgba(0, 0, 0, 0.55);
 }
+
+// ---------- Languages ----------
+// CJK fonts after Inter, so Latin text keeps its look and the system picks a proper CJK face.
+html[lang^="zh"] body, html[lang^="zh"] .robotelos-site { font-family: Inter, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+html[lang^="ja"] body, html[lang^="ja"] .robotelos-site { font-family: Inter, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif; }
+// Long labels (Japanese menu names, German words) need less padding in the one-row desktop menu.
+html[lang="ja"] .robotelos-navbar .robotelos-nav-link, html[lang="de"] .robotelos-navbar .robotelos-nav-link { padding-inline: 10px; font-size: 14px; }
+// Headings: break between words, not inside them, where the language has spaces; Japanese and Chinese wrap by character.
+html[lang="de"] h1, html[lang="de"] h2, html[lang="de"] h3 { hyphens: auto; overflow-wrap: break-word; }
+html[lang^="zh"] h1, html[lang^="zh"] h2, html[lang="ja"] h1, html[lang="ja"] h2 { line-break: strict; text-wrap: balance; }
+// Mono, upper-case kickers have no case in CJK; drop the letter-spacing that was made for Latin capitals.
+html[lang^="zh"] [class*="kicker"], html[lang="ja"] [class*="kicker"], html[lang^="zh"] .eyebrow, html[lang="ja"] .eyebrow { letter-spacing: 0.04em; text-transform: none; }

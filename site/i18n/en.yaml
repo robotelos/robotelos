@@ -7,3 +7,4 @@ copyright: "Robotelos contributors · Apache-2.0 · Go gopher by [Renee French](
 language: "Language"
 menu: "Menu"
 site: "Site"
+diagram_hint: "Hover, tap or focus a part to read what it does."

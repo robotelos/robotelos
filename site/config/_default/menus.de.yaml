@@ -1,0 +1,241 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# German menus. Same entries, urls, weights and params as menu: in hugo.yaml; name and pre translated.
+main:
+  - identifier: platform
+    name: "Plattform"
+    url: "/platform/"
+    weight: 10
+  - name: "Überblick"
+    parent: platform
+    url: "/platform/"
+    pre: "Was Robotelos bietet und was heute verfügbar ist"
+    weight: 1
+  - name: "Agent-Laufzeit und dauerhafte Ausführung"
+    parent: platform
+    url: "/platform/#durable"
+    pre: "Arbeit, die ihren Prozess überdauert"
+    weight: 2
+  - name: "Zielorientierte Orchestrierung"
+    parent: platform
+    url: "/platform/#orchestrate"
+    pre: "Von Anweisungen zu geprüften Ergebnissen"
+    weight: 3
+  - name: "Echtzeit-Interaktion"
+    parent: platform
+    url: "/platform/#connect"
+    pre: "Eine Unterhaltung, jeder Client"
+    weight: 4
+  - name: "Control Plane und Runtime-Fleets"
+    parent: platform
+    url: "/platform/#fleets"
+    pre: "Zentral definieren, lokal abgleichen"
+    weight: 5
+  - name: "Architektur"
+    parent: platform
+    url: "/platform/#architecture"
+    pre: "Ebenen, Grenzen und austauschbare Teile"
+    weight: 6
+  - identifier: solutions
+    name: "Lösungen"
+    url: "/solutions/"
+    weight: 20
+  - name: "Persistente KI-Assistenten"
+    parent: solutions
+    url: "/solutions/persistent-assistants/"
+    pre: "Ziele, die weiterlaufen, wenn Sie gegangen sind"
+    weight: 1
+  - name: "Omnichannel-Kundenservice"
+    parent: solutions
+    url: "/solutions/customer-service/"
+    pre: "Eine Customer Journey über Chat, Sprache und Mobile"
+    weight: 2
+  - name: "Voice-KI und Telekommunikation"
+    parent: solutions
+    url: "/solutions/voice/"
+    pre: "Echtzeit-Gespräch, langlaufende Arbeit"
+    weight: 3
+  - name: "Langlaufende agentische Automatisierung"
+    parent: solutions
+    url: "/solutions/agentic-automation/"
+    pre: "Mehrstufige Arbeit, die Unterbrechungen übersteht"
+    weight: 4
+  - name: "Interne Enterprise-Agent-Plattformen"
+    parent: solutions
+    url: "/solutions/agent-platforms/"
+    pre: "Eine Grundlage für jedes Team"
+    weight: 5
+  - identifier: developers
+    name: "Entwickler"
+    url: "/developers/"
+    weight: 30
+  - name: "Quickstart"
+    parent: developers
+    url: "/docs/getting-started/quickstart/"
+    pre: "Eine laufende Instanz in etwa fünf Minuten"
+    weight: 1
+  - name: "Dokumentation"
+    parent: developers
+    url: "/docs/"
+    pre: "Konzepte, Anleitungen und Referenz"
+    weight: 2
+  - name: "CLI und SDKs"
+    parent: developers
+    url: "/developers/#sdks"
+    pre: "robotelos CLI und MCP-Server"
+    weight: 3
+  - name: "Ersten Agent erstellen"
+    parent: developers
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "Console, Kommandozeile oder Claude"
+    weight: 4
+  - name: "Console-Tour"
+    parent: developers
+    url: "/tour/#tour-console"
+    pre: "Durchklicken, ohne Installation"
+    weight: 5
+  - name: "API- und Protokollreferenz"
+    parent: developers
+    url: "/docs/specification/"
+    pre: "Unterhaltungsprotokoll und Control API"
+    weight: 6
+  - name: "Deployment-Anleitungen"
+    parent: developers
+    url: "/docs/deploy/"
+    pre: "Gateways, Fleets und schrittweise Releases"
+    weight: 7
+  - name: "Agents testen und bewerten"
+    parent: developers
+    url: "/docs/test/"
+    pre: "Szenario-Specs, Personas und Bewertungen"
+    weight: 8
+  - identifier: ecosystem
+    name: "Ökosystem"
+    url: "/ecosystem/"
+    weight: 40
+  - name: "Modelle und Inferenz"
+    parent: ecosystem
+    url: "/ecosystem/#models"
+    pre: "Nutzen Sie die Modelle, die Sie bereits einsetzen"
+    weight: 1
+  - name: "Agent- und Tool-Protokolle"
+    parent: ecosystem
+    url: "/ecosystem/#agent-protocols"
+    pre: "MCP heute, A2A geplant"
+    weight: 2
+  - name: "Interaktionsprotokolle"
+    parent: ecosystem
+    url: "/ecosystem/#interaction"
+    pre: "Transporte, A2UI und AG-UI"
+    weight: 3
+  - name: "Ausführungsanbieter"
+    parent: ecosystem
+    url: "/ecosystem/#execution"
+    pre: "Austauschbare Hosts und Sandboxes"
+    weight: 4
+  - name: "Cloud-native Infrastruktur"
+    parent: ecosystem
+    url: "/ecosystem/#cloud-native"
+    pre: "PostgreSQL, Kubernetes, OpenTelemetry"
+    weight: 5
+  - name: "Reifegrad der Integrationen"
+    parent: ecosystem
+    url: "/ecosystem/#maturity"
+    pre: "Verfügbar, experimentell und geplant"
+    weight: 6
+  - identifier: community
+    name: "Community"
+    url: "/community/"
+    weight: 50
+  - name: "Mitwirken"
+    parent: community
+    url: "/docs/project/contributing/"
+    pre: "Ablauf, Prüfungen und Review"
+    weight: 1
+  - name: "Governance"
+    parent: community
+    url: "/community/#governance"
+    pre: "Maintainer, Entscheidungen und Verhaltenskodex"
+    weight: 2
+  - name: "Roadmap"
+    parent: community
+    url: "/docs/project/roadmap/"
+    pre: "Was als Nächstes geplant ist"
+    weight: 3
+  - name: "Engineering-Blog"
+    parent: community
+    url: "/blog/"
+    pre: "Warum es Robotelos gibt und wie es funktioniert"
+    weight: 4
+  - name: "Releases"
+    parent: community
+    url: "/community/#releases"
+    pre: "Versionen und Änderungsverlauf"
+    weight: 5
+  - identifier: enterprise
+    name: "Enterprise"
+    url: "/enterprise/"
+    weight: 60
+  - name: "Enterprise im Überblick"
+    parent: enterprise
+    url: "/enterprise/"
+    pre: "Ihre Agents, Ihre Infrastruktur, Ihre Kontrolle"
+    weight: 1
+  - name: "Verteiltes Deployment"
+    parent: enterprise
+    url: "/enterprise/#deployment"
+    pre: "Selbst gehostet, über Umgebungen hinweg"
+    weight: 2
+  - name: "Governance und Sicherheit"
+    parent: enterprise
+    url: "/enterprise/#governance"
+    pre: "Identität, Isolation, Freigaben, Nachweise"
+    weight: 3
+  - name: "Erweiterter Fleet-Betrieb"
+    parent: enterprise
+    url: "/enterprise/#fleet-operations"
+    pre: "Rollouts und Promotions über Fleets hinweg"
+    weight: 4
+  - name: "Support und Design-Partnerschaften"
+    parent: enterprise
+    url: "/enterprise/#partnership"
+    pre: "Gestalten Sie das Enterprise-Angebot mit uns"
+    weight: 5
+  - identifier: github
+    name: "GitHub"
+    url: "https://github.com/robotelos/robotelos"
+    weight: 40
+    params:
+      github_nav: true
+  - identifier: get-started
+    name: "Loslegen"
+    url: "/docs/getting-started/quickstart/"
+    weight: 50
+    params:
+      cta: true
+resources:
+  - name: "Dokumentation"
+    url: "/docs/"
+    pre: "Referenz, Quickstart, Konzepte, Anleitungen"
+    weight: 1
+  - name: "Spezifikation"
+    url: "/docs/specification/"
+    pre: "Protokoll, Transporte, Sicherheit, Konformität"
+    weight: 2
+  - name: "Ersten Agent erstellen"
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "Console, Kommandozeile oder Claude"
+    weight: 3
+  - name: "Produktübersicht (Doku)"
+    url: "/docs/overview/surfaces/"
+    pre: "Vergleichstabellen und Einordnung in die Architektur"
+    weight: 4
+  - name: "Mitwirken"
+    url: "/docs/project/contributing/"
+    pre: "make check, Hooks und Review"
+    weight: 5
+  - name: "GitHub-Repository"
+    url: "https://github.com/robotelos/robotelos"
+    pre: "Quellcode, Issues und Diskussionen"
+    weight: 6

@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Enterprise page copy. Presentation: layouts/partials/marketing/enterprise-page.html.
+# Do not state pricing, SLAs, certifications or commercial availability here
+# until they exist.
+
+hero:
+  eyebrow: "企业版"
+  title: "你的智能体，你的基础设施，你来掌控。"
+  lead: "采用开放的智能体基础设施，适配你的架构、你的部署要求和你的组织运作方式。"
+  primary: { label: "成为设计合作伙伴", url: "#partnership" }
+  secondary: { label: "探索平台", url: "platform/" }
+
+why:
+  title: "为什么选择开放基础设施"
+  lead: "智能体平台正在成为每个产品的一部分。底层基础设施不应该决定你选择哪家供应商、哪朵云，或者数据存放在哪里。"
+  points:
+    - { title: "减少碎片化", text: "执行、交互和运维共用一套底座，而不是每个团队各建一套技术栈。" }
+    - { title: "技术自主权", text: "Apache-2.0 源代码，可阅读、运行、扩展，也可长期自留。" }
+    - { title: "不受供应商绑定", text: "模型、工具、宿主和传输层都可在边缘替换。" }
+    - { title: "运维可控", text: "声明式资源、版本化发布，每一次外部操作都有证据可查。" }
+
+sections:
+  - id: deployment
+    kicker: "分布式部署"
+    title: "按你的要求选择运行位置"
+    lead: "Robotelos 运行在你自己运维的基础设施上，从一台笔记本到跨多个环境的集群均可。"
+    points:
+      - "自托管：控制平面和所有数据平面都运行在你的网络内，使用你自己运维的 PostgreSQL。"
+      - "分布式：每个环境运行自己的数据平面和 Fleet Agent；管理流量与实时交互相互分离。"
+      - "可移植：每个平面一个二进制文件，提供容器镜像，需要时可用 Kubernetes。"
+      - "数据始终归你所有：对话和执行记录保存在你的数据平面数据库中。"
+    maturity: [durable-conversations, fleet-sync, runtime-pools]
+    illustration: "distributed-fleets"
+    alt: "多个环境中的 Fleet（运行时集群）连接到同一个控制平面"
+  - id: governance
+    kicker: "治理与安全"
+    title: "控制谁能执行操作，并看清发生了什么"
+    lead: "影响重大的工作需要权限、隔离，以及审阅者可以追溯的记录。"
+    points:
+      - "租户隔离由数据库行级安全策略强制执行。"
+      - "审批绑定到具体操作及其条款，只能由合适的人来回应。"
+      - "每次外部操作在发出之前先记录，并附上结果和证据。"
+      - "控制平面的变更会记录操作者；追踪和指标通过 OpenTelemetry 输出。"
+    maturity: [tenant-isolation, approvals, audit, opentelemetry, identity-oidc, execution-policy]
+    illustration: "fleet-reconciliation"
+    alt: "控制平面中的期望状态与各 Fleet 中的实际状态相互比对"
+  - id: fleet-operations
+    kicker: "Fleet 运维"
+    title: "像交付软件一样交付智能体"
+    lead: "智能体从草稿到生产，要经过与你现有服务相同的评审流程。"
+    points:
+      - "版本不可变、按内容寻址；Fleet 在应用发布前会校验摘要。"
+      - "按环境滚动发布，支持立即、金丝雀和蓝绿策略。"
+      - "晋升以已记录的评测结果为准入条件。"
+      - "一切皆为 Git 中的文件，由 CI 应用。"
+    maturity: [declarative-resources, fleet-sync, serve-releases]
+    illustration: "platform-architecture"
+    alt: "控制平面、Fleet Agent 和运行时 Worker"
+
+editions:
+  title: "社区版与企业版"
+  lead: "社区版是开源平台。企业版在此基础上补足大型组织所需的能力。"
+  community:
+    name: "Robotelos 社区版"
+    status: "Apache-2.0"
+    text: "开源平台。可免费使用、修改，并在任何地方运行。"
+    points:
+      - "持久执行、编排和实时交互"
+      - "控制平面、CLI、SDK 和 MCP 服务器"
+      - "Fleet Agent 和 Kubernetes 运行时池"
+      - "审批、租户隔离和 OpenTelemetry"
+    cta: { label: "开始使用", url: "docs/getting-started/quickstart/" }
+  enterprise:
+    name: "Robotelos 企业版"
+    status: "开发中"
+    text: "面向在多个团队和环境中运行智能体的组织，与设计合作伙伴共同打造。"
+    points:
+      - "跨区域、跨集群的高级 Fleet 运维"
+      - "与你现有系统集成的身份、策略和审计"
+      - "商业支持"
+      - "作为设计合作伙伴，影响产品路线图"
+    cta: { label: "成为设计合作伙伴", url: "#partnership" }
+
+partnership:
+  title: "与我们一起塑造 Robotelos 企业版"
+  lead: "我们正在寻找少数已在生产中运行或计划运行智能体、并希望基础设施由自己掌控的团队。"
+  points:
+    - "随企业版能力的构建，提前获得使用权限"
+    - "与维护者直接合作，共同梳理你的架构"
+    - "你的需求进入路线图"
+
+# Navigation and call-to-action labels of the page.
+nav:
+  aria_label: "企业版章节"
+  label: "企业版"
+  links:
+    - { label: "部署", url: "#deployment" }
+    - { label: "治理", url: "#governance" }
+    - { label: "Fleet 运维", url: "#fleet-operations" }
+    - { label: "版本", url: "#editions" }
+    - { label: "设计合作伙伴", url: "#partnership" }
+
+partnership_cta:
+  contact: { label: "联系我们" }
+  github: { label: "在 GitHub 上开启对话" }
+  try: { label: "先试用 Robotelos", url: "docs/getting-started/quickstart/" }

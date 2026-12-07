@@ -4,3 +4,4 @@ copyright: "Robotelos コントリビューター · Apache-2.0 · Go Gopher: [R
 language: "言語"
 menu: "メニュー"
 site: "サイト"
+diagram_hint: "各部分にカーソルを重ねるか、タップまたはフォーカスすると、その役割が表示されます。"

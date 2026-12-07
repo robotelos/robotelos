@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Copy of the solutions list page and the labels around each solution page.
+# The solution texts themselves are the front matter of content/solutions/*.md.
+
+list:
+  eyebrow: "解决方案"
+  title: "一个底座，多种智能体体验。"
+  read_more: "阅读场景 →"
+  foundation:
+    kicker: "共享底座"
+    title: "每个解决方案都运行在同样的四个部分之上"
+    items:
+      - { title: "持久执行", text: "工作在重启后依然保留；结果未知时先核实，而不是重做。", url: "platform/#durable" }
+      - { title: "目标编排", text: "模型提出方案；代码负责校验并执行计划。", url: "platform/#orchestrate" }
+      - { title: "实时交互", text: "所有客户端跟进同一个对话。", url: "platform/#connect" }
+      - { title: "控制平面与 Fleet", text: "一次定义，在每个环境中运行。", url: "platform/#fleets" }
+  by_role:
+    title: "正在构建其中一种？"
+    lead: "开发者从快速开始入手；架构师从平台入手。"
+    primary: { label: "构建你的第一个智能体", url: "docs/getting-started/quickstart/" }
+    secondary: { label: "探索平台", url: "platform/" }
+
+page:
+  nav_label: "解决方案"
+  nav:
+    - { id: problem, label: "问题" }
+    - { id: scenario, label: "场景" }
+    - { id: fit, label: "适合你吗？" }
+    - { id: how, label: "如何实现" }
+    - { id: next, label: "下一步" }
+  sections_aria: "{tag}章节"
+  problem_kicker: "问题"
+  scenario_kicker: "场景"
+  fit_kicker: "适用性"
+  fit_title: "适合你吗？"
+  fit_yes: "适合的情况"
+  fit_no: "可能不适合的情况"
+  how_kicker: "Robotelos 如何实现"
+  how_title: "场景背后的能力"
+  architecture: "架构"
+  next_title: "下一步"
+  all_solutions: { label: "全部解决方案", url: "solutions/" }
+  related: "相关："

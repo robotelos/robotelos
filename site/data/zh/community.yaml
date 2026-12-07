@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Community page copy. Presentation: layouts/community/list.html.
+# Text may contain <code>. A url is a site path; "{repo}" at the start stands for the GitHub repository.
+
+hero:
+  eyebrow: "社区"
+  title: "公开构建，共同构建。"
+  lead: "一起打造面向持久、互联 AI 智能体的开放基础设施。你可以贡献代码、提出想法、开发集成，并与云原生社区携手合作。"
+
+contribute:
+  title: "参与方式"
+  cards:
+    - title: "GitHub"
+      text: "源代码、Issue 和 Pull Request。给仓库加星即可持续关注。"
+      more: "打开仓库 →"
+      url: "{repo}"
+    - title: "贡献指南"
+      text: "如何搭建环境、用 <code>make check</code> 运行哪些检查，以及评审者关注什么。"
+      more: "阅读指南 →"
+      url: "docs/project/contributing/"
+    - title: "路线图"
+      text: "目标与任务、更多类型的审批、实时媒体、让智能体运行在更多地方。"
+      more: "了解后续计划 →"
+      url: "docs/project/roadmap/"
+    - title: "入门 Issue"
+      text: "维护者标记为适合上手的 Issue，附有足够的背景信息，可以直接认领。"
+      more: "找一个入门 Issue →"
+      url: "{repo}/contribute"
+
+open_source:
+  kicker: "开源"
+  title: "以开源为核心"
+  lead: "AI 智能体背后的基础设施应该开放、可扩展，人人可用。你可以在自己的基础设施上以 Apache-2.0 许可运行 Robotelos，在仓库中阅读每一项设计决策，并参与决定它的走向。"
+  points:
+    - title: "架构公开。"
+      text: "30 多份架构决策记录，每份都标明状态以及已实现的部分。"
+      link: { label: "愿景与决策", url: "docs/project/vision/" }
+    - title: "放心贡献。"
+      text: "一个本地检查入口 <code>make check</code>，会依次运行代码生成检查、构建、覆盖率下限、vet 和 lint。"
+
+blog:
+  kicker: "工程博客"
+  title: "Robotelos 为什么存在"
+  lead: "机器人和游戏角色早就在世界不断变化的环境中追逐目标。哪些经验可以迁移到 AI 智能体，真正的服务又还需要补上什么。"
+  primary: { label: "阅读文章", url: "blog/outlive-the-process/" }
+  secondary: { label: "全部文章", url: "blog/" }
+  image_alt: "一个 Worker 失败后，另一个接替它继续完成已记录的工作"
+
+governance:
+  kicker: "治理"
+  title: "决策如何做出"
+  points:
+    - title: "维护者。"
+      text: "Robert Winkler 负责领导项目。持续贡献后，经现有维护者同意，即可成为新的维护者。"
+      link: { label: "MAINTAINERS.md", url: "{repo}/blob/main/MAINTAINERS.md" }
+    - title: "决策落于文字。"
+      text: "每一项重要的设计选择都是仓库中的一份架构决策记录，注明其状态以及实现程度。"
+    - title: "行为准则。"
+      text: "每位参与者都需要遵守。"
+      link: { label: "CODE_OF_CONDUCT.md", url: "{repo}/blob/main/CODE_OF_CONDUCT.md" }
+    - title: "许可证。"
+      text: "整个仓库采用 Apache-2.0，依赖项仅限宽松许可证。"
+      link: { label: "许可证", url: "docs/project/license/" }
+    - title: "安全。"
+      text: "请私下向维护者报告漏洞，不要在公开 Issue 中披露。"
+  closing: "随着社区成长，Robotelos 将致力于厂商中立的治理，并与云原生生态紧密协作。"
+
+releases:
+  kicker: "发布"
+  title: "版本与变更"
+  lead: "Robotelos 尚未发布带标签的正式版本。关注仓库即可获知首个版本。在此之前，协议变更记录在规范的变更日志中。"
+  primary: { label: "协议变更日志", url: "docs/specification/changelog/" }
+  secondary: { label: "现在能做什么", url: "docs/overview/status/" }
+
+closing:
+  title: "从一个 Pull Request 开始"
+  lead: "在本地运行 Robotelos，挑一个让你困扰的问题，提交修复。"
+  primary: { label: "在 GitHub 上加入", url: "{repo}" }
+  secondary: { label: "在本地运行", url: "docs/getting-started/quickstart/" }

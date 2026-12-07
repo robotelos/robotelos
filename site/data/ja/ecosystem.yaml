@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Ecosystem page, grouped by purpose. Presentation: layouts/ecosystem/list.html.
+# Text may contain <strong>. Links are site paths, rendered in the page language.
+
+hero:
+  eyebrow: "エコシステム"
+  title: "ロックインなしでつなぐ。"
+  lead: "モデル、プロトコル、ツール、インフラは、これからも自分で選べるべきです。連携は、何をしたいかに合わせて整理しています。"
+
+nav:
+  aria: "エコシステムのセクション"
+  label: "エコシステム"
+  story: "オープンな設計"
+  maturity: "成熟度"
+
+story:
+  kicker: "オープンな設計"
+  title: "オープンなインターフェース、交換できる部品"
+  lead: "Robotelos が持つのは、ゴール、実行、テナントごとに分離された状態です。モデル、ツール、トランスポート、ホストは、小さな契約の向こう側にある境界部分に置かれるため、エージェントを書き換えずに、それぞれを変えられます。"
+  link: { label: "プラットフォームのアーキテクチャ →", url: "platform/#architecture" }
+  image_alt: "モデル、プロトコル、ツール、ホストが、オープンなインターフェースを通じて Robotelos につながっている"
+
+maturity:
+  kicker: "連携の成熟度"
+  title: "利用可能、実験的、計画中"
+  lead: "<strong>利用可能</strong>: すぐに使え、ドキュメントもあります。<strong>実験的</strong>: 現時点で動きますが、制限があります。<strong>計画中</strong>: ロードマップにあります。"
+  primary: { label: "プロトコル仕様を読む", url: "docs/specification/" }
+  secondary: { label: "ロードマップ", url: "docs/project/roadmap/" }
+
+groups:
+  - id: models
+    short: "モデル"
+    title: "モデルと推論"
+    lead: "すでに使っているモデルをそのまま使えます。モデルへのアクセスはアダプターの向こうにあるので、プロバイダーの変更は書き換えではなく設定の選択です。"
+    items:
+      - { name: "Genkit Go 経由の Ollama と Azure OpenAI", key: model-access }
+    note: "役割は分かれています。インタープリター、チューザー、ナレーター、プランナーで、別々のモデルを使えます。"
+    link: { label: "実行モデル", url: "docs/concepts/execution-model/" }
+  - id: agent-protocols
+    short: "エージェントのプロトコル"
+    title: "エージェントとツールのプロトコル"
+    lead: "MCP はエージェントとツールを、A2A はエージェント同士をつなぎます。答える問いが違い、どちらの場合も、受け付けた作業の責任は Robotelos が持ち続けます。"
+    items:
+      - { name: "Control API 上の MCP サーバー", key: mcp-server }
+      - { name: "管理対象リソースとしての MCP ツールとケイパビリティ", key: capability-resources }
+      - { name: "A2A アダプター", key: interop-adapters }
+    note: "ほかのエージェントは、責任を負わずに専門知識を加えられます。作業の委任は、明示的な申し出、受諾、結果として行われます。"
+    link: { label: "MCP", url: "product/mcp/" }
+  - id: interaction
+    short: "インタラクション"
+    title: "インタラクションのプロトコル"
+    lead: "ひとつの会話プロトコルが、メッセージ、承認、成果を、どのクライアントにも、そのクライアントに合ったトランスポートで届けます。"
+    items:
+      - { name: "HTTP + SSE、WebSocket、gRPC", key: conversation-protocol }
+      - { name: "A2UI v1.0 の承認サーフェス", key: a2ui-surfaces }
+      - { name: "LiveKit による音声", key: voice }
+      - { name: "AG-UI アダプター", key: interop-adapters }
+      - { name: "プロトコル内のリアルタイム音声・映像", key: realtime-media }
+    note: "トランスポートはメッセージが運ばれる経路です。再接続、順序、承認は、すべてのトランスポートの上で一度だけ定義されます。"
+    link: { label: "トランスポート", url: "docs/specification/transports/" }
+  - id: execution
+    short: "実行"
+    title: "実行プロバイダー"
+    lead: "コードを動かす場所は交換できます。実行の ID は Robotelos が持ち、ホストは動かすだけです。"
+    items:
+      - { name: "Agent Substrate ホストアダプター", key: substrate-host }
+      - { name: "WebAssembly とサンドボックス化されたプロバイダー", key: sandbox-providers }
+    note: "稼働中のクラスターでは、まだテストしていません。"
+    link: { label: "エージェントと環境", url: "docs/concepts/agents-and-environments/" }
+  - id: cloud-native
+    short: "クラウドネイティブ"
+    title: "クラウドネイティブなインフラ"
+    lead: "プラットフォームチームがすでに運用しているインフラの上に作られています。"
+    items:
+      - { name: "行レベルセキュリティ付きの PostgreSQL", key: tenant-isolation }
+      - { name: "Kubernetes のランタイムプールとオペレーター", key: runtime-pools }
+      - { name: "Fleet Agent と望ましい状態の同期", key: fleet-sync }
+      - { name: "OpenTelemetry のトレースとメトリクス", key: opentelemetry }
+    note: "Kubernetes 向けに作られていますが、Docker と PostgreSQL があればノートPCでも問題なく動きます。"
+    link: { label: "オブザーバビリティ", url: "docs/operate/observability/" }

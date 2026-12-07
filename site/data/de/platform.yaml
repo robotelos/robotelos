@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Platform page copy (German). Presentation: layouts/partials/platform/sections.html.
+
+hero:
+  eyebrow: "Plattform"
+  title: "Verteilte Infrastruktur für dauerhafte, vernetzte Agenten"
+  lead: "Robotelos ist die Infrastruktur, um KI-Agenten über Anwendungen, Protokolle und Umgebungen hinweg zu bauen, auszuführen, zu vernetzen und zu betreiben."
+
+overview:
+  title: "Was Robotelos bietet"
+  lead: "Vier Aufgaben, die Agent-Anwendungen meist selbst neu bauen, in einer offenen Plattform mit klaren Grenzen dazwischen."
+  points:
+    - { title: "Dauerhafte Ausführung", text: "Angenommene Arbeit wird festgehalten, bevor sie handelt, und läuft nach einem Neustart weiter.", url: "#durable" }
+    - { title: "Zielorientierte Orchestrierung", text: "Modelle schlagen vor; Code validiert, plant und verifiziert.", url: "#orchestrate" }
+    - { title: "Interaktion in Echtzeit", text: "Eine Unterhaltung, von jedem Client verfolgt und an jeder Stelle fortsetzbar.", url: "#connect" }
+    - { title: "Control Plane und Fleets", text: "Zentral definieren; in jedem Cluster ausführen, bis zum Edge.", url: "#fleets" }
+  maturity_title: "Was heute verfügbar ist"
+  maturity_lead: "Robotelos entwickelt sich schnell. Hier steht, was Sie heute nutzen können, was Sie ausprobieren können und was als Nächstes kommt."
+
+sections:
+  - id: durable
+    kicker: "Agent-Runtime und dauerhafte Ausführung"
+    title: "Ihre Agenten sollten ihre Prozesse überleben."
+    lead: "Die Engine trennt die logische Ausführung eines Agents von dem Prozess, der sie gerade zufällig ausführt."
+    story: "Die Antwort des Restaurants kommt nie an. Der Tisch bleibt unbekannt, also fragt Robotelos das Restaurant, statt einen zweiten zu buchen."
+    points:
+      - { lead: "Immer nur ein Besitzer.", text: "Ein Worker hält ein Lease auf einen Lauf. Ein Fence verhindert, dass ein älterer Worker committet, nachdem ein neuerer übernommen hat." }
+      - { lead: "Erst aufgeschrieben, dann gesendet.", text: "Jeder externe Aufruf wird zuerst festgehalten und autorisiert, unter einem Schlüssel, der bei Wiederholung gleich bleibt." }
+      - { lead: "Unbekannt, nicht fehlgeschlagen.", text: "Stirbt ein Worker mitten im Aufruf, wird das Ergebnis als unbekannt markiert. Der Ersatz fragt den Anbieter, was passiert ist." }
+      - { lead: "Warten ist Arbeit.", text: "Eine Freigabe oder eine Antwort wird festgehalten, übersteht Neustarts und blockiert keinen Worker." }
+    caveat: "Dauerhaftigkeit hält angenommene Arbeit am Leben; einen falschen Plan macht sie nicht richtig. Eine wiederholte Anfrage ist sicher, wenn der Anbieter ihren Schlüssel erkennt, und Robotelos fragt beim Anbieter nach, wenn nicht."
+    maturity: [durable-engine, durable-conversations]
+    illustration: "durable-execution"
+    alt: "Ein Worker fällt aus, der alte Worker wird per Fencing gesperrt, und ein Ersatz setzt an der festgehaltenen Operation fort"
+    links:
+      - { label: "Ausführungsmodell", url: "docs/concepts/execution-model/" }
+      - { label: "Befehle und Quittungen", url: "docs/concepts/commands-and-receipts/" }
+  - id: orchestrate
+    kicker: "Zielorientierte Orchestrierung"
+    title: "Von Anweisungen zu Ergebnissen."
+    lead: "Nutzen Sie KI dort, wo Intelligenz gebraucht wird. Nutzen Sie Software dort, wo sich Entscheidungen deterministisch treffen lassen."
+    story: "\"Dinner mit Anna\" wird zu einem Ziel mit Aufgaben: einen Tisch finden, ein Taxi buchen, Anna Bescheid geben. Das Modell schlägt den Plan vor, Code prüft ihn, ein Behavior Tree führt ihn aus."
+    points:
+      - { lead: "Goal Manager.", text: "Merkt sich jedes Ziel, prüft, ob es erreicht ist, und lässt es warten, weiterlaufen oder enden." }
+      - { lead: "Task Planner.", text: "Das Modell schlägt einen Plan in einem festen Format vor. Code prüft Datumsangaben und Werte gegen Ihre Anfrage, bevor er zum Plan wird." }
+      - { lead: "Behavior Tree.", text: "Entscheidet, welcher Schritt jetzt läuft und welcher wartet, allein anhand festgehaltener Ergebnisse." }
+      - { lead: "Offene Fragen.", text: "Freigaben und fehlende Eingaben sind an die genaue Aktion gebunden und verfallen." }
+    caveat: "Pläne sind heute klein, bis zu drei geplante Schritte. Als Nächstes: eine ReAct-Strategie mit denselben Schutzmechanismen, damit Sie beide an derselben Arbeit vergleichen können."
+    maturity: [goal-orchestration, react-strategy, capability-resources]
+    illustration: "goal-orchestration"
+    alt: "Die Absicht eines Nutzers wird zu einem Ziel, einem validierten Plan, freigegebenen Aktionen und einem verifizierten Ergebnis"
+    links:
+      - { label: "Ziele und Planung", url: "docs/concepts/goals-and-planning/" }
+      - { label: "Freigaben", url: "docs/concepts/approvals/" }
+  - id: connect
+    kicker: "Interaktion in Echtzeit"
+    title: "Eine Unterhaltung. Jeder verbundene Client."
+    lead: "Ein Client-Bildschirm ist eine Projektion des gemeinsamen Zustands, nie eine eigenständige Instanz."
+    story: "Auf dem Laptop starten, auf dem Smartphone freigeben, auf der Uhr nachsehen. Jeder Client erhält jedes Event sofort und zeigt denselben Zustand."
+    points:
+      - { lead: "Ein Protokoll, drei Transporte.", text: "HTTP mit Server-Sent Events, WebSocket und gRPC transportieren dieselben Nachrichten, geprüft von einer gemeinsamen End-to-End-Testsuite." }
+      - { lead: "Ein nummerierter Stream.", text: "Ein Client, der sich neu verbindet, setzt dort fort, wo er aufgehört hat, oder holt einen frischen Snapshot." }
+      - { lead: "Gefahrlos erneut sendbar.", text: "Jeder Befehl hat eine ID und erhält eine Quittung, daher ist ein erneutes Senden nach einer abgebrochenen Verbindung harmlos." }
+      - { lead: "Freigaben als Karten.", text: "Interaktive A2UI-Karten. Nur die erste gültige Antwort zählt; eine veraltete wird abgelehnt." }
+    caveat: "Als Nächstes: Echtzeit-Audio und -Video über das Protokoll sowie Adapter für A2A und AG-UI."
+    maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
+    illustration: "multi-client-sync"
+    alt: "Web-, Mobil- und Sprach-Clients folgen einem maßgeblichen Unterhaltungs-Stream"
+    links:
+      - { label: "Unterhaltungen", url: "docs/concepts/conversations/" }
+      - { label: "Multi-Client", url: "docs/concepts/multi-client/" }
+      - { label: "Spezifikation", url: "docs/specification/" }
+  - id: fleets
+    kicker: "Control Plane und Fleets, bis zum Edge"
+    title: "Zentral definieren. Am Edge ausführen."
+    lead: "Eine Control Plane entscheidet, was laufen soll. Jede Fleet ist ein Cluster Ihrer Wahl (eine Cloud-Region, Ihr Rechenzentrum oder ein Standort hinter einer Firewall) mit eigener Runtime, eigener Datenbank und eigenem Fleet Agent."
+    story: "Dieselbe Agent-Version erreicht eine Cloud-Region und einen Fabrik-Edge-Standort. Verliert der Edge seine Verbindung, arbeitet er weiter, lädt dann die neueste Version und holt auf."
+    points:
+      - { lead: "Unterhaltungen bleiben lokal.", text: "Gateway, Engine und Datenbank laufen neben den Menschen und Systemen, denen sie dienen. Nur Management-Verkehr erreicht die Control Plane." }
+      - { lead: "Fleets ziehen.", text: "Der Fleet Agent wählt sich nur nach außen ein und funktioniert daher hinter einer Firewall. Die Control Plane hält keine Zugangsdaten für die Fleet. Zuerst gRPC, einfaches HTTP, wo ein Proxy es blockiert." }
+      - { lead: "Offline ist normal.", text: "Reißt die Verbindung ab, führt die Fleet ihr Release weiter aus. Kehrt sie zurück, holt der Agent auf. Getestet mit Partitionen, verlustbehafteten Verbindungen und beendeten Pods." }
+      - { lead: "Verifizierte Versionen.", text: "Versionen sind festgeschrieben und durch einen Digest identifiziert, den jede Fleet vor dem Anwenden prüft. robotelos apply -f lässt sich gefahrlos wiederholen; Rollouts gehen sofort, als Canary oder Blue/Green hinaus." }
+      - { lead: "Ein Chart.", text: "Ein einziges Helm-Chart installiert den Fleet Agent und den Runtime-Operator. Runtime Pools werden geteilt; es gibt keine Workload pro Agent." }
+    caveat: "Fleets laufen heute auf Kubernetes. Ein Rollout erreicht den Release-Speicher jeder Fleet; als Nächstes liefern Gateways und Engines die freigegebene Version direkt aus."
+    maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
+    illustration: "distributed-fleets"
+    alt: "Eine Control Plane mit Fleet Agents und Runtimes in mehreren Clustern"
+    links:
+      - { label: "Wie der Fleet-Sync funktioniert", url: "docs/concepts/fleets/how-it-works/" }
+      - { label: "Transporte", url: "docs/concepts/fleets/transports/" }
+      - { label: "Fleets betreiben", url: "docs/operate/operate-fleets/" }
+
+architecture:
+  title: "Architektur"
+  lead: "Zwei Ebenen, getrennte Datenbanken und austauschbare Teile an jeder Kante."
+  points:
+    - { title: "Control Plane", text: "Die Control API für Agenten, Versionen, Rollouts, Modelle, Prompts, Skills und MCP-Server. Mit eigener PostgreSQL-Datenbank. Erreichbar über die Web-Console, die CLI und einen MCP-Server." }
+    - { title: "Data Plane", text: "Eine Binärdatei mit einer Gateway-Rolle für Unterhaltungen und einer Engine-Rolle für die Ausführung. Mit eigener Datenbank, die sich Replikate teilen." }
+    - { title: "Fleet Agents", text: "Kleine Management-Prozesse, die jede Data Plane mit der Control Plane verbinden, indem sie den Soll-Zustand abrufen." }
+    - { title: "Austauschbare Kanten", text: "Modelle, Anbieter, Hosts und Transporte liegen jeweils hinter einer kleinen Schnittstelle, sodass Sie eines austauschen können, ohne den Rest anzufassen." }
+  ownership: "Robotelos verantwortet Ziele, Ausführungen und ihre Versuche, Autorisierung, externe Aktionen und die Ergebnisse, die Ihre Kunden sehen. Ein Host-Prozess ist der Ort, an dem Arbeit läuft, nie das, was sie identifiziert."
+  links:
+    - { label: "Architekturkonzepte", url: "docs/concepts/architecture/" }
+    - { label: "Deployment-Anleitungen", url: "docs/deploy/" }
+  cta: { label: "Architekturdokumentation lesen", url: "docs/concepts/architecture/" }
+
+# Labels around the copy above (navigation, buttons, headings of the fixed bands).
+labels:
+  nav_aria: "Plattformabschnitte"
+  nav_title: "Plattform"
+  nav:
+    - { id: overview, label: "Überblick" }
+    - { id: durable, label: "Dauerhafte Ausführung" }
+    - { id: orchestrate, label: "Orchestrierung" }
+    - { id: connect, label: "Interaktion" }
+    - { id: fleets, label: "Fleets" }
+    - { id: architecture, label: "Architektur" }
+    - { id: maturity, label: "Status" }
+  overview_kicker: "Überblick"
+  learn_more: "Mehr erfahren →"
+  story_tag: "In der Dinner-Geschichte"
+  architecture_kicker: "Architektur"
+  architecture_alt: "Control Plane, Fleet Agents, Gateways und Engines über mehrere Umgebungen hinweg"
+  deploy_cta: { label: "Deployment-Anleitungen", url: "docs/deploy/" }
+  tour_cta: { label: "Interaktive Tour", url: "tour/" }
+  status_kicker: "Status"
+  status_links:
+    - { label: "Was Sie heute tun können", url: "docs/overview/status/" }
+    - { label: "Roadmap", url: "docs/project/roadmap/" }

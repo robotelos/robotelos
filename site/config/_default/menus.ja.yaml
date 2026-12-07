@@ -1,0 +1,241 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 日本語のメニュー。構成と URL は hugo.yaml の menu と同じ。name と pre だけを翻訳する。
+main:
+  - identifier: platform
+    name: "プラットフォーム"
+    url: "/platform/"
+    weight: 10
+  - name: "概要"
+    parent: platform
+    url: "/platform/"
+    pre: "Robotelos が提供するもの、そして現在利用できるもの"
+    weight: 1
+  - name: "エージェントランタイムと永続的な実行"
+    parent: platform
+    url: "/platform/#durable"
+    pre: "プロセスより長く生きる処理"
+    weight: 2
+  - name: "ゴール指向のオーケストレーション"
+    parent: platform
+    url: "/platform/#orchestrate"
+    pre: "指示から検証済みの成果まで"
+    weight: 3
+  - name: "リアルタイムなやり取り"
+    parent: platform
+    url: "/platform/#connect"
+    pre: "ひとつの会話を、すべてのクライアントで"
+    weight: 4
+  - name: "コントロールプレーンとランタイムフリート"
+    parent: platform
+    url: "/platform/#fleets"
+    pre: "中央で定義し、現地で調整する"
+    weight: 5
+  - name: "アーキテクチャ"
+    parent: platform
+    url: "/platform/#architecture"
+    pre: "プレーン、境界、交換可能な部品"
+    weight: 6
+  - identifier: solutions
+    name: "ソリューション"
+    url: "/solutions/"
+    weight: 20
+  - name: "継続して動く AI アシスタント"
+    parent: solutions
+    url: "/solutions/persistent-assistants/"
+    pre: "席を離れても続くゴール"
+    weight: 1
+  - name: "オムニチャネルのカスタマーサービス"
+    parent: solutions
+    url: "/solutions/customer-service/"
+    pre: "チャット、音声、モバイルをまたぐひとつの流れ"
+    weight: 2
+  - name: "音声 AI と通信"
+    parent: solutions
+    url: "/solutions/voice/"
+    pre: "リアルタイムの会話と、長時間の作業"
+    weight: 3
+  - name: "長時間実行のエージェント自動化"
+    parent: solutions
+    url: "/solutions/agentic-automation/"
+    pre: "中断されても続く複数ステップの作業"
+    weight: 4
+  - name: "社内エージェントプラットフォーム"
+    parent: solutions
+    url: "/solutions/agent-platforms/"
+    pre: "すべてのチームのための共通基盤"
+    weight: 5
+  - identifier: developers
+    name: "開発者"
+    url: "/developers/"
+    weight: 30
+  - name: "クイックスタート"
+    parent: developers
+    url: "/docs/getting-started/quickstart/"
+    pre: "約5分で動くインスタンスを用意"
+    weight: 1
+  - name: "ドキュメント"
+    parent: developers
+    url: "/docs/"
+    pre: "コンセプト、ガイド、リファレンス"
+    weight: 2
+  - name: "CLI と SDK"
+    parent: developers
+    url: "/developers/#sdks"
+    pre: "robotelos CLI と MCP サーバー"
+    weight: 3
+  - name: "最初のエージェントを作成"
+    parent: developers
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "Console、コマンドライン、または Claude で"
+    weight: 4
+  - name: "Console ツアー"
+    parent: developers
+    url: "/tour/#tour-console"
+    pre: "インストール不要、クリックして試せます"
+    weight: 5
+  - name: "API とプロトコルのリファレンス"
+    parent: developers
+    url: "/docs/specification/"
+    pre: "会話プロトコルと Control API"
+    weight: 6
+  - name: "デプロイガイド"
+    parent: developers
+    url: "/docs/deploy/"
+    pre: "ゲートウェイ、フリート、段階的リリース"
+    weight: 7
+  - name: "エージェントのテストと評価"
+    parent: developers
+    url: "/docs/test/"
+    pre: "シナリオ仕様、ペルソナ、判定"
+    weight: 8
+  - identifier: ecosystem
+    name: "エコシステム"
+    url: "/ecosystem/"
+    weight: 40
+  - name: "モデルと推論"
+    parent: ecosystem
+    url: "/ecosystem/#models"
+    pre: "すでに使っているモデルをそのまま"
+    weight: 1
+  - name: "エージェントとツールのプロトコル"
+    parent: ecosystem
+    url: "/ecosystem/#agent-protocols"
+    pre: "現在は MCP、A2A は計画中"
+    weight: 2
+  - name: "インタラクションのプロトコル"
+    parent: ecosystem
+    url: "/ecosystem/#interaction"
+    pre: "トランスポート、A2UI、AG-UI"
+    weight: 3
+  - name: "実行プロバイダー"
+    parent: ecosystem
+    url: "/ecosystem/#execution"
+    pre: "交換可能なホストとサンドボックス"
+    weight: 4
+  - name: "クラウドネイティブなインフラ"
+    parent: ecosystem
+    url: "/ecosystem/#cloud-native"
+    pre: "PostgreSQL、Kubernetes、OpenTelemetry"
+    weight: 5
+  - name: "連携の成熟度"
+    parent: ecosystem
+    url: "/ecosystem/#maturity"
+    pre: "利用可能、実験的、計画中"
+    weight: 6
+  - identifier: community
+    name: "コミュニティ"
+    url: "/community/"
+    weight: 50
+  - name: "コントリビュート"
+    parent: community
+    url: "/docs/project/contributing/"
+    pre: "ワークフロー、チェック、レビュー"
+    weight: 1
+  - name: "ガバナンス"
+    parent: community
+    url: "/community/#governance"
+    pre: "メンテナー、意思決定、行動規範"
+    weight: 2
+  - name: "ロードマップ"
+    parent: community
+    url: "/docs/project/roadmap/"
+    pre: "次に予定していること"
+    weight: 3
+  - name: "エンジニアリングブログ"
+    parent: community
+    url: "/blog/"
+    pre: "Robotelos が生まれた理由と、その仕組み"
+    weight: 4
+  - name: "リリース"
+    parent: community
+    url: "/community/#releases"
+    pre: "バージョンと変更履歴"
+    weight: 5
+  - identifier: enterprise
+    name: "エンタープライズ"
+    url: "/enterprise/"
+    weight: 60
+  - name: "エンタープライズ概要"
+    parent: enterprise
+    url: "/enterprise/"
+    pre: "あなたのエージェント、あなたのインフラ、あなたの管理下で"
+    weight: 1
+  - name: "分散デプロイ"
+    parent: enterprise
+    url: "/enterprise/#deployment"
+    pre: "セルフホストで、複数の環境にまたがって"
+    weight: 2
+  - name: "ガバナンスとセキュリティ"
+    parent: enterprise
+    url: "/enterprise/#governance"
+    pre: "ID、分離、承認、証跡"
+    weight: 3
+  - name: "高度なフリート運用"
+    parent: enterprise
+    url: "/enterprise/#fleet-operations"
+    pre: "フリート全体でのロールアウトとプロモーション"
+    weight: 4
+  - name: "サポートとデザインパートナーシップ"
+    parent: enterprise
+    url: "/enterprise/#partnership"
+    pre: "エンタープライズ版を私たちと一緒に形づくる"
+    weight: 5
+  - identifier: github
+    name: "GitHub"
+    url: "https://github.com/robotelos/robotelos"
+    weight: 40
+    params:
+      github_nav: true
+  - identifier: get-started
+    name: "はじめる"
+    url: "/docs/getting-started/quickstart/"
+    weight: 50
+    params:
+      cta: true
+resources:
+  - name: "ドキュメント"
+    url: "/docs/"
+    pre: "サイドバーのリファレンス、クイックスタート、コンセプト、ガイド"
+    weight: 1
+  - name: "仕様"
+    url: "/docs/specification/"
+    pre: "プロトコル、トランスポート、セキュリティ、適合性"
+    weight: 2
+  - name: "最初のエージェントを作成"
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "Console、コマンドライン、または Claude で"
+    weight: 3
+  - name: "プロダクトマップ(ドキュメント)"
+    url: "/docs/overview/surfaces/"
+    pre: "比較表とアーキテクチャ上の位置づけ"
+    weight: 4
+  - name: "コントリビュート"
+    url: "/docs/project/contributing/"
+    pre: "make check、フック、レビュー"
+    weight: 5
+  - name: "GitHub リポジトリ"
+    url: "https://github.com/robotelos/robotelos"
+    pre: "ソース、Issue、ディスカッション"
+    weight: 6

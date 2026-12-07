@@ -152,3 +152,7 @@ The marketing layer mirrors [openhands.dev](https://www.openhands.dev/) navigati
 | **Run locally / Get started** CTA in nav | **Run locally** pill button → quickstart |
 
 The home page section order matches OpenHands marketing bands; implementation is `layouts/index.html` and `layouts/partials/home/`. Docs remain **Docsy** under `/docs/`.
+
+## Languages
+
+The site is built in English, German (`/de/`), Simplified Chinese (`/zh/`) and Japanese (`/ja/`). English is the source; the docs and the blog are English only for now. How translations are organised, what not to translate and the glossary are in [TRANSLATING.md](TRANSLATING.md).

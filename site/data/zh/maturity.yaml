@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 营销页面展示的能力成熟度（简体中文）。每项声明对应一个条目；页面通过
+# layouts/_partials/marketing/maturity.html 按 key 引用条目。
+#
+#   available     已构建，位于运行路径上，可通过快速开始、示例或文档指南使用。
+#   experimental  已构建并测试，但功能有限、尚未接入每个运行角色，
+#                 或尚未在真实集群上验证。
+#   planned       已设计或在路线图上，尚不可用。
+#
+# evidence 是仓库路径或文档，保持原样。修改等级之前，请对照
+# docs/architecture/robotelos-agent/ROBOTELOS-AGENT-CURRENT-STATE.md 和
+# docs/architecture/protocol-slices.md 重新核对条目。
+
+levels:
+  available:
+    label: "可用"
+    class: "badge--verified"
+  experimental:
+    label: "实验性"
+    class: "badge--experimental"
+  planned:
+    label: "计划中"
+    class: "badge--planned"
+
+items:
+  conversation-protocol:
+    name: "基于 HTTP + SSE、WebSocket 和 gRPC 的对话协议"
+    level: available
+    note: "所有传输方式共用同一套消息；按游标恢复；命令回执。"
+    evidence: "protocol/, docs/architecture/protocol-slices.md (slice 0a)"
+  multi-client:
+    name: "多客户端同步与重连"
+    level: available
+    note: "每个客户端跟随每个对话的同一条有序流，并从自己的游标处恢复。"
+    evidence: "protocol/client/follow.go, protocol/e2e/stream_test.go"
+  approvals:
+    name: "绑定摘要的人工审批"
+    level: available
+    note: "答复只适用于所展示的确切内容；只有第一个有效答复才算数。"
+    evidence: "protocol/obligation.go, protocol-slices.md (slice 1)"
+  a2ui-surfaces:
+    name: "用于审批的生成式 UI 界面（A2UI v1.0）"
+    level: available
+    note: "审批事项渲染为 A2UI 界面，并提供文本回退。"
+    evidence: "protocol-slices.md (slice 1, Surface)"
+  durable-conversations:
+    name: "跨网关副本、存放于 PostgreSQL 的持久对话"
+    level: available
+    note: "各副本共享同一个数据库；智能体的对话轮次在重启后继续。"
+    evidence: "site/content/docs/overview/status.md, runtime/dataplane/gateway"
+  go-sdks:
+    name: "Go 客户端和服务端 SDK"
+    level: available
+    note: "带可靠重试的客户端 SDK；用于运行你自己智能体的服务端 SDK。"
+    evidence: "protocol/client, protocol/server, docs/examples"
+  local-dev:
+    name: "使用 robotelos dev 进行本地开发"
+    level: available
+    note: "doctor、up、status、down：Docker 中的 PostgreSQL、迁移和网关。"
+    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+  declarative-resources:
+    name: "声明式的智能体、版本、发布和晋升"
+    level: available
+    note: "用 robotelos apply -f 管理 Agent、AgentRelease、AgentRollout、Evaluation、Environment；支持立即、金丝雀和蓝绿发布。停止一个环境通过显式字段 spec.revoked 实现，提供 revoke 动词、MCP 工具（revoke_agent_rollout）和界面中的“停止”按钮（issue #62）。删除已撤销的发布尚未实现（issue #63）。"
+    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+  mcp-server:
+    name: "作为 MCP 服务器的 Control API"
+    level: available
+    note: "经过认证的 MCP 服务器，覆盖部分 Control API 服务。"
+    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+  opentelemetry:
+    name: "OpenTelemetry 链路追踪和指标"
+    level: available
+    note: "按认领和按操作生成 span；提供运行、操作、等待和模型调用的指标。"
+    evidence: "runtime/internal/obs, otelsetup/"
+  tenant-isolation:
+    name: "基于 PostgreSQL 行级安全的租户隔离"
+    level: available
+    note: "账户范围的数据由数据库强制隔离。"
+    evidence: "docs/architecture/rls-multitenancy.md, db/"
+  identity-oidc:
+    name: "通过 OpenID Connect 身份提供方登录"
+    level: experimental
+    note: "通过你的 OIDC 提供方登录；本地开发仍使用令牌文件。"
+    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+  audit:
+    name: "控制平面变更的审计记录"
+    level: available
+    note: "通过 Control API 做出的变更会连同操作者一起记录。"
+    evidence: "api/proto/robotelos/controlplane/v1/platform.proto (service Audit)"
+  durable-engine:
+    name: "带操作账本的持久执行引擎"
+    level: experimental
+    note: "带隔离令牌的认领；操作在分派前先记录；丢失的回复变为 UNKNOWN，并由提供方的证据确认。运行带内置能力的内置目标智能体。"
+    evidence: "runtime/dataplane/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  goal-orchestration:
+    name: "Goal Manager、Task Planner 和 Behavior Tree（goal_task 策略）"
+    level: experimental
+    note: "模型提出计划；代码校验并编译。目前计划最多三步。"
+    evidence: "runtime/dataplane/internal/goals, runtime/dataplane/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  model-access:
+    name: "通过 Genkit 访问模型（Ollama、Azure）"
+    level: experimental
+    note: "每个进程一个提供方、一个密钥。"
+    evidence: "runtime/dataplane/models"
+  fleet-sync:
+    name: "Fleet Agent 与期望状态的 Fleet 同步"
+    level: experimental
+    note: "发布版本抵达每个 Fleet，并以摘要校验。在运行中的网关上提供服务将在后续实现。"
+    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+  runtime-pools:
+    name: "Kubernetes 运行时池与 Operator"
+    level: experimental
+    note: "AgentRuntimePool 自定义资源和运行时 Operator。"
+    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+  substrate-host:
+    name: "Agent Substrate 执行宿主适配器"
+    level: experimental
+    note: "通过 Agent Substrate 在 Kubernetes 上托管智能体。尚未在真实集群上测试。"
+    evidence: "runtime/dataplane/internal/execution/hosts/substrate, ADR 0022"
+  voice:
+    name: "通过 LiveKit 语音网关提供语音"
+    level: experimental
+    note: "语音网关和媒体通道，目前为概念验证。"
+    evidence: "voice/, docs/architecture/voice-e2e-plan.md"
+  ts-sdk:
+    name: "TypeScript Control API 客户端"
+    level: experimental
+    note: "为 Control API 生成的 TypeScript 客户端。"
+    evidence: "sdk/control-api-ts, docs/architecture/typescript-control-api-sdk.md"
+  serve-releases:
+    name: "网关和引擎提供已发布的智能体版本"
+    level: planned
+    note: "运行中的网关提供由发布所选定的智能体版本。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 1)"
+  react-strategy:
+    name: "基于操作账本的 ReAct 策略"
+    level: planned
+    note: "一种与目标导向策略具有相同保护的 ReAct 策略。"
+    evidence: "ADR 0020, ADR 0024, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 2)"
+  capability-resources:
+    name: "作为控制平面资源的能力和 MCP 工具"
+    level: planned
+    note: "把能力声明为资源，而不是内置在引擎中。"
+    evidence: "ADR 0019, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 3)"
+  execution-policy:
+    name: "按账户的执行策略"
+    level: planned
+    note: "按账户决定智能体可以使用哪些能力。目前每个账户都可以使用全部能力。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 4)"
+  interop-adapters:
+    name: "A2A 和 AG-UI 适配器"
+    level: planned
+    note: "A2A 和 AG-UI 适配器。消息分片已遵循 A2A 的 part 模型。"
+    evidence: "protocol-slices.md (backlog item 10)"
+  realtime-media:
+    name: "基于对话协议的实时音频和视频"
+    level: planned
+    note: "在实时传输上使用同一套消息。"
+    evidence: "site/content/docs/project/roadmap.md"
+  sandbox-providers:
+    name: "WebAssembly 与沙箱执行提供方"
+    level: planned
+    note: "为工具代码提供隔离的沙箱。"
+    evidence: "ADR 0022, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 19)"
+  memory:
+    name: "偏好与长期记忆"
+    level: planned
+    note: "跨目标和对话的记忆。目前事实仅限于单个目标范围内。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 16)"

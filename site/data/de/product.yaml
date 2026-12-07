@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Product hub and resources hub copy, and the product navigation strips.
+# Presentation: layouts/product/list.html, layouts/resources/list.html,
+# layouts/partials/marketing/product-strip.html, layouts/_partials/marketing/product-subnav.html.
+# The product pages themselves and the menu entries come from content/ and hugo.yaml.
+
+hub:
+  eyebrow: "Produkte"
+  title: "Dauerhafte Agents bauen und betreiben, auf Ihre Art"
+  lead: "Eine Control Plane. Arbeiten Sie damit im Browser, im Terminal, in Ihrer IDE, mit einem Protokoll-Client oder mit Ihrem Betriebs-Tooling."
+  tour: { label: "Tour starten", url: "tour/" }
+  card_cta: "Mehr erfahren →"
+  fit:
+    title: "Wie die Teile zusammenpassen"
+    lead: "Die Control API für Katalog und Policies. Das Gateway für Unterhaltungen und Freigaben. Die Engine für dauerhaften Fortschritt."
+    links:
+      - { label: "Architektur →", url: "docs/concepts/architecture/" }
+      - { label: "Produktübersicht (Doku) →", url: "docs/overview/surfaces/" }
+
+resources:
+  eyebrow: "Ressourcen"
+  title: "Dokumentation, Spezifikationen und Referenzen"
+  lead: "Alles, was Sie brauchen, um Robotelos zu betreiben, Clients zu bauen und Agents zu verwalten."
+  card_cta: "Öffnen →"
+
+strip:
+  aria: "Produktoberflächen"
+  items:
+    - { url: "product/console/", name: "Console", note: "Betrieb" }
+    - { url: "product/cli/", name: "CLI", note: "Automatisierung" }
+    - { url: "product/mcp/", name: "MCP", note: "IDE" }
+    - { url: "product/sdk/", name: "SDK", note: "API" }
+    - { url: "product/gateway/", name: "Gateway", note: "MCoP" }
+    - { url: "product/fleet/", name: "Fleet", note: "K8s" }
+
+subnav:
+  aria: "Produkte"

@@ -1,0 +1,80 @@
+# Console tour: prepared screenshots and two text panels, no running service.
+# box is x, y, width, height in pixels of the 1360 x 820 image. kind is shot (default), file or chat.
+# Label on the chat illustration (the chat is made up).
+illustration: "Illustration"
+width: 1360
+height: 820
+steps:
+  - image: /images/create-agent/2-new-project.png
+    title: "Mit einem Projekt beginnen"
+    text: "Ein Projekt bündelt Ihre Agents und die Menschen, die sie bauen. Alles, was Sie danach anlegen, gehört zum ausgewählten Projekt."
+    box: [425, 286, 510, 248]
+  - image: /images/create-agent/3a-models.png
+    title: "Ein Modell hinzufügen"
+    text: "Ein Modell legt fest, welches KI-Modell über welchen Anbieter aufgerufen wird. Die Zugangsdaten werden getrennt gesetzt und landen daher nie in einer Datei."
+    box: [536, 272, 800, 84]
+  - image: /images/create-agent/3-prompt.png
+    title: "Einen Prompt hinzufügen"
+    text: "Der Prompt enthält die Anweisungen, mit denen ein Agent startet. Er ist versioniert, und viele Agents können sich einen teilen."
+    box: [536, 226, 800, 50]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "Ein Assistent mit fünf Schritten"
+    text: "Identität, Modell, Prompt, Skills und Überprüfung. Vor dem Speichern können Sie zu jedem Schritt zurückkehren."
+    box: [385, 145, 475, 38]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "Den Agent benennen"
+    text: "Kleinbuchstaben, Ziffern und Bindestriche. Der Geltungsbereich entscheidet, wer ihn sehen kann: Team-Agents sind für den ganzen Workspace sichtbar."
+    box: [393, 308, 830, 62]
+  - image: /images/create-agent/5-agent-review.png
+    title: "Prüfen, dann speichern"
+    text: "Nichts wird angelegt, bevor Sie speichern. Das Speichern erzeugt den Agent zusammen mit seinem ersten Release."
+    box: [393, 308, 500, 205]
+  - image: /images/create-agent/6-agent-created.png
+    title: "Der Agent verweist auf eine Prompt-Version"
+    text: "Der Prompt wird schreibgeschützt mit seiner Version angezeigt, sodass eine spätere Änderung des Prompts diesen Agent nicht unbemerkt verändert."
+    box: [561, 321, 750, 196]
+  - image: /images/create-agent/7-releases.png
+    title: "Ein Release ist eine eingefrorene Kopie"
+    text: "Release v1 ist veröffentlicht und hat einen Digest. Der Arbeitsentwurf bleibt bearbeitbar, und jede gespeicherte Änderung wird dagegen nachverfolgt."
+    box: [536, 362, 800, 70]
+  - kind: file
+    title: "Derselbe Agent als Datei"
+    text: "Alles bisher lässt sich auch als Beschreibung schreiben und mit einem Befehl anwenden. Zweimal angewendet ändert sich nichts, deshalb kann die Datei in Git liegen."
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: Agent
+      metadata:
+        name: support-triage
+      spec:
+        model: <model id>
+        prompt: <prompt version id>
+        maxSteps: 20
+    command: "robotelos apply -f support-triage.yaml"
+  - kind: chat
+    title: "Oder Claude fragen"
+    text: "Mit dem Robotelos-MCP-Server verbunden, kann Claude dasselbe in natürlicher Sprache erledigen. Diese Unterhaltung ist eine Illustration; die echten Antworten hängen von Ihrem Setup ab."
+    # role picks the CSS class (you or claude) and is not translated; who is the visible name.
+    messages:
+      - { role: you, who: "Sie", text: "Erstelle für unser Team einen Support-Agent namens support-triage, mit unserem Standardmodell und dem Prompt support. Begrenze ihn auf 20 Schritte." }
+      - { role: claude, who: "Claude", text: "Erledigt. support-triage hat jetzt einen Entwurf mit dem Standardmodell und dem Prompt support, begrenzt auf 20 Schritte. Noch läuft nichts. Soll ich eine Testversion anlegen, die Sie in dev ausprobieren können?" }
+      - { role: you, who: "Sie", text: "Ja, und zeige mir, was sich im Entwurf geändert hat." }
+  - image: /images/create-agent/8-deploy-dev.png
+    title: "Deployen heißt, eine Datei anzuwenden"
+    text: "In dev läuft nichts, bis ein Rollout angewendet wird. Die Console zeigt den Befehl, sodass Console und Kommandozeile konsistent bleiben."
+    box: [313, 308, 990, 50]
+  - kind: file
+    title: "Ein Rollout nennt Agent, Ort und Release"
+    text: "Diese Datei besagt, dass dev Release 1 des Agents betreiben soll. Die Produktion wird auf dieselbe Weise geändert, wartet aber auf Nachweise und eine Freigabe."
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: AgentRollout
+      metadata:
+        agent: support-triage
+        environment: dev
+      spec:
+        version: 1
+    command: "robotelos apply -f rollout-dev.yaml"
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "Nach dem Rollout: läuft und ist gesund"
+    text: "Das Deployments-Board zeigt Release v1 in dev jetzt als synchronisiert und gesund auf seiner Fleet. Die Produktion bleibt nicht deployt, bis Sie es promoten."
+    box: [561, 645, 215, 80]

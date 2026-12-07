@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reader goals on the documentation home. Presentation: layouts/shortcodes/goal-cards.html.
+
+goals:
+  - goal: "試してみたい"
+    title: "お使いのマシンで Robotelos を動かす"
+    text: "マシンを確認し、1 つのコマンドでローカルインスタンスを起動して、約 5 分でエージェントと会話します。"
+    url: "docs/getting-started/quickstart/"
+  - goal: "理解したい"
+    title: "Robotelos とは何か、なぜ存在するのか"
+    text: "行動するエージェントの課題、Robotelos の答え、そして現時点で動くもの。"
+    url: "docs/overview/what-is-robotelos/"
+  - goal: "エージェントを作りたい"
+    title: "最初のエージェントを作る"
+    text: "Web コンソール、robotelos コマンド、または MCP サーバー経由で Claude に頼む方法で。"
+    url: "docs/getting-started/create-your-first-agent/"
+  - goal: "本番で動かしたい"
+    title: "ゲートウェイをデプロイする"
+    text: "要件を確認し、行レベルセキュリティとトークンを備えた PostgreSQL を設定して、複数のレプリカを動かします。"
+    url: "docs/deploy/"
+  - goal: "公開して運用したい"
+    title: "リリース、展開、監視"
+    text: "バージョンを公開し、段階的にリリースし、クラスターのフリートを運用して、トレースを読みます。"
+    url: "docs/operate/"
+  - goal: "設計を学びたい"
+    title: "コンセプト"
+    text: "アーキテクチャ、会話、承認、ゴールと計画、実行モデル。"
+    url: "docs/concepts/"
+  - goal: "正確な答えが必要"
+    title: "リファレンスと仕様"
+    text: "コマンドラインのフラグ、API、設定、プロトコルのルール。"
+    url: "docs/reference/"
+  - goal: "うまく動かない"
+    title: "トラブルシューティング"
+    text: "よくある問題、FAQ、サポートの受け方。"
+    url: "docs/troubleshooting/"

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 文档首页上的读者目标（简体中文）。呈现逻辑：layouts/shortcodes/goal-cards.html。
+
+goals:
+  - goal: "我想试一试"
+    title: "在你的机器上运行 Robotelos"
+    text: "检查你的机器，用一条命令启动本地实例，约五分钟内与智能体对话。"
+    url: "docs/getting-started/quickstart/"
+  - goal: "我想了解它"
+    title: "Robotelos 是什么，为何存在"
+    text: "会行动的智能体带来的问题、Robotelos 的解法，以及目前可用的功能。"
+    url: "docs/overview/what-is-robotelos/"
+  - goal: "我想构建智能体"
+    title: "创建你的第一个智能体"
+    text: "在 Web 控制台中、用 robotelos 命令，或通过 MCP 服务器请 Claude 来完成。"
+    url: "docs/getting-started/create-your-first-agent/"
+  - goal: "我想正式运行它"
+    title: "部署网关"
+    text: "检查要求，配置带行级安全和令牌的 PostgreSQL，并运行多个副本。"
+    url: "docs/deploy/"
+  - goal: "我想发布并运维"
+    title: "发布、上线与观测"
+    text: "发布一个版本，逐步放量，运维多个集群的 Fleet，并查看链路追踪。"
+    url: "docs/operate/"
+  - goal: "我想学习其设计"
+    title: "概念"
+    text: "架构、对话、审批、目标与规划，以及执行模型。"
+    url: "docs/concepts/"
+  - goal: "我需要确切的答案"
+    title: "参考与规范"
+    text: "命令行参数、API、配置和协议规则。"
+    url: "docs/reference/"
+  - goal: "有些地方不工作"
+    title: "故障排查"
+    text: "常见问题、FAQ，以及获取帮助的途径。"
+    url: "docs/troubleshooting/"

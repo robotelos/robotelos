@@ -1,0 +1,242 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Simplified Chinese menus. Same entries as menu.* in hugo.yaml.
+
+main:
+  - identifier: platform
+    name: "平台"
+    url: "/platform/"
+    weight: 10
+  - name: "概览"
+    parent: platform
+    url: "/platform/"
+    pre: "Robotelos 提供什么，以及目前可用的部分"
+    weight: 1
+  - name: "智能体运行时与持久执行"
+    parent: platform
+    url: "/platform/#durable"
+    pre: "比进程更长寿的工作"
+    weight: 2
+  - name: "面向目标的编排"
+    parent: platform
+    url: "/platform/#orchestrate"
+    pre: "从指令到经过验证的结果"
+    weight: 3
+  - name: "实时交互"
+    parent: platform
+    url: "/platform/#connect"
+    pre: "一个对话，所有客户端"
+    weight: 4
+  - name: "控制平面与运行时集群"
+    parent: platform
+    url: "/platform/#fleets"
+    pre: "集中定义，本地协调"
+    weight: 5
+  - name: "架构"
+    parent: platform
+    url: "/platform/#architecture"
+    pre: "平面、边界与可替换的部件"
+    weight: 6
+  - identifier: solutions
+    name: "解决方案"
+    url: "/solutions/"
+    weight: 20
+  - name: "持久 AI 助手"
+    parent: solutions
+    url: "/solutions/persistent-assistants/"
+    pre: "你离开后仍在继续的目标"
+    weight: 1
+  - name: "全渠道客户服务"
+    parent: solutions
+    url: "/solutions/customer-service/"
+    pre: "贯穿聊天、语音和移动端的同一段旅程"
+    weight: 2
+  - name: "语音 AI 与电信"
+    parent: solutions
+    url: "/solutions/voice/"
+    pre: "实时通话，长时间运行的工作"
+    weight: 3
+  - name: "长时间运行的智能体自动化"
+    parent: solutions
+    url: "/solutions/agentic-automation/"
+    pre: "能经受中断的多步骤工作"
+    weight: 4
+  - name: "企业内部智能体平台"
+    parent: solutions
+    url: "/solutions/agent-platforms/"
+    pre: "为每个团队提供同一个底座"
+    weight: 5
+  - identifier: developers
+    name: "开发者"
+    url: "/developers/"
+    weight: 30
+  - name: "快速开始"
+    parent: developers
+    url: "/docs/getting-started/quickstart/"
+    pre: "大约五分钟，跑起一个实例"
+    weight: 1
+  - name: "文档"
+    parent: developers
+    url: "/docs/"
+    pre: "概念、指南与参考"
+    weight: 2
+  - name: "CLI 与 SDK"
+    parent: developers
+    url: "/developers/#sdks"
+    pre: "robotelos CLI 与 MCP 服务器"
+    weight: 3
+  - name: "创建你的第一个智能体"
+    parent: developers
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "控制台、命令行或 Claude"
+    weight: 4
+  - name: "控制台导览"
+    parent: developers
+    url: "/tour/#tour-console"
+    pre: "点击浏览，无需安装"
+    weight: 5
+  - name: "API 与协议参考"
+    parent: developers
+    url: "/docs/specification/"
+    pre: "对话协议与 Control API"
+    weight: 6
+  - name: "部署指南"
+    parent: developers
+    url: "/docs/deploy/"
+    pre: "网关、Fleet 与逐步发布"
+    weight: 7
+  - name: "测试与评估智能体"
+    parent: developers
+    url: "/docs/test/"
+    pre: "场景规格、角色设定与裁决"
+    weight: 8
+  - identifier: ecosystem
+    name: "生态"
+    url: "/ecosystem/"
+    weight: 40
+  - name: "模型与推理"
+    parent: ecosystem
+    url: "/ecosystem/#models"
+    pre: "用你已经在用的模型"
+    weight: 1
+  - name: "智能体与工具协议"
+    parent: ecosystem
+    url: "/ecosystem/#agent-protocols"
+    pre: "目前支持 MCP；A2A 计划中"
+    weight: 2
+  - name: "交互协议"
+    parent: ecosystem
+    url: "/ecosystem/#interaction"
+    pre: "传输、A2UI 与 AG-UI"
+    weight: 3
+  - name: "执行提供方"
+    parent: ecosystem
+    url: "/ecosystem/#execution"
+    pre: "可替换的宿主与沙箱"
+    weight: 4
+  - name: "云原生基础设施"
+    parent: ecosystem
+    url: "/ecosystem/#cloud-native"
+    pre: "PostgreSQL、Kubernetes、OpenTelemetry"
+    weight: 5
+  - name: "集成成熟度"
+    parent: ecosystem
+    url: "/ecosystem/#maturity"
+    pre: "可用、实验性与计划中"
+    weight: 6
+  - identifier: community
+    name: "社区"
+    url: "/community/"
+    weight: 50
+  - name: "贡献指南"
+    parent: community
+    url: "/docs/project/contributing/"
+    pre: "流程、检查与评审"
+    weight: 1
+  - name: "治理"
+    parent: community
+    url: "/community/#governance"
+    pre: "维护者、决策与行为准则"
+    weight: 2
+  - name: "路线图"
+    parent: community
+    url: "/docs/project/roadmap/"
+    pre: "后续计划"
+    weight: 3
+  - name: "工程博客"
+    parent: community
+    url: "/blog/"
+    pre: "Robotelos 为什么存在，以及它如何运作"
+    weight: 4
+  - name: "发布"
+    parent: community
+    url: "/community/#releases"
+    pre: "版本与变更历史"
+    weight: 5
+  - identifier: enterprise
+    name: "企业版"
+    url: "/enterprise/"
+    weight: 60
+  - name: "企业版概览"
+    parent: enterprise
+    url: "/enterprise/"
+    pre: "你的智能体，你的基础设施，你来掌控"
+    weight: 1
+  - name: "分布式部署"
+    parent: enterprise
+    url: "/enterprise/#deployment"
+    pre: "自托管，跨环境"
+    weight: 2
+  - name: "治理与安全"
+    parent: enterprise
+    url: "/enterprise/#governance"
+    pre: "身份、隔离、审批、证据"
+    weight: 3
+  - name: "高级 Fleet 运维"
+    parent: enterprise
+    url: "/enterprise/#fleet-operations"
+    pre: "跨 Fleet 的滚动发布与晋升"
+    weight: 4
+  - name: "支持与设计合作"
+    parent: enterprise
+    url: "/enterprise/#partnership"
+    pre: "与我们一起塑造企业版"
+    weight: 5
+  - identifier: github
+    name: "GitHub"
+    url: "https://github.com/robotelos/robotelos"
+    weight: 40
+    params:
+      github_nav: true
+  - identifier: get-started
+    name: "开始使用"
+    url: "/docs/getting-started/quickstart/"
+    weight: 50
+    params:
+      cta: true
+resources:
+  - name: "文档"
+    url: "/docs/"
+    pre: "侧边栏参考、快速开始、概念、指南"
+    weight: 1
+  - name: "规范"
+    url: "/docs/specification/"
+    pre: "协议、传输、安全、一致性"
+    weight: 2
+  - name: "创建你的第一个智能体"
+    url: "/docs/getting-started/create-your-first-agent/"
+    pre: "控制台、命令行或 Claude"
+    weight: 3
+  - name: "产品地图（文档）"
+    url: "/docs/overview/surfaces/"
+    pre: "对比表与架构适配"
+    weight: 4
+  - name: "贡献指南"
+    url: "/docs/project/contributing/"
+    pre: "make check、钩子与评审"
+    weight: 5
+  - name: "GitHub 仓库"
+    url: "https://github.com/robotelos/robotelos"
+    pre: "源代码、Issue 与讨论"
+    weight: 6

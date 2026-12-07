@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Platform page copy. Presentation: layouts/partials/platform/sections.html.
+
+hero:
+  eyebrow: "プラットフォーム"
+  title: "永続的でつながるエージェントのための分散インフラ"
+  lead: "Robotelos は、アプリケーション、プロトコル、環境をまたいで AI エージェントを構築、実行、接続、運用するためのインフラです。"
+
+overview:
+  title: "Robotelos が提供するもの"
+  lead: "エージェントアプリケーションが自前で作り直しがちな 4 つの責務を、明確な境界を持つひとつのオープンなプラットフォームにまとめました。"
+  points:
+    - { title: "永続的な実行", text: "受け付けた作業は、実行の前に記録され、再起動後に再開します。", url: "#durable" }
+    - { title: "ゴール指向のオーケストレーション", text: "モデルが提案し、コードが検証、スケジュール、確認します。", url: "#orchestrate" }
+    - { title: "リアルタイムのやり取り", text: "ひとつの会話を、すべてのクライアントがたどり、どの時点からでも再開できます。", url: "#connect" }
+    - { title: "コントロールプレーンとフリート", text: "一元的に定義し、あらゆるクラスター、エッジまで実行します。", url: "#fleets" }
+  maturity_title: "現時点で利用できるもの"
+  maturity_lead: "Robotelos は急速に進化しています。今すぐ使えるもの、試せるもの、次に来るものをまとめました。"
+
+sections:
+  - id: durable
+    kicker: "エージェントランタイムと永続的な実行"
+    title: "エージェントは、プロセスより長く生きるべきです。"
+    lead: "エンジンは、エージェントの論理的な実行と、たまたまそれを動かしているプロセスを切り離します。"
+    story: "レストランの返答が届きません。テーブルは不明のままなので、Robotelos は 2 つ目を予約せず、レストランに問い合わせます。"
+    points:
+      - { lead: "所有者は一度に 1 つ。", text: "ワーカーは実行のリースを保持します。フェンスにより、新しいワーカーが引き継いだ後に古いワーカーがコミットすることはありません。" }
+      - { lead: "送る前に書き留める。", text: "外部へのすべての呼び出しは、まず記録され、認可されます。キーは再試行しても変わりません。" }
+      - { lead: "失敗ではなく、不明。", text: "呼び出しの途中でワーカーが落ちた場合、結果は不明と記録されます。後任がプロバイダーに何が起きたかを問い合わせます。" }
+      - { lead: "待つことも仕事。", text: "承認や回答は記録され、再起動を乗り越え、ワーカーを占有しません。" }
+    caveat: "永続性は受け付けた作業を生かし続けますが、間違った計画を正しくすることはできません。プロバイダーがキーを認識できれば、同じリクエストを繰り返しても安全です。認識できない場合、Robotelos はプロバイダーに確認します。"
+    maturity: [durable-engine, durable-conversations]
+    illustration: "durable-execution"
+    alt: "ワーカーが失敗し、古いワーカーがフェンスされ、後任のワーカーが記録済みのオペレーションから再開する"
+    links:
+      - { label: "実行モデル", url: "docs/concepts/execution-model/" }
+      - { label: "コマンドと受領確認", url: "docs/concepts/commands-and-receipts/" }
+  - id: orchestrate
+    kicker: "ゴール指向のオーケストレーション"
+    title: "指示から成果へ。"
+    lead: "知性が必要なところには AI を。判断を決定的に下せるところにはソフトウェアを。"
+    story: "「アンナと夕食」は、テーブルを探す、タクシーを呼ぶ、アンナに知らせる、というタスクを持つゴールになります。モデルが計画を提案し、コードが検証し、Behavior Tree が実行します。"
+    points:
+      - { lead: "Goal Manager。", text: "各ゴールを記憶し、達成されたかを確認して、待機、継続、停止を判断します。" }
+      - { lead: "Task Planner。", text: "モデルが決まった形式で計画を提案します。計画になる前に、コードが日付や値をあなたのリクエストと照らして検証します。" }
+      - { lead: "Behavior Tree。", text: "記録済みの結果だけをもとに、今どのステップを実行し、どれを待たせるかを決めます。" }
+      - { lead: "未解決の質問。", text: "承認や不足している入力は、特定のアクションに結びつけられ、期限が切れます。" }
+    caveat: "現在の計画は小さく、最大 3 ステップです。次は、同じ保護を備えた ReAct 戦略で、同じ作業で両方を比べられるようにします。"
+    maturity: [goal-orchestration, react-strategy, capability-resources]
+    illustration: "goal-orchestration"
+    alt: "ユーザーの意図が、ゴール、検証済みの計画、承認されたアクション、確認された成果になる"
+    links:
+      - { label: "ゴールと計画", url: "docs/concepts/goals-and-planning/" }
+      - { label: "承認", url: "docs/concepts/approvals/" }
+  - id: connect
+    kicker: "リアルタイムのやり取り"
+    title: "ひとつの会話。接続されたすべてのクライアント。"
+    lead: "クライアントの画面は共有された状態の投影であり、独立した権威になることはありません。"
+    story: "ノート PC で始め、スマートフォンで承認し、ウォッチでちらりと確認します。すべてのクライアントが各イベントを同時に受け取り、同じ状態を表示します。"
+    points:
+      - { lead: "ひとつのプロトコル、3 つのトランスポート。", text: "Server-Sent Events 付きの HTTP、WebSocket、gRPC が同じメッセージを運び、ひとつのエンドツーエンドのテストスイートで検証されます。" }
+      - { lead: "番号付きのストリーム。", text: "再接続したクライアントは中断した場所から続けるか、新しいスナップショットを取得します。" }
+      - { lead: "再送しても安全。", text: "すべてのコマンドには ID があり、受領確認が返るので、接続が切れた後に再送しても問題ありません。" }
+      - { lead: "カードとしての承認。", text: "インタラクティブな A2UI カード。有効と認められるのは最初の回答だけで、古い回答は拒否されます。" }
+    caveat: "次は、プロトコル上のリアルタイム音声と動画、そして A2A と AG-UI のアダプターです。"
+    maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
+    illustration: "multi-client-sync"
+    alt: "Web、モバイル、音声のクライアントが、権威ある 1 本の会話ストリームをたどる"
+    links:
+      - { label: "会話", url: "docs/concepts/conversations/" }
+      - { label: "マルチクライアント", url: "docs/concepts/multi-client/" }
+      - { label: "仕様", url: "docs/specification/" }
+  - id: fleets
+    kicker: "コントロールプレーンとフリート、エッジまで"
+    title: "一元的に定義し、エッジで実行する。"
+    lead: "ひとつのコントロールプレーンが、何を動かすかを決めます。各フリートは、あなたが選ぶクラスター(クラウドのリージョン、データセンター、ファイアウォールの内側の拠点)で、独自のランタイム、データベース、Fleet Agent を持ちます。"
+    story: "同じエージェントのバージョンが、クラウドのリージョンと工場のエッジ拠点に届きます。エッジは接続を失っても動き続け、その後最新バージョンを取得して追いつきます。"
+    points:
+      - { lead: "会話はローカルに。", text: "ゲートウェイ、エンジン、データベースは、それが支える人やシステムの近くで動きます。コントロールプレーンに届くのは管理用のトラフィックだけです。" }
+      - { lead: "フリートが取得する。", text: "Fleet Agent は外向きにしか接続しないので、ファイアウォールの内側でも動きます。コントロールプレーンはフリートの認証情報を保持しません。まず gRPC、プロキシが遮る場合は通常の HTTP。" }
+      - { lead: "オフラインは日常。", text: "接続が切れても、フリートはそのリリースで動き続けます。接続が戻ると、エージェントが追いつきます。パーティション、不安定な回線、強制終了した Pod でテスト済みです。" }
+      - { lead: "検証済みのバージョン。", text: "バージョンは固定され、適用前に各フリートが確認するダイジェストで識別されます。robotelos apply -f は繰り返しても安全です。ロールアウトは一括、カナリア、ブルーグリーンで展開されます。" }
+      - { lead: "ひとつのチャート。", text: "1 つの Helm チャートで Fleet Agent とランタイムオペレーターをインストールします。ランタイムプールは共有され、エージェントごとのワークロードはありません。" }
+    caveat: "フリートは現在 Kubernetes 上で動きます。ロールアウトは各フリートのリリースストアに届きます。次は、ゲートウェイとエンジンがリリース済みのバージョンを直接提供します。"
+    maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
+    illustration: "distributed-fleets"
+    alt: "コントロールプレーンと、複数のクラスターにある Fleet Agent とランタイム"
+    links:
+      - { label: "フリート同期のしくみ", url: "docs/concepts/fleets/how-it-works/" }
+      - { label: "トランスポート", url: "docs/concepts/fleets/transports/" }
+      - { label: "フリートを運用する", url: "docs/operate/operate-fleets/" }
+
+architecture:
+  title: "アーキテクチャ"
+  lead: "2 つのプレーン、別々のデータベース、あらゆる境界で交換できる部品。"
+  points:
+    - { title: "コントロールプレーン", text: "エージェント、バージョン、ロールアウト、モデル、プロンプト、スキル、MCP サーバーのための Control API。専用の PostgreSQL データベースを持ちます。Web コンソール、CLI、MCP サーバーから利用します。" }
+    - { title: "データプレーン", text: "会話のためのゲートウェイロールと、実行のためのエンジンロールを持つ 1 つのバイナリ。専用のデータベースをレプリカで共有します。" }
+    - { title: "Fleet Agent", text: "望ましい状態を取得することで、各データプレーンをコントロールプレーンにつなぐ、小さな管理プロセス。" }
+    - { title: "交換できる境界", text: "モデル、プロバイダー、ホスト、トランスポートはそれぞれ小さなインターフェースの背後にあり、ほかに手を入れずに入れ替えられます。" }
+  ownership: "Robotelos が所有するのは、ゴール、実行とその試行、認可、外部へのアクション、そしてお客様に見える結果です。ホストプロセスは作業が動く場所であって、作業を識別するものではありません。"
+  links:
+    - { label: "アーキテクチャのコンセプト", url: "docs/concepts/architecture/" }
+    - { label: "デプロイガイド", url: "docs/deploy/" }
+  cta: { label: "アーキテクチャのドキュメントを読む", url: "docs/concepts/architecture/" }
+
+# Labels around the copy above (navigation, buttons, headings of the fixed bands).
+labels:
+  nav_aria: "プラットフォームのセクション"
+  nav_title: "プラットフォーム"
+  nav:
+    - { id: overview, label: "概要" }
+    - { id: durable, label: "永続的な実行" }
+    - { id: orchestrate, label: "オーケストレーション" }
+    - { id: connect, label: "やり取り" }
+    - { id: fleets, label: "フリート" }
+    - { id: architecture, label: "アーキテクチャ" }
+    - { id: maturity, label: "ステータス" }
+  overview_kicker: "概要"
+  learn_more: "詳しく見る →"
+  story_tag: "ディナーのストーリーでは"
+  architecture_kicker: "アーキテクチャ"
+  architecture_alt: "環境をまたぐ、コントロールプレーン、Fleet Agent、ゲートウェイ、エンジン"
+  deploy_cta: { label: "デプロイガイド", url: "docs/deploy/" }
+  tour_cta: { label: "インタラクティブツアー", url: "tour/" }
+  status_kicker: "ステータス"
+  status_links:
+    - { label: "今できること", url: "docs/overview/status/" }
+    - { label: "ロードマップ", url: "docs/project/roadmap/" }

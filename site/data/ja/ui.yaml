@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interface copy shared by several pages: navigation, the homepage jump bar, step rails, the 404 page,
+# the documentation page helpers and the text that home-scroll.js writes into the page.
+# English is the source. A translation is a copy of this file at data/<lang>/ui.yaml with the values translated.
+# Words in {braces} are placeholders and must stay.
+
+common:
+  github: "GitHub"
+  github_aria: "GitHub 上の Robotelos"
+
+jump:
+  aria: "このページの内容"
+  label: "このページの内容"
+  links:
+    - { anchor: "why-robotelos", label: "Robotelos とは" }
+    - { anchor: "how-it-thinks", label: "考え方" }
+    - { anchor: "platform", label: "プラットフォーム" }
+    - { anchor: "demo", label: "デモ" }
+    - { anchor: "developers-home", label: "開発者向け" }
+
+steps:
+  learn_more: "詳しく見る"
+  learn_more_about: "{verb}について"
+
+maturity_table:
+  capability: "機能"
+  status: "ステータス"
+  meaning: "現時点での意味"
+
+docs:
+  status_link: "現時点で動くもの"
+  ai:
+    aria: "このページについて AI に質問する"
+    label: "このページについて質問"
+    prompt: "{url} を見ています。\n\nこのページの内容を説明し、私の質問に答えてください。"
+    chatgpt: "ChatGPT"
+    claude: "Claude"
+    chatgpt_aria: "このページについて ChatGPT に質問する"
+    claude_aria: "このページについて Claude に質問する"
+
+not_found:
+  eyebrow: "404 · ページが見つかりません"
+  title: "このページは見つかりません。"
+  lead: "リンクが古いか、ページが移動した可能性があります。次のいずれかからやり直してください。"
+  home: "ホーム"
+  docs: "ドキュメント"
+  report: "リンク切れを報告する"
+
+# Written into the homepage as JSON for assets/js/home-scroll.js. The script keeps English fallbacks.
+js:
+  previous: "前へ"
+  next: "次へ"
+  play: "再生"
+  pause: "一時停止"
+  replay: "もう一度再生"
+  playback: "{label}の再生"
+  platform: "プラットフォーム"
+  three_layers: "3 つのレイヤー"
+  step: "ステップ {n}"
+  layer: "レイヤー {n}"
