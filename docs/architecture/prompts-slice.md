@@ -1,6 +1,6 @@
 # Prompts slice (on the control plane)
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Prompts` (`prompts.proto`), package `runtime/internal/controlplane/prompts`. The body was not re-checked claim by claim. Path pinned by `prompts.proto`.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Prompts` (`prompts.proto`), package `runtime/controlplane/internal/prompts`. The body was not re-checked claim by claim. Path pinned by `prompts.proto`.
 
 Second management slice of the web UI, built on the control plane's tables and on `core` (step 3 of
 [web-slices-on-control-plane.md](web-slices-on-control-plane.md)), after [Models](models-slice.md). The first version (PR 26 on the old line)
@@ -37,7 +37,7 @@ and `prompt_versions(id, prompt_id, account_id, version, content, args jsonb, me
   A paused update, a paused delete and a forced update are each tested against a writer that stored a version meanwhile; removing the lock makes four of those tests fail.
   **Because a rename is no version, it does not move the lock number: two concurrent renames built on the same version are last-write-wins** (both succeed, the later name stands), as for models. A rename built on a version the template has left is still refused, because the lock number has moved.
 - **Type.** `completion` (default), `chat` or `personality`. A personality keeps its type; an update that names no type keeps the stored one.
-- **Output contract.** `output_mode` (`text`, `object`, `array`, `enum`), `output_schema`, `output_enum_values`, `output_strict`, checked on save by `runtime/internal/promptcontract` (ported unchanged, with its 21 tests).
+- **Output contract.** `output_mode` (`text`, `object`, `array`, `enum`), `output_schema`, `output_enum_values`, `output_strict`, checked on save by `runtime/controlplane/internal/promptcontract` (ported unchanged, with its 21 tests).
   A contract no answer can satisfy is refused with `INVALID_ARGUMENT` and the nodes named in `BadRequest.field_violations` (`spec.output_schema/properties/n`); an advisory one with unbuildable parts is saved, with warnings. An update that names no contract keeps the stored one (this lives in `promptpatch`, used by the MCP tool and the CLI, which read the prompt first).
   A stored advisory contract with a keyword the check reads as malformed does not block a content-only edit.
 - **Scope.** `team` or `personal`. A personal prompt, and with it every one of its versions, is seen and changed by its owner only; **the database decides** (policies on `prompts`, and on `prompt_versions` through the visible prompt), so the account owner is no exception and a fixture, a script or a later service cannot bypass it.
@@ -54,10 +54,12 @@ and `prompt_versions(id, prompt_id, account_id, version, content, args jsonb, me
 
 ## MCP and CLI
 
-Seven tools (`list_prompts`, `get_prompt`, `list_prompt_versions`, `create_prompt`, `update_prompt`, `duplicate_prompt`, `delete_prompt`) and seven commands (`robotelos prompt list|show|versions|create|update|duplicate|delete`). `update` and `delete` read the prompt first and build the change on that version unless
+Seven tools (`list_prompts`, `get_prompt`, `list_prompt_versions`, `create_prompt`, `update_prompt`, `duplicate_prompt`, `delete_prompt`) and, in the CLI, `robotelos prompt list|show|versions|duplicate|delete` plus `robotelos apply -f prompt.yaml` for create and update (`prompt create` and `prompt update` were removed in issue #184). `delete` reads the prompt first and builds the change on that version unless
 `expected_version` (`--expected-version`) or `force` (`--force`) is given. Prompts have no credential, and a test walks the input schemas of the tools for anything that looks like one.
 
-TARGET (2026-11-26, not built): `Prompt` becomes an `apply` kind that replaces `prompt create` and `prompt update`, and renaming, described in this document, goes (names become immutable); see [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md).
+`apply -f` (2026-12-06, issue #184, MA-DECL-02): a file `apiVersion: robotelos.io/v1`, `kind: Prompt`, `metadata: {name, scope (team or personal, optional), generation (optional)}` and a `spec` with camelCase keys (`description`, `type`, `content`, `args`, `messages`, `features`, `outputMode`, `outputSchema`, `outputEnum`, `outputExamples`, `outputStrict`). The prompt is found by its exact name, matched in the CLI over `ListPrompts` (the list matches by substring). Found in both scopes and the file names no scope: refused, set `metadata.scope`. With a scope, the other scope's prompt of the same name is a separate prompt. A stored prompt is never moved between scopes. The file wins: everything the file leaves out takes the default of a new prompt. `metadata.generation`, when set, must equal the stored version, else nothing is written. The output is one line: `prompt/NAME created version N`, `prompt/NAME unchanged version N`, or `prompt/NAME changed: was version N (updated_at T), now version M`, followed by `warning:` lines of the contract check. This is verified by reading `runtime/app/cli/promptapply.go`, not by a test run for this document.
+
+**Known gap until MA-DECL-22:** the CLI cannot rename a prompt. `apply` finds the prompt by name and never sends a new name, and `prompt update --name` is gone. The API still allows a rename (`PUT` with a new `name` in the spec); names become immutable in the TARGET of [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md), which removes the rename from the API as well.
 
 ## Decided by the owner (2026-11-18)
 
@@ -83,7 +85,7 @@ take version (default `version desc`). The filters `query`, `scope` and `prompt_
 
 ## Verification
 
-`go test -tags=integration ./runtime/internal/controlplane/{prompts,platformapi,agents,server} ./runtime/cmd/robotelos ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/prompts.test.sql` (87).
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{prompts,server} ./runtime/cmd/robotelos ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/prompts.test.sql` (87).
 
 ## The pages (done 2026-11-24)
 

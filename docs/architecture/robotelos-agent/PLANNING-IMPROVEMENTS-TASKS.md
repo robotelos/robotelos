@@ -172,7 +172,7 @@ Question numbers refer to the design, section 9.
 - [ ] **15a. The agent spec carries the list** (ADR 0019 stage 1, authoring): `api/proto/robotelos/controlplane/v1/platform.proto` (a field on the agent spec; `make generate`), `ri/controlplane/agents/agents.go`, `ri/controlplane/platformapi/agents.go`. Needs: **A19**. A list that changes makes a new agent version; a save without a change makes none.
   - [ ] red (first failing test) `TestAReactSpecThatNamesCapabilitiesIsRefused` (`ri/controlplane/agents/rules_test.go`); then `TestTheCapabilityListSurvivesTheControlApiRoundTrip` (integration, `platformapi`), `TestSavingTheSameCapabilityListCreatesNoVersion`
   - [ ] telemetry: none
-  - [ ] green; `go test -tags=integration ./runtime/internal/controlplane/agents/ ./runtime/internal/controlplane/platformapi/ -count=1`; gate, headers, review, commit
+  - [ ] green; `go test -tags=integration ./runtime/controlplane/agents/ ./runtime/controlplane/platformapi/ -count=1`; gate, headers, review, commit
   - Acceptance: the list is stored per agent version; `react` plus a list is a validation error that names the field.
 - [ ] **15b. Manifest key and MCP tool input**: `runtime/cmd/robotelos/platformcmds.go`, `ri/mcpapi/agents.go`. Needs: 15a. The same files get the `strategy` key from story MA-PARITY-01 of [ROBOTELOS-AGENT-TASKS.md](ROBOTELOS-AGENT-TASKS.md): agree the order.
   - [ ] red (first failing test) `TestTheManifestCarriesTheCapabilityList` (`runtime/cmd/robotelos/platformcmds_test.go`); then `TestTheMCPAgentToolCarriesTheCapabilityList` (`ri/mcpapi/mcpapi_agents_test.go`); extend the existing parity maps
@@ -180,7 +180,7 @@ Question numbers refer to the design, section 9.
   - Acceptance: CLI, MCP tool and Control API accept the same list.
 - [ ] **15c. The compiled release holds the list**: `ri/controlplane/releases/compile.go` (and `SchemaVersion` if A19 says a top-level key), `fleet/types.go` (the schema version it knows), `ri/controlplane/releases/compile_test.go`. Needs: 15a, 15. Readers first: every reader of a release must accept the new schema before the compiler writes it.
   - [ ] red (first failing test) `TestCompileCarriesTheCapabilityListOfAGoalTaskAgent`; then `TestAReactReleaseHasNoCapabilityList`, `TestTheCapabilityListIsPartOfTheDigest`
-  - [ ] telemetry: none; `go test ./runtime/internal/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; gate, headers, review, commit
+  - [ ] telemetry: none; `go test ./runtime/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; gate, headers, review, commit
   - Acceptance: old releases keep their digest and their behaviour.
 - [ ] **15d. An unknown capability id is `Blocked`** (ADR 0019 decision 2): `fleet/agent.go`, `fleet/agent_test.go`, `operator/cmd/fleet-agent/main.go`, `ri/dataplane/configprovider/engine.go`. Needs: 15c, **A19-B**.
   - [ ] red (first failing test) `TestAReleaseThatNamesAnUnknownCapabilityIsBlocked` (`fleet`); then `TestTheEngineAdmitterRefusesAnUnknownCapabilityId` (`ri/dataplane/configprovider`)
@@ -279,7 +279,7 @@ Next after stage 1 (tasks 14, 15, 15a to 15d) and before any Wasm work and befor
 - [ ] **S2-2. The release holds contract and implementation**: `ri/controlplane/releases/compile.go`, `compile_test.go`, `fleet/types.go`, `ri/dataplane/configprovider/config.go`. Needs: S2-1, S2-4.
   - [ ] red (first failing test) `TestCompileWritesTheCapabilitiesWithContractAndImplementation`; then `TestACompilerRefusesARetrySafeCapabilityOnAToolThatIsNotReadOnly`
   - [ ] telemetry: none (compile)
-  - [ ] verify: `go test ./runtime/internal/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; acceptance: schema bump, readers first; no secret in the artifact.
+  - [ ] verify: `go test ./runtime/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; acceptance: schema bump, readers first; no secret in the artifact.
 - [ ] **S2-3. The engine builds a run's catalog from the pinned release**: `ri/engine/types.go`, `ri/engine/planning.go`, `ri/dataplane/configprovider/engine.go`, `ri/dataplane/engine_role.go`. Needs: S2-2.
   - [ ] red (first failing test) `TestARunPlansWithACapabilityThatExistsOnlyInItsRelease`; then `TestAnUnknownImplementationTypeIsBlocked`, `TestTheRegistryRefusesACapabilityIdThatIsAReactKey` (ADR 0020 decision 10)
   - [ ] telemetry: none new

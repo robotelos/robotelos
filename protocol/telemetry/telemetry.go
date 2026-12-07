@@ -95,6 +95,7 @@ type Metrics struct {
 
 	JournalEvents   metric.Int64Counter
 	StreamFrames    metric.Int64Counter
+	EphemeralDrops  metric.Int64Counter
 	DeliveryLag     metric.Float64Histogram
 	Resnapshots     metric.Int64Counter
 	SessionsDrained metric.Int64Counter
@@ -194,6 +195,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 
 	m.JournalEvents = i64c("robotelos.journal.events", "{event}", "Events appended to journals")
 	m.StreamFrames = i64c("robotelos.stream.frames", "{frame}", "Frames pushed to streams")
+	m.EphemeralDrops = i64c("robotelos.ephemeral.drops", "{frame}", "Ephemeral frames dropped before local admission")
 	m.DeliveryLag = f64h("robotelos.stream.delivery.lag", "Time from an event's creation to its push on a stream")
 	m.Resnapshots = i64c("robotelos.stream.resnapshots", "{resnapshot}", "Streams told to take a new snapshot")
 	m.SessionsDrained = i64c("robotelos.sessions.drained", "{session}", "Sessions ended by a drain")

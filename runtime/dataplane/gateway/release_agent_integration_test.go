@@ -23,10 +23,10 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/releasestore"
+	cpmodels "github.com/robotelos/robotelos/runtime/controlplane/models"
+	"github.com/robotelos/robotelos/runtime/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	cpmodels "github.com/robotelos/robotelos/runtime/internal/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

@@ -2,7 +2,7 @@
 
 > Status: TARGET | 2026-11-25 | Built: the resource model, the manifests, the CLI commands, the receipt and the rollout path (every statement tagged VERIFIED was read in the code at commit `e286e104`; nothing was executed). Not built: everything tagged TARGET, PROPOSED or OPEN, listed in section 10.
 
-Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/internal/controlplane/agents`, `runtime/internal/controlplane/releases`, `runtime/internal/mcpapi`, `runtime/dataplane/capabilities`, `fleet`.
+Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/controlplane/agents`, `runtime/controlplane/releases`, `runtime/internal/mcpapi`, `runtime/dataplane/capabilities`, `fleet`.
 
 The file keeps its old name (`ROBOTELOS-AGENT-SDK-DESIGN.md`) because other documents link to it. It is not the design of a code library. It describes how a developer defines an agent, publishes it and rolls it out through the Control Plane, and what the two execution strategies need from that definition. The Go packages that are called SDK are listed in [`../sdk-strategy.md`](../sdk-strategy.md).
 
@@ -19,9 +19,9 @@ Decisions are not restated here. They are in the ADRs under `docs/adr/` (new num
 
 1. The protobuf files under `api/proto/robotelos/controlplane/v1` are the contract. This document explains them and never overrides them. VERIFIED: the services are `Agents`, `Deployments`, `AgentRollouts`, `Promotions`, `Permissions`, `Audit`, `FleetEvents`, `AccountFleets`, `Fleets` (`platform.proto`), `Models` (`models.proto`), `Prompts` (`prompts.proto`), `Skills` (`skills.proto`), `McpServers` (`mcp_servers.proto`), `Accounts`, `Channels`, `Personas`, `MockUsers`, `VoiceCatalog`, `PlatformAdmin`.
 2. Every dependency of an agent is a versioned resource of the account and is pinned by the **id of a version**, not by a name and a number. All ids are UUIDs. VERIFIED: `AgentSpec` (`platform.proto:238-276`), tables in `db/control/migrations/20261117100001_control_plane_resources.sql`.
-3. A published version is immutable and compiles to one content-addressed release. The release is the same artifact in every environment. What differs per environment (the address and the credential reference of an MCP server) is pinned by the rollout generation, not by the release. VERIFIED: `releases.Compile` and the `ServerRef` comment (`runtime/internal/controlplane/releases/compile.go:136-146, 165-193`), `agent_rollout_connections` (`db/control/migrations/20261118380000_deployment_connections.sql`).
-4. No request and no release carries a credential value. A model and an MCP binding carry a reference (`secret://models/<id>`, `secret://mcp-bindings/<id>`); the value is written at the credential intake. VERIFIED: `runtime/internal/controlplane/models/spec.go:57-65`, `runtime/internal/controlplane/mcpservers/spec.go:45`, `ErrSecretInRelease` in `compile.go:29-31`.
-5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/cmd/robotelos/platformcmds.go:60-166`) and `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
+3. A published version is immutable and compiles to one content-addressed release. The release is the same artifact in every environment. What differs per environment (the address and the credential reference of an MCP server) is pinned by the rollout generation, not by the release. VERIFIED: `releases.Compile` and the `ServerRef` comment (`runtime/controlplane/releases/compile.go:136-146, 165-193`), `agent_rollout_connections` (`db/control/migrations/20261118380000_deployment_connections.sql`).
+4. No request and no release carries a credential value. A model and an MCP binding carry a reference (`secret://models/<id>`, `secret://mcp-bindings/<id>`); the value is written at the credential intake. VERIFIED: `runtime/controlplane/models/spec.go:57-65`, `runtime/controlplane/internal/mcpservers/spec.go:45`, `ErrSecretInRelease` in `compile.go:29-31`.
+5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/app/cli/platformcmds.go`, line numbers not re-read) and `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
 6. The execution strategy is one scalar value per agent version: `goal_task` or `react` (ADR 0020). The two strategies are separate and are kept comparable on the same tasks. `react` uses Skills and MCP tools only. `goal_task` uses the Goal Manager, the Task Planner and the Behavior Tree with semantic capabilities.
 
 ## 2. Resource model
@@ -52,7 +52,7 @@ VERIFIED (`platform.proto:298-315`, `346-366`; `agents` table).
 
 - `name`: lower case letters, digits and single hyphens, 1 to 64 characters, unique in the account. There is no display name; `description` (up to 2000 characters) and `category` (up to 64) are the descriptive fields.
 - `scope`: `team` (default) or `personal`, fixed at creation (`robotelos_agent_scope_guard`, `db/control/migrations/20261118370000_agents.sql`). A personal agent has an `owner_user_id`. A team agent pins team prompts; a personal agent pins team prompts or its owner's own (`platform.proto:240-241`).
-- A personal agent can be rolled out; the rollout then admits only the owner's subject (`runtime/internal/controlplane/deploy/deploy.go:287-291`, column `agent_rollouts.allowed_subject`, `fleet.Item.AllowedSubject`). The comment at `platform.proto:311` ("is never deployed") is stale.
+- A personal agent can be rolled out; the rollout then admits only the owner's subject (`runtime/controlplane/deploy/deploy.go:287-291`, column `agent_rollouts.allowed_subject`, `fleet.Item.AllowedSubject`). The comment at `platform.proto:311` ("is never deployed") is stale.
 - `version`: the lock of the record for `UpdateAgent` and `DeleteAgent`. It is not a release number.
 
 ### 3.2 Visibility
@@ -106,7 +106,7 @@ The release does **not** hold an environment, an address, a credential, a policy
 
 ## 4. API operations for authoring
 
-VERIFIED (`platform.proto`, `runtime/internal/controlplane/agents/agents.go:223-333`).
+VERIFIED (`platform.proto`, `runtime/controlplane/agents/agents.go:223-333`).
 
 ```text
 Agents.CreateAgent(account_id, name, description, spec, category, scope, command_id)
@@ -124,7 +124,7 @@ Agents.UpdateAgent / DuplicateAgent / DeleteAgent
 - VERIFIED (2026-11-26): the MCP tool `create_agent` takes an optional `command_id` and forwards it as given; it never makes one up, so only a caller that sends the same one again gets an idempotent retry (`runtime/internal/mcpapi/agents.go`; MA-PARITY-01).
 - The CLI sends none and will not: `robotelos apply` is idempotent by name (it reads the agent, then creates or updates).
 
-**Errors.** VERIFIED: a stale lock is `ABORTED` with `ErrorInfo {reason: VERSION_CONFLICT, domain: robotelos.controlplane.v1}` (`runtime/internal/controlplane/platformapi/platformapi.go:287-296`). OPEN: a complete list of stable error reasons (invalid reference, missing permission, payload conflict) is not written down anywhere; this document does not claim one.
+**Errors.** VERIFIED: a stale lock is `ABORTED` with `ErrorInfo {reason: VERSION_CONFLICT, domain: robotelos.controlplane.v1}` (`runtime/controlplane/platformapi/platformapi.go:287-296`). OPEN: a complete list of stable error reasons (invalid reference, missing permission, payload conflict) is not written down anywhere; this document does not claim one.
 
 **Scope of references.** A version, a server or a tool of another account is refused as one that does not exist (`docs/architecture/agents-slice.md`; not rechecked in code for this document).
 
@@ -252,7 +252,7 @@ TARGET: design agreed by the owner on 2026-11-26. **Nothing in this subsection i
 
 The per-type `create` and `update` commands are removed. A command is removed **only once the apply kind that replaces it exists**. `agent update` goes too (DO14, decided 2026-11-26), once what it still does besides renaming has its replacement. Replaced commands get no aliases (DO9). `archive` stays an action, and `duplicate` (clone) stays.
 
-**Round-trip limits (2026-11-26).** `AgentRelease` and `Evaluation` are read-only in round-trip (DO10). `generation` appears in `get` output only in `status`; the existing input precondition `metadata.generation` of today's apply stays; labels and annotations come later (DO11, DO2). Strategy gets a manifest key. Guardrails (stored, enforced nowhere, no plan) stay out of the file: export fails if any are stored, and apply keeps the stored ones (DO12). A rollout with a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request (DO17). An apply that overwrites reports who wrote the overwritten state, when, and through which surface (UI, CLI, MCP or API); the surface is not stored today (MA-DECL-34). Creating an `McpServer` still requires a binding, which apply sends in the same call; a server has one transport, and the `init` template writes `streamable_http` (DO4).
+**Round-trip limits (2026-11-26).** `AgentRelease` and `Evaluation` are read-only in round-trip (DO10). `generation` appears in `get` output only in `status`; the existing input precondition `metadata.generation` of today's apply stays; labels and annotations come later (DO11, DO2). Strategy gets a manifest key. Guardrails (stored, enforced nowhere, no plan) stay out of the file: export fails if any are stored, and apply keeps the stored ones (DO12). A rollout with a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request (DO17). An apply that overwrites reports who wrote the overwritten state, when, and through which surface (UI, CLI, MCP or API); the surface is not stored today (MA-DECL-34). Creating an `McpServer` still requires a binding, which apply sends in the same call; a server has one transport, and the `init` template writes `streamable_http` (DO4; correction 2026-12-06: an empty `transport` means `sse` and both `sse` and `streamable_http` are valid, so apply compares the normalised value). Built as a safe subset for `McpServer` (issue #190): apply never changes how an existing connection is reached (see ADR 0032).
 
 **Noted gap, outside this design:** `Evaluation` `passed` is a manual claim; nothing links test runs to it.
 
@@ -297,9 +297,9 @@ status:
 4. **Names without scope (D4, DO6)** resolve if the name is unique across the visible scopes; otherwise apply fails and asks for the scope.
 5. **Connections (D5).** A changed MCP URL or credential gets its own gradual rollout on the connection, with versioned credentials; tool changes still go through a server version and an agent rollout. Direction only: [ADR 0032](../../adr/0032-connection-rollout-and-versioned-credentials.md). Supersedes DO3; DO4 is decided separately (below).
 6. **Names are immutable (D6, DO7, DO14),** as in Kubernetes. No rename in CLI, API or UI. `title` is freely editable on every resource; today only the MCP server contract has one (VERIFIED: `title` appears in `controlplane/v1` only in `mcp_servers.proto`). The UI shows the title, or the name if the title is empty. To rename, clone under a new name and re-point the dependents; users must see where a resource is used. Clone (duplicate) stays; `Model`, `McpServer` and `Channel` have none today (VERIFIED: duplicate RPCs exist for agents, prompts, skills, personas and mock users). `agent update` goes.
-7. **Archived resources (D7, DO8).** A reference to an archived resource fails on every agent write (apply, UI, API, MCP), also for one the draft already holds. Publishing (creating an `AgentRelease`) is refused too; cloning is allowed, and the clone must name the archived references. Running rollouts are not affected. This changes today's behaviour: a held pin is kept (`runtime/internal/controlplane/agents/pins.go`). Only `Model` and `McpServer` can be archived today.
+7. **Archived resources (D7, DO8).** A reference to an archived resource fails on every agent write (apply, UI, API, MCP), also for one the draft already holds. Publishing (creating an `AgentRelease`) is refused too; cloning is allowed, and the clone must name the archived references. Running rollouts are not affected. This changes today's behaviour: a held pin is kept (`runtime/controlplane/agents/pins.go`). Only `Model` and `McpServer` can be archived today.
 8. **Version purge (D8, D10).** A housekeeping job purges old versions that are unused and whose last use is older than a configurable interval: [ADR 0031](../../adr/0031-version-retention-and-purge.md), decided in its points 1 to 8.
-9. **Changed in the UI since (D9, DO2).** The file wins (last write wins, ADR 0018 decision 5); `diff` shows the difference and apply reports what it overwrote. Apply names who, when and through which surface the overwritten state was written. The existing `metadata.generation` input precondition stays. OPEN: whether and how the new kinds offer such a precondition (rest of DO2).
+9. **Changed in the UI since (D9, DO2).** The file wins (last write wins, ADR 0018 decision 5); `diff` shows the difference and apply reports what it overwrote. Apply names who, when and through which surface the overwritten state was written. The existing `metadata.generation` input precondition stays. DECIDED for `Prompt` on 2026-12-06: `metadata.generation` is optional and equals the prompt's version; if it differs from the stored version, apply refuses and writes nothing (read in `runtime/app/cli/promptapply.go`). OPEN: the same for the other new kinds (rest of DO2).
 
 **The same on every surface** (owner rule of 2026-11-26): each capability works through the `robotelos` CLI, the MCP tools and the web UI in `ui/`. TARGET; each story that touches a row tests all three, except where a cell is OPEN under an id (DO18, DO20, DO21). A feature slice is not done until CLI, MCP tools and `ui/` have the same operations; a backend-first or CLI-first cut needs to be said openly and needs the owner's OK. For the five declaration forms (the first five rows) the owner explicitly OK'd CLI-first on 2026-11-26; their MCP and `ui/` form follows (MA-DECL-32).
 
@@ -325,9 +325,9 @@ status:
 | Id | Question | What blocks on it |
 |---|---|---|
 | DO1 | **DECIDED 2026-11-26:** add version lists for `Model` and `McpServer` (CLI, MCP, UI); the shape of the lookup by id is left to MA-DECL-03. Background: `Models` and `McpServers` have no RPC that lists versions, and no kind has a lookup by version id (VERIFIED in `api/proto/robotelos/controlplane/v1`: only `ListPromptVersions`, `ListSkillVersions` and `ListAgentVersions` exist). `name@version` and `get -o yaml` need additive API work of an undecided shape | references with a version; `get -o yaml` with names; MA-DECL-03, 04 |
-| DO2 | **DECIDED in part 2026-11-26** (D9: the file wins, `diff` shows it, apply reports what it overwrites, naming who, when and which surface; the existing `metadata.generation` input precondition stays and `get` writes `generation` only into `status`). Still OPEN: whether and how the new kinds offer such a precondition. Background: write precondition of `apply`: model, prompt and skill updates need `expected_version` or `force` (VERIFIED: `models.proto`, `prompts.proto`, `skills.proto`), and so do MCP server and binding updates (`mcp_servers.proto:318-328, 461-471`), channel updates (`channels.proto:89-94`) and persona and mock user updates (`test_fixtures.proto:149-150, 163-164`); ADR 0018 decision 5 says a plain `apply` is last write wins | every update through `apply`; MA-DECL-02 onwards |
-| DO3 | **SUPERSEDED 2026-11-26** by D5 and ADR 0032 (design open, MA-DECL-31). Background: after a binding change, applying the same rollout again is a no-op (VERIFIED: `planActivation`, `runtime/internal/controlplane/deploy/rollout.go:179-204`, returns no activation for the same release without a candidate), so the new address does not reach the environment | the `McpServerBinding` kind being useful on its own; MA-DECL-06 |
-| DO4 | **DECIDED 2026-11-26:** creating a server still requires a binding and apply sends both in one call; one transport per server; the `init` template writes `streamable_http`. Background: `CreateMcpServer` requires `initial_binding` (`mcp_servers.proto:312`); separate `McpServer` and `McpServerBinding` kinds need a rule for creation | MA-DECL-06 |
+| DO2 | **DECIDED in part 2026-11-26** (D9: the file wins, `diff` shows it, apply reports what it overwrites, naming who, when and which surface; the existing `metadata.generation` input precondition stays and `get` writes `generation` only into `status`). Decided for `Prompt` on 2026-12-06: the file wins; `metadata.generation` is an optional precondition equal to the prompt's version (the same for `Model` and `Skill`, issues #188 and #189). Still OPEN: whether and how the other new kinds offer such a precondition. Background: write precondition of `apply`: model, prompt and skill updates need `expected_version` or `force` (VERIFIED: `models.proto`, `prompts.proto`, `skills.proto`), and so do MCP server and binding updates (`mcp_servers.proto:318-328, 461-471`), channel updates (`channels.proto:89-94`) and persona and mock user updates (`test_fixtures.proto:149-150, 163-164`); ADR 0018 decision 5 says a plain `apply` is last write wins | every update through `apply`; MA-DECL-02 onwards |
+| DO3 | **SUPERSEDED 2026-11-26** by D5 and ADR 0032 (design open, MA-DECL-31). Background: after a binding change, applying the same rollout again is a no-op (VERIFIED: `planActivation`, `runtime/controlplane/deploy/rollout.go:179-204`, returns no activation for the same release without a candidate), so the new address does not reach the environment | the `McpServerBinding` kind being useful on its own; MA-DECL-06 |
+| DO4 | **DECIDED 2026-11-26:** creating a server still requires a binding and apply sends both in one call; the `init` template writes `streamable_http`. **Correction 2026-12-06:** the earlier "one transport per server" is wrong: an empty `transport` means `sse`, and `sse` and `streamable_http` are both valid (`mcp_servers.proto:162`, `spec.go:178-183`, read in the issue, not re-run here). Background: `CreateMcpServer` requires `initial_binding` (`mcp_servers.proto:312`); separate `McpServer` and `McpServerBinding` kinds need a rule for creation | MA-DECL-06 |
 | DO5 | **DECIDED 2026-11-26:** applying a file without a version again resolves to the newest version; with a version the reference stays frozen (see "References and resolution" above) | nothing; built by MA-DECL-14 and MA-DECL-04 |
 | DO6 | **DECIDED 2026-11-26** (D4): a name without scope resolves if unique across visible scopes, else apply fails asking for scope | nothing |
 | DO7 | **DECIDED 2026-11-26** (D6): names are immutable; no rename | nothing; MA-DECL-21 to 23 |
@@ -340,42 +340,53 @@ status:
 | DO14 | **DECIDED 2026-11-26** (D6): `agent update` goes. Background: fate of `agent update`: its `--name` renames, which a file identified by name does not express (`runtime/cmd/robotelos/agentcmds.go:29`; related to DO7) | removal of `agent update` |
 | DO15 | **DECIDED 2026-11-26** (D2): existing drafts count as pinned | nothing |
 | DO16 | **DECIDED 2026-11-26** (D3): an unchanged id keeps the stored intent, a changed id is pinned; no "follow newest" control in the UI for now | nothing |
-| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading, before issue #62 removed the apply without a version: `readRollout` and the apply without a version in `runtime/internal/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way. **Amended 2026-12-04 (issue #62):** a revoked rollout keeps its stable version in the spec and shows `spec.revoked: true` and `status.state: REVOKED`, so `get -o yaml | apply` is round trip safe; an apply without `spec.version` is `INVALID_ARGUMENT` | MA-DECL-20 |
-| DO18 | **DECIDED in part 2026-11-26:** the owner explicitly OK'd CLI-first. Still OPEN: what form `apply`, `diff`, `init`, `get -o yaml` and `delete` take in the MCP tools and the web UI. Also: MCP tool inputs name ids, so MCP too has no "follow newest" way, while the owner stated that exception only for the UI | the MCP and UI form of these five operations (MA-DECL-32). The CLI stories do not wait for it |
+| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading, before issue #62 removed the apply without a version: `readRollout` and the apply without a version in `runtime/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way. **Amended 2026-12-04 (issue #62):** a revoked rollout keeps its stable version in the spec and shows `spec.revoked: true` and `status.state: REVOKED`, so `get -o yaml | apply` is round trip safe; an apply without `spec.version` is `INVALID_ARGUMENT` | MA-DECL-20 |
+| DO18 | **DECIDED in part 2026-11-26:** the owner explicitly OK'd CLI-first. `apply -f` for `Prompt` is built in the CLI first (2026-12-06, issue #184); the MCP and UI form follows in MA-DECL-32. Still OPEN: what form `apply`, `diff`, `init`, `get -o yaml` and `delete` take in the MCP tools and the web UI (MA-DECL-32). Also: MCP tool inputs name ids, so MCP too has no "follow newest" way, while the owner stated that exception only for the UI | the MCP and UI form of these five operations (MA-DECL-32). The CLI stories do not wait for it |
 | DO19 | **DECIDED 2026-11-26:** only `robotelos diff` | nothing; MA-DECL-09 |
-| DO20 | What an MCP tool reports, and what the web UI shows, about an overwrite or a difference (decision 9) | MA-DECL-02, 09, 32 |
+| DO20 | **Deferred to MA-DECL-32 for the MCP tools and the web UI (2026-12-06); decided for the CLI `Prompt` apply:** the output line says `changed: was version N (updated_at T), now version M`. Open question: What an MCP tool reports, and what the web UI shows, about an overwrite or a difference (decision 9) | MA-DECL-02, 09, 32 |
 | DO21 | The CLI, MCP and UI form of the connection rollout (decision 5, ADR 0032). MA-DECL-31 settles it | MA-DECL-06; **not** MA-DECL-31 |
 | DO22 | **DECIDED 2026-11-26:** one message `AgentRelease` merges today's `AgentVersion` and the `AgentRelease` wrapper (`platform.proto`, about lines 327 to 344): number, status, digest, time, artifact (the artifact is filled only on a single get). The fate of `id`, `agent_id`, `release_id` and `schema_version` is for the rename task | nothing; MA-DECL-33 |
 | DO23 | **DECIDED 2026-11-26:** clean break, no old names in API, MCP, CLI or UI. An exception to "existing RPCs stay" (above; ADR 0018 decision 9) | nothing; MA-DECL-33 |
 | DO24 | Tombstone content for dependency versions (prompt, skill and others), which have no digest | MA-DECL-30 |
 
+**Status of labels and selectors (2026-12-06, DO11; by reading code and proto, no test run for this note).** Designed in ADR 0018 decision 15 (labels and annotations as Kubernetes-style `metadata`, with selectors). Built: the package `runtime/internal/selector`, imported in `runtime/controlplane/deploy/strategy.go`, `runtime/internal/dataplane/configprovider/engine.go` and `runtime/internal/dataplane/split/select.go`; the data plane's `candidate_match` uses it (canary targeting). Not built: no resource proto in `api/proto` carries `metadata.labels` (a search there for `metadata.labels`, `labelSelector` and `label_selector` found nothing), and no list RPC takes a `labelSelector`. The `spec.labels` of a `Model` is the model's own field, not these labels.
+
 ## 6. Walkthrough: an agent with skills and MCP tools (`react`)
 
-This is what a developer does. Every command and flag below is VERIFIED against the usage strings in `runtime/cmd/robotelos` (`modelcmds.go`, `promptcmds.go`, `skillcmds.go`, `mcpservercmds.go`, `mcpbindingcmds.go`, `resources.go`). The verb commands take the account id as their first argument; `apply`, `get`, `approve` and `advance` take `--account` or use the active account.
+This is what a developer does. Every command and flag below was VERIFIED against the usage strings in `runtime/cmd/robotelos` (`modelcmds.go`, `promptcmds.go`, `skillcmds.go`, `mcpservercmds.go`, `mcpbindingcmds.go`, `resources.go`) before that code moved to `runtime/app/cli`; the `skill` step was changed on 2026-12-06 from issue #189 and not re-verified. The verb commands take the account id as their first argument; `apply`, `get`, `approve` and `advance` take `--account` or use the active account.
 
-This is today's walkthrough. In the TARGET of section 5.5 the `create` commands of steps 1 to 4 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
+This is today's walkthrough. Steps 1, 2 and 4 already use documents of `apply -f` (kinds `Model`, `Prompt` and `Skill`, MA-DECL-05, MA-DECL-02 and MA-DECL-07); `set-credential` stays a command. In the TARGET of section 5.5 the remaining `create` commands of steps 3 and 7 become documents of `apply -f`, and the version ids of step 5 are no longer copied by hand; `set-credential`, `sync-tools` and `approve` stay commands.
 
 ```sh
 robotelos login
 robotelos account use <account-id>
 
-# 1. Model and its credential (the value comes from a variable or a file, never an argument).
-robotelos model create <account-id> --name main --provider openai --provider-model-id <id> --auth-strategy api_key
+# 1. Model: a file (kind Model, MA-DECL-05), and its credential (the value comes from a variable or a file, never an argument).
+#    model.yaml: apiVersion robotelos.io/v1, kind Model, metadata.name main, spec.type chat (required),
+#    spec.provider openai, spec.providerModelId <id>, spec.authStrategy api_key. No credential key.
+robotelos apply -f model.yaml --account <account-id>
+# <model-id>: from `robotelos model list` or `robotelos apply -f model.yaml -o json`
 robotelos model set-credential <account-id> <model-id> --credential-env OPENAI_API_KEY
 
-# 2. Prompt.
-robotelos prompt create <account-id> --name diagnostics --content-file prompt.md
+# 2. Prompt: a file (kind Prompt, built by MA-DECL-02), applied again it changes nothing.
+#    prompt.yaml: apiVersion robotelos.io/v1, kind Prompt, metadata.name diagnostics, spec.type chat, spec.content "...".
+robotelos apply -f prompt.yaml --account <account-id>
 
-# 3. MCP server: the contract, with its first binding (the address in one environment).
-robotelos mcp-server create <account-id> --name deployments --url https://mcp.example.com/mcp \
-  --environment dev --transport streamable_http --auth-type api_key --auth-config header=X-Api-Key
+# 3. MCP server: a file (kind McpServer, built as a safe subset by issue #190) with its bindings (the address per environment).
+#    mcp-server.yaml: apiVersion robotelos.io/v1, kind McpServer, metadata.name deployments, spec.transport streamable_http,
+#    spec.authType api_key, spec.authConfig {header: X-Api-Key}, spec.bindings [{environment: dev, url: https://mcp.example.com/mcp}].
+#    Prints `mcp-server/deployments created version 1` and `binding deployments/dev created`. Credentials never go in the file. `<server-id>` below comes from `robotelos mcp-server list <account-id>` or `-o json` of a created server (the JSON omits the first binding; `mcp-server binding list` lists them).
+robotelos apply -f mcp-server.yaml --account <account-id>
 robotelos mcp-server binding set-credential <account-id> <server-id> --environment dev --credential-env DEPLOYMENTS_MCP_KEY
 robotelos mcp-server sync-tools <account-id> <server-id> --environment dev
 robotelos mcp-tool list <account-id> <server-id>
 
-# 4. Skill: instruction text and the MCP tools it may use (tool ids from the list above).
-robotelos skill create <account-id> --name deployment-diagnostics --description "Diagnose a failed rollout" \
-  --instructions-file skill.md --tool <tool-id> --tool <tool-id>
+# 4. Skill: a file (kind Skill, MA-DECL-07). Tools are named by server and tool name, not by id;
+#    a tool that was never synced (step 3) is refused with a pointer to sync-tools.
+#    skill.yaml: apiVersion robotelos.io/v1, kind Skill, metadata.name deployment-diagnostics,
+#    spec.description "Diagnose a failed rollout", spec.instructions "...",
+#    spec.tools [{server: deployments, tool: NAME}]. The file is the whole state.
+robotelos apply -f skill.yaml --account <account-id>
 
 # 5. Read the version ids the agent pins (field versionId).
 robotelos model show <account-id> <model-id> -o json

@@ -123,11 +123,18 @@ type Spec struct {
 	// They describe newly visible authored drafts, not conversation claims.
 	ExpectedAgentDrafts []AgentDraftExpectation `json:"expected_agent_drafts,omitempty"`
 	Stop                Stop                    `json:"stop_conditions"`
+	// End says when the run may end before its limits. Empty runs to the limits; EndOnGoal ends it once the goal
+	// (every expected effect and every required state check) holds and the agent has answered again. The goal here
+	// is not the text of Goal.
+	End string `json:"end,omitempty"`
 	// User makes the conversation after Start the work of a simulated user instead of the branches.
 	User *UserBlock `json:"user,omitempty"`
 	// Invariants are declared so that a spec naming one is refused with a reason: none is built.
 	Invariants []map[string]any `json:"invariants,omitempty"`
 }
+
+// EndOnGoal is the value of Spec.End that ends the run once the goal holds.
+const EndOnGoal = "on_goal"
 
 // The kinds of simulated user a user block can ask for.
 const (
@@ -724,6 +731,9 @@ func (s Spec) Validate() error {
 	if err := s.validateUser(); err != nil {
 		return err
 	}
+	if err := s.validateEnd(); err != nil {
+		return err
+	}
 	seenDrafts := make(map[string]bool, len(s.ExpectedAgentDrafts))
 	for i, draft := range s.ExpectedAgentDrafts {
 		if strings.TrimSpace(draft.AccountID) == "" || strings.TrimSpace(draft.Name) == "" || draft.Count < 1 {
@@ -767,4 +777,45 @@ type Fixture struct {
 	Kind string          `json:"kind"`
 	Key  string          `json:"key"`
 	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// GoalCriteria are the success criteria that are part of the goal of a spec with end on_goal: the state checks that
+// are required. The goal also holds every expected effect.
+func (s Spec) GoalCriteria() []Criterion {
+	var out []Criterion
+	for _, c := range s.Success {
+		if c.Kind == CritStateEquals && c.IsRequired() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// asksForAny says whether an expected effect asks for at least one effect: a count or a min above zero.
+func (e EffectExpectation) asksForAny() bool {
+	if e.Min != nil || e.Max != nil {
+		return e.Min != nil && *e.Min > 0
+	}
+	return e.Count > 0
+}
+
+// validateEnd checks the end field.
+func (s Spec) validateEnd() error {
+	bad := func(format string, a ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+	}
+	switch s.End {
+	case "":
+		return nil
+	case EndOnGoal:
+	default:
+		return bad(`"end" is empty or %q, not %q`, EndOnGoal, s.End)
+	}
+	if s.User == nil {
+		return bad(`"end": %q needs a user block: only a run with a simulated user can end before its limits`, EndOnGoal)
+	}
+	if len(s.GoalCriteria()) > 0 || slices.ContainsFunc(s.ExpectedEffects, EffectExpectation.asksForAny) {
+		return nil
+	}
+	return bad(`"end": %q needs a goal that can be read: an expected effect with a count or min above 0, or a required state_equals criterion`, EndOnGoal)
 }
