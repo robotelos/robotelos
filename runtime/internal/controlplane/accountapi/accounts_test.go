@@ -25,6 +25,7 @@ type fakeAccountOperations struct {
 	listedFor          string
 	createdFor         string
 	createdName        string
+	createdAudience    string
 	list               []accounts.Account
 	create             accounts.Account
 	createErr          error
@@ -173,8 +174,8 @@ func TestInvitationOperationsUseAuthenticatedIdentityAndMapTokenOnce(t *testing.
 	}
 }
 
-func (f *fakeAccountOperations) CreateTeamAccount(_ context.Context, userID, name string) (accounts.Account, error) {
-	f.createdFor, f.createdName = userID, name
+func (f *fakeAccountOperations) CreateTeamAccount(_ context.Context, userID, name, audience string) (accounts.Account, error) {
+	f.createdFor, f.createdName, f.createdAudience = userID, name, audience
 	return f.create, f.createErr
 }
 
@@ -294,5 +295,26 @@ func TestCreateAccountMapsValidationAndUsesAuthenticatedUser(t *testing.T) {
 	operations.createErr = errors.New("database unavailable")
 	if _, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Northwind"}); status.Code(err) != codes.Internal {
 		t.Fatalf("database error code = %v, want %v", status.Code(err), codes.Internal)
+	}
+}
+
+func TestCreateAccountPassesTheAudienceAndAnswersWithIt(t *testing.T) {
+	operations := &fakeAccountOperations{create: accounts.Account{ID: "a1", Name: "Shop", AccountRole: "owner", Audience: "customers"}}
+	server, err := New(operations, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := apiidentity.WithPrincipal(context.Background(), apiidentity.Principal{UserID: "user-1"})
+	account, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Audience: "customers"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if operations.createdAudience != "customers" || account.GetAudience() != "customers" {
+		t.Fatalf("audience: asked %q, answered %q", operations.createdAudience, account.GetAudience())
+	}
+	// A refused audience is the caller's mistake, not a server error.
+	operations.createErr = accounts.ErrInvalidAudience
+	if _, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Shop", Audience: "everyone"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid audience code = %v, want InvalidArgument", status.Code(err))
 	}
 }

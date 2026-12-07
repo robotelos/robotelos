@@ -40,6 +40,12 @@ describe('CreateTeamSchema', () => {
     expect(CreateTeamSchema.safeParse({ name: 'Team A' }).success).toBe(true);
     expect(CreateTeamSchema.safeParse({}).success).toBe(false);
   });
+
+  it('takes the audience members or customers and defaults to members', () => {
+    expect(CreateTeamSchema.parse({ name: 'Team A' }).audience).toBe('members');
+    expect(CreateTeamSchema.parse({ name: 'Shop', audience: 'customers' }).audience).toBe('customers');
+    expect(CreateTeamSchema.safeParse({ name: 'Shop', audience: 'everyone' }).success).toBe(false);
+  });
 });
 
 describe('TeamNameSchema forbidden characters (table)', () => {

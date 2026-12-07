@@ -26,7 +26,7 @@ import (
 type accountOperations interface {
 	CurrentUser(context.Context, string) (accounts.User, error)
 	List(context.Context, string) ([]accounts.Account, error)
-	CreateTeamAccount(context.Context, string, string) (accounts.Account, error)
+	CreateTeamAccount(ctx context.Context, userID, name, audience string) (accounts.Account, error)
 	SetActiveAccount(context.Context, string, string) (accounts.Account, error)
 	UpdatePersonalAccount(context.Context, string, *string, *string) (accounts.Account, error)
 	DeletePersonalAccount(context.Context, string, string) error
@@ -204,7 +204,10 @@ func (s *Server) CreateAccount(ctx context.Context, request *controlplanev1.Crea
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "authentication required")
 	}
-	account, err := s.operations.CreateTeamAccount(ctx, principal.UserID, request.GetName())
+	account, err := s.operations.CreateTeamAccount(ctx, principal.UserID, request.GetName(), request.GetAudience())
+	if errors.Is(err, accounts.ErrInvalidAudience) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if err != nil {
 		s.logger.ErrorContext(ctx, "create account", "error", err)
 		return nil, status.Error(codes.Internal, "account could not be created")
@@ -319,7 +322,7 @@ func toProto(account accounts.Account) *controlplanev1.Account {
 	return &controlplanev1.Account{
 		Id: account.ID, Name: account.Name, Slug: account.Slug,
 		IsPersonalAccount: account.IsPersonalAccount, AccountRole: account.AccountRole,
-		PictureUrl: account.PictureURL, Permissions: account.Permissions,
+		PictureUrl: account.PictureURL, Permissions: account.Permissions, Audience: account.Audience,
 	}
 }
 

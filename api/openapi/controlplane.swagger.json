@@ -6927,6 +6927,10 @@
             "type": "string"
           },
           "description": "permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller\ncannot use; the server still checks every call."
+        },
+        "audience": {
+          "type": "string",
+          "description": "audience is \"members\" or \"customers\" (see CreateAccountRequest). Empty on an answer that does not carry it."
         }
       }
     },
@@ -7537,6 +7541,10 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "audience": {
+          "type": "string",
+          "description": "audience says who uses the workspace's agents: \"members\" (the default when empty) or \"customers\" (ADR 0038, point 8). It is\nset here and cannot change afterwards."
         }
       }
     },

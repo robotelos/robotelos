@@ -13,6 +13,8 @@ export interface ApiAccount {
   pictureUrl?: string;
   /** What the caller's role may do in the account, sorted. */
   permissions?: string[];
+  /** Who uses the account's agents; set at creation, never changes. */
+  audience?: 'members' | 'customers';
 }
 
 export interface ApiMember {
