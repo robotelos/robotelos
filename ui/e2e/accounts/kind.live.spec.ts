@@ -25,9 +25,14 @@ async function createProject(page: Page, name: string, kind: "members" | "custom
   const dialog = page.getByRole("dialog", { name: "Set up a project" });
   await dialog.getByLabel("Project name").fill(name);
   await dialog.getByTestId(`kind-${kind}`).check();
+  const created = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/accounts" && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Create the project" }).click();
-  await expect(page).toHaveURL(/\/workspace\/[0-9a-f-]{36}\//);
-  return /\/workspace\/([0-9a-f-]{36})\//.exec(page.url())![1]!;
+  const response = await created;
+  expect(response.status()).toBe(200);
+  const id = ((await response.json()) as { id?: string }).id;
+  expect(id, "the response names the new project").toBeTruthy();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${id}/`));
+  return id!;
 }
 
 test("a project made for customers is stored and returned as customers, and the default is members", async ({ page, request }) => {
@@ -50,9 +55,9 @@ test("the kind of a project cannot be changed after creation, not even by a dire
   expect(sql(`SELECT kind FROM accounts WHERE id = '${id}'`).trim()).toBe("members");
 });
 
-test("the API refuses a kind it does not know and creates nothing", async ({ request }) => {
+test("the API refuses a kind it does not know and creates nothing", async ({ request, baseURL }) => {
   const name = `Refused ${unique()}`;
-  const response = await request.post("/api/v1/accounts", { data: { name, kind: "audience" } });
+  const response = await request.post("/api/v1/accounts", { headers: { origin: baseURL!, "content-type": "application/json" }, data: { name, kind: "audience" } });
   expect(response.status()).toBe(400);
   expect(sql(`SELECT count(*) FROM accounts WHERE name = '${name}'`).trim()).toBe("0");
 });
