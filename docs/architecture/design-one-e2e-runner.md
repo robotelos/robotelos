@@ -21,6 +21,8 @@ slice 3, did not run in CI either (the `voice gateway` job gave them no LiveKit 
 | Reply heard in full | criterion `agent_spoke_at_least_ms` | From the timeline of the call | Not applicable | Built (2a) |
 | Not paused | criterion `agent_not_paused` | From the timeline of the call | Not applicable | Built (2b) |
 | Does not talk over the person | criterion `agent_not_over_person` | Needs the timeline of the call | Not applicable | Not built |
+| Heard marker in the journal | criterion `agent_heard_marker` (task A12, [design-voice-barge-in.md](design-voice-barge-in.md), section 4) | Needs V3b and the marker `played_ms` within a tolerance of the caller-measured agent audio | Not applicable | Not built |
+| Recording of the call | `--record-audio` and `--record-dir` ([design-e2e-audio-recording.md](design-e2e-audio-recording.md), [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)) | The caller writes `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`; files come back over the caller API | Refused | Not built |
 
 The barge-in specs also run once with `BARGE_IN=off` and must fail. That replaces the Go control
 test. The one exception is the open-choice spec (F2, section 5), which must pass.
