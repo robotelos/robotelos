@@ -225,6 +225,9 @@ case "${1:-}" in
 up)
   need docker; need kind; need kubectl; need helm; need openssl; need curl
   [ -n "${published}" ] || { need go; need make; }
+  if [ -z "${published}" ] && ! git -C "${ui_source}" grep -q 'ROBOCOP_PROTOCOL_URL' HEAD -- ui; then
+    fail "ROBOTELOS_UI_SOURCE must use ROBOCOP_PROTOCOL_URL; update the checkout before building the UI image"
+  fi
   previous="$(kubectl config current-context 2>/dev/null || true)"
   trap 'if [ -n "${previous}" ]; then kubectl config use-context "${previous}" >/dev/null 2>&1 || true; fi' EXIT
 
@@ -313,11 +316,14 @@ up)
   # Continuous profiling, of the nonprod installation only: in each profiled pod an alloy sidecar sends the profiles to the
   # Pyroscope in the Grafana pod. The node pulls the sidecar's image, as it does Grafana's.
   profiling=(--set profiling.enabled=true --set "profiling.pyroscopeURL=http://robotelos-pyroscope.${obs_ns}.svc:4040")
+  # The versioned installer may target a pinned chart that predates the RoboCoP value rename.
+  # Each chart consumes only the key it defines; this is limited to this upgrade path.
   helm upgrade --install robotelos-control "${chart_control}" ${chart_version[@]+"${chart_version[@]}"} --kube-context "${ctx_nonprod}" \
     --namespace "${control_ns}" --create-namespace --wait --timeout 8m "${telemetry[@]}" "${profiling[@]}" \
     ${image_args[@]+"${image_args[@]}"} \
     --set "fleetEndpoint.hosts={${endpoint_host}}" \
     --set "mcp.publicURL=https://127.0.0.1:${mcp_port}" \
+    --set "ui.protocolURL=http://robotelos-gateway.${data_ns}.svc:8787" \
     --set "ui.robocopURL=http://robotelos-gateway.${data_ns}.svc:8787" \
     --set "ui.origin=http://127.0.0.1:${ui_port}" --set "oidc.redirectURL=http://127.0.0.1:${ui_port}/auth/callback" \
     --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" \

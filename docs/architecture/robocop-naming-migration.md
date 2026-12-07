@@ -1,6 +1,6 @@
 # RoboCoP naming migration
 
-**Final implementation: 2026-12-07.** This note records the upgrade impact of
+**Status: implemented (2026-12-07).** This note records the upgrade impact of
 the name-bearing changes made in issue #151.
 
 RoboCoP is the official name of the Robotelos Conversation Protocol. This
@@ -27,6 +27,11 @@ command IDs, cursors, and receipt semantics are unchanged. Existing Go SDK
 entry points already use the generic `protocol` package and remain stable.
 
 No permanent compatibility route, environment alias, Helm alias, or deprecated
-TypeScript class is provided. Existing deployments must update route and runtime
-configuration before rolling out this migration. The old variables are ignored
-by the new binaries and UI.
+TypeScript class is provided by the application. Existing deployments must
+stage version-specific environment/configuration for old and new pods during a
+rolling upgrade, then coordinate the browser route cutover with the UI release;
+old binaries and UI builds ignore the new names, while new binaries and UI
+builds ignore the old names. The local installer is a versioned external
+contract: it passes both chart keys so a pinned old chart and the current chart
+each receive the value they understand, and it rejects a `ROBOTELOS_UI_SOURCE`
+checkout that has not adopted `ROBOCOP_PROTOCOL_URL`.
