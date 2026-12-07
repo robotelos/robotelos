@@ -341,7 +341,6 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 			return false
 		}
 		if removed {
-			sub.resnapshot(ctx)
 			return false
 		}
 		sent := frames
