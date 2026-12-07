@@ -161,10 +161,18 @@ func (sub *subscription) leaveLocked(reason string) {
 
 // run is the sending goroutine.
 func (sub *subscription) run(ctx context.Context) {
-	defer sub.cancelSend()
+	runCtx, cancelRun := context.WithCancel(ctx)
+	stopOnSubCancel := context.AfterFunc(sub.sendCtx, cancelRun)
+	defer func() {
+		stopOnSubCancel()
+		cancelRun()
+		sub.cancelSend()
+	}()
+	ctx = runCtx
 	s := sub.se.s
 	if f, err := s.acquireFeed(sub.convID); err == nil {
 		sub.f = f
+		f.register(sub)
 		defer func() {
 			f.leave(sub)
 			sub.discardQueued()
@@ -187,6 +195,10 @@ func (sub *subscription) run(ctx context.Context) {
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
 	for {
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
 		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
 			return true
 		}
@@ -201,12 +213,20 @@ func (sub *subscription) pull(ctx context.Context) bool {
 			return nil
 		})
 		if err != nil {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+				return false
+			}
 			if !sub.retry(ctx, err) {
 				return false
 			}
 			continue
 		}
 		sub.pullFailures = 0
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
 		if removed {
 			sub.resnapshot(ctx)
 			return false
@@ -214,6 +234,9 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		if len(batch) > 0 {
 			reachedHead := len(batch) < feedFetch
 			if !sub.sendBatch(ctx, batch, reachedHead) {
+				if sub.isRemoved() {
+					sub.resnapshot(ctx)
+				}
 				return false
 			}
 			sub.sentUpToDate = reachedHead
@@ -221,6 +244,9 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		}
 		if !sub.sentUpToDate {
 			if !sub.sendBatch(ctx, nil, true) {
+				if sub.isRemoved() {
+					sub.resnapshot(ctx)
+				}
 				return false
 			}
 			sub.sentUpToDate = true
@@ -228,8 +254,14 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		}
 		// At the head, told so, and the feed did not take the subscription (there is none, it is
 		// behind, or it has stopped): wait for news from the store.
-		if err := s.store.Wait(ctx, sub.convID, sub.sent); err != nil && !sub.retry(ctx, err) {
-			return false
+		if err := s.store.Wait(ctx, sub.convID, sub.sent); err != nil {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+				return false
+			}
+			if !sub.retry(ctx, err) {
+				return false
+			}
 		}
 	}
 }

@@ -624,10 +624,20 @@ resnapshot follows.
 The gRPC binding test cancels a send while it waits on the per-stream writer
 mutex and proves the frame never reaches `SendMsg`.
 If such a transport remains blocked, only that subscription's send goroutine
-can remain blocked; the feed lock is not held. Both cases passed 100
-repetitions under the race detector.
-This slice covers subscriptions already registered in `feed.live`. Pull-mode
-catch-up can pass its membership snapshot, race a committed leave, and attempt
-to send that already-read batch before its next membership check. Multi-node
-revocation delay, that pull-mode race, transport/session identity checks and
-the remaining R2 fault matrix are still open.
+can remain blocked; the feed lock is not held. The three server cases and the
+gRPC mutex case each passed 100 repetitions under the race detector.
+The feed tracks both live subscriptions and subscriptions catching up from a
+snapshot, so its observed leave cancels an unsent catch-up batch as well. It
+registers a non-stopped subscription even when its cached membership view says
+left: a rapid rejoin may already be committed but not yet observed by the
+feed. The authoritative pull view decides whether catch-up data is allowed,
+and the registration lets a later feed-observed leave fence that batch. A
+deterministic test gates the store view after membership and the batch have
+been read, commits a leave, applies it to the feed, then releases the view; the
+first transport push is the resnapshot notice. Another test starts from a
+stale leave projection, commits a rejoin, holds a catch-up view, then verifies a
+second leave cancels it. Pull-only subscriptions after feed acquisition
+failure or feed shutdown have no current feed observer and still rely on the
+next store view to detect removal. Multi-node revocation delay, that fallback
+timing, transport/session identity checks and the remaining R2 fault matrix
+are still open.

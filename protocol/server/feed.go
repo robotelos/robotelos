@@ -41,6 +41,7 @@ type feed struct {
 	atHead  bool                       // the last batch reached the head of the journal
 	members map[string]bool            // participant id to "has joined", as of pos
 	live    map[*subscription]struct{} // subscriptions that take their frames from the feed
+	subs    map[*subscription]struct{} // all subscriptions, including pull-mode catch-up
 	stopped bool
 
 	// Kept by the server's registry, under Server.feedMu.
@@ -67,7 +68,7 @@ func (s *Server) acquireFeed(convID string) (*feed, error) {
 		}
 		return f, nil
 	}
-	f := &feed{s: s, convID: convID, ready: make(chan struct{}), live: map[*subscription]struct{}{}, refs: 1, gen: 1}
+	f := &feed{s: s, convID: convID, ready: make(chan struct{}), live: map[*subscription]struct{}{}, subs: map[*subscription]struct{}{}, refs: 1, gen: 1}
 	f.ctx, f.cancel = context.WithCancel(s.ctx)
 	if s.feeds == nil {
 		s.feeds = map[string]*feed{}
@@ -139,6 +140,31 @@ func (f *feed) isStopped() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stopped
+}
+
+// register adds a subscription before it starts catching up. Pulling
+// subscriptions must also see membership revocations so a leave committed
+// after their membership snapshot can cancel the unsent batch.
+func (f *feed) register(sub *subscription) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stopped {
+		return false
+	}
+	// Do not gate registration on the feed's membership projection: it can be
+	// behind a committed leave/rejoin. The pull path checks the journal before
+	// sending; registering ensures a later feed-observed leave can fence it.
+	sub.mu.Lock()
+	removed := sub.removed
+	sub.mu.Unlock()
+	if removed {
+		return false
+	}
+	if f.subs == nil {
+		f.subs = make(map[*subscription]struct{})
+	}
+	f.subs[sub] = struct{}{}
+	return true
 }
 
 // run reads the starting position, then follows the journal until it is stopped.
@@ -213,10 +239,17 @@ func (f *feed) finish() {
 	f.cancel()
 	f.mu.Lock()
 	f.stopped = true
-	live := f.live
+	subs := f.subs
+	if subs == nil {
+		subs = make(map[*subscription]struct{}, len(f.live))
+	}
+	for sub := range f.live {
+		subs[sub] = struct{}{}
+	}
+	f.subs = map[*subscription]struct{}{}
 	f.live = map[*subscription]struct{}{}
 	f.mu.Unlock()
-	for sub := range live {
+	for sub := range subs {
 		sub.leaveLive("stopped")
 	}
 	f.s.feedMu.Lock()
@@ -227,7 +260,9 @@ func (f *feed) finish() {
 }
 
 // distribute applies a batch and offers it to every live subscription. Membership is as of the end
-// of the batch: a subscription whose participant is no longer a member gets none of it.
+// of the batch: a subscription whose participant is no longer a member gets no further unsent
+// frames, including the unsent portion of a batch it read while catching up. A frame already handed
+// to a non-cancellable transport operation may still complete.
 func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -241,9 +276,17 @@ func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 		}
 	}
 	f.pos, f.atHead = batch[len(batch)-1].Seq, reachedHead
+	for sub := range f.subs {
+		if !f.members[sub.participant] {
+			delete(f.subs, sub)
+			delete(f.live, sub)
+			sub.remove()
+		}
+	}
 	for sub := range f.live {
 		if !f.members[sub.participant] {
 			delete(f.live, sub)
+			delete(f.subs, sub)
 			sub.remove()
 			continue
 		}
@@ -264,16 +307,21 @@ func (f *feed) tryJoin(sub *subscription, sent uint64) bool {
 		return false
 	}
 	sub.mu.Lock()
+	if sub.removed {
+		sub.mu.Unlock()
+		return false
+	}
 	sub.live, sub.qtail, sub.queue, sub.queueBytes, sub.atHead = true, sent, nil, 0, f.atHead
 	sub.mu.Unlock()
 	f.live[sub] = struct{}{}
 	return true
 }
 
-// leave takes sub out of the live set.
+// leave takes sub out of the feed's catch-up and live sets.
 func (f *feed) leave(sub *subscription) {
 	f.mu.Lock()
 	delete(f.live, sub)
+	delete(f.subs, sub)
 	f.mu.Unlock()
 }
 
