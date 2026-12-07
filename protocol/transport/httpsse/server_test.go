@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,24 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 )
+
+type gatedBody struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	data    []byte
+}
+
+func (b *gatedBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	if len(b.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, b.data)
+	b.data = b.data[n:]
+	return n, nil
+}
 
 // stalledWriter is a response whose peer stops reading after okWrites writes: a later write
 // blocks until the write deadline, as a full socket buffer does, and then fails.
@@ -401,6 +420,141 @@ func TestRPCRejectsTooManyInFlightRequests(t *testing.T) {
 	}
 	if len(c.in) != 0 {
 		t.Fatalf("request entered the session queue at pending cap: %d", len(c.in))
+	}
+}
+
+func TestRPCRejectsAtPendingCapBeforeReadingBody(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	for i := range maxPendingRPCs {
+		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
+	}
+	h.conns["cn_s"] = c
+	body := &gatedBody{started: make(chan struct{}), release: make(chan struct{}), data: []byte(`{"id":"req_new","op":"test"}`)}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", http.NoBody)
+	r.Body = io.NopCloser(body)
+	r.Header.Set(ConnectionHeader, "cn_s")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		h.rpc(w, r)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-body.started:
+		close(body.release)
+		<-done
+	case <-time.After(time.Second):
+		t.Fatal("RPC handler neither rejected the request nor started reading its body")
+	}
+	select {
+	case <-body.started:
+		t.Fatal("RPC body was read after the connection reached its in-flight request cap")
+	default:
+	}
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("RPC status = %d, want %d", w.Code, http.StatusTooManyRequests)
+	}
+}
+
+func TestRPCResponseWriteUsesConfiguredDeadline(t *testing.T) {
+	h := newTestHandler(t)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	h.conns["cn_s"] = c
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_1","op":"test"}`))
+	r.Header.Set(ConnectionHeader, "cn_s")
+	w := &stalledWriter{header: http.Header{}, okWrites: 0}
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		h.rpc(w, r)
+		close(done)
+	}()
+	select {
+	case <-c.in:
+	case <-time.After(time.Second):
+		t.Fatal("RPC was not queued")
+	}
+	if err := c.Send(t.Context(), []byte(`{"id":"req_1","ok":true}`)); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RPC response write did not honor its configured deadline")
+	}
+	w.mu.Lock()
+	deadlines := w.deadlns
+	w.mu.Unlock()
+	if deadlines != 1 {
+		t.Fatalf("SetWriteDeadline called %d times, want 1", deadlines)
+	}
+	if elapsed := time.Since(start); elapsed < 100*time.Millisecond || elapsed > time.Second {
+		t.Fatalf("RPC response write returned in %v, want the 100ms configured deadline", elapsed)
+	}
+}
+
+func TestRPCSlotRemainsReservedDuringResponseWrite(t *testing.T) {
+	h := newTestHandler(t)
+	h.SetKeepAlive(30*time.Millisecond, time.Second)
+	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	c := newServerConn(p)
+	for i := range maxPendingRPCs - 1 {
+		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
+	}
+	h.conns["cn_s"] = c
+	first := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_first","op":"test"}`))
+	first.Header.Set(ConnectionHeader, "cn_s")
+	w := &stalledWriter{header: http.Header{}, okWrites: 0}
+	firstDone := make(chan struct{})
+	go func() {
+		h.rpc(w, first)
+		close(firstDone)
+	}()
+	select {
+	case <-c.in:
+	case <-time.After(time.Second):
+		t.Fatal("first RPC was not queued")
+	}
+	if err := c.Send(t.Context(), []byte(`{"id":"req_first","ok":true}`)); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+	body := &gatedBody{started: make(chan struct{}), release: make(chan struct{}), data: []byte(`{"id":"req_second","op":"test"}`)}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	second := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/rpc", http.NoBody)
+	second.Body = io.NopCloser(body)
+	second.Header.Set(ConnectionHeader, "cn_s")
+	w2 := httptest.NewRecorder()
+	secondDone := make(chan struct{})
+	go func() {
+		h.rpc(w2, second)
+		close(secondDone)
+	}()
+	select {
+	case <-secondDone:
+	case <-body.started:
+		close(body.release)
+		cancel()
+		<-secondDone
+	case <-time.After(time.Second):
+		t.Fatal("second RPC handler did not return or start reading")
+	}
+	select {
+	case <-body.started:
+		t.Fatal("response write released its in-flight slot before the write completed")
+	default:
+	}
+	if w2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second RPC status = %d, want %d", w2.Code, http.StatusTooManyRequests)
+	}
+	select {
+	case <-firstDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first RPC response write did not finish under its deadline")
 	}
 }
 

@@ -635,3 +635,24 @@ without changing subscription state. Cancellation after admission only drops
 the reply; the admitted state change completes. Durable commands retain their
 separate rule: once received by the protocol session, a lost response does not
 cancel the command.
+
+### 10.12 SSE RPC read and response bounds (issue #151, R5)
+
+Each SSE connection admits at most 64 RPCs across request-body reads and
+pending protocol replies. A handler reserves one of those slots before reading
+the body, so overload returns HTTP 429 without consuming caller-controlled
+body bytes. The reservation transfers to the pending-reply entry after parsing;
+malformed, pre-enqueue canceled, oversized, duplicate-ID, or otherwise rejected
+requests release it. Request bodies remain capped by `MaxMessageBytes`,
+including after trace-header propagation. A canceled POST that was already
+enqueued retains its request-ID tombstone and slot until the late response
+arrives. For an active POST, its slot stays occupied through the HTTP response
+write, which uses the configured per-write timeout when the ResponseWriter
+supports deadlines. The same deadline applies to HTTP error responses.
+
+This bounds SSE RPC work per connection, including up to 64 bounded body reads,
+pending replies, or response writes at once. It does not impose a process-wide
+or tenant-wide budget across separate connections, and the response write
+deadline is only effective for HTTP servers whose ResponseWriter exposes
+deadline control. Those aggregate budgets and runtime-specific behavior remain
+part of the wider R5 acceptance work.
