@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Permissions } from "./actions";
+import { ControlApiError, createClient, revokeAgentRollout } from "@robotelos/control-api";
+import type { Action, Permissions } from "./actions";
 import { buildBoard, type Board, type BoardInput } from "./board";
 import type { ApiAgent, ApiDeployment, ApiEnvironment, ApiFleet, ApiFleetEvent, ApiPromotion, ApiRollout, ApiAgentRelease } from "./types";
 
@@ -42,6 +43,34 @@ export async function perform(request: { method: string; path: string; body: unk
   }
   if (!response.ok) throw new ApiError(response.status, (payload as { message?: string } | null)?.message ?? "");
   return payload;
+}
+
+let sdk: ReturnType<typeof createClient> | undefined;
+
+/** The Control API client of the browser: the same origin, so the Next.js proxy carries the session cookie. */
+function client() {
+  sdk ??= createClient({ baseUrl: window.location.origin, fetch: (request) => fetch(new Request(request, { credentials: "same-origin" })) });
+  return sdk;
+}
+
+/**
+ * act sends one action. Stopping goes through the SDK client, as no page builds its own request; the other actions are
+ * still sent as actions.ts built them. A refusal is an ApiError either way.
+ */
+export async function act(action: Action): Promise<unknown> {
+  if (action.id !== "stop") return perform(action.request);
+  const m = /\/accounts\/([^/]+)\/agents\/([^/]+)\/environments\/([^/]+)\/rollout:revoke$/.exec(action.request.path);
+  if (!m) throw new ApiError(0, "the stop request is malformed");
+  const expectedGeneration = (action.request.body as { expectedGeneration?: string }).expectedGeneration;
+  try {
+    return await revokeAgentRollout(client(), {
+      accountId: decodeURIComponent(m[1]), agentId: decodeURIComponent(m[2]), environment: decodeURIComponent(m[3]),
+      ...(expectedGeneration ? { expectedGeneration } : {}),
+    });
+  } catch (e) {
+    if (e instanceof ControlApiError) throw new ApiError(e.status, e.message);
+    throw e;
+  }
 }
 
 const base = (accountId: string) => `/api/v1/accounts/${encodeURIComponent(accountId)}`;

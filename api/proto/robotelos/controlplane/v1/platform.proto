@@ -92,9 +92,6 @@ service Deployments {
   rpc RollbackDeployment(RollbackDeploymentRequest) returns (Deployment) {
     option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:rollback" body: "*" };
   }
-  rpc RevokeDeployment(RevokeDeploymentRequest) returns (Deployment) {
-    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:revoke" body: "*" };
-  }
   rpc GetDeploymentStatus(GetDeploymentStatusRequest) returns (DeploymentStatus) {
     option (google.api.http) = { get: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/status" };
   }
@@ -161,6 +158,12 @@ service AgentRollouts {
   // releases a step that has no pause.
   rpc AdvanceAgentRollout(AdvanceAgentRolloutRequest) returns (AgentRollout) {
     option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:advance" body: "*" };
+  }
+  // RevokeAgentRollout stops the environment serving the agent: it sets spec.revoked on the current
+  // spec, as a new generation, and keeps the version and the history. Revoking a revoked rollout
+  // changes nothing. expected_generation, when set, must still be current or the call is aborted.
+  rpc RevokeAgentRollout(RevokeAgentRolloutRequest) returns (AgentRollout) {
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:revoke" body: "*" };
   }
   // ListAgentRolloutRevisions lists the generations of a rollout, newest first.
   rpc ListAgentRolloutRevisions(ListAgentRolloutRevisionsRequest) returns (ListAgentRolloutRevisionsResponse) {
@@ -588,12 +591,6 @@ message RollbackDeploymentRequest {
   string environment = 3;
   int64 expected_generation = 4;
 }
-message RevokeDeploymentRequest {
-  string account_id = 1;
-  string agent_id = 2;
-  string environment = 3;
-  int64 expected_generation = 4;
-}
 message ListDeploymentsRequest {
   string account_id = 1;
   string agent_id = 2;
@@ -725,7 +722,8 @@ message ListFleetEventsOfFleetRequest {
 // ---- agent rollouts ---------------------------------------------------------------------------
 
 message AgentRolloutSpec {
-  // version is the published version to serve. Unset stops the environment serving the agent.
+  // version is the published version to serve. It is required in every apply; an apply without it
+  // is refused. A revoked rollout keeps its stable version here.
   // While a canary or blue/green runs it is the candidate; applying the stable version again ends
   // the candidate, and applying the candidate with no strategy makes it the stable version.
   optional int32 version = 1;
@@ -733,6 +731,11 @@ message AgentRolloutSpec {
   RolloutStrategy strategy = 2;
   // paused holds a canary or blue/green where it is.
   bool paused = 3;
+  // revoked stops the environment serving the agent. It is a lasting desired state, like paused,
+  // not an action: it stays set until an apply says false or applies a new version. The version
+  // is still required and must be the stable version the rollout stores; a revoked rollout keeps
+  // it. A revoke takes no strategy and no paused, and it ends a candidate that is running.
+  bool revoked = 4;
 }
 // RolloutStrategy is immediate (the default), canary or blueGreen.
 message RolloutStrategy {
@@ -805,6 +808,13 @@ message ApplyAgentRolloutRequest {
   optional int64 expected_generation = 5;
 }
 message AdvanceAgentRolloutRequest {
+  string account_id = 1;
+  string agent_id = 2;
+  string environment = 3;
+  // expected_generation, when set, must still be current or the call is aborted.
+  optional int64 expected_generation = 4;
+}
+message RevokeAgentRolloutRequest {
   string account_id = 1;
   string agent_id = 2;
   string environment = 3;

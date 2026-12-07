@@ -471,7 +471,7 @@ check in the runner.
 - **Objective:** `get -o yaml` of a rollout and of an environment re-applies as a no-op.
 - **Dependencies:** MA-DECL-02. (DO11, DO17 decided.)
 - **First failing test:** `TestGetRolloutYAMLReappliesUnchanged`; then `TestGetEnvironmentYAMLReappliesUnchanged`.
-- **Acceptance:** applying the output changes nothing and creates no generation; an omitted rollout `spec.version` keeps meaning stop serving, so the output of a serving rollout names the version; a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request; `generation` appears only in `status`; `apply` ignores `status`.
+- **Acceptance:** applying the output changes nothing and creates no generation; `spec.version` is required in every rollout apply and stopping is the field `spec.revoked` (issue #62, 2026-12-04), so the output of a serving or revoked rollout names the version, and a revoked one also shows `revoked: true`; a pending approval shows the requested `spec.version` plus `status`, and applying it again creates no second request; `generation` appears only in `status`; `apply` ignores `status`.
 
 ### MA-DECL-13 — `Persona`, `MockUser`, `Channel` (later)
 

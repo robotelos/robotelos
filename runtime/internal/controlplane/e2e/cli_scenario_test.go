@@ -413,8 +413,9 @@ func TestTheCommandLineOnTheUnhappyPathsKeepsTheDataPlanesHonest(t *testing.T) {
 	}
 
 	// Stopping an environment: only a maintainer may, and the data plane stops serving it.
-	c.fails("dev", "apply -f "+rollout("dev", "", ""), "PermissionDenied")
-	c.run("maint", "apply -f "+rollout("dev", "", ""))
+	c.fails("dev", "apply -f "+rollout("dev", "", one+"  revoked: true\n"), "PermissionDenied")
+	c.fails("dev", "revoke rollout support/dev", "PermissionDenied")
+	c.run("maint", "apply -f "+rollout("dev", "", one+"  revoked: true\n"))
 	both()
 	if _, _, _, state, ok := nonprod.active(acct, agent, "dev"); !ok || state == "ACTIVE" {
 		t.Fatalf("after stopping dev its pointer is ok=%v state=%q, want a pointer that is not ACTIVE", ok, state)
@@ -452,7 +453,7 @@ func TestTheCommandLineOnTheUnhappyPathsKeepsTheDataPlanesHonest(t *testing.T) {
 	}
 
 	// Production can be stopped by a maintainer, and the data plane follows.
-	c.run("maint", "apply -f "+rollout("prod", "", ""))
+	c.run("maint", "apply -f "+rollout("prod", "", one+"  revoked: true\n"))
 	both()
 	if _, _, _, state, _ := prod.active(acct, agent, "prod"); state == "ACTIVE" {
 		t.Fatal("production still serves after it was stopped")
