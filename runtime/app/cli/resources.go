@@ -609,6 +609,7 @@ var getters = map[string]getter{
 	"revisions":    {needs: "agent/environment", build: getRevisions},
 	"promotion":    {needs: "id", build: getPromotion},
 	"promotions":   {needs: "agent", build: getPromotions},
+	"secret":       {needs: "id", build: getSecret},
 }
 
 // getKinds lists every kind name `robotelos get` accepts.
@@ -1286,8 +1287,8 @@ func environmentVersion(ctx context.Context, c platformClients, acct, name strin
 func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	var account string
 	var generation int64
-	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]"
-	cmd.Short = "Stop an environment serving an agent (serving again is an apply with a version)"
+	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]\n   or: robotelos revoke secret ID VERSION [--account ID] [-o text|json]"
+	cmd.Short = "Stop an environment serving an agent, or revoke a version of a secret"
 	flags := cmd.Flags()
 	output := outputFlag(flags)
 	flags.StringVar(&account, "account", "", accountUsage)
@@ -1295,6 +1296,12 @@ func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	return func(positional []string) (platformInvocation, error) {
 		if err := validateOutput(*output); err != nil {
 			return nil, err
+		}
+		if len(positional) >= 1 && positional[0] == "secret" {
+			if generation >= 0 {
+				return nil, errors.New("revoke secret takes no --generation")
+			}
+			return revokeSecret(positional[1:], &account, *output, usage)
 		}
 		if len(positional) < 2 || len(positional) > 3 || positional[0] != "rollout" {
 			return nil, fmt.Errorf("usage: robotelos %s", usage)
