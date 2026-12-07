@@ -28,7 +28,7 @@ func a2aRoute(cfg Config, dataPool *pgxpool.Pool, authn auth.Authenticator, logg
 		return nil, fmt.Errorf("a2a directory: %w", err)
 	}
 	b, err := a2abinding.New(a2abinding.Config{
-		Directory: dir, Authenticate: auth.HTTP(authn), PublicURL: cfg.PublicURL, Logger: logger,
+		Directory: a2abinding.NewCachedDirectory(dir, a2abinding.DefaultCardCacheTTL, nil), Authenticate: auth.HTTP(authn), PublicURL: cfg.PublicURL, Logger: logger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("a2a binding: %w", err)

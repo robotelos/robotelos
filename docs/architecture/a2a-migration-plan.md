@@ -113,11 +113,11 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
     - Visibility authoring: the control plane API, CLI and MCP server write it (`UpdateAgent`, `visibility`: `internal` or `public`; empty keeps the stored value; a personal agent cannot be public; the change is audited and does not move the agent's version).
     - The web UI: a Visibility switch on Settings › General that sends `visibility` only when it changed against the saved snapshot, and a hint that shows the relative card path of a saved public agent. The hint is not a fetched or validated card. A Playwright live spec covers it.
     - A test that the client library of a2a-go resolves the card over HTTP (`a2abinding/client_test.go`).
+    - Protection of the lookup: a cache of 15 seconds in front of the directory (found and not found alike, never a failure, keyed by account; a withdrawn card is gone for callers after at most that time) and a limit of 20 requests a second with a burst of 40 for each account, answered with 429 and `Retry-After`. Both are defaults of `a2abinding.Config`, not yet environment settings.
   - Not built:
     - Card signing and the tampered-signature check.
     - Validation of the card against the 1.0 schema.
     - Canary candidates: only the stable release is served.
-    - Caching of the lookup (it reads the data database on each card request).
   - Rules that hold: a change of an agent's visibility, description or name takes effect only through a new release and its rollout (the release is reused only while the agent document it states is still the agent's own); withdrawing a card means such a release, or a revoke of the pointer. If two served releases of an account carry one name, the pointer that moved last answers, whatever its visibility: a newer internal agent of that name hides an older public one. The lookup needs PostgreSQL 16 or later (`pg_input_is_valid`).
 - Acceptance: public agent served; `internal` and other-account agents give the same not-found; a tampered signature fails verification; card validates against the 1.0 schema.
 

@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
@@ -45,6 +48,13 @@ type Config struct {
 	PublicURL string
 	// Logger receives internal failures. Nil means slog.Default.
 	Logger *slog.Logger
+	// RatePerSecond and Burst limit the requests of one account to the binding's routes. Zero means 20 a second with a
+	// burst of 40; a RatePerSecond below zero switches the limit off. Wrap the Directory in a CachedDirectory to spare
+	// the database.
+	RatePerSecond float64
+	Burst         int
+	// Now is the clock of the limit; nil means time.Now.
+	Now func() time.Time
 }
 
 // Binding serves A2A for the agents of a Directory.
@@ -54,6 +64,7 @@ type Binding struct {
 	base   string // PublicURL without a trailing slash
 	logger *slog.Logger
 	rpc    http.Handler
+	limit  *limits
 }
 
 // New validates cfg and returns a Binding.
@@ -81,7 +92,8 @@ func New(cfg Config) (*Binding, error) {
 		dir: cfg.Directory, who: cfg.Authenticate, logger: logger,
 		base: strings.TrimRight(cfg.PublicURL, "/"),
 		// M2 replaces the handler; until then every operation is refused.
-		rpc: a2asrv.NewJSONRPCHandler(refusingHandler{}),
+		rpc:   a2asrv.NewJSONRPCHandler(refusingHandler{}),
+		limit: newLimits(cfg.RatePerSecond, cfg.Burst, cfg.Now),
 	}, nil
 }
 
@@ -107,6 +119,13 @@ func (b *Binding) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="a2a"`)
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
+	}
+	if b.limit != nil {
+		if ok, wait := b.limit.allow(p.Account); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+			writeError(w, http.StatusTooManyRequests, "too many requests")
+			return
+		}
 	}
 	segs := strings.Split(rest, "/")
 	isCard := len(segs) == 3 && segs[1] == cardSegment1 && segs[2] == cardSegment2
