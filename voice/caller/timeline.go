@@ -131,6 +131,10 @@ func (k *Call) play(ctx context.Context, pcm []int16, over bool) error {
 	if err != nil {
 		return fmt.Errorf("caller: speak into the room: %w", err)
 	}
+	// Only a speech that was played is recorded, timed by its end. A Speak that failed may have played part of it: that part is not recorded.
+	if k.rec != nil {
+		k.rec.AddPerson(end.Add(-time.Duration(len(pcm))*time.Second/voice.TTSRate), pcm)
+	}
 	return nil
 }
 
