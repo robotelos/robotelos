@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -21,6 +22,9 @@ var (
 	ErrNotFound = errors.New("no such secret version")
 	// ErrRevoked means the version is stored but is not active.
 	ErrRevoked = errors.New("the secret version is not active")
+	// ErrOutcomeUnknown means Put sent the commit and did not learn its result: the version may or may not be stored. A
+	// caller must not call it a success or a failure. It is the only failure of Put after which the version can exist.
+	ErrOutcomeUnknown = errors.New("the outcome of storing the secret version is unknown")
 )
 
 const uniqueViolation = "23505"
@@ -61,9 +65,30 @@ func (s *Store) inAccount(ctx context.Context, accountID string, fn func(pgx.Tx)
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return commitError(err)
 	}
 	return nil
+}
+
+// commitError classifies a failed commit. When the server answered with a rollback or an ordinary error (a deferred constraint,
+// a serialization failure), nothing was written. Any other failure (a lost connection, a timeout) leaves the result open, and
+// so does an answer that says the server or the connection went down: FATAL or PANIC (judged on the severity that is not
+// localized, because the other one follows the server's language), a connection exception (SQLSTATE class 08) and an admin
+// shutdown or crash (class 57P). Those are ErrOutcomeUnknown.
+func commitError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if errors.As(err, &pgErr) && !serverWentDown(pgErr) {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return fmt.Errorf("commit: %w: %w", ErrOutcomeUnknown, err)
+}
+
+func serverWentDown(e *pgconn.PgError) bool {
+	return e.SeverityUnlocalized == "FATAL" || e.SeverityUnlocalized == "PANIC" ||
+		strings.HasPrefix(e.Code, "08") || strings.HasPrefix(e.Code, "57P")
 }
 
 func mapPutError(err error) error {
