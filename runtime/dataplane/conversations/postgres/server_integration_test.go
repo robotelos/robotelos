@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport"
+	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
 var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
@@ -185,6 +188,146 @@ func TestReceiptRecoveryAuthorizationOnPostgres(t *testing.T) {
 	recovered, err := bob.GetReceipt(tctx(t), leaveCommand)
 	if err != nil || recovered.ReceiptID != leave.ReceiptID {
 		t.Fatalf("self-leave receipt = %+v, %v; want original %q", recovered, err, leave.ReceiptID)
+	}
+}
+
+func TestCreateReceiptIdempotencyIsAccountScopedOnPostgres(t *testing.T) {
+	sd := newSchema(t, baseURL(t))
+	st := sd.newStore(t)
+	assertReceiptIdempotencyIndexes(t, st)
+	srv := newServer(t, st)
+	t.Cleanup(srv.Close)
+	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared"}
+	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared"}
+	a := connectAs(t, srv, principalA)
+	b := connectAs(t, srv, principalB)
+	const commandID = "same-create-command"
+
+	type accountCreate struct {
+		client  *client.Client
+		account string
+		title   string
+	}
+	creates := []accountCreate{{client: a, account: principalA.Account, title: "Account A"}, {client: b, account: principalB.Account, title: "Account B"}}
+	receipts := make([]protocol.Receipt, len(creates))
+	commands := make([]protocol.Command, len(creates))
+	for i, create := range creates {
+		content := protocol.CreateConversationContent{Kind: "group", Title: create.title, Participants: []protocol.ParticipantRef{{AgentID: "mock"}}}
+		body, err := json.Marshal(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commands[i] = protocol.Command{CommandID: commandID, Type: protocol.CmdCreateConversation, Content: body}
+		got, err := create.client.CreateGroup(tctx(t), commandID, create.title, "mock")
+		if err != nil || got.Disposition != protocol.Accepted {
+			t.Fatalf("create in %s: %+v, %v", create.account, got, err)
+		}
+		receipts[i] = got
+	}
+	if receipts[0].ConversationID == receipts[1].ConversationID {
+		t.Fatalf("account-scoped creates reused conversation %s", receipts[0].ConversationID)
+	}
+	for i, create := range creates {
+		got, err := create.client.GetReceipt(tctx(t), commands[i])
+		if err != nil || got.ReceiptID != receipts[i].ReceiptID || got.ConversationID != receipts[i].ConversationID {
+			t.Fatalf("receipt recovery in %s: %+v, %v; want receipt %s for %s", create.account, got, err, receipts[i].ReceiptID, receipts[i].ConversationID)
+		}
+	}
+	// The pre-account-predicate query remains tenant-safe during rolling deploys:
+	// the deployed application role has FORCE RLS and sets this transaction-local
+	// account before it reads the old three-column key.
+	legacyDB := openDB(t, sd.App, 1)
+	for i, create := range creates {
+		tx, err := legacyDB.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(t.Context(), `SELECT set_config('robotelos.account_id', $1, true)`, create.account); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		var raw []byte
+		err = tx.QueryRowContext(t.Context(), `SELECT receipt FROM robotelos_command_receipts WHERE sender = $1 AND conversation_id = '' AND command_id = $2`, principalA.ID, commandID).Scan(&raw)
+		_ = tx.Rollback()
+		if err != nil {
+			t.Fatalf("legacy three-column receipt lookup in %s: %v", create.account, err)
+		}
+		var got protocol.Receipt
+		if err := json.Unmarshal(raw, &got); err != nil || got.ReceiptID != receipts[i].ReceiptID {
+			t.Fatalf("legacy lookup in %s returned %+v, %v; want receipt %s", create.account, got, err, receipts[i].ReceiptID)
+		}
+	}
+}
+
+func assertReceiptIdempotencyIndexes(t *testing.T, st *Store) {
+	t.Helper()
+	indexes := []struct {
+		name, columns string
+		partial       bool
+	}{
+		{"robotelos_command_receipts_pkey", "account_id,sender,conversation_id,command_id", false},
+		{"robotelos_command_receipts_conversation_idempotency_idx", "sender,conversation_id,command_id", true},
+	}
+	for _, want := range indexes {
+		var predicate string
+		var isUnique, isValid, isReady bool
+		var keyColumns string
+		err := st.db.QueryRow(`
+			SELECT i.indisunique, i.indisvalid, i.indisready,
+			       (SELECT string_agg(pg_get_indexdef(i.indexrelid, k.n, false), ',' ORDER BY k.n)
+			          FROM generate_series(1, i.indnkeyatts) AS k(n)),
+			       COALESCE(pg_get_expr(i.indpred, i.indrelid), '')
+			FROM pg_index i WHERE i.indexrelid = to_regclass($1)`, want.name).
+			Scan(&isUnique, &isValid, &isReady, &keyColumns, &predicate)
+		if err != nil {
+			t.Fatalf("read index %s: %v", want.name, err)
+		}
+		if !isUnique || !isValid || !isReady || keyColumns != want.columns {
+			t.Fatalf("index %s is not a valid unique key with columns %s: unique=%v valid=%v ready=%v keys=%q", want.name, want.columns, isUnique, isValid, isReady, keyColumns)
+		}
+		if want.partial && predicate != "(conversation_id <> ''::text)" {
+			t.Fatalf("index %s predicate = %q, want exact nonempty conversation filter", want.name, predicate)
+		}
+		if !want.partial && predicate != "" {
+			t.Fatalf("index %s unexpectedly has predicate %q", want.name, predicate)
+		}
+	}
+}
+
+func TestReceiptIndexSwapRejectsRestrictivePartialIndex(t *testing.T) {
+	sd := newSchema(t, baseURL(t))
+	db := openDB(t, sd.Admin, 1)
+	statements := []string{
+		`ALTER TABLE robotelos_command_receipts DROP CONSTRAINT robotelos_command_receipts_pkey`,
+		`ALTER TABLE robotelos_command_receipts ADD CONSTRAINT robotelos_command_receipts_pkey PRIMARY KEY (sender, conversation_id, command_id)`,
+		`CREATE UNIQUE INDEX CONCURRENTLY robotelos_command_receipts_account_idempotency_idx ON robotelos_command_receipts (account_id, sender, conversation_id, command_id)`,
+		`DROP INDEX CONCURRENTLY robotelos_command_receipts_conversation_idempotency_idx`,
+		`CREATE UNIQUE INDEX CONCURRENTLY robotelos_command_receipts_conversation_idempotency_idx ON robotelos_command_receipts (sender, conversation_id, command_id) WHERE conversation_id <> '' AND account_id = 'acct_a'`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("prepare restrictive-index state with %q: %v", statement, err)
+		}
+	}
+	migration, err := os.ReadFile(filepath.Join(pgtest.MigrationsDir(t), "20261206100002_receipt_create_account_scope.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, applyErr := tx.ExecContext(t.Context(), string(migration))
+	_ = tx.Rollback()
+	if applyErr == nil || !strings.Contains(applyErr.Error(), "conversation receipt index is missing, invalid, or has the wrong definition") {
+		t.Fatalf("primary-key swap error = %v, want restrictive partial-index guard", applyErr)
+	}
+	var primaryKey string
+	if err := db.QueryRow(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'robotelos_command_receipts'::regclass AND contype = 'p'`).Scan(&primaryKey); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(primaryKey, "PRIMARY KEY (sender, conversation_id, command_id)") {
+		t.Fatalf("failed swap changed old primary key: %s", primaryKey)
 	}
 }
 
