@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/baggage"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -185,6 +186,38 @@ func TestARepetitionUsesTheRecordIDOfItsCase(t *testing.T) {
 	}
 	if tagged == 0 {
 		t.Error("the repetition tagged no span with the id of its case")
+	}
+}
+
+// A pair that is not a valid baggage member leaves the context as it was and warns once; a valid
+// pair is added next to the baggage the context already has.
+func TestTagContextKeepsTheContextOnAnInvalidMemberAndMergesAValidOne(t *testing.T) {
+	base := context.Background()
+	var warn bytes.Buffer
+	got := tagContext(base, "", "x", &warn)
+	if baggage.FromContext(got).Len() != 0 {
+		t.Errorf("an invalid member changed the baggage: %v", baggage.FromContext(got))
+	}
+	if s := warn.String(); !strings.HasPrefix(s, "WARNING:") || strings.Count(s, "\n") != 1 {
+		t.Errorf("warning %q: want one line", s)
+	}
+
+	other, err := baggage.NewMemberRaw("other", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := baggage.New(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warn.Reset()
+	got = tagContext(baggage.ContextWithBaggage(base, b), protocol.RunIDBaggageKey, "run-1", &warn)
+	bg := baggage.FromContext(got)
+	if bg.Member("other").Value() != "1" || bg.Member(protocol.RunIDBaggageKey).Value() != "run-1" {
+		t.Errorf("baggage %v: want both members", bg)
+	}
+	if warn.Len() != 0 {
+		t.Errorf("a valid member warned: %q", warn.String())
 	}
 }
 

@@ -296,15 +296,20 @@ func withRunID(ctx context.Context, id string, warn io.Writer) context.Context {
 		say(warn, "WARNING: run id %q is not valid as a trace tag (1 to %d of A-Z a-z 0-9 . _ -); its requests are not tagged\n", id, protocol.MaxRunIDLen)
 		return ctx
 	}
-	m, err := baggage.NewMemberRaw(protocol.RunIDBaggageKey, id)
-	if err != nil {
-		say(warn, "WARNING: run id %q cannot be tagged: %v\n", id, err)
-		return ctx
+	return tagContext(ctx, protocol.RunIDBaggageKey, id, warn)
+}
+
+// tagContext sets the baggage member key=value on ctx. When the pair is not a valid member it warns
+// and returns ctx unchanged. A valid run id with the run id key is always a valid member; the
+// fallback is for a caller that passes anything else.
+func tagContext(ctx context.Context, key, value string, warn io.Writer) context.Context {
+	m, err := baggage.NewMemberRaw(key, value)
+	if err == nil {
+		var b baggage.Baggage
+		if b, err = baggage.FromContext(ctx).SetMember(m); err == nil {
+			return baggage.ContextWithBaggage(ctx, b)
+		}
 	}
-	b, err := baggage.FromContext(ctx).SetMember(m)
-	if err != nil {
-		say(warn, "WARNING: run id %q cannot be tagged: %v\n", id, err)
-		return ctx
-	}
-	return baggage.ContextWithBaggage(ctx, b)
+	say(warn, "WARNING: run id %q cannot be tagged: %v\n", value, err)
+	return ctx
 }
