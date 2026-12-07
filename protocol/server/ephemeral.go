@@ -241,10 +241,12 @@ func (s *Server) holdListener(ctx context.Context, se *session, convID string) {
 	if ib, ok := s.bus.(store.InterestBus); ok {
 		release, err := ib.Watch(ctx, convID)
 		if err != nil {
-			s.log.Warn("ephemeral bus: interest not registered", "conversation", convID, "error", err)
-		} else {
-			defer release()
+			if ctx.Err() == nil {
+				s.log.Warn("ephemeral bus: interest not registered", "conversation", convID, "error", err)
+			}
+			return
 		}
+		defer release()
 	}
 	if s.presence == nil {
 		<-ctx.Done()

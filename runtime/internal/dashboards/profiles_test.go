@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // profilesDashboard is in the chart only: the local stack of deploy/dev receives no profiles.
@@ -37,7 +39,7 @@ type profilesDashboard struct {
 
 func readProfilesDashboard(t *testing.T) profilesDashboard {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(chart, "files", "profiling", "profiles.json"))
+	b, err := os.ReadFile(filepath.Join(chart(t), "files", "profiling", "profiles.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func TestEveryProfilesPanelQueriesPyroscopeForTheChosenService(t *testing.T) {
 // The state panels' step is 15 s, so every sidecar has to scrape every 15 s and must not leave that to a default.
 func TestTheSidecarScrapesAtTheStepOfTheProfilesPanels(t *testing.T) {
 	for _, c := range []string{"robotelos-data", "robotelos-control"} {
-		b, err := os.ReadFile(filepath.Join(chart, "..", c, "templates", "_helpers.tpl"))
+		b, err := os.ReadFile(repo.Path(t, "deploy", "helm", c, "templates", "_helpers.tpl"))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -27,6 +27,7 @@ func rolloutToProto(r deploy.Rollout) *controlplanev1.AgentRollout {
 	}
 	spec.Strategy = strategyToProto(r.Spec.Strategy)
 	spec.Paused = r.Spec.Paused
+	spec.Revoked = r.Spec.Revoked
 	st := &controlplanev1.AgentRolloutStatus{
 		State: r.Status.State, Digest: r.Status.Digest, CurrentVersion: int32(r.Status.CurrentVersion), PreviousVersion: int32(r.Status.PreviousVersion),
 		ObservedGeneration: r.Status.ObservedGeneration, Phase: string(r.Status.Phase), Message: r.Status.Message, PendingPromotion: r.Status.PendingPromotion,
@@ -86,7 +87,7 @@ func (s *rolloutsServer) ApplyAgentRollout(ctx context.Context, r *controlplanev
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "ApplyAgentRollout", err)
 	}
-	in.Spec.Strategy, in.Spec.Paused = strategy, r.GetSpec().GetPaused()
+	in.Spec.Strategy, in.Spec.Paused, in.Spec.Revoked = strategy, r.GetSpec().GetPaused(), r.GetSpec().GetRevoked()
 	out, err := s.svc.ApplyRollout(ctx, actor, in)
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "ApplyAgentRollout", err)
@@ -132,4 +133,16 @@ func (s *rolloutsServer) ListAgentRolloutRevisions(ctx context.Context, r *contr
 		resp.Revisions = append(resp.Revisions, deploymentToProto(d))
 	}
 	return resp, nil
+}
+
+func (s *rolloutsServer) RevokeAgentRollout(ctx context.Context, r *controlplanev1.RevokeAgentRolloutRequest) (*controlplanev1.AgentRollout, error) {
+	actor, err := actorFrom(ctx, r.GetAccountId())
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.svc.RevokeRollout(ctx, actor, r.GetAgentId(), r.GetEnvironment(), r.ExpectedGeneration)
+	if err != nil {
+		return nil, toStatus(ctx, s.log, "RevokeAgentRollout", err)
+	}
+	return rolloutToProto(out), nil
 }

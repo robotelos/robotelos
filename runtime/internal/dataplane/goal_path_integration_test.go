@@ -154,7 +154,7 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 	}
 	providerHTTP := httptest.NewServer(provider)
 	t.Cleanup(providerHTTP.Close)
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
 
 	tokens := filepath.Join(t.TempDir(), "tokens.json")

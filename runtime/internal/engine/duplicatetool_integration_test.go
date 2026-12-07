@@ -31,7 +31,7 @@ import (
 func TestDuplicateDeliveryOfOneToolOperationIsOneCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), staleMigrations)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sch.Admin, 2)
 	runID, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
 		AccountID: "acct_1", ConversationID: "conv_dup", TriggerEventID: "evt_dup", Text: "call the tool",

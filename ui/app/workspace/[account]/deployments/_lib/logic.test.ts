@@ -197,3 +197,13 @@ test("the most urgent agent comes first whatever its name, and each agent has on
   expect(b.rows.map((r) => r.verdict.tone)).toEqual(["bad", "warn", "warn", "ok", "muted"]);
   expect(b.counts.needAttention).toBe(2);
 });
+
+test("a revoked rollout that still carries its stable version is stopped, not out of date, and is not counted as running", () => {
+  const revoked = rollout({ state: "REVOKED", currentVersion: 1 }, { version: 1, revoked: true });
+  const a = assess(revoked);
+  expect([a.deployed, a.revoked, a.version, a.health]).toEqual([true, true, 1, "Missing"]);
+  const b = buildBoard({ environments: envs, agents: [{ id: "a1", name: "support" }], latestVersion: { a1: 3 }, rollouts: { "a1/dev": revoked, "a1/prod": null } });
+  expect(b.rows[0].outOfDate).toBe(false);
+  expect(b.rows[0].verdict.text).toBe("Not deployed anywhere yet");
+  expect(b.rows[0].cells[0].revoked).toBe(true);
+});

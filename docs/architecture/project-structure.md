@@ -124,13 +124,13 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 
 | Group | Packages |
 |---|---|
-| Server and API adapters | `server` (the process and its roles), `apiserver` (gRPC server and interceptor chain), `platformapi`, `accountapi` (adapt services to the protobuf Control API), `apiidentity`, `bearerauth`, `apiaccess`, `scopes`, `delegation` (ADR-MA-009), `signingkeys`, `signingkeys/openbao` |
+| Server and API adapters | `server` (the process and its roles), `apiserver` (gRPC server and interceptor chain), `platformapi`, `accountapi` (adapt services to the protobuf Control API), `bearerauth`, `apiaccess`, `scopes`, `signingkeys`, `signingkeys/openbao` |
 | Shared kernel | `core` (errors, actor, account-scoped transaction with the RLS context, outbox and audit writers), `core/page` (paging), `selector` (labels and selectors) |
 | Authored resources | `agents`, `models`, `prompts`, `promptpatch`, `skills`, `skillpatch`, `mcpservers`, `channels`, `testfixtures` (personas and mock users), `voicecatalog`, `authoring` (the list of authoring services every surface must reach) |
 | Release and rollout | `releases` (pure compiler of the release document, ADR 0013), `deploy` (what is active where, promotions), `reconcile` (level-based worker), `fleetsync` (control plane side of the fleet protocol), `fleets`, `fleetstatus`, `fleetevents` |
 | Accounts and administration | `accounts`, `audit`, `platformadmin`, `keycloakadmin`, `conversationaccess` |
 | Secrets | `secretstore`, `secretintake` (ADR 0005, 0016) |
-| Legacy scaffold, still wired | `executions`, `dispatch` (section 10) |
+| Moved out | `apiidentity`, `delegation` (ADR-MA-009) and `executions` are in `runtime/internal/domain/`; `dispatch` is in `runtime/internal/dataplane/dispatch` (section 10; repository-structure-plan step 3) |
 | Tests | `platformtest` (Test SDK on a real PostgreSQL; `fakes`, `k8s`, `stack`), `e2e` (control plane end to end), `obstest` |
 
 Outside `controlplane/`: `web/auth` (browser OIDC login), `mcpapi` (the MCP adapter of the Control API), `client/apiclient` (narrow-scope
@@ -140,13 +140,13 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 
 | Package | Owns |
 |---|---|
-| `evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
-| `evalkit` | Classification measurements against labelled cases, with baselines. |
-| `e2e`, `e2ecli` | The end-to-end runner (specs under `e2e/testdata`) and the logic of the `robotelos-e2e` command. |
+| `evalkit/evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
+| `evalkit` (root) | Classification measurements against labelled cases, with baselines. |
+| `evalkit/e2e`, `evalkit/e2ecli` | The end-to-end runner (specs under `evalkit/e2e/testdata`) and the logic of the `robotelos-e2e` command. |
 | `scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. |
 | `catalog` | The manifest of the acceptance scenarios (S1 to S50 and the extra ones). It is not a capability catalog. |
-| `trials` | The job directory of `robotelos test run` (resumable trials). |
-| `reportstore`, `reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
+| `evalkit/trials` | The job directory of `robotelos test run` (resumable trials). |
+| `evalkit/reportstore`, `evalkit/reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
 | `controlagents` | Negative controls: protocol agents that are wrong on purpose (devtools builds only). |
 | `devstack` | A complete local instance for testing (`robotelos dev up`). |
 | `mcpmock`, `pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |
@@ -228,7 +228,7 @@ These predate ADR 0002. Do not extend them. The cleanup record, with inbound ref
 | Path | State on 2026-11-25 | Importers |
 |---|---|---|
 | `agent-sdk/robotelos/agent` | One file, 47 lines: `Agent` entrypoint and checkpoint ports. Not a supported surface until the remote harness defines code authoring (owner decision O5). | none |
-| `runtime/internal/controlplane/executions`, `controlplane/dispatch`, `persistence`, `persistence/postgres`, `admission`, `execution/hosts`, `execution/hosts/substrate` | The first execution slice: command and query API (`api/robotelos/runtime/v1`), dispatch outbox on `robotelos_executions`, the `ExecutionHost` contract and its Substrate adapter. Still compiled and wired: the control plane role `executions` and the data plane role `dispatch` use them. | `controlplane/server`, `dataplane`, `devstack`, `cmd/robotelos`, `cmd/migrate` |
+| `runtime/internal/domain/executions`, `dataplane/dispatch`, `persistence`, `persistence/postgres`, `admission`, `execution/hosts`, `execution/hosts/substrate` | The first execution slice: command and query API (`api/robotelos/runtime/v1`), dispatch outbox on `robotelos_executions`, the `ExecutionHost` contract and its Substrate adapter. Still compiled and wired: the control plane role `executions` and the data plane role `dispatch` use them. | `controlplane/server`, `dataplane`, `devstack`, `cmd/robotelos`, `cmd/migrate` |
 
 
 ## 11. Build and verification

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
 )
@@ -15,7 +16,7 @@ import (
 // The queries a run is judged by (docs/architecture/stress-test-plan.md, ST15) ask only for
 // metrics the code creates and the telemetry test sees arrive.
 func TestEveryJudgingQueryAsksOnlyForMetricsThatExist(t *testing.T) {
-	b, err := os.ReadFile("../../../stress/queries.json")
+	b, err := os.ReadFile(repo.Path(t, "stress", "queries.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

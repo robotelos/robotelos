@@ -2,7 +2,7 @@
 title: "Load Kit reference"
 linkTitle: "Reference"
 description: "Every robotelos-load flag with its default, the environment variables, the target file keys, the fields of the run record and of a query result, and the constants."
-weight: 6
+weight: 7
 ---
 
 This page lists exact facts. For how to use them, see the other pages of the [Load Kit](/docs/operate/load-kit/). The flags are the output of `robotelos-load -h`. That command exits with 2.

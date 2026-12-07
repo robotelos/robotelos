@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/catalog"
 )
 
@@ -103,7 +104,7 @@ func TestTheCommittedCatalogMatchesTheSpecsAndTestsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errs := c.Verify(os.DirFS("..")); len(errs) > 0 {
+	if errs := c.Verify(os.DirFS(repo.Path(t, "runtime", "internal"))); len(errs) > 0 {
 		for _, e := range errs {
 			t.Error(e)
 		}
@@ -115,7 +116,7 @@ func TestTheCommittedCatalogMatchesTheSpecsAndTestsThatExist(t *testing.T) {
 
 func TestVerifyNamesWhatIsMissing(t *testing.T) {
 	raw := all50(t, func(es []catalog.Entry) []catalog.Entry {
-		es[0] = catalog.Entry{ID: "S1", Mechanism: "walking-skeleton", Status: catalog.Built, GoTests: []string{"TestNoSuchThing"}, Specs: []string{"e2e/testdata/specs/nope.json"}}
+		es[0] = catalog.Entry{ID: "S1", Mechanism: "walking-skeleton", Status: catalog.Built, GoTests: []string{"TestNoSuchThing"}, Specs: []string{"evalkit/e2e/testdata/specs/nope.json"}}
 		return es
 	})
 	c, err := catalog.Parse(raw)
@@ -123,7 +124,7 @@ func TestVerifyNamesWhatIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	var all []string
-	for _, e := range c.Verify(os.DirFS("..")) {
+	for _, e := range c.Verify(os.DirFS(repo.Path(t, "runtime", "internal"))) {
 		all = append(all, e.Error())
 	}
 	joined := strings.Join(all, "\n")
@@ -135,7 +136,7 @@ func TestVerifyNamesWhatIsMissing(t *testing.T) {
 }
 
 func TestVerifyDoesNotTakeAPersonaForASpec(t *testing.T) {
-	root := fstest.MapFS{"e2e/testdata/specs/personas/p.json": {Data: []byte(`{"name":"P"}`)}}
+	root := fstest.MapFS{"evalkit/e2e/testdata/specs/personas/p.json": {Data: []byte(`{"name":"P"}`)}}
 	for _, err := range (catalog.Catalog{}).Verify(root) {
 		t.Error(err)
 	}

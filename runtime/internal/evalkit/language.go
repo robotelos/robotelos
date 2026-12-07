@@ -3,7 +3,7 @@
 
 package evalkit
 
-import "github.com/robotelos/robotelos/runtime/internal/evals"
+import "github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 
 // DetectLanguage says "de" or "en", or "" when it cannot tell. See evals.DetectLanguage.
 func DetectLanguage(text string) string { return evals.DetectLanguage(text) }

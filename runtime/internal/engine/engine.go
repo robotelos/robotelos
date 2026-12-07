@@ -499,8 +499,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return true, e.openApproval(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
-		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted.
-		return false, nil
+		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
+		// answered, the person is told what this round asks (rounds.go).
+		return e.openNextRound(ctx, st)
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
 		key := opKeyFor(st.Plan, in.NodeKey)
@@ -752,11 +753,24 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 	return nil
 }
 
+// idemKeyFor is the key the provider is sent for an Operation. A step of a capability (opKeyFor, "c/...") names what it does and
+// nothing of its run, so in one conversation the same step with the same input is one Operation for the provider: when the person asks
+// for the same thing again in a new run, the provider sees the key it already knows and does not book twice. The digest of the input
+// that is sent is part of the key, because a step may take a value from an earlier step that is another in a later run: a changed
+// input is another booking. Any other Operation (a model call, the report) belongs to its run.
+func idemKeyFor(st *runState, opKey, digest string) string {
+	if st.Conversation != "" && strings.HasPrefix(opKey, "c/") {
+		hex12 := strings.TrimPrefix(digest, "sha256:")
+		return st.Conversation + "/" + opKey + "/" + hex12[:min(12, len(hex12))]
+	}
+	return st.ID + "/" + opKey
+}
+
 // insertOp writes the intent of an Operation, in the transaction of the decision that makes it.
 func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) error {
 	sum := sha256.Sum256(o.Input)
 	o.Digest = "sha256:" + hex.EncodeToString(sum[:])
-	o.IdemKey = st.ID + "/" + o.Key
+	o.IdemKey = idemKeyFor(st, o.Key, o.Digest)
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'AUTHORIZED')

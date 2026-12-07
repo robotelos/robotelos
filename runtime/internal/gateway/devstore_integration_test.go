@@ -38,7 +38,7 @@ func (l *logBuffer) String() string {
 // long, and the log says at start that it does.
 func TestAGatewayStartedWithAStoreDelayIsSlowedAndSaysSo(t *testing.T) {
 	const delay = 700 * time.Millisecond
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	var err error
 	if cfg.devStore, err = loadDevStore(env(map[string]string{"ROBOTELOS_DEVTOOLS_STORE_DELAY": "create=700ms"})); err != nil {

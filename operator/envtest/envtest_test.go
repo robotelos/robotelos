@@ -39,6 +39,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/operator/api/v1alpha1"
 	"github.com/robotelos/robotelos/operator/internal/controller"
 	"github.com/robotelos/robotelos/operator/projector"
@@ -58,7 +59,11 @@ func TestMain(m *testing.M) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		os.Exit(0) // skipped: see the package comment
 	}
-	cfgRest.env = &envtest.Environment{CRDDirectoryPaths: []string{filepath.Join("..", "config", "crd")}, ErrorIfCRDPathMissing: true}
+	root, err := repo.Root()
+	if err != nil {
+		panic(err)
+	}
+	cfgRest.env = &envtest.Environment{CRDDirectoryPaths: []string{filepath.Join(root, "operator", "config", "crd")}, ErrorIfCRDPathMissing: true}
 	restCfg, err := cfgRest.env.Start()
 	if err != nil {
 		panic(err)

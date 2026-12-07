@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 func TestLoadTargetsReadsEveryField(t *testing.T) {
@@ -70,7 +72,7 @@ func TestLoadTargetsRefuses(t *testing.T) {
 }
 
 func TestTheExampleTargetFileLoads(t *testing.T) {
-	b, err := os.ReadFile("../../stress/targets.example.yaml")
+	b, err := os.ReadFile(repo.Path(t, "stress", "targets.example.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

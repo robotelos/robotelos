@@ -102,8 +102,8 @@ or `engine.enabled`. The Engine and the Gateway's optional external mode take
 settings from `envFrom` and can mount volumes for configuration and credentials.
 The Gateway chart admits UI pods from the configured namespace to its HTTP port.
 The control chart's MCP
-Deployment can run the standalone `robotelos-mcp-server` image by setting
-`mcp.image`. Its TLS, Service, and enablement settings are documented in the
+Deployment runs the standalone `robotelos-mcp-server` image
+(`image.mcpServer` in the chart values). Its TLS, Service, and enablement settings are documented in the
 [Helm guide](../../deploy/helm/README.md).
 
 ## Verification

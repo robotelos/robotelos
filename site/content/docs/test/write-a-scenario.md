@@ -25,7 +25,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `stop_conditions` | yes | `max_turns` and `max_seconds`, both above 0. `quiet_ms` is optional. |
 | `user` | no | A simulated user in place of `branches`. |
 
-Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `runtime/internal/evals/spec.go`. The field `invariants` is refused, because none is built.
+Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `runtime/internal/evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
 
 ### What the user does
 
@@ -150,16 +150,16 @@ Now lint the shipped greeting spec:
 PowerShell:
 
 ```powershell
-.\robotelos.exe test lint runtime/internal/e2e/testdata/specs/chat-greeting.json
+.\robotelos.exe test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
 bash:
 
 ```bash
-./robotelos test lint runtime/internal/e2e/testdata/specs/chat-greeting.json
+./robotelos test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
-This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `runtime/internal/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
+This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `runtime/internal/evalkit/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
 
 ## Step 3: Run it
 
@@ -179,7 +179,7 @@ echo $?
 
 Expect a `PASS` line for `echo-hello` and exit code `0`. To see a failure, change `hello there` in the `agent_said` check to a text the mock never says, and run again. The spec's line shows `FAIL`, a line under it names the failed criterion, and the exit code is `1`.
 
-For a spec that books something, copy `runtime/internal/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
+For a spec that books something, copy `runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
 
 ## Run a set from the catalog
 

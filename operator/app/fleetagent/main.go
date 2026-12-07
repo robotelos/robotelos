@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"syscall"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/fleetlink"
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/operator/api/v1alpha1"
 	"github.com/robotelos/robotelos/operator/projector"
 	"github.com/robotelos/robotelos/otelsetup"
@@ -43,7 +43,7 @@ func Execute() int {
 	defer stop()
 	// Logs, traces and metrics follow the standard OTEL_* environment. With none set, logs go to
 	// standard error as JSON and nothing else leaves the process.
-	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-fleet-agent", ServiceVersion: buildVersion(), Stdout: os.Stderr})
+	tel, err := otelsetup.Setup(ctx, otelsetup.Config{ServiceName: "robotelos-fleet-agent", ServiceVersion: version.Get().Version, Stdout: os.Stderr})
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("telemetry cannot start", "error", err)
 		return 2
@@ -54,13 +54,6 @@ func Execute() int {
 		return 1
 	}
 	return 0
-}
-
-func buildVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
 }
 
 // newRuntime activates releases in a data database when one is configured (ADR 0013), else in a
@@ -87,6 +80,7 @@ func newRuntime(ctx context.Context, cfg config) (fleet.Runtime, func(), error) 
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
+	logger.Info("fleet-agent starting", version.Attrs()...)
 	cfg, err := loadConfig(os.Getenv, os.ReadFile)
 	if err != nil {
 		return err

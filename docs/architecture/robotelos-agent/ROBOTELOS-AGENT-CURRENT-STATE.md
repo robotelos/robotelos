@@ -54,7 +54,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Rollouts and promotions | `AgentRollout` per agent and environment with rollout strategies `immediate`, `canary`, `blueGreen`; promotions on gated environments; evaluations | `runtime/internal/controlplane/{deploy,reconcile}`; [ADR 0018](../../adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md) |
 | MCP servers and bindings | Versioned server contract with tool catalog; versioned binding per environment with address and secret reference; the rollout pins the binding version | `runtime/internal/controlplane/mcpservers`; [`mcp-servers-slice.md`](../mcp-servers-slice.md) |
 | Skills | Versioned instruction text; a version may allow tools | `api/proto/robotelos/controlplane/v1/skills.proto`; [`skills-slice.md`](../skills-slice.md) |
-| Delegation | Short-lived signed assertion with which the engine acts for a person at the Control API; method allow-list; current membership evaluated by the Control API | `runtime/internal/controlplane/delegation`; [ADR 0029][adr29] |
+| Delegation | Short-lived signed assertion with which the engine acts for a person at the Control API; method allow-list; current membership evaluated by the Control API | `runtime/internal/domain/delegation`; [ADR 0029][adr29] |
 | CLI | `robotelos apply -f` for kinds `Agent`, `AgentRelease`, `AgentRollout`, `Evaluation`, `Environment`; verb commands for the other resources | `runtime/cmd/robotelos` |
 | MCP adapter | An authenticated MCP server over selected Control API services, forwarding the caller's bearer token | `runtime/internal/mcpapi`, `runtime/cmd/mcp`; [`mcp-clients.md`](../mcp-clients.md) |
 | MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane | `runtime/internal/mcpclient` |
@@ -75,11 +75,11 @@ Two statements of the earlier version of this document were wrong and are withdr
 
 | Component | What is built | Where |
 |---|---|---|
-| Sandbox host contract | `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) with a Substrate adapter. Production callers are the legacy dispatch paths. `Suspend` has no production caller. | `runtime/internal/execution/hosts`, `runtime/internal/dataplane/dispatch.go`, `runtime/internal/controlplane/dispatch` |
+| Sandbox host contract | `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) with a Substrate adapter. Production callers are the legacy dispatch paths. `Suspend` has no production caller. | `runtime/internal/execution/hosts`, `runtime/internal/dataplane/dispatch.go`, `runtime/internal/dataplane/dispatch` |
 | Harness contract | Unary `Start` and `Inspect`; a prototype runtime; a conformance suite; a wazero host used by the conformance tests only | `api/proto/robotelos/harness/v1/harness.proto`, `harness/` |
 | Telemetry | OpenTelemetry API in core packages with a closed list of metric attribute keys; spans per claim and per Operation; metrics for runs, Operations, waits, replans, model calls and duration | `runtime/internal/obs`, `otelsetup/`, `runtime/internal/engine/telemetry.go`, `runtime/internal/models/telemetry.go`; [`observability.md`](../observability.md) |
-| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/e2e` |
-| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
+| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/evalkit/e2e` |
+| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evalkit/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
 
 ## 3. Built, but not wired into a running role
 

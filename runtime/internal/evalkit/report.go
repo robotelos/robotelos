@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // Sets of cases. The prompt is tuned on dev and judged on held, which it never sees while

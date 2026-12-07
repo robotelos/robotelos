@@ -4,5 +4,10 @@ apiVersion: v2
 name: robotelos-data
 description: What a Robotelos fleet runs in its own cluster, for the data plane namespace - the runtime pool operator and the fleet agent.
 type: application
-version: 0.1.0
-appVersion: "dev"
+# Placeholders (valid SemVer): packaging sets both, helm package --version X --app-version X.
+version: 0.0.0-dev
+appVersion: "0.0.0-dev"
+# GHCR links the chart package to this repository through the manifest annotation helm derives from this field;
+# without the link the workflow token cannot sign the chart after pushing it (run 47355140039).
+sources:
+  - https://github.com/robotelos/robotelos

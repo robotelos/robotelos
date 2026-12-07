@@ -77,7 +77,7 @@ Unit tests with fakes stay. They are not end-to-end tests.
 
 Seen on 2026-11-30, uncommitted in other worktrees:
 
-- `feat/e2e-model-judge` edits `runtime/internal/e2e/e2e.go`, `runtime/internal/evals/spec.go`
+- `feat/e2e-model-judge` edits `runtime/internal/evalkit/e2e/e2e.go`, `runtime/internal/evalkit/evals/spec.go`
   and `check.go`, the files slice 1 changes. Expect merge conflicts.
 - `fix/voice-redirects` edits `voice/caller/http.go`, which this branch already changes.
 

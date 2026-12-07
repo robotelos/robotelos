@@ -1,6 +1,6 @@
 # The test pyramid: unit, integration and one end-to-end suite that runs against any environment
 
-> Status: TARGET | 2026-11-25 | Built: parts; `runtime/cmd/robotelos-e2e` and `runtime/internal/e2e` implement the top layer and cite this file. The owner's agreement is not recorded in the document. Continued by `robotelos-agent/PROPOSAL-EVAL-PLATFORM.md`; measurement: `measurement-design.md`.
+> Status: TARGET | 2026-11-25 | Built: parts; `runtime/cmd/robotelos-e2e` and `runtime/internal/evalkit/e2e` implement the top layer and cite this file. The owner's agreement is not recorded in the document. Continued by `robotelos-agent/PROPOSAL-EVAL-PLATFORM.md`; measurement: `measurement-design.md`.
 
 Status when written: design for agreement, 2026-11-17. Nothing here is built. It sorts the tests that exist into three layers, and it
 designs the top layer so that the same suite can run against a local stack, Dev, Staging and Production, and can look inside
@@ -168,7 +168,7 @@ use the same command.
    `scripted`.
 4. **Production policy**: `check` mode only, specs tagged `prod-safe`, sandbox capabilities, synthetic account, rate limit.
 5. **Renaming without moving**: `protocol/e2e` is "protocol conformance", the scenarios are "integration scenarios".
-6. **Where the runner lives**: `runtime/internal/e2ecli`, called by the command `runtime/cmd/robotelos-e2e` (it needs the evaluation kit and the spec format, both in `runtime`), sharing
+6. **Where the runner lives**: `runtime/internal/evalkit/e2ecli`, called by the command `runtime/cmd/robotelos-e2e` (it needs the evaluation kit and the spec format, both in `runtime`), sharing
    `protocol/client/dial` with `robotelos-load`.
 
 ## 7. Guardrails and graders: one definition, two uses

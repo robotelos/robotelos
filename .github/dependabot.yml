@@ -40,6 +40,7 @@ updates:
       - /deploy/app
       - /deploy/gateway
       - /deploy/harness
+      - /deploy/release
       - /deploy/runtime
       - /operator
       - /ui
@@ -49,4 +50,12 @@ updates:
     open-pull-requests-limit: 5
     groups:
       docker-images:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-tools:
         patterns: ["*"]

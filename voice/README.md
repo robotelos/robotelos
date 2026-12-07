@@ -45,6 +45,15 @@ Conversations are tested end to end by the specs of the scenario runner, by text
 pwsh voice/scripts/chain-e2e.ps1
 ```
 
+To measure how often the barge-in spec `stop` fails, repeat only that spec with BARGE_IN=on against a running stack started
+with the default profile (not `CHAIN_PROFILE=local`, which has no barge-in pairs). The runner prints `N of K runs passed`;
+the script exits non-zero if any run fails (K is a whole number of at least 1, default 30). A stop run on its own may fail at
+a different rate than inside the suite. On Windows run it in Git Bash:
+
+```sh
+bash voice/scripts/chain-e2e.sh up; bash voice/scripts/chain-e2e.sh stop-repeat 30; bash voice/scripts/chain-e2e.sh down
+```
+
 Tests against the real services skip themselves without credentials:
 
 - `inference.TestLive` and `livekit.TestLiveSpokenConversation` need `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and (for the

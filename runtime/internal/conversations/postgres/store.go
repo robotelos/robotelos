@@ -45,14 +45,15 @@ type Store struct {
 	db       *sql.DB // the application pool: tenant-scoped work
 	workerDB *sql.DB // the worker pool: claims queued turns across accounts
 
-	poll        time.Duration
-	pollSet     bool
-	lockTimeout time.Duration
-	listenURL   string
-	lis         *Listener // the listening connection; nil without notifications
-	ownLis      bool      // the store made it and closes it
-	prefix      string    // the notification channel names start with this
-	shards      int       // commit channels the conversations are spread over
+	poll                time.Duration
+	pollSet             bool
+	lockTimeout         time.Duration
+	listenURL           string
+	lis                 *Listener // the listening connection; nil without notifications
+	releaseTurnInterest func()
+	ownLis              bool   // the store made it and closes it
+	prefix              string // the notification channel names start with this
+	shards              int    // commit channels the conversations are spread over
 
 	metrics        *telemetry.Metrics
 	tracer         trace.Tracer
@@ -160,8 +161,8 @@ func New(db *sql.DB, opts ...Option) *Store {
 	s.cancel = cancel
 	if s.lis != nil {
 		s.lis.Handle(s.onNotify)
-		s.lis.OnConnect(s.signalAll)    // anything committed while the connection was not listening
-		_, _ = s.lis.Add(ctx, s.prefix) // turns: held for the life of the store
+		s.lis.OnConnect(s.signalAll)                         // anything committed while the connection was not listening
+		s.releaseTurnInterest, _ = s.lis.hold(ctx, s.prefix) // turns: held for the life of the store
 		s.bg.Add(1)
 		go s.notifyLoop(ctx)
 	}
@@ -184,6 +185,9 @@ func Open(ctx context.Context, databaseURL string, opts ...Option) (*Store, erro
 func (s *Store) Close() error {
 	s.cancel()
 	s.bg.Wait()
+	if s.releaseTurnInterest != nil {
+		s.releaseTurnInterest()
+	}
 	if s.ownLis {
 		s.lis.Close()
 	}
@@ -264,11 +268,11 @@ const (
 )
 
 // pollNow is the interval a waiter polls at now.
-func (s *Store) pollNow() time.Duration {
+func (s *Store) pollNow(channel string) time.Duration {
 	if s.lis == nil || s.pollSet {
 		return s.poll
 	}
-	if s.lis.Connected() {
+	if s.lis.listening(channel) {
 		return healthyPoll
 	}
 	return unhealthyPoll
@@ -332,7 +336,19 @@ func (s *Store) Watch(ctx context.Context, conversationID string) (func(), error
 	if s.lis == nil {
 		return func() {}, nil
 	}
-	return s.lis.Add(ctx, s.commitChannel(conversationID))
+	channel := s.commitChannel(conversationID)
+	release, err := s.lis.hold(ctx, channel)
+	if err == nil {
+		err = s.lis.await(ctx, channel, true)
+	}
+	if errors.Is(err, errListenerClosed) {
+		release()
+		return func() {}, nil
+	}
+	if err != nil {
+		release()
+	}
+	return release, err
 }
 
 // notifyLoop flushes queued notifications every few milliseconds in one statement.
@@ -520,6 +536,7 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 		// Register before looking, so that a commit between the look and the
 		// wait is not missed.
 		w := s.waiterFor(id)
+		poll := s.pollNow(s.commitChannel(id)) // choose before the read, in case LISTEN is still being applied
 		head, err := s.head(ctx, id)
 		switch {
 		case err != nil:
@@ -527,7 +544,7 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 		case head > after:
 			return nil
 		}
-		t := time.NewTimer(s.pollNow())
+		t := time.NewTimer(poll)
 		select {
 		case <-w.ch:
 			t.Stop()

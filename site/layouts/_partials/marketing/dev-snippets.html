@@ -45,7 +45,9 @@ spec:
 robotelos apply -f support.yaml
 robotelos apply -f version.yaml       # kind: AgentRelease
 robotelos apply -f rollout-dev.yaml   # kind: AgentRollout, version: 1
-robotelos get rollout support/dev</code></pre>
+robotelos get rollout support/dev
+
+# stop serving: robotelos revoke rollout support dev   (or revoked: true in the rollout file)</code></pre>
   <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-mcp" role="tabpanel" aria-labelledby="{{ $id }}-tab-mcp" data-dev-panel="mcp"><code># connect Claude Code to the Robotelos MCP server, then sign in with /mcp
 claude mcp add --transport http robotelos http://127.0.0.1:8791/mcp
 

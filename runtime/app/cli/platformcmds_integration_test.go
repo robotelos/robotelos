@@ -29,12 +29,12 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
@@ -61,7 +61,7 @@ type cliHarness struct {
 
 func newCLIHarness(t *testing.T) *cliHarness {
 	t.Helper()
-	s := stack.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	s := stack.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
 	if err != nil {
 		t.Fatal(err)
@@ -231,11 +231,24 @@ func TestTheWholeLifecycleFromTheCommandLine(t *testing.T) {
 	}
 
 	// Rolling back and stopping are edits of the same resource.
-	if out := must(maint, "apply -f "+rollout("dev", "1", "")+" --account "+acct); !strings.Contains(out, "generation 2") {
+	if out := must(maint, "apply -f "+rollout("dev", "1", "  version: 1\n  revoked: true\n")+" --account "+acct); !strings.Contains(out, "generation 2") {
 		t.Fatalf("stopping the rollout: %q", out)
 	}
 	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "state: REVOKED") {
 		t.Fatalf("get a stopped rollout: %q", out)
+	}
+	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "version: 1 (revoked)") {
+		t.Fatalf("a stopped rollout shows its version and the revoked flag: %q", out)
+	}
+	// The verb stops the same way; on a rollout that is already stopped it changes nothing.
+	if _, err := h.run(dev, "revoke rollout support/dev --account "+acct); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("revoke without the permission = %v", err)
+	}
+	if out := must(maint, "revoke rollout support dev --account "+acct); !strings.Contains(out, "agentrollout/support/dev generation 2 revoked") {
+		t.Fatalf("revoke verb: %q", out)
+	}
+	if _, err := h.run(maint, "revoke rollout support/dev --generation 1 --account "+acct); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("revoke on a stale generation = %v", err)
 	}
 	if out := must(dev, "get rollouts support --account "+acct); !strings.Contains(out, "dev") || !strings.Contains(out, "prod") {
 		t.Fatalf("get rollouts: %q", out)

@@ -2,15 +2,16 @@
   <div class="tour-hero__inner band__inner">
     <div class="tour-hero__copy">
     <p class="eyebrow eyebrow--prompt"><span class="eyebrow__dot"></span>Interactive tour</p>
-    <h1>From agents to <span class="accent">durable systems</span></h1>
+    <h1>Goal-driven agents. <span class="accent accent--periwinkle">Durable. Connected.</span></h1>
     <p class="hero__lead">
-      See how Robotelos brings control API, gateway conversations, and engine-owned progression
-      together, so agents can act on real goals without losing work or guessing outcomes.
+      See how Robotelos runs agents toward real goals. Durable, so work survives crashes and lost replies.
+      Connected, so people reach the same conversation from any device. Click through the console,
+      the platform, the pipeline and the governance.
     </p>
-    <p class="tour-hero__hint">Use the chapters on the left, ← → keys, or Next below. Pick stacks in chapter 2; scrub the pipeline in chapter 3.</p>
+    <p class="tour-hero__hint">Use the chapters on the left, ← → keys, or Next below. Click through the console in chapter 2, pick stacks in chapter 3 and scrub the pipeline in chapter 4.</p>
     <div class="tour-hero__nav" aria-label="Tour navigation">
       <button type="button" class="btn tour-nav-btn" id="tour-prev" disabled>Previous</button>
-      <span class="tour-progress" id="tour-progress" aria-live="polite">1 / 5</span>
+      <span class="tour-progress" id="tour-progress" aria-live="polite">1 / 6</span>
       <button type="button" class="btn btn--primary tour-nav-btn" id="tour-next">Next chapter</button>
     </div>
     </div>
@@ -22,6 +23,7 @@
   <nav class="tour-rail" aria-label="Tour chapters">
     <ol class="tour-rail__list">
       <li><a class="tour-rail__link is-active" href="#tour-control-plane" data-tour-chapter="tour-control-plane">One control plane</a></li>
+      <li><a class="tour-rail__link" href="#tour-console" data-tour-chapter="tour-console">Create an agent</a></li>
       <li><a class="tour-rail__link" href="#tour-stack" data-tour-chapter="tour-stack">Your stack</a></li>
       <li><a class="tour-rail__link" href="#tour-pipeline" data-tour-chapter="tour-pipeline">Durable pipeline</a></li>
       <li><a class="tour-rail__link" href="#tour-govern" data-tour-chapter="tour-govern">Govern &amp; observe</a></li>
@@ -33,7 +35,7 @@
     <section class="tour-chapter" id="tour-control-plane" data-tour-chapter>
       <p class="section-kicker">Chapter 1</p>
       <h2>Your agents. One control plane.</h2>
-      <p class="band__lead">Same tenancy and durability rules whether you use the console, CLI, MCP, SDK, or protocol clients.</p>
+      <p class="band__lead">Same tenancy and durability rules whether you use the console, CLI, MCP server or protocol clients.</p>
       <div class="tour-visual tour-visual--diagram">
         {{ partial "diagrams/platform-overview.html" . }}
       </div>
@@ -49,8 +51,20 @@
       </ul>
     </section>
 
-    <section class="tour-chapter" id="tour-stack" data-tour-chapter>
+    <section class="tour-chapter" id="tour-console" data-tour-chapter>
       <p class="section-kicker">Chapter 2</p>
+      <h2>Create an agent in the console</h2>
+      <p class="band__lead">From an empty project to a published release, step by step. These are real screenshots of the console; nothing here needs a running service.</p>
+      {{ partial "ui-tour.html" (dict "end_url" "docs/getting-started/create-your-first-agent/" "end_label" "Start building") }}
+      <ul class="tour-bullets">
+        <li><strong>Everything is a description:</strong> the same agent can be written as a file for <code>robotelos apply -f</code> or requested in plain language through the MCP server.</li>
+        <li><strong>Publishing and running are separate:</strong> a release is frozen; a rollout decides where it runs.</li>
+      </ul>
+      <p><a href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent, step by step</a></p>
+    </section>
+
+    <section class="tour-chapter" id="tour-stack" data-tour-chapter>
+      <p class="section-kicker">Chapter 3</p>
       <h2>Your stack. Your rules.</h2>
       <p class="band__lead">Run it yourself. The same platform works on a laptop and in your own cloud.</p>
 
@@ -93,7 +107,7 @@
     </section>
 
     <section class="tour-chapter" id="tour-pipeline" data-tour-chapter>
-      <p class="section-kicker">Chapter 3</p>
+      <p class="section-kicker">Chapter 4</p>
       <h2>From request to record</h2>
       <p class="band__lead">Click each step. This is the path every consequential task follows (not a single chat reply).</p>
 
@@ -117,7 +131,7 @@
     </section>
 
     <section class="tour-chapter" id="tour-govern" data-tour-chapter>
-      <p class="section-kicker">Chapter 4</p>
+      <p class="section-kicker">Chapter 5</p>
       <h2>Govern agents at scale</h2>
       <div class="pillars pillars--three">
         <div class="pillar pillar--static">
@@ -136,7 +150,7 @@
     </section>
 
     <section class="tour-chapter tour-chapter--cta" id="tour-start" data-tour-chapter>
-      <p class="section-kicker">Chapter 5</p>
+      <p class="section-kicker">Chapter 6</p>
       <h2>Ready to run it yourself?</h2>
       <p class="band__lead">Self-host the gateway, open the console, or talk to Robotelos from your own client.</p>
       <div class="hero__cta">

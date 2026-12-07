@@ -20,6 +20,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/otelsetup"
 	"github.com/robotelos/robotelos/runtime/internal/interaction"
 )
@@ -158,7 +159,7 @@ func metricText(m metricdata.Metrics) string {
 // set here (docs/architecture/observability.md). Nothing of ours may switch it on.
 func TestNoCodeOfOursSwitchesOnGenkitDeveloperMode(t *testing.T) {
 	names := []string{"GENKIT_ENV", "GENKIT_REFLECTION_ENABLED", "GENKIT_TELEMETRY_SERVER"}
-	root := filepath.Join("..", "..", "..")
+	root := repo.Path(t)
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

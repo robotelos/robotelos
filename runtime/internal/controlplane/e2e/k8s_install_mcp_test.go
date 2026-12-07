@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // register asks Keycloak to register a public client the way an MCP client does on first use.
@@ -57,7 +59,7 @@ func TestInstallMCPServerServesAnMCPClient(t *testing.T) {
 	ui := requireInstall(t)
 	signIn(t, ui, "admin@robotelos.ai") // creates the account on a fresh installation
 	endpoint := envOr("ROBOTELOS_INSTALL_MCP", "https://127.0.0.1:8791") + "/mcp"
-	pem, err := os.ReadFile(envOr("ROBOTELOS_INSTALL_MCP_CA", "../../../../.k8s-install/mcp-ca.crt"))
+	pem, err := os.ReadFile(envOr("ROBOTELOS_INSTALL_MCP_CA", repo.Path(t, ".k8s-install", "mcp-ca.crt")))
 	if err != nil {
 		t.Fatalf("the CA of the MCP server: %v", err)
 	}

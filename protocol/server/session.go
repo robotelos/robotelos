@@ -443,7 +443,7 @@ func (se *session) readAfter(env protocol.Envelope) error {
 		limit = se.s.limits.PageSize
 	}
 	var res protocol.ReadAfterResult
-	err := se.s.store.View(se.s.ctx, in.ConversationID, func(r store.Reader) error {
+	err := se.s.store.View(se.ctx, in.ConversationID, func(r store.Reader) error {
 		if err := se.requireMember(r); err != nil {
 			return err
 		}
@@ -462,6 +462,9 @@ func (se *session) readAfter(env protocol.Envelope) error {
 		}
 		return nil
 	})
+	if ctxErr := se.ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}

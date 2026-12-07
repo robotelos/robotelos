@@ -26,7 +26,7 @@ func baseURL(t *testing.T) string { return pgtest.BaseURL(t) }
 
 func newSchema(t *testing.T, base string) schemaDB {
 	t.Helper()
-	return schemaDB{pgtest.NewSchema(t, base, pgtest.MigrationsDir)}
+	return schemaDB{pgtest.NewSchema(t, base, pgtest.MigrationsDir(t))}
 }
 
 func openDB(t *testing.T, url string, maxConns int) *sql.DB { return pgtest.OpenDB(t, url, maxConns) }
@@ -105,7 +105,7 @@ func TestMigrationRunner(t *testing.T) {
 	db := openDB(t, sd.Admin, 10)
 	ctx := context.Background()
 
-	migrations, err := migrate.LoadInstance(pgtest.MigrationsDir)
+	migrations, err := migrate.LoadInstance(pgtest.MigrationsDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
