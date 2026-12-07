@@ -325,7 +325,7 @@ settings. HTTP listens on 8787. Set `gateway.grpcEnabled=true` to enable gRPC on
 |---|---|---|
 | `make helm-check` | lint, kubeconform on what the charts render, the separation of the two charts, the CRD and realm copies | no |
 | `scripts/k8s-install.sh verify` | the installation: namespaces, availability, both fleets connected, the network policy | yes |
-| `make test-k8s-install` | the above, then Go tests (`runtime/internal/controlplane/e2e/k8s_install_test.go`) that sign in through Keycloak and the UI, create a model, an agent and a version, apply a rollout and wait until the fleet reports it, then Playwright tests (`ui/e2e/install`) that go the way a person goes: sign in at the start page, land on the Deployments board, open the Members page, create a Project from the project selector | yes |
+| `make test-k8s-install` | the above, then Go tests (`runtime/controlplane/internal/e2e/k8s_install_test.go`) that sign in through Keycloak and the UI, create a model, an agent and a version, apply a rollout and wait until the fleet reports it, then Playwright tests (`ui/e2e/install`) that go the way a person goes: sign in at the start page, land on the Deployments board, open the Members page, create a Project from the project selector | yes |
 
 If the Playwright browser of your machine is not the build this version asks for, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed Chromium instead of downloading one.
 

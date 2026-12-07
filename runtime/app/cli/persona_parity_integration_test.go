@@ -28,7 +28,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
 )
 

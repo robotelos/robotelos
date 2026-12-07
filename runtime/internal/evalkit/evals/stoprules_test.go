@@ -120,6 +120,8 @@ func TestTechnicalErrorWinsOverFailAndFailOverIncomplete(t *testing.T) {
 		{StopUserRepeats, VerdictPass, VerdictTechnicalError},
 		{StopUserRepeats, VerdictFail, VerdictTechnicalError},
 		{StopUserRepeats, VerdictIncomplete, VerdictTechnicalError},
+		{StopGoalReached, VerdictPass, VerdictPass},
+		{StopGoalReached, VerdictFail, VerdictFail},
 	} {
 		if got := c.reason.Compose(c.judged); got != c.want {
 			t.Errorf("%q over %s: %s, want %s", c.reason, c.judged, got, c.want)

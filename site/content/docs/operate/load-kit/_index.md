@@ -55,7 +55,7 @@ New to the tool? Follow [Step by step: from clone to a judged verdict](/docs/ope
 | Built | Run records (`run.json`, `report.md`, `all.txt`) with a verdict and an exit code | Available |
 | Built | Judged runs (`-judge`), accepting a baseline (`-accept-baseline`), confirmation of a slow timing | Available |
 | Built | Grafana annotations of a run, and Explore and trace links on a finding | Available |
-| Separate | Platform API load and soak tests: `make test-load` and `make test-soak` (in `runtime/internal/controlplane/e2e`) | Available, not part of `robotelos-load` |
+| Separate | Platform API load and soak tests: `make test-load` and `make test-soak` (in `runtime/controlplane/internal/e2e`) | Available, not part of `robotelos-load` |
 | Planned | Scenarios `slow-consumer-mix`, `token-churn`, `retry-storm`, `flood-vs-quiet` and `churn` | Not available |
 | Planned | Capacity profile `cp-rest`, and a gateway soak under faults | Not available |
 | Planned | Engine load and a cancel storm | Not available |

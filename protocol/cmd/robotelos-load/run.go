@@ -179,7 +179,7 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 		if j != nil {
 			loadStart = j.clock.now()
 		}
-		r, err := measure(ctx, tg, build(tg.dial))
+		r, err := measure(ctx, tg, build(tg.dial), runID, stderr)
 		if j != nil {
 			loadTook = j.clock.now().Sub(loadStart)
 		}

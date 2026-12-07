@@ -164,6 +164,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 	sort.Slice(obligations, func(i, j int) bool { return obligations[i].ID < obligations[j].ID })
 	key := fieldKey(obligations)
 	var stillAsked []map[string]any
+	reopened := a.reopener(ctx, account, last)
 	for _, o := range obligations {
 		answer := map[string]json.RawMessage{}
 		complete := len(o.Asks) > 0
@@ -197,6 +198,11 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 				recorded = true
 				continue
 			case notTaken(err):
+				more, err := reopened(o)
+				if err != nil {
+					return recorded, refused, facts, err
+				}
+				stillAsked = append(stillAsked, more...)
 				continue
 			default:
 				return recorded, refused, facts, fmt.Errorf("goalagent: record the answer: %w", err)
@@ -208,7 +214,16 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
 				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Now: a.Now,
 			})
-			if err != nil && !notTaken(err) {
+			if err != nil && notTaken(err) {
+				// The question moved on or is not the person's: what is still asked is what the question asks now, if anything.
+				more, err := reopened(o)
+				if err != nil {
+					return recorded, refused, facts, err
+				}
+				stillAsked = append(stillAsked, more...)
+				continue
+			}
+			if err != nil {
 				return recorded, refused, facts, fmt.Errorf("goalagent: keep a part of the answer: %w", err)
 			}
 		}
@@ -259,6 +274,43 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		facts = append(facts, narrator.Fact{ID: "n1", Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": stillAsked}})
 	}
 	return recorded, refused, facts, nil
+}
+
+// reopener returns what to do for an answer that was not taken (design-lost-question.md, L3): the question may have moved on in the
+// meantime, so the open questions are read once more, at the first answer that is not taken and not again in the turn. For the
+// question it is given, it returns what is still asked as the narrator is given it (named by the fresh list), when the question is
+// still listed as open and the person who wrote may answer it. A question that is closed, lapsed or answered, and one that is not the
+// person's, asks nothing: the person is not told of what they cannot answer. The engine refuses a stale answer before it looks at the
+// responder, so the responder is checked here, on what was read.
+func (a *Agent) reopener(ctx context.Context, account string, last protocol.Event) func(o engine.Obligation) ([]map[string]any, error) {
+	var fresh []engine.Obligation
+	var read bool
+	return func(o engine.Obligation) ([]map[string]any, error) {
+		if !read {
+			var err error
+			if fresh, err = engine.OpenObligations(ctx, a.DB, account, last.ConversationID); err != nil {
+				return nil, fmt.Errorf("goalagent: read the open questions again: %w", err)
+			}
+			read = true
+		}
+		key := fieldKey(fresh)
+		for _, f := range fresh {
+			if f.ID != o.ID {
+				continue
+			}
+			if len(f.Responders) > 0 && !slices.Contains(f.Responders, last.Sender) {
+				return nil, nil
+			}
+			var out []map[string]any
+			for _, ask := range f.Asks {
+				entry := askEntry(ask)
+				entry["field"] = key(f, ask)
+				out = append(out, entry)
+			}
+			return out, nil
+		}
+		return nil, nil
+	}
 }
 
 // askEntry is one open value as the narrator is given it: which field, why it is asked, what it means, and the guess when there is one.
