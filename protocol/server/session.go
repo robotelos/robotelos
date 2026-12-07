@@ -122,11 +122,15 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 }
 
 func (se *session) send(v any) error {
+	return se.sendContext(se.ctx, v)
+}
+
+func (se *session) sendContext(ctx context.Context, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
-	if err := se.conn.Send(se.ctx, b); err != nil {
+	if err := se.conn.Send(ctx, b); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))

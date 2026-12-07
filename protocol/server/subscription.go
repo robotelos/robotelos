@@ -28,6 +28,8 @@ type subscription struct {
 	convID      string
 	participant string
 	f           *feed // nil when no feed could be had: the subscription then only pulls
+	sendCtx     context.Context
+	cancelSend  context.CancelFunc
 
 	// Owned by the sending goroutine.
 	sent         uint64 // the sequence of the last event handed to the connection
@@ -45,9 +47,15 @@ type subscription struct {
 }
 
 func newSubscription(se *session, convID string, next uint64, upToDate bool) *subscription {
+	parent := se.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	sendCtx, cancelSend := context.WithCancel(parent)
 	return &subscription{
 		se: se, convID: convID, participant: se.p.ID,
 		sent: next, sentUpToDate: upToDate, signal: make(chan struct{}, 1),
+		sendCtx: sendCtx, cancelSend: cancelSend,
 	}
 }
 
@@ -66,6 +74,12 @@ func (sub *subscription) isLive() bool {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 	return sub.live
+}
+
+func (sub *subscription) isRemoved() bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return sub.removed
 }
 
 // offer queues the events of a batch that the subscription does not hold yet. It reports whether
@@ -107,6 +121,10 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 func (sub *subscription) remove() {
 	sub.mu.Lock()
 	queued := sub.queueBytes
+	// Cancel while holding the same lock used by sendBatch's removed check. A
+	// sender that checked first will observe cancellation at the binding's
+	// handoff boundary; a sender checking later will see removed.
+	sub.cancelSend()
 	sub.removed, sub.live, sub.queue, sub.queueBytes = true, false, nil, 0
 	sub.mu.Unlock()
 	sub.se.releaseDeliveryQueueBytes(queued)
@@ -143,6 +161,7 @@ func (sub *subscription) leaveLocked(reason string) {
 
 // run is the sending goroutine.
 func (sub *subscription) run(ctx context.Context) {
+	defer sub.cancelSend()
 	s := sub.se.s
 	if f, err := s.acquireFeed(sub.convID); err == nil {
 		sub.f = f
@@ -255,6 +274,9 @@ func (sub *subscription) drain(ctx context.Context) bool {
 		sent := sub.sendBatch(ctx, batch, atHead)
 		sub.se.releaseDeliveryQueueBytes(batchBytes)
 		if !sent {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+			}
 			return false
 		}
 		sub.sentUpToDate = atHead
@@ -292,7 +314,7 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		}
 		sent := frames
 		frames, size = nil, 0
-		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if sub.isRemoved() || se.sendContext(sub.sendCtx, protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
 			return false
 		}
 		if len(sent) > 0 {

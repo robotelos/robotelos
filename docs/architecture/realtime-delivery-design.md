@@ -596,3 +596,38 @@ recovery before re-invitation and denial afterward. The same removal and exact
 self-leave checks run through the PostgreSQL integration path with its RLS
 application role. This slice does not define the remaining live-frame
 revocation propagation boundary.
+
+### 10.11 Cancel a blocked subscription write on local revocation (issue #151, R2)
+
+When a local feed applies a committed leave or removal, it marks that
+subscription terminal and cancels its subscription-scoped send context. Each
+stream frame push uses this context, so a transport write that is still
+blocked can stop, and later frame batches from the same detached catch-up batch
+are not admitted for feed-live subscriptions. Bindings must check the context
+after any writer mutex or queue wait and immediately before handing data to a
+non-cancellable transport operation; this final successful context check is
+the logical handoff point. The gRPC binding rechecks after acquiring its send
+mutex and before calling `SendMsg`. A write whose non-cancellable operation
+already began may still finish after revocation; the application cannot
+retract data already handed to the transport. The active session context
+remains available for the `resnapshot_required` notice, after which the
+subscription ends. Connection shutdown also cancels the scoped context through
+its session parent. This does not claim immediate revocation across nodes whose
+feed has not yet observed the journal change.
+
+A deterministic regression blocks the first transport send, applies a leave
+through the feed, then releases the writer. It asserts that a context-aware
+transport cancels that frame and sends only the resnapshot notice. A second
+case models a non-cancellable in-flight write: that handed-off frame may
+complete after removal, but no later frame from the batch is admitted and the
+resnapshot follows.
+The gRPC binding test cancels a send while it waits on the per-stream writer
+mutex and proves the frame never reaches `SendMsg`.
+If such a transport remains blocked, only that subscription's send goroutine
+can remain blocked; the feed lock is not held. Both cases passed 100
+repetitions under the race detector.
+This slice covers subscriptions already registered in `feed.live`. Pull-mode
+catch-up can pass its membership snapshot, race a committed leave, and attempt
+to send that already-read batch before its next membership check. Multi-node
+revocation delay, that pull-mode race, transport/session identity checks and
+the remaining R2 fault matrix are still open.
