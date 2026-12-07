@@ -6,7 +6,7 @@
 - **Scope:** Three rules that bind every design of Robotelos Agent (the built-in assistant) and of the `goal_task` strategy. Not how the assistant is built. **Note (2026-11-27):** the assistant starts as a `react` agent ([ADR 0033](0033-robotelos-assistant-starts-as-a-react-agent.md)); the three rules apply to it.
 - **Depends on:** ADR 0002, `docs/PRD.md` section 3.
 - **Carries:** ADR-MA-001, ADR-MA-002, ADR-MA-008. The ids remain valid as aliases.
-- **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261118140000_app_reads_goals.sql` (the application role may only read goals), `db/migrations/20261113130000_goals_and_engine.sql` (`robotelos_goal_events`, append only for the engine role), `db/migrations/20261119120000_engine_replan.sql` (`robotelos_engine_plan_revisions`), `runtime/internal/engine/engine.go` (`opKeyFor`), `runtime/internal/capabilities/agentauthoring/provider.go` (the assistant's authoring capability calls the Control API with a delegation for the person, ADR 0029), `runtime/internal/capabilities/platform/`.
+- **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261118140000_app_reads_goals.sql` (the application role may only read goals), `db/migrations/20261113130000_goals_and_engine.sql` (`robotelos_goal_events`, append only for the engine role), `db/migrations/20261119120000_engine_replan.sql` (`robotelos_engine_plan_revisions`), `runtime/dataplane/engine/engine.go` (`opKeyFor`), `runtime/dataplane/capabilities/agentauthoring/provider.go` (the assistant's authoring capability calls the Control API with a delegation for the person, ADR 0029), `runtime/dataplane/capabilities/platform/`.
 
 ## Context
 
@@ -35,7 +35,7 @@ Robotelos ships an assistant that helps people build and run agents. Such an ass
 ## Verification
 
 - Decision 2: the application role has `SELECT` on `robotelos_goals` and no write; the engine role writes goals and appends goal events (pgTAP and the grants in the migrations above).
-- Decision 3: the Operation key of a step is derived from what the step does, not from the plan revision (`opKeyFor`), so a step that survives a revision finds its Operation and is not sent again; earlier plans are kept in `robotelos_engine_plan_revisions`. Scenario tests of revision under `runtime/internal/scenarios` and `runtime/internal/planning/taskplanner/revise_test.go`.
+- Decision 3: the Operation key of a step is derived from what the step does, not from the plan revision (`opKeyFor`), so a step that survives a revision finds its Operation and is not sent again; earlier plans are kept in `robotelos_engine_plan_revisions`. Scenario tests of revision under `runtime/internal/scenarios` and `runtime/dataplane/planning/taskplanner/revise_test.go`.
 - Decision 1: the authoring capability reaches the Control API only with a delegation for the run's subject (ADR 0029, proofs there). An architecture test that the assistant's packages use no path a customer agent cannot use does not exist.
 
 ## Open points

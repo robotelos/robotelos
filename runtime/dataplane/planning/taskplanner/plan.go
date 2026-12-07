@@ -1,0 +1,328 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package taskplanner
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
+)
+
+// CapabilityDef is what the runtime knows about a capability: the contract the plan
+// is pinned to. Outputs lists the fields of its result a plan may turn into facts.
+type CapabilityDef struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	// Description tells the model what the capability does, in one or two sentences. It is
+	// written by the owner of the capability and trusted.
+	Description string `json:"description"`
+	// InputSchema describes the input of a step in the profile of package inputschema.
+	InputSchema map[string]any `json:"inputSchema"`
+	Outputs     []string       `json:"outputs"`
+	// Outcome is what the result must show for the step to count as done. The Goal's
+	// criteria are derived from it, so every criterion is reachable by construction.
+	Outcome *Outcome `json:"outcome"`
+	// Internal lists outputs that are for the system and not for the person, such as the
+	// identifier of a row. They are recorded as facts but never shown to the narrator.
+	Internal []string `json:"internal,omitempty"`
+	// Kind says whether the capability only reads (QUERY) or has an effect (ACTION).
+	Kind string `json:"kind"`
+	// RetrySafe says that calling it again with the same idempotency key cannot
+	// repeat its effect. The engine re-dispatches an operation whose outcome is
+	// unknown only if the capability is retry-safe and the provider has no record
+	// of it.
+	RetrySafe bool `json:"retrySafe"`
+	// RequiresApproval says that a step that uses the capability waits for the person's yes
+	// before anything is sent. The owner of the capability sets it; the model cannot.
+	RequiresApproval bool `json:"requiresApproval,omitempty"`
+	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
+	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
+	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
+	// Serves names what the capability is for, in words of the owner's own ("transport"): a plain
+	// lowercase word, compared for equality and nothing else. Capabilities that serve the same purpose
+	// may stand for each other in a set of alternatives although they return different things: a
+	// taxi and the way on foot both get a person there.
+	Serves []string `json:"serves,omitempty"`
+	// InputTypes and OutputTypes give a semantic type to inputs and outputs. An input with a type that the model did not give is a
+	// precondition: some step must produce a fact of that type for the same thing before this step runs. An output with a type is the
+	// effect that makes that fact true. The planner derives the producer (ExpandAnswer); the model does not.
+	InputTypes  map[string]PortType `json:"inputTypes,omitempty"`
+	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
+}
+
+// PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which
+// thing the fact is about ("id"). The names in Of are inputs of the capability; a producer and a consumer are about the same thing when the
+// values of those inputs are equal.
+type PortType struct {
+	Type string   `json:"type"`
+	Of   []string `json:"of,omitempty"`
+	// FromPerson says that the person can give the value when nothing produces it (a quantity, a choice): the input then stays open and is asked
+	// for. Without it a typed input that nothing produces is a fact of the system that the catalog cannot give, a capability gap.
+	FromPerson bool `json:"fromPerson,omitempty"`
+}
+
+// Outcome is a condition on the result of a capability, in the form of a Goal criterion
+// without its key and fact name (the planner derives those).
+type Outcome struct {
+	Field string          `json:"field"` // one of the capability's Outputs
+	Op    string          `json:"op"`    // goals.OpEquals or goals.OpExists
+	Value json.RawMessage `json:"value,omitempty"`
+}
+
+// Kinds of capability.
+const (
+	KindQuery  = "QUERY"
+	KindAction = "ACTION"
+)
+
+// Catalog is the set of capabilities the runtime can call. List is sorted by id, so that
+// what the model is shown does not depend on the order of a map.
+type Catalog interface {
+	Lookup(id string) (CapabilityDef, bool)
+	List() []CapabilityDef
+}
+
+// Policy decides whether an account may use a capability. The first scenario uses
+// an allow-all implementation that records what it was asked; consent, budget and
+// approval rules arrive with the scenarios that need them.
+type Policy interface {
+	Authorize(ctx context.Context, accountID, capability string) error
+}
+
+// ErrNotAuthorized is returned by a Policy that refuses.
+var ErrNotAuthorized = errors.New("taskplanner: the account may not use this capability")
+
+// Plan is the admitted, compiled result: the PlanRevision. It is stored with the
+// run and never changes; a new plan is a new revision.
+type Plan struct {
+	Format string   `json:"format"`
+	Digest string   `json:"digest"`
+	Goal   PlanGoal `json:"goal"`
+	Steps  []Step   `json:"steps"` // in an order that respects the dependencies
+	// Alternatives are the sets of steps that stand for each other. The branches of a set are
+	// together in Steps, in the order they are tried.
+	Alternatives []Alternative   `json:"alternatives,omitempty"`
+	Pins         []CapabilityPin `json:"pins"`
+}
+
+// Alternative is a set of steps of which the first that is not refused is the one that counts.
+type Alternative struct {
+	Key      string   `json:"key"`
+	Branches []string `json:"branches"`
+}
+
+// PlanGoal is the part of the plan that becomes the Goal.
+type PlanGoal struct {
+	Statement string            `json:"statement"`
+	Criteria  []goals.Criterion `json:"criteria"`
+}
+
+// Step is one capability call of the plan.
+type Step struct {
+	Key        string            `json:"key"`
+	Capability string            `json:"capability"`
+	Input      json.RawMessage   `json:"input"`
+	DependsOn  []string          `json:"dependsOn"`
+	Produces   map[string]string `json:"produces"`
+	// Bindings say that an input is the output of an earlier step of the plan. The engine puts the recorded output into the input when it
+	// sends the step, so the plan holds the reference and its digest does not change with the world.
+	Bindings map[string]Binding `json:"bindings,omitempty"`
+	// Approval is set from the capability when the plan is admitted: the step waits for the
+	// person's yes, which is given for exactly this step (ApprovalFingerprint).
+	Approval bool `json:"approval,omitempty"`
+	// Confirm is set by an answer whose date is in doubt (DESIGN-TYPED-DATE-ANSWERS.md): the step waits for a yes as with Approval.
+	Confirm bool `json:"confirm,omitempty"`
+	// Satisfies is the key of the set of alternatives the step is a branch of, when the branches do not
+	// promise the same result: the set is satisfied when one of them has what its own capability
+	// promises (SatisfiedWhen), and the Goal reads that the set is satisfied.
+	Satisfies     string   `json:"satisfies,omitempty"`
+	SatisfiedWhen *Outcome `json:"satisfiedWhen,omitempty"`
+	// Open are the fields of the input that are still the planner's placeholder and wait for the person. The tree puts an AwaitInput
+	// before the step while any are open, so that the step is never sent with a value nobody gave. An answer fills them and clears the list.
+	Open []string `json:"open,omitempty"`
+	// OpKey is the name of the Operation of a step that a revision pinned anew after it was sent: the step keeps the name it was sent
+	// under. It is no part of what the step does (StepIdentity); empty, the name follows from that.
+	OpKey string `json:"opKey,omitempty"`
+}
+
+// CapabilityPin records the contract version the plan was admitted against.
+type CapabilityPin struct {
+	Capability string `json:"capability"`
+	Version    string `json:"version"`
+}
+
+// Admit checks authority for every capability the plan uses, then compiles it. The
+// proposal must have passed Validate.
+func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol Policy) (Plan, error) {
+	if err := Validate(p, cat); err != nil {
+		return Plan{}, err
+	}
+	pins := map[string]string{}
+	approvals := map[string]bool{}
+	for _, s := range p.Steps {
+		if _, done := pins[s.Capability]; done {
+			continue
+		}
+		if err := pol.Authorize(ctx, accountID, s.Capability); err != nil {
+			return Plan{}, fmt.Errorf("admit %s: %w", s.Capability, err)
+		}
+		def, _ := cat.Lookup(s.Capability) // Validate found it
+		pins[s.Capability] = def.Version
+		approvals[s.Capability] = def.RequiresApproval
+	}
+	return compile(p, pins, approvals)
+}
+
+// Compile is deterministic: the same proposal and pins always give the same plan and
+// digest, whatever order the model listed the steps in. Steps are ordered by
+// dependency, ties broken by key.
+func Compile(p Proposal, pins map[string]string) (Plan, error) {
+	return compile(p, pins, nil)
+}
+
+func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Plan, error) {
+	ordered, err := order(p.Steps, p.Alternatives)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan := Plan{
+		Format: Format,
+		Goal:   PlanGoal{Statement: p.Goal.Statement, Criteria: p.Goal.SuccessCriteria},
+	}
+	for _, s := range ordered {
+		deps := append([]string(nil), s.DependsOn...)
+		sort.Strings(deps)
+		in := s.Input
+		if len(in) == 0 {
+			in = json.RawMessage(`{}`)
+		}
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Approval: approvals[s.Capability], Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+	}
+	for _, a := range p.Alternatives {
+		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})
+	}
+	sort.Slice(plan.Alternatives, func(i, j int) bool { return plan.Alternatives[i].Key < plan.Alternatives[j].Key })
+	for c, v := range pins {
+		plan.Pins = append(plan.Pins, CapabilityPin{Capability: c, Version: v})
+	}
+	sort.Slice(plan.Pins, func(i, j int) bool { return plan.Pins[i].Capability < plan.Pins[j].Capability })
+	plan.Digest, err = digest(plan)
+	return plan, err
+}
+
+// order sorts steps topologically, smallest key first among the ready ones. A set of
+// alternatives is one unit, named by its key: it waits for what its branches wait for, what waits
+// for it waits for all of it, and its branches stay together, in the order they are tried.
+func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, error) {
+	member := membersOf(alts)
+	unit := func(k string) string {
+		if set, ok := member[k]; ok {
+			return set
+		}
+		return k
+	}
+	byKey := map[string]ProposedStep{}
+	for _, s := range steps {
+		byKey[s.Key] = s
+	}
+	type node struct {
+		steps []ProposedStep
+		deps  map[string]bool
+	}
+	nodes := map[string]*node{}
+	for _, a := range alts {
+		n := &node{deps: map[string]bool{}}
+		for _, b := range a.Branches {
+			if s, ok := byKey[b]; ok {
+				n.steps = append(n.steps, s)
+			}
+		}
+		nodes[a.Key] = n
+	}
+	for _, s := range steps {
+		u := unit(s.Key)
+		n, ok := nodes[u]
+		if !ok {
+			n = &node{steps: []ProposedStep{s}, deps: map[string]bool{}}
+			nodes[u] = n
+		}
+		for _, d := range s.DependsOn {
+			if du := unit(d); du != u {
+				n.deps[du] = true
+			}
+		}
+	}
+	var out []ProposedStep
+	done := map[string]bool{}
+	for len(nodes) > 0 {
+		var ready []string
+		for k, n := range nodes {
+			ok := true
+			for d := range n.deps {
+				if !done[d] {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				ready = append(ready, k)
+			}
+		}
+		if len(ready) == 0 {
+			return nil, fmt.Errorf("%w: dependency cycle", ErrMalformed)
+		}
+		sort.Strings(ready)
+		k := ready[0]
+		out = append(out, nodes[k].steps...)
+		done[k] = true
+		delete(nodes, k)
+	}
+	return out, nil
+}
+
+// digest hashes the plan with its Digest field empty. The encoding is encoding/json
+// of structs and string-keyed maps, which is deterministic (map keys are sorted).
+// It is not RFC 8785: it is good enough while a digest is only compared with one
+// computed by this code, and must be replaced by a canonical encoder before a
+// digest is pinned by another system.
+func digest(p Plan) (string, error) {
+	p.Digest = ""
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return "", fmt.Errorf("taskplanner: encode plan: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+// Verify recomputes the digest, so a plan read back from storage is known to be the
+// plan that was admitted.
+func (p Plan) Verify() error {
+	want, err := digest(p)
+	if err != nil {
+		return err
+	}
+	if want != p.Digest {
+		return fmt.Errorf("taskplanner: plan digest mismatch: stored %s, computed %s", p.Digest, want)
+	}
+	return nil
+}
+
+func compact(raw json.RawMessage) json.RawMessage {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return raw
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
+}

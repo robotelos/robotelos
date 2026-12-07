@@ -9,8 +9,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
 )
 
 type choosing struct{ answers map[string]string }

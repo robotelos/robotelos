@@ -125,18 +125,6 @@ func (s *deploymentsServer) RollbackDeployment(ctx context.Context, r *controlpl
 	return deploymentToProto(d), nil
 }
 
-func (s *deploymentsServer) RevokeDeployment(ctx context.Context, r *controlplanev1.RevokeDeploymentRequest) (*controlplanev1.Deployment, error) {
-	actor, err := actorFrom(ctx, r.GetAccountId())
-	if err != nil {
-		return nil, err
-	}
-	d, err := s.svc.Revoke(ctx, actor, r.GetAgentId(), r.GetEnvironment(), r.GetExpectedGeneration())
-	if err != nil {
-		return nil, toStatus(ctx, s.log, "RevokeDeployment", err)
-	}
-	return deploymentToProto(d), nil
-}
-
 func (s *deploymentsServer) GetDeploymentStatus(ctx context.Context, r *controlplanev1.GetDeploymentStatusRequest) (*controlplanev1.DeploymentStatus, error) {
 	actor, err := actorFrom(ctx, r.GetAccountId())
 	if err != nil {

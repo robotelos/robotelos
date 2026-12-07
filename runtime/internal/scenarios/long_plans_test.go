@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // Measurement M0 of issue 48 (https://github.com/robotelos/robotelos/issues/48): plans of four to six steps, with a scripted planner and no model.
@@ -236,55 +236,7 @@ func withReminder(w *world) {
 	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, "reminder.create": reminderStub{}}
 }
 
-// B2. Measures: a plan of three steps with seven missing values (table: date, time, party_size; taxi: date, time; reminder: text, at).
-// Pinned: the person is asked once, for five of them (MaxQuestions); the engine marks open only the fields that were asked, so the
-// reminder has nothing open; once the five are answered the reminder is sent with the planner's placeholder for its text and its time,
-// values nobody gave. Known fault: issue 37. Issue 37 flips the last part: the sixth and seventh value are asked, in a later round, or
-// the person is told the request needs too much.
-func TestLongPlansPinSevenMissingValuesSendTheSixthAndSeventhAsThePlannersPlaceholder(t *testing.T) {
-	const request = "Book a table, a taxi and a reminder for Friday"
-	answer := InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")
-	w := plannerWorld(t, threeSteps([]string{"date", "time", "party_size"}, []string{"date", "time"}, []string{"text", "at"}))
-	withReminder(w)
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("state:\n%s", w.liveState())
-		}
-	})
-	w.interp.On(request, InterpretWork).On("four people, the table at 19:00, the taxi at 18:30", answer)
-	w.start(w.engine("engine-1", engine.Hooks{}))
-	c := w.converse()
-	c.say(request, "Quick question")
-	w.eventually("the table and the taxi to wait", func() bool { return w.openObligations() == 2 })
-
-	facts := w.askedFacts()
-	if len(facts) != 1 || !slices.Equal(fieldsOf(facts[0]), []string{"date", "date", "party_size", "time", "time"}) {
-		t.Fatalf("the person is asked once, for five values: %v", facts)
-	}
-	if got := w.openOf(); got != `reminder:none,table:["date","party_size","time"],taxi:["date","time"]` {
-		t.Errorf("the plan marks open only the fields that were asked: %s", got)
-	}
-
-	c.send("four people, the table at 19:00, the taxi at 18:30")
-	// A day the person has just given is confirmed before a table is booked for it: the person says yes. The reminder is not asked.
-	// The same holds for the day of the taxi, so there are two confirmations, one after the other.
-	for i := 1; i <= 2; i++ {
-		w.eventually("a day to be confirmed", func() bool {
-			return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1 &&
-				w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'RESOLVED'`) == i-1
-		})
-		if err := w.decide("APPROVE", fmt.Sprintf("evt_yes_%d", i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	w.achieved()
-	if got := w.opInput("reminder"); got != `{"at":"2030-06-14T00:00:00","text":"x"}` {
-		t.Errorf("the reminder was sent with %s: want the planner's placeholder for the two values nobody gave", got)
-	}
-	if got := w.opInput("table"); got != `{"date":"2030-06-14","party_size":4,"time":"19:00"}` {
-		t.Errorf("the table was sent with %s", got)
-	}
-}
+// B2 (issue 37): a plan with more than five missing values is asked in rounds; the scenarios are in rounds_test.go.
 
 // Variant (c) of the design: the base request without times, answered one value per message, in the order of the steps and in reverse.
 // Only three steps are possible without a model, because the open slots come with the model's own answer (semantic-v2, at most 3

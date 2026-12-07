@@ -1,6 +1,6 @@
 ---
 title: "Centrifuge and Robotelos: two approaches to reliable real-time delivery"
-description: "A source-level comparison of connection hubs, PostgreSQL fan-out, recovery, backpressure and durable conversation state, and why Robotelos keeps its own protocol."
+description: "A plain-language look at how Centrifuge and Robotelos keep devices in sync, recover after a disconnect, and handle slow connections."
 date: 2026-12-05
 author: "Robotelos contributors"
 params:
@@ -12,226 +12,139 @@ params:
     - { label: "Read the delivery specification", url: "docs/specification/delivery/" }
 ---
 
-You are walking down the street and call your AI concierge.
+You call your AI concierge on the way to work.
 
 "Dinner with Anna tomorrow at seven. Italian, near the station."
 
-The concierge accepts the request: find a table for two, get your approval before booking, and invite Anna. You hang up. The goal is not finished, but it no longer depends on the phone call staying connected.
+The concierge finds a table and asks you to approve the exact time and price before booking. You hang up. The work continues even though the call has ended.
 
-Later, at home, you open the app on your laptop. The conversation is already there, including a summary of the call and the tasks the concierge is working through. You remember an important detail and type: "Anna is vegetarian." The agent takes that into account, finds suitable restaurants and presents an offer: Piazza Verde, tomorrow at 7:30 pm, with a vegetarian set menu for €38. You approve that exact offer. If the time or the price changes, your approval must not silently carry over to the new offer.
+Later, you add one detail from your laptop: Anna is vegetarian. You approve an offer for 7:30 pm and €38. Then you close the laptop. On the train, your phone loses its connection in a tunnel. At the same time, the server waiting for the restaurant's reply stops.
 
-You close the laptop and leave. The concierge records the booking request before sending it to the restaurant. On the train, your phone loses its connection in a tunnel. At almost the same moment, a server fails while waiting for the restaurant's reply.
+The restaurant may have booked the table. The worker does not know yet, so it must not send a second booking and risk reserving two tables. When a replacement worker starts, it checks the saved request and looks for evidence from the restaurant. Until then, the result is **unknown**. Your phone also has work to do when it reconnects: find the updates it missed and show them in the right order.
 
-The restaurant may have booked the table, but the reply never reached the worker. The phone can only show the last state it received. The replacement worker must recover the recorded request and find out what happened rather than blindly submit another booking. Until there is evidence, the result is unknown, not failed. Once the restaurant confirms the reservation, the concierge can notify Anna.
+This example has two different problems:
 
-When the train comes out of the tunnel, the phone reconnects. It catches up with the conversation: the table for two at 7:30 is confirmed, Anna has accepted the invitation, and she is on her way. If the laptop or another authorized client opens the same conversation, it should reach the same state. None of those devices had to remain online while the concierge was working.
+1. **Keep the conversation in sync.** Phones, laptops and servers need the same ordered facts, even if a connection drops.
+2. **Keep the work safe.** The booking must survive a server restart, and a missing reply must not be mistaken for failure.
 
-This is the illustrated dinner scenario on the [Robotelos homepage](/). It is a design scenario, not a recording of a live end-to-end run. It brings several distributed systems problems together:
+This post is about the first problem. [Centrifuge](https://github.com/centrifugal/centrifuge), the Go library behind the [Centrifugo](https://centrifugal.dev/) real-time server, is a strong reference for moving updates to many connections. Robotelos also has to decide what those updates mean and keep the booking work safe. For that part, see [Your AI agent should outlive its process](/blog/outlive-the-process/).
 
-- **Continuity across devices and modalities.** A voice call, a browser session and a mobile app must follow the same conversation, including messages, task progress and pending decisions. A change made on one device must become visible to the others.
-- **Reliable delivery and recovery.** If the phone misses events in the tunnel, it must resume from the last position it applied, or obtain a consistent new snapshot. A slow or disconnected device must not hold up the others.
-- **Safe commands and concurrent decisions.** If the laptop loses the receipt for its approval and retries, the same accepted command must not create another booking attempt. If two devices answer the same obligation, the server must decide which answer is valid.
-- **Durable execution and verified outcomes.** Work must continue without any connected client, and survive the failure of the worker that was performing it. A booking is confirmed by evidence from the restaurant, not by a model's guess or by a successfully delivered message.
+**Short version:** Centrifuge is a mature toolkit for connections and message delivery. Robotelos keeps the conversation itself in an ordered PostgreSQL journal. A connection can come and go; the journal remains the source of truth. Robotelos has borrowed useful delivery ideas from Centrifuge, while keeping its own conversation rules.
 
-There are two architectural boundaries here. One is moving updates efficiently to many connected clients, including clients that reconnect or read slowly. The other is deciding what those updates mean, which changes are authoritative, and what work is allowed to happen as a result. Delivering a publication is not the same as accepting an approval; reconnecting a socket is not the same as recovering a booking.
+The dinner story is a design example from the [Robotelos homepage](/), not a claim that this whole booking flow has been run end to end. This article compares designs and past Robotelos measurements; it is not a speed test between the two products.
 
-[Centrifuge](https://github.com/centrifugal/centrifuge), the Go library behind the [Centrifugo](https://centrifugal.dev/) real-time server, is an excellent reference for the first problem. Robotelos tackles both, with an ordered conversation journal at its core and durable execution machinery behind it. The [article on work that outlives its process](/blog/outlive-the-process/) explores the execution side. Here we focus on the interaction and delivery side: how each device follows the same facts, how those facts survive interruptions, and how the implementation scales as the number of connections grows.
+## First, what does each system own?
 
-Could we replace our delivery implementation with Centrifuge? We considered exactly that question in November. This article revisits the decision against the code, explains what we have already learned from Centrifuge, and identifies where we should still improve. It is an engineering comparison, not a head-to-head throughput benchmark or a claim that one product is universally better.
+Centrifugo is a server you can run. Centrifuge is the Go library that handles its connections, subscriptions and message delivery. An application using either one still owns its business rules and records.
 
-## Start with the boundary, not the WebSocket
+Robotelos includes the conversation rules too. A conversation is a saved list of events in order: a message, an approval, or a confirmed result. A device can ask for events after the last one it applied. That saved position is its **cursor**, like a bookmark. A device sends a **command** when it wants something to happen; the server checks it and stores a receipt when it accepts the command. The receipt proves Robotelos accepted the request. The restaurant still has to confirm that it made the booking.
 
-Centrifugo is a deployable messaging server; Centrifuge is its embeddable Go kernel. The server adds configuration, authentication and authorization integration, APIs and broker integrations. The kernel manages clients, subscriptions, local fan-out, transports, recovery and the abstractions for distributed messaging. Applications publish their own payloads, normally retaining ownership of their business data.
-
-Robotelos implements the Robotelos conversation protocol (MCoP). A connection follows one or more conversations. A conversation is an authoritative, ordered journal of facts with members, state slots, messages, obligations and outcomes. Clients submit commands rather than authoring those facts directly. The server decides what to record. The same journal can be followed by different devices and transports, independently of whether agent work is running.
-
-| Concern | Centrifuge / Centrifugo | Robotelos |
+| In plain words | Centrifuge / Centrifugo | Robotelos |
 | --- | --- | --- |
-| Primary abstraction | Channel and publication | Conversation, command, receipt and event |
-| Authority | Application backend; optional broker-managed state | Conversation journal and server-side decisions |
-| Local delivery | Node hub and connection writers | Shared conversation feed and subscription send loops |
-| Replay | Optional bounded publication history, with recovery status | Read the authoritative journal by cursor, within its retention policy |
-| State synchronization | Stream, cache and map subscriptions; app-owned state integration | Typed state slots, timeline, snapshots and deterministic view reduction |
-| Writes | Publish and RPC APIs; application-defined semantics | Validated commands with persisted accepted receipts and payload digests |
-| Background work | Outside the real-time server | Durable turn queue and separate execution machinery |
-| Transports | WebSocket, SSE, HTTP streaming, WebTransport and gRPC variants | WebSocket, HTTP + SSE, bidirectional gRPC and internal lane binding |
-| Scaling | Mature connection-oriented infrastructure with several broker choices | PostgreSQL-first implementation; scaling evidence still being collected |
+| What gets sent? | Publications on channels | Events in conversations |
+| Where does truth live? | Usually in the application; delivery history can help clients catch up | In the conversation journal |
+| What if a client disconnects? | Recover from retained history, or let the application reload its state | Ask the journal for events after its bookmark, or load a fresh snapshot |
+| Who checks an approval or booking? | The application | Robotelos checks the approval; the restaurant confirms the booking |
+| What is the delivery layer good at? | Many connections, transports and broker choices | Conversation-aware delivery built around PostgreSQL |
 
-The distinction is ownership, not capability exclusivity. An application can implement exactly the same domain rules over Centrifugo. It must still implement them somewhere. Centrifugo's PostgreSQL and map subscriptions also bring the two approaches closer than a simple pub/sub comparison suggests.
+These are different boundaries, not mutually exclusive features. An application can use Centrifugo and still build the same conversation journal and approval rules. It simply has to build and operate those parts itself.
 
-## One reader, many followers
+## Problem 1: one event, many devices
 
-The important Centrifuge types are [Node](https://github.com/centrifugal/centrifuge/blob/8888c6e/node.go), [Hub](https://github.com/centrifugal/centrifuge/blob/8888c6e/hub.go), [Client](https://github.com/centrifugal/centrifuge/blob/8888c6e/client.go), [Writer](https://github.com/centrifugal/centrifuge/blob/8888c6e/writer.go) and [Broker](https://github.com/centrifugal/centrifuge/blob/8888c6e/broker.go). A node keeps the connections and subscriptions local to its process. When the broker supplies a publication, the hub distributes it to the relevant local clients. Connections do not have to reside on the same node to follow the same channel.
+Imagine one hundred people watching the same conversation. When a new event arrives, reading it from the database once for each person would mean one hundred reads. That is what the first Robotelos version did. It was easy to understand, but the database work grew with the number of connected people.
 
-The hub shards connection and subscription registries to limit contention. It can reuse encoded publications for compatible recipients, and the writer isolates the producer from the network speed of each client. The first local subscriber creates broker interest; removing the last does not need to cause immediate unsubscribe/resubscribe churn.
+{{< diagram name="fanout" caption="The phone sends a command. Its receipt returns to the phone; authorized devices following the conversation receive the saved events." >}}
 
-Robotelos originally had a simpler implementation. Every subscription read the journal and waited for its next event independently. With a hundred followers of one conversation, a single committed event could cause hundreds of database reads. That was a correct starting point, but it was not a sensible scaling strategy.
+The figure shows the command and event path. The shared feed below is what reduces repeated journal reads.
 
-The implementation now follows the same local fan-out principle. In [feed.go](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/feed.go), a process creates one feed for a conversation on its first subscription. The feed reads the journal in batches of up to 100 events and offers each batch to the local followers. It keeps its position and membership projection in memory. Reference counting and a one-second default linger avoid unnecessary feed teardown during quick reconnects.
+Centrifuge solves the delivery part with a local hub: each server process receives an update, then shares it with the connections on that process. Robotelos now uses the same idea. Each process opens one **feed** for a conversation. For normal live delivery, each server reads each conversation batch once and fans it out to local subscribers. Each subscriber still has its own sending queue, so one slow phone does not pause everyone else. A subscriber catching up or loading a snapshot needs additional reads.
 
-The [subscription](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/subscription.go) is not another copy of the authoritative state. It holds a delivery cursor, a bounded queue and a sending goroutine. It can read from the journal directly when catching up, then switch to the shared feed.
+In simple terms: **one shared batch from the journal per interested server process, then a send to each authorized subscriber.** Sending to every device still takes work; the improvement is that live journal reads no longer multiply by the number of subscribers on that process.
 
-For a conversation with *S* followers spread over *P* interested gateway processes, normal journal reads now grow with the number of interested processes rather than the number of followers. There is still an unavoidable cost for sending to each recipient. Catch-up, slow-consumer fallback and snapshot reads also add work. This is the same useful separation of broker work and local fan-out that we learned from Centrifuge.
+This change cut database statements in the recorded benchmark. With 100 followers, statements per event fell from 2,016 to about 27. The details and limits are in [What the measurements actually show](#what-the-measurements-actually-show).
 
-## Recovery: a history cache or the journal itself?
+## Problem 2: reconnect without missing or repeating events
 
-Centrifugo's [stream recovery](https://centrifugal.dev/docs/server/history_and_recovery) uses a position made up of an offset and an epoch. The offset identifies the last publication seen; the epoch distinguishes stream generations. With recovery enabled, the server can return the missed publications when the client resubscribes. If the history is incomplete or the generation changed, recovery fails explicitly and the application can load its state again. Positioning checks can also detect a missed publication while a connection is still open.
+Say your phone has applied event 41, then goes into a tunnel. While it is offline, the laptop sends a command and the server records events 42 and 43. When the phone reconnects, it asks for events after its bookmark at 41. The server reads 42 and 43 from the journal and sends them in order.
 
-History is bounded by size and time. Centrifugo describes stream history as a cache, not the authoritative business event log. This is a valuable property: a reconnect storm can be served without asking the application database to rebuild the state for every client.
+Centrifuge can keep a short history of publications to help clients recover. That history is a cache: it has size and time limits. If the needed messages have expired, the application reloads its state. See the [Centrifugo recovery guide](https://centrifugal.dev/docs/server/history_and_recovery).
 
-The difficult part is joining replay and live delivery. A publication may arrive while history is being fetched. Centrifuge buffers the incoming publications during subscription recovery, then combines them with the history and checks the resulting sequence. See the recovery path in [client.go](https://github.com/centrifugal/centrifuge/blob/8888c6e/client.go) and [internal/recovery](https://github.com/centrifugal/centrifuge/tree/8888c6e/internal/recovery).
+Robotelos reads from the same journal that holds the conversation. The delivery feed is only a fast path. If a subscriber falls behind or its small queue fills, it goes back to the journal, catches up in order, and rejoins the feed. Because replay and live delivery use the same event sequence, the server does not have to combine two separate histories.
 
-Robotelos also has cursors: a projection ID, an epoch and a sequence. Its replay source, however, is the authoritative conversation journal. A live subscription has two modes:
+{{< diagram name="reconnect-flow" caption="If the bookmark is too old for replay, the server asks the client to load a fresh snapshot." >}}
 
-- In **pull mode**, it reads events after its own last sent sequence, in order, from the journal.
-- In **live mode**, the shared feed offers batches to the subscription, which checks continuity against its queue tail.
+The diagram shows the fallback when the saved bookmark has expired; it is different from the normal tunnel reconnect above. A **snapshot** is a fresh, consistent view of the conversation at one position in its journal. The client ignores events it already has and applies new ones in order. If the Go client detects a missing position, it does not apply later events: it discards its old view and starts again from a snapshot. A successful socket write alone does not count as applied; the client saves its bookmark with the view it actually updated. More detail is in [Three devices, one conversation](/blog/one-conversation-many-devices/).
 
-Joining the live feed happens under the same feed mutex used to distribute events. The essential condition, simplified from the implementation, is:
+There is one known limit: the current server sends a constant cursor epoch. Ordinary restarts are fine because the journal remains in place. If a restore replaces the journal with different history under the same conversation identity, the server needs a generation change or another way to invalidate old cursors. Centrifuge's generation handling is a useful reference here.
 
-```go
-if feedStopped || sent < feedPosition || !isMember {
-    return false // keep catching up
-}
-// Register under the feed lock before releasing it.
-```
+## Problem 3: a phone that cannot keep up
 
-If the subscription has caught up to the feed, it can join. If it has read ahead of the feed, the subscription ignores events it already holds when the feed catches up. A gap or a queue overflow moves it back into pull mode. The server therefore does not need a second history cache or a merge of two independently sourced copies of the event stream.
+A slow connection can fill memory if the server keeps queuing every event for it. Centrifuge bounds its outgoing queue and can disconnect a client that falls too far behind. The client then reconnects and recovers from history, or reloads state if that history is gone.
 
-The Go [view reducer](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/view.go) ignores an already-applied position, applies the next one and refuses a gap. The [Follow loop](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/client/follow.go) reconnects and resumes from a view or starts again on a resnapshot demand. A successful socket write is not proof that the remote application applied an event. The checkpoint must belong to the client state that was actually applied.
+Robotelos bounds each subscription's live queue too. When it fills, that subscription stops taking live updates and reads the missing events from PostgreSQL. It reconnects to the shared feed once it catches up. The journal keeps the events, so the server does not need to disconnect the client just because this queue filled.
 
-There is an important limitation in the current implementation: the wire format has an epoch, but [cursorAt](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/server.go) currently emits a constant epoch. Normal gateway restarts preserve the journal, which is fine. A restore that replaces a journal with a different history under the same identity needs an explicit generation change or an equivalent invalidation mechanism. That is an area where Centrifuge's stream generation design is a useful reference.
+That choice has a cost. A client that is always slow may repeatedly read from PostgreSQL. Also, a connection can follow several conversations, so separate queue limits do not yet give the whole connection one strict memory limit. Robotelos still needs to measure this case. A future limit may pause or disconnect a client that cannot catch up within a set budget.
 
-## Slow clients: disconnect or catch up?
+## A notification is a doorbell, not the message
 
-Centrifuge has a connection writer with a bounded outgoing queue. When the consumer cannot keep up, disconnecting it protects the server. With recoverable subscriptions the client can reconnect and obtain the missed messages, or reload the current state when its recovery window is gone. Batching writes and avoiding redundant encoding reduce both network and allocation overhead.
+PostgreSQL saves each conversation event and its new sequence number in one transaction. After the transaction commits, Robotelos sends a small notification to other server processes: “conversation X now has events through position 43.” The notification does not contain the event. It is a doorbell that tells the other process to read the journal.
 
-Robotelos instead bounds the live queue per subscription, by approximate event bytes and event count. On overflow the subscription drops its queued references, leaves the shared feed and reads again from the journal after the last successfully sent sequence. It can rejoin when it catches up. It does not have to disconnect merely because a feed queue overflowed. The journal keeps the facts available independently of this queue.
+That distinction matters. If a notification is lost, the saved event is still there. Delivery may be delayed until the process polls PostgreSQL or reconnects its listener, but the event is not lost. With a healthy listener, the current poll fallback is 30 seconds; without it, the default is two seconds.
 
-This is attractive for an agent conversation, but it is not automatically a better backpressure strategy. A chronically slow client may repeatedly fall back to PostgreSQL, turning a memory problem into database load. And one connection can follow several conversations. Per-subscription bounds alone are not a hard aggregate memory bound on the connection. Other queues and in-flight writes count too.
+{{< diagram name="gateway-topology" caption="Server replicas share PostgreSQL. Notifications tell a replica to check for saved events; PostgreSQL keeps the events themselves." >}}
 
-Today, [session.send](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/session.go) encodes the message and calls the transport directly. Each durable subscription has a sender; ephemeral delivery has its own small queue and sender. The [transport contract](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/transport/conn.go) allows concurrent Send calls. SSE has a separate bounded transport queue and a write deadline. This is not yet a unified Centrifuge-style connection writer.
+Centrifugo's [PostgreSQL stream broker](https://centrifugal.dev/blog/2026/05/24/pg-stream-broker-benefits) takes another route: it can save a publication in the same database transaction as the application's change. That is a useful option and brings the systems closer. Robotelos already saves conversation events as the authoritative record, though, so adding a second publication history would mean deciding how its positions and retention relate to the journal.
 
-We should measure aggregate queued bytes, time spent in pull fallback, time to recover and the cost of a mix of fast and permanently slow followers. If catch-up exceeds a configured budget, the right response may be a controlled disconnect with resume. The journal makes that safe for retained facts. A good implementation can combine both approaches.
+## Where each approach fits
 
-## PostgreSQL: notify about a fact, or publish it in the transaction?
+Centrifuge has years of work behind connection handling, transports, recovery and broker choices. It is a strong option when an application needs a general-purpose real-time delivery layer. Centrifugo also offers an independent service and client ecosystem.
 
-The [Robotelos PostgreSQL store](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/runtime/internal/conversations/postgres/store.go) serializes writes within a conversation using a row lock. While holding that lock it assigns the next contiguous positions, inserts events, updates membership, stages receipts, and can enqueue durable agent work. The head advances in the same transaction. Read-only views use repeatable-read isolation, so state and its cursor refer to the same database snapshot.
+Robotelos keeps its own protocol because its journal is more than a delivery buffer. It records what the server decided about a conversation. Commands, approval checks, receipts, membership and replay all use that same source of truth. Replacing the transport would not remove those rules; they would still need an owner.
 
-After a commit, the store wakes local waiters and coalesces notifications for other processes. The notification carries a conversation ID and the newest head, not the event itself. It is a hint that there is more to read.
-
-The [shared PostgreSQL listener](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/runtime/internal/conversations/postgres/listener.go) holds one dedicated notification connection per participating process for commit and ephemeral traffic. Commit notifications use 64 shards by default; the process registers interest in the relevant shards. The same idea is used in the ephemeral bus. The granularity is a shard, not an individual conversation, so a busy shard can still wake processes that have no interest in a particular conversation.
-
-A lost notification cannot erase the committed event. It can delay delivery: with the listener considered healthy, the current poll fallback is 30 seconds; without it, the fallback is two seconds by default. The sender can crash after commit but before the next notification flush. On listener reconnect, waiters are woken to read the store again.
-
-Centrifugo has a particularly interesting alternative. Its [PostgreSQL stream broker](https://centrifugal.dev/blog/2026/05/24/pg-stream-broker-benefits) can append a publication using the SQL function `cf_stream_publish` inside the application's own transaction. The database commit then includes both the business change and the publication record. The broker reads committed rows and uses notifications to wake up its readers. Its PostgreSQL controller also supports [multi-node deployments without Redis or NATS](https://centrifugal.dev/blog/2026/05/25/pg-controller-multi-node).
-
-This brings Centrifugo much closer to our PostgreSQL-first approach. It is not necessary to operate Redis for every deployment.
-
-The trade-off is that Robotelos already has the replayable record, while Centrifugo's stream broker maintains a publication stream for the messaging layer. Adding that stream can buy cheaper reconnects and mature fan-out, but it introduces another position space and retention policy unless the application explicitly maps the two.
-
-### Ordering is not the same as a global sequence
-
-A PostgreSQL sequence assigns numbers before a transaction commits. If transaction A obtains ID 5 and stalls, transaction B can commit ID 6 first. A global poller that advances beyond 6 might then never observe 5. A plain BIGSERIAL is not a commit-ordered global feed.
-
-Centrifugo's [PostgreSQL stream broker source](https://github.com/centrifugal/centrifugo/tree/4b6d86e/internal/pgstreambroker) addresses this with a serialization point per shard for the relevant writes. Robotelos needs order per conversation, not a total order over unrelated conversations. Its conversation row lock makes assigning the next sequence and committing that conversation's changes one serialized operation.
-
-If we later add a global feed for analytics, search or webhooks, we must design its cursor separately. A commit-ordered outbox, transaction-ID visibility watermark or logical decoding may be appropriate. The conversation sequence alone does not solve the global problem.
-
-## Snapshots, keyed state and reconnect storms
-
-Centrifugo is no longer just stream subscriptions. Its [map subscriptions](https://centrifugal.dev/docs/server/map_subscriptions) synchronize keyed collections, with an initial state transfer and subsequent changes. Stream subscriptions also support an application-owned state pattern via [getState](https://centrifugal.dev/blog/2026/07/27/app-owned-state-stream-subscriptions). The latter is especially relevant to us: a backend can provide a consistent snapshot with its stream position, and the messaging layer can recover missed changes.
-
-Robotelos owns a typed conversation view instead of a generic map. A snapshot carries current state slots, a bounded tail of the timeline and a cursor. The same journal provides subsequent events. It uses [snapRead and snapFlight](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/snapread.go) to share an in-flight snapshot read among concurrent subscribers to the same conversation.
-
-This avoids duplicate reads for some reconnect storms. It does not eliminate per-recipient encoding, transport buffers or the cost of many different conversations reconnecting. In particular, a valid resume still goes through the snapshot-read path in the current server, even when it ultimately does not need a full snapshot in the response. A lighter, authorized resume lookup is a candidate for measurement and optimization.
-
-Centrifugo's bounded recovery cache can be a better fit for workloads where very many clients reconnect to the same high-rate streams. Robotelos benefits from using the same ordered facts and typed projection for both replay and application state. Neither approach removes the need to define retention and the behavior of a client whose state is no longer recoverable.
-
-## Durable facts, live signals and commands
-
-Not every update deserves a journal entry. Robotelos has an explicit distinction between committed facts and ephemeral frames. The latter have no durable cursor, are not replayed and may be dropped. The implemented [ephemeral frame type](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/ephemeral.go) is progress text; a general recoverable token-stream protocol is not implied by that implementation.
-
-The [PostgreSQL bus](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/runtime/internal/conversations/postgres/bus.go) coalesces sends every ten milliseconds and carries these frames in notifications, subject to PostgreSQL payload limits. Presence is maintained separately through renewable leases. A producer can ask whether anyone is listening before spending resources generating transient progress text.
-
-For a future high-frequency text or voice interaction, we need to distinguish three workloads:
-
-| Workload | Required behavior |
-| --- | --- |
-| An accepted message, approval or outcome | Persist and replay the fact; preserve its identity |
-| A partial answer or task progress that must survive a handoff | Define a recoverable stream or current-state checkpoint |
-| A transient indicator or replaceable progress hint | Best effort, coalesce or drop under pressure |
-
-Audio media itself belongs on an appropriate real-time media transport rather than in a PostgreSQL journal. A committed transcript or decision has different requirements from the audio packets that carried it.
-
-Commands are another separate concern. In [commands.go](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/commands.go), an accepted command stores its receipt and content digest with the events it produced. The same command ID and payload can return the existing receipt after a lost response. Reusing the ID with different content produces a conflict. Rejections are not all persisted receipts; they may be evaluated again. Agent turns are queued transactionally and claimed independently of client connections.
-
-This is not exactly-once delivery of network packets or exactly-once effects at external providers. It is a way to make accepted conversation changes idempotent and inspectable. Centrifugo can transport a command and its answer, but it does not prescribe these domain rules. See [Three devices, one conversation](/blog/one-conversation-many-devices/) and [Approvals that cannot go stale](/blog/approvals-that-cannot-go-stale/).
+An adapter could use Centrifuge or Centrifugo to carry wake-ups or transient updates while Robotelos keeps the journal, commands and authorization. That would need an explicit mapping between the protocols, plus rules for reconnecting and checking access. Centrifugo is not a drop-in replacement for the Robotelos Conversation Protocol.
 
 ## What the measurements actually show
 
-The repository contains before-and-after measurements for the shared feed and notification changes, recorded on November 17, 2026. They use a single server process and PostgreSQL 17.6 in Docker on an i5-13600K Windows machine. The delivery benchmark waits for the event to reach the followers before sending the next one. These are measurements of Robotelos against its earlier implementation, not Centrifugo against Robotelos.
+These numbers compare Robotelos with its own earlier implementation. They are not a Centrifugo-versus-Robotelos benchmark. The tests used one server process and PostgreSQL 17.6 on one Windows machine. Each event was delivered to followers before the next event was sent.
 
-| Followers of one conversation | SQL statements/event before | After shared feed and notification changes | Database transactions/event before | After |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 37 | 26.7 | 5.2 | 3.5 |
-| 10 | 219 | 26.7 | 41.7 | 3.5 |
-| 100 | 2,016 | 27.1 | 401 | 3.6 |
+| Followers of one conversation | SQL statements per event, before | After shared feed and notifications |
+| ---: | ---: | ---: |
+| 1 | 37 | 26.7 |
+| 10 | 219 | 26.7 |
+| 100 | 2,016 | 27.1 |
 
-At 100 followers this is roughly 74 times fewer SQL statements. The reported time to the last delivery went from 141–171 ms to 10.8–13.4 ms in these small runs. The count improvement is the robust result: database read cost no longer scales linearly with the number of live followers on the same process.
+At 100 followers, that is about 74 times fewer SQL statements. In these small runs, the time to reach the last follower fell from 141–171 ms to 10.8–13.4 ms. The more reliable finding is the statement count: live reads no longer rise with each follower on the same process.
 
-There were also negative results. The in-memory benchmark's p99 increased with 100 followers after introducing the shared feed, with noisy measurements. The real-client load runs on the in-memory implementation did not establish a clear latency improvement. Serializing fan-out under the feed mutex is a plausible contributor, not a proven diagnosis.
+There are caveats. Some in-memory p99 latency results got worse, and the test was too short to measure the 30-second polling fallback. Many people following one conversation is also different from one person following many conversations. See [the full measurements and methods](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/docs/architecture/benchmarks.md#delivery-after-the-feed-f2-2026-11-17).
 
-The short idle test was only six seconds; it could not observe a 30-second fallback poll. The design implies about 33 idle head-read transactions per second for 1,000 distinct followed conversations on one process when the listener is healthy. This is an estimate, not a measured result. Many conversations with one follower each are a different scaling problem from one conversation with many followers.
+## What still needs work
 
-See [benchmarks.md, F2 and F3](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/docs/architecture/benchmarks.md#delivery-after-the-feed-f2-2026-11-17) for the full methods and caveats. Centrifugo has a much longer history of connection-scale engineering and benchmarks. Its idle connection and pub/sub measurements must not be directly compared with a Robotelos benchmark that includes journal transactions, receipts and agent-related writes.
+The design is not finished. Centrifuge is useful here because its connection and recovery code has faced many edge cases. Robotelos needs evidence before it adds more machinery.
 
-## Where Centrifuge is still ahead
-
-The design is not finished. A mature messaging kernel is a useful reference precisely because connection management, memory accounting and recovery contain many subtle failure cases. These are the next engineering questions, not claims of features already shipped:
-
-| Area | Robotelos today | What we should verify or adopt |
+| Question | What Robotelos does today | What to measure or improve |
 | --- | --- | --- |
-| Connection writer | Per-subscription queues and transport-specific writes | A connection-wide byte budget, write deadlines, fair scheduling of responses and events, batching |
-| Local registries | Shared feed and listener registries use mutexes; each feed distributes under its own lock | Profile contention and hot channels before introducing striped locks or sharded hubs |
-| Encoding | Ephemeral bodies are encoded once; durable pushes are built per subscriber | Reuse immutable encodings for compatible recipients, preserving sender-only command echoes and capability-specific rendering |
-| Recovery | Journal replay, cursor checks, pull fallback | Persistent stream-generation invalidation, efficient short resume, client-applied checkpoints and jittered reconnects |
-| PostgreSQL notifications | Shared listener, interest shards, coalesced post-commit hints and polling | Test registration during reconnect, bounded publisher queues, notification loss, listener stalls and commit-to-delivery delay |
-| Slow consumers | Fall back to the journal | Limit recovery concurrency and read amplification; disconnect or throttle beyond an explicit budget |
-| Authorization | Membership projection, command checks and tenant-aware persistence | Test revocation during queued delivery, transport rebinds and store outages; define the permitted revocation delay |
-| Horizontal scaling | Shared PostgreSQL across replicas; interest-based fan-out | Measure multi-node hot and cold channels; verify SSE/RPC routing and distinguish per-process limits from deployment-wide quotas |
-| Live streaming | Best-effort progress frames | Decide whether partial output needs replaceable state, a bounded recoverable stream, or no replay |
-| Operations and evidence | Load generator, metrics, conformance and fault-injection tests | Long soak runs, reconnect storms, memory per connection, fairness and reproducible Linux benchmarks |
+| Can one slow device use too much memory? | Bounds each subscription queue | Add and measure a total budget per connection |
+| Can a slow device overload PostgreSQL? | Reads missed events from the journal | Limit recovery work and test clients that stay slow |
+| Do reconnecting clients get a quick path? | Reuses some in-flight snapshots; resume still reaches the snapshot path | Measure reconnect storms and a lighter resume check |
+| Do many servers share updates efficiently? | PostgreSQL notifications and interested shards | Test hot conversations, busy shards and multiple replicas |
+| Can a restored journal invalidate old cursors? | Cursor epoch is currently constant | Add a generation change or equivalent invalidation |
+| Are all queues and writes bounded together? | Several bounded queues, but no unified connection writer | Measure total memory and fairness across subscriptions |
 
-One architectural lesson is particularly important: do not introduce a broker simply because a broker is faster in isolation. If the bottleneck is JSON encoding, a database transaction, a hot conversation lock or a slow client, changing the pub/sub backend will not fix it.
-
-The repository already includes [feed edge-case tests](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/protocol/server/feed_edge_test.go), [PostgreSQL notification tests](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/runtime/internal/conversations/postgres/notify_integration_test.go) and [database fault tests](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/runtime/internal/conversations/postgres/pgfaults_integration_test.go). They provide a foundation for testing these changes. Their existence is not proof that all production failure modes have been covered.
-
-## Would we replace the delivery layer?
-
-There are three reasonable choices.
-
-**Keep the journal-native delivery layer.** This is the accepted decision in [ADR 0010](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/docs/adr/0010-delivery-layer-for-the-protocol.md). It retains MCoP on the wire and uses the existing store and transport interfaces. The upside is fewer operational components and one authority for replay. The downside is owning the connection, queue, recovery and SDK engineering ourselves.
-
-**Embed Centrifuge or deploy Centrifugo as a delivery adapter.** Centrifuge can be embedded in Go; Centrifugo provides a ready-to-operate service and client ecosystem. Both could distribute journal-change notifications or ephemeral publications. A notification carrying a head can tell a client to read the authoritative journal; alternatively, the adapter could deliver committed events with their original MCoP cursors. In either case, MCoP commands, receipts, authorization and durable work stay with Robotelos. The Centrifugo wire protocol is not a drop-in implementation of the MCoP transport interface. A real adapter needs an explicit protocol mapping, reliable resubscription and authorization rules. Some PostgreSQL broker implementations are internal to the Centrifugo server, not reusable public Go packages.
-
-**Replace the protocol with generic channels and RPC.** This could simplify the messaging surface, but it would merely move our conversation rules to another service or set of proxies. It does not remove the need for the journal, idempotent commands, consistent snapshots, obligation validation and durable work. For an agent platform those are the features we intend to own. We rejected this option.
-
-The sensible trigger for revisiting the first decision is evidence: a measured connection density limit, a delivery latency or resource budget we cannot meet, a required transport, or an operational requirement for a separate connection gateway. The comparison should run the same workloads against both implementations, with equivalent business guarantees.
-
-In particular, measure idle sockets separately from active conversations; one hot conversation separately from many independent conversations; reconnect storms separately from steady delivery; and ephemeral throughput separately from committed facts. Track p50/p95/p99 end-to-end delay, loss and duplicate counters, memory per connection and subscription, CPU, database statements, queue occupancy and recovery latency. A test is useful only if it also checks the order, completeness and authorization of the delivered facts.
+Do not add another broker just because it is fast in isolation. First find the slow part: database reads, encoding, a busy conversation, or a client that cannot keep up. Then compare systems using the same workload and the same correctness checks.
 
 ## Takeaways
 
-- Centrifuge is an excellent reference and potential dependency for a scalable connection and delivery kernel. Centrifugo adds a mature service, a client ecosystem and several storage and broker choices.
-- Robotelos already uses important ideas from that design: one feed per conversation per process, interest-based notifications, bounded subscription queues, delayed teardown and cursor-based recovery.
-- Its distinguishing feature is the ownership of a durable conversation journal, commands, receipts and interaction state. Those are independent of a particular connection and should remain so.
-- The largest open question is not whether the journal model is sound, but whether our connection machinery meets the required scale, latency and resource bounds under realistic failures.
-- We should adopt useful patterns and libraries where they demonstrably reduce complexity, rather than maintain a general-purpose messaging server for its own sake.
+- Centrifuge is a mature toolkit for real-time connections and message delivery.
+- Robotelos has adopted the useful pattern of reading each conversation batch once per server, then sharing events with local clients.
+- When a client falls behind, Robotelos can read the missing events from its conversation journal. That journal, not a socket or notification, is the source of truth.
+- The journal also owns conversation decisions such as accepted commands and approvals. A delivery server can carry those updates, but the application still needs to define and protect them.
+- Robotelos has measured a large drop in database reads for one busy conversation. It has not yet shown that its connection handling meets every scale or latency target.
 
 ## Sources and scope
 
-This comparison is based on the Robotelos [source snapshot of December 5, 2026](https://github.com/robotelos/robotelos/tree/ee8f22021ef022348aed942a7bc40a23d4e8db90), the November architecture review's pinned upstream readings ([Centrifuge](https://github.com/centrifugal/centrifuge/tree/8888c6e), [Centrifugo](https://github.com/centrifugal/centrifugo/tree/4b6d86e)), and Centrifugo's public documentation. See our [real-time delivery design](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/docs/architecture/realtime-delivery-design.md) for the original comparison, rationale and implementation steps.
+This comparison uses the Robotelos source snapshot from December 5, 2026, the November architecture review's pinned readings of [Centrifuge](https://github.com/centrifugal/centrifuge/tree/8888c6e) and [Centrifugo](https://github.com/centrifugal/centrifugo/tree/4b6d86e), and Centrifugo's public documentation. See the [real-time delivery design](https://github.com/robotelos/robotelos/blob/ee8f22021ef022348aed942a7bc40a23d4e8db90/docs/architecture/realtime-delivery-design.md) for the detailed rationale and implementation record.
 
-The code was reviewed for this article. The historical benchmark results are reproduced with their limitations; no new comparative benchmark or integration test was run for this post. Feature availability and Centrifugo OSS/PRO distinctions can change; consult the [upstream documentation](https://centrifugal.dev/docs/getting-started/introduction) for current deployment details.
+The historical measurements are reproduced with their limits; this post does not add a new benchmark or integration test. Upstream features and product tiers can change, so check the [Centrifugo documentation](https://centrifugal.dev/docs/getting-started/introduction) for current deployment details.
 
 Thanks to the Centrifugal team for making both the implementation and the engineering rationale public.
+

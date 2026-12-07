@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // Slice 1, step C (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md, section 3): a plan with a value the person did not

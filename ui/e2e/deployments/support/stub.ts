@@ -106,6 +106,9 @@ export async function stub(page: Page, s: Stub = {}) {
     if (method !== "GET") {
       if (s.calls) s.calls.push({ method, path, body: route.request().postDataJSON() });
       if (s.writeRefusal) return route.fulfill({ status: s.writeRefusal.status, json: { message: s.writeRefusal.message } });
+      const stopped = /\/agents\/([^/]+)\/environments\/([^/]+)\/rollout:revoke$/.exec(path);
+      // A revoked rollout reads back with its stable version, spec.revoked and the state REVOKED.
+      if (stopped) return route.fulfill({ json: rollout(stopped[1], stopped[2], { state: "REVOKED", phase: "Ready" }, { revoked: true }) });
       return route.fulfill({ json: { agentId: "a-support", environment: "dev", generation: "4", spec: {}, status: { pendingPromotion: s.promotion ?? "" } } });
     }
     if (path.endsWith("/fleets")) {
@@ -140,4 +143,7 @@ export const fleetBoard = {
   "a-support/prod": rollout("a-support", "prod"),
   "a-billing/dev": rollout("a-billing", "dev", { phase: "Degraded", message: "no replica is ready" }),
 };
+
+/** A rollout that was stopped: it keeps its stable version and spec.revoked, and its state is REVOKED. */
+export const revokedRollout = () => rollout("a-support", "dev", { state: "REVOKED" }, { revoked: true });
 

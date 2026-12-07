@@ -2417,74 +2417,6 @@ func (x *RollbackDeploymentRequest) GetExpectedGeneration() int64 {
 	return 0
 }
 
-type RevokeDeploymentRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	AccountId          string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	AgentId            string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	Environment        string                 `protobuf:"bytes,3,opt,name=environment,proto3" json:"environment,omitempty"`
-	ExpectedGeneration int64                  `protobuf:"varint,4,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
-}
-
-func (x *RevokeDeploymentRequest) Reset() {
-	*x = RevokeDeploymentRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[29]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RevokeDeploymentRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RevokeDeploymentRequest) ProtoMessage() {}
-
-func (x *RevokeDeploymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[29]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RevokeDeploymentRequest.ProtoReflect.Descriptor instead.
-func (*RevokeDeploymentRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{29}
-}
-
-func (x *RevokeDeploymentRequest) GetAccountId() string {
-	if x != nil {
-		return x.AccountId
-	}
-	return ""
-}
-
-func (x *RevokeDeploymentRequest) GetAgentId() string {
-	if x != nil {
-		return x.AgentId
-	}
-	return ""
-}
-
-func (x *RevokeDeploymentRequest) GetEnvironment() string {
-	if x != nil {
-		return x.Environment
-	}
-	return ""
-}
-
-func (x *RevokeDeploymentRequest) GetExpectedGeneration() int64 {
-	if x != nil {
-		return x.ExpectedGeneration
-	}
-	return 0
-}
-
 type ListDeploymentsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -2497,7 +2429,7 @@ type ListDeploymentsRequest struct {
 
 func (x *ListDeploymentsRequest) Reset() {
 	*x = ListDeploymentsRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[30]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2441,7 @@ func (x *ListDeploymentsRequest) String() string {
 func (*ListDeploymentsRequest) ProtoMessage() {}
 
 func (x *ListDeploymentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[30]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2454,7 @@ func (x *ListDeploymentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeploymentsRequest.ProtoReflect.Descriptor instead.
 func (*ListDeploymentsRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{30}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListDeploymentsRequest) GetAccountId() string {
@@ -2562,7 +2494,7 @@ type ListDeploymentsResponse struct {
 
 func (x *ListDeploymentsResponse) Reset() {
 	*x = ListDeploymentsResponse{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[31]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2574,7 +2506,7 @@ func (x *ListDeploymentsResponse) String() string {
 func (*ListDeploymentsResponse) ProtoMessage() {}
 
 func (x *ListDeploymentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[31]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2587,7 +2519,7 @@ func (x *ListDeploymentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeploymentsResponse.ProtoReflect.Descriptor instead.
 func (*ListDeploymentsResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{31}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListDeploymentsResponse) GetDeployments() []*Deployment {
@@ -2608,7 +2540,7 @@ type GetDeploymentStatusRequest struct {
 
 func (x *GetDeploymentStatusRequest) Reset() {
 	*x = GetDeploymentStatusRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[32]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2620,7 +2552,7 @@ func (x *GetDeploymentStatusRequest) String() string {
 func (*GetDeploymentStatusRequest) ProtoMessage() {}
 
 func (x *GetDeploymentStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[32]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2633,7 +2565,7 @@ func (x *GetDeploymentStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeploymentStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetDeploymentStatusRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{32}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetDeploymentStatusRequest) GetAccountId() string {
@@ -2674,7 +2606,7 @@ type FleetObservation struct {
 
 func (x *FleetObservation) Reset() {
 	*x = FleetObservation{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[33]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2686,7 +2618,7 @@ func (x *FleetObservation) String() string {
 func (*FleetObservation) ProtoMessage() {}
 
 func (x *FleetObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[33]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2699,7 +2631,7 @@ func (x *FleetObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetObservation.ProtoReflect.Descriptor instead.
 func (*FleetObservation) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{33}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *FleetObservation) GetFleetId() string {
@@ -2771,7 +2703,7 @@ type DeploymentStatus struct {
 
 func (x *DeploymentStatus) Reset() {
 	*x = DeploymentStatus{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[34]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2783,7 +2715,7 @@ func (x *DeploymentStatus) String() string {
 func (*DeploymentStatus) ProtoMessage() {}
 
 func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[34]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2796,7 +2728,7 @@ func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentStatus.ProtoReflect.Descriptor instead.
 func (*DeploymentStatus) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{34}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DeploymentStatus) GetAgentId() string {
@@ -2877,7 +2809,7 @@ type RecordEvaluationRequest struct {
 
 func (x *RecordEvaluationRequest) Reset() {
 	*x = RecordEvaluationRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[35]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2889,7 +2821,7 @@ func (x *RecordEvaluationRequest) String() string {
 func (*RecordEvaluationRequest) ProtoMessage() {}
 
 func (x *RecordEvaluationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[35]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2902,7 +2834,7 @@ func (x *RecordEvaluationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordEvaluationRequest.ProtoReflect.Descriptor instead.
 func (*RecordEvaluationRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{35}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RecordEvaluationRequest) GetAccountId() string {
@@ -2963,7 +2895,7 @@ type Evaluation struct {
 
 func (x *Evaluation) Reset() {
 	*x = Evaluation{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[36]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2975,7 +2907,7 @@ func (x *Evaluation) String() string {
 func (*Evaluation) ProtoMessage() {}
 
 func (x *Evaluation) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[36]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2988,7 +2920,7 @@ func (x *Evaluation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Evaluation.ProtoReflect.Descriptor instead.
 func (*Evaluation) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{36}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Evaluation) GetId() string {
@@ -3007,7 +2939,7 @@ type ListPermissionsRequest struct {
 
 func (x *ListPermissionsRequest) Reset() {
 	*x = ListPermissionsRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[37]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3019,7 +2951,7 @@ func (x *ListPermissionsRequest) String() string {
 func (*ListPermissionsRequest) ProtoMessage() {}
 
 func (x *ListPermissionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[37]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3032,7 +2964,7 @@ func (x *ListPermissionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPermissionsRequest.ProtoReflect.Descriptor instead.
 func (*ListPermissionsRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{37}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ListPermissionsRequest) GetAccountId() string {
@@ -3054,7 +2986,7 @@ type ListPermissionsResponse struct {
 
 func (x *ListPermissionsResponse) Reset() {
 	*x = ListPermissionsResponse{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[38]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3066,7 +2998,7 @@ func (x *ListPermissionsResponse) String() string {
 func (*ListPermissionsResponse) ProtoMessage() {}
 
 func (x *ListPermissionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[38]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3079,7 +3011,7 @@ func (x *ListPermissionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPermissionsResponse.ProtoReflect.Descriptor instead.
 func (*ListPermissionsResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{38}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ListPermissionsResponse) GetRole() string {
@@ -3115,7 +3047,7 @@ type AuditEvent struct {
 
 func (x *AuditEvent) Reset() {
 	*x = AuditEvent{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[39]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3127,7 +3059,7 @@ func (x *AuditEvent) String() string {
 func (*AuditEvent) ProtoMessage() {}
 
 func (x *AuditEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[39]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3140,7 +3072,7 @@ func (x *AuditEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditEvent.ProtoReflect.Descriptor instead.
 func (*AuditEvent) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{39}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AuditEvent) GetId() int64 {
@@ -3215,7 +3147,7 @@ type ListAuditEventsRequest struct {
 
 func (x *ListAuditEventsRequest) Reset() {
 	*x = ListAuditEventsRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[40]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3227,7 +3159,7 @@ func (x *ListAuditEventsRequest) String() string {
 func (*ListAuditEventsRequest) ProtoMessage() {}
 
 func (x *ListAuditEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[40]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3240,7 +3172,7 @@ func (x *ListAuditEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListAuditEventsRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{40}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListAuditEventsRequest) GetAccountId() string {
@@ -3309,7 +3241,7 @@ type ListAuditEventsResponse struct {
 
 func (x *ListAuditEventsResponse) Reset() {
 	*x = ListAuditEventsResponse{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[41]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3321,7 +3253,7 @@ func (x *ListAuditEventsResponse) String() string {
 func (*ListAuditEventsResponse) ProtoMessage() {}
 
 func (x *ListAuditEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[41]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3334,7 +3266,7 @@ func (x *ListAuditEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditEventsResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{41}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListAuditEventsResponse) GetEvents() []*AuditEvent {
@@ -3372,7 +3304,7 @@ type FleetEvent struct {
 
 func (x *FleetEvent) Reset() {
 	*x = FleetEvent{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[42]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3384,7 +3316,7 @@ func (x *FleetEvent) String() string {
 func (*FleetEvent) ProtoMessage() {}
 
 func (x *FleetEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[42]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3397,7 +3329,7 @@ func (x *FleetEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetEvent.ProtoReflect.Descriptor instead.
 func (*FleetEvent) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{42}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *FleetEvent) GetId() int64 {
@@ -3497,7 +3429,7 @@ type ListFleetEventsRequest struct {
 
 func (x *ListFleetEventsRequest) Reset() {
 	*x = ListFleetEventsRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[43]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3509,7 +3441,7 @@ func (x *ListFleetEventsRequest) String() string {
 func (*ListFleetEventsRequest) ProtoMessage() {}
 
 func (x *ListFleetEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[43]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3522,7 +3454,7 @@ func (x *ListFleetEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFleetEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListFleetEventsRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{43}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListFleetEventsRequest) GetAccountId() string {
@@ -3570,7 +3502,7 @@ type ListFleetEventsResponse struct {
 
 func (x *ListFleetEventsResponse) Reset() {
 	*x = ListFleetEventsResponse{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[44]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3582,7 +3514,7 @@ func (x *ListFleetEventsResponse) String() string {
 func (*ListFleetEventsResponse) ProtoMessage() {}
 
 func (x *ListFleetEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[44]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3595,7 +3527,7 @@ func (x *ListFleetEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFleetEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListFleetEventsResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{44}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ListFleetEventsResponse) GetEvents() []*FleetEvent {
@@ -3625,7 +3557,7 @@ type ListFleetEventsOfFleetRequest struct {
 
 func (x *ListFleetEventsOfFleetRequest) Reset() {
 	*x = ListFleetEventsOfFleetRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[45]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3637,7 +3569,7 @@ func (x *ListFleetEventsOfFleetRequest) String() string {
 func (*ListFleetEventsOfFleetRequest) ProtoMessage() {}
 
 func (x *ListFleetEventsOfFleetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[45]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3650,7 +3582,7 @@ func (x *ListFleetEventsOfFleetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFleetEventsOfFleetRequest.ProtoReflect.Descriptor instead.
 func (*ListFleetEventsOfFleetRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{45}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListFleetEventsOfFleetRequest) GetFleetId() string {
@@ -3676,21 +3608,27 @@ func (x *ListFleetEventsOfFleetRequest) GetPageToken() string {
 
 type AgentRolloutSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// version is the published version to serve. Unset stops the environment serving the agent.
+	// version is the published version to serve. It is required in every apply; an apply without it
+	// is refused. A revoked rollout keeps its stable version here.
 	// While a canary or blue/green runs it is the candidate; applying the stable version again ends
 	// the candidate, and applying the candidate with no strategy makes it the stable version.
 	Version *int32 `protobuf:"varint,1,opt,name=version,proto3,oneof" json:"version,omitempty"`
 	// strategy says how the version reaches an environment that serves another. Unset is immediate.
 	Strategy *RolloutStrategy `protobuf:"bytes,2,opt,name=strategy,proto3" json:"strategy,omitempty"`
 	// paused holds a canary or blue/green where it is.
-	Paused        bool `protobuf:"varint,3,opt,name=paused,proto3" json:"paused,omitempty"`
+	Paused bool `protobuf:"varint,3,opt,name=paused,proto3" json:"paused,omitempty"`
+	// revoked stops the environment serving the agent. It is a lasting desired state, like paused,
+	// not an action: it stays set until an apply says false or applies a new version. The version
+	// is still required and must be the stable version the rollout stores; a revoked rollout keeps
+	// it. A revoke takes no strategy and no paused, and it ends a candidate that is running.
+	Revoked       bool `protobuf:"varint,4,opt,name=revoked,proto3" json:"revoked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentRolloutSpec) Reset() {
 	*x = AgentRolloutSpec{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[46]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3702,7 +3640,7 @@ func (x *AgentRolloutSpec) String() string {
 func (*AgentRolloutSpec) ProtoMessage() {}
 
 func (x *AgentRolloutSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[46]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3715,7 +3653,7 @@ func (x *AgentRolloutSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentRolloutSpec.ProtoReflect.Descriptor instead.
 func (*AgentRolloutSpec) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{46}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *AgentRolloutSpec) GetVersion() int32 {
@@ -3739,6 +3677,13 @@ func (x *AgentRolloutSpec) GetPaused() bool {
 	return false
 }
 
+func (x *AgentRolloutSpec) GetRevoked() bool {
+	if x != nil {
+		return x.Revoked
+	}
+	return false
+}
+
 // RolloutStrategy is immediate (the default), canary or blueGreen.
 type RolloutStrategy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3756,7 +3701,7 @@ type RolloutStrategy struct {
 
 func (x *RolloutStrategy) Reset() {
 	*x = RolloutStrategy{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[47]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3768,7 +3713,7 @@ func (x *RolloutStrategy) String() string {
 func (*RolloutStrategy) ProtoMessage() {}
 
 func (x *RolloutStrategy) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[47]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3781,7 +3726,7 @@ func (x *RolloutStrategy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RolloutStrategy.ProtoReflect.Descriptor instead.
 func (*RolloutStrategy) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{47}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *RolloutStrategy) GetType() string {
@@ -3826,7 +3771,7 @@ type CanaryStep struct {
 
 func (x *CanaryStep) Reset() {
 	*x = CanaryStep{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[48]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3838,7 +3783,7 @@ func (x *CanaryStep) String() string {
 func (*CanaryStep) ProtoMessage() {}
 
 func (x *CanaryStep) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[48]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3851,7 +3796,7 @@ func (x *CanaryStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanaryStep.ProtoReflect.Descriptor instead.
 func (*CanaryStep) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{48}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CanaryStep) GetPercent() int32 {
@@ -3886,7 +3831,7 @@ type Split struct {
 
 func (x *Split) Reset() {
 	*x = Split{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[49]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3898,7 +3843,7 @@ func (x *Split) String() string {
 func (*Split) ProtoMessage() {}
 
 func (x *Split) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[49]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3911,7 +3856,7 @@ func (x *Split) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Split.ProtoReflect.Descriptor instead.
 func (*Split) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{49}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *Split) GetPercent() int32 {
@@ -3963,7 +3908,7 @@ type AgentRolloutStatus struct {
 
 func (x *AgentRolloutStatus) Reset() {
 	*x = AgentRolloutStatus{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[50]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3975,7 +3920,7 @@ func (x *AgentRolloutStatus) String() string {
 func (*AgentRolloutStatus) ProtoMessage() {}
 
 func (x *AgentRolloutStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[50]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3988,7 +3933,7 @@ func (x *AgentRolloutStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentRolloutStatus.ProtoReflect.Descriptor instead.
 func (*AgentRolloutStatus) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{50}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *AgentRolloutStatus) GetState() string {
@@ -4103,7 +4048,7 @@ type AgentRollout struct {
 
 func (x *AgentRollout) Reset() {
 	*x = AgentRollout{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[51]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4115,7 +4060,7 @@ func (x *AgentRollout) String() string {
 func (*AgentRollout) ProtoMessage() {}
 
 func (x *AgentRollout) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[51]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4128,7 +4073,7 @@ func (x *AgentRollout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentRollout.ProtoReflect.Descriptor instead.
 func (*AgentRollout) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{51}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *AgentRollout) GetAgentId() string {
@@ -4181,7 +4126,7 @@ type ApplyAgentRolloutRequest struct {
 
 func (x *ApplyAgentRolloutRequest) Reset() {
 	*x = ApplyAgentRolloutRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[52]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4193,7 +4138,7 @@ func (x *ApplyAgentRolloutRequest) String() string {
 func (*ApplyAgentRolloutRequest) ProtoMessage() {}
 
 func (x *ApplyAgentRolloutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[52]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4206,7 +4151,7 @@ func (x *ApplyAgentRolloutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyAgentRolloutRequest.ProtoReflect.Descriptor instead.
 func (*ApplyAgentRolloutRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{52}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ApplyAgentRolloutRequest) GetAccountId() string {
@@ -4257,7 +4202,7 @@ type AdvanceAgentRolloutRequest struct {
 
 func (x *AdvanceAgentRolloutRequest) Reset() {
 	*x = AdvanceAgentRolloutRequest{}
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[53]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4269,7 +4214,7 @@ func (x *AdvanceAgentRolloutRequest) String() string {
 func (*AdvanceAgentRolloutRequest) ProtoMessage() {}
 
 func (x *AdvanceAgentRolloutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[53]
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4282,7 +4227,7 @@ func (x *AdvanceAgentRolloutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdvanceAgentRolloutRequest.ProtoReflect.Descriptor instead.
 func (*AdvanceAgentRolloutRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{53}
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AdvanceAgentRolloutRequest) GetAccountId() string {
@@ -4307,6 +4252,75 @@ func (x *AdvanceAgentRolloutRequest) GetEnvironment() string {
 }
 
 func (x *AdvanceAgentRolloutRequest) GetExpectedGeneration() int64 {
+	if x != nil && x.ExpectedGeneration != nil {
+		return *x.ExpectedGeneration
+	}
+	return 0
+}
+
+type RevokeAgentRolloutRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	AccountId   string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AgentId     string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Environment string                 `protobuf:"bytes,3,opt,name=environment,proto3" json:"environment,omitempty"`
+	// expected_generation, when set, must still be current or the call is aborted.
+	ExpectedGeneration *int64 `protobuf:"varint,4,opt,name=expected_generation,json=expectedGeneration,proto3,oneof" json:"expected_generation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *RevokeAgentRolloutRequest) Reset() {
+	*x = RevokeAgentRolloutRequest{}
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeAgentRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeAgentRolloutRequest) ProtoMessage() {}
+
+func (x *RevokeAgentRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_controlplane_v1_platform_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeAgentRolloutRequest.ProtoReflect.Descriptor instead.
+func (*RevokeAgentRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_platform_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *RevokeAgentRolloutRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *RevokeAgentRolloutRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *RevokeAgentRolloutRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *RevokeAgentRolloutRequest) GetExpectedGeneration() int64 {
 	if x != nil && x.ExpectedGeneration != nil {
 		return *x.ExpectedGeneration
 	}
@@ -6312,12 +6326,6 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12 \n" +
 	"\venvironment\x18\x03 \x01(\tR\venvironment\x12/\n" +
-	"\x13expected_generation\x18\x04 \x01(\x03R\x12expectedGeneration\"\xa6\x01\n" +
-	"\x17RevokeDeploymentRequest\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
-	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12 \n" +
-	"\venvironment\x18\x03 \x01(\tR\venvironment\x12/\n" +
 	"\x13expected_generation\x18\x04 \x01(\x03R\x12expectedGeneration\"\x91\x01\n" +
 	"\x16ListDeploymentsRequest\x12\x1d\n" +
 	"\n" +
@@ -6430,11 +6438,12 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\bfleet_id\x18\x01 \x01(\tR\afleetId\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"\x9d\x01\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"\xb7\x01\n" +
 	"\x10AgentRolloutSpec\x12\x1d\n" +
 	"\aversion\x18\x01 \x01(\x05H\x00R\aversion\x88\x01\x01\x12F\n" +
 	"\bstrategy\x18\x02 \x01(\v2*.robotelos.controlplane.v1.RolloutStrategyR\bstrategy\x12\x16\n" +
-	"\x06paused\x18\x03 \x01(\bR\x06pausedB\n" +
+	"\x06paused\x18\x03 \x01(\bR\x06paused\x12\x18\n" +
+	"\arevoked\x18\x04 \x01(\bR\arevokedB\n" +
 	"\n" +
 	"\b_version\"\x9b\x01\n" +
 	"\x0fRolloutStrategy\x12\x12\n" +
@@ -6484,6 +6493,13 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\x13expected_generation\x18\x05 \x01(\x03H\x00R\x12expectedGeneration\x88\x01\x01B\x16\n" +
 	"\x14_expected_generation\"\xc6\x01\n" +
 	"\x1aAdvanceAgentRolloutRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12 \n" +
+	"\venvironment\x18\x03 \x01(\tR\venvironment\x124\n" +
+	"\x13expected_generation\x18\x04 \x01(\x03H\x00R\x12expectedGeneration\x88\x01\x01B\x16\n" +
+	"\x14_expected_generation\"\xc5\x01\n" +
+	"\x19RevokeAgentRolloutRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12 \n" +
@@ -6651,14 +6667,13 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\x0fGetAgentRelease\x121.robotelos.controlplane.v1.GetAgentReleaseRequest\x1a'.robotelos.controlplane.v1.AgentRelease\"J\x82\xd3\xe4\x93\x02D\x12B/api/v1/accounts/{account_id}/agents/{agent_id}/releases/{version}\x12\x9a\x01\n" +
 	"\vUpdateAgent\x12-.robotelos.controlplane.v1.UpdateAgentRequest\x1a .robotelos.controlplane.v1.Agent\":\x82\xd3\xe4\x93\x024:\x01*\x1a//api/v1/accounts/{account_id}/agents/{agent_id}\x12\xb8\x01\n" +
 	"\x0eDuplicateAgent\x120.robotelos.controlplane.v1.DuplicateAgentRequest\x1a..robotelos.controlplane.v1.CreateAgentResponse\"D\x82\xd3\xe4\x93\x02>:\x01*\"9/api/v1/accounts/{account_id}/agents/{agent_id}:duplicate\x12\x8d\x01\n" +
-	"\vDeleteAgent\x12-.robotelos.controlplane.v1.DeleteAgentRequest\x1a\x16.google.protobuf.Empty\"7\x82\xd3\xe4\x93\x021*//api/v1/accounts/{account_id}/agents/{agent_id}2\xad\x0e\n" +
+	"\vDeleteAgent\x12-.robotelos.controlplane.v1.DeleteAgentRequest\x1a\x16.google.protobuf.Empty\"7\x82\xd3\xe4\x93\x021*//api/v1/accounts/{account_id}/agents/{agent_id}2\xdf\f\n" +
 	"\vDeployments\x12\xaf\x01\n" +
 	"\x10ListEnvironments\x122.robotelos.controlplane.v1.ListEnvironmentsRequest\x1a3.robotelos.controlplane.v1.ListEnvironmentsResponse\"2\x82\xd3\xe4\x93\x02,\x12*/api/v1/accounts/{account_id}/environments\x12\xc8\x01\n" +
 	"\x12SetPromotionPolicy\x124.robotelos.controlplane.v1.SetPromotionPolicyRequest\x1a&.robotelos.controlplane.v1.Environment\"T\x82\xd3\xe4\x93\x02N:\x01*\x1aI/api/v1/accounts/{account_id}/environments/{environment}/promotion-policy\x12\xbd\x01\n" +
 	"\x15SetEnvironmentEnabled\x127.robotelos.controlplane.v1.SetEnvironmentEnabledRequest\x1a&.robotelos.controlplane.v1.Environment\"C\x82\xd3\xe4\x93\x02=:\x01*28/api/v1/accounts/{account_id}/environments/{environment}\x12\xd4\x01\n" +
 	"\x12DeployAgentRelease\x124.robotelos.controlplane.v1.DeployAgentReleaseRequest\x1a%.robotelos.controlplane.v1.Deployment\"a\x82\xd3\xe4\x93\x02[:\x01*\"V/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/deployments\x12\xd1\x01\n" +
-	"\x12RollbackDeployment\x124.robotelos.controlplane.v1.RollbackDeploymentRequest\x1a%.robotelos.controlplane.v1.Deployment\"^\x82\xd3\xe4\x93\x02X:\x01*\"S/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:rollback\x12\xcb\x01\n" +
-	"\x10RevokeDeployment\x122.robotelos.controlplane.v1.RevokeDeploymentRequest\x1a%.robotelos.controlplane.v1.Deployment\"\\\x82\xd3\xe4\x93\x02V:\x01*\"Q/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:revoke\x12\xd4\x01\n" +
+	"\x12RollbackDeployment\x124.robotelos.controlplane.v1.RollbackDeploymentRequest\x1a%.robotelos.controlplane.v1.Deployment\"^\x82\xd3\xe4\x93\x02X:\x01*\"S/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}:rollback\x12\xd4\x01\n" +
 	"\x13GetDeploymentStatus\x125.robotelos.controlplane.v1.GetDeploymentStatusRequest\x1a+.robotelos.controlplane.v1.DeploymentStatus\"Y\x82\xd3\xe4\x93\x02S\x12Q/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/status\x12\xd8\x01\n" +
 	"\x0fListDeployments\x121.robotelos.controlplane.v1.ListDeploymentsRequest\x1a2.robotelos.controlplane.v1.ListDeploymentsResponse\"^\x82\xd3\xe4\x93\x02X\x12V/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/deployments\x12\xb5\x01\n" +
 	"\x10RecordEvaluation\x122.robotelos.controlplane.v1.RecordEvaluationRequest\x1a%.robotelos.controlplane.v1.Evaluation\"F\x82\xd3\xe4\x93\x02@:\x01*\";/api/v1/accounts/{account_id}/agents/{agent_id}/evaluations2\xbb\x01\n" +
@@ -6669,11 +6684,12 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\vFleetEvents\x12\xac\x01\n" +
 	"\x0fListFleetEvents\x121.robotelos.controlplane.v1.ListFleetEventsRequest\x1a2.robotelos.controlplane.v1.ListFleetEventsResponse\"2\x82\xd3\xe4\x93\x02,\x12*/api/v1/accounts/{account_id}/fleet-events2\xbe\x01\n" +
 	"\rAccountFleets\x12\xac\x01\n" +
-	"\x11ListAccountFleets\x123.robotelos.controlplane.v1.ListAccountFleetsRequest\x1a4.robotelos.controlplane.v1.ListAccountFleetsResponse\",\x82\xd3\xe4\x93\x02&\x12$/api/v1/accounts/{account_id}/fleets2\x8c\a\n" +
+	"\x11ListAccountFleets\x123.robotelos.controlplane.v1.ListAccountFleetsRequest\x1a4.robotelos.controlplane.v1.ListAccountFleetsResponse\",\x82\xd3\xe4\x93\x02&\x12$/api/v1/accounts/{account_id}/fleets2\xe8\b\n" +
 	"\rAgentRollouts\x12\xd0\x01\n" +
 	"\x11ApplyAgentRollout\x123.robotelos.controlplane.v1.ApplyAgentRolloutRequest\x1a'.robotelos.controlplane.v1.AgentRollout\"]\x82\xd3\xe4\x93\x02W:\x01*\x1aR/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout\x12\xc9\x01\n" +
 	"\x0fGetAgentRollout\x121.robotelos.controlplane.v1.GetAgentRolloutRequest\x1a'.robotelos.controlplane.v1.AgentRollout\"Z\x82\xd3\xe4\x93\x02T\x12R/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout\x12\xdc\x01\n" +
-	"\x13AdvanceAgentRollout\x125.robotelos.controlplane.v1.AdvanceAgentRolloutRequest\x1a'.robotelos.controlplane.v1.AgentRollout\"e\x82\xd3\xe4\x93\x02_:\x01*\"Z/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:advance\x12\xfc\x01\n" +
+	"\x13AdvanceAgentRollout\x125.robotelos.controlplane.v1.AdvanceAgentRolloutRequest\x1a'.robotelos.controlplane.v1.AgentRollout\"e\x82\xd3\xe4\x93\x02_:\x01*\"Z/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:advance\x12\xd9\x01\n" +
+	"\x12RevokeAgentRollout\x124.robotelos.controlplane.v1.RevokeAgentRolloutRequest\x1a'.robotelos.controlplane.v1.AgentRollout\"d\x82\xd3\xe4\x93\x02^:\x01*\"Y/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout:revoke\x12\xfc\x01\n" +
 	"\x19ListAgentRolloutRevisions\x12;.robotelos.controlplane.v1.ListAgentRolloutRevisionsRequest\x1a<.robotelos.controlplane.v1.ListAgentRolloutRevisionsResponse\"d\x82\xd3\xe4\x93\x02^\x12\\/api/v1/accounts/{account_id}/agents/{agent_id}/environments/{environment}/rollout/revisions2\xbe\b\n" +
 	"\n" +
 	"Promotions\x12\xa1\x01\n" +
@@ -6741,31 +6757,31 @@ var file_robotelos_controlplane_v1_platform_proto_goTypes = []any{
 	(*Deployment)(nil),                        // 27: robotelos.controlplane.v1.Deployment
 	(*DeployAgentReleaseRequest)(nil),         // 28: robotelos.controlplane.v1.DeployAgentReleaseRequest
 	(*RollbackDeploymentRequest)(nil),         // 29: robotelos.controlplane.v1.RollbackDeploymentRequest
-	(*RevokeDeploymentRequest)(nil),           // 30: robotelos.controlplane.v1.RevokeDeploymentRequest
-	(*ListDeploymentsRequest)(nil),            // 31: robotelos.controlplane.v1.ListDeploymentsRequest
-	(*ListDeploymentsResponse)(nil),           // 32: robotelos.controlplane.v1.ListDeploymentsResponse
-	(*GetDeploymentStatusRequest)(nil),        // 33: robotelos.controlplane.v1.GetDeploymentStatusRequest
-	(*FleetObservation)(nil),                  // 34: robotelos.controlplane.v1.FleetObservation
-	(*DeploymentStatus)(nil),                  // 35: robotelos.controlplane.v1.DeploymentStatus
-	(*RecordEvaluationRequest)(nil),           // 36: robotelos.controlplane.v1.RecordEvaluationRequest
-	(*Evaluation)(nil),                        // 37: robotelos.controlplane.v1.Evaluation
-	(*ListPermissionsRequest)(nil),            // 38: robotelos.controlplane.v1.ListPermissionsRequest
-	(*ListPermissionsResponse)(nil),           // 39: robotelos.controlplane.v1.ListPermissionsResponse
-	(*AuditEvent)(nil),                        // 40: robotelos.controlplane.v1.AuditEvent
-	(*ListAuditEventsRequest)(nil),            // 41: robotelos.controlplane.v1.ListAuditEventsRequest
-	(*ListAuditEventsResponse)(nil),           // 42: robotelos.controlplane.v1.ListAuditEventsResponse
-	(*FleetEvent)(nil),                        // 43: robotelos.controlplane.v1.FleetEvent
-	(*ListFleetEventsRequest)(nil),            // 44: robotelos.controlplane.v1.ListFleetEventsRequest
-	(*ListFleetEventsResponse)(nil),           // 45: robotelos.controlplane.v1.ListFleetEventsResponse
-	(*ListFleetEventsOfFleetRequest)(nil),     // 46: robotelos.controlplane.v1.ListFleetEventsOfFleetRequest
-	(*AgentRolloutSpec)(nil),                  // 47: robotelos.controlplane.v1.AgentRolloutSpec
-	(*RolloutStrategy)(nil),                   // 48: robotelos.controlplane.v1.RolloutStrategy
-	(*CanaryStep)(nil),                        // 49: robotelos.controlplane.v1.CanaryStep
-	(*Split)(nil),                             // 50: robotelos.controlplane.v1.Split
-	(*AgentRolloutStatus)(nil),                // 51: robotelos.controlplane.v1.AgentRolloutStatus
-	(*AgentRollout)(nil),                      // 52: robotelos.controlplane.v1.AgentRollout
-	(*ApplyAgentRolloutRequest)(nil),          // 53: robotelos.controlplane.v1.ApplyAgentRolloutRequest
-	(*AdvanceAgentRolloutRequest)(nil),        // 54: robotelos.controlplane.v1.AdvanceAgentRolloutRequest
+	(*ListDeploymentsRequest)(nil),            // 30: robotelos.controlplane.v1.ListDeploymentsRequest
+	(*ListDeploymentsResponse)(nil),           // 31: robotelos.controlplane.v1.ListDeploymentsResponse
+	(*GetDeploymentStatusRequest)(nil),        // 32: robotelos.controlplane.v1.GetDeploymentStatusRequest
+	(*FleetObservation)(nil),                  // 33: robotelos.controlplane.v1.FleetObservation
+	(*DeploymentStatus)(nil),                  // 34: robotelos.controlplane.v1.DeploymentStatus
+	(*RecordEvaluationRequest)(nil),           // 35: robotelos.controlplane.v1.RecordEvaluationRequest
+	(*Evaluation)(nil),                        // 36: robotelos.controlplane.v1.Evaluation
+	(*ListPermissionsRequest)(nil),            // 37: robotelos.controlplane.v1.ListPermissionsRequest
+	(*ListPermissionsResponse)(nil),           // 38: robotelos.controlplane.v1.ListPermissionsResponse
+	(*AuditEvent)(nil),                        // 39: robotelos.controlplane.v1.AuditEvent
+	(*ListAuditEventsRequest)(nil),            // 40: robotelos.controlplane.v1.ListAuditEventsRequest
+	(*ListAuditEventsResponse)(nil),           // 41: robotelos.controlplane.v1.ListAuditEventsResponse
+	(*FleetEvent)(nil),                        // 42: robotelos.controlplane.v1.FleetEvent
+	(*ListFleetEventsRequest)(nil),            // 43: robotelos.controlplane.v1.ListFleetEventsRequest
+	(*ListFleetEventsResponse)(nil),           // 44: robotelos.controlplane.v1.ListFleetEventsResponse
+	(*ListFleetEventsOfFleetRequest)(nil),     // 45: robotelos.controlplane.v1.ListFleetEventsOfFleetRequest
+	(*AgentRolloutSpec)(nil),                  // 46: robotelos.controlplane.v1.AgentRolloutSpec
+	(*RolloutStrategy)(nil),                   // 47: robotelos.controlplane.v1.RolloutStrategy
+	(*CanaryStep)(nil),                        // 48: robotelos.controlplane.v1.CanaryStep
+	(*Split)(nil),                             // 49: robotelos.controlplane.v1.Split
+	(*AgentRolloutStatus)(nil),                // 50: robotelos.controlplane.v1.AgentRolloutStatus
+	(*AgentRollout)(nil),                      // 51: robotelos.controlplane.v1.AgentRollout
+	(*ApplyAgentRolloutRequest)(nil),          // 52: robotelos.controlplane.v1.ApplyAgentRolloutRequest
+	(*AdvanceAgentRolloutRequest)(nil),        // 53: robotelos.controlplane.v1.AdvanceAgentRolloutRequest
+	(*RevokeAgentRolloutRequest)(nil),         // 54: robotelos.controlplane.v1.RevokeAgentRolloutRequest
 	(*GetAgentRolloutRequest)(nil),            // 55: robotelos.controlplane.v1.GetAgentRolloutRequest
 	(*ListAgentRolloutRevisionsRequest)(nil),  // 56: robotelos.controlplane.v1.ListAgentRolloutRevisionsRequest
 	(*ListAgentRolloutRevisionsResponse)(nil), // 57: robotelos.controlplane.v1.ListAgentRolloutRevisionsResponse
@@ -6823,24 +6839,24 @@ var file_robotelos_controlplane_v1_platform_proto_depIdxs = []int32{
 	21, // 19: robotelos.controlplane.v1.ListEnvironmentsResponse.environments:type_name -> robotelos.controlplane.v1.Environment
 	86, // 20: robotelos.controlplane.v1.Deployment.start_time:type_name -> google.protobuf.Timestamp
 	27, // 21: robotelos.controlplane.v1.ListDeploymentsResponse.deployments:type_name -> robotelos.controlplane.v1.Deployment
-	34, // 22: robotelos.controlplane.v1.DeploymentStatus.observations:type_name -> robotelos.controlplane.v1.FleetObservation
+	33, // 22: robotelos.controlplane.v1.DeploymentStatus.observations:type_name -> robotelos.controlplane.v1.FleetObservation
 	84, // 23: robotelos.controlplane.v1.RecordEvaluationRequest.evidence:type_name -> google.protobuf.Struct
 	84, // 24: robotelos.controlplane.v1.AuditEvent.detail:type_name -> google.protobuf.Struct
 	86, // 25: robotelos.controlplane.v1.AuditEvent.create_time:type_name -> google.protobuf.Timestamp
-	40, // 26: robotelos.controlplane.v1.ListAuditEventsResponse.events:type_name -> robotelos.controlplane.v1.AuditEvent
+	39, // 26: robotelos.controlplane.v1.ListAuditEventsResponse.events:type_name -> robotelos.controlplane.v1.AuditEvent
 	86, // 27: robotelos.controlplane.v1.FleetEvent.create_time:type_name -> google.protobuf.Timestamp
-	43, // 28: robotelos.controlplane.v1.ListFleetEventsResponse.events:type_name -> robotelos.controlplane.v1.FleetEvent
-	48, // 29: robotelos.controlplane.v1.AgentRolloutSpec.strategy:type_name -> robotelos.controlplane.v1.RolloutStrategy
-	49, // 30: robotelos.controlplane.v1.RolloutStrategy.steps:type_name -> robotelos.controlplane.v1.CanaryStep
-	34, // 31: robotelos.controlplane.v1.AgentRolloutStatus.observations:type_name -> robotelos.controlplane.v1.FleetObservation
-	50, // 32: robotelos.controlplane.v1.AgentRolloutStatus.split:type_name -> robotelos.controlplane.v1.Split
+	42, // 28: robotelos.controlplane.v1.ListFleetEventsResponse.events:type_name -> robotelos.controlplane.v1.FleetEvent
+	47, // 29: robotelos.controlplane.v1.AgentRolloutSpec.strategy:type_name -> robotelos.controlplane.v1.RolloutStrategy
+	48, // 30: robotelos.controlplane.v1.RolloutStrategy.steps:type_name -> robotelos.controlplane.v1.CanaryStep
+	33, // 31: robotelos.controlplane.v1.AgentRolloutStatus.observations:type_name -> robotelos.controlplane.v1.FleetObservation
+	49, // 32: robotelos.controlplane.v1.AgentRolloutStatus.split:type_name -> robotelos.controlplane.v1.Split
 	86, // 33: robotelos.controlplane.v1.AgentRolloutStatus.next_step_at:type_name -> google.protobuf.Timestamp
-	47, // 34: robotelos.controlplane.v1.AgentRollout.spec:type_name -> robotelos.controlplane.v1.AgentRolloutSpec
-	51, // 35: robotelos.controlplane.v1.AgentRollout.status:type_name -> robotelos.controlplane.v1.AgentRolloutStatus
-	47, // 36: robotelos.controlplane.v1.ApplyAgentRolloutRequest.spec:type_name -> robotelos.controlplane.v1.AgentRolloutSpec
+	46, // 34: robotelos.controlplane.v1.AgentRollout.spec:type_name -> robotelos.controlplane.v1.AgentRolloutSpec
+	50, // 35: robotelos.controlplane.v1.AgentRollout.status:type_name -> robotelos.controlplane.v1.AgentRolloutStatus
+	46, // 36: robotelos.controlplane.v1.ApplyAgentRolloutRequest.spec:type_name -> robotelos.controlplane.v1.AgentRolloutSpec
 	27, // 37: robotelos.controlplane.v1.ListAgentRolloutRevisionsResponse.revisions:type_name -> robotelos.controlplane.v1.Deployment
 	86, // 38: robotelos.controlplane.v1.Promotion.create_time:type_name -> google.protobuf.Timestamp
-	48, // 39: robotelos.controlplane.v1.Promotion.strategy:type_name -> robotelos.controlplane.v1.RolloutStrategy
+	47, // 39: robotelos.controlplane.v1.Promotion.strategy:type_name -> robotelos.controlplane.v1.RolloutStrategy
 	58, // 40: robotelos.controlplane.v1.ListPromotionsResponse.promotions:type_name -> robotelos.controlplane.v1.Promotion
 	66, // 41: robotelos.controlplane.v1.Fleet.observation:type_name -> robotelos.controlplane.v1.FleetStatus
 	86, // 42: robotelos.controlplane.v1.FleetStatus.first_seen_time:type_name -> google.protobuf.Timestamp
@@ -6870,17 +6886,17 @@ var file_robotelos_controlplane_v1_platform_proto_depIdxs = []int32{
 	26, // 66: robotelos.controlplane.v1.Deployments.SetEnvironmentEnabled:input_type -> robotelos.controlplane.v1.SetEnvironmentEnabledRequest
 	28, // 67: robotelos.controlplane.v1.Deployments.DeployAgentRelease:input_type -> robotelos.controlplane.v1.DeployAgentReleaseRequest
 	29, // 68: robotelos.controlplane.v1.Deployments.RollbackDeployment:input_type -> robotelos.controlplane.v1.RollbackDeploymentRequest
-	30, // 69: robotelos.controlplane.v1.Deployments.RevokeDeployment:input_type -> robotelos.controlplane.v1.RevokeDeploymentRequest
-	33, // 70: robotelos.controlplane.v1.Deployments.GetDeploymentStatus:input_type -> robotelos.controlplane.v1.GetDeploymentStatusRequest
-	31, // 71: robotelos.controlplane.v1.Deployments.ListDeployments:input_type -> robotelos.controlplane.v1.ListDeploymentsRequest
-	36, // 72: robotelos.controlplane.v1.Deployments.RecordEvaluation:input_type -> robotelos.controlplane.v1.RecordEvaluationRequest
-	38, // 73: robotelos.controlplane.v1.Permissions.ListPermissions:input_type -> robotelos.controlplane.v1.ListPermissionsRequest
-	41, // 74: robotelos.controlplane.v1.Audit.ListAuditEvents:input_type -> robotelos.controlplane.v1.ListAuditEventsRequest
-	44, // 75: robotelos.controlplane.v1.FleetEvents.ListFleetEvents:input_type -> robotelos.controlplane.v1.ListFleetEventsRequest
-	67, // 76: robotelos.controlplane.v1.AccountFleets.ListAccountFleets:input_type -> robotelos.controlplane.v1.ListAccountFleetsRequest
-	53, // 77: robotelos.controlplane.v1.AgentRollouts.ApplyAgentRollout:input_type -> robotelos.controlplane.v1.ApplyAgentRolloutRequest
-	55, // 78: robotelos.controlplane.v1.AgentRollouts.GetAgentRollout:input_type -> robotelos.controlplane.v1.GetAgentRolloutRequest
-	54, // 79: robotelos.controlplane.v1.AgentRollouts.AdvanceAgentRollout:input_type -> robotelos.controlplane.v1.AdvanceAgentRolloutRequest
+	32, // 69: robotelos.controlplane.v1.Deployments.GetDeploymentStatus:input_type -> robotelos.controlplane.v1.GetDeploymentStatusRequest
+	30, // 70: robotelos.controlplane.v1.Deployments.ListDeployments:input_type -> robotelos.controlplane.v1.ListDeploymentsRequest
+	35, // 71: robotelos.controlplane.v1.Deployments.RecordEvaluation:input_type -> robotelos.controlplane.v1.RecordEvaluationRequest
+	37, // 72: robotelos.controlplane.v1.Permissions.ListPermissions:input_type -> robotelos.controlplane.v1.ListPermissionsRequest
+	40, // 73: robotelos.controlplane.v1.Audit.ListAuditEvents:input_type -> robotelos.controlplane.v1.ListAuditEventsRequest
+	43, // 74: robotelos.controlplane.v1.FleetEvents.ListFleetEvents:input_type -> robotelos.controlplane.v1.ListFleetEventsRequest
+	67, // 75: robotelos.controlplane.v1.AccountFleets.ListAccountFleets:input_type -> robotelos.controlplane.v1.ListAccountFleetsRequest
+	52, // 76: robotelos.controlplane.v1.AgentRollouts.ApplyAgentRollout:input_type -> robotelos.controlplane.v1.ApplyAgentRolloutRequest
+	55, // 77: robotelos.controlplane.v1.AgentRollouts.GetAgentRollout:input_type -> robotelos.controlplane.v1.GetAgentRolloutRequest
+	53, // 78: robotelos.controlplane.v1.AgentRollouts.AdvanceAgentRollout:input_type -> robotelos.controlplane.v1.AdvanceAgentRolloutRequest
+	54, // 79: robotelos.controlplane.v1.AgentRollouts.RevokeAgentRollout:input_type -> robotelos.controlplane.v1.RevokeAgentRolloutRequest
 	56, // 80: robotelos.controlplane.v1.AgentRollouts.ListAgentRolloutRevisions:input_type -> robotelos.controlplane.v1.ListAgentRolloutRevisionsRequest
 	59, // 81: robotelos.controlplane.v1.Promotions.RequestPromotion:input_type -> robotelos.controlplane.v1.RequestPromotionRequest
 	60, // 82: robotelos.controlplane.v1.Promotions.GetPromotion:input_type -> robotelos.controlplane.v1.GetPromotionRequest
@@ -6890,7 +6906,7 @@ var file_robotelos_controlplane_v1_platform_proto_depIdxs = []int32{
 	64, // 86: robotelos.controlplane.v1.Promotions.CancelPromotion:input_type -> robotelos.controlplane.v1.CancelPromotionRequest
 	69, // 87: robotelos.controlplane.v1.Fleets.CreateFleet:input_type -> robotelos.controlplane.v1.CreateFleetRequest
 	71, // 88: robotelos.controlplane.v1.Fleets.ListFleets:input_type -> robotelos.controlplane.v1.ListFleetsRequest
-	46, // 89: robotelos.controlplane.v1.Fleets.ListFleetEventsOfFleet:input_type -> robotelos.controlplane.v1.ListFleetEventsOfFleetRequest
+	45, // 89: robotelos.controlplane.v1.Fleets.ListFleetEventsOfFleet:input_type -> robotelos.controlplane.v1.ListFleetEventsOfFleetRequest
 	73, // 90: robotelos.controlplane.v1.Fleets.RotateFleetCredential:input_type -> robotelos.controlplane.v1.RotateFleetCredentialRequest
 	75, // 91: robotelos.controlplane.v1.Fleets.GrantFleetAccount:input_type -> robotelos.controlplane.v1.FleetAccountRequest
 	75, // 92: robotelos.controlplane.v1.Fleets.RevokeFleetAccount:input_type -> robotelos.controlplane.v1.FleetAccountRequest
@@ -6914,17 +6930,17 @@ var file_robotelos_controlplane_v1_platform_proto_depIdxs = []int32{
 	21, // 110: robotelos.controlplane.v1.Deployments.SetEnvironmentEnabled:output_type -> robotelos.controlplane.v1.Environment
 	27, // 111: robotelos.controlplane.v1.Deployments.DeployAgentRelease:output_type -> robotelos.controlplane.v1.Deployment
 	27, // 112: robotelos.controlplane.v1.Deployments.RollbackDeployment:output_type -> robotelos.controlplane.v1.Deployment
-	27, // 113: robotelos.controlplane.v1.Deployments.RevokeDeployment:output_type -> robotelos.controlplane.v1.Deployment
-	35, // 114: robotelos.controlplane.v1.Deployments.GetDeploymentStatus:output_type -> robotelos.controlplane.v1.DeploymentStatus
-	32, // 115: robotelos.controlplane.v1.Deployments.ListDeployments:output_type -> robotelos.controlplane.v1.ListDeploymentsResponse
-	37, // 116: robotelos.controlplane.v1.Deployments.RecordEvaluation:output_type -> robotelos.controlplane.v1.Evaluation
-	39, // 117: robotelos.controlplane.v1.Permissions.ListPermissions:output_type -> robotelos.controlplane.v1.ListPermissionsResponse
-	42, // 118: robotelos.controlplane.v1.Audit.ListAuditEvents:output_type -> robotelos.controlplane.v1.ListAuditEventsResponse
-	45, // 119: robotelos.controlplane.v1.FleetEvents.ListFleetEvents:output_type -> robotelos.controlplane.v1.ListFleetEventsResponse
-	68, // 120: robotelos.controlplane.v1.AccountFleets.ListAccountFleets:output_type -> robotelos.controlplane.v1.ListAccountFleetsResponse
-	52, // 121: robotelos.controlplane.v1.AgentRollouts.ApplyAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
-	52, // 122: robotelos.controlplane.v1.AgentRollouts.GetAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
-	52, // 123: robotelos.controlplane.v1.AgentRollouts.AdvanceAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
+	34, // 113: robotelos.controlplane.v1.Deployments.GetDeploymentStatus:output_type -> robotelos.controlplane.v1.DeploymentStatus
+	31, // 114: robotelos.controlplane.v1.Deployments.ListDeployments:output_type -> robotelos.controlplane.v1.ListDeploymentsResponse
+	36, // 115: robotelos.controlplane.v1.Deployments.RecordEvaluation:output_type -> robotelos.controlplane.v1.Evaluation
+	38, // 116: robotelos.controlplane.v1.Permissions.ListPermissions:output_type -> robotelos.controlplane.v1.ListPermissionsResponse
+	41, // 117: robotelos.controlplane.v1.Audit.ListAuditEvents:output_type -> robotelos.controlplane.v1.ListAuditEventsResponse
+	44, // 118: robotelos.controlplane.v1.FleetEvents.ListFleetEvents:output_type -> robotelos.controlplane.v1.ListFleetEventsResponse
+	68, // 119: robotelos.controlplane.v1.AccountFleets.ListAccountFleets:output_type -> robotelos.controlplane.v1.ListAccountFleetsResponse
+	51, // 120: robotelos.controlplane.v1.AgentRollouts.ApplyAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
+	51, // 121: robotelos.controlplane.v1.AgentRollouts.GetAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
+	51, // 122: robotelos.controlplane.v1.AgentRollouts.AdvanceAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
+	51, // 123: robotelos.controlplane.v1.AgentRollouts.RevokeAgentRollout:output_type -> robotelos.controlplane.v1.AgentRollout
 	57, // 124: robotelos.controlplane.v1.AgentRollouts.ListAgentRolloutRevisions:output_type -> robotelos.controlplane.v1.ListAgentRolloutRevisionsResponse
 	58, // 125: robotelos.controlplane.v1.Promotions.RequestPromotion:output_type -> robotelos.controlplane.v1.Promotion
 	58, // 126: robotelos.controlplane.v1.Promotions.GetPromotion:output_type -> robotelos.controlplane.v1.Promotion
@@ -6934,7 +6950,7 @@ var file_robotelos_controlplane_v1_platform_proto_depIdxs = []int32{
 	58, // 130: robotelos.controlplane.v1.Promotions.CancelPromotion:output_type -> robotelos.controlplane.v1.Promotion
 	70, // 131: robotelos.controlplane.v1.Fleets.CreateFleet:output_type -> robotelos.controlplane.v1.CreateFleetResponse
 	72, // 132: robotelos.controlplane.v1.Fleets.ListFleets:output_type -> robotelos.controlplane.v1.ListFleetsResponse
-	45, // 133: robotelos.controlplane.v1.Fleets.ListFleetEventsOfFleet:output_type -> robotelos.controlplane.v1.ListFleetEventsResponse
+	44, // 133: robotelos.controlplane.v1.Fleets.ListFleetEventsOfFleet:output_type -> robotelos.controlplane.v1.ListFleetEventsResponse
 	74, // 134: robotelos.controlplane.v1.Fleets.RotateFleetCredential:output_type -> robotelos.controlplane.v1.RotateFleetCredentialResponse
 	76, // 135: robotelos.controlplane.v1.Fleets.GrantFleetAccount:output_type -> robotelos.controlplane.v1.FleetAccountResponse
 	76, // 136: robotelos.controlplane.v1.Fleets.RevokeFleetAccount:output_type -> robotelos.controlplane.v1.FleetAccountResponse
@@ -6959,7 +6975,8 @@ func file_robotelos_controlplane_v1_platform_proto_init() {
 	file_robotelos_controlplane_v1_platform_proto_msgTypes[15].OneofWrappers = []any{}
 	file_robotelos_controlplane_v1_platform_proto_msgTypes[22].OneofWrappers = []any{}
 	file_robotelos_controlplane_v1_platform_proto_msgTypes[25].OneofWrappers = []any{}
-	file_robotelos_controlplane_v1_platform_proto_msgTypes[46].OneofWrappers = []any{}
+	file_robotelos_controlplane_v1_platform_proto_msgTypes[45].OneofWrappers = []any{}
+	file_robotelos_controlplane_v1_platform_proto_msgTypes[51].OneofWrappers = []any{}
 	file_robotelos_controlplane_v1_platform_proto_msgTypes[52].OneofWrappers = []any{}
 	file_robotelos_controlplane_v1_platform_proto_msgTypes[53].OneofWrappers = []any{}
 	type x struct{}

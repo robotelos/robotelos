@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/db"
+	"github.com/robotelos/robotelos/runtime/dataplane"
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/dataplane"
-	"github.com/robotelos/robotelos/runtime/internal/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 )
 
