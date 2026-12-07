@@ -229,7 +229,7 @@ func states(ctx context.Context, tx pgx.Tx, accountID string, refs []string, ver
 		key := environment + "/" + version
 		a := byKey[key]
 		if a == nil {
-			a = &acc{refVersion: refVersion{Version: Version{VersionID: version, Environment: environment}, ref: ref}}
+			a = &acc{VersionID: version, Environment: environment, ref: ref}
 			byKey[key] = a
 			order = append(order, key)
 		}

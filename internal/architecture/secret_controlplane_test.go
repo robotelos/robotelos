@@ -4,6 +4,7 @@
 package architecture
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -59,7 +60,7 @@ func TestNoControlPlaneFileNamesTheFleetSecretTables(t *testing.T) {
 		}
 		body, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return fmt.Errorf("read %s: %w", path, err)
 		}
 		checked++
 		for _, table := range []string{"fleet_secret_versions", "fleet_secret_revocations"} {
