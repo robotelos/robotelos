@@ -39,28 +39,31 @@ func TestMigrationLockLostResultDoesNotLeakBackend(t *testing.T) {
 		if !acquired {
 			t.Fatal("test backend did not acquire the migration lock")
 		}
-		// Model the network/context race after PostgreSQL granted the lock but
-		// before the migration runner learned that it succeeded.
+		// Model cancellation after PostgreSQL granted the lock but before the
+		// migration runner learned that it succeeded.
+		cancel()
 		return false, context.Canceled
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("acquisition error = %v, want context canceled", err)
 	}
 
-	oracle, err := db.Conn(ctx)
+	oracleCtx, cancelOracle := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelOracle()
+	oracle, err := db.Conn(oracleCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = oracle.Close() }()
 	var acquired bool
-	if err := oracle.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired); err != nil {
+	if err := oracle.QueryRowContext(oracleCtx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired); err != nil {
 		t.Fatal(err)
 	}
 	if !acquired {
 		t.Fatal("an independent backend could not acquire the lock after a lost result")
 	}
 	var released bool
-	if err := oracle.QueryRowContext(ctx, `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
+	if err := oracle.QueryRowContext(oracleCtx, `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
 		t.Fatalf("release oracle lock: released=%v err=%v", released, err)
 	}
 }
