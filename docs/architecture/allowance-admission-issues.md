@@ -4,6 +4,15 @@
 
 Each draft follows the repository's issue shape (`.claude/skills/issue-writing`): the value first, one outcome, acceptance someone else can run, at least one negative case, dependencies and size stated. A draft names a mechanism only where ADR 0042 decides it; the plan's design is a suggestion the builder may change with a reason. The "Plan tasks" line points at the task table of the plan, section 4.
 
+## Product notes (review of 2026-12-07)
+
+The [product review](usage-and-billing-product-review.md) added these rules for every draft. They change no scope; where a decision is needed it is an open point (O10 to O13 of the plan, Q18 to Q27 of the usage plan).
+
+- **Actors.** A draft that changes what a person sees names which of these it serves: the platform operator, the owner or maintainer of a `members` workspace (B2B), a member, the owner of a `customers` workspace (B2B2C), and the tenant's end customer. The table of what each sees is section 2.19 of the plan and section 9.3 of the usage plan.
+- **A positive case.** Every draft that can refuse also has an acceptance in which the same setup with enough allowance is admitted, so a gate that refuses everything cannot pass.
+- **Authority.** Robotelos decides `block` or `bill_overage`; OpenMeter's `hasAccess` is never read for admission (plan section 2.1).
+- **Money.** No draft sells a `block` or priced plan before U11 (included credits invoiced or not) is measured in issue 1 and Q18 and Q19 of the usage plan are answered.
+
 ## Recommended order
 
 Implement in the order of the numbers. Each issue ships on its own; nothing refuses a customer before issue 10, and issue 10 refuses only accounts whose plan says `block`, which no plan says until an administrator sets it.
@@ -60,7 +69,7 @@ Before Robotelos stops a customer at the end of an allowance, we need to know wh
 
 ### Detail
 
-- Questions (plan section 6.2, U1 to U6): a hard entitlement (`isSoftLimit: false`) at zero: `balance`, `overage`, `hasAccess`, and whether ingest is refused; the delay from an accepted event to a moved balance (p50, p95, max) with `deploy/dev/openmeter/config.yaml`; the anchor and time zone of the monthly usage period and what `PeriodEnd` means; whether a subscription's entitlement carries the rate card's `isSoftLimit`, and what a new plan version does to a running subscription; whether a rate card keeps metadata; the burn order of two grants by priority.
+- Questions (plan section 6.2, U1 to U6): a hard entitlement (`isSoftLimit: false`) at zero: `balance`, `overage`, `hasAccess`, and whether ingest is refused; the delay from an accepted event to a moved balance (p50, p95, max) with `deploy/dev/openmeter/config.yaml`; the anchor and time zone of the monthly usage period and what `PeriodEnd` means; whether a subscription's entitlement carries the rate card's `isSoftLimit`, and what a new plan version does to a running subscription; whether a rate card keeps metadata; the burn order of two grants by priority. *(review)* Also U11 (does a rate card's grant reduce the invoiced quantity, or is every credit invoiced at the unit price) and U12 (does a plan-managed entitlement refuse a change of `isSoftLimit`). The source at the pinned revision already shows that `hasAccess` is `balance > 0` unless the limit is soft and that a rate card has `metadata` (plan section 6.2); the tests confirm both on the wire.
 - The tests live beside the existing contract tests (`metering/openmeter/contract_openmeter_test.go`, build tag `openmeter`). The answers go into `docs/architecture/tenant-usage-spike-openmeter.md`.
 - Out of scope: any change to the adapter or the services. If a measured answer contradicts the plan, the plan is changed in issue 2.
 
@@ -74,10 +83,11 @@ One `openmeter` test per question, each asserting the behaviour the plan expects
 
 ### Acceptance
 
-- [ ] Given the pinned stack (`docker compose -f deploy/dev/openmeter/docker-compose.yaml up -d --wait`), when `ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter -count=1 -run 'HardLimit|BalanceLag|UsagePeriod|RateCard|GrantPriority' ./metering/openmeter/...` runs, then every test passes or its failure is the recorded answer.
+- [ ] Given the pinned stack (`docker compose -f deploy/dev/openmeter/docker-compose.yaml up -d --wait`), when `ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter -count=1 -run 'HardLimit|BalanceLag|UsagePeriod|RateCard|GrantPriority|IncludedCredits' ./metering/openmeter/...` runs, then every test passes or its failure is the recorded answer.
 - [ ] Given a hard entitlement with a grant of 10, when events worth 12 are sent and one more after that, then the spike document records the value read and whether the last event was accepted (HTTP status).
 - [ ] The spike document records p50, p95 and max of the balance delay over at least 200 events, with the sink settings used.
 - [ ] *(negative)* Given an event sent to a hard entitlement that is already at zero, the test asserts that the event is still counted (usage grows); if the meter refuses it, the test fails and the document says so.
+- [ ] *(review)* Given a plan with 1,000 included credits and a unit price, a subscribed customer and 1,200 credits of events, the spike document records the quantity of the credits line on the gathering invoice (200 or 1,200).
 
 Related: slice S9 row of `tenant-usage-and-billing-plan.md`; ADR 0042 open point 3.
 
@@ -93,7 +103,7 @@ ADR 0042 is Proposed: five questions decide how strict a blocking allowance is a
 
 ### Detail
 
-- The questions and the recommended answers are in the plan, section 6.5: the buffer's form (1), the lease across fleets (2), OpenMeter's hard limit (3, answered by issue 1), the bound's source (4), the customer's notice and its language (5), and O6 to O9 (top-up on a plan, a cancelled blocking account, keeping or deleting lease rows, the allowed age of the state).
+- The questions and the recommended answers are in the plan, section 6.5: the buffer's form (1), the lease across fleets (2), OpenMeter's hard limit (3, answered by issue 1), the bound's source (4), the customer's notice and its language (5), and O6 to O9 (top-up on a plan, a cancelled blocking account, keeping or deleting lease rows, the allowed age of the state). *(review)* O10 to O13: what a member or an end customer is shown when the account is stopped, `bill_overage` without a price and the overshoot at the reset, the warning before a stop, and the exit criterion of `shadow`; and, from the usage plan, Q18 and Q19 if issue 1 shows that included credits are invoiced.
 - If O8 is "delete", the exception for closed lease rows is recorded in `db/AGENTS.md`, as the usage retention exception was.
 - Out of scope: any code.
 
@@ -107,7 +117,7 @@ None (decision). The repository's document checks must stay green.
 
 ### Acceptance
 
-- [ ] Every open point of the ADR and O6 to O9 of the plan has an answer with a date.
+- [ ] Every open point of the ADR and O6 to O13 of the plan has an answer with a date.
 - [ ] The ADR's status line says Accepted; its consequence on several fleets is corrected; the index row in `docs/README.md` matches.
 - [ ] `GOWORK=off go test -count=1 ./internal/architecture` passes.
 - [ ] *(negative)* If any point is still open, the ADR stays Proposed and the issues that depend on it (4, 9, 15) say which point blocks them.
@@ -124,11 +134,11 @@ Related: issue 1 (must be closed first).
 
 ### In plain words
 
-A voice call's minutes are written once, when the last person leaves. If the voice gateway crashes during a long call, the whole call is lost from the usage and from the bill. After this issue, a running call writes its minutes in segments (one row per minute by default), so a crash loses at most the last segment. The rows of one call still add up to its length. It is also the rhythm at which a later issue renews a call's allowance.
+Before commit 66a3110b a voice call's minutes were written once, when the last person left. If the voice gateway crashed during a long call, the whole call was lost from the usage and from the bill. After this issue, a running call writes its minutes in segments (one row per minute by default), so a crash loses at most the last segment. The rows of one call still add up to its length. It is also the rhythm at which a later issue renews a call's allowance.
 
 ### Detail
 
-- Today: `Gateway.Start` mints the call's key and `recordCall` writes one row after `sess.Run` returns (`voice/gateway/gateway.go:208-268`, `:449-464`); `Session.Length` is read once (`voice/session.go:323`).
+- Before 66a3110b: `Gateway.Start` minted the call's key and `recordCall` wrote one row after `sess.Run` returned (`voice/gateway/gateway.go:208-268`, `:449-464`); `Session.Length` is read once (`voice/session.go:323`).
 - Each segment row keeps the existing rules: seconds rounded up, idempotent by key, written as `robotelos_voice`, the account named by the start request. A segment's key is derived from the call's key, so a retry stores it once.
 - The Usage report still shows a call's minutes; a call that crosses the end of a period counts each segment in its own period.
 - Out of scope: any allowance check (issues 14 and 15).
@@ -165,6 +175,7 @@ A free plan must be able to say "stop at the end of the allowance", and a paid p
 - ADR 0042 point 3: two values, default `bill_overage`, kept on the plan's rate card for the feature, which is where OpenMeter keeps it (`isSoftLimit`). Point 6: the buffer is a plan setting in the feature's unit.
 - Where the buffer is stored depends on issue 1 (rate-card metadata) and is the builder's choice; the plan suggests a control table if the meter keeps no metadata.
 - An existing plan reads as `bill_overage` with no buffer. A plan version that changes the behaviour is a new version, as every plan change is.
+- *(review)* Actors: the platform operator sets it; an owner of either kind sees it on the plan page (read only). Robotelos is the authority for the behaviour; the rate card's `isSoftLimit` mirrors it so the meter's figures agree (plan section 2.1).
 - Out of scope: voice minutes on a plan (issue 5); the account override (issue 6); enforcement.
 
 ### Tests to write first
@@ -181,6 +192,7 @@ A free plan must be able to say "stop at the end of the allowance", and a paid p
 - [ ] Against the pinned meter, a `block` plan is read back as `block` (`ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter -count=1 ./metering/openmeter/...`).
 - [ ] `make generate && make generate-check && make openapi-check && make sdk-ts-check` is clean if the API changed.
 - [ ] *(negative)* A plan with a buffer below zero, or a behaviour other than the two values, is refused with `InvalidArgument` and nothing is written to the meter.
+- [ ] *(review, pending Q19 of the usage plan)* A plan with `bill_overage` and no credit price is refused with `InvalidArgument`, unless the owner names unbilled overage as a behaviour of its own; the test asserts whichever is decided.
 
 Related: issue 2 (open point 1 decides the buffer's form).
 
@@ -281,6 +293,7 @@ Integration tests with the fake meter: `bill_overage` publishes nothing; `block`
 - [ ] `go test -tags=integration -count=1 ./runtime/internal/controlplane/usage/...` passes with the tests above.
 - [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes: a fleet reads allowances of its granted accounts only.
 - [ ] *(negative)* A state computed before the published one never replaces it, allowances included (worker test).
+- [ ] *(review)* A cancelled account whose plan said `block` (no entitlement, S3 finding) is published as the owner decided in O7 (recommended: `block` with balance zero), and its member budgets still block; the test asserts the decision.
 
 Related: issues 4, 5, 6.
 
@@ -370,6 +383,7 @@ This is the first issue a customer can notice. An account whose plan says `block
 - The refusal must reach clients without breaking one that validates the current protocol schema (`OutcomeContent` forbids extra fields); the plan's section 2.18 suggests a data part. The choice is recorded in the protocol document.
 - The model-call gate of S6 stays as it is.
 - Metrics: admissions by feature, decision and reason; failures to decide; the dashboard catalog lists them; one alert on the rate of unchecked admissions.
+- *(review)* Actors: in a `members` workspace the person refused is a member; in a `customers` workspace, the tenant's end customer. Both meet the **account's** allowance; what each is shown is issue 16 and O10.
 - Out of scope: engine runs (13), voice (14), how a channel words the refusal (16).
 
 ### Tests to write first
@@ -387,6 +401,8 @@ A server test with a fake admission: zero agent calls, one outcome carrying the 
 - [ ] Given a blocking account with 100 credits and a turn whose bound is 341, when the turn is claimed, then the conversation shows the refusal with feature `ai_credits` and the reset time, and no usage row exists for the turn.
 - [ ] `make helm-check` passes with the new alert rule in both files.
 - [ ] *(negative)* Given the same account on `bill_overage`, the turn runs. Given a state older than the allowed age, the turn runs and `decision=unchecked` is counted.
+- [ ] *(review, positive)* Given a blocking account with 1,000 credits and a turn whose bound is 341 (buffer 0, so 682 are needed), the turn runs and `decision=admitted` is counted; with exactly 682 it runs, with 681 it is refused.
+- [ ] *(review)* The refusal's data part says whether the stop is the caller's own or the account's (`scope`, plan section 2.19); for an allowance refusal it is `account`.
 
 Related: issues 8 and 9; S6 status row.
 
@@ -573,6 +589,8 @@ A customer who is stopped needs to know why and until when, and an owner choosin
 ### Detail
 
 - The server sends a code, never wording; each channel has the sentence in its locale files (en, de).
+- *(review)* What each actor sees follows plan section 2.19 (O10): owners and maintainers the feature and the reset; a member who meets the account's stop no reset and no plan; a tenant's end customer only the tenant's wording.
+- *(review, scope flag)* The S6 gap "showing the blocked state to the member who is refused" (`suspended`, `member_budget`) has no issue. Recommended: render all three reasons here, since the channel code is the same; this widens the issue and needs the owner's yes in issue 2.
 - Out of scope: the voice notice (issue 15); the admin override page (issue 6).
 
 ### Tests to write first
@@ -589,5 +607,6 @@ Vitest of the usage view model for `block` and `bill_overage`; a component test 
 - [ ] `go test ./runtime/app/cli/... ./runtime/internal/mcpapi/...` passes with golden output.
 - [ ] Given an account on a blocking plan, the Usage page shows the promise sentence and the reset in local time.
 - [ ] *(negative)* An account on `bill_overage` shows no "stops at zero" sentence, and a refusal of another account is never shown.
+- [ ] *(review, negative)* A refusal with `scope=account` shown to a member or an end customer contains no reset time, no plan name and no feature name (component test).
 
 Related: issues 4 and 10.

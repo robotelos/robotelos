@@ -17,7 +17,7 @@ Built and tested on branch `spike/usage-seam` (not merged, not pushed). Tests ra
 |---|---|---|
 | M1 outbox | `robotelos_usage_events` and the role `robotelos_usage_reader` (engine chain); `usagestore` (writer and reader); the origin and the recorder at the telemetry seam; the gateway and the engine role write | U0.11 partly: the gateway tags every turn `live`, and an engine run carries its origin per claim (class `live`, member from `Origin.Subject`; source key run id, claim, ordinal). Neither knows a test or an evaluation run, so those count as `live` (owner decision on test traffic needed). The planner and narrator outside a run still carry none and are counted as unattributed (`robotelos.usage.unattributed`). The member is unverified. |
 | M2 report | `ReportUsage` over the fleet link; the loop of the fleet agent (`fleet.UsageLoop`); `usage_inbox` and `usage_report_state` (control chain); the coordinator; Helm for the agent's reader URL; the retention sweep of reported rows after 13 months and of forwarded inbox rows after 35 days | A refused row is dropped by the agent after ten refusals and counted; the control plane holds a row the meter rejects ten times (quarantine, metric `robotelos_usage_quarantined_total`, alarm). |
-| M3 meter | `usage.Meter` and its OpenMeter client; the fake; rating (integer, half up once per event); the usage role (customers, forwarding with back-off, sweep); the role `usage` in the server and its own Deployment in Helm | U3.0: the CI job that runs the `openmeter` tests. The multiplier table, the drift check and the load test exist (the load test measured 27000 of 100000 events counted after two minutes on one node). The traffic class is a property of the event; the meter does not yet filter test traffic out of the allowance. |
+| M3 meter | `usage.Meter` and its OpenMeter client; the fake; rating (integer, half up once per event); the usage role (customers, forwarding with back-off, sweep); the role `usage` in the server and its own Deployment in Helm | U3.0: the CI job that runs the `openmeter` tests. The multiplier table, the drift check and the load test exist (the load test measured 27000 of 100000 events counted after two minutes on one node). The traffic class is a property of the event; the meter does not filter test traffic out of the allowance, which is the intended behaviour since Q15 was revised (test traffic counts and is billed). |
 | M4 allowance and API | `usage.read` (owners and maintainers); `usage_customers`, `usage_allowances`; `usage.Service` (read; set, increase only; suspend); `Usage` and `UsageAdmin` services; `Account.permissions` | A decrease voids the grants and issues one new grant; retries are idempotent through the grant key. The TypeScript SDK is generated; no OpenAPI contract run against a server. |
 | M5 surfaces | `get usage` and `usage allowance show, set, suspend` in the CLI; `get_usage` in MCP | Setting an allowance has an MCP tool (`set_usage_allowance`) and the CLI; the admin allowance card in the console is the page for platform administrators. |
 | M6 page | the Usage page; the entry is hidden without `usage.read`; unit and stub Playwright specs | The page shows renewal and a breakdown by class and member; it was not run against a live stack (`usage.live.spec.ts` is not written). |
@@ -56,6 +56,10 @@ Each item names the design section it affects and what this plan does instead. T
 | C15 | 8 "Later slices" | Numbering: the design calls the plan catalog "slice 3" and has no slice 2; ADR 0041 point 7 has no numbers. | This plan numbers S1 to S8 in delivery order (section 2). |
 | C16 | 5.1 | "Deleting an account removes them": no account deletion reaches the data database today (ADR 0013 decision 7 is open). | S1 does not delete usage rows on account deletion; retention removes them after 13 months. The gap is named in the operator guide. |
 | C17 | spike, U3.5 | The spike ran `ghcr.io/openmeterio/openmeter:latest`; no version was recorded. | U0.10 pins a tag and digest before any test depends on it. |
+| C18 *(review 2026-12-07)* | ADR 0041 point 9; ADR 0036 decision 10; ADR 0042 scope | ADR 0036 decision 10 (agreed) says "No billing of end customers", limits per customer per day, and that work waits; ADR 0041 point 9 (Proposed) has the tenant bill its customers with Robotelos tracking their plans, subscriptions and costs; ADR 0042 refuses and leaves customer quotas to S5; S5 below carries customer plans and subscriptions but not ADR 0036's per-customer limits. | Neither text is changed here. Q20 and Q21 ask the owner; S5's customer half does not start before they are answered. See [the product review](usage-and-billing-product-review.md), gap 3. |
+| C19 *(review)* | ADR 0041 point 8; design 4 and 4.1 | A member's budget is called "an entitlement". Built (S5): a Robotelos table `usage_member_budgets` compared with a meter query grouped by `user`, always blocking, over the account entitlement's period (`runtime/internal/controlplane/usage/members.go:25-35`, `:205-220`). It has no grant, priority or reset of its own, and an account without an entitlement reads as "no usage", so its member budgets cannot block. | The plan uses "member budget" (Robotelos) and keeps "entitlement" for OpenMeter's object (glossary, section 9.4). A member entitlement in OpenMeter comes only with member customers and the second event (C6). The case of an account without an entitlement is O7 of the S9 plan. |
+| C20 *(review)* | ADR 0041 point 3 | "The fleet agent reports rows with a per-fleet cursor" and "the inbox row is deleted after OpenMeter accepts it" are superseded by C3 (acknowledgement per row) and C4 (forwarded rows kept 35 days). | The ADR is corrected when it is set to Accepted (U7.5); until then this plan is the authority for the report path. |
+| C21 *(review)* | ADR 0042 point 3; S2 status row | `bill_overage` assumes that the usage beyond the grant is invoiced at the plan's price. The credits rate card is a unit price with an entitlement template (`metering/openmeter/plans.go:80-86`); OpenMeter documents included usage on the invoice as a usage discount or a free tier, and nothing read says the grant reduces the invoiced quantity (**[unverified]**, U11 of the S9 plan). A plan without a credit price bills nothing beyond the allowance (`metering/billing.go:35-37`), a third behaviour nobody named. | The S4 definition of done (section 7) gains a test of the invoiced quantity; Q18 and Q19 ask the owner. No plan with a credit price is offered for real money before U11 is measured. |
 
 ## 2. Scope and slices
 
@@ -80,10 +84,11 @@ Each slice ships as one or more small pull requests, one per milestone. A slice 
 | S2 | Plan definitions as code beside the meter definitions of U3.4; `Plans` admin RPCs and their CLI, MCP and UI parity; compensating-event tool for a corrected multiplier (design U3.6) with an audit row. | Currency (design 6.2). Which pricing models (flat, per unit, tiered, package) the first plans use. Does an OpenMeter plan version map onto our definitions without drift **[unverified]**? |
 | S3 | `Subscriptions` service (create, change at cycle end or now, migrate version); grants from the plan replace S1's admin grants; plan page copy. | How S1's manual grants coexist with plan grants (priority, or replace). Who may change a plan (owner only?). |
 | S4 | Billing profile and app per U0.4; `Invoices` service; Billing page copy; a provider port if U0.4 rules out Stripe. | U0.4 result. Tax handling. What a tenant sees while an invoice is in draft. |
-| S5 | Kind field (U0.5); member customers and the second event per call; member budget RPCs; customers of the tenant once customers exist. | U0.5 (name, where, enforcement). U0.8 (scale). Is the member known for every member-driven call (engine runs, evaluation) **[unverified]**? A billing app per tenant **[unverified]**. |
+| S5 | Kind field (U0.5); member customers and the second event per call; member budget RPCs; customers of the tenant once customers exist. | U0.5 (name, where, enforcement). U0.8 (scale). Is the member known for every member-driven call (engine runs, evaluation) **[unverified]**? A billing app per tenant **[unverified]**. For the customers half: Q20 (does Robotelos bill end customers, C18) and Q21 (which slice enforces ADR 0036's per-customer limits). |
 | S6 | Hold table and pre-call check in the data plane fed from the control plane (it never reads OpenMeter, ADR 0041 point 2); suspended enforcement. | How the data plane learns a limit without reading the control database (a fleet snapshot field?). Accepted overshoot. |
 | S7 | Column mapping from FOCUS `columns.json`; CSV writer; `focus-validator` in CI only. | The unverified points of design 8 item 6. |
 | S8 | Voice usage rows written by the voice gateway; a `voice_minutes` meter. | Where a call's minutes are final; whether the voice module can reach `usagestore`. |
+| S9 | The tasks A0.1 to A9.5 of [allowance-admission-plan.md](allowance-admission-plan.md), in the order of its issue drafts. | ADR 0042 open points 1 to 5 and O6 to O13 of the S9 plan; U11 (whether included credits are invoiced) before any `block` or `bill_overage` plan is sold; Q19 and Q22. |
 
 ## 3. Task list for slice S1
 
@@ -309,11 +314,12 @@ Track A's U1.4 (L) and track C's U3.2 (L) are the largest items off the critical
 | S1 | A live run shows the Usage page with a figure that U7.1 produced end to end; CLI and MCP return the same figure; the operator guide is accepted by the owner; image licences are decided; the data protection officer is informed (U0.6). |
 | S2 | Plans are defined as code and visible to administrators; a multiplier correction produces compensating events and an audit row. |
 | S3 | An account subscribes and changes plan; its grants follow the plan; the plan page live spec is green. |
-| S4 | An invoice is issued through the app chosen by U0.4 and shown on the Billing page; the bill preview matches the gathering invoice. |
-| S5 | A workspace has a kind set at creation and enforced; member budgets (members) or customer subscriptions (customers) are visible; the tenant never sees the platform's cost (test). |
+| S4 | An invoice is issued through the app chosen by U0.4 and shown on the Billing page; the bill preview matches the gathering invoice. *(review)* A contract test on the pinned meter shows that an account on a plan with 1,000 included credits and a price per credit that uses 1,200 credits is invoiced for 200 (U11 of the S9 plan, C21); if it is invoiced for 1,200, the plan adapter models the included credits as the meter documents (a usage discount or a free first tier) before any invoice is issued for real. |
+| S5 | A workspace has a kind set at creation and enforced; member budgets (members) or customer subscriptions (customers) are visible; the tenant never sees the platform's cost (test). *(review)* For the customers kind also: Q20 and Q21 are answered; an end customer never sees the tenant's plan, allowance or reset (Q22, test); a customer of one tenant never appears in another tenant's figures (test). |
 | S6 | A call over a hard limit is refused before the model is called; overshoot is bounded and documented. |
 | S7 | The export passes `focus-validator` in CI. |
 | S8 | Voice minutes appear on the Usage page from a real voice call in the voice chain test. |
+| S9 | The milestones M0 to M9 of [allowance-admission-plan.md](allowance-admission-plan.md) meet their acceptance; a `block` plan refuses a turn, an engine run and a voice call that its allowance cannot cover, and every actor of section 9.3 sees what that section says; `shadow` met its exit criterion (S9 plan section 6.3) before `enforce`. |
 
 ### Report format (AGENTS.md, "Close out")
 
@@ -349,3 +355,85 @@ Questions that blocked a task:
 | Q15 | Test traffic (U0.11). | S5, S6 | **Revised by the owner, 2026-12-06:** test runs and evaluations cost money, so they are metered under their own traffic class (`test`), **count against budgets and are billed**. A class can have its own limit and price: an OpenMeter feature may filter the one meter by a group-by value (`meterGroupByFilters`, verified on the dev stack 2026-12-06: a feature on `ai_credits` with `traffic_class = test` is accepted), so a plan can grant and price a class on its own entitlement. Per-class entitlements in a plan are not yet built; a member budget counts every class. |
 | Q16 | Voice minutes (S8). | S8 | The voice gateway writes the row when the call ends. |
 | Q17 | FOCUS (S7). | S7 | FOCUS 1.4, `focus-validator` in CI. |
+
+Open decisions added by the [product review of 2026-12-07](usage-and-billing-product-review.md). None is answered; each blocks only what its row names.
+
+| # | Question | Blocks | Recommended answer |
+|---|---|---|---|
+| Q18 | If the measurement of U11 shows that the meter invoices included credits at the credit price, how are included credits modelled? | S4 go-live with a priced plan; S9 issue 4 | A usage discount equal to the included credits on the credits rate card (the meter's documented mechanism), so the grant (what may be used) and the discount (what is not charged) are set from the one `IncludedCredits` figure and cannot drift; a test keeps them equal. |
+| Q19 | What does a plan without a credit price do beyond its allowance, and is usage beyond the grant carried into the next period? | S9 issue 4; any free plan | Make the behaviour explicit: `block` or `bill_overage`, and `bill_overage` requires a price (refused with `InvalidArgument` otherwise), so "free unlimited overage" exists only if the owner names it. Do not carry overage (`preserveOverageAtReset` false, the meter's default): the overshoot of a `block` plan (buffer plus lag, ADR 0042 point 7) is the platform's cost and is stated. |
+| Q20 | Level 2 (C18): does Robotelos only meter and limit a tenant's customers, or also hold their plans, subscriptions and invoices? | S5 customers half | **Meter and limit only** first, in line with the agreed ADR 0036 decision 10 ("No billing of end customers"): the tenant sees each customer's consumption at its own price and bills with its own system; plans and invoices of end customers in OpenMeter wait for U0.8 (scale) and a per-tenant payment app (ADR 0041 open point 1). ADR 0041 point 9 is amended when it is Accepted. |
+| Q21 | Which slice enforces ADR 0036 decision 10's limits per customer (model cost and voice minutes per day, concurrent conversations, a shared pool for unknown callers), and do they refuse or wait? | S5, the customers slices of ADR 0036 | A slice after S9 that reuses the S9 lease with the customer as the subject of the lease (one lease per account and one per customer, both must pass), so there is one admission mechanism. Refuse at admission with a code, as S9 does; "work waits" applies to background tasks that can be resumed, which is the engine's existing wait, not a second mechanism. |
+| Q22 | What does an end customer (B2B2C) or a member (B2B) see when the turn is refused because of the **account's** allowance or suspension? | S9 issues 10, 15, 16; S5 | Two codes: the caller's own limit (`member_budget`, a customer's own quota) may show its reset; the account's limit (`allowance_exhausted`, `suspended`) is shown to a member or an end customer only as "not available right now, the operator of this service has been told", with no reset time or plan, and to owners and maintainers in full. The tenant chooses the end-customer wording per channel. |
+| Q23 | Who is warned before an allowance or a member budget runs out, at which thresholds, through which channel? | S9 rollout of `block`; S5 member budgets | Owners (and maintainers) of the account at 80 % and 100 % of each `block` allowance and each member budget, by the platform's own notification path (e-mail or console), driven by the published state that S9 already computes; OpenMeter's balance-threshold notifications need its webhook service, which the pinned stack does not run, so they are not the first path. The platform operator gets the existing alerts. |
+| Q24 | Trials: is a trial a plan (a first phase with no fee and a `block` allowance) or a time-limited grant? What happens at its end? | a trial offer | A plan with two phases (trial, then the paid phase or nothing) so the meter's subscription timing ends it; at the end without a paid phase the account is on no plan and O7 of the S9 plan applies. **[unverified]**: phases beyond one are not built (`metering/openmeter/plans.go` writes one phase). |
+| Q25 | An invoice that is not paid: who suspends, after how long, who lifts it; refunds and credit notes. | S4 go-live with a payment app | The payment app (Stripe or the operator's system) owns collection, dunning, refunds and credit notes; Robotelos reacts only to an invoice state it reads (`overdue`, `uncollectible`) by proposing a suspension that a platform administrator confirms (`usage_suspensions`, logged), never automatically in the first version. |
+| Q26 | Closing an account: what happens to its subscription, entitlement, customer in the meter, open invoice and usage rows? | account deletion (ADR 0013 decision 7, open) | Cancel the subscription at the period end, issue the final invoice, keep the customer and its invoices for the legal retention, keep usage rows for 13 months (C16). Recorded in the operator guide (U0.6). |
+| Q27 | Feature access: are boolean and static entitlements (voice allowed, premium models, number of agents, MCP servers) in scope, and where are they enforced? | any plan that differs by feature, not only by quantity | Out of scope for S1 to S9. When needed, a slice of its own: the plan's rate card carries a boolean or static entitlement (OpenMeter offers both), the control plane publishes it with the allowance state, and the data plane reads it as S9 reads allowances; never a read of the meter from the data plane (ADR 0041 point 2). |
+
+## 9. Responsibilities, lifecycle and actors (product review, 2026-12-07)
+
+This section states in one place what the slices above and the [S9 plan](allowance-admission-plan.md) already imply. Where a row is a recommendation and not built or decided, it says so. Evidence for OpenMeter claims is in [the product review](usage-and-billing-product-review.md), "Capabilities checked against OpenMeter".
+
+### 9.1 Who owns what
+
+| Concern | Robotelos (control plane and data plane) | OpenMeter (one per installation) | Billing app (sandbox, Stripe or external invoicing) | Tenant's own system (B2B2C, optional) |
+|---|---|---|---|---|
+| Event record and replay | outbox, report, inbox, forwarder; event id = `source_key` (S1) | dedup on source and id; aggregation | none | none |
+| Rating (tokens to credits) | multiplier catalog, applied before sending (ADR 0041 point 5) | sums `credits` | none | its own prices to its customers (Q20) |
+| Catalog: plans, versions, rate cards, add-ons | defines plans as code and through the admin API (S2); add-ons not used yet (O6) | stores and versions them; manages entitlements of a subscription | none | its customers' plans (Q20) |
+| Subscription life cycle | the API, permissions (`billing.manage` owners) and the rules found in S3 | timing, change, cancel, proration (`prorate_prices` default, not shown) | none | its customers' subscriptions |
+| Entitlement, grants, balance, reset | provisions customers and the credits entitlement; sets an administrator's allowance (standalone only) | holds them; computes `balance`, `overage`, `hasAccess` | none | none |
+| Behaviour at zero (`block`, `bill_overage`) | **the authority**: resolves override, then plan, then default, and enforces it (ADR 0042; S9 plan 2.3) | stores `isSoftLimit` on the rate card's template; its `hasAccess` is informational and **never used for admission** | none | none |
+| Suspension, member budgets, leases, buffer, bound | all of it (S6, S5, S9) | none (no such concept) | none | none |
+| Notices before a stop | to build (Q23) | threshold events exist, delivery needs its webhook service | none | to its customers, if it wants |
+| Invoices: preview, draft, issue | shows them; FOCUS export (S4, S7) | builds them (gathering, draft, issued) | issues, syncs, takes payment | none |
+| Tax, payment, dunning, refunds, credit notes | none; reacts to invoice states only by an administrator's decision (Q25) | states only | owns them | its own |
+| Tenant isolation | every read and write checks the caller's account (ADR 0041 point 2) | none (one namespace) | per billing profile | none |
+| Operation of the service | requirements, sink settings, health checks, upgrade notes | run by the installing company (ADR 0041 point 10) | configured by the installing company | none |
+
+### 9.2 Life cycle of an account's commercial state
+
+| Event | What happens today (built) | Gap or decision |
+|---|---|---|
+| Account created | reconciler creates the customer and a soft credits entitlement (U3.5) | voice entitlement (S9 A2.2) |
+| Administrator sets an allowance | a grant on the standalone entitlement (S1) | refused while a plan manages the entitlement (S3); top-up on a plan is O6 |
+| Subscribe | the standalone entitlement is released and the plan's is used; restored if the subscription fails (S3) | trial (Q24) |
+| Change plan now or at period end | the meter's timing; a scheduled change blocks cancel (S3) | moving existing subscribers to a new version: not built |
+| Period reset | the meter resets usage and issues the plan's grant | overage is forgiven unless carried (Q19) |
+| Allowance used up | nothing stops (`bill_overage`); member budgets and suspensions stop (S6) | `block` (S9); notice before (Q23) |
+| Invoice not paid | nothing | Q25 |
+| Cancel | the subscription runs to its end; afterwards no entitlement, shown as unlimited (S3) | O7 of the S9 plan |
+| Account closed | usage rows stay 13 months (C16) | Q26 |
+
+### 9.3 What each actor can do and sees
+
+| Actor | Can do | Sees | Refused by S6 or S9 sees |
+|---|---|---|---|
+| Platform operator (administrator) | plans and versions (S2); allowances for accounts without a plan (S1); suspend and lift (S6); override behaviour and buffer (S9 issue 6) | every account's usage and plan through the admin surfaces | not refused; alerts on stale state and overshoot |
+| B2B tenant owner (members kind) | subscribe, change, cancel (S3); member budgets (S5) | usage by class, environment, fleet and member; plan, preview and invoices; FOCUS file | the full code, feature and reset (S9 issue 16) |
+| Maintainer | read usage and billing (`usage.read`, `billing.read`) | as the owner, without changes | as the owner |
+| Member (B2B) | use agents | nothing of usage today (no member self-view; open, recommended later) | its own `member_budget` with the reset; an account-level stop as "not available" (Q22) |
+| B2B2C tenant owner (customers kind) | as a B2B owner; its customers' limits (Q21) and prices (Q20) | its customers' consumption at its own price, never the platform's cost (ADR 0041 point 9) | as a B2B owner |
+| End customer of a tenant | use the tenant's agents (ADR 0036, not built) | its own consumption only, if the tenant shows it | its own quota with the tenant's wording; the tenant's allowance never (Q22) |
+
+### 9.4 Words
+
+OpenMeter's words keep OpenMeter's meaning (ADR 0041). Robotelos's own words are marked.
+
+| Word | Meaning here | Not to be confused with |
+|---|---|---|
+| plan, plan version | OpenMeter plan: one phase today, a base fee and rate cards; versions are draft, scheduled, active, archived | "offer" and "product": not used; a published plan version is what is offered |
+| rate card | the price of one feature on a plan, with an optional entitlement template | |
+| feature | a metered quantity a plan can grant (`ai_credits`, `voice_minutes`); boolean and static features are Q27 | a product feature in the everyday sense |
+| entitlement | an account's right to a feature in OpenMeter, with a usage period | member budget (Robotelos, C19) |
+| grant | an amount of an entitlement with priority, start, expiry and optional reset; "bucket" in the prototype | |
+| allowance | what an account may use of a feature in the period: the sum of its grants | |
+| subscription | an account's binding to a plan version | |
+| member budget *(Robotelos)* | the credits a member may use per account period; always blocks | entitlement |
+| suspension *(Robotelos)* | an administrator's stop of an account, its own state | exhausted |
+| behaviour *(Robotelos)* | `block` or `bill_overage` at zero (ADR 0042) | OpenMeter's `isSoftLimit`, which mirrors it for plans |
+| lease, bound, buffer *(Robotelos)* | see the S9 plan section 2.1 | the turn's claim lease |
+| top-up | more allowance in the period: a grant on a standalone entitlement, an add-on or a custom plan on a plan (O6) | a purchase: invoicing a top-up is separate from granting it |
+| customer | OpenMeter customer: who is billed (an account; later a tenant's customer, key `customer:<account>:<id>`) | the tenant's end customer in ADR 0036, who is a customer of the tenant |
+| subject | the identity an event is attributed to; one customer holds several | |
