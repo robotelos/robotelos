@@ -455,11 +455,28 @@ func RotateEpoch(ctx context.Context, db interface {
 ) (string, error) {
 	var epoch string
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// Row level security shows the fleets only to robotelos_control. A login that is not a member would see none and
+		// update none, which the count below cannot tell from a control plane without fleets: say what is missing.
+		var member bool
+		if err := tx.QueryRow(ctx, `SELECT pg_has_role(current_user, 'robotelos_control', 'USAGE')`).Scan(&member); err != nil {
+			return fmt.Errorf("check the role: %w", err)
+		}
+		if !member {
+			return errors.New("the database login must be a member of the robotelos_control role (ROBOTELOS_CONTROL_DATABASE_URL)")
+		}
 		if err := tx.QueryRow(ctx, `UPDATE control_epoch SET epoch = gen_random_uuid(), rotated_at = now() RETURNING epoch::text`).Scan(&epoch); err != nil {
 			return fmt.Errorf("rotate the epoch: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE fleet_revisions SET revision = revision + 1, updated_at = now()`); err != nil {
+		// One statement, so the update and the count see the same snapshot: a fleet created meanwhile cannot fail a correct rotation.
+		var woken, fleets int64
+		if err := tx.QueryRow(ctx, `WITH woken AS (UPDATE fleet_revisions SET revision = revision + 1, updated_at = now() RETURNING 1)
+			SELECT (SELECT count(*) FROM woken), (SELECT count(*) FROM fleets)`).Scan(&woken, &fleets); err != nil {
 			return fmt.Errorf("wake the fleets: %w", err)
+		}
+		// Row level security hides rows from a role that is not robotelos_control: updating fewer revisions than
+		// there are fleets must never be reported as success, and the rollback keeps the epoch as it was.
+		if woken != fleets {
+			return fmt.Errorf("wake the fleets: updated %d fleet revisions but %d fleets exist (is this the robotelos_control role?)", woken, fleets)
 		}
 		return nil
 	})
