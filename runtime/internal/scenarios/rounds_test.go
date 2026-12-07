@@ -93,7 +93,7 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 			w.interp.On(request, InterpretWork)
 			t.Cleanup(func() {
 				if t.Failed() {
-				t.Logf("state: %s asked: %v interpreter calls: %d open: %v", w.liveState(), w.askedFacts(), w.interp.Calls(), w.interp.OpenInputs())
+					t.Logf("state: %s asked: %v interpreter calls: %d open: %v", w.liveState(), w.askedFacts(), w.interp.Calls(), w.interp.OpenInputs())
 				}
 			})
 			last := map[string]int{}
