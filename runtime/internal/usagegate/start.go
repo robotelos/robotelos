@@ -5,6 +5,7 @@ package usagegate
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -43,9 +44,13 @@ func CreateInstruments(mp metric.MeterProvider) {
 }
 
 func ageGauge(m metric.Meter) (metric.Float64ObservableGauge, error) {
-	return m.Float64ObservableGauge("robotelos.usage.gate.state_age",
+	g, err := m.Float64ObservableGauge("robotelos.usage.gate.state_age",
 		metric.WithDescription("Seconds since the control plane computed the limit state the gate refuses on; before the first state, since the gate started"),
 		metric.WithUnit("s"))
+	if err != nil {
+		return nil, fmt.Errorf("create the state age gauge: %w", err)
+	}
+	return g, nil
 }
 
 func registerAge(t *Table) func() {
