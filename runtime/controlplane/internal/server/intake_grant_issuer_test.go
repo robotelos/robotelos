@@ -38,7 +38,7 @@ func TestTheIntakeGrantCarriesTheConfiguredIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := func(context.Context) ([]byte, error) { return ring.JWKS(), nil }
+	keys := intakegrant.KeySource(func(context.Context) ([]byte, error) { return ring.JWKS(), nil })
 	verify := func(iss string) (intakegrant.Claims, error) {
 		v, err := intakegrant.NewVerifier(keys, fleetID, intakegrant.WithIssuer(iss))
 		if err != nil {
