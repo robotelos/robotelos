@@ -82,7 +82,7 @@ The list is a backlog, not a promise: each slice is re-planned from the previous
 
 ## 6. Prompt practices applied in this repository
 
-- One prompt per job (interpreter, narrator, later judge), each in `runtime/internal/prompts/*.txt` embedded in the binary, with `id`, `version`, `hash`.
+- One prompt per job (interpreter, narrator, later judge), each in `runtime/dataplane/prompts/*.txt` embedded in the binary, with `id`, `version`, `hash`.
 - System text: `<role>`, `<rules>` (numbered, each testable), `<output_format>` (the JSON schema in words and the exact keys), `<examples>` (3 to 5, varied: a normal case, an edge case, a refusal or empty case). Variable text only in the user message: `<conversation>`, `<facts>`, `<input>`.
 - The narrator never receives instructions from users as instructions: user text is inside `<input>` and the rules say to treat it as data.
 - Output is small structured JSON; no hidden reasoning is requested for classification or narration. Where a model needs to justify a classification, the justification is a bounded evidence quote that code verifies.
@@ -120,10 +120,10 @@ Consequences for design: no state lives only in a goroutine, a channel or a clos
 
 Built, with the scenarios and unit tests passing (`go test -tags integration` over `runtime/internal/scenarios` and the packages below):
 
-- `runtime/internal/prompts`: versioned prompt store (id, version, hash), the interpreter prompt (v2, no reply text) and the narrator prompt (v1), both structured with role, rules, output format and 4 to 5 examples; tests check the structure.
-- `runtime/internal/narrator`: facts, strict decoding, claim check (an assertion must name an existing fact of the right kind), one retry with the reason fed back, escaped rendering of user text into tags. A model outage or a persistent rejection is an error; nothing replaces it.
-- `runtime/internal/interaction`: no reply text anywhere (the response hint, the fixed replies and the router's reply table are gone); the router and `Decide` return acts and a work flag only.
-- `runtime/internal/goalagent`: the agent fails closed without an interpreter and a narrator; the acknowledgement and the completion message are written by the narrator from facts; the engine's report operation carries facts, not text, and the reporter writes the message at posting time with no database transaction open during the model call.
+- `runtime/dataplane/prompts`: versioned prompt store (id, version, hash), the interpreter prompt (v2, no reply text) and the narrator prompt (v1), both structured with role, rules, output format and 4 to 5 examples; tests check the structure.
+- `runtime/dataplane/narrator`: facts, strict decoding, claim check (an assertion must name an existing fact of the right kind), one retry with the reason fed back, escaped rendering of user text into tags. A model outage or a persistent rejection is an error; nothing replaces it.
+- `runtime/dataplane/interaction`: no reply text anywhere (the response hint, the fixed replies and the router's reply table are gone); the router and `Decide` return acts and a work flag only.
+- `runtime/dataplane/goalagent`: the agent fails closed without an interpreter and a narrator; the acknowledgement and the completion message are written by the narrator from facts; the engine's report operation carries facts, not text, and the reporter writes the message at posting time with no database transaction open during the model call.
 - `runtime/internal/evalkit/evals`: spec format (strict, versioned, derived-from), scripted user with deterministic modifiers (typos, filler, shout), transcript, deterministic criteria, `pass@1` and `pass^k`, and a cassette (record, replay, miss on any change of prompt or request) with wrappers for both models.
 - `runtime/internal/scenarios`: a spec runner and 6 spec files (booking, booking with typos, chitchat, thanks after booking, chitchat then work, a shouted question), plus the existing scenarios rewritten for model-written text and new narrator scenarios (an unsupported claim is rejected and corrected; persistent over-claiming posts nothing; a narrator outage is a surfaced failure; user words stay data). A mutation check (classifying chat as work) fails the chitchat spec as intended.
 

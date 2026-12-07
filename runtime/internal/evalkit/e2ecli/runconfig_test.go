@@ -15,8 +15,8 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 const goodRunConfig = `{"format":"robotelos.run-config/1",

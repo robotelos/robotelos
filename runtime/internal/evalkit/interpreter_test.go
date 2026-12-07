@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
 
 // scripted answers by turn text; a missing turn is an unavailable model; delay is added per call.

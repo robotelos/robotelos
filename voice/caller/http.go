@@ -26,7 +26,7 @@ import (
 //	POST   /v1/calls           {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language} -> 201 {id}
 //	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms}                   -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}
 //	POST   /v1/calls/{id}/mark {after_ms}                                                              -> 200 {at_ms}
-//	GET    /v1/calls/{id}/timeline?settle_ms=N                                                         -> 200 {settled, agent, sounds}
+//	GET    /v1/calls/{id}/timeline?settle_ms=N                                                         -> 200 {settled, agent, sounds, markers}
 //	DELETE /v1/calls/{id}                                                                              -> 204
 //	GET    /healthz
 //

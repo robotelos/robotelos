@@ -10,9 +10,9 @@ import (
 	"io"
 	"os"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // runChooser measures the model that picks which piece of work a wish is about (interaction.Chooser).

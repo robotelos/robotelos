@@ -1,7 +1,7 @@
 # ADR 0001: Runtime, Harness, execution hosts, and durability
 
 - **Status:** Accepted direction. Partly superseded by [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md): the Harness no longer owns durable progression, and the durability records merge into one Operation ledger. The choice of a durable engine, left open here, was settled by ADR 0002: no external durable engine is adopted. Everything else here stands.
-- **Implemented:** partly (2026-11-25). The Runtime, Harness and host boundary exists as a prototype: `harness/` with `Start` and `Inspect` (`api/proto/robotelos/harness/v1/harness.proto`) and `hosts.ExecutionHost` with the Substrate adapter (`runtime/internal/execution/hosts`). The durability part is superseded by ADR 0002, which adopts no external durable engine.
+- **Implemented:** partly (2026-11-25). The Runtime, Harness and host boundary exists as a prototype: `harness/` with `Start` and `Inspect` (`api/proto/robotelos/harness/v1/harness.proto`) and `hosts.ExecutionHost` with the Substrate adapter (`runtime/dataplane/internal/execution/hosts`). The durability part is superseded by ADR 0002, which adopts no external durable engine.
 - **Date:** 2026-11-10
 - **Scope:** Robotelos Go architecture and first durable Substrate slice
 

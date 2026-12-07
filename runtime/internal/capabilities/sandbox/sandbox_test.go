@@ -13,7 +13,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/internal/capabilities/sandbox"
 )
 

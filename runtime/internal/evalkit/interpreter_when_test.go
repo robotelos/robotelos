@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 // A case may say which day and time a turn gives: both are graded, and a day nobody said is a wrong value.

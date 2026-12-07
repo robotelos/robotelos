@@ -25,10 +25,10 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 func main() {

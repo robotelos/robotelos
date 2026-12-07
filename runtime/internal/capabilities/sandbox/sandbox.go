@@ -18,8 +18,8 @@ import (
 	"fmt"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities"
-	"github.com/robotelos/robotelos/runtime/internal/planning/inputschema"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 )
 
 // Capabilities are the capabilities the sandbox serves.

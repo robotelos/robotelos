@@ -265,12 +265,12 @@ detail (B's tests cover the API side; A's `core.Audit` details are free-form and
 | `runtime/internal/controlplane/server/accounts.go`, `native.go` | `buildPlatform` (agents, deploy, audit, fleet events, fleets), `startNativeAPI(... platform ...)` | builds five services, reads `ROBOTELOS_WEB_CREDENTIAL_KEY_FILE`, `ROBOTELOS_MCP_EGRESS_ALLOW(_HTTP)`, passes them to `NewWithServices` and `startNativeAPI` | Put B's construction in a new file `server/authoring.go` returning a `platformapi`-style `Services`; one line in `accounts.go` and `native.go`. |
 | `runtime/internal/mcpapi/mcpapi.go` | unchanged (ten account tools) | 5 new files + generic helpers, parity tests | Take B's generator pattern, adapt agents to A's RPC names. |
 | `runtime/cmd/robotelos/api.go`, `accountcmds.go` | `platformClients`, `dial` for platform services | `apiRuntime` struct with the five new clients | Merge by hand: one struct for all clients. |
-| `runtime/internal/gateway/config.go` | `RequiredSchemaVersion = "20261118300000"`, a test keeps it equal to the newest file in **both** `db/migrations` and `db/control/migrations` | `"20261118110000"` | Take A's rule; the constant becomes the newest port migration (every step bumps it). |
+| `runtime/dataplane/gateway/config.go` | `RequiredSchemaVersion = "20261118300000"`, a test keeps it equal to the newest file in **both** `db/migrations` and `db/control/migrations` | `"20261118110000"` | Take A's rule; the constant becomes the newest port migration (every step bumps it). |
 | `Makefile` (`test-integration` list) | adds agents, deploy, fleets, fleetsync, fleetevents, reconcile, platformapi, platformtest, e2e, ... | adds models, prompts, skills, mcpservers, agents; `test-faults` | union of lists. |
 | `.testcoverage.yml` | exclusion regex `(agents|core|deploy|fleets|fleetsync|reconcile|platformapi)`, `platformtest|e2e`, `releasestore` | per-package exclusions for models, prompts, skills, mcpservers, agents, tenanttx; total threshold 42 to 45 | Union. **Do not lower the 45 floor and add no new exclusion without the owner's yes** (rule 6); B's five exclusions were agreed by the owner, A's were not recorded as agreed [unverified]. |
 | `db/README.md`, `docs/README.md`, `REUSE.toml`, `internal/architecture/architecture_test.go`, `go.mod`, `go.sum`, `go.work.sum`, `apps/console/go.{mod,sum}` | chain table, new packages, modules | rows for B's migrations; faultkit rule | mechanical. |
 
-Files that exist only on `main` and touch the same area: `db/migrations/20261117110000_ai_models.sql`, `runtime/internal/models`, `modelapi`, `mcpapi/models.go`,
+Files that exist only on `main` and touch the same area: `db/migrations/20261117110000_ai_models.sql`, `runtime/dataplane/models`, `modelapi`, `mcpapi/models.go`,
 `modelcmds.go` (PR #25). A has none of them.
 
 ### 3.2 Tables with the same name and different shape

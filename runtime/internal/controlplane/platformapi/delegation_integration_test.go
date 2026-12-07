@@ -19,11 +19,11 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
 )
 
 type delegated struct {

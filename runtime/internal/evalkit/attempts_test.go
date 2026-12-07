@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
 )
 
 // corrected answers with first, and with second once it is told what was wrong.

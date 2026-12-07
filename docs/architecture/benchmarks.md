@@ -118,7 +118,7 @@ target is reads per event that do not depend on the number of subscribers.
 
 ## Baseline on PostgreSQL (2026-11-15, postgres:17.6-alpine in Docker, i5-13600K, 2 runs of 100 events)
 
-Benchmarks: `runtime/internal/conversations/postgres/delivery_bench_integration_test.go` (tag `integration`, database from
+Benchmarks: `runtime/dataplane/conversations/postgres/delivery_bench_integration_test.go` (tag `integration`, database from
 `ROBOTELOS_TEST_DATABASE_URL`). One server process, application pool of 60 connections, cross-process notification on. A pgx
 tracer counts the statements the pool sends; a transaction is one `BEGIN`. Two runs only, so no benchstat interval.
 
@@ -425,7 +425,7 @@ Rules for reading it:
 ### Recording the baseline on a Linux host (M5)
 
 Everything the run needs is built; the run itself is for a dedicated Linux host with nothing else on it, a PostgreSQL
-instance and a data plane server with the gateway role (`runtime/cmd/dataplane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
+instance and a data plane server with the gateway role (`runtime/dataplane/cmd/dataplane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
 `db/AGENTS.md` and `runtime/cmd/migrate`; **this recipe starts from a working gateway, and the whole path was not run on a
 Linux host when it was written.** What was tested is each piece: the suite against a server in the same process over all
 three bindings, the metrics reader and the profile fetch against fake endpoints, and the diagnostics listener inside a gateway

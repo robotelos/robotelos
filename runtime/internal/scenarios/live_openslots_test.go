@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/compose"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
 // The live lane of the open-slot path (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md, steps C and D): the interpreter, the

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
 )

@@ -19,14 +19,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   # Keep in sync with module.hugoVersion.min in site/hugo.yaml.
   HUGO_VERSION: 0.170.0
 jobs:
   build:
+    concurrency:
+      group: site-build-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -92,6 +92,10 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     needs: build
+    # A running deploy finishes; a pending one is replaced by a newer one.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
