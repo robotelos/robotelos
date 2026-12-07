@@ -15,13 +15,15 @@ func valid() Row {
 
 func TestARowThatCannotBeAttributedIsRefusedBeforeAnyWrite(t *testing.T) {
 	for name, mut := range map[string]func(*Row){
-		"no source key":          func(r *Row) { r.SourceKey = "" },
-		"no account":             func(r *Row) { r.AccountID = "" },
-		"no time":                func(r *Row) { r.OccurredAt = time.Time{} },
-		"no provider":            func(r *Row) { r.Provider = "" },
-		"no model":               func(r *Row) { r.Model = "" },
-		"an unknown environment": func(r *Row) { r.Environment = "qa" },
-		"the local environment":  func(r *Row) { r.Environment = "local" },
+		"no source key":            func(r *Row) { r.SourceKey = "" },
+		"no account":               func(r *Row) { r.AccountID = "" },
+		"no time":                  func(r *Row) { r.OccurredAt = time.Time{} },
+		"no provider":              func(r *Row) { r.Provider = "" },
+		"no model":                 func(r *Row) { r.Model = "" },
+		"an unknown environment":   func(r *Row) { r.Environment = "qa" },
+		"the local environment":    func(r *Row) { r.Environment = "local" },
+		"negative call seconds":    func(r *Row) { r.VoiceSeconds = -1 },
+		"a voice call with tokens": func(r *Row) { r.VoiceSeconds = 60; r.InputTokens = 1 },
 	} {
 		r := valid()
 		mut(&r)
@@ -86,5 +88,23 @@ func TestALimitStateThatCannotBeStoredIsRefusedBeforeAnyWrite(t *testing.T) {
 	}
 	if _, err := NewLimitsReader(nil); err == nil {
 		t.Error("a nil pool was accepted by the reader")
+	}
+}
+
+func TestAVoiceCallIsARowOfSecondsAndNothingElse(t *testing.T) {
+	r := valid()
+	r.Provider, r.Model = ProviderVoice, ModelVoice
+	r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens = 0, 0, 0, 0
+	r.VoiceSeconds = 125
+	if err := r.validate(); err != nil {
+		t.Fatalf("a voice call was refused: %v", err)
+	}
+	if !r.IsVoice() {
+		t.Fatal("a row with seconds is not a voice call")
+	}
+	// A row without seconds is a model call, whatever its provider says.
+	r.VoiceSeconds = 0
+	if r.IsVoice() {
+		t.Fatal("a row without seconds is a voice call")
 	}
 }

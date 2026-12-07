@@ -8,6 +8,7 @@ package usagestore_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,11 +21,12 @@ import (
 var ctx = context.Background()
 
 type rig struct {
-	app, engine *usagestore.Writer
-	reader      *usagestore.Reader
-	limitsOut   *usagestore.LimitsWriter
-	limitsApp   *usagestore.LimitsReader
-	limitsEng   *usagestore.LimitsReader
+	app, engine, voice    *usagestore.Writer
+	voicePool, enginePool *pgxpool.Pool
+	reader                *usagestore.Reader
+	limitsOut             *usagestore.LimitsWriter
+	limitsApp             *usagestore.LimitsReader
+	limitsEng             *usagestore.LimitsReader
 }
 
 // newRig migrates a private schema and opens one pool per role that touches usage rows.
@@ -48,6 +50,10 @@ func newRig(t *testing.T) rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	voice, err := usagestore.NewWriter(as("robotelos_voice"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	reader, err := usagestore.NewReader(as("robotelos_usage_reader"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +70,7 @@ func newRig(t *testing.T) rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rig{app: app, engine: engine, reader: reader, limitsOut: lw, limitsApp: la, limitsEng: le}
+	return rig{app: app, engine: engine, voice: voice, voicePool: as("robotelos_voice"), enginePool: as("robotelos_engine"), reader: reader, limitsOut: lw, limitsApp: la, limitsEng: le}
 }
 
 func row(account string, n int) usagestore.Row {
@@ -246,5 +252,75 @@ func TestAnOlderLimitStateNeverReplacesANewerOne(t *testing.T) {
 	got, ok, err := r.limitsApp.Snapshot(ctx)
 	if err != nil || !ok || !got.ComputedAt.Equal(newer) || len(got.Limits) != 1 {
 		t.Fatalf("snapshot = %+v, %v, %v; the newer state must stay", got, ok, err)
+	}
+}
+
+func voiceRow(account string, n int, seconds int64) usagestore.Row {
+	return usagestore.Row{
+		SourceKey: fmt.Sprintf("voice_%s_%d", account, n), AccountID: account, OccurredAt: time.Date(2026, 12, 7, 9, 0, n, 0, time.UTC),
+		ConversationID: "conv_1", AgentID: "agent_1", MemberID: "user_1", Provider: usagestore.ProviderVoice, Model: usagestore.ModelVoice,
+		TrafficClass: usagestore.TrafficLive, Status: usagestore.StatusOK, VoiceSeconds: seconds,
+	}
+}
+
+func TestTheVoiceRoleWritesTheSecondsOfACallAndTheReaderSeesThem(t *testing.T) {
+	r := newRig(t)
+	in := voiceRow("acct_1", 1, 185)
+	if stored, err := r.voice.Insert(ctx, in); err != nil || !stored {
+		t.Fatalf("Insert = %v, %v; want stored", stored, err)
+	}
+	if stored, err := r.voice.Insert(ctx, in); err != nil || stored {
+		t.Fatalf("the same call again = %v, %v; want stored once", stored, err)
+	}
+	rows, err := r.reader.Unreported(ctx, 10)
+	if err != nil || len(rows) != 1 || rows[0] != in || !rows[0].IsVoice() {
+		t.Fatalf("Unreported = %+v, %v; want the voice row of 185 seconds", rows, err)
+	}
+}
+
+func TestTheVoiceRoleCanOnlyInsertForTheBoundAccountAndReadsNothing(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.voice.Insert(ctx, voiceRow("acct_1", 1, 60)); err != nil {
+		t.Fatal(err)
+	}
+	// The writer binds the session to the row's own account, so the policy lets it through; a pool that binds another account is
+	// refused. The reader role reads, the voice role cannot.
+	rd, err := usagestore.NewReader(r.voicePool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rd.Unreported(ctx, 10); err == nil {
+		t.Fatal("the voice role read the usage rows")
+	}
+	if _, err := r.voicePool.Exec(ctx, `UPDATE robotelos_usage_events SET reported_at = now()`); err == nil {
+		t.Fatal("the voice role changed a usage row")
+	}
+	if _, err := r.voicePool.Exec(ctx, `DELETE FROM robotelos_usage_events`); err == nil {
+		t.Fatal("the voice role deleted a usage row")
+	}
+	tx, err := r.voicePool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('robotelos.account_id', 'acct_1', true)`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, voice_seconds)
+		VALUES ('x', 'acct_2', now(), 'robotelos', 'voice-call', 'live', 'ok', 60)`)
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Fatalf("a row for an account the session is not bound to: %v, want a row level security refusal", err)
+	}
+}
+
+func TestTheDatabaseRefusesAVoiceCallWithTokensOrNegativeSeconds(t *testing.T) {
+	r := newRig(t)
+	for name, stmt := range map[string]string{
+		"tokens":   `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, voice_seconds, input_tokens) VALUES ('a', 'acct_1', now(), 'robotelos', 'voice-call', 'live', 'ok', 60, 5)`,
+		"negative": `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, voice_seconds) VALUES ('b', 'acct_1', now(), 'robotelos', 'voice-call', 'live', 'ok', -1)`,
+	} {
+		if _, err := r.enginePool.Exec(ctx, stmt); err == nil {
+			t.Errorf("a voice call with %s was stored", name)
+		}
 	}
 }

@@ -68,7 +68,19 @@ type Row struct {
 	Status            string
 	// Environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
 	Environment string
+	// VoiceSeconds is the length of a finished voice call. A row with seconds is a voice call and carries no tokens; every other
+	// row is a model call.
+	VoiceSeconds int64
 }
+
+// The provider and the model of the row of a voice call.
+const (
+	ProviderVoice = "robotelos"
+	ModelVoice    = "voice-call"
+)
+
+// IsVoice says whether the row is a voice call.
+func (r Row) IsVoice() bool { return r.VoiceSeconds > 0 }
 
 func (r Row) validate() error {
 	switch {
@@ -80,6 +92,10 @@ func (r Row) validate() error {
 		return errors.New("a usage row needs the time of the call")
 	case r.Provider == "" || r.Model == "":
 		return errors.New("a usage row needs a provider and a model")
+	case r.VoiceSeconds < 0:
+		return errors.New("the seconds of a voice call cannot be negative")
+	case r.VoiceSeconds > 0 && (r.InputTokens != 0 || r.OutputTokens != 0 || r.CachedInputTokens != 0 || r.ReasoningTokens != 0):
+		return errors.New("a voice call is a row of seconds and carries no tokens")
 	}
 	switch r.Environment {
 	case "", EnvDev, EnvStg, EnvProd:
@@ -89,7 +105,7 @@ func (r Row) validate() error {
 	return nil
 }
 
-// Writer records usage rows. Connect it as robotelos_app or robotelos_engine.
+// Writer records usage rows. Connect it as robotelos_app, robotelos_engine or robotelos_voice.
 type Writer struct{ pool *pgxpool.Pool }
 
 // NewWriter returns a Writer over a pool connected as a platform role.
@@ -114,11 +130,11 @@ func (w *Writer) Insert(ctx context.Context, r Row) (bool, error) {
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO robotelos_usage_events
 			(source_key, account_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id, provider, model,
-			 input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			 input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment, voice_seconds)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 			ON CONFLICT DO NOTHING`,
 			r.SourceKey, r.AccountID, r.OccurredAt, r.ConversationID, r.TurnID, r.Attempt, r.AgentID, r.MemberID, r.Provider, r.Model,
-			r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment)
+			r.InputTokens, r.OutputTokens, r.CachedInputTokens, r.ReasoningTokens, r.TrafficClass, r.Status, r.Environment, r.VoiceSeconds)
 		if err != nil {
 			return fmt.Errorf("insert the usage row: %w", err)
 		}
@@ -148,7 +164,7 @@ func (rd *Reader) Unreported(ctx context.Context, limit int) ([]Row, error) {
 		return nil, fmt.Errorf("the batch size is 1 to %d, not %d", MaxBatch, limit)
 	}
 	rows, err := rd.pool.Query(ctx, `SELECT source_key, account_id, occurred_at, conversation_id, turn_id, attempt, agent_id, member_id,
-			provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment
+			provider, model, input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, traffic_class, status, environment, voice_seconds
 		FROM robotelos_usage_events WHERE reported_at IS NULL ORDER BY occurred_at, source_key LIMIT $1`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read unreported usage: %w", err)
@@ -156,7 +172,7 @@ func (rd *Reader) Unreported(ctx context.Context, limit int) ([]Row, error) {
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Row, error) {
 		var u Row
 		err := r.Scan(&u.SourceKey, &u.AccountID, &u.OccurredAt, &u.ConversationID, &u.TurnID, &u.Attempt, &u.AgentID, &u.MemberID,
-			&u.Provider, &u.Model, &u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.ReasoningTokens, &u.TrafficClass, &u.Status, &u.Environment)
+			&u.Provider, &u.Model, &u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.ReasoningTokens, &u.TrafficClass, &u.Status, &u.Environment, &u.VoiceSeconds)
 		u.OccurredAt = u.OccurredAt.UTC()
 		return u, err
 	})

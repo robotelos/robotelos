@@ -4,14 +4,14 @@
 
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(30);
 
 SELECT has_table('robotelos_usage_events');
 SELECT col_is_pk('robotelos_usage_events', ARRAY['source_key'], 'one call writes one row: the source key is the key');
 SELECT columns_are('robotelos_usage_events', ARRAY[
   'source_key', 'account_id', 'occurred_at', 'conversation_id', 'turn_id', 'attempt',
   'agent_id', 'member_id', 'provider', 'model', 'input_tokens', 'output_tokens', 'cached_input_tokens',
-  'reasoning_tokens', 'traffic_class', 'status', 'reported_at', 'environment'
+  'reasoning_tokens', 'traffic_class', 'status', 'reported_at', 'environment', 'voice_seconds'
 ], 'the column list is exact: counts and identifiers, no prompt, answer or fact');
 SELECT is_empty(
   $$ SELECT c.conname FROM pg_constraint c
@@ -28,10 +28,11 @@ SELECT is_empty(
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced on robotelos_usage_events'
 );
-SELECT policies_are('robotelos_usage_events', ARRAY['app_insert_own_account', 'engine_insert', 'usage_reader', 'retention_all']);
+SELECT policies_are('robotelos_usage_events', ARRAY['app_insert_own_account', 'engine_insert', 'usage_reader', 'retention_all', 'voice_insert_own_account']);
 
 SELECT table_privs_are('robotelos_usage_events', 'robotelos_app', ARRAY['INSERT'], 'the application records usage of its own account and never reads it back');
 SELECT table_privs_are('robotelos_usage_events', 'robotelos_engine', ARRAY['INSERT'], 'the engine records usage and never reads or changes it');
+SELECT table_privs_are('robotelos_usage_events', 'robotelos_voice', ARRAY['INSERT'], 'the voice gateway inserts and does nothing else');
 SELECT table_privs_are('robotelos_usage_events', 'robotelos_usage_reader', ARRAY['SELECT'], 'the reader selects; it may change one column only');
 SELECT column_privs_are('robotelos_usage_events', 'reported_at', 'robotelos_usage_reader', ARRAY['SELECT', 'UPDATE'], 'the reader marks a row reported');
 SELECT column_privs_are('robotelos_usage_events', 'input_tokens', 'robotelos_usage_reader', ARRAY['SELECT'], 'the reader changes no other column');
@@ -71,9 +72,32 @@ SELECT throws_ok(
 );
 RESET ROLE;
 
+SET LOCAL ROLE robotelos_voice;
+SELECT set_config('robotelos.account_id', 'acct_1', true);
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, conversation_id, turn_id, attempt,
+                                          agent_id, provider, model, traffic_class, status, voice_seconds)
+     VALUES ('call_1', 'acct_1', '2026-12-04 10:05:00+00', '', '', 0, '', 'robotelos', 'voice-call', 'live', 'ok', 125) $$,
+  'a voice call can be written for the own account'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, conversation_id, turn_id, attempt,
+                                          agent_id, provider, model, traffic_class, status, voice_seconds)
+     VALUES ('call_2', 'acct_2', '2026-12-04 10:05:00+00', '', '', 0, '', 'robotelos', 'voice-call', 'live', 'ok', 5) $$,
+  '42501', NULL, 'a voice call of another account is refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, conversation_id, turn_id, attempt,
+                                          agent_id, provider, model, input_tokens, traffic_class, status, voice_seconds)
+     VALUES ('call_3', 'acct_1', '2026-12-04 10:05:00+00', '', '', 0, '', 'robotelos', 'voice-call', 3, 'live', 'ok', 5) $$,
+  '23514', NULL, 'a voice call with tokens is refused'
+);
+SELECT throws_ok($$ SELECT count(*) FROM robotelos_usage_events $$, '42501', NULL, 'the voice role reads nothing');
+RESET ROLE;
+
 -- Reads belong to the reader (all accounts, to report them) and never to the application.
 SET LOCAL ROLE robotelos_usage_reader;
-SELECT is((SELECT count(*)::int FROM robotelos_usage_events WHERE reported_at IS NULL), 1, 'the reader sees the unreported row');
+SELECT is((SELECT count(*)::int FROM robotelos_usage_events WHERE reported_at IS NULL), 2, 'the reader sees the unreported rows, the voice call too');
 SELECT lives_ok($$ UPDATE robotelos_usage_events SET reported_at = now() WHERE source_key = 'turn_1/1/1' $$, 'the reader marks it reported');
 SELECT is((SELECT count(*)::int FROM robotelos_usage_events WHERE reported_at IS NOT NULL), 1, 'the row is marked reported');
 SELECT throws_ok($$ UPDATE robotelos_usage_events SET input_tokens = 0 $$, '42501', NULL, 'the reader changes no count');
