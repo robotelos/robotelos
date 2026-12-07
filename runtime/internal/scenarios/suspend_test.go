@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
@@ -29,7 +29,7 @@ func TestASuspendedGoalSendsNothingUntilItIsResumed(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 
 	app := pgtest.OpenDB(t, w.sch.App, 2)
@@ -80,7 +80,7 @@ func TestAPauseThatHasNothingToPauseIsRefusedAndOneThatComesTwiceIsOneCommand(t 
 
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	first, err := engine.RequestSuspend(context.Background(), app, w.pauseRequest("evt_wait"))
 	if err != nil || !first.Created {
@@ -104,7 +104,7 @@ func TestASuspendedGoalCanStillBeAbandoned(t *testing.T) {
 	w := cancelWorld(t, ReserveAnswer)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	app := pgtest.OpenDB(t, w.sch.App, 2)
 	if _, err := engine.RequestSuspend(context.Background(), app, w.pauseRequest("evt_wait")); err != nil {
@@ -132,7 +132,7 @@ func TestAPersonCanAskTheWorkToWaitAndToGoOn(t *testing.T) {
 	w.interp.On("Wait with that", InterpretSuspend).On("Go on now", InterpretResume)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 
 	// The agent says nothing of its own: the engine tells the person that the work waits.
@@ -165,7 +165,7 @@ func TestGoingOnWhenNothingWaitsIsToldAndRecordsNothing(t *testing.T) {
 	w.interp.On("Go on now", InterpretResume)
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	c.say("Go on now", "nothing")
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_commands`); n != 0 {

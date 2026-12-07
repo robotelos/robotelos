@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // The narrator is given the dates that were sent, so that it can name them: in the done message and in a progress line.

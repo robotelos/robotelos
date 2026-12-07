@@ -142,6 +142,26 @@ builds:
     goarch:
       - amd64
       - arm64
+  - id: robotelos-load
+    main: ./protocol/cmd/robotelos-load
+    binary: robotelos-load
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
   - id: robotelos-operator
     main: ./cmd/robotelos-operator
     binary: robotelos-operator
@@ -192,6 +212,17 @@ archives:
         dst: third-party/robotelos-mcp-server
       - src: build/licenses/robotelos-migrate/third-party
         dst: third-party/robotelos-migrate
+  - id: load
+    ids: [robotelos-load]
+    name_template: "robotelos-load_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+      - src: build/licenses/robotelos-load/third-party
+        dst: third-party
 
 checksum:
   name_template: checksums.txt

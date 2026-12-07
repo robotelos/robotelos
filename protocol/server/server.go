@@ -66,6 +66,11 @@ type Principal struct {
 	ExpiresAt time.Time
 }
 
+// SameIdentity reports whether both credentials represent the same account and subject.
+func (p Principal) SameIdentity(other Principal) bool {
+	return p.ID == other.ID && p.Account == other.Account
+}
+
 // Config configures a Server.
 type Config struct {
 	Agents []AgentSpec
@@ -95,10 +100,16 @@ type Config struct {
 	// TurnPoll is how often an idle worker looks for work when nothing wakes it
 	// (a commit in another process). Zero selects 500 milliseconds.
 	TurnPoll time.Duration
-	// FeedQueueBytes bounds what one subscription may have waiting in the feed of its conversation, in
-	// bytes of event content. A subscription over the bound leaves the feed and reads the journal itself
-	// until it has caught up; it is never disconnected. Zero selects four times the message limit.
+	// FeedQueueBytes bounds estimated bytes waiting in the feed queue for one subscription. The event
+	// charge is content length plus 256 bytes for metadata and framing. A subscription over the bound
+	// leaves the feed and reads the journal itself until it catches up; it is never disconnected. Zero
+	// selects four times the message limit. One event may exceed this per-subscription limit so the
+	// subscription can make progress.
 	FeedQueueBytes int
+	// ConnectionQueueBytes bounds queued plus in-flight live-feed event bytes shared by all
+	// subscriptions on one connection. A subscription that cannot reserve space leaves the feed and
+	// pulls from the journal. Zero selects four times the message limit.
+	ConnectionQueueBytes int
 	// FeedLinger is how long a feed is kept after its last subscription left, so that a client that
 	// reconnects does not make it come and go. Zero selects one second.
 	FeedLinger time.Duration
@@ -172,20 +183,21 @@ type Server struct {
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
-	workerID    string
-	turnLease   time.Duration
-	turnPoll    time.Duration
-	backoff     Backoff
-	principals  *principalLimits
-	snaps       snapFlight // reads of a conversation that concurrent subscribes share
-	feedMu      sync.Mutex
-	feeds       map[string]*feed
-	feedsClosed bool
-	feedQueue   int
-	feedLinger  time.Duration
-	maxAttempts int
-	maxReleases int
-	turnTimeout time.Duration
+	workerID        string
+	turnLease       time.Duration
+	turnPoll        time.Duration
+	backoff         Backoff
+	principals      *principalLimits
+	snaps           snapFlight // reads of a conversation that concurrent subscribes share
+	feedMu          sync.Mutex
+	feeds           map[string]*feed
+	feedsClosed     bool
+	feedQueue       int
+	connectionQueue int
+	feedLinger      time.Duration
+	maxAttempts     int
+	maxReleases     int
+	turnTimeout     time.Duration
 
 	metrics    *telemetry.Metrics
 	tracer     trace.Tracer
@@ -271,6 +283,10 @@ func New(cfg Config) (*Server, error) {
 	s.feedQueue, s.feedLinger = cfg.FeedQueueBytes, cfg.FeedLinger
 	if s.feedQueue <= 0 {
 		s.feedQueue = 4 * s.limits.MaxMessageBytes
+	}
+	s.connectionQueue = cfg.ConnectionQueueBytes
+	if s.connectionQueue <= 0 {
+		s.connectionQueue = 4 * s.limits.MaxMessageBytes
 	}
 	if s.feedLinger <= 0 {
 		s.feedLinger = time.Second

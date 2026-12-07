@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // A crash after the question of a run without a plan was posted, before that is recorded:

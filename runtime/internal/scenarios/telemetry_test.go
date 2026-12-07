@@ -14,7 +14,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 )
@@ -108,7 +108,7 @@ func TestAnAbandonmentIsVisibleInTheTelemetry(t *testing.T) {
 	w.providers = map[string]engine.Provider{"restaurant.reserve": hold}
 	w.start(w.engine("engine-A", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.eventually("the provider to be inside the call", func() bool { return hold.Entered() })
 	c.send("Forget it")
 	c.hear("Stopped")
@@ -228,7 +228,7 @@ func TestTheAgentCountsAWishToStopAndWhatCameOfIt(t *testing.T) {
 	w.agent.Telemetry = o.Providers
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table for two", "Quick question")
+	c.say("Book a table for two at 19:00", "Quick question")
 	w.eventually("the question to be open", func() bool { return w.waits("OPEN") == 1 })
 	c.say("Forget it", "Stopped")
 

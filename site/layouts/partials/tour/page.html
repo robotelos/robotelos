@@ -55,7 +55,7 @@
       <p class="section-kicker">Chapter 2</p>
       <h2>Create an agent in the console</h2>
       <p class="band__lead">From an empty project to a published release, step by step. These are real screenshots of the console; nothing here needs a running service.</p>
-      {{ partial "ui-tour.html" . }}
+      {{ partial "ui-tour.html" (dict "end_url" "docs/getting-started/create-your-first-agent/" "end_label" "Start building") }}
       <ul class="tour-bullets">
         <li><strong>Everything is a description:</strong> the same agent can be written as a file for <code>robotelos apply -f</code> or requested in plain language through the MCP server.</li>
         <li><strong>Publishing and running are separate:</strong> a release is frozen; a rollout decides where it runs.</li>

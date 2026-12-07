@@ -1,6 +1,6 @@
 # Documentation index
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified: every file under `docs/` is listed below exactly once (compared with a directory listing on 2026-12-01), and each class repeats the banner of the document or the status lines of the ADR.
+> Status: IMPLEMENTED | 2026-12-06 | Verified: every file under `docs/` is listed below exactly once (compared with a directory listing on 2026-12-06 for the files added by the voice marker and recording documents; the earlier check was 2026-12-01), and each class repeats the banner of the document or the status lines of the ADR.
 
 This is the index of all documents under `docs/`: where to start, which document is the authority for which concept, and the
 status of every document. The code is the only proof of what shipped; a plan is never evidence that something exists.
@@ -45,6 +45,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Agent visibility, addressing, tenant isolation | [ADR 0023](adr/0023-agent-visibility-addressing-and-tenant-isolation.md) | Row level security as built: [architecture/rls-multitenancy.md](architecture/rls-multitenancy.md), `db/AGENTS.md` |
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
 | Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
+| Secrets for cloud and edge (envelope store in the fleet, key providers, intake grants, rollout of credentials) | [architecture/design-secrets.md](architecture/design-secrets.md) (draft for the owner's decision; slice 1 is the envelope store in `runtime/internal/fleetsecrets`) | Migration: `db/data/migrations/20261204100000_fleet_secret_versions.sql` |
 | Conversation protocol (MCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
 | Conversation model: listener, workers, narrator | [architecture/conversation-model.md](architecture/conversation-model.md) | |
 | Observability: instruments, attributes, traces | [architecture/observability.md](architecture/observability.md) | [ADR 0006](adr/0006-opentelemetry-api-in-core-packages.md) |
@@ -52,7 +53,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Test layers and the coverage gate | [architecture/test-pyramid.md](architecture/test-pyramid.md); `AGENTS.md`, section "Coverage" | Faults: [architecture/fault-injection-strategy.md](architecture/fault-injection-strategy.md). Acceptance scenarios: [ROBOTELOS-AGENT-E2E-SCENARIOS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) |
 | Secrets and credentials | No single document. Agent platform: target architecture, section 9. Decisions: [ADR 0005](adr/0005-aws-secrets-and-credential-encryption.md) and [ADR 0016](adr/0016-openbao-as-portable-secrets-backend.md) (both Proposed), [ADR 0025](adr/0025-delegated-credentials-for-mcp-servers.md) (Proposed), [ADR 0029](adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) | |
 | Retention and erasure; scale-out; license | [ADR 0004](adr/0004-retention-erasure-and-gdpr.md); [ADR 0003](adr/0003-scale-out-with-partitioning-replicas-and-citus.md); [ADR 0008](adr/0008-license-strategy.md) | |
-| Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md) |
+| Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md). Node-free distribution study (proposed): [ADR 0039](adr/0039-web-console-distribution.md) |
 | Voice | [architecture/voice-e2e-plan.md](architecture/voice-e2e-plan.md), [architecture/voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | |
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
 | Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
@@ -118,6 +119,9 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
+| [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; findings 1 to 4 and the model note approved 2026-12-06, four items pending) and turn detection (V3c, Proposed) | Proposed | no |
+| [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
+| [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -130,6 +134,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |
 | [design-date-fields-prompt.md](architecture/design-date-fields-prompt.md) | TARGET | New date instructions of the message interpreter (built in a branch, not merged; speed mark failed and accepted; live check done 2026-12-01) |
 | [design-partial-answers.md](architecture/design-partial-answers.md) | TARGET | The engine keeps the valid part of an answer to a question with several fields; both orders book live with qwen3:8b (3 of 3 and 2 of 2 runs) |
+| [design-delete-rollout.md](architecture/design-delete-rollout.md) | PROPOSED; explicit revoke (issue #62) built, delete not built | Stop and delete the rollout of an agent in one environment: `spec.revoked`, `revoke rollout`, then delete |
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
@@ -187,8 +192,17 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
-| [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b and V3c not built) |
+| [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b designed in section 4, Proposed in ADR 0038; V3c not built) |
+| [design-e2e-audio-recording.md](architecture/design-e2e-audio-recording.md) | TARGET | Audio recording of test calls at the simulated caller (ADR 0040; not built) |
 | [design-one-e2e-runner.md](architecture/design-one-e2e-runner.md) | TARGET | One end-to-end solution for voice and text: the scenario runner (slices 1 to 3 built) |
+| [design-keep-after-refusal.md](architecture/design-keep-after-refusal.md) | DRAFT (issues 39 and 41) | A refused answer drops only the refused values; the narrator is told what was kept |
+| [design-lost-question.md](architecture/design-lost-question.md) | DRAFT (issues 38 and 40) | Paths on which an open question is lost, and how each is closed |
+| [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
+| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47) | Order and handover of fallback choices |
+| [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43) | Day and time of one local-date-time field given in two messages |
+| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
+| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
+| [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
 

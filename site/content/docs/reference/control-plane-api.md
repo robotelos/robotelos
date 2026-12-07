@@ -71,7 +71,7 @@ An agent has a freely editable **draft** and immutable **versions**.
 | `SetEnvironmentEnabled` | `PATCH .../environments/{environment}` | Turn the optional `stg` on or off |
 | `DeployAgentRelease` | `POST .../agents/{agent_id}/environments/{environment}/deployments` | Assign a release to `dev` or `stg` |
 | `RollbackDeployment` | `POST .../agents/{agent_id}/environments/{environment}:rollback` | Return to the previous version |
-| `RevokeDeployment` | `POST .../agents/{agent_id}/environments/{environment}:revoke` | Stop serving the agent there |
+| `RevokeAgentRollout` | `POST .../rollout:revoke` | Stop serving the agent there (sets `spec.revoked`); replaces the removed `RevokeDeployment` |
 | `GetDeploymentStatus` | `GET .../agents/{agent_id}/environments/{environment}/status` | Desired state, phase and per-fleet observation |
 | `ListDeployments` | `GET .../agents/{agent_id}/environments/{environment}/deployments` | History |
 | `RecordEvaluation` | `POST .../agents/{agent_id}/evaluations` | Evidence a promotion gate can require |
@@ -122,7 +122,7 @@ The same operations are carried over HTTP/1.1 as JSON (`/v1/fleet/revision:wait`
 
 This reference covers the Control API defined in `controlplane/v1`. It does not include the fleet coordinator API, which has separate gRPC and HTTP/1.1 transports documented above. The generated OpenAPI document also contains `Personas` and `MockUsers`, which are test-fixture services.
 
-{{< swagger-ui "/openapi/controlplane.v1.json" >}}
+{{< swagger-ui >}}
 
 ## Next steps
 

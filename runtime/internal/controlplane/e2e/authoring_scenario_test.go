@@ -40,14 +40,14 @@ import (
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/dataplane"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/dataplane"
-	"github.com/robotelos/robotelos/runtime/internal/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
@@ -291,7 +291,7 @@ func (s *authoringStack) reader(t *testing.T) *e2e.HTTPAgentDraftReader {
 
 func loadBillingSpec(t *testing.T, s *authoringStack) []evals.Spec {
 	t.Helper()
-	specs, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "e2e", "testdata", "authoring"))
+	specs, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "evalkit", "e2e", "testdata", "authoring"))
 	if err != nil {
 		t.Fatal(err)
 	}
