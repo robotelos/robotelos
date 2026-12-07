@@ -296,7 +296,7 @@ func TestRoundsAValueThatWasCutAloneStillHoldsItsStep(t *testing.T) {
 	})
 	withReminder(w)
 	w.interp.On("Book a table, a taxi and a reminder for tomorrow at 17:30", InterpretWork).
-		On("the table and the taxi", InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")).
+		On("the table at 19:00 and the taxi at 18:30", InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")).
 		On("remind me to get ready", InterpretValues("reminder.text", "Get ready"))
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
