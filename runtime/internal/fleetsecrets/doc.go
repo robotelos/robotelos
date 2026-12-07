@@ -16,5 +16,6 @@
 // service (an OpenBao Transit key or a KMS key per account), which is a later provider. A provider reports an
 // authentication failure as ErrOpen and any other failure (an outage, an unreadable key) as ErrProvider.
 //
-// Slice 1 is additive and wired into nothing: no HTTP, no grant, no revoke, no rewrap, no delete.
+// Slice 1 has no revoke, no rewrap and no delete. The only writer is the fleet intake (dataplane/intake), which calls Put under the
+// intake role; Put returns ErrOutcomeUnknown when the commit's result was not learned.
 package fleetsecrets

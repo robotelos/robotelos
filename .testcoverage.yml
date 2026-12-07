@@ -49,13 +49,15 @@ override:
   - path: ^runtime/controlplane/internal/web/auth$
     threshold: 23
   - path: ^runtime/dataplane$
-    threshold: 46
+    threshold: 86
   - path: ^runtime/controlplane/internal/server$
     threshold: 42
   - path: ^runtime/internal/devstack$
     threshold: 55
   - path: ^runtime/internal/fleetsecrets$
-    threshold: 90
+    threshold: 99
+  - path: ^runtime/dataplane/internal/intake$
+    threshold: 99
   - path: ^runtime/internal/intakegrant$
     threshold: 96
   - path: ^runtime/controlplane/internal/intakegrants$

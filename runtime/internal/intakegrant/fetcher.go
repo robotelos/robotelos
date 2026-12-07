@@ -129,7 +129,11 @@ func (f *Fetcher) fetchLocked(ctx context.Context) ([]byte, error) {
 		return nil, unavailable(errors.New("no keys"))
 	}
 	f.tried = f.now()
-	body, err := f.get(ctx)
+	// The fetch is shared state: it is not tied to the caller. A caller that leaves must not turn its cancellation into the
+	// answer every later caller gets for the length of the minimum gap.
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), f.timeout)
+	defer cancel()
+	body, err := f.get(fctx)
 	if err != nil {
 		f.lastErr = err
 		if b := f.fresh(); b != nil {
