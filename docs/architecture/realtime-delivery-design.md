@@ -502,7 +502,7 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
-### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+### 10.10 Aggregate live-feed queue budget per connection (issue #151, R5)
 
 `FeedQueueBytes` continues to cap one subscription's live queue. The new
 `ConnectionQueueBytes` cap is shared by every live subscription on the same
