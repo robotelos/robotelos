@@ -7,6 +7,7 @@ package agents_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
@@ -116,6 +117,43 @@ func TestAVisibilityChangeIsAuditedOnceAndARepeatWritesNothing(t *testing.T) {
 	if got := len(f.env.AuditActions(f.acct.ID)) - before; got != 1 {
 		t.Fatalf("repeating it wrote %d audit events in all, want 1", got)
 	}
+	var visibility, from string
+	if err := f.env.Admin.QueryRow(f.env.Ctx(), `SELECT detail->>'visibility', detail->>'visibilityFrom' FROM audit_events
+		WHERE account_id = $1 AND action = 'agent.update' AND resource_id = $2`, f.acct.ID, agent.ID).Scan(&visibility, &from); err != nil {
+		t.Fatal(err)
+	}
+	if visibility != agents.VisibilityPublic || from != agents.VisibilityInternal {
+		t.Errorf("audit detail visibility %q from %q, want public from internal", visibility, from)
+	}
+}
+
+// A repeat is not an update: the row, its version, its timestamp and the outbox stay as they were.
+func TestARepeatedVisibilityTouchesNeitherTheRowNorTheOutbox(t *testing.T) {
+	f := newFixture(t)
+	agent, _ := f.create(t, "repeat")
+	in := agents.Metadata{Name: "repeat", Description: agent.Description, Visibility: agents.VisibilityPublic}
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, in, agents.Force()); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func() (int64, string) {
+		var v int64
+		var at string
+		if err := f.env.Admin.QueryRow(f.env.Ctx(), `SELECT version, updated_at::text FROM agents WHERE id = $1`, agent.ID).Scan(&v, &at); err != nil {
+			t.Fatal(err)
+		}
+		return v, at
+	}
+	v1, at1 := stamp()
+	events := len(f.env.OutboxEvents(f.acct.ID))
+	if _, err := f.svc.UpdateAgent(f.env.Ctx(), f.actor, agent.ID, in, agents.Force()); err != nil {
+		t.Fatal(err)
+	}
+	if v2, at2 := stamp(); v2 != v1 || at2 != at1 {
+		t.Errorf("a repeat changed the row: version %d to %d, updated_at %s to %s", v1, v2, at1, at2)
+	}
+	if got := len(f.env.OutboxEvents(f.acct.ID)); got != events {
+		t.Errorf("a repeat wrote %d outbox events", got-events)
+	}
 }
 
 func TestChangingVisibilityMakesTheNextReleaseNewAndWithdrawalToo(t *testing.T) {
@@ -142,5 +180,18 @@ func TestChangingVisibilityMakesTheNextReleaseNewAndWithdrawalToo(t *testing.T) 
 	third := release()
 	if first == second || second == third || first == third {
 		t.Fatalf("releases %d, %d, %d: each visibility change must reach its own release", first, second, third)
+	}
+	if again := release(); again != third {
+		t.Errorf("a release with nothing changed made number %d, want the reuse of %d", again, third)
+	}
+	states := map[int]bool{first: false, second: true, third: false}
+	for number, public := range states {
+		r, err := f.svc.GetRelease(f.env.Ctx(), f.actor, agent.ID, number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(r.Artifact, `"visibility":"public"`); got != public {
+			t.Errorf("release %d: public in artifact = %v, want %v", number, got, public)
+		}
 	}
 }

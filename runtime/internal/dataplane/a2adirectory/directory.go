@@ -42,7 +42,8 @@ func New(pool *pgxpool.Pool, environment string) (*Directory, error) {
 // (a release that answers for one subject only) are all ErrAgentNotFound. A canary candidate is
 // not served: only the stable release is. An artifact that is not JSON never matches (pg_input_is_valid, PostgreSQL 16 or
 // later) instead of failing the lookup. Should two served releases of the account carry one name, as when an agent was
-// renamed and its old release is still served, the pointer that moved last answers.
+// renamed and its old release is still served, the pointer that moved last answers, whatever its visibility: a newer
+// internal agent of that name hides an older public one.
 func (d *Directory) PublicAgent(ctx context.Context, account, name string) (a2abinding.Agent, error) {
 	acct, err := uuid.Parse(account)
 	if err != nil {
@@ -54,15 +55,16 @@ func (d *Directory) PublicAgent(ctx context.Context, account, name string) (a2ab
 			return fmt.Errorf("bind the account: %w", err)
 		}
 		return tx.QueryRow(ctx, `
-			SELECT r.artifact, r.digest
-			  FROM serving_releases a
-			  JOIN compiled_releases r ON r.account_id = a.account_id AND r.release_id = a.release_id AND r.digest = a.digest
-			 WHERE a.account_id = $1 AND a.environment = $2 AND a.state = 'ACTIVE' AND a.allowed_subject = ''
-			   AND CASE WHEN pg_input_is_valid(r.artifact, 'jsonb')
-			            THEN r.artifact::jsonb -> 'agent' ->> 'name' = $3 AND r.artifact::jsonb -> 'agent' ->> 'visibility' = 'public'
-			            ELSE false END
-			 ORDER BY a.updated_at DESC, a.release_id
-			 LIMIT 1`, acct, d.environment, name).Scan(&artifact, &digest)
+			SELECT artifact, digest FROM (
+			  SELECT r.artifact, r.digest, r.artifact::jsonb -> 'agent' ->> 'visibility' AS visibility
+			    FROM serving_releases a
+			    JOIN compiled_releases r ON r.account_id = a.account_id AND r.release_id = a.release_id AND r.digest = a.digest
+			   WHERE a.account_id = $1 AND a.environment = $2 AND a.state = 'ACTIVE' AND a.allowed_subject = ''
+			     AND CASE WHEN pg_input_is_valid(r.artifact, 'jsonb')
+			              THEN r.artifact::jsonb -> 'agent' ->> 'name' = $3 ELSE false END
+			   ORDER BY a.updated_at DESC, a.release_id
+			   LIMIT 1) newest
+			 WHERE visibility = 'public'`, acct, d.environment, name).Scan(&artifact, &digest)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a2abinding.Agent{}, a2abinding.ErrAgentNotFound

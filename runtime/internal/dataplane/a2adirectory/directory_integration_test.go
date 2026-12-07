@@ -162,3 +162,20 @@ func TestTwoServedReleasesWithOneNameAnswerWithTheNewestPointer(t *testing.T) {
 		}
 	}
 }
+
+// The newest pointer answers for a name whatever its visibility: an agent that took a name over and is internal hides the
+// older public agent that carried it, so the card never describes an agent the control plane no longer calls by that name.
+func TestANewerInternalAgentOfTheSameNameHidesAnOlderPublicOne(t *testing.T) {
+	r := newRig(t)
+	acct := uuid.NewString()
+	r.serve(t, acct, "prod", `{"agent":{"id":"old","name":"dup","visibility":"public","description":"older"}}`, "", "ACTIVE")
+	r.serve(t, acct, "prod", `{"agent":{"id":"new","name":"dup","visibility":"internal"}}`, "", "ACTIVE")
+	if a, err := r.dir.PublicAgent(ctx, acct, "dup"); !errors.Is(err, a2abinding.ErrAgentNotFound) {
+		t.Fatalf("got %+v %v, want not found", a, err)
+	}
+	// An internal agent of another name does not matter, and a later public one of the same name answers again.
+	r.serve(t, acct, "prod", `{"agent":{"id":"third","name":"dup","visibility":"public","description":"third"}}`, "", "ACTIVE")
+	if a, err := r.dir.PublicAgent(ctx, acct, "dup"); err != nil || a.Description != "third" {
+		t.Fatalf("got %+v %v, want the newest public one", a, err)
+	}
+}
