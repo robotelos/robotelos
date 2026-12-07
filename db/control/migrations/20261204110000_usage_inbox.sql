@@ -1,4 +1,4 @@
--- Usage inbox: the usage rows a fleet reports (ADR 0038, plan tasks U2.2).
+-- Usage inbox: the usage rows a fleet reports (ADR 0041, plan tasks U2.2).
 --
 --   * A fleet agent reports the rows of its accounts' model calls. The control plane keeps each in this inbox until the
 --     forwarder has handed it to the meter, and then for 35 days more (a replay after a meter restore needs them).

@@ -35,7 +35,7 @@ type Config struct {
 	// queueing a second reply, and the receipt stops the retry before that.
 	// Default 31 days.
 	TurnTTL time.Duration
-	// UsageRetention is how long a usage row is kept after the call (ADR 0038, owner decision of 2026-12-04). Only a row that was
+	// UsageRetention is how long a usage row is kept after the call (ADR 0041, owner decision of 2026-12-04). Only a row that was
 	// reported to the control plane is ever deleted, however old. Default 396 days (13 months).
 	UsageRetention time.Duration
 	// Interval is the time between passes in Run. Default 1 minute.

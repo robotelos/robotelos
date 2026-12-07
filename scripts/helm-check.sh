@@ -499,7 +499,7 @@ echo ' ' >>"${copy}/files/profiling/profiles.json"
 [ "$(sum_of "$(helm template robotelos-observability "${copy}" "${obs_args[@]}" --set-json 'profileSenders=[]')")" = "${without}" ] || fail "without profileSenders the checksum annotation follows the profiles dashboard"
 pass "the profiles dashboard and its part of the checksum are there only with profileSenders"
 
-# Tenant usage (ADR 0038): off by default. With usage.enabled the usage role is a unit of its own, and the accounts role is told where the
+# Tenant usage (ADR 0041): off by default. With usage.enabled the usage role is a unit of its own, and the accounts role is told where the
 # meter is; the address is required, and the token only ever comes from a secret.
 has "${c}" 'robotelos-usage|ROBOTELOS_OPENMETER_URL' && fail "without usage.enabled the control plane chart renders a part of usage"
 helm template x "${control}" "${control_args[@]}" --set usage.enabled=true >/dev/null 2>&1 && fail "the usage role renders without the address of OpenMeter"

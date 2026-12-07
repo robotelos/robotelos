@@ -1,9 +1,9 @@
--- Credit multipliers (ADR 0038, plan task U3.1): how many credits one token of a model costs, as the fraction num/den.
+-- Credit multipliers (ADR 0041, plan task U3.1): how many credits one token of a model costs, as the fraction num/den.
 --
 --   * provider and model may be '*' for any; an exact pair beats a model wildcard, which beats a provider wildcard, which beats
 --     '*'/'*' (usage.Catalog resolves it).
 --   * The usage role reads the table on every forward pass, so a change applies to the next event; events already sent keep
---     their credits (an event is immutable once the meter has it, ADR 0038 consequences).
+--     their credits (an event is immutable once the meter has it, ADR 0041 consequences).
 --   * The migration seeds the default of one credit per thousand tokens. An editor comes with the plan catalog (slice S2); until
 --     then a platform operator changes the rows with SQL as robotelos_control.
 

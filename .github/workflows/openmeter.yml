@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# The contract tests against a real, pinned OpenMeter (deploy/dev/openmeter, ADR 0038). They carry the build tag
+# The contract tests against a real, pinned OpenMeter (deploy/dev/openmeter, ADR 0041). They carry the build tag
 # `openmeter` and skip without ROBOTELOS_TEST_OPENMETER_URL, so ci.yml never runs them. This job starts the stack
 # (Kafka, ClickHouse, PostgreSQL, OpenMeter) and runs them: on a pull request that touches the metering code or the
 # stack, nightly on main, and on demand. It is not part of "ready to merge": a breaking OpenMeter release shows here

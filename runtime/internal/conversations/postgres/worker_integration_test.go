@@ -84,7 +84,7 @@ func TestWorkerLoginClaimsQueuedTurns(t *testing.T) {
 	if turn == nil || turn.ID != "turn_login" {
 		t.Fatalf("a worker login that is a member of robotelos_worker must claim the queued turn, got %+v", turn)
 	}
-	// The usage of the turn's model calls is written for this account (ADR 0038).
+	// The usage of the turn's model calls is written for this account (ADR 0041).
 	if turn.AccountID != storetest.Account {
 		t.Fatalf("the claimed turn belongs to account %q, want %q", turn.AccountID, storetest.Account)
 	}

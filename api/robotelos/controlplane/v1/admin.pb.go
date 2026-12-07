@@ -625,7 +625,7 @@ type CreatePlatformTeamAccountRequest struct {
 	Slug string `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
 	// owner_email is the email of an existing user, who becomes the primary owner.
 	OwnerEmail string `protobuf:"bytes,3,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
-	// kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0038 point 8).
+	// kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8).
 	Kind          string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -65,10 +65,10 @@ type Config struct {
 	Telemetry obs.Providers
 	// DigestKey keys the digest of each request on its span; without one there is no digest.
 	DigestKey DigestKey
-	// Usage records one row per call for the tenant's usage (ADR 0038). Nil records nothing; a platform
+	// Usage records one row per call for the tenant's usage (ADR 0041). Nil records nothing; a platform
 	// role that serves a tenant passes one, and a call with no origin is counted as unattributed.
 	Usage UsageRecorder
-	// Gate refuses a call before it reaches the provider when the origin's account or member has reached a limit (ADR 0038, slice
+	// Gate refuses a call before it reaches the provider when the origin's account or member has reached a limit (ADR 0041, slice
 	// S6). Nil admits everything. A call with no origin is not gated, and a gate that cannot decide lets the call run.
 	Gate usage.Gate
 }

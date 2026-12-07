@@ -118,7 +118,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-customer-access-to-agents.md) | Customer access to agents: token exchange, audiences, tool classes, customer connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
-| [0038](adr/0038-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
+| [0038](adr/0041-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

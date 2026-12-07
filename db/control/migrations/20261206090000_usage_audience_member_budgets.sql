@@ -1,4 +1,4 @@
--- Workspace audience and member budgets (ADR 0038, slice S5, members only).
+-- Workspace audience and member budgets (ADR 0041, slice S5, members only).
 --
 --   * accounts.audience: who the workspace's users are. 'members' (the default: the people of the workspace use the product and
 --     the workspace pays) or 'customers' (the workspace serves its own customers; built with ADR 0036). It is set when the account

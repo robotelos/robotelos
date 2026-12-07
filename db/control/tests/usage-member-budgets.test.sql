@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: the workspace kind, usage.manage and usage_member_budgets (migration 20261206090000, ADR 0038 slice S5).
+-- pgTAP: the workspace kind, usage.manage and usage_member_budgets (migration 20261206090000, ADR 0041 slice S5).
 
 BEGIN;
 

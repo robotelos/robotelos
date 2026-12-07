@@ -2608,7 +2608,7 @@ export interface components {
         v1CreateAccountRequest: {
             name?: string;
             /**
-             * @description kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+             * @description kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0041, point 8). It is
              *     set here and cannot change afterwards.
              */
             kind?: string;
@@ -2644,7 +2644,7 @@ export interface components {
             slug?: string;
             /** @description owner_email is the email of an existing user, who becomes the primary owner. */
             ownerEmail?: string;
-            /** @description kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0038 point 8). */
+            /** @description kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8). */
             kind?: string;
         };
         v1CurrentUser: {

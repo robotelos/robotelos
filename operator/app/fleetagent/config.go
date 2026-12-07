@@ -32,7 +32,7 @@ type config struct {
 	// directory (ADR 0013). Its login must be able to act as robotelos_release_writer.
 	dataDatabaseURL string
 	// usageDatabaseURL, read from a file, is the data database as robotelos_usage_reader. When set, the agent reports the usage rows
-	// of the model calls to the control plane (ADR 0038); when empty it reports none.
+	// of the model calls to the control plane (ADR 0041); when empty it reports none.
 	usageDatabaseURL string
 	cacheDir         string // where the last accepted snapshot is kept
 	namespace        string // the namespace AgentRuntimePools are projected into

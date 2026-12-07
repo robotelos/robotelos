@@ -1,4 +1,4 @@
--- Usage rows name the environment of the process that made the call (ADR 0038). Rows written before this migration have none.
+-- Usage rows name the environment of the process that made the call (ADR 0041). Rows written before this migration have none.
 -- Forward-only and additive: the column defaults to empty, which the control plane shows as "unknown".
 
 ALTER TABLE robotelos_usage_events ADD COLUMN IF NOT EXISTS environment text NOT NULL DEFAULT '';

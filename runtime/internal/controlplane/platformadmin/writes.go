@@ -19,7 +19,7 @@ import (
 
 // NewTeamAccount is what a platform administrator names to create a team account: its name, a slug that is free, and
 // the email of an existing user who becomes its owner.
-// Kind is "members" or "customers" (ADR 0038 point 8); empty means members.
+// Kind is "members" or "customers" (ADR 0041 point 8); empty means members.
 type NewTeamAccount struct{ Name, Slug, OwnerEmail, Kind string }
 
 // Invitation is an invitation to a team account, as the platform administrator made it.

@@ -1,4 +1,4 @@
--- The state the hard stop needs (ADR 0038, slice S6).
+-- The state the hard stop needs (ADR 0041, slice S6).
 --
 -- The control plane computes, for the whole platform, which accounts are suspended and which members used up their budget, and
 -- sends it to the data plane. The control login has no right on the tenant tables, so the budgets that count are read by a definer

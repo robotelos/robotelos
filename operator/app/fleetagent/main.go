@@ -168,7 +168,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	return agent.Run(ctx)
 }
 
-// startUsage reports the usage rows of the data database to the control plane until the context ends (ADR 0038). The
+// startUsage reports the usage rows of the data database to the control plane until the context ends (ADR 0041). The
 // agent reads them as robotelos_usage_reader, which may select rows and mark them reported and nothing else.
 func startUsage(ctx context.Context, cfg config, reporter usageControl, logger *slog.Logger) (func(), error) {
 	pool, err := pgxpool.New(ctx, cfg.usageDatabaseURL)

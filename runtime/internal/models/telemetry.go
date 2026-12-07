@@ -39,7 +39,7 @@ type callTelemetry struct {
 	calls    metric.Int64Counter     // robotelos.model.calls by role, provider, result and error type
 	duration metric.Float64Histogram // robotelos.model.duration by role and provider
 	tokens   metric.Int64Counter     // robotelos.model.tokens by role, provider and token type
-	// usage records one row per call for the tenant's usage (ADR 0038); nil records nothing.
+	// usage records one row per call for the tenant's usage (ADR 0041); nil records nothing.
 	usage        UsageRecorder
 	unattributed metric.Int64Counter // robotelos.usage.unattributed: a call that ran with no origin
 	// gate refuses a call before the provider; nil admits all.

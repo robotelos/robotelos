@@ -52,7 +52,7 @@ type Account struct {
 	IsPersonalAccount bool   `json:"is_personal_account"`
 	AccountRole       string `json:"account_role"`
 	PictureURL        string `json:"picture_url,omitempty"`
-	// Kind is who uses the workspace's agents: KindMembers or KindCustomers (ADR 0038, point 8). It is set when the
+	// Kind is who uses the workspace's agents: KindMembers or KindCustomers (ADR 0041, point 8). It is set when the
 	// account is created and cannot change.
 	Kind string `json:"kind,omitempty"`
 	// Permissions are what the caller's role may do in the account (role_permissions), sorted, so a page can hide what it
@@ -317,7 +317,7 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	return account, nil
 }
 
-// The two kinds of workspace (ADR 0038, point 8): its members use the agents, or its customers do.
+// The two kinds of workspace (ADR 0041, point 8): its members use the agents, or its customers do.
 const (
 	KindMembers   = "members"
 	KindCustomers = "customers"

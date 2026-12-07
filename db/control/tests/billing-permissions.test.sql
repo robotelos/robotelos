@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: billing.read and billing.manage (migration 20261205090000, ADR 0038 slice S3).
+-- pgTAP: billing.read and billing.manage (migration 20261205090000, ADR 0041 slice S3).
 
 BEGIN;
 

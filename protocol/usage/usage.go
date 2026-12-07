@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package usage carries the origin of a model call through a context, so that the seam that makes the
-// call can record who and what it was for (ADR 0038). The origin holds identifiers, never content.
+// call can record who and what it was for (ADR 0041). The origin holds identifiers, never content.
 // It knows nothing of storage or of the meter.
 package usage
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package worker is the control plane's usage role (ADR 0038, plan Q7). It does three jobs, each safe to repeat and to run in
+// Package worker is the control plane's usage role (ADR 0041, plan Q7). It does three jobs, each safe to repeat and to run in
 // several replicas:
 //
 //   - Provision gives every account its customer in the meter. An account without one is a pending row that is retried with a

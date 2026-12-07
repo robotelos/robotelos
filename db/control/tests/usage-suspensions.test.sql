@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: usage_suspensions (migration 20261206150000, ADR 0038, review of 2026-12-06).
+-- pgTAP: usage_suspensions (migration 20261206150000, ADR 0041, review of 2026-12-06).
 --   * a suspension is its own row, so it does not depend on an allowance row,
 --   * it needs a reason, one row per account, and goes with the account,
 --   * only the control role reaches it.

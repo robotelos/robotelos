@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Tenant usage and billing on the OpenMeter data model (design)
 
-> Status: PLAN | 2026-12-04 | Design and task list for owner review; no code. Decided by the owner: sections 1 and 6. Proposed, not decided: [ADR 0038](../adr/0038-metering-and-billing-on-the-openmeter-data-model.md). Everything about the prototype was read in its tree on 2026-12-03 and 2026-12-04; everything about OpenMeter comes from its documentation (read 2026-12-04) and a laptop spike ([tenant-usage-spike-openmeter.md](tenant-usage-spike-openmeter.md)). Claims about this repository that were not run are marked **[unverified]**. This version replaces the one of 2026-12-03, which built the ledger, rollups and allowances inside Robotelos.
+> Status: PLAN | 2026-12-04 | Design and task list for owner review; no code. Decided by the owner: sections 1 and 6. Proposed, not decided: [ADR 0041](../adr/0041-metering-and-billing-on-the-openmeter-data-model.md). Everything about the prototype was read in its tree on 2026-12-03 and 2026-12-04; everything about OpenMeter comes from its documentation (read 2026-12-04) and a laptop spike ([tenant-usage-spike-openmeter.md](tenant-usage-spike-openmeter.md)). Claims about this repository that were not run are marked **[unverified]**. This version replaces the one of 2026-12-03, which built the ledger, rollups and allowances inside Robotelos.
 
 The tenant pages of the prototype that show what a workspace has used and what it will be billed are the next feature to migrate. They sit on a large metering and billing system that this repository does not have, and the owner does not want to build it. This document says which data model Robotelos adopts, where the data lives and how it reaches the tenant, what the first slice builds, and the later slices up to plans, subscriptions and invoices.
 
@@ -43,7 +43,7 @@ The Usage page itself is small: one loader, one view model (with unit tests: lab
 - No usage, quota, allowance, billing, subscription or entitlement table, service, API or page. The PRD names quotas and budgets as resources, nothing more.
 - A GenAI telemetry wrapper for every model call (`runtime/internal/models/telemetry.go`): the call, its duration and its input and output tokens as OpenTelemetry spans and metrics. Content is never recorded. It is not a ledger: nothing is persisted per call.
 - The two-database split of ADR 0013 and the fleet agent that carries status upward (`fleetlink`, `fleetsync`).
-- Customers (ADR 0036): people and organizations under one tenant that are not members, with limits and a retention of their own. They matter for the meaning of "user" (open point 1 of ADR 0038).
+- Customers (ADR 0036): people and organizations under one tenant that are not members, with limits and a retention of their own. They matter for the meaning of "user" (open point 1 of ADR 0041).
 - The tenant surface rules: every UI feature is also an MCP tool and a CLI command with a parity test; credentials are references only; one list convention; optimistic locking where a resource is changed.
 
 ## 4. The data model
@@ -88,7 +88,7 @@ The prototype fixes this at workspace creation as `product_mode` (`workplace` or
 | Subject of the second event of a call | `member:<account>:<id>` | `customer:<account>:<id>` |
 | Who masters level 2 plans | n.a. | Robotelos for a tenant without a business support system; the tenant's own system otherwise (a reference with a bounded lifetime, ADR-0047 of the prototype) |
 
-Two open questions for level 2 are in ADR 0038: whether one customer, subscription and invoice per customer holds at consumer scale (if not, customers are metered in OpenMeter and invoiced by the tenant's system), and which payment provider a customer pays (the tenant's, not the platform's).
+Two open questions for level 2 are in ADR 0041: whether one customer, subscription and invoice per customer holds at consumer scale (if not, customers are metered in OpenMeter and invoiced by the tenant's system), and which payment provider a customer pays (the tenant's, not the platform's).
 
 ## 5. The design of the first slice
 
@@ -157,7 +157,7 @@ A service `Usage` in the Control API: `GetUsage(account_id)` returns the account
 
 ## 7. Open points and checks
 
-The blocking points of ADR 0038: level 2 scale and shape, Stripe in the self-hosted build, production-shaped throughput, the audience field. Closed on 2026-12-04: who operates OpenMeter (the installing company) and which user (both, by workspace audience). The ones that cost least to answer and decide the most:
+The blocking points of ADR 0041: level 2 scale and shape, Stripe in the self-hosted build, production-shaped throughput, the audience field. Closed on 2026-12-04: who operates OpenMeter (the installing company) and which user (both, by workspace audience). The ones that cost least to answer and decide the most:
 
 - **Stripe and invoicing, self-hosted.** OpenMeter's billing apps are Sandbox (test only, installed by default), Stripe (tax, invoicing, payments) and external invoicing (you write the integration). Their code is in the open-source repository (`openmeter/app/stripe`, `sandbox`, `custominvoicing`); the docs describe installing them through the cloud marketplace, and only the external invoicing page names a self-hosted route (the marketplace API). Install a self-hosted instance, install each app, and walk a subscription to an issued invoice (task U0.4). If Stripe does not work, invoices use the external invoicing app and a provider port of our own.
 - **Level 2 at consumer scale.** Create many customers of the tenant, subscriptions and invoices and measure (task U0.8).
@@ -176,11 +176,11 @@ Every task follows AGENTS.md: a failing test first, the smallest vertical slice,
 | U0.1 | Test that **every model call path** (engine turn, goal agent, evaluation) reaches the `callTelemetry.observe` seam, by counting spans against calls on a fake provider behind each of the three entry points (`Models.generate`, `Models.sendTools`, `Models.Complete`). | Fails if a path bypasses the seam. |
 | U0.2 | Decide how the fleet agent reads usage from the data database and where the report call sits (`fleetlink`, `fleetsync`). | Section 5.2 names the package and the message. |
 | U0.3 | Confirm the add-permission migration shape for `usage.read`. | The shape of U4.1 stated with a file reference. |
-| U0.4 | **Spike:** a self-hosted OpenMeter with the Stripe app and with external invoicing; a customer, a plan, a subscription walked to an issued invoice. | A result document; section 7 and ADR 0038 point 6 updated. |
-| U0.5 | Define the workspace audience (members or customers): name, where it lives, set at creation, enforcement (a customer cannot be admitted to a members workspace). Check whether the data plane knows the member for playground and evaluation calls. | Section 4.1 and ADR 0038 open point 4 closed; the member question answered by a test or a reading with file references. |
-| U0.6 | Write the operator guide outline for the installing company: OpenMeter requirements, sink settings, health checks, upgrade notes; inform the data protection officer of what the instance holds. | Outline in this document; ADR 0038 can be accepted once U0.4 and U0.8 are done. |
+| U0.4 | **Spike:** a self-hosted OpenMeter with the Stripe app and with external invoicing; a customer, a plan, a subscription walked to an issued invoice. | A result document; section 7 and ADR 0041 point 6 updated. |
+| U0.5 | Define the workspace audience (members or customers): name, where it lives, set at creation, enforcement (a customer cannot be admitted to a members workspace). Check whether the data plane knows the member for playground and evaluation calls. | Section 4.1 and ADR 0041 open point 4 closed; the member question answered by a test or a reading with file references. |
+| U0.6 | Write the operator guide outline for the installing company: OpenMeter requirements, sink settings, health checks, upgrade notes; inform the data protection officer of what the instance holds. | Outline in this document; ADR 0041 can be accepted once U0.4 and U0.8 are done. |
 | U0.7 | Decide the rounding rule. | Section 5.3 states it. |
-| U0.8 | **Spike:** level 2 at scale: 100,000 customers of the tenant with a subscription each and a month of invoices on one node; and a billing app per tenant. | A result document; ADR 0038 open point 1 closed. |
+| U0.8 | **Spike:** level 2 at scale: 100,000 customers of the tenant with a subscription each and a month of invoices on one node; and a billing app per tenant. | A result document; ADR 0041 open point 1 closed. |
 
 ### Milestone M1: measure (data database)
 
@@ -239,7 +239,7 @@ Every task follows AGENTS.md: a failing test first, the smallest vertical slice,
 | Id | Task | Acceptance |
 |---|---|---|
 | U7.1 | A test over the whole path with no mocks between the model call and the page figure (call, report, forward, read). | Green on PostgreSQL and OpenMeter. |
-| U7.2 | Docs: status of this document and ADR 0038, `docs/architecture/README.md` current work, the ADR 0004 retention table; `make docs-lint`. | Lint green. |
+| U7.2 | Docs: status of this document and ADR 0041, `docs/architecture/README.md` current work, the ADR 0004 retention table; `make docs-lint`. | Lint green. |
 | U7.3 | `make check`; independent review by the `reviewer` agent; fix valid findings. | `make check` green, findings and their disposition reported. |
 
 ### Later slices, in this order

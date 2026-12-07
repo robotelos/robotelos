@@ -34,13 +34,13 @@ service FleetSync {
     option (google.api.http) = {post: "/v1/fleet/pools" body: "*"};
   }
   // ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
-  // this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+  // this fleet serves (ADR 0041). The control plane commits them and names the source keys it holds; the agent marks
   // those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
   rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse) {
     option (google.api.http) = {post: "/v1/fleet/usage" body: "*"};
   }
   // GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
-  // who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+  // who used up their budget (ADR 0041, hard stop). The agent writes it to the data database, where the data plane reads it.
   rpc GetUsageLimits(GetUsageLimitsRequest) returns (UsageLimits) {
     option (google.api.http) = {get: "/v1/fleet/usage-limits"};
   }

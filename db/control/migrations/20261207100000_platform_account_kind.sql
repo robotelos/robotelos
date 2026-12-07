@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- A platform administrator chooses the kind of the team account (members or customers, ADR 0038 point 8) when creating it.
+-- A platform administrator chooses the kind of the team account (members or customers, ADR 0041 point 8) when creating it.
 -- The new function takes the kind; the earlier one with four arguments stays and creates a members account.
 
 CREATE OR REPLACE FUNCTION robotelos_platform_create_team_account(p_admin uuid, p_name text, p_slug text, p_owner_email text, p_kind text)

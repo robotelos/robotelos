@@ -70,7 +70,7 @@ type Services struct {
 	Billing *billing.Subscriptions
 	// Usage answers what an account has used of its allowance and lets a platform administrator set the allowance.
 	Usage *usage.Service
-	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0038, slice S2).
+	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0041, slice S2).
 	Plans           *billing.Service
 	CredentialLinks CredentialLinks
 	// Pages seals the page tokens of the lists. A server that runs more than one replica states it, with keys every replica
