@@ -16,8 +16,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // directAPI lets the provider call the real Agents service over gRPC as the authenticated developer: the same

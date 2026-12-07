@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // The engine's invariants (ADR 0002), checked from its tables. A fault test calls

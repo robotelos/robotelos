@@ -5,7 +5,7 @@
 - **Date:** 2026-11-25
 - **Scope:** How the `goal_task` strategy divides planning between the model and code: what a capability contract declares, what code derives from it, and how much of the catalog the model is shown. Not the `react` strategy, which uses none of this (ADR 0020).
 - **Depends on:** ADR 0002, ADR 0019, ADR 0020.
-- **Evidence:** code read on 2026-11-25, nothing executed: `runtime/internal/planning/taskplanner/plan.go` (`CapabilityDef`, `PortType`, `Pins`), `derive.go` (`ExpandAnswer`, `maxDerivationDepth`), `select.go` (`SelectionThreshold`, `MaxSelection`, `NeedsSelection`, `NarrowCatalog`, `RenderSelection`), `runtime/internal/engine/bindings.go` (`resolveBindings`), `runtime/internal/capabilities/platform/catalog.go`. Measurements: ledger rows E18 and E19 of `ROBOTELOS-AGENT-PROGRESS.md`. Research: the primary sources read for the consolidation (41 papers; the numbers were transcribed from extracted page text and must be checked against the PDFs before they are quoted outside this project). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
+- **Evidence:** code read on 2026-11-25, nothing executed: `runtime/dataplane/planning/taskplanner/plan.go` (`CapabilityDef`, `PortType`, `Pins`), `derive.go` (`ExpandAnswer`, `maxDerivationDepth`), `select.go` (`SelectionThreshold`, `MaxSelection`, `NeedsSelection`, `NarrowCatalog`, `RenderSelection`), `runtime/dataplane/engine/bindings.go` (`resolveBindings`), `runtime/dataplane/capabilities/platform/catalog.go`. Measurements: ledger rows E18 and E19 of `ROBOTELOS-AGENT-PROGRESS.md`. Research: the primary sources read for the consolidation (41 papers; the numbers were transcribed from extracted page text and must be checked against the PDFs before they are quoted outside this project). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
 ## Context
 
@@ -72,9 +72,9 @@ What it does not support, and what this ADR therefore does not claim:
 
 ## Verification
 
-- Unit: `runtime/internal/planning/taskplanner/derive_test.go` (golden derivations, `TestTheExpansionIsDeterministic`), `select_test.go`, `plan_test.go` (`TestCompileIsDeterministic...`).
+- Unit: `runtime/dataplane/planning/taskplanner/derive_test.go` (golden derivations, `TestTheExpansionIsDeterministic`), `select_test.go`, `plan_test.go` (`TestCompileIsDeterministic...`).
 - Engine on PostgreSQL: a read then a write with the bound version, one effect on a redelivered step and after a restart; `TestASmallCatalogIsPlannedInOneCallAsBefore`.
-- Real model: `runtime/internal/models/live_selector_test.go` (the numbers above; needs a model host).
+- Real model: `runtime/dataplane/models/live_selector_test.go` (the numbers above; needs a model host).
 - Still to produce (ADR 0028): the catalog-size sweep at 50, 100 and 200 entries with the position of the right entry; the first-call recall with intervals; a one-call against two-call comparison below and above the threshold; derived against model-written edges on the same cases.
 
 ## Open points

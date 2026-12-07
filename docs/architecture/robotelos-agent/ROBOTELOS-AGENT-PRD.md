@@ -38,15 +38,15 @@ The two are separate and are developed side by side so that they can be compared
 | # | Rule | State |
 |---|---|---|
 | 1 | Goals, Tasks, runs, Operations, Effects, Conversations and user-visible results are distinct identities. The engine is their only authority; Robotelos Agent adds no competing Goal Manager, task store or ledger. | Implemented. Task and Effect are identities by key over the plan and the Operation ledger, without tables of their own ([ADR 0026][adr26]; [ADR 0030][adr30] decision 2). |
-| 2 | A user message is not automatically a Goal. A request for information is answered directly; durable work becomes a run with a Goal. | Implemented (`runtime/internal/interaction`, `runtime/internal/goalagent`). |
+| 2 | A user message is not automatically a Goal. A request for information is answered directly; durable work becomes a run with a Goal. | Implemented (`runtime/dataplane/interaction`, `runtime/dataplane/goalagent`). |
 | 3 | Preferences and continuing concerns are durable context with explicit provenance. Neither is silently promoted to a hard constraint or a finite Goal. | Target. No store for preferences or concerns exists; nothing carries over between goals. |
-| 4 | Proposed work is not accepted work. An LLM cannot grant authority; trusted code admits a plan, and a capability its owner flags waits for the person's yes. | Partly. Admission by code and approval by the owner's flag are implemented (`runtime/internal/planning/taskplanner`, `runtime/internal/engine/approvals.go`). The policy allows every account every capability. |
-| 5 | Changing a Goal preserves committed effects and results. A revision changes future work only. | Implemented (`runtime/internal/engine/replan.go`; [ADR 0030][adr30] decision 3). |
+| 4 | Proposed work is not accepted work. An LLM cannot grant authority; trusted code admits a plan, and a capability its owner flags waits for the person's yes. | Partly. Admission by code and approval by the owner's flag are implemented (`runtime/dataplane/planning/taskplanner`, `runtime/dataplane/engine/approvals.go`). The policy allows every account every capability. |
+| 5 | Changing a Goal preserves committed effects and results. A revision changes future work only. | Implemented (`runtime/dataplane/engine/replan.go`; [ADR 0030][adr30] decision 3). |
 | 6 | Consequential effects use the shared authorization, approval, Operation ledger, idempotency, fencing and reconciliation path. No agent, built-in or customer, bypasses it. | Implemented for `goal_task`. Target for `react`. |
-| 7 | A successful tool call is not proof of the intended outcome. Outcomes are reported from evidence and an ambiguous result stays `UNKNOWN`. | Implemented (`runtime/internal/engine/types.go`, `OutcomeProvider`). |
+| 7 | A successful tool call is not proof of the intended outcome. Outcomes are reported from evidence and an ambiguous result stays `UNKNOWN`. | Implemented (`runtime/dataplane/engine/types.go`, `OutcomeProvider`). |
 | 8 | The conversation protocol is the canonical conversation model. A2UI is a surface projection. WebRTC carries audio and is no second authority. | Not re-verified ([ADR-MA-006](ROBOTELOS-AGENT-ADRS.md), [`protocol-slices.md`](../protocol-slices.md)). |
 | 9 | An agent has exactly one strategy. An omitted choice is `goal_task`, and the release pins the effective choice. A strategy the data plane cannot run is refused at admission with a named reason and reported `Blocked`; it never falls through to the other strategy. | Implemented: the typed field, the default, the pin, and the refusal of `react` ([ADR 0020][adr20]). |
-| 10 | No natural-language text is hard-coded in code, in any language. Confirmations, progress and narration are written by a model from prompts. Fewer model calls per goal may be pursued only by means that are not text. | Target for both strategies (owner decisions O12 and O12-fix of 2026-11-25). Not met: three built violations, not to be extended: the ordinal word list in `runtime/internal/goalagent/bind.go`, the fallback sentences in `runtime/internal/narrator/narrator.go` and the approval labels in `protocol/server/approvals.go`. Where no model can write, the server is to deliver a fact code that the client localises. The planner, derivation, tree and engine are keyed on contract data, not on words (ledger row P26). |
+| 10 | No natural-language text is hard-coded in code, in any language. Confirmations, progress and narration are written by a model from prompts. Fewer model calls per goal may be pursued only by means that are not text. | Target for both strategies (owner decisions O12 and O12-fix of 2026-11-25). Not met: three built violations, not to be extended: the ordinal word list in `runtime/dataplane/goalagent/bind.go`, the fallback sentences in `runtime/dataplane/narrator/narrator.go` and the approval labels in `protocol/server/approvals.go`. Where no model can write, the server is to deliver a fact code that the client localises. The planner, derivation, tree and engine are keyed on contract data, not on words (ledger row P26). |
 | 11 | A rollout never needs a redeployment of the gateway or the engine (R-DYN). | Target ([ADR 0023][adr23] decision 1). Not met today (architecture section 4.3). |
 
 ## 4. Functional requirements
@@ -56,7 +56,7 @@ The two are separate and are developed side by side so that they can be compared
 | Requirement | State |
 |---|---|
 | Text and voice sessions share one conversation identity and one durable history. | Not re-verified ([`voice-livekit-integration.md`](../voice-livekit-integration.md)). |
-| Distinguish information, a request for clarification, an answer to an open question, an approval and proposed durable work. | Implemented (`runtime/internal/interaction`). |
+| Distinguish information, a request for clarification, an answer to an open question, an approval and proposed durable work. | Implemented (`runtime/dataplane/interaction`). |
 | Associate a follow-up with an existing Goal when the evidence supports it; otherwise ask or start separate work. Several goals may be open in one conversation. | Implemented, up to five open ([DESIGN-MULTI-GOAL.md](DESIGN-MULTI-GOAL.md) layer 1). |
 | Report progress and render interactive surfaces through the protocol and its A2UI projection. | Partly: the ephemeral kind `progress` is built; other surfaces not re-verified. |
 | Reconnect and resume without replaying the last message as a new command. | Not re-verified ([`protocol-slices.md`](../protocol-slices.md)). |
@@ -79,10 +79,10 @@ The two are separate and are developed side by side so that they can be compared
 
 | Requirement | State |
 |---|---|
-| The model proposes a semantic plan; code derives the steps the contracts require, validates, admits and compiles it. The model never writes tree nodes. | Implemented (`runtime/internal/planning/taskplanner`; [ADR 0027][adr27]). |
+| The model proposes a semantic plan; code derives the steps the contracts require, validates, admits and compiles it. The model never writes tree nodes. | Implemented (`runtime/dataplane/planning/taskplanner`; [ADR 0027][adr27]). |
 | Above 20 offered capabilities the model first chooses from an index, and the planning call holds only the chosen contracts. | Implemented. |
 | Ask the person for a value nobody gave instead of inventing it. | Implemented (ledger rows L03, L05, P26). |
-| Pause, resume, cancel and revise work. | Implemented for suspend, resume, abandon and replan (`runtime/internal/engine/{suspend,abandon,replan}.go`). Priorities across goals are not planned. |
+| Pause, resume, cancel and revise work. | Implemented for suspend, resume, abandon and replan (`runtime/dataplane/engine/{suspend,abandon,replan}.go`). Priorities across goals are not planned. |
 | Replan only future work when inputs or the Goal change; keep completed effects. | Implemented. |
 | Reuse a value the person already gave in the conversation instead of asking again. | Target, as a prototype judged by questions per request and wrong fills caught ([PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md)). |
 | Address a platform resource by its display name, with a choice question when the name is ambiguous. | Target, as a prototype (same roadmap). |
@@ -107,7 +107,7 @@ All of FR-5 is Target ([ADR 0023][adr23]) unless stated.
 - An agent is `public` (reachable by clients) or `internal` (usable only as a sub-agent). New agents are `internal`. When the field reaches the data plane, every existing agent with an active rollout becomes `public`, team agents and personal agents alike, so that no deployed agent becomes unreachable; a personal agent keeps its owner rule. The field is explicit in the Control API and in the manifest.
 - A personal agent is reachable only by its owner. Implemented up to the release store (`AllowedSubject`).
 - Agents of both strategies are served from the deployed releases. Serving `goal_task` releases this way is required, not optional (rule 11).
-- A conversation is pinned to one release at its first admission and keeps it however the rollout moves. Implemented as code and tests (`runtime/internal/dataplane/split`); not wired into the gateway or engine role.
+- A conversation is pinned to one release at its first admission and keeps it however the rollout moves. Implemented as code and tests (`runtime/dataplane/internal/split`); not wired into the gateway or engine role.
 
 ### FR-6 Credentials and delegated authority
 
@@ -126,7 +126,7 @@ All of FR-5 is Target ([ADR 0023][adr23]) unless stated.
 | The same application operations through API, CLI, UI and MCP; the surfaces are adapters, not authorities. | Implemented as a rule with parity tests; exceptions in [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md). |
 | Creating an agent with a command id is idempotent: the same id and payload return the original receipt after authorization is rechecked; a changed payload is a conflict; a replay never discloses stored data after read permission was revoked. | Implemented (ledger row I01). The MCP authoring tool does not send a command id yet. |
 | Missing configuration and model errors are actionable and safe. No silent fallback to another provider or strategy. | Implemented for the strategy; not re-verified for model errors. |
-| Inspect draft, release, rollout and run state with tenant-scoped authorization; desired and observed state are reported separately and readiness is never inferred from delivery. | Implemented (`Deployments.GetDeploymentStatus`, `AgentRollouts.GetAgentRollout`, `runtime/internal/inspect`). |
+| Inspect draft, release, rollout and run state with tenant-scoped authorization; desired and observed state are reported separately and readiness is never inferred from delivery. | Implemented (`Deployments.GetDeploymentStatus`, `AgentRollouts.GetAgentRollout`, `runtime/dataplane/inspect`). |
 
 ## 5. Nonfunctional requirements
 

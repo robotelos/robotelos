@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
 
 // TaxiOrWalk gets the person to the restaurant by taxi, which they have to approve, or on foot.

@@ -4,7 +4,7 @@
 
 Date 2026-11-25. Worktree `.worktrees/goal-agent-unified`, branch `feat/goal-agent-unified`. Read-only: nothing was run, no test was executed. Line numbers are those of the working tree on that day; other sessions commit and edit in the same tree while this was written (`narrator/narrator.go` changed state during the read), so a line may have moved by a few.
 
-Notation: `ri/` = `runtime/internal/`, `tp/` = `runtime/internal/planning/taskplanner/`, `PROGRESS` = `docs/architecture/robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md` (the ledger; rows cited as E07, L09 and so on), `BL/` = `ri/evalkit/testdata/baselines/`.
+Notation: `ri/` = `runtime/internal/`, `tp/` = `runtime/dataplane/planning/taskplanner/`, `PROGRESS` = `docs/architecture/robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md` (the ledger; rows cited as E07, L09 and so on), `BL/` = `ri/evalkit/testdata/baselines/`.
 
 Labels: **VERIFIED** = read at the cited line, or a number taken from the ledger or a baseline file. **INFERRED** = my conclusion from verified facts, not observed in a run. **EVIDENCE-NEEDED** = a question for workstream C (literature) or for a measurement.
 

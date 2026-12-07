@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // cancelJudge cancels the command from inside its call when it has a cancel, and answers PASS otherwise.

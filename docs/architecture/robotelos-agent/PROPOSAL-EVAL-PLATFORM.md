@@ -566,7 +566,7 @@ Test first: the named test is written and seen red. Integration tests run on the
 
 - **First failing tests.** `TestRobotelosTestRunRefusesProduction` (the twin of `main_test.go:115`). `TestATargetThatSaysNothingAboutItselfIsTreatedAsProduction`. `TestAFailedOutcomeFailsAScenarioThatExpectsSuccess`. `TestLintRefusesAScenarioWithOnlyNegativeChecks`.
 - **Accepted when.** `robotelos test run runtime/internal/evalkit/e2e/testdata/specs --env local --profile live -k 3` on `robotelos dev up` gives per scenario a verdict, the criteria not judged by name, and the exit code of section 5.3. `unsupported-mail` states the outcome it expects and fails when the agent gives another. The 24 runtime specs pass the lint or are fixed.
-- **Verify.** `go test ./runtime/cmd/robotelos ./runtime/internal/evalkit/e2e ./runtime/internal/inspect ./protocol/... -count=1`; the command above; `make check`.
+- **Verify.** `go test ./runtime/cmd/robotelos ./runtime/internal/evalkit/e2e ./runtime/dataplane/inspect ./protocol/... -count=1`; the command above; `make check`.
 - **Not in it.** Job files, concurrency, personas, controls.
 
 ### S2. Controls and the reference run (M)

@@ -28,7 +28,7 @@ import (
 	"github.com/robotelos/robotelos/faultkit/proxy"
 	"github.com/robotelos/robotelos/faultkit/record"
 	"github.com/robotelos/robotelos/faultkit/wait"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

@@ -90,7 +90,7 @@ func TestNothingIsOpenUnlessAScopeNamesIt(t *testing.T) {
 }
 
 // Delegation, the engine acting for a person, is the narrowest use of the registry: the two scopes the authoring capability needs and the
-// read scopes of the platform capabilities (runtime/internal/capabilities/platform), and exactly the methods they name. Nothing that writes,
+// read scopes of the platform capabilities (runtime/dataplane/capabilities/platform), and exactly the methods they name. Nothing that writes,
 // deletes, deploys or moves credentials, except creating an agent draft.
 func TestOnlyTheAuthoringScopesAndTheReadScopesCanBeDelegated(t *testing.T) {
 	var delegable []string

@@ -17,7 +17,7 @@ About 185 test files in the main tree; 27 of them carry the build tag `integrati
 | Store, migration, row level security, pgTAP, gateway, controlplane, dataplane | `runtime/internal/...` with `integration` | Docker (Testcontainers) or `ROBOTELOS_TEST_DATABASE_URL` | integration |
 | Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
 | Protocol conformance over four transports with a mock agent | `protocol/e2e` | nothing | called "e2e", it is a protocol test: no real agent, no real process |
-| Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/internal/gateway` with `integration` | Docker | integration, with the mock agent |
+| Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/dataplane/gateway` with `integration` | Docker | integration, with the mock agent |
 | Interpreter and planner against a real model | `evalkit`, `robotelos-eval`, `models/live_planner_test.go` | Ollama | evaluation of a model, not of the system |
 | Load smoke over real transports | `protocol/loadtest`, `robotelos-load` | a running target | already remote-capable |
 | Console UI in a browser | `apps/console/e2e` (Playwright) | `wails dev` | UI test |

@@ -1,6 +1,6 @@
 # Design: keep the part of an answer that is valid
 
-> Status: TARGET | 2026-12-02 | Built: the engine keeps valid partial values on the open question (`runtime/internal/engine/partial.go`); the goal agent calls it. Verified: scenario tests with a scripted interpreter, the tests, vet and lint of the touched packages (a full `make check` stopped at an unrelated substrate test, see the pull request), and live runs with `qwen3:8b`. Both orders book live with `qwen3:8b` after the schema rule of section 5.
+> Status: TARGET | 2026-12-02 | Built: the engine keeps valid partial values on the open question (`runtime/dataplane/engine/partial.go`); the goal agent calls it. Verified: scenario tests with a scripted interpreter, the tests, vet and lint of the touched packages (a full `make check` stopped at an unrelated substrate test, see the pull request), and live runs with `qwen3:8b`. Both orders book live with `qwen3:8b` after the schema rule of section 5.
 
 ## 1. Why
 
@@ -19,7 +19,7 @@ A question can ask for several fields, for example a table booking asks `date` a
 
 ## 3. Where it is used
 
-Only the goal agent calls `engine.KeepPartial` (`runtime/internal/goalagent/obligations.go`). The Control API, CLI and UI get the behaviour through the server. MCP has no path to this answer.
+Only the goal agent calls `engine.KeepPartial` (`runtime/dataplane/goalagent/obligations.go`). The Control API, CLI and UI get the behaviour through the server. MCP has no path to this answer.
 
 ## 4. What is not covered
 
@@ -37,7 +37,7 @@ With `qwen3:8b` on the dev stack ("Please book a table for four."):
 | "on Friday", then "at 8 pm" | asks only the time, then asks for confirmation; after "yes" the booking is made (4 December, 20:00) |
 | "at 8 pm", then "on Friday" | before the schema rule: refused, because with only `date` open the model added `time: "00:00"` to the day and the refusal dropped the kept time. After it (2026-12-02): asks only the day, then asks for confirmation, and after "yes" the booking is made (2 of 2 runs; a third run ended in a TECHNICAL_ERROR, an inspect timeout on a cold model, and is not counted) |
 
-The second order failed on `main` before this change too (the first reply was lost), so it is not a regression. The cause was the interpreter schema, which offered `time` for every date-format field (`runtime/internal/models/schemas.go`). The rule now: the member `time` is in the schema unless every open field has format `date` (`interaction.Request.AsksTime`). For a question whose open fields are all dates the cause is addressed; the second row now books.
+The second order failed on `main` before this change too (the first reply was lost), so it is not a regression. The cause was the interpreter schema, which offered `time` for every date-format field (`runtime/dataplane/models/schemas.go`). The rule now: the member `time` is in the schema unless every open field has format `date` (`interaction.Request.AsksTime`). For a question whose open fields are all dates the cause is addressed; the second row now books.
 
 Known limit: a date next to a plain or `local-date-time` field still gets `time` in the schema, because the plain field may hold a time. The model may still add a `time` to the date, and the engine refuses it as before.
 

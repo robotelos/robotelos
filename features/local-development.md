@@ -147,7 +147,7 @@ export ROBOTELOS_SUBSTRATE_TOKEN_FILE=$PWD/.substrate/token
 export ROBOTELOS_SUBSTRATE_ATESPACE=robotelos-dev
 export ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE=ate-demo-counter
 export ROBOTELOS_SUBSTRATE_TEMPLATE_NAME=counter
-go test ./runtime/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
+go test ./runtime/dataplane/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
 go run ./runtime/cmd/controlplane
 ```
 
