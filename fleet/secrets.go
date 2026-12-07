@@ -23,10 +23,6 @@ const (
 	SecretUnresolved = "UNRESOLVED"
 )
 
-// revokeTimeout bounds one write, so that a database that does not answer cannot hold the agent loop. A write cut off by
-// it has an unknown outcome and is tried again.
-const revokeTimeout = 30 * time.Second
-
 // SecretRevoker writes a secret revocation where the fleet's engines read it (the fleet's data database). Revoke must be
 // idempotent: the agent calls it again for the same revocation after any error, including an error that says the outcome
 // is unknown, and only a nil error counts as written. An error must not carry the reference, an id or a value.
@@ -82,23 +78,29 @@ func (a *Agent) dueSecrets(now time.Time) []SecretRevocation {
 	return due
 }
 
-// writeSecrets writes every pending revocation that is due. Without a revoker it writes nothing. A failed write, or one
-// whose outcome is unknown, stays pending and is due again after its own backoff; a write cut off because ctx ended is
-// neither and is due again at once on the next run.
+// writeSecrets writes the pending revocations that are due, within one time budget for the whole pass
+// (Options.RevokePassBudget). Without a revoker it writes nothing. A failed write, or one whose outcome is unknown, stays
+// pending and is due again after its own backoff. The pass stops at the first write that runs out of the budget: that
+// write and every due write not yet tried stay pending and UNRESOLVED and are due again after their backoff, so a
+// database that does not answer holds the loop for one budget per backoff, not one per entry. A write cut off because
+// ctx ended is not a result and is due again at once on the next run.
 func (a *Agent) writeSecrets(ctx context.Context) {
 	rv := a.opts.SecretRevoker
 	if rv == nil {
 		return
 	}
-	failed := 0
-	var lastErr error
-	for _, r := range a.dueSecrets(time.Now()) {
+	due := a.dueSecrets(time.Now())
+	if len(due) == 0 {
+		return
+	}
+	pass, cancel := context.WithTimeout(ctx, a.opts.RevokePassBudget)
+	defer cancel()
+	failed, timedOut := 0, false
+	for i, r := range due {
 		if ctx.Err() != nil {
 			return
 		}
-		wctx, cancel := context.WithTimeout(ctx, revokeTimeout)
-		err := rv.Revoke(wctx, r)
-		cancel()
+		err := rv.Revoke(pass, r)
 		a.sec.mu.Lock()
 		e := a.sec.entries[r]
 		switch {
@@ -110,13 +112,23 @@ func (a *Agent) writeSecrets(ctx context.Context) {
 			e.nextAt = time.Now().Add(e.backoff)
 			e.backoff = min(e.backoff*2, a.opts.RevokeMaxBackoff)
 			failed++
-			lastErr = err
+		}
+		if err != nil && ctx.Err() == nil && pass.Err() != nil {
+			timedOut = true
+			for _, rest := range due[i+1:] { // not tried in this pass: due again after their backoff, not at once
+				if p := a.sec.entries[rest]; !p.applied {
+					p.nextAt = time.Now().Add(p.backoff)
+				}
+			}
 		}
 		a.sec.mu.Unlock()
+		if timedOut {
+			break
+		}
 	}
 	if failed > 0 {
-		// The revoker's errors name no reference, id or value, and neither does this line.
-		a.opts.Logger.WarnContext(ctx, "secret revocations were not written; they are tried again", "count", failed, "error", lastErr)
+		// A fixed message: a driver's error text can name the user, database or host.
+		a.opts.Logger.WarnContext(ctx, "secret revocations were not written; they are tried again", "count", failed, "pass_timed_out", timedOut)
 	}
 }
 

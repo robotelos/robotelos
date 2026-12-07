@@ -114,6 +114,10 @@ type Options struct {
 	// RevokeMinBackoff and RevokeMaxBackoff bound the wait before a failed revocation write is tried again
 	// (default 1 s and 30 s). The retry runs in the agent loop, whether or not the control plane is reachable.
 	RevokeMinBackoff, RevokeMaxBackoff time.Duration
+	// RevokePassBudget bounds one pass over the due revocation writes, however many there are (default 30 s), so a
+	// database that does not answer holds the agent loop for at most this long. The pass stops at the first write that
+	// runs out of it; the rest stay pending and UNRESOLVED and are tried again on their backoff.
+	RevokePassBudget time.Duration
 }
 
 // Applied is what the agent has done with one key.
@@ -180,6 +184,9 @@ func New(control Control, rt Runtime, infra Infra, cache Cache, opts Options) (*
 	}
 	if opts.RevokeMaxBackoff < opts.RevokeMinBackoff {
 		opts.RevokeMaxBackoff = max(30*time.Second, opts.RevokeMinBackoff)
+	}
+	if opts.RevokePassBudget <= 0 {
+		opts.RevokePassBudget = 30 * time.Second
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()

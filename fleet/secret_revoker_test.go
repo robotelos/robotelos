@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -232,6 +233,81 @@ func TestWithoutARevokerEveryRevocationIsUnresolvedAndNeverApplied(t *testing.T)
 	for _, r := range rs {
 		if states[r] != fleet.SecretUnresolved {
 			t.Fatalf("without a revoker a revocation is %q, want %q", states[r], fleet.SecretUnresolved)
+		}
+	}
+}
+
+// blockingRevoker is a database that does not answer: every write waits until its context ends.
+type blockingRevoker struct{ calls atomic.Int64 }
+
+func (b *blockingRevoker) Revoke(ctx context.Context, _ fleet.SecretRevocation) error {
+	b.calls.Add(1)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func budgetOptions(rv fleet.SecretRevoker, budget time.Duration) fleet.Options {
+	return fleet.Options{
+		MinBackoff: time.Millisecond, MaxBackoff: 5 * time.Millisecond, WaitTimeout: 5 * time.Millisecond, ResyncEvery: time.Hour,
+		RevokeMinBackoff: 20 * time.Millisecond, RevokeMaxBackoff: 40 * time.Millisecond, RevokePassBudget: budget,
+		SecretRevoker: rv, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+// One pass over the pending writes has one time budget: a database that hangs costs it once, not once per entry, and
+// the pass stops at the first timeout.
+func TestAPassOverPendingWritesEndsWithinItsBudget(t *testing.T) {
+	rs := append(revocations(), fleet.SecretRevocation{AccountID: "acc-1", Environment: "stg", SecretRef: "secret://models/m-3", VersionID: "sv_03"})
+	c := &scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1, release(1, `{"v":1}`)), rs...)}}
+	rv := &blockingRevoker{}
+	rt := newRecordingRuntime()
+	a, err := fleet.New(c, rt, nil, nil, budgetOptions(rv, 50*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("a reconcile with a hanging revoker took %v, want about the budget of 50ms", d)
+	}
+	if n := rv.calls.Load(); n != 1 {
+		t.Fatalf("writes in the pass = %d, want 1: the pass stops at the first timeout", n)
+	}
+	for _, r := range rs {
+		if got := stateOf(a, r); got != fleet.SecretUnresolved {
+			t.Fatalf("state = %q, want %q", got, fleet.SecretUnresolved)
+		}
+	}
+	rt.mu.Lock()
+	loaded := len(rt.loaded)
+	rt.mu.Unlock()
+	if loaded != 1 {
+		t.Fatal("the release was not activated after the bounded pass")
+	}
+}
+
+// While the database hangs, the loop goes on: it says it is alive and keeps trying the writes on their backoff.
+func TestAHangingRevokerDoesNotStopTheLoop(t *testing.T) {
+	rs := revocations()
+	c := newWatched(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), rs...)}})
+	rv := &blockingRevoker{}
+	o := budgetOptions(rv, 30*time.Millisecond)
+	o.HeartbeatEvery, o.WaitTimeout = 20*time.Millisecond, 20*time.Millisecond
+	a, err := fleet.New(c, newRecordingRuntime(), nil, nil, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	run(t, a)
+	eventually(t, "heartbeats while the revoker hangs", func() bool { _, _, _, _, hb := c.session(0).snapshot(); return hb >= 3 })
+	eventually(t, "the writes to be tried again", func() bool { return rv.calls.Load() >= 3 })
+	for _, r := range rs {
+		if got := stateOf(a, r); got != fleet.SecretUnresolved {
+			t.Fatalf("state = %q, want %q", got, fleet.SecretUnresolved)
 		}
 	}
 }

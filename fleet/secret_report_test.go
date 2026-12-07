@@ -100,7 +100,8 @@ func statesOf(reports []fleet.SecretStatus) map[string]string {
 func TestSecretStatesGoOnTheObserveStreamAsChangesOnly(t *testing.T) {
 	rs := revocations()
 	c := newSecretControl(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), rs...)}})
-	rv := &fakeRevoker{script: map[fleet.SecretRevocation][]error{rs[0]: {errOutcomeUnknown}}}
+	// Two failures: the second reconcile may retry the write (its backoff is short), and it must fail there too.
+	rv := &fakeRevoker{script: map[fleet.SecretRevocation][]error{rs[0]: {errOutcomeUnknown, errOutcomeUnknown}}}
 	a := secretAgent(t, c, nil, rv)
 	for range 2 {
 		if err := a.Reconcile(context.Background()); err != nil {
