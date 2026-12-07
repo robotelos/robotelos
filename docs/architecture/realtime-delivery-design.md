@@ -569,7 +569,19 @@ the wrong definition, the swap fails with the original key intact. Repair by
 drop only that mismatched index with `DROP INDEX CONCURRENTLY`, then
 recreating it with the matching migration's `CREATE UNIQUE INDEX CONCURRENTLY`
 statement. Rerun migrations after repair; the swap remains pending until it
-succeeds.
+succeeds. The normal migration command has a two-minute total timeout, and
+`up --dry-run` cannot run these online migrations because PostgreSQL forbids
+`CREATE INDEX CONCURRENTLY` inside its rollback transaction. For a receipts
+table whose two index builds may exceed that budget, schedule the index builds
+as a controlled upgrade step before running `robotelos-migrate up`: execute the
+two `CREATE UNIQUE INDEX CONCURRENTLY` statements from migrations
+`20261206100000` and `20261206100001`, using their exact names and definitions,
+then verify both indexes are valid. Do not start the application migration
+until both builds finish. If a build is canceled, inspect `pg_index.indisvalid`;
+drop only an invalid index with `DROP INDEX CONCURRENTLY`, rebuild it with the
+matching migration statement, and retry `up`. The migration runner's metadata
+swap performs the definitive definition and validity checks before removing
+the old key.
 Receipt reads use the session context; when the session is drained, the lookup
 is canceled and no synthetic protocol error is sent to the disconnected client.
 

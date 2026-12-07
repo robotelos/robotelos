@@ -130,11 +130,20 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 // migration lock holder is itself waiting on DDL. Backoff bounds query traffic
 // while still respecting cancellation.
 func takeMigrationLock(ctx context.Context, conn *sql.Conn) error {
-	const query = `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`
+	return takeMigrationLockWith(ctx, conn, tryMigrationLock)
+}
+
+func tryMigrationLock(ctx context.Context, conn *sql.Conn) (bool, error) {
+	var acquired bool
+	err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired)
+	return acquired, err
+}
+
+func takeMigrationLockWith(ctx context.Context, conn *sql.Conn, attempt func(context.Context, *sql.Conn) (bool, error)) error {
 	delay := 10 * time.Millisecond
 	for {
-		var acquired bool
-		if err := conn.QueryRowContext(ctx, query).Scan(&acquired); err != nil {
+		acquired, err := attempt(ctx, conn)
+		if err != nil {
 			// Query cancellation can race with the server granting the lock and
 			// sending its result. Resolve ownership on this session before pooling
 			// it again; if that cannot be confirmed, discard the backend.
