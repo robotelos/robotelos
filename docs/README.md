@@ -123,6 +123,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 | [0041](adr/0041-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
+| [0042](adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md) | An allowance is per feature, exhaustion is a behaviour of the plan, and a turn is admitted against a lease with a buffer | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -182,6 +183,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [ui-independence.md](architecture/ui-independence.md) | IMPLEMENTED | Record of how the web UI became independent of its starter kit; known visual differences |
 | [tenant-usage-and-billing.md](architecture/tenant-usage-and-billing.md) | PLAN | Tenant usage and billing on the OpenMeter data model: usage outbox, report, forwarder, allowances, then plans, subscriptions and invoices (design, slices, tasks) |
 | [tenant-usage-and-billing-plan.md](architecture/tenant-usage-and-billing-plan.md) | PLAN | Implementation plan for tenant usage and billing: corrections to the design, slices S1 to S8, the S1 task list, test architecture, tracks, pull requests, risks, open questions |
+| [allowance-admission-plan.md](architecture/allowance-admission-plan.md) | PLAN | Implementation plan for slice S9 (ADR 0042): exhaustion behaviour per plan and feature, the allowance state, the bound, leases for turns, engine runs and voice calls, milestones M0 to M9 with tasks, edge cases, rollout, open points; nothing built |
+| [allowance-admission-issues.md](architecture/allowance-admission-issues.md) | PLAN | Sixteen issue drafts for slice S9 in implementation order, with a dependency graph; none filed |
 | [tenant-usage-spike-m0.md](architecture/tenant-usage-spike-m0.md) | PLAN | Spike M0 of the tenant usage design: does every model call reach the telemetry seam; findings |
 | [tenant-usage-spike-openmeter.md](architecture/tenant-usage-spike-openmeter.md) | PLAN | OpenMeter spike results: dedup, tenant and user balances, latency, drain rate, open questions |
 | [web-ui-status.md](architecture/web-ui-status.md) | PLAN | Where the web UI stands, and its open tasks |

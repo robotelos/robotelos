@@ -71,6 +71,7 @@ Each slice ships as one or more small pull requests, one per milestone. A slice 
 | **S6** Hard stop and budgets | A hold or breaker in Robotelos before a model call; `suspended` enforced; budget controls of the prototype. | A call over a hard limit is refused with a stated reason; an owner sets a budget policy. | S1, S3 | FOCUS |
 | **S7** FOCUS export | A FOCUS 1.4 file per billing period (design 8, item 6). | A tenant owner downloads a cost file that the `focus-validator` accepts. | S4 | Other export formats |
 | **S8** Voice minutes | The `voice_minutes` meter, fed by the voice path. | A tenant sees voice minutes on the Usage page. | S1; a design of where the voice module (`voice/`) reports minutes | Speech provider billing |
+| **S9** Allowance admission | Exhaustion behaviour per plan and feature; a turn, a tool call and a voice call admitted against a lease with a buffer ([ADR 0042](../adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md), Proposed). | A plan set to `block` refuses a turn before it starts when the balance cannot cover its bound plus the buffer, with a code, the feature and the reset time; a voice call ends gracefully when its lease cannot be renewed. | S6, S8; open points 1 to 4 of the ADR answered; the live check of OpenMeter's hard limit (U0.13) | `degrade`, `alert`, the breaker |
 
 ### S2 to S8: first tasks and gating questions
 
