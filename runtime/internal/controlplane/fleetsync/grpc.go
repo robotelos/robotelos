@@ -113,7 +113,13 @@ type grpcService struct {
 	fleetv1.UnimplementedFleetSyncServer
 	c   *Coordinator
 	log *slog.Logger
+	// snapshot, when set, builds the fleet's snapshot instead of c.Snapshot: the seam the transport tests use to serve
+	// a snapshot the database cannot yet hold.
+	snapshot func(ctx context.Context, fleetID string) (fleet.Snapshot, error)
 }
+
+// TODO(3b step 0d): ReportSecrets is answered Unimplemented by the embedded UnimplementedFleetSyncServer until its
+// handler, with the validation of 0b, is built.
 
 func identityOf(ctx context.Context) Identity {
 	id, _ := ctx.Value(identityKey{}).(Identity)
@@ -149,10 +155,20 @@ func (s *grpcService) WaitRevision(ctx context.Context, r *fleetv1.WaitRevisionR
 	return &fleetv1.WaitRevisionResponse{Revision: rev}, nil
 }
 
-func (s *grpcService) GetSnapshot(ctx context.Context, _ *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
-	snap, err := s.c.Snapshot(ctx, identityOf(ctx).ID)
+// GetSnapshot answers the fleet's snapshot. An agent that did not say it handles secret revocations gets the snapshot
+// with the revocations removed first and the digest computed over what is left, so its Verify, which knows only items
+// and pools, matches; it never receives a list it would drop, nor a digest it cannot recompute.
+func (s *grpcService) GetSnapshot(ctx context.Context, r *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
+	build := s.snapshot
+	if build == nil {
+		build = s.c.Snapshot
+	}
+	snap, err := build(ctx, identityOf(ctx).ID)
 	if err != nil {
 		return nil, s.fail(ctx, "GetSnapshot", err)
+	}
+	if !r.GetSupportsSecretRevocations() {
+		snap = snap.WithoutSecretRevocations()
 	}
 	return SnapshotToProto(snap), nil
 }
@@ -215,6 +231,11 @@ func SnapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 		out.Pools = append(out.Pools, &fleetv1.Pool{
 			Id: p.ID, Name: p.Name, Generation: p.Generation, Digest: p.Digest, State: p.State,
 			ReplicasMin: int32(p.ReplicasMin), ReplicasMax: int32(p.ReplicasMax), ProfileJson: p.Profile, PlacementJson: p.Placement,
+		})
+	}
+	for _, r := range s.SecretRevocations {
+		out.SecretRevocations = append(out.SecretRevocations, &fleetv1.SecretRevocation{
+			AccountId: r.AccountID, Environment: r.Environment, SecretRef: r.SecretRef, VersionId: r.VersionID,
 		})
 	}
 	return out

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -59,12 +60,8 @@ func (c *Coordinator) NewGateway(logger *slog.Logger) (*Gateway, error) {
 		server.Stop()
 		return nil, err //nolint:wrapcheck // a construction failure of the loopback connection
 	}
-	mux := runtime.NewServeMux(runtime.WithErrorHandler(jsonStatusError))
-	ctx := context.Background()
-	if err := errors.Join(
-		fleetv1.RegisterFleetSyncHandlerClient(ctx, mux, fleetv1.NewFleetSyncClient(conn)),
-		fleetv1.RegisterFleetWatchHandlerClient(ctx, mux, fleetv1.NewFleetWatchClient(conn)),
-	); err != nil {
+	mux, err := gatewayMux(context.Background(), conn)
+	if err != nil {
 		_ = conn.Close()
 		server.Stop()
 		return nil, err
@@ -78,6 +75,20 @@ func (c *Coordinator) NewGateway(logger *slog.Logger) (*Gateway, error) {
 		mux.ServeHTTP(w, r)
 	})
 	return g, nil
+}
+
+// gatewayMux maps FleetSync and FleetWatch on HTTP/1.1 to the loopback connection. A query parameter of a GET is mapped
+// to the request field of the same name: supports_secret_revocations=true on /v1/fleet/snapshot reaches GetSnapshot as
+// GetSnapshotRequest.supports_secret_revocations, and a request without it is the request of an agent without it.
+func gatewayMux(ctx context.Context, conn *grpc.ClientConn) (*runtime.ServeMux, error) {
+	mux := runtime.NewServeMux(runtime.WithErrorHandler(jsonStatusError))
+	if err := errors.Join(
+		fleetv1.RegisterFleetSyncHandlerClient(ctx, mux, fleetv1.NewFleetSyncClient(conn)),
+		fleetv1.RegisterFleetWatchHandlerClient(ctx, mux, fleetv1.NewFleetWatchClient(conn)),
+	); err != nil {
+		return nil, fmt.Errorf("register the fleet gateway handlers: %w", err)
+	}
+	return mux, nil
 }
 
 // authenticateRequest checks the credential, and the certificate when it is required, before anything is
