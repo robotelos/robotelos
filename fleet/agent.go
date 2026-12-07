@@ -261,6 +261,9 @@ func (a *Agent) reconcile(ctx context.Context) error {
 	if err := a.reportStatus(ctx, reports); err != nil {
 		errs = append(errs, fmt.Errorf("report status: %w", err))
 	}
+	if err := a.reportSecrets(ctx, true); err != nil {
+		errs = append(errs, err)
+	}
 	if a.infra != nil {
 		if err := a.infra.Ensure(ctx, snap.Pools); err != nil {
 			errs = append(errs, fmt.Errorf("project pools: %w", err))
@@ -453,6 +456,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		// Pending revocation writes are retried here, on their own backoff, whatever the control plane does.
 		a.writeSecrets(ctx)
+		if err := a.reportSecrets(ctx, false); err != nil && ctx.Err() == nil {
+			a.opts.Logger.WarnContext(ctx, "secret states were not reported", "error", err)
+		}
 		wait, observeEvery := a.cadence()
 		if d, ok := a.untilSecretDue(); ok {
 			wait = min(wait, max(d, time.Millisecond))

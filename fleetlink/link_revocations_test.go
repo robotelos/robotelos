@@ -24,8 +24,10 @@ func TestALinkOverHTTPAsksForRevocationsAndVerifiesTheSnapshot(t *testing.T) {
 		{AccountID: "a1", Environment: "dev", SecretRef: "secret://models/m1", VersionID: "sv_1"},
 	}}
 	want.Digest = want.ComputeDigest()
-	body, err := protojson.Marshal(&fleetv1.Snapshot{FleetId: want.FleetID, Revision: want.Revision, Digest: want.Digest,
-		SecretRevocations: []*fleetv1.SecretRevocation{{AccountId: "a1", Environment: "dev", SecretRef: "secret://models/m1", VersionId: "sv_1"}}})
+	body, err := protojson.Marshal(&fleetv1.Snapshot{
+		FleetId: want.FleetID, Revision: want.Revision, Digest: want.Digest,
+		SecretRevocations: []*fleetv1.SecretRevocation{{AccountId: "a1", Environment: "dev", SecretRef: "secret://models/m1", VersionId: "sv_1"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

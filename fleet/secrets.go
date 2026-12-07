@@ -5,8 +5,13 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
+
+	fleetv1 "github.com/robotelos/robotelos/api/robotelos/fleet/v1"
 )
 
 // The states the agent reports for a secret revocation (docs/architecture/plan-secrets-3b.md, D6 to D8).
@@ -43,6 +48,8 @@ type secretSet struct {
 	mu      sync.Mutex
 	entries map[SecretRevocation]*secretEntry
 	order   []SecretRevocation // in the order first seen, for stable reports
+	// reported is the last report the control plane took (the stream carried it or the unary call returned).
+	reported string
 }
 
 // takeSecrets adds the revocations of an accepted snapshot to the set. A new one is due at once.
@@ -150,4 +157,105 @@ func secretState(e *secretEntry) string {
 		return SecretApplied
 	}
 	return SecretUnresolved
+}
+
+// SecretStatus is a fleet-level report on one revocation: what the agent did with the version it names. It names no
+// account; the control plane matches it against what it delivered to this fleet.
+type SecretStatus struct {
+	Environment string
+	SecretRef   string
+	VersionID   string
+	State       string // SecretApplied or SecretUnresolved
+}
+
+// SecretReporter is implemented by a Control that takes secret reports as a unary call of their own (ReportSecrets).
+// A report is always the whole set, numbered with the agent's unary epoch and sequence, which the control plane
+// requires. A Control without it receives secret states only on the observation stream.
+type SecretReporter interface {
+	ReportSecretsSeq(ctx context.Context, epoch string, seq int64, reports []SecretStatus) error
+}
+
+var _ SecretReporter = (*GRPCControl)(nil)
+
+// ReportSecretsSeq implements SecretReporter. A report without an epoch or with a sequence below 1 is refused here,
+// as the control plane would refuse it.
+func (g *GRPCControl) ReportSecretsSeq(ctx context.Context, epoch string, seq int64, reports []SecretStatus) error {
+	if epoch == "" || seq < 1 {
+		return errors.New("a secret report needs an epoch and a sequence of 1 or more")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req := &fleetv1.ReportSecretsRequest{Epoch: epoch, Seq: seq}
+	for _, r := range reports {
+		state := fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_UNRESOLVED
+		if r.State == SecretApplied {
+			state = fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_APPLIED
+		}
+		req.Reports = append(req.Reports, &fleetv1.SecretStatus{Environment: r.Environment, SecretRef: r.SecretRef, VersionId: r.VersionID, State: state})
+	}
+	_, err := g.client.ReportSecrets(ctx, req)
+	return err //nolint:wrapcheck // the status is the caller's to inspect, as for the other reports
+}
+
+// secretReports is the agent's report on its revocations, one entry per version id in the order first seen. A version
+// is APPLIED only when every revocation that names it is (the control plane takes one entry per version).
+func (a *Agent) secretReports() []SecretStatus {
+	a.sec.mu.Lock()
+	defer a.sec.mu.Unlock()
+	index := map[string]int{}
+	var out []SecretStatus
+	for _, r := range a.sec.order {
+		state := secretState(a.sec.entries[r])
+		if i, ok := index[r.VersionID]; ok {
+			if state != SecretApplied {
+				out[i].State = state
+			}
+			continue
+		}
+		index[r.VersionID] = len(out)
+		out = append(out, SecretStatus{Environment: r.Environment, SecretRef: r.SecretRef, VersionID: r.VersionID, State: state})
+	}
+	return out
+}
+
+func secretObject(s SecretStatus) ObservedObject {
+	return ObservedObject{Kind: "secret", Name: s.VersionID, Phase: s.State}
+}
+
+// reportSecrets sends the secret states on the observation stream, which sends only what changed, or else as the whole
+// set in one unary call. Unless force is set, a set equal to the last one sent is not sent again. Nothing is sent while
+// the agent knows no revocation, so a control plane without ReportSecrets is never asked.
+func (a *Agent) reportSecrets(ctx context.Context, force bool) error {
+	reports := a.secretReports()
+	if len(reports) == 0 {
+		return nil
+	}
+	key, err := json.Marshal(reports)
+	if err != nil {
+		return fmt.Errorf("report secret states: %w", err)
+	}
+	a.sec.mu.Lock()
+	same := !force && a.sec.reported == string(key)
+	a.sec.mu.Unlock()
+	if same {
+		return nil
+	}
+	objs := make([]ObservedObject, 0, len(reports))
+	for _, r := range reports {
+		objs = append(objs, secretObject(r))
+	}
+	if !a.observe(ctx, objs, nil) {
+		sr, ok := a.control.(SecretReporter)
+		if !ok {
+			return nil // this control connection has no way to take them
+		}
+		epoch, seq := a.nextUnarySeq()
+		if err := sr.ReportSecretsSeq(ctx, epoch, seq, reports); err != nil {
+			return fmt.Errorf("report secret states: %w", err)
+		}
+	}
+	a.sec.mu.Lock()
+	a.sec.reported = string(key)
+	a.sec.mu.Unlock()
+	return nil
 }
