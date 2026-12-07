@@ -12,10 +12,10 @@ import (
 	"os"
 	"sort"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/models"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
 
 // proposer gives the planner target the model the way the product reaches it: Genkit, with the

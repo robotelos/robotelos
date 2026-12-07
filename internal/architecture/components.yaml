@@ -85,25 +85,7 @@ components:
     mayImport: [api, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
-      - runtime/internal/dataplane
-      - runtime/internal/engine
-      - runtime/internal/gateway
-      - runtime/internal/goalagent
-      - runtime/internal/goals
-      - runtime/internal/react
-      - runtime/internal/steps
-      - runtime/internal/planning
-      - runtime/internal/capabilities
-      - runtime/internal/compose
-      - runtime/internal/conversations
-      - runtime/internal/execution
-      - runtime/internal/inspect
-      - runtime/internal/interaction
-      - runtime/internal/models
-      - runtime/internal/narrator
-      - runtime/internal/prompts
-      - runtime/app/dataplane
-      - runtime/cmd/dataplane
+      - runtime/dataplane
       - cmd/robotelos-data-plane
     mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared]
   - name: rt-domain

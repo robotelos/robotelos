@@ -4,7 +4,7 @@
 
 ## 1. Why
 
-A reminder has one field for its moment: `at`, format `local-date-time` (`runtime/internal/capabilities/registry.go:97-100`). A person often gives the two halves in two messages: "Remind me to call the dentist", "tomorrow", "at 9".
+A reminder has one field for its moment: `at`, format `local-date-time` (`runtime/dataplane/capabilities/registry.go:97-100`). A person often gives the two halves in two messages: "Remind me to call the dentist", "tomorrow", "at 9".
 
 Partial answers do not help, because they keep whole fields:
 

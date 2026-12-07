@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/prompts"
 )
 
 // GraderReportFormat identifies the layout of a report of graders.

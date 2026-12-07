@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+)
+
+// DefaultInputTTL is how long a question waits for its answer before it lapses.
+const DefaultInputTTL = 30 * time.Minute
+
+// ErrWaitClosed is returned when an answer arrives for a question that is no longer open: it
+// was answered, cancelled or has lapsed.
+var ErrWaitClosed = errors.New("engine: the question is no longer open")
+
+// Wait is a run that ended with a question to the person, and waits for the answer. The
+// answer is a new run (Request.Answers) that is planned together with the request.
+type Wait struct {
+	ID             string
+	AccountID      string
+	ConversationID string
+	RunID          string
+	Request        string // the request with the answers so far
+	Asked          int    // how often the person has been asked about it, this time included
+	Payload        json.RawMessage
+	ExpiresAt      time.Time
+}
+
+// Descriptions says what was asked, one line per value, for the interpreter: the words of the
+// capability's description, and the guess when one is on offer to confirm.
+func (w Wait) Descriptions() []string {
+	var data struct {
+		Ask []struct {
+			Description string          `json:"description"`
+			Field       string          `json:"field"`
+			Reason      string          `json:"reason"`
+			Assumed     json.RawMessage `json:"assumed"`
+		} `json:"ask"`
+	}
+	if json.Unmarshal(w.Payload, &data) != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range data.Ask {
+		line := a.Description
+		if line == "" {
+			line = a.Field
+		}
+		if a.Reason == taskplanner.AskConfirm && len(a.Assumed) > 0 {
+			line += " (a guess is on offer for the person to confirm: " + string(a.Assumed) + ")"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// OpenInput returns the question of the conversation that is open and has not lapsed, or nil.
+// It connects as the application role, bound to the account by row level security.
+func OpenInput(ctx context.Context, db *sql.DB, account, conversation string) (*Wait, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("engine: begin the read of the open question: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+		return nil, fmt.Errorf("engine: set account: %w", err)
+	}
+	var w Wait
+	var payload string
+	err = tx.QueryRowContext(ctx, `
+		SELECT wait_id, account_id, conversation_id, run_id, request, asked, payload::text, expires_at
+		  FROM robotelos_engine_waits
+		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND task_key = '' AND expires_at > now()
+		 ORDER BY created_at DESC LIMIT 1`, conversation).
+		Scan(&w.ID, &w.AccountID, &w.ConversationID, &w.RunID, &w.Request, &w.Asked, &payload, &w.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the open question of %s: %w", conversation, err)
+	}
+	w.Payload = json.RawMessage(payload)
+	return &w, nil
+}
+
+// SubmitAnswer closes the question and submits the run that carries the answer, in one
+// transaction, so that an answer is taken once. r.Text is what the person said; the run gets the
+// request of the question as its text and the answer as Answers. A message that is delivered
+// twice names the same run and finds the question closed by the first: that is not an error.
+func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID string, created bool, err error) {
+	answer := r.Text
+	r.Text, r.Answers, r.Asked, r.WaitID = w.Request, []string{answer}, w.Asked, w.ID
+	return submit(ctx, db, r, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = $2, updated_at = now()
+			 WHERE wait_id = $1 AND status = 'OPEN' AND expires_at > now()`, w.ID, r.TriggerEventID)
+		if err != nil {
+			return fmt.Errorf("engine: close the question %s: %w", w.ID, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_engine_runs WHERE run_id = $1)`, RunID(r)).Scan(&exists); err != nil {
+			return fmt.Errorf("engine: look for the run of the answer: %w", err)
+		}
+		if exists {
+			return nil
+		}
+		return ErrWaitClosed
+	})
+}
+
+// CancelWait closes an open question that the person did not answer, because they asked for
+// something else. Closing one that is already closed is not an error.
+func CancelWait(ctx context.Context, db *sql.DB, account, waitID string) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("engine: begin cancel: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+		return fmt.Errorf("engine: set account: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'replaced by another request', updated_at = now()
+		 WHERE wait_id = $1 AND status = 'OPEN'`, waitID); err != nil {
+		return fmt.Errorf("engine: cancel the question %s: %w", waitID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("engine: commit cancel: %w", err)
+	}
+	return nil
+}
+
+// waitID is derived from the run, so that a decision that is taken twice opens one question.
+func waitID(runID string) string {
+	sum := sha256.Sum256([]byte(runID + "/input"))
+	return "wait_" + hex.EncodeToString(sum[:12])
+}
+
+// openInputWait opens the question that the run's report asked, in the decision that completes
+// the run. A question of the conversation that belongs to no step (no plan has asked it yet) is superseded: a conversation asks one of those
+// at a time. The questions that the steps of other goals ask are theirs and stay open.
+func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, payload json.RawMessage) error {
+	ttl := e.cfg.InputTTL
+	if ttl <= 0 {
+		ttl = DefaultInputTTL
+	}
+	id := waitID(st.ID)
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', updated_at = now()
+		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND wait_id <> $2`, st.Conversation, id); err != nil {
+		return fmt.Errorf("engine: supersede the open question: %w", err)
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at)
+		VALUES ($1, $2, $3, $4, 'INPUT', $5, $6, $7, now() + $8 * interval '1 second')
+		ON CONFLICT (wait_id) DO NOTHING`,
+		id, st.Account, st.Conversation, st.ID, taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers),
+		string(payload), st.Request.Asked+1, int64(ttl/time.Second))
+	if err != nil {
+		return fmt.Errorf("engine: open the question: %w", err)
+	}
+	return nil
+}

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
 
 const tableDone = `{"date":"2026-11-20","time":"19:00","party_size":2}`

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
 )
 
 // writer answers a request by the user's words: a fixed text and the assertion it relies on.

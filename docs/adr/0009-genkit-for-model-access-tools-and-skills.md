@@ -1,7 +1,7 @@
 # ADR 0009: Genkit Go provides model access, tool calling, MCP and skills, under the engine
 
-- **Status:** Accepted for model access, 2026-11-16 (adapter built in `runtime/internal/models`, Ollama first). The project owner decided not to re-implement model access, multiple providers, tool calling or skills, and asked for a spike; the spike passed (below). Tools, MCP and skills are still not built.
-- **Implemented:** partly (2026-11-25). Built: model access (`runtime/internal/models`). Not built: tools, MCP and skills through Genkit. How the `react` strategy uses this ADR (the engine owns the loop; MCP calls and skills) is decided in ADR 0020 and ADR 0024; read them before building on decisions 1 and 6.
+- **Status:** Accepted for model access, 2026-11-16 (adapter built in `runtime/dataplane/models`, Ollama first). The project owner decided not to re-implement model access, multiple providers, tool calling or skills, and asked for a spike; the spike passed (below). Tools, MCP and skills are still not built.
+- **Implemented:** partly (2026-11-25). Built: model access (`runtime/dataplane/models`). Not built: tools, MCP and skills through Genkit. How the `react` strategy uses this ADR (the engine owns the loop; MCP calls and skills) is decided in ADR 0020 and ADR 0024; read them before building on decisions 1 and 6.
 - **Date:** 2026-11-14
 - **Scope:** How Robotelos calls language models and how agent steps use tools, MCP servers and skills. It does not change ADR 0002.
 

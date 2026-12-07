@@ -1,6 +1,6 @@
 # Design: a trusted way to tell a conversation that a fact changed
 
-> Status: PROPOSED | 2026-11-25 | Withdrawn for scenario S8 and parked, by its own status line; not to be built before a fact changes outside every operation of a run (scenario S34). `engine.RequestFactChange`, which it builds on, exists (`runtime/internal/engine/factchange.go`).
+> Status: PROPOSED | 2026-11-25 | Withdrawn for scenario S8 and parked, by its own status line; not to be built before a fact changes outside every operation of a run (scenario S34). `engine.RequestFactChange`, which it builds on, exists (`runtime/dataplane/engine/factchange.go`).
 
 **Place in the whole design (added 2026-11-25).** This note stays the design of the endpoint for the day it is needed. In [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md) the scheduling of scenario S34 together with this endpoint is the trigger of two deferred mechanisms: guards over the value of a fact (PI-13) and repair without the model (PI-14). One rule of that area is already decided and does not wait: a refused fenced write is never repaired by reading the version again and sending again; a conflict needs a new approval. What happens today on a fact change (code computes the stale steps, then the planner model is called) is described there in section 1.
 

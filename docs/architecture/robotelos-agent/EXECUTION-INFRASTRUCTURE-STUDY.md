@@ -36,7 +36,7 @@ Path notation: `<repo>` = the repository root (the study was written in the work
 
 | Term here | Meaning | Owner's picture | Repo |
 |---|---|---|---|
-| **Engine** | Goal management, task planning, behavior tree, strategies, progression, ledger, Broker | "Agent Harness" box | `runtime/internal/engine`, `goalagent`, `planning`, `goals`, `tasks`, `compose` |
+| **Engine** | Goal management, task planning, behavior tree, strategies, progression, ledger, Broker | "Agent Harness" box | `runtime/dataplane/engine`, `goalagent`, `planning`, `goals`, `tasks`, `compose` |
 | **Harness (repo)** | Sandboxed runner of agent code that would speak `Invoke/Model/Emit/Yield` to the engine | not a box; lives inside "Embedded Wasm" and "Stateful Sandbox" | `harness/`, `api/proto/robotelos/harness/v1` |
 | **Execution Provider** | What runs one Operation | the five columns | `engine.Provider` |
 | **Sandbox Provider** | What provisions and isolates a physical environment | "Substrate gVisor / VM" | `hosts.ExecutionHost` |
@@ -680,8 +680,8 @@ Consolidation note, 2026-11-25: the owner accepted all fourteen as recommended o
 
 Paths are relative to the repository root.
 
-- `runtime/internal/engine/types.go` (the `Provider` seam, `Call`, `Config.Providers`)
-- `runtime/internal/dataplane/engine_role.go` (`catalogAndProviders`: where the compiled-in catalog must become release-driven)
+- `runtime/dataplane/engine/types.go` (the `Provider` seam, `Call`, `Config.Providers`)
+- `runtime/dataplane/engine_role.go` (`catalogAndProviders`: where the compiled-in catalog must become release-driven)
 - `runtime/internal/controlplane/releases/compile.go` (release schema: capabilities, bindings, artifact digests)
 - `harness/wasmhost/transport.go` (the wazero host that needs limits, context handling and per-call instances)
-- `runtime/internal/execution/hosts/contracts.go` (`ExecutionHost`: the Sandbox Provider, including the unused `Suspend`)
+- `runtime/dataplane/internal/execution/hosts/contracts.go` (`ExecutionHost`: the Sandbox Provider, including the unused `Suspend`)

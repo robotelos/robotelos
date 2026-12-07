@@ -2,7 +2,7 @@
 
 > Status: HISTORICAL (record) | 2026-11-25 | Executed plan: steps 1 to 6 are built, by its own status line. Current state: `protocol-slices.md`; the gateway is a role of the data plane program (ADR 0011).
 
-Status: **plan**, 2026-11-12. **Steps 1 to 6 are built** (the store seam, the in-memory store, the conformance suite, the PostgreSQL store, row level security, the durable agent-turn queue and the cross-process wake-up), the `gateway` role (first `runtime/cmd/gateway`, since ADR 0011 a role of `runtime/cmd/dataplane`; deployment files in `deploy/gateway/`); step 7 (docs) is partly done. It extends [protocol-slices.md](protocol-slices.md) (backlog item 3) and uses
+Status: **plan**, 2026-11-12. **Steps 1 to 6 are built** (the store seam, the in-memory store, the conformance suite, the PostgreSQL store, row level security, the durable agent-turn queue and the cross-process wake-up), the `gateway` role (first `runtime/cmd/gateway`, since ADR 0011 a role of `runtime/dataplane/cmd/dataplane`; deployment files in `deploy/gateway/`); step 7 (docs) is partly done. It extends [protocol-slices.md](protocol-slices.md) (backlog item 3) and uses
 the roles from [deployment-units.md](deployment-units.md).
 
 ## Goal
@@ -31,7 +31,7 @@ redesigning it.
 ## What step 3 delivered
 
 - `db/migrations/20261113120100_conversations.sql`: conversations (with `head_seq`, `fillfactor = 70`), the journal (`json` events, unique `(conversation_id, seq)` and `(conversation_id, event_id)`, partial indexes for state slots and the timeline), the membership projection, command receipts and pending approvals.
-- `runtime/internal/conversations/postgres`: the `store.Store` on PostgreSQL. A command locks the conversation row (`FOR NO KEY UPDATE`), writes the next contiguous sequence numbers, saves its receipt and commits; reads use a `REPEATABLE READ` read-only transaction for a consistent snapshot; `Create` is serialized per command by an advisory lock; a transaction that changed nothing is rolled back instead of committed; lock waits are bounded (`lock_timeout`); `Wait` wakes in-process at once and polls for commits by other processes.
+- `runtime/dataplane/conversations/postgres`: the `store.Store` on PostgreSQL. A command locks the conversation row (`FOR NO KEY UPDATE`), writes the next contiguous sequence numbers, saves its receipt and commits; reads use a `REPEATABLE READ` read-only transaction for a consistent snapshot; `Create` is serialized per command by an advisory lock; a transaction that changed nothing is rolled back instead of committed; lock waits are bounded (`lock_timeout`); `Wait` wakes in-process at once and polls for commits by other processes.
 - Tests (`-tags=integration`, Testcontainers, a private schema per test): the whole `storetest` conformance suite passes on PostgreSQL 17.6, and a mutation check (removing the row lock) makes it fail. Server-level tests on PostgreSQL: the round trip with idempotent retry and conflict; a journal and a **pending approval that survive a server restart** (a second server answers the first one's approval and the agent resumes); two servers on one database (a command retried through the other one returns the original receipt; frames committed through one reach a client on the other); a stuck lock holder makes a waiter fail with `55P03` instead of blocking.
 - Hardening taken from the DBOS review: see [learnings-dbos-postgres.md](learnings-dbos-postgres.md).
 
@@ -53,7 +53,7 @@ Still open after step 3: the agent reply that follows a message is not durable (
   pending approvals. Agent replies run in goroutines and are lost if the process stops.
 - `runtime/internal/persistence/postgres` has the first-slice store (`robotelos_executions`, `robotelos_execution_events`, `robotelos_dispatch_outbox`)
   through `database/sql`, and a `migrate` command that applies `db/migrations`.
-- `runtime/cmd/dataplane` polls the dispatch outbox with leases. That pattern is the model for durable agent turns.
+- `runtime/dataplane/cmd/dataplane` polls the dispatch outbox with leases. That pattern is the model for durable agent turns.
 - The architecture test forbids `protocol` from importing `runtime`, so the seam must be defined in `protocol/server` and implemented in `runtime`.
 
 ## Design
@@ -117,7 +117,7 @@ Subscriptions already **pull** from the journal after a cursor, so they work aga
 
 ### 5. The `gateway` role
 
-A new role (`runtime/cmd/gateway` at first, now the `gateway` role of `runtime/cmd/dataplane` (ADR 0011)), following [deployment-units.md](deployment-units.md):
+A new role (`runtime/cmd/gateway` at first, now the `gateway` role of `runtime/dataplane/cmd/dataplane` (ADR 0011)), following [deployment-units.md](deployment-units.md):
 
 - config: HTTP address (SSE and WebSocket), gRPC address, database URL, agent kind (`mock`);
 - wires `server.New` with the Postgres store and agent workers, and `serve.Start` for the three transports;
@@ -132,7 +132,7 @@ A new role (`runtime/cmd/gateway` at first, now the `gateway` role of `runtime/c
 protocol/server/            Store interface, server core (no SQL)
 protocol/server/memstore/   in-memory Store
 protocol/server/storetest/  store conformance suite (shared)
-runtime/internal/conversations/postgres/   Store implementation, migration SQL embedded or in db/migrations
+runtime/dataplane/conversations/postgres/   Store implementation, migration SQL embedded or in db/migrations
 runtime/cmd/gateway/        the role: config, wiring, health
 db/migrations/20261113120100_conversations.sql
 ```
