@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -151,9 +152,7 @@ func Apply(ctx context.Context, db *sql.DB, migrations []Migration) error {
 	if err := takeMigrationLock(ctx, conn); err != nil {
 		return fmt.Errorf("migrate: take the migration lock: %w", err)
 	}
-	defer func() {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`)
-	}()
+	defer releaseMigrationLock(conn)
 
 	if err := createVersionTable(ctx, conn); err != nil {
 		return err
@@ -324,6 +323,12 @@ func applyOne(ctx context.Context, conn *sql.Conn, m Migration) error {
 		return fmt.Errorf("migrate: commit %s: %w", m.Name, err)
 	}
 	return nil
+}
+
+// discardMigrationConn prevents a session-level migration lock from surviving
+// in database/sql's pool when its ownership cannot be confirmed or released.
+func discardMigrationConn(conn *sql.Conn) {
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 }
 
 // DryRun runs the pending migrations inside one transaction and always rolls it back, so
