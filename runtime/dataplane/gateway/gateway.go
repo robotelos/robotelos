@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +19,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/server/serve"
+	"github.com/robotelos/robotelos/protocol/transport/httpsse"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -45,6 +48,10 @@ type Gateway struct {
 // Start connects to the database, checks that it is safe to run on, and starts
 // the listeners and the agent workers. It returns once they are up.
 func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, error) {
+	routing, err := cfg.sseRouting()
+	if err != nil {
+		return nil, err
+	}
 	authn, err := cfg.Authenticator()
 	if err != nil {
 		return nil, err
@@ -126,6 +133,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	}
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
+		SSERouting: routing,
 		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Auth: authn, Identity: identity, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Environment:    cfg.Environment, EffectsMode: cfg.EffectsMode,
@@ -253,4 +261,19 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 func (g *Gateway) Shutdown(ctx context.Context) error {
 	err := g.listener.Shutdown(ctx)
 	return errors.Join(err, g.Close())
+}
+
+func (cfg Config) sseRouting() (*httpsse.ReplicaRouting, error) {
+	if cfg.SSEOwner == "" && cfg.SSEPeerDomain == "" {
+		return nil, nil
+	}
+	_, rawPort, err := net.SplitHostPort(cfg.HTTPAddr)
+	if err != nil {
+		return nil, fmt.Errorf("SSE routing requires a fixed HTTP listen port: %w", err)
+	}
+	port, err := strconv.ParseUint(rawPort, 10, 16)
+	if err != nil {
+		return nil, fmt.Errorf("SSE routing requires a numeric HTTP listen port: %w", err)
+	}
+	return httpsse.NewReplicaRouting(cfg.SSEOwner, cfg.SSEPeerDomain, uint16(port))
 }
