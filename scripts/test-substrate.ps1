@@ -58,7 +58,7 @@ try {
     $env:ROBOTELOS_SUBSTRATE_INGRESS_ADDRESS = '127.0.0.1:18444'
 
     Write-Host 'Running the uncached Substrate lifecycle test against the local cluster...'
-    & $go test -count=1 ./runtime/internal/execution/hosts/substrate -run '^TestSubstrateLifecycle$' -v
+    & $go test -count=1 ./runtime/dataplane/internal/execution/hosts/substrate -run '^TestSubstrateLifecycle$' -v
     if ($LASTEXITCODE -ne 0) {
         throw "Substrate lifecycle test failed with exit code $LASTEXITCODE."
     }

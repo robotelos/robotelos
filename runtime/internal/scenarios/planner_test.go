@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // plannerWorld is a world whose catalog is a registry the planner can read: descriptions,

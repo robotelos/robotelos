@@ -2,7 +2,7 @@
 title: "Run your first load test"
 linkTitle: "Quick start"
 description: "Run a small fanout load test on the in-process pipe with no server, read its JSON result and exit code, and write a run record with -out."
-weight: 1
+weight: 2
 ---
 
 This page takes you from a clone of the repository to a first result in a few minutes. The run starts a server inside the `robotelos-load` process, so it needs no database, token or container.

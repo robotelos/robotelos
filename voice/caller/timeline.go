@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/robotelos/robotelos/voice"
@@ -47,6 +48,51 @@ type Timeline struct {
 	Agent []Stretch `json:"agent"`
 	// Sounds are the person's own sounds, speech and noise, that have ended.
 	Sounds []Sound `json:"sounds"`
+	// Markers say where the agent paused and resumed. They are always derived (see deriveMarkers) and the list is never null.
+	Markers []Marker `json:"markers"`
+}
+
+// Marker kinds.
+const (
+	MarkerPause  = "pause"
+	MarkerResume = "resume"
+)
+
+// Marker is a moment of a Timeline at which the agent paused or resumed.
+type Marker struct {
+	// Kind is MarkerPause or MarkerResume.
+	Kind string `json:"kind"`
+	AtMS int64  `json:"at_ms"`
+	// Derived is always true: the caller cannot see a pause, it infers it from the stretches and sounds.
+	Derived bool `json:"derived"`
+}
+
+// deriveMarkers infers where the agent paused and resumed. A stretch of agent speech that ends within a sound of the person
+// (start_ms <= end <= end_ms, both edges count) and is followed by a later stretch gives a pause at its end and a resume at the start
+// of the next stretch. A stretch that ends with no own sound gives none, and neither does the last stretch: with no later stretch there
+// is no resume, and a pause nobody resumed is the agent having finished. A typed mark (Typed, no length) counts as an own sound:
+// it is what the person did while the agent spoke (see Call.Mark). It works on a sorted copy of agent and does not change it.
+func deriveMarkers(agent []Stretch, sounds []Sound) []Marker {
+	markers := []Marker{}
+	sorted := slices.Clone(agent)
+	slices.SortStableFunc(sorted, func(a, b Stretch) int {
+		switch {
+		case a.StartMS < b.StartMS:
+			return -1
+		case a.StartMS > b.StartMS:
+			return 1
+		}
+		return 0
+	})
+	for i := 0; i+1 < len(sorted); i++ {
+		end := sorted[i].EndMS
+		if slices.ContainsFunc(sounds, func(s Sound) bool { return s.StartMS <= end && end <= s.EndMS }) {
+			markers = append(markers,
+				Marker{Kind: MarkerPause, AtMS: end, Derived: true},
+				Marker{Kind: MarkerResume, AtMS: sorted[i+1].StartMS, Derived: true})
+		}
+	}
+	return markers
 }
 
 // Stretch is a span of time of a Timeline.
@@ -169,7 +215,7 @@ func (k *Call) timeline(settle time.Duration) Timeline {
 	since := func(start, end time.Time) Stretch {
 		return Stretch{StartMS: start.Sub(k.joined).Milliseconds(), EndMS: end.Sub(k.joined).Milliseconds()}
 	}
-	t := Timeline{Agent: []Stretch{}, Sounds: []Sound{}}
+	t := Timeline{Agent: []Stretch{}, Sounds: []Sound{}, Markers: []Marker{}}
 	var last time.Time // the latest end of anything heard or said
 	k.mu.Lock()
 	sounding := k.sounding
@@ -186,6 +232,7 @@ func (k *Call) timeline(settle time.Duration) Timeline {
 			last = s.End
 		}
 	}
+	t.Markers = deriveMarkers(t.Agent, t.Sounds)
 	t.Settled = !sounding && (last.IsZero() || time.Since(last) >= settle)
 	return t
 }

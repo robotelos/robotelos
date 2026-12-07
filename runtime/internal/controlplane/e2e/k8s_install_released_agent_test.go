@@ -22,7 +22,7 @@ import (
 )
 
 // releasedAgentRefusals are the messages a person reads when the gateway's release agent refuses a turn. They are
-// copied from runtime/internal/dataplane/releaseagent/agent.go (the msg* constants); keep them in step with it.
+// copied from runtime/dataplane/internal/releaseagent/agent.go (the msg* constants); keep them in step with it.
 var releasedAgentRefusals = []string{
 	"This agent is not deployed here.",
 	"This release of the agent cannot run in this deployment.",

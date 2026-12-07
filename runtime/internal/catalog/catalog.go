@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/robotelos/robotelos/runtime/internal/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // Status says how far a scenario is.
@@ -180,7 +180,7 @@ func (c Catalog) Specs(tier string) []string {
 var (
 	testFunc   = regexp.MustCompile(`(?m)^func (Test\w+)\(`)
 	numberedAs = regexp.MustCompile(`^TestS(\d+)_`)
-	specDirs   = []string{"e2e/testdata/specs", "e2e/testdata/edge", "e2e/testdata/portfolio", "scenarios/testdata/specs"}
+	specDirs   = []string{"evalkit/e2e/testdata/specs", "evalkit/e2e/testdata/edge", "evalkit/e2e/testdata/portfolio", "scenarios/testdata/specs"}
 )
 
 // Verify checks the manifest against the tree rooted at runtime/internal: each spec it names exists

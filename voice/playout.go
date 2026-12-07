@@ -43,6 +43,7 @@ type playoutResult struct {
 	outcome playoutOutcome
 	err     error         // why, for playoutFailed
 	played  time.Duration // estimate of what was heard, padding included
+	total   time.Duration // all audio of the message, heard or not; same unit as played
 }
 
 // playoutTarget is the part of Transport the playout writes to. Play must not change the
@@ -214,7 +215,7 @@ func (p *playout) settleLocked(now time.Time) {
 // finishLocked sets the result of a message, once, and drops what was not written. The
 // caller removes the message from its list.
 func (p *playout) finishLocked(m *playoutMessage, outcome playoutOutcome, err error, now time.Time) {
-	m.res = playoutResult{outcome: outcome, err: err, played: m.playedLocked(now)}
+	m.res = playoutResult{outcome: outcome, err: err, played: m.playedLocked(now), total: m.totalLocked()}
 	m.finished = true
 	p.buffered -= len(m.buf)
 	m.buf = nil
@@ -423,4 +424,12 @@ func (m *playoutMessage) played() time.Duration {
 // playedLocked is what was written of the message less what of it is still to be played.
 func (m *playoutMessage) playedLocked(now time.Time) time.Duration {
 	return m.written - min(max(m.endAt.Sub(now), 0), m.written)
+}
+
+// totalLocked is the audio the message holds: what was written and what is still to be
+// written, the latter rounded up to whole frames as the writer pads it. Call it before the
+// buffer is dropped.
+func (m *playoutMessage) totalLocked() time.Duration {
+	frames := (len(m.buf) + playoutFrame - 1) / playoutFrame
+	return m.written + time.Duration(frames)*playoutFrameTime
 }

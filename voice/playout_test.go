@@ -752,3 +752,134 @@ func TestPlayoutConcurrentUse(t *testing.T) {
 		}
 	})
 }
+
+// wantTotal checks the result of a finished message: its outcome, how much was heard and the
+// whole audio the message held.
+func wantTotal(t *testing.T, name string, m *playoutMessage, outcome playoutOutcome, played, total time.Duration) {
+	t.Helper()
+	if !isClosed(m.done) {
+		t.Errorf("%s: not done, want outcome %d", name, outcome)
+		return
+	}
+	if r := m.result(); r.outcome != outcome || r.played != played || r.total != total {
+		t.Errorf("%s: outcome %d played %v total %v, want outcome %d played %v total %v",
+			name, r.outcome, r.played, r.total, outcome, played, total)
+	}
+}
+
+func TestPlayoutTotalOfADiscardedMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		m := message(t, p, audio(0, 10000*testMS), true)
+		sleep(4 * time.Second)
+		p.discard()
+		wantTotal(t, "message", m, playoutDiscarded, 4*time.Second, 10*time.Second)
+	})
+}
+
+func TestPlayoutTotalOfAPlayedMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		// 70 ms are padded to 80 ms, which both numbers count.
+		m := message(t, p, audio(0, 70*testMS), true)
+		sleep(time.Second)
+		wantTotal(t, "message", m, playoutPlayed, 80*time.Millisecond, 80*time.Millisecond)
+		if r := m.result(); r.outcome == playoutDiscarded || r.played != r.total {
+			t.Errorf("a played message was reported as cut off: %+v", r)
+		}
+		empty := message(t, p, nil, true)
+		synctest.Wait()
+		wantTotal(t, "empty", empty, playoutPlayed, 0, 0)
+	})
+}
+
+func TestPlayoutTotalOfAQueuedMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		p.pause()
+		m := message(t, p, audio(0, 50*testMS), true) // rounds up to 3 frames
+		sleep(time.Second)
+		p.discard()
+		wantTotal(t, "queued", m, playoutDiscarded, 0, 60*time.Millisecond)
+	})
+}
+
+func TestPlayoutTotalWhileSynthesisContinues(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		m := message(t, p, audio(0, 1000*testMS), false) // not ended: more audio was to come
+		sleep(300 * time.Millisecond)
+		p.discard()
+		wantTotal(t, "message", m, playoutDiscarded, 300*time.Millisecond, time.Second)
+		if err := m.append(audio(0, testFrame)); !errors.Is(err, errPlayoutDropped) {
+			t.Errorf("append after discard = %v, want errPlayoutDropped", err)
+		}
+		if got := m.result().total; got != time.Second {
+			t.Errorf("total changed after the result: %v", got)
+		}
+	})
+}
+
+func TestPlayoutTotalOfEachDiscardedMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		heard := message(t, p, audio(0, 20*testMS), true)
+		a := message(t, p, audio(0, 40*testMS), true)
+		b := message(t, p, audio(0, 200*testMS), true)
+		sleep(30 * time.Millisecond)
+		p.discard()
+		wantTotal(t, "heard", heard, playoutPlayed, 20*time.Millisecond, 20*time.Millisecond)
+		wantTotal(t, "a", a, playoutDiscarded, 10*time.Millisecond, 40*time.Millisecond)
+		wantTotal(t, "b", b, playoutDiscarded, 0, 200*time.Millisecond)
+	})
+}
+
+func TestPlayoutTotalOfAFailedMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		boom := errors.New("track is closed")
+		f := &playoutFake{start: time.Now(), failOn: 3, failErr: boom}
+		p := newPlayout(f)
+		runPlayout(t, p)
+		a := message(t, p, tagged(1, 10*testFrame), false)
+		synctest.Wait()
+		r := a.result()
+		if r.outcome != playoutFailed || r.total != 200*time.Millisecond {
+			t.Errorf("failed message: %+v, want outcome failed and total 200 ms", r)
+		}
+	})
+}
+
+func TestPlayoutTotalOfAMessageOverTheCap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		p.pause()
+		message(t, p, tagged(1, 60*TTSRate), true)
+		b := message(t, p, tagged(2, 60*TTSRate), false)
+		if err := b.append(tagged(2, 1)); !errors.Is(err, errPlayoutFull) {
+			t.Fatalf("append over the cap = %v, want errPlayoutFull", err)
+		}
+		wantTotal(t, "b", b, playoutFailed, 0, 60*time.Second)
+	})
+}
+
+func TestPlayoutTotalWhenTheRunEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, stop := startPlayout(t)
+		m := message(t, p, audio(0, 1000*testMS), false)
+		sleep(300 * time.Millisecond)
+		stop()
+		wantTotal(t, "message", m, playoutRunEnded, 300*time.Millisecond, time.Second)
+	})
+}
+
+func TestPlayoutTotalRoundsAPartialFrameUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _, _ := startPlayout(t)
+		p.pause()
+		// Exactly one sample over a whole frame still needs a second frame.
+		m := message(t, p, audio(0, testFrame+1), true)
+		sleep(time.Second)
+		p.discard()
+		wantTotal(t, "one sample over", m, playoutDiscarded, 0, 40*time.Millisecond)
+	})
+}

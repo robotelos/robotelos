@@ -1,6 +1,6 @@
 # Design: the day of a request, without a word of any language in the code
 
-> Status: TARGET | 2026-11-25 | Built: the core of the proposal, in a changed form (code read on 2026-11-25, not rerun: `runtime/internal/planning/taskplanner/dates.go`, `dayspec.go`, `next.go`); the differences are listed under "Outcome" below. The status line of 2026-11-24 ("nothing built") is out of date. Path pinned by `dates.go` and `next.go`.
+> Status: TARGET | 2026-11-25 | Built: the core of the proposal, in a changed form (code read on 2026-11-25, not rerun: `runtime/dataplane/planning/taskplanner/dates.go`, `dayspec.go`, `next.go`); the differences are listed under "Outcome" below. The status line of 2026-11-24 ("nothing built") is out of date. Path pinned by `dates.go` and `next.go`.
 
 **Outcome, 2026-11-25 (read from the code).** The rule holds in the planner: `dayTerms`, `NamedDays`, `monthName`, `FillDays` and the `<days>` comparison are gone (no occurrence under `runtime/`). What was built differs from sections 3 to 5 in three points:
 
@@ -16,7 +16,7 @@ Status as written on 2026-11-24: **proposal, not agreed, nothing built.** Writte
 
 The rule decided on 2026-11-23 (ledger P26, `ROBOTELOS-AGENT-PROGRESS.md`): **the code holds no word of any language**; only prompts may carry examples.
 
-`runtime/internal/planning/taskplanner/dates.go` breaks it:
+`runtime/dataplane/planning/taskplanner/dates.go` breaks it:
 
 | Code | What it holds | Used by |
 |---|---|---|

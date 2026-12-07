@@ -36,6 +36,108 @@ Earlier work already took several Centrifuge and DBOS ideas (see `protocol-slice
 | Background work | Turn queue with lease, heartbeat, attempt limit and dead-letter count (`server.worker`, `runTurn`) | Watermill router: handler plus a middleware chain (recoverer, timeout, retry, poison queue, metrics) | **No panic recovery and no time limit around `Agent.Reply` and `Agent.Resume`**: a panicking agent stops the whole server process. |
 | Idempotent writes | Receipts with canonical digest, unique turn keys, operation ledger | Centrifuge idempotency key with a TTL; Watermill deduplicator in memory | Robotelos is stronger; nothing to adopt. |
 
+### 2.1 Delivery kernel extraction plan
+
+[Issue #151](https://github.com/robotelos/robotelos/issues/151) requires a native
+modular delivery kernel in R6a. The RoboCoP server remains the composition root.
+ADR 0010 remains the decision for delivery. PostgreSQL owns the journal, and
+existing Go SDK entry points, wire messages and cursor formats remain the
+public contracts for the extraction.
+
+| Responsibility | Current code | Proposed owner |
+| --- | --- | --- |
+| Session, authentication, authorization, command admission and recipient policy | `protocol/server/session.go`, `commands.go`, `participants.go`, `approvals.go`, `snapread.go` | `protocol/server`. Pass explicit authorization outcomes and recipient-safe data to delivery. |
+| Outbound writing, backpressure and ordering barriers | `session.send`, `subscription.sendBatch`, the SSE queue and binding-level write serialization | Internal delivery writer. Bindings continue to own framing, socket deadlines and the separate SSE RPC response path. |
+| Subscription generation, shared feed and recovery | `protocol/server/subscription.go`, `feed.go`, and the replay and resume paths | Internal delivery lifecycle, fan-out and recovery. Consume journal reads and wake-ups through narrow read-only contracts. Preserve per-conversation sequence and client-applied checkpoints. |
+| Recipient projection and encoding | `session.deliver`, `snapshotFrom`, `subscription.sendBatch` | The server owns policy and private metadata. The delivery encoder receives already projected events. Prepared-byte reuse depends on equivalence tests and profiling. |
+| PostgreSQL interest, presence and ephemeral notifications | `runtime/internal/conversations/postgres/listener.go`, `bus.go`, `presence.go`, and notification paths in `store.go` | Keep one shared listener at the runtime composition boundary. Extract independent adapter responsibilities only where the store and gateway can still share this connection. |
+| Durable execution, receipts and journal mutation | Server command handlers, store transactions and runtime workers | Existing server, journal and worker owners. Connection teardown only ends delivery. |
+
+Start the internal implementation under `protocol/internal/delivery`, which
+keeps it outside the public SDK while allowing protocol bindings and server
+composition to reuse it. Keep writer, feed, subscription and recovery code
+together until the first production call paths establish independent package
+contracts. The kernel may import protocol wire types and existing read-side
+store types. It must not import the server root, concrete transports, the
+runtime or external provider adapters. Its consumer-defined journal interface
+uses `View` and `Wait`. Pass `store.Interest`, `store.Presence` and
+`store.EphemeralBus` as separate optional inputs. A type with only read methods
+cannot submit a command, change a receipt or claim a turn. Add an exact package
+allowance for the `protocol` wire root and `protocol/server/store` when the
+first production extraction creates the kernel. A broad allow rule for the
+existing `protocol` component would also permit concrete bindings and server
+orchestration. Keep the existing top-level checks and add compile-time
+assertions in the composition root.
+
+A writer rechecks generation and effective recipient authorization immediately
+before admitting protected data. Treat accepted work, queued and in-flight
+bytes, completed binding writes, and the client-applied cursor as distinct.
+Charge bytes until the binding confirms write completion or drops the data.
+An SSE enqueue is not a flush. Keep SSE RPC responses on their independent
+path and admit the response before later subscription pushes. Clients still
+handle pushes arriving before the HTTP response across those two paths.
+A per-send context is not enough to abort a gRPC `SendMsg` already in progress.
+Each binding needs a tested way to stop and join blocked writes or terminate
+the connection within its drain policy.
+
+
+Extract in this order:
+
+1. Finish the P0 ownership and resource fixes and rerun their regression tests.
+   Pending reviews and outstanding authorization or routing findings stay on
+   the epic.
+2. Adapt one real transport to the R6 writer with bounded accounting and a
+   tested cancellation and ordering contract. Cover response-before-snapshot,
+   removal and drain. Keep SSE RPC replies out of a blocked streaming queue.
+   Apply the same contract to other bindings before retiring their old paths.
+3. Move the subscription lifecycle and shared feed together so there is one
+   generation owner and one shared reader per conversation. Move recovery
+   onto the read-only journal contract. Test overflow, resubscribe, dropped
+   notification, cursor replay and server shutdown through the production path.
+4. Isolate notification dispatch and optional adapters where R7 evidence
+   supports it. Keep the durable polling fallback and reconcile on reconnect.
+   Review R8 epoch and R10 partial-stream semantics separately from package
+   moves. A partial stream's cursor must have a different identity from the
+   authoritative conversation sequence.
+
+The current steady-state check `TestDeliveryReadsStayWithinCeiling` enforces
+a ceiling of 1.5 journal views per event at 10 and 50 followers. Use `BenchmarkDeliveryReads` and
+`BenchmarkPostgresDelivery` before and after each extraction for journal views,
+SQL statements and transactions. Use `robotelos-load` for repeated hot and
+cold runs, measure commit-to-delivery separately from socket fan-out, and
+capture queue occupancy and correctness counters with the existing telemetry.
+Run race, blocked-writer and shutdown cases on SSE, WebSocket, gRPC and the
+data lane, plus cross-transport conformance and real PostgreSQL integration and
+fault suites. Compare throughput, p50/p95/p99, CPU, heap and allocations,
+queued plus in-flight bytes, blocked-write time and cancellation latency,
+alongside replay and authorization correctness. Workload-specific latency and
+resource ceilings require comparable runs before they can serve as release
+gates.
+
+#### Initial local baseline
+
+Three runs per follower count, 30 events per run, on main `c6a9a70`. The
+runner used Linux amd64, four Go execution slots, Go 1.27.4 and a disposable
+PostgreSQL 17.6 instance on loopback. The existing read-amplification gate
+passed.
+
+| Followers | Memstore journal views/event | Memstore p99 range | PostgreSQL statements/event | PostgreSQL transactions/event |
+| --- | --- | --- | --- | --- |
+| 1 | 1.0 | 0.053–0.108 ms | 25.50–25.73 | 3.267–3.333 |
+| 10 | 1.0 | 0.165–0.650 ms | 25.67–26.20 | 3.300–3.433 |
+| 100 | 1.0 | 1.151–1.420 ms | 25.70–26.57 | 3.300–3.467 |
+
+```sh
+go test ./protocol/server -run '^TestDeliveryReadsStayWithinCeiling$' -bench '^BenchmarkDeliveryReads$' -benchtime=30x -count=3
+go test -tags=integration ./runtime/internal/conversations/postgres -run '^$' -bench '^BenchmarkPostgresDelivery$' -benchtime=30x -count=3
+```
+
+The PostgreSQL run used `ROBOTELOS_TEST_DATABASE_URL` and recorded zero
+poll wake-ups per event. These microbenchmarks cover a hot conversation in the
+local test rig. They leave the full hot/cold workload, latency percentiles
+beyond the reported memstore p99, resource profiles, and multi-node fault
+matrix open.
+
 ## 3. The main cost today, worked through
 
 For one conversation with `S` subscribed connections on one process and `P` processes:
@@ -325,7 +427,7 @@ for all followers (the allocations per follower fall by 16 % at 100 followers, n
 
 ### 10.8 F3 built (2026-11-17)
 
-D2 is built in `runtime/internal/conversations/postgres` (`listener.go`, `store.go`, `bus.go`), `store.Interest`, and the feed.
+D2 is built in `runtime/dataplane/conversations/postgres` (`listener.go`, `store.go`, `bus.go`), `store.Interest`, and the feed.
 
 - **One listening connection.** `postgres.Listener` holds the one connection of a process and a counted set of channels; it listens to a
   channel only while somebody holds it, reconnects with backoff and tells its users to re-read (`OnConnect`). The store and the bus use it
@@ -351,6 +453,56 @@ window lowers it further at the price of latency after a lost notification; one 
 
 The cost that remains is on the sender side: a crash within the 10 ms before a flush loses that notification, and the waiter learns of the commit at the
 next poll, up to 30 s later.
+
+### 10.9 PostgreSQL listener reconciliation (issue #151, R1)
+
+The listener tracks counted local interest separately from the subscriptions applied on each
+PostgreSQL connection. The serving goroutine alternates reconciliation with bounded batches of
+notifications buffered by pgx. Interest is ready after successful LISTEN on the active
+connection, independently of calls that change other channels. Each LISTEN or UNLISTEN statement and
+each dial attempt has a 2 s deadline. A failed attempt discards the connection's applied state. The next
+connection starts with an empty set. Duplicate holders share a subscription and releasing the
+last holder removes it. Reconnect callbacks run after the first successfully applied snapshot.
+Channels added during that SQL round may still be pending. The drain limit bounds work per
+round. Bounding pgx's internal notification buffer under a sustained notification flood remains
+part of R5.
+
+Durable readers register local interest even while the listener is offline. On an established
+connection they give a new channel up to 2 s to become active before falling back to journal
+polling. They choose the polling interval before reading the head, so a read started before its
+channel is ready uses the 2 s fallback. A successful reconnect wakes existing readers to check
+the journal again. A reader already waiting on a healthy 30 s timer keeps that deadline until
+it wakes or reconnect signals a re-read. The commit transaction boundary is unchanged.
+
+Ephemeral Watch waits for interest to be applied or for cancellation or listener shutdown.
+Initial presence is published only after Watch succeeds. Presence registered before an outage
+can remain visible during reconnect. It indicates interest, and ephemeral frames sent during
+that window may be lost.
+
+| R1 finding on `c6a9a70` | Severity and impact | Reproduction and correction |
+| --- | --- | --- |
+| `listener.go`, initial LISTEN used a snapshot of desired interest | High. An addition or release during SQL could leave the connection indefinitely out of sync. | `TestListenerReconcilesChurnDuringConnectAndReconnect` controls SQL completion and verifies the desired set on two connections. |
+| `listener.go`, duplicate Add and failed LISTEN could return success before interest was active | High. The server could advertise ephemeral interest prematurely. | `TestListenerFailedListenAndCloseDoNotReportReadiness` verifies pending additions through SQL failure and closed-listener errors. `TestPresenceIsNotAdvertisedWhenBusWatchFails` checks the presence boundary. |
+| `listener.go`, mutations pending during failed UNLISTEN | Medium. Stale state and abandoned references can affect following generations. | `TestListenerReopensAfterFailedUnlistenAndDropsCanceledInterest` verifies failed UNLISTEN, canceled and idempotently released interest, and restoration of remaining interest. |
+
+The initial fix was narrowed after review and testing: global readiness could make active
+channels wait behind unrelated interest churn. `TestListenerServicesActiveChannelsDuringUnrelatedChurn`
+reproduces that scheduling failure. The PostgreSQL idle-waiter test also reported 144 statements
+over four seconds with the initial global-readiness implementation.
+`TestListenerReplacesAConnectionStalledDuringListen` covers the operation deadline.
+`TestListenerReconcilesWhenEachCommandMeetsItsDeadline` ensures a successful group of
+statements can take longer than any individual statement's deadline.
+
+The upstream PostgreSQL outbox listener re-establishes LISTEN after a receive failure. The
+Centrifuge node coordinates first and last channel subscriptions, and its writer services a
+bounded queue. Robotelos keeps its single shared PostgreSQL connection and uses its journal
+for recovery. There is no new broker or wire change.
+
+Issue #151 calls for independently reviewable changes. This slice covers listener reconciliation.
+The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
+bounds. Complete the workload and fault baselines before setting production latency objectives or
+making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+
 ### SSE owner routing (issue #151, R4)
 
 The UI proxy sends both requests to the gateway Service. A Service can select

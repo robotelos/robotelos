@@ -6,7 +6,7 @@ package main
 import (
 	"errors"
 
-	"github.com/robotelos/robotelos/runtime/internal/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
 // modelConfig gives the model of a run to every role and reads everything else, the provider
