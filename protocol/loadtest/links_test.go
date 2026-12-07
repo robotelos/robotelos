@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -164,7 +165,9 @@ func TestTheExploreLinkAsksWhatWasJudged(t *testing.T) {
 }
 
 func TestATraceLinkSearchesTheSpanOfADeclaredSeries(t *testing.T) {
-	got := AddLinks(linkRecord(t), linkQueries(), "http://127.0.0.1:3330", oneSources)
+	rec := linkRecord(t)
+	rec.RunID = "run-1.a"
+	got := AddLinks(rec, linkQueries(), "http://127.0.0.1:3330", oneSources)
 	for _, c := range []struct{ query, series, traceql string }{
 		{"store-p99", opLabel + `"update"`, `{ name = "robotelos.store.update" && duration > 12ms }`},
 		{"store-p99", opLabel + `"create"`, `{ name = "robotelos.store.create" }`}, // too few runs: no limit is known
@@ -179,8 +182,8 @@ func TestATraceLinkSearchesTheSpanOfADeclaredSeries(t *testing.T) {
 			continue
 		}
 		if c.traceql == "" {
-			if res.Links.Traces != "" {
-				t.Errorf("%s{%s}: a trace link %q", c.query, c.series, res.Links.Traces)
+			if res.Links.Traces != "" || res.Links.RunTraces != "" {
+				t.Errorf("%s{%s}: a trace link %q, run link %q", c.query, c.series, res.Links.Traces, res.Links.RunTraces)
 			}
 			continue
 		}
@@ -195,6 +198,12 @@ func TestATraceLinkSearchesTheSpanOfADeclaredSeries(t *testing.T) {
 		}
 		if p.Datasource != "tempo-uid" || len(p.Queries) != 1 || !reflect.DeepEqual(p.Queries[0], want) {
 			t.Errorf("%s{%s}: %+v, want %+v", c.query, c.series, p.Queries, want)
+		}
+		run := decodePane(t, res.Links.RunTraces, "http://127.0.0.1:3330")
+		wantRun := maps.Clone(want)
+		wantRun["query"] = `{ span.robotelos.load.run.id = "run-1.a" } >> ` + c.traceql
+		if run.Datasource != "tempo-uid" || len(run.Queries) != 1 || !reflect.DeepEqual(run.Queries[0], wantRun) {
+			t.Errorf("%s{%s}: run link %+v, want %+v", c.query, c.series, run.Queries, wantRun)
 		}
 		if p.Range.From == "" || p.Range.To == "" {
 			t.Errorf("range %+v", p.Range)
@@ -299,8 +308,9 @@ func TestALinkHoldsNoUserQueryOrFragmentAndKeepsThePath(t *testing.T) {
 
 // The record on disk holds the links as made: redaction does not break them, and report.md shows them.
 func TestALinkSurvivesTheWriterAndIsInTheReport(t *testing.T) {
-	r := AddLinks(linkRecord(t), linkQueries(), "http://127.0.0.1:3330", oneSources)
+	r := linkRecord(t)
 	r.RunID = "20261127T000000Z-links"
+	r = AddLinks(r, linkQueries(), "http://127.0.0.1:3330", oneSources)
 	w, err := NewWriter(t.TempDir(), r.RunID, "glsa_token_of_the_test")
 	if err != nil {
 		t.Fatal(err)
@@ -320,12 +330,13 @@ func TestALinkSurvivesTheWriterAndIsInTheReport(t *testing.T) {
 	}
 	decodePane(t, got.Explore, "http://127.0.0.1:3330")
 	decodePane(t, got.Traces, "http://127.0.0.1:3330")
+	decodePane(t, got.RunTraces, "http://127.0.0.1:3330")
 	report, err := os.ReadFile(filepath.Join(w.Dir(), "report.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for line := range strings.Lines(string(report)) {
-		if strings.HasPrefix(line, `- query store-p99{robotelos_store_operation="update"}: regression`) && strings.Contains(line, "[Explore]("+got.Explore+")") && strings.Contains(line, "[Traces]("+got.Traces+")") {
+		if strings.HasPrefix(line, `- query store-p99{robotelos_store_operation="update"}: regression`) && strings.Contains(line, "[Explore]("+got.Explore+")") && strings.Contains(line, "[Traces, time window]("+got.Traces+")") && strings.Contains(line, "[Traces, this run]("+got.RunTraces+")") {
 			return
 		}
 	}
@@ -422,4 +433,45 @@ func TestAConfirmedFailureKeepsWhatItsLinksNeed(t *testing.T) {
 			t.Errorf("%s: links %+v", res.Status, res.Links)
 		}
 	}
+}
+
+// The run-id link needs a run id the server accepts and a trace source: without one of them the
+// time-window link is all there is.
+func TestNoRunIDLinkWithoutAValidRunIDOrATraceSource(t *testing.T) {
+	update := opLabel + `"update"`
+	for _, c := range []struct {
+		name  string
+		runID string
+		src   Sources
+		set   QuerySet
+	}{
+		{"no Tempo datasource", "run-1.a", Sources{Listed: true, Prometheus: "prom-uid"}, linkQueries()},
+		{"two Tempo datasources", "run-1.a", Sources{Listed: true, Prometheus: "prom-uid", Tempo: []string{"a", "b"}}, linkQueries()},
+		{"datasources not listed", "run-1.a", Sources{}, linkQueries()},
+		{"an empty run id", "", oneSources, linkQueries()},
+		{"a run id the server ignores", `run" || true`, oneSources, linkQueries()},
+		{"a query without a trace block", "run-1.a", oneSources, withoutTraceBlock(linkQueries())},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := linkRecord(t)
+			r.RunID = c.runID
+			got := AddLinks(r, c.set, "http://127.0.0.1:3330", c.src)
+			for _, q := range got.Queries {
+				if q.Links != nil && q.Links.RunTraces != "" {
+					t.Errorf("%s{%s}: run link %q", q.Query, q.Series, q.Links.RunTraces)
+				}
+			}
+			if res := result(t, got, "store-p99", update); c.src.Prometheus != "" && (res.Links == nil || res.Links.Explore == "") {
+				t.Errorf("the time-window links are gone: %+v", res.Links)
+			}
+		})
+	}
+}
+
+func withoutTraceBlock(set QuerySet) QuerySet {
+	set.Queries = slices.Clone(set.Queries)
+	for i := range set.Queries {
+		set.Queries[i].Trace = nil
+	}
+	return set
 }

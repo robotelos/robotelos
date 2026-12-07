@@ -204,7 +204,7 @@ A `pgx.QueryTracer` of our own (`runtime/internal/obs`) makes a span per stateme
 
 One trace follows a user's action across processes and the queue.
 
-- **Propagation on the wire.** A request carries W3C `traceparent` and `tracestate`. HTTP and gRPC use their headers (otelhttp and otelgrpc handle it). WebSocket and SSE messages carry them in the envelope (`trace` field in the request, optional). The client sets them from the caller's context.
+- **Propagation on the wire.** A request carries W3C `traceparent` and `tracestate`. HTTP and gRPC use their headers; the protocol server reads them itself (it has no otelhttp or otelgrpc; the Control API and the fleet clients use them). WebSocket and SSE messages carry them in the envelope (`trace` field in the request, optional). The client sets them from the caller's context.
 - **Server spans.** `robotelos.request <op>` (kind SERVER) per request, with `robotelos.op`, `robotelos.command.type`, `robotelos.conversation.id`, `robotelos.participant.id`, `robotelos.disposition`. Children: `robotelos.store.update` (with `db.system.name=postgresql`, `robotelos.lock.wait_ms`) and `robotelos.auth`.
 - **The queue breaks the call stack.** An agent turn runs later, in another goroutine or process. The turn row stores the originating `traceparent`; the worker starts `robotelos.turn` (kind CONSUMER) as a **new trace linked** to the command span (a span link, not a parent), so a slow command does not make the turn look slow. Children: `invoke_agent <agent id>` (the agent port call, with the GenAI attributes `gen_ai.operation.name`, `gen_ai.agent.id`, `gen_ai.agent.name`, `gen_ai.agent.version`), `robotelos.commit`. When the engine runs tools and model calls it adds `execute_tool` and `chat` spans in the same convention; message and argument content stays off by default and will need an explicit switch.
 - **Approvals.** `robotelos.approval.raise` and `robotelos.approval.answer` are linked, so the wait for a human is visible as the gap between two linked traces.
@@ -223,7 +223,7 @@ One trace follows a user's action across processes and the queue.
 
 `service.name` per process (`robotelos-gateway`, later `robotelos-engine`, `robotelos-control`), `service.version` (build info), `service.instance.id` (random per start, matches the server's worker id), plus `deployment.environment.name` from `OTEL_RESOURCE_ATTRIBUTES`.
 
-A stress or load run names itself the same way, on a stack that the run starts:
+A stress or load run tags its request spans with the run id as the span attribute `robotelos.load.run.id`: the load tool sends it as the W3C baggage member of the same name (the only baggage member the protocol accepts), and the server sets it on `robotelos.request <op>` only. It is no metric attribute and no log field. A run can also name itself as a resource, on a stack that the run starts:
 `OTEL_RESOURCE_ATTRIBUTES=robotelos.load.run.id=<id>` on every process (no code of ours; `robotelos.run.id` is the engine's run and
 means something else). It is a resource attribute, never a metric attribute. In Prometheus, resource attributes appear only on
 `target_info` (beyond what becomes `job` and `instance`): join on those to select a run's series.

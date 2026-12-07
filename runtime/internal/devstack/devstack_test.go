@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
@@ -53,41 +52,6 @@ func TestStateRefusesNonHexPasswords(t *testing.T) {
 	}
 }
 
-func TestTokensFileIsAcceptedByTheGateway(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gateway-tokens.json")
-	token := strings.Repeat("a1", 16)
-	if err := writeSecret(path, tokensDocument(token)); err != nil {
-		t.Fatal(err)
-	}
-	tokens, err := gateway.LoadTokens(path)
-	if err != nil {
-		t.Fatalf("the gateway must accept the token file it is given: %v", err)
-	}
-	p, ok := tokens[token]
-	if !ok || p.ID != devPrincipalID || p.Account != devAccount {
-		t.Fatalf("principal: %+v ok=%v", p, ok)
-	}
-}
-
-func TestRoleStatementsCreateLoginRolesInTheGroups(t *testing.T) {
-	st := State{PostgresPassword: "aa", AppPassword: "bb", WorkerPassword: "cc", Token: "dd"}
-	stmts := strings.Join(roleStatements(st), "\n")
-	for _, want := range []string{
-		"CREATE ROLE robotelos_dev_app",
-		"NOBYPASSRLS PASSWORD 'bb'",
-		"GRANT robotelos_app TO robotelos_dev_app",
-		"CREATE ROLE robotelos_dev_worker",
-		"GRANT robotelos_worker TO robotelos_dev_worker",
-	} {
-		if !strings.Contains(stmts, want) {
-			t.Fatalf("role setup lacks %q:\n%s", want, stmts)
-		}
-	}
-	if strings.Contains(stmts, "SUPERUSER") && !strings.Contains(stmts, "NOSUPERUSER") {
-		t.Fatal("the gateway role must never be a superuser")
-	}
-}
-
 func TestDockerRunPublishesOnLoopbackWithPersistentVolume(t *testing.T) {
 	o := Options{StateDir: "/state/dev"}.withDefaults()
 	args := strings.Join(dockerRunArgs(o), " ")
@@ -116,24 +80,6 @@ func TestParsePublishedPort(t *testing.T) {
 	}
 	if _, err := parsePublishedPort("nonsense"); err == nil {
 		t.Fatal("garbage must be an error")
-	}
-}
-
-func TestGatewayConfigComesFromItsOwnLoader(t *testing.T) {
-	o := Options{StateDir: t.TempDir()}.withDefaults()
-	st := State{PostgresPassword: "aa", AppPassword: "bb", WorkerPassword: "cc", Token: "dd"}
-	cfg, err := gatewayConfig(o, st)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(cfg.DatabaseURL, "robotelos_dev_app:bb@127.0.0.1:5433") {
-		t.Fatalf("application URL: %s", cfg.DatabaseURL)
-	}
-	if !strings.Contains(cfg.WorkerDatabaseURL, "robotelos_dev_worker:cc@") {
-		t.Fatalf("worker URL: %s", cfg.WorkerDatabaseURL)
-	}
-	if cfg.HTTPAddr != "127.0.0.1:8787" || cfg.GRPCAddr != "127.0.0.1:8788" || cfg.TokensFile != o.tokensFile() {
-		t.Fatalf("addresses: %+v", cfg)
 	}
 }
 
@@ -170,33 +116,6 @@ func TestDefaultStateDirSitsNextToTheConfig(t *testing.T) {
 	}
 }
 
-// The local stack is the development mode: the gateway serves the mock agent unless the person
-// asks for the goal agent and gives its models, as the deployed gateway would need them.
-func TestTheLocalGatewayServesTheMockAgentUnlessAskedOtherwise(t *testing.T) {
-	o := Options{StateDir: t.TempDir()}.withDefaults()
-	st := State{PostgresPassword: "aa", AppPassword: "bb", WorkerPassword: "cc", Token: "dd"}
-	t.Cleanup(func() { lookupEnv = os.Getenv })
-
-	lookupEnv = func(string) string { return "" }
-	cfg, err := gatewayConfig(o, st)
-	if err != nil || cfg.Agent != gateway.AgentMock {
-		t.Fatalf("by default the development stack serves the mock: %q %v", cfg.Agent, err)
-	}
-
-	lookupEnv = func(k string) string {
-		return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434", "ROBOTELOS_MODELS_INTERPRETER": "qwen3:8b", "ROBOTELOS_MODELS_NARRATOR": "qwen3:8b"}[k]
-	}
-	cfg, err = gatewayConfig(o, st)
-	if err != nil || cfg.Agent != gateway.AgentGoal || cfg.Models.Interpreter.Name != "qwen3:8b" {
-		t.Fatalf("the goal agent with its models: %+v %v", cfg, err)
-	}
-
-	lookupEnv = func(k string) string { return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal"}[k] }
-	if _, err := gatewayConfig(o, st); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_MODELS_OLLAMA_URL") {
-		t.Fatalf("the goal agent without models must be refused by name, not answered with the mock: %v", err)
-	}
-}
-
 func TestTheStackKnowsAliceAndBobAsSeparateAccounts(t *testing.T) {
 	token := strings.Repeat("a1", 16)
 	users := devUsers(token)
@@ -217,10 +136,17 @@ func TestTheStackKnowsAliceAndBobAsSeparateAccounts(t *testing.T) {
 	if err := writeSecret(path, tokensDocument(token)); err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := gateway.LoadTokens(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var doc struct {
+		Tokens map[string]struct{ ID, Account string } `json:"tokens"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	tokens := doc.Tokens
 	a, b := tokens[users[0].Token], tokens[users[1].Token]
 	if a.Account == "" || a.Account == b.Account || a.ID == b.ID {
 		t.Fatalf("Alice %+v and Bob %+v must not share an account or a participant", a, b)
@@ -238,32 +164,5 @@ func TestUsersFileHoldsTheTokensForTheConsole(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Token != devUsers(token)[0].Token {
 		t.Fatalf("users file: %+v", got)
-	}
-}
-
-// The local stack serves the inspection, so a run of the evaluation against it can judge the
-// criteria about the state of the system (slice S1a).
-func TestTheLocalGatewayServesTheInspection(t *testing.T) {
-	o := Options{StateDir: t.TempDir()}.withDefaults()
-	st := State{PostgresPassword: "aa", AppPassword: "bb", WorkerPassword: "cc", Token: "dd"}
-	cfg, err := gatewayConfig(o, st)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.Inspect {
-		t.Fatal("the local gateway must serve the inspection")
-	}
-}
-
-// The local stack states its target: the local environment, with simulated effects (B5a).
-func TestTheLocalGatewayStatesItsTarget(t *testing.T) {
-	o := Options{StateDir: t.TempDir()}.withDefaults()
-	st := State{PostgresPassword: "aa", AppPassword: "bb", WorkerPassword: "cc", Token: "dd"}
-	cfg, err := gatewayConfig(o, st)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Environment != "local" || cfg.EffectsMode != "sandbox" {
-		t.Fatalf("got environment %q, effects %q; want local, sandbox", cfg.Environment, cfg.EffectsMode)
 	}
 }

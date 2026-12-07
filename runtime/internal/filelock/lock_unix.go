@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package trials
+package filelock
 
 import (
 	"errors"
@@ -16,7 +16,7 @@ import (
 func lockFile(f *os.File) error {
 	err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 	if errors.Is(err, unix.EWOULDBLOCK) {
-		return errHeld
+		return ErrHeld
 	}
 	if err != nil {
 		return fmt.Errorf("lock file: %w", err)

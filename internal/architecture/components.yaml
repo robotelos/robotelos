@@ -109,11 +109,15 @@ components:
       - runtime/cmd/robotelos
       - runtime/cmd/robotelos-e2e
       - cmd/robotelos
-    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-filelock, rt-shared]
   - name: rt-evalkit
     paths:
       - runtime/internal/evalkit
-    mayImport: [api, protocol, rt-dataplane]
+    mayImport: [api, protocol, rt-dataplane, rt-filelock]
+  - name: rt-filelock
+    paths:
+      - runtime/internal/filelock
+    mayImport: []
   - name: rt-mcp
     paths:
       - runtime/internal/mcpapi
@@ -173,7 +177,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-cli
     to: internal/version
-    reason: cmd/robotelos and runtime/app/cli/versioncmd.go report the build stamp
+    reason: cmd/robotelos, runtime/app/cli/versioncmd.go and runtime/internal/devstack (the supervisor checks the version of the binaries it starts) use the build stamp
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version

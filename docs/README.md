@@ -119,7 +119,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
-| [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; findings 1 to 4 and the model note approved 2026-12-06, four items pending) and turn detection (V3c, Proposed) | Proposed | no |
+| [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; accepted by the owner 2026-12-06 and 2026-12-07) and turn detection (V3c, Proposed) | V3b Accepted, V3c Proposed | no |
 | [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 

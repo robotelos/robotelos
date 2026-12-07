@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/migrate"
 )
 
 // outputUsage is the help text of the -o flag shared by the list and status commands.
@@ -39,29 +38,6 @@ func writeJSON(w io.Writer, v any) error {
 	}
 	_, err = fmt.Fprintln(w, string(raw))
 	return err
-}
-
-// migrateStatusJSON is the JSON form of "robotelos db migrate status".
-type migrateStatusJSON struct {
-	Entries []migrateEntryJSON `json:"entries"`
-	Orphans []string           `json:"orphans"`
-}
-
-type migrateEntryJSON struct {
-	Version string `json:"version"`
-	File    string `json:"file"`
-	State   string `json:"state"`
-}
-
-// writeMigrateStatusJSON writes the migration report as JSON. Orphans is always a list, never null,
-// so that scripts can iterate it without a special case.
-func writeMigrateStatusJSON(w io.Writer, report migrate.Report) error {
-	out := migrateStatusJSON{Entries: []migrateEntryJSON{}, Orphans: []string{}}
-	for _, e := range report.Entries {
-		out.Entries = append(out.Entries, migrateEntryJSON{Version: e.Version, File: e.Name, State: string(e.State)})
-	}
-	out.Orphans = append(out.Orphans, report.Orphans...)
-	return writeJSON(w, out)
 }
 
 // writeDevStatusJSON is the JSON form of "robotelos dev status".

@@ -24,7 +24,7 @@ A second, smaller exception was made on 2026-12-02: comments in two control-plan
 
 Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
 
-Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database of its own, or all to one when an installation keeps them together (the default of `robotelos db migrate up` is the engine's and the control plane's chains, in version order; `--dir` or `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list).
+Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database of its own, or all to one when an installation keeps them together (the default of `robotelos-migrate up` is the engine's and the control plane's chains, in version order; `--dir` or `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list).
 
 | Chain | Directory | Tests | Holds |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database o
 | Control plane | `db/control/migrations/` | `db/control/tests/` | identity and accounts, agents and versions, rollouts, promotions, fleets, outbox, audit, the control epoch |
 | Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins |
 
-A new migration goes in the chain whose tables it changes: `robotelos db migrate new <name> --dir db/control/migrations`. The control chain creates `robotelos_app` and its schema grant itself, so it applies to a database that holds no engine tables; a pgTAP run applies it alone to prove that.
+A new migration goes in the chain whose tables it changes: `robotelos-migrate new control <name>`. The control chain creates `robotelos_app` and its schema grant itself, so it applies to a database that holds no engine tables; a pgTAP run applies it alone to prove that.
 
 **Engine chain**
 
@@ -71,14 +71,14 @@ A new migration goes in the chain whose tables it changes: `robotelos db migrate
 The `robotelos` CLI (`runtime/cmd/robotelos`) runs them. Build it with `go build -o robotelos ./runtime/cmd/robotelos` or run it with `go run ./runtime/cmd/robotelos`.
 
 ```bash
-robotelos db migrate new create_employees --dir db/migrations   # empty file: <chain>/<UTC timestamp>_create_employees.sql
-robotelos db migrate status                 # each file: applied, pending or changed; recorded versions without a file
-robotelos db migrate up                     # apply what is pending; refuses if an applied file changed
-robotelos db migrate up --dry-run           # run the pending files in a transaction that is rolled back; nothing changes
-robotelos db migrate repair --status applied --yes 20261113120000   # record a migration that was done by hand; no SQL runs
+robotelos-migrate new engine create_employees  # empty file: <chain>/<UTC timestamp>_create_employees.sql
+robotelos-migrate status                 # each file: applied, pending or changed; recorded versions without a file
+robotelos-migrate up                     # apply what is pending; refuses if an applied file changed
+robotelos-migrate up --dry-run           # run the pending files in a transaction that is rolled back; nothing changes
+robotelos-migrate repair --status applied --yes 20261113120000   # record a migration that was done by hand; no SQL runs
 ```
 
-`up` and `status` read `ROBOTELOS_DATABASE_URL` from the environment, never from a flag, so the password stays out of the shell history. `--dir` (or `ROBOTELOS_MIGRATIONS_DIR`) selects another migrations directory. The `robotelos` CLI is the start of the operator tool: commands are grouped by resource (`db migrate`), and new groups are added beside it.
+`up` and `status` read `ROBOTELOS_DATABASE_URL` from the environment, never from a flag, so the password stays out of the shell history. `ROBOTELOS_MIGRATIONS_DIR` reads the chains from disk instead of the embedded copy. The `robotelos` CLI no longer has a migration command: `robotelos-migrate` is the tool, and `robotelos dev up` runs it.
 
 ## Why migrations only, and no `schemas/` directory
 
@@ -102,7 +102,7 @@ environment, moving forward only). It creates no control plane table and no fore
 fleet agent's activation adapter: fleets pull their releases, ADR 0013) adds releases and moves pointers; `robotelos_app` (admission, one account
 at a time) and `robotelos_engine` (the engine, across accounts) read.
 
-The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos db migrate up --dir db/data/migrations` (or `ROBOTELOS_MIGRATIONS_DIR`) applies it to the data database; the gateway's
+The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos-migrate up data` applies it to the data database; the gateway's
 schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).
 
 ## Roles and tenants
