@@ -1,6 +1,6 @@
 # Allowance admission: issue drafts (slice S9)
 
-> Status: PLAN | 2026-12-07 | Sixteen issue drafts for slice S9, derived from [allowance-admission-plan.md](allowance-admission-plan.md) and the Proposed [ADR 0042](../adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md). None is filed. Code facts were read in this worktree on 2026-12-07; nothing was run. Labels are taken from the repository's label list (`gh label list`, read 2026-12-07); no issue about allowances or usage limits was open or closed then (`gh issue list --state all --search usage`).
+> Status: PLAN | 2026-12-07 | Twenty issue drafts (16 to build S9, 17 to 20 added by the product review and gated by decisions) for slice S9, derived from [allowance-admission-plan.md](allowance-admission-plan.md) and the Proposed [ADR 0042](../adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md). None is filed. Code facts were read in this worktree on 2026-12-07; nothing was run. Labels are taken from the repository's label list (`gh label list`, read 2026-12-07); no issue about allowances or usage limits was open or closed then (`gh issue list --state all --search usage`).
 
 Each draft follows the repository's issue shape (`.claude/skills/issue-writing`): the value first, one outcome, acceptance someone else can run, at least one negative case, dependencies and size stated. A draft names a mechanism only where ADR 0042 decides it; the plan's design is a suggestion the builder may change with a reason. The "Plan tasks" line points at the task table of the plan, section 4.
 
@@ -35,6 +35,10 @@ Implement in the order of the numbers. Each issue ships on its own; nothing refu
 | 14 | voice: a voice call that the allowance cannot cover does not start | M | 3, 5, 8, 11 |
 | 15 | voice: a call whose next lease cannot be taken ends after a spoken notice | M | 14, 2 |
 | 16 | ui: the Usage page, the CLI and the chat say what a blocking allowance promises and why a turn was refused | S | 4, 10 |
+| 17 | usage: owners are warned at 80 % and 100 % of an allowance or a member budget *(decision-gated: Q23)* | M | 7 |
+| 18 | usage: the person refused by a suspension or a member budget is told why *(S6 gap)* | S | 16 |
+| 19 | usage: a member budget blocks on an account that has no entitlement *(review gap 8)* | S | none |
+| 20 | billing: the account lifecycle decisions are taken: trial, unpaid invoice, closure *(decision only, Q24 to Q26)* | S | 1 |
 
 ## Dependency graph
 
@@ -55,7 +59,7 @@ An arrow reads "is needed by".
 14 ──> 15
 ```
 
-Issues 1 and 3 can start at once; issue 9 can start once 2 is closed and run beside 4 to 8. Issue 3 depends only on slice S8 and is worth shipping even if S9 stops: it fixes the S8 gap "a crashed gateway loses its running calls".
+Issues 17 to 20 come from the product review: 17 needs Q23 answered, 18 follows 16, 19 is independent, 20 produces decisions and an ADR note, no code. Issues 1 and 3 can start at once; issue 9 can start once 2 is closed and run beside 4 to 8. Issue 3 depends only on slice S8 and is worth shipping even if S9 stops: it fixes the S8 gap "a crashed gateway loses its running calls".
 
 ---
 
@@ -610,3 +614,67 @@ Vitest of the usage view model for `block` and `bill_overage`; a component test 
 - [ ] *(review, negative)* A refusal with `scope=account` shown to a member or an end customer contains no reset time, no plan name and no feature name (component test).
 
 Related: issues 4 and 10.
+
+## 17. usage: owners are warned at 80 % and 100 % of an allowance or a member budget
+
+**Labels:** enhancement, usage, notifications · **Size:** M · **Depends on:** 7 · **Decision first:** Q23 (thresholds, channel, who) · **Plan tasks:** to be added when Q23 is answered (plan O12)
+
+### In plain words
+
+An owner learns that the allowance is used up when the work stops. After this issue the owners and maintainers of an account, and the platform operator for a fleet-wide view, are warned once at 80 % and once at 100 % of a feature's allowance and of a member's budget, before enforcement of `block` is switched on.
+
+### Detail
+
+- Thresholds and the channel are Q23's answer; the recommended default is 80 % and 100 %, in the console and by e-mail to owners.
+- OpenMeter has balance-threshold events in its source; their delivery needs a webhook service that the pinned stack does not run (UNVERIFIED for delivery). The alternative is that the usage worker compares the published balance with the thresholds, which needs no webhook and is the recommended first step.
+- A warning is sent once per threshold and period (a reset re-arms it). It names the feature and the reset time; it is shown only to roles that may see the account's commercial state (plan section 2.19).
+- Out of scope: warnings to the tenant's end customers (the tenant's own system, plan section 9).
+
+### Tests to write first
+
+Worker test with a fake meter: crossing 80 % sends one warning, crossing it again in the same period sends none, a reset re-arms it, 100 % sends the second.
+
+### Acceptance
+
+- [ ] Given a balance that crosses 80 %, when the worker runs twice, then exactly one warning exists.
+- [ ] *(negative)* A member sees no warning of the account's allowance; a customers-workspace end customer sees none.
+- [ ] *(negative)* An account on `bill_overage` without a block still gets the 100 % notice and nothing is refused.
+
+## 18. usage: the person refused by a suspension or a member budget is told why
+
+**Labels:** enhancement, usage, ui · **Size:** S · **Depends on:** 16
+
+### In plain words
+
+The hard stop of S6 refuses a model call when the account is suspended or a member used up the budget. The refused person sees a generic failure. After this issue they see a short reason by code (`suspended`, `member_budget`), in their language, with no commercial detail they may not see (plan section 2.19).
+
+### Acceptance
+
+- [ ] A refused call by a member whose budget is used up shows the member-budget sentence in en and de.
+- [ ] *(negative)* A suspended account shows a member only "the account is paused", never the reason an administrator gave.
+
+## 19. usage: a member budget blocks on an account that has no entitlement
+
+**Labels:** bug, usage · **Size:** S · **Depends on:** none
+
+### In plain words
+
+Member budgets run over the account entitlement's period. An account with no entitlement reads as "no usage", so a budget set on it can never block. After this issue the period of the budget falls back to the calendar month in UTC when the account has no entitlement, and a test says so.
+
+### Acceptance
+
+- [ ] Given an account without entitlement and a member with a budget of 100 credits who used 150 this month, the member is in the blocked set.
+- [ ] *(negative)* A member under the budget is not blocked; a month boundary resets the count.
+
+## 20. billing: the account lifecycle decisions are taken: trial, unpaid invoice, closure
+
+**Labels:** documentation, billing · **Size:** S · **Depends on:** 1 · **Decisions:** Q24, Q25, Q26
+
+### In plain words
+
+Nothing says what happens at the end of a trial, when an invoice stays unpaid, or when an account is closed. After this issue the owner has decided each, and the usage plan section 9 holds the result. No code.
+
+### Acceptance
+
+- [ ] Q24 to Q26 each have an answer with a date and an owner in the usage plan; ADR 0042 names the resulting behaviour of a cancelled account (O7).
+- [ ] *(negative)* No suspension for an unpaid invoice happens without an administrator's confirmation, as the recommendation of Q25 says.

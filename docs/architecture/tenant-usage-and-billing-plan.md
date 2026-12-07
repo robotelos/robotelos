@@ -88,7 +88,7 @@ Each slice ships as one or more small pull requests, one per milestone. A slice 
 | S6 | Hold table and pre-call check in the data plane fed from the control plane (it never reads OpenMeter, ADR 0041 point 2); suspended enforcement. | How the data plane learns a limit without reading the control database (a fleet snapshot field?). Accepted overshoot. |
 | S7 | Column mapping from FOCUS `columns.json`; CSV writer; `focus-validator` in CI only. | The unverified points of design 8 item 6. |
 | S8 | Voice usage rows written by the voice gateway; a `voice_minutes` meter. | Where a call's minutes are final; whether the voice module can reach `usagestore`. |
-| S9 | The tasks A0.1 to A9.5 of [allowance-admission-plan.md](allowance-admission-plan.md), in the order of its issue drafts. | ADR 0042 open points 1 to 5 and O6 to O13 of the S9 plan; U11 (whether included credits are invoiced) before any `block` or `bill_overage` plan is sold; Q19 and Q22. |
+| S9 + review follow-ups | Issue drafts 17 to 20 of [allowance-admission-issues.md](allowance-admission-issues.md) (warnings Q23, refusal reasons for the refused person, member budget without entitlement, lifecycle decisions Q24 to Q26), after the tasks A0.1 to A9.5 of [allowance-admission-plan.md](allowance-admission-plan.md), in the order of its issue drafts. | ADR 0042 open points 1 to 5 and O6 to O13 of the S9 plan; U11 (whether included credits are invoiced) before any `block` or `bill_overage` plan is sold; Q19 and Q22. |
 
 ## 3. Task list for slice S1
 
