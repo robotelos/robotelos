@@ -211,6 +211,12 @@ func (s *Service) breakdown(ctx context.Context, accountID string, heal bool) ([
 		}
 	}
 	v, err := read(ctx, CustomerKey(accountID), FeatureCredits)
+	if heal && (errors.Is(err, ErrNotFound) || (err == nil && v.PeriodStart.IsZero())) {
+		// The account has no entitlement and none can be made (a plan manages it and it is gone). A budget needs no entitlement:
+		// it counts the calendar month in UTC, so that a member who used up the budget is still stopped.
+		now := time.Now().UTC()
+		return s.breakdownSince(ctx, accountID, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
+	}
 	if errors.Is(err, ErrNotFound) || (err == nil && v.PeriodStart.IsZero()) {
 		return nil, nil
 	}

@@ -21,7 +21,7 @@ Implement in the order of the numbers. Each issue ships on its own; nothing refu
 |---|---|---|---|
 | 1 | metering: the pinned OpenMeter's hard limit, balance lag and reset are measured | M | none |
 | 2 | docs: ADR 0042 is accepted with the buffer, bound, fleet split and wording decided | S | 1 |
-| 3 | voice: a voice call records its minutes per segment, so a crash loses at most one segment | M | none |
+| 3 | voice: a voice call records its minutes per segment, so a crash loses at most one segment **[gateway built; pgTAP and integration checks not run]** | M | none |
 | 4 | billing: a plan says per feature whether it blocks or bills overage at zero, and how large its buffer is | M | 2 |
 | 5 | billing: a plan grants voice minutes | M | 4 |
 | 6 | usage: a platform administrator can override an account's exhaustion behaviour and buffer | M | 4 |
@@ -37,7 +37,7 @@ Implement in the order of the numbers. Each issue ships on its own; nothing refu
 | 16 | ui: the Usage page, the CLI and the chat say what a blocking allowance promises and why a turn was refused | S | 4, 10 |
 | 17 | usage: owners are warned at 80 % and 100 % of an allowance or a member budget *(decision-gated: Q23)* | M | 7 |
 | 18 | usage: the person refused by a suspension or a member budget is told why *(S6 gap)* | S | 16 |
-| 19 | usage: a member budget blocks on an account that has no entitlement *(review gap 8)* | S | none |
+| 19 | usage: a member budget blocks on an account that has no entitlement *(review gap 8)* **[built]** | S | none |
 | 20 | billing: the account lifecycle decisions are taken: trial, unpaid invoice, closure *(decision only, Q24 to Q26)* | S | 1 |
 
 ## Dependency graph
@@ -654,6 +654,8 @@ The hard stop of S6 refuses a model call when the account is suspended or a memb
 - [ ] *(negative)* A suspended account shows a member only "the account is paused", never the reason an administrator gave.
 
 ## 19. usage: a member budget blocks on an account that has no entitlement
+
+> **Status: built** (test `TestAMemberBudgetBlocksOnAnAccountWithoutAnEntitlementOverTheCalendarMonth`, `usage/members.go` `breakdown`). Only the worker's path falls back to the calendar month; the page that lists budgets still reads a missing entitlement as no usage.
 
 **Labels:** bug, usage · **Size:** S · **Depends on:** none
 

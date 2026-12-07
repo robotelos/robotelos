@@ -6,9 +6,12 @@
 package usage_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering"
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/protocol/usage"
 	cpusage "github.com/robotelos/robotelos/runtime/internal/controlplane/usage"
 )
@@ -244,5 +247,40 @@ func TestAMemberBudgetStillBlocksAfterTheEntitlementWasDropped(t *testing.T) {
 	f.meter.DropEntitlement(cpusage.CustomerKey(f.tn.Account.ID))
 	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 50, 0); err != nil {
 		t.Fatalf("an allowance can be set after the entitlement was dropped: %v", err)
+	}
+}
+
+// noEntitlementMeter is a meter whose account has no credit entitlement that the platform could make: a plan manages it and it is not there.
+type noEntitlementMeter struct{ *meteringtest.Meter }
+
+func (noEntitlementMeter) Value(context.Context, string, string) (metering.Value, error) {
+	return metering.Value{}, metering.ErrNotFound
+}
+
+func (noEntitlementMeter) EnsureEntitlement(context.Context, string, string) error {
+	return metering.ErrManagedByPlan
+}
+
+// A member budget needs no entitlement: without one, the budget counts the calendar month in UTC (issue 19).
+func TestAMemberBudgetBlocksOnAnAccountWithoutAnEntitlementOverTheCalendarMonth(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	svc, err := cpusage.NewService(f.s.Env.App, f.s.Env.Control, noEntitlementMeter{f.meter}, func(id string) bool { return id == f.admin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	over, under := f.tn.Developer.UserID, f.tn.Owner.UserID
+	for member, budget := range map[string]int64{over: 100, under: 1000} {
+		f.s.Env.Exec(`INSERT INTO usage_member_budgets (account_id, member_id, credits) VALUES ($1, $2, $3)`, f.tn.Account.ID, member, budget)
+	}
+	f.spend(t, "e1", "live", over, 150)
+	f.spend(t, "e2", "live", under, 150)
+	got, err := svc.Limits(ctx)
+	if l, ok := limitOf(got, f.tn.Account.ID); err != nil || !ok || !slices.Equal(l.BlockedMembers, []string{over}) {
+		t.Fatalf("limits = %+v, %v; only the member over the budget is blocked", got, err)
+	}
+	if l, _ := limitOf(got, f.tn.Account.ID); l.MembersUnknown {
+		t.Fatal("the members are known: the meter answered")
 	}
 }

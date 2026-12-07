@@ -404,7 +404,7 @@ Issue drafts 17 to 20. None blocks M0 to M9. Each row is a task for the owner or
 |---|---|---|---|---|---|---|---|
 | A10.1 | Owners are warned once per period at 80 % and 100 % of a feature's allowance and of a member budget; the usage worker compares the published balance with the thresholds; a reset re-arms them. | `runtime/internal/controlplane/usage/worker/`, `runtime/internal/controlplane/usage/` | Worker test with a fake meter: one warning per crossing | A member and an end customer see no account warning | `go test ./runtime/internal/controlplane/usage/...` | M | Q23, A2.x |
 | A10.2 | The person refused by `suspended` or `member_budget` sees a coded reason in their language and no commercial detail. | `ui/app/workspace/[account]/chat/`, `ui/public/locales/{en,de}/common.json`, `runtime/app/cli/` | Component test of the refusal outcome | No admin reason is shown to a member | `pnpm --dir ui test` | S | A9.2 |
-| A10.3 | A member budget blocks on an account with no entitlement (calendar month, UTC). | `runtime/internal/controlplane/usage/members.go` | Test: no entitlement, 150 used of 100 | Month boundary resets the count | `go test ./runtime/internal/controlplane/usage/...` | S | none |
+| A10.3 | **Built.** A member budget blocks on an account with no entitlement (calendar month, UTC). | `runtime/internal/controlplane/usage/members.go` | Test: no entitlement, 150 used of 100 | Month boundary resets the count | `go test ./runtime/internal/controlplane/usage/...` | S | none |
 | A10.4 | Q24 to Q26 are decided and written into section 9 of the usage plan and ADR 0042 (O7). | `docs/` | none | Each has an answer, a date and an owner | `GOWORK=off go test -count=1 ./internal/architecture` | S | A0.1 |
 
 ## 5. Coverage and edge-case matrix
