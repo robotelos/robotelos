@@ -20,6 +20,7 @@ export interface ApiUsageReport {
   canManageBudgets?: boolean;
   byEnvironment?: ApiSplitRow[];
   byFleet?: ApiSplitRow[];
+  voiceMinutes?: number;
 }
 
 export interface ApiSplitRow {
@@ -59,6 +60,8 @@ export interface UsageView {
   /** The credits used this period by environment and by fleet, largest first. An environment that was not reported is `unknown`. */
   byEnvironment: SplitView[];
   byFleet: SplitView[];
+  /** The length of the voice calls finished this period, in minutes. A voice call is not credits. */
+  voiceMinutes: number;
   /** The budgets of the workspace's members, the most used first; empty for a workspace without budgets. */
   budgets: BudgetView[];
   /** True when the caller may set and clear budgets (owners of a workspace for members). */
@@ -171,6 +174,7 @@ export function toUsageView(report: ApiUsageReport): UsageView {
     breakdown: toBreakdown(report.breakdown, used),
     byEnvironment: toSplit(report.byEnvironment, used),
     byFleet: toSplit(report.byFleet, used),
+    voiceMinutes: Math.max(0, report.voiceMinutes ?? 0),
     budgets: toBudgets(report.memberBudgets),
     canManageBudgets: report.canManageBudgets ?? false,
   };
@@ -190,6 +194,10 @@ export function formatDate(iso: string, language: string): string {
 }
 
 /** Credits for display: whole numbers with the thousands separated for the language. */
+export function formatMinutes(value: number, language: string): string {
+  return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value);
+}
+
 export function formatCredits(value: number, language: string): string {
   return new Intl.NumberFormat(language, { maximumFractionDigits: 0 }).format(Math.round(value));
 }

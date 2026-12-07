@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatCredits, formatDate, toBreakdown, toBudgets, toSplit, toUsageView } from './usage-wire';
+import { formatCredits, formatDate, formatMinutes, toBreakdown, toBudgets, toSplit, toUsageView } from './usage-wire';
 
 describe('toUsageView', () => {
   it('says provisioning before anything else, with no figures to trust', () => {
@@ -140,6 +140,14 @@ describe('toSplit', () => {
   it('adds up rows of one name and has no share without usage', () => {
     expect(toSplit([{ name: 'prod', credits: 1 }, { name: 'prod', credits: 2 }], 0)).toEqual([{ name: 'prod', credits: 3, percent: 0 }]);
     expect(toSplit(undefined, 10)).toEqual([]);
+  });
+
+  it('reports the voice minutes, never negative, and formats them with one decimal', () => {
+    expect(toUsageView({ usedCredits: 1, voiceMinutes: 12.5 }).voiceMinutes).toBe(12.5);
+    expect(toUsageView({ usedCredits: 1 }).voiceMinutes).toBe(0);
+    expect(toUsageView({ usedCredits: 1, voiceMinutes: -3 }).voiceMinutes).toBe(0);
+    expect(formatMinutes(12.54, 'en')).toBe('12.5');
+    expect(formatMinutes(1234.5, 'de')).toBe('1.234,5');
   });
 
   it('reaches the view of the report', () => {

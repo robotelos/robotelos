@@ -99,6 +99,8 @@ type UsageReport struct {
 	// fleet the calls ran in, largest first.
 	ByEnvironment []*UsageSplitRow `protobuf:"bytes,14,rep,name=by_environment,json=byEnvironment,proto3" json:"by_environment,omitempty"`
 	ByFleet       []*UsageSplitRow `protobuf:"bytes,15,rep,name=by_fleet,json=byFleet,proto3" json:"by_fleet,omitempty"`
+	// voice_minutes is the length of the voice calls finished this period. A voice call is not credits.
+	VoiceMinutes  float64 `protobuf:"fixed64,16,opt,name=voice_minutes,json=voiceMinutes,proto3" json:"voice_minutes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -236,6 +238,13 @@ func (x *UsageReport) GetByFleet() []*UsageSplitRow {
 		return x.ByFleet
 	}
 	return nil
+}
+
+func (x *UsageReport) GetVoiceMinutes() float64 {
+	if x != nil {
+		return x.VoiceMinutes
+	}
+	return 0
 }
 
 type UsageSplitRow struct {
@@ -912,7 +921,7 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"%robotelos/controlplane/v1/usage.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"9\n" +
 	"\x0fGetUsageRequest\x12&\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xd8\x05\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xfd\x05\n" +
 	"\vUsageReport\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1c\n" +
@@ -931,7 +940,8 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\x0emember_budgets\x18\f \x03(\v2'.robotelos.controlplane.v1.MemberBudgetR\rmemberBudgets\x12,\n" +
 	"\x12can_manage_budgets\x18\r \x01(\bR\x10canManageBudgets\x12O\n" +
 	"\x0eby_environment\x18\x0e \x03(\v2(.robotelos.controlplane.v1.UsageSplitRowR\rbyEnvironment\x12C\n" +
-	"\bby_fleet\x18\x0f \x03(\v2(.robotelos.controlplane.v1.UsageSplitRowR\abyFleet\"=\n" +
+	"\bby_fleet\x18\x0f \x03(\v2(.robotelos.controlplane.v1.UsageSplitRowR\abyFleet\x12#\n" +
+	"\rvoice_minutes\x18\x10 \x01(\x01R\fvoiceMinutes\"=\n" +
 	"\rUsageSplitRow\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acredits\x18\x02 \x01(\x01R\acredits\"\xf7\x01\n" +

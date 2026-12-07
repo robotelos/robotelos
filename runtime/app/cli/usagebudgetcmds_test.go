@@ -102,6 +102,25 @@ func TestUsageBudgetUsageErrorsFailBeforeAnyCall(t *testing.T) {
 	}
 }
 
+func TestUsageShowNamesTheVoiceMinutesOnlyWhenThereAreSome(t *testing.T) {
+	for _, tc := range []struct {
+		minutes float64
+		want    string
+	}{{12.5, "voice      12.5 minutes"}, {0, ""}} {
+		f := &fakeUsageClient{report: &controlplanev1.UsageReport{AccountId: "acct-1", UsedCredits: 5, VoiceMinutes: tc.minutes}}
+		out, err := runInvocation(t, platformClients{Usage: f}, "get", "usage", "--account", "acct-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.want != "" && !strings.Contains(out, tc.want) {
+			t.Errorf("output lacks %q:\n%s", tc.want, out)
+		}
+		if tc.want == "" && strings.Contains(out, "voice") {
+			t.Errorf("an account without voice calls shows a voice line:\n%s", out)
+		}
+	}
+}
+
 func TestUsageShowListsCreditsByEnvironmentAndFleet(t *testing.T) {
 	f := &fakeUsageClient{report: &controlplanev1.UsageReport{
 		AccountId: "acct-1", UsedCredits: 57,

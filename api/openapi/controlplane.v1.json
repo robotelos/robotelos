@@ -12243,6 +12243,11 @@
             "items": {
               "$ref": "#/components/schemas/v1UsageSplitRow"
             }
+          },
+          "voiceMinutes": {
+            "type": "number",
+            "format": "double",
+            "description": "voice_minutes is the length of the voice calls finished this period. A voice call is not credits."
           }
         }
       },

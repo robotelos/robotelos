@@ -89,6 +89,8 @@ message UsageReport {
   // fleet the calls ran in, largest first.
   repeated UsageSplitRow by_environment = 14;
   repeated UsageSplitRow by_fleet = 15;
+  // voice_minutes is the length of the voice calls finished this period. A voice call is not credits.
+  double voice_minutes = 16;
 }
 
 message UsageSplitRow {

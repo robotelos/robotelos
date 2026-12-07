@@ -327,6 +327,8 @@
     "renews": "Erneuert sich am {{date}}",
     "breakdown": "Wofür die Credits verbraucht wurden",
     "split": "Wo die Credits liefen",
+    "voice": "Sprachanrufe",
+    "voiceMinutes": "{{minutes}} Minuten in diesem Zeitraum",
     "environment": "Umgebung",
     "fleet": "Flotte",
     "environments": { "dev": "dev", "stg": "stg", "prod": "prod", "unknown": "Nicht gemeldet" },

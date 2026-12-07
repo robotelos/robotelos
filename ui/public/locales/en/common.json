@@ -327,6 +327,8 @@
     "renews": "Renews on {{date}}",
     "breakdown": "Where the credits went",
     "split": "Where the credits ran",
+    "voice": "Voice calls",
+    "voiceMinutes": "{{minutes}} minutes this period",
     "environment": "Environment",
     "fleet": "Fleet",
     "environments": { "dev": "dev", "stg": "stg", "prod": "prod", "unknown": "Not reported" },

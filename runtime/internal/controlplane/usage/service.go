@@ -56,6 +56,8 @@ type Report struct {
 	// ByEnvironment and ByFleet are the credits used this period by the environment and by the fleet the calls ran in, largest
 	// first. An environment the row did not state is "unknown".
 	ByEnvironment, ByFleet []SplitRow
+	// VoiceMinutes is the length of the voice calls finished this period. A voice call is not rated into credits.
+	VoiceMinutes float64
 	// MemberBudgets are the budgets of the members of a workspace for members, with what each has used; empty without budgets.
 	MemberBudgets []MemberBudget
 	// CanManageBudgets is true when the caller may set and clear budgets: it holds usage.manage and the workspace is for members.
@@ -126,6 +128,9 @@ func (s *Service) GetUsage(ctx context.Context, actor core.Actor) (Report, error
 			return Report{}, err
 		}
 		if r.ByFleet, err = s.split(ctx, actor.AccountID, v.PeriodStart, "fleet"); err != nil {
+			return Report{}, err
+		}
+		if r.VoiceMinutes, err = s.voiceMinutes(ctx, actor.AccountID, v.PeriodStart); err != nil {
 			return Report{}, err
 		}
 	}

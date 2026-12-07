@@ -265,3 +265,19 @@ func (s *Service) breakdownSince(ctx context.Context, accountID string, since ti
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Credits > out[j].Credits })
 	return out, nil
 }
+
+// voiceMinutes sums the minutes of the voice calls of the period. A meter that does not know the voice meter yet counts none.
+func (s *Service) voiceMinutes(ctx context.Context, accountID string, since time.Time) (float64, error) {
+	slices, err := s.meter.QueryMeter(ctx, MeterVoice, SubjectKey(accountID), since, s.now().Add(time.Minute), nil)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read the voice minutes from the meter: %w", err)
+	}
+	var total float64
+	for _, sl := range slices {
+		total += sl.Value
+	}
+	return total, nil
+}

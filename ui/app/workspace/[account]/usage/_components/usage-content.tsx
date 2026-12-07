@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { ControlApiError } from '@robotelos/control-api';
 import { getUsage } from '~/lib/usage/usage-client';
-import { formatCredits, formatDate, toUsageView } from '~/lib/usage/usage-wire';
+import { formatCredits, formatDate, formatMinutes, toUsageView } from '~/lib/usage/usage-wire';
 
 import { BudgetsCard } from './budgets-card';
 import { SplitCard } from './split-card';
@@ -180,6 +180,18 @@ export function UsageContent({ accountId }: { accountId: string }) {
             </Card>
           ) : null}
           <SplitCard byEnvironment={v.byEnvironment} byFleet={v.byFleet} />
+          {v.voiceMinutes > 0 ? (
+            <Card data-test="usage-voice">
+              <CardHeader>
+                <CardTitle>
+                  <Trans i18nKey="common:usagePage.voice" />
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="tabular-nums">
+                <Trans i18nKey="common:usagePage.voiceMinutes" values={{ minutes: formatMinutes(v.voiceMinutes, i18n.language) }} />
+              </CardContent>
+            </Card>
+          ) : null}
           <BudgetsCard accountId={accountId} budgets={v.budgets} canManage={v.canManageBudgets} />
         </>
       )}

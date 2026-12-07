@@ -259,6 +259,25 @@ func TestTheReportSplitsUsageByEnvironmentAndFleet(t *testing.T) {
 	}
 }
 
+// The report names the voice minutes of the period; a voice call is not credits and changes none of the credit figures.
+func TestTheReportCountsTheVoiceMinutesOfThePeriodApartFromTheCredits(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	subject := usage.SubjectKey(f.tn.Account.ID)
+	if err := f.meter.Ingest(ctx, []usage.Event{
+		{ID: "call/1", Type: usage.EventTypeVoice, Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"minutes": 2.5, "seconds": int64(150)}},
+		{ID: "call/2", Type: usage.EventTypeVoice, Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"minutes": 0.5, "seconds": int64(30)}},
+		{ID: "t/1", Subject: subject, Time: time.Now().UTC(), Data: map[string]any{"credits": int64(9), "traffic_class": "live"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.svc.GetUsage(ctx, f.tn.Owner)
+	if err != nil || r.VoiceMinutes != 3 || r.Used != 9 {
+		t.Fatalf("report = %+v, %v; want 3 voice minutes and 9 credits", r, err)
+	}
+}
+
 // A decrease keeps what the period has used: the balance is the new amount less the usage.
 func TestALowerAllowanceKeepsTheUsageAndReplacesTheGrants(t *testing.T) {
 	f := newSvc(t)

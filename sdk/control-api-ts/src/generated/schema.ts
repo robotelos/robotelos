@@ -3884,6 +3884,11 @@ export interface components {
              */
             byEnvironment?: components["schemas"]["v1UsageSplitRow"][];
             byFleet?: components["schemas"]["v1UsageSplitRow"][];
+            /**
+             * Format: double
+             * @description voice_minutes is the length of the voice calls finished this period. A voice call is not credits.
+             */
+            voiceMinutes?: number;
         };
         v1UsageSplitRow: {
             name?: string;

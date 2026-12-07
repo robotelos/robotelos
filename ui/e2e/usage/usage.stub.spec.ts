@@ -37,6 +37,8 @@ test("a role with usage.read sees the entry, and the page shows used, left and t
   const byFleet = page.getByTestId("usage-by-fleet-row");
   await expect(byFleet).toHaveCount(2);
   await expect(byFleet.nth(0)).toContainText("prod-eu");
+  // Voice calls are minutes of their own, not credits.
+  await expect(page.getByTestId("usage-voice")).toContainText("12.5 minutes");
 });
 
 test("a role without usage.read has no Usage entry in the menu", async ({ page }, testInfo) => {

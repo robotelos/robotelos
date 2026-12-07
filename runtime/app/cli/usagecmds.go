@@ -46,6 +46,11 @@ func printUsage(w io.Writer, r *controlplanev1.UsageReport) error {
 			return fmt.Errorf("write the usage: %w", err)
 		}
 	}
+	if r.GetVoiceMinutes() > 0 {
+		if _, err := fmt.Fprintf(w, "voice      %.1f minutes\n", r.GetVoiceMinutes()); err != nil {
+			return fmt.Errorf("write the usage: %w", err)
+		}
+	}
 	if r.GetPeriodEnd() != "" {
 		if _, err := fmt.Fprintf(w, "renews     %s\n", r.GetPeriodEnd()); err != nil {
 			return fmt.Errorf("write the usage: %w", err)
