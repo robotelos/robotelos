@@ -3,38 +3,35 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package migrate
+package migrate_test
 
 import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"testing"
+	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/robotelos/robotelos/runtime/internal/migrate"
+	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
 // If PostgreSQL grants the session lock but its result is lost to the caller,
 // the connection must unlock it or be discarded before it returns to the pool.
 func TestMigrationLockLostResultDoesNotLeakBackend(t *testing.T) {
-	url := os.Getenv("ROBOTELOS_TEST_DATABASE_URL")
-	if url == "" {
-		t.Fatal("pgtest TestMain did not provide the shared PostgreSQL URL")
+	if usesExternalTestDatabase {
+		t.Skip("the migration lock test uses the database-wide production key; skip on a shared external database")
 	}
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(2)
-	t.Cleanup(func() { _ = db.Close() })
-	conn, err := db.Conn(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	db := pgtest.OpenDB(t, pgtest.BaseURL(t), 2)
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 
-	err = takeMigrationLockWith(context.Background(), conn, func(ctx context.Context, conn *sql.Conn) (bool, error) {
+	err = migrate.TakeMigrationLockWithForTest(ctx, conn, func(ctx context.Context, conn *sql.Conn) (bool, error) {
 		var acquired bool
 		if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired); err != nil {
 			return false, err
@@ -50,20 +47,20 @@ func TestMigrationLockLostResultDoesNotLeakBackend(t *testing.T) {
 		t.Fatalf("acquisition error = %v, want context canceled", err)
 	}
 
-	oracle, err := db.Conn(context.Background())
+	oracle, err := db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = oracle.Close() }()
 	var acquired bool
-	if err := oracle.QueryRowContext(context.Background(), `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired); err != nil {
+	if err := oracle.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired); err != nil {
 		t.Fatal(err)
 	}
 	if !acquired {
 		t.Fatal("an independent backend could not acquire the lock after a lost result")
 	}
 	var released bool
-	if err := oracle.QueryRowContext(context.Background(), `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
+	if err := oracle.QueryRowContext(ctx, `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
 		t.Fatalf("release oracle lock: released=%v err=%v", released, err)
 	}
 }
