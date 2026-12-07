@@ -85,6 +85,7 @@ type Metrics struct {
 	SubscriptionsActive metric.Int64UpDownCounter
 	FeedsActive         metric.Int64UpDownCounter
 	FeedFallbacks       metric.Int64Counter
+	DeliveryQueueBytes  metric.Int64UpDownCounter
 	TransportBytes      metric.Int64Counter
 
 	RequestDuration  metric.Float64Histogram
@@ -178,7 +179,8 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.AuthRequests = i64c("robotelos.auth.requests", "{request}", "Authentication decisions by provider and result")
 	m.SubscriptionsActive = i64u("robotelos.subscriptions.active", "{subscription}", "Open conversation streams")
 	m.FeedsActive = i64u("robotelos.feeds.active", "{feed}", "Conversation feeds in this process: one reader of the journal per followed conversation")
-	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: too slow; gap: missed an event; stopped: the feed ended)")
+	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; gap: missed event; stopped: feed ended)")
+	m.DeliveryQueueBytes = i64u("robotelos.connection.delivery_queue.bytes", "By", "Feed event bytes queued or in-flight across active connections")
 	m.TransportBytes = i64c("robotelos.transport.bytes", "By", "Bytes carried by the message layer")
 
 	m.RequestDuration = f64h("robotelos.request.duration", "Time to answer a request")

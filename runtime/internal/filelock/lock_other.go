@@ -3,7 +3,7 @@
 
 //go:build !unix && !windows
 
-package trials
+package filelock
 
 import (
 	"errors"

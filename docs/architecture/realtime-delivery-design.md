@@ -502,6 +502,32 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
+### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+
+`FeedQueueBytes` continues to cap one subscription's live queue. The new
+`ConnectionQueueBytes` cap is shared by every live subscription on the same
+connection and defaults to four times the protocol message limit. Admission
+charges an estimate of event content length plus 256 bytes for metadata and
+framing before it enters a queue. This is a budget estimate, not allocated
+heap or wire size. The charge stays held after a drain takes the batch
+out of the queue and is released only when the transport send returns. Removal
+and pull fallback release queued bytes; an already in-flight send remains
+charged until it completes or fails.
+
+When a connection has no budget for another feed event, that subscription
+leaves the shared feed and reads from the journal, preserving durable replay.
+The `robotelos.connection.delivery_queue.bytes` up-down counter reports charged
+feed bytes across the process; `robotelos.feed.fallbacks` reports
+`connection_budget` transitions.
+
+The per-subscription feed budget still admits one event when the queue is empty,
+even if that event exceeds `FeedQueueBytes`, so every subscriber can make
+progress. The aggregate connection budget is enforced for that event as well.
+
+This bounds the live-feed queue and synchronous sends. It does not yet include
+pull-mode batches, bytes retained after a transport's `Send` enqueues data into
+its own buffers, aggregate process or tenant budgets, or blocked-write time.
+Those need transport-aware accounting and remain open on #151.
 
 ### SSE owner routing (issue #151, R4)
 

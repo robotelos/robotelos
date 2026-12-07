@@ -80,6 +80,7 @@ If an obligation is open, the turn is first read as a possible answer to it. Cas
   Only an unambiguous affirm or deny binds. Anything else re-asks, naming the choice.
 - Several open obligations and an ambiguous reply: ask which one. Never guess.
 - Approval to run a capability with side effects is never inferred from "ok" without a bound obligation id and a unanimous reading (3.4).
+- A spoken answer to a choice the person did not hear is not an answer. Proposed, not built: a voice answer binds only when a heard marker from the same listener exists for the question; otherwise the question is asked again ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)).
 
 This is the highest-value change: it removes the router's context-free "ok" and "great", and it is the only way approvals can be safe in free text.
 
