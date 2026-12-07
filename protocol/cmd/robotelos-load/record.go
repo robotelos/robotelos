@@ -202,8 +202,11 @@ func sayLinks(stderr io.Writer, r loadtest.RunRecord) {
 		if q.Links.Explore != "" {
 			say(stderr, "  explore: %s\n", q.Links.Explore)
 		}
+		if q.Links.RunTraces != "" {
+			say(stderr, "  traces of this run (by run id): %s\n", q.Links.RunTraces)
+		}
 		if q.Links.Traces != "" {
-			say(stderr, "  traces: %s\n", q.Links.Traces)
+			say(stderr, "  traces in the time window: %s\n", q.Links.Traces)
 		}
 	}
 }

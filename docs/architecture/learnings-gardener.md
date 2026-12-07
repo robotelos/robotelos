@@ -111,5 +111,5 @@ a second source of truth that must be kept in sync and a controller that needs i
 
 ## What was not verified
 
-Whether the platform API's errors already map to a retryable code (`runtime/internal/controlplane/core/core.go` mentions retryability; the mapping
+Whether the platform API's errors already map to a retryable code (`runtime/controlplane/core/core.go` mentions retryability; the mapping
 was not read). How the reconciler decides `failed` from `Degraded`. Anything about Gardener's runtime behaviour.

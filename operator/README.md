@@ -78,7 +78,7 @@ accept only `kind-` contexts, so they cannot touch another cluster that `kubectl
 they use, and the script puts your current context back after creating a cluster (`kind create cluster` would otherwise switch it).
 
 `test-k8s-e2e` builds the operator and a stub runtime image (`test/stubruntime`, which only answers the probes), loads them into both
-clusters, and runs `TestKind*` in `runtime/internal/controlplane/e2e`. The prod fleet's agent binary there runs over the WebSocket
+clusters, and runs `TestKind*` in `runtime/controlplane/internal/e2e`. The prod fleet's agent binary there runs over the WebSocket
 fallback (`ROBOTELOS_FLEET_TRANSPORT=ws`, `ROBOTELOS_FLEET_URL`), the nonprod one over gRPC.
 
 **Limits of the setup.** The chaos test reaches the host from a pod as `host.docker.internal`, which Docker Desktop (macOS, Windows)

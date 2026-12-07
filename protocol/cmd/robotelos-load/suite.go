@@ -200,7 +200,7 @@ func runSuite(ctx context.Context, tg *target, cases []suiteCase, meta suiteMeta
 				defer func() { loadTook = meta.judge.clock.now().Sub(loadStart) }()
 			}
 			for n := 1; n <= meta.runs; n++ {
-				res, err := measure(ctx, tg, build(tg.dial))
+				res, err := measure(ctx, tg, build(tg.dial), runID, stderr)
 				if err != nil {
 					return fmt.Errorf("case %s, run %d: %w", c.name, n, err)
 				}

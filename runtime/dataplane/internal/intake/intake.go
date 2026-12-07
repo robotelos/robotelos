@@ -12,12 +12,16 @@
 // Answers. 200 {"has_credential":true,"version_id":"..."} is the only answer that says has_credential. A grant that is
 // invalid, expired, for another fleet, for another fleet class or too long-lived is 401 with one identical body, so the
 // answer does not say which. 503 when the control plane's keys cannot be read, or the key provider or the database fails
-// before the write. 409 when the version already exists. 422 when the secret reference or id is not storable. 413, 415, 400
+// before the write. 409 when the version already exists or is revoked (one body for both). 422 when the secret reference or id is not storable. 413, 415, 400
 // and 405 for the request's shape. 503 with outcome "unknown" and the version id when the commit's result was not learned.
 //
 // Single use is the insert under the granted version id (fleetsecrets.Store.Put): the first submission wins, the second is
 // 409. There is no spent-grant table. A failed write is not retried with the same grant: the person asks for a new grant,
 // which names a new version id.
+//
+// Revoked versions. A version whose revocation is committed (fleet_secret_revocations) is refused at the write with the same 409
+// and body as a version that exists, so the answer is no oracle for a revocation; the log says "version revoked". The check is
+// best effort, and the reads of the store are the guard.
 //
 // UNKNOWN. When the answer to the commit is lost, the version may or may not be stored. The intake says so (503, "unknown",
 // the version id) and logs UNKNOWN with the version id and the kind of the error. A client that retries with the same grant
@@ -279,6 +283,9 @@ func (h *Handler) answerPut(w http.ResponseWriter, b fleetsecrets.Binding, err e
 	case err == nil:
 		h.log.Info("secret version stored", "event", "stored", "status", http.StatusOK)
 		respond(w, http.StatusOK, fmt.Sprintf(`{"has_credential":true,"version_id":%q}`, b.VersionID))
+	case errors.Is(err, fleetsecrets.ErrRevoked):
+		// The same status and body as a version that exists: the answer is no oracle for a revocation. Only the log differs.
+		h.refuse(w, http.StatusConflict, bodyExists, "version revoked")
 	case errors.Is(err, fleetsecrets.ErrVersionExists):
 		h.refuse(w, http.StatusConflict, bodyExists, "version exists")
 	case errors.Is(err, fleetsecrets.ErrInvalidBinding):

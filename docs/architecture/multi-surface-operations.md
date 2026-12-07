@@ -82,7 +82,7 @@ deployment topology; it is not required for the API contract.
   (`robotelos apply`, `robotelos get -o yaml`; ADR 0018): do not add that envelope to a message of the API.
   Decided 2026-11-19. Not decided yet: the error format.
 - **Every list of authored resources pages and orders by one convention** (Google AIP-158 and AIP-132; package
-  `runtime/internal/controlplane/core/page`; decided 2026-11-19). Models, prompts, skills, MCP servers and their tools,
+  `runtime/controlplane/core/page`; decided 2026-11-19). Models, prompts, skills, MCP servers and their tools,
   agents, and the version lists of prompts, skills and agents:
   - The request has `page_size`, `page_token` and `order_by`, and the filters of the list (`query`, `scope`, `category`,
     `include_archived`, ...). The response has the rows, `next_page_token` and `total_size`.
