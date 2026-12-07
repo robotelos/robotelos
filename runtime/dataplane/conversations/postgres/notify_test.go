@@ -200,6 +200,20 @@ func TestRequeueDoesNotGrowTheCommitHintBudget(t *testing.T) {
 	if got := s.outbox["conv_0"]; got != 5 || !s.outTurn {
 		t.Errorf("retry lost the newer head or the turn signal: head=%d turns=%v", got, s.outTurn)
 	}
+	if _, ok := s.outReconcile[s.commitShard("new_conv")]; !ok {
+		t.Fatal("an exact hint rejected by the full queue was lost instead of becoming a shard recheck")
+	}
+}
+
+func TestCommitHintRetryBackoffIsCapped(t *testing.T) {
+	delay := time.Duration(0)
+	want := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1600 * time.Millisecond, 2 * time.Second, 2 * time.Second}
+	for i, expected := range want {
+		delay = nextCommitHintRetry(delay)
+		if delay != expected {
+			t.Fatalf("retry delay %d = %s, want %s", i, delay, expected)
+		}
+	}
 }
 
 func TestCommitShardReconciliationWakesOnlyItsWaiters(t *testing.T) {
