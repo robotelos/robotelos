@@ -284,7 +284,7 @@ func TestCanceledPOSTResponseIsNotSentToSSEStream(t *testing.T) {
 	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
 	// The POST handler retains the ID reservation, but clears the waiter after
 	// the caller disconnects so a retry cannot receive this stale response.
-	c.pending["req_1"] = nil
+	c.pending["req_1"] = &pendingRPC{}
 
 	if err := c.Send(t.Context(), []byte(`{"id":"req_1","ok":true}`)); err != nil {
 		t.Fatalf("Send() error = %v", err)
@@ -350,7 +350,7 @@ func TestRPCRejectsReservedRequestID(t *testing.T) {
 	h := newTestHandler(t)
 	p := server.Principal{ID: "par_s", Account: "acct_s"}
 	c := newServerConn(p)
-	c.pending["req_1"] = nil // canceled POST, response not observed yet
+	c.pending["req_1"] = &pendingRPC{} // canceled POST, response not observed yet
 	h.conns["cn_s"] = c
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -387,7 +387,7 @@ func TestRPCRejectsTooManyInFlightRequests(t *testing.T) {
 	p := server.Principal{ID: "par_s", Account: "acct_s"}
 	c := newServerConn(p)
 	for i := range maxPendingRPCs {
-		c.pending[fmt.Sprintf("req_%d", i)] = nil
+		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
 	}
 	h.conns["cn_s"] = c
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -431,15 +431,28 @@ func TestCanceledPOSTKeepsRequestIDReservedUntilResponse(t *testing.T) {
 		t.Fatal("canceled RPC handler did not return")
 	}
 	c.mu.Lock()
-	ch, exists := c.pending["req_1"]
+	request, exists := c.pending["req_1"]
 	c.mu.Unlock()
-	if !exists || ch != nil {
-		t.Fatalf("canceled request reservation = (%v, %v), want (present, nil waiter)", exists, ch)
+	if !exists || request == nil || request.waiter != nil {
+		t.Fatalf("canceled request reservation = (%v, %+v), want present with nil waiter", exists, request)
 	}
 	if err := c.Send(t.Context(), []byte(`{"id":"req_1","ok":true}`)); err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
 	if got := len(c.out); got != 0 {
 		t.Fatalf("late response was queued on SSE stream; queue len = %d", got)
+	}
+}
+
+func TestAdmitRequestObservesPOSTContextCancellation(t *testing.T) {
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	ctx, cancel := context.WithCancel(t.Context())
+	c.pending["req_1"] = &pendingRPC{waiter: make(chan []byte, 1), ctx: ctx}
+	if !c.AdmitRequest("req_1") {
+		t.Fatal("AdmitRequest rejected an active POST")
+	}
+	cancel()
+	if c.AdmitRequest("req_1") {
+		t.Fatal("AdmitRequest accepted an already-canceled POST")
 	}
 }

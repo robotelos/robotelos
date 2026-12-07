@@ -34,6 +34,15 @@ type SessionInputPump interface {
 	SessionInputPump()
 }
 
+// RequestAdmission is an optional binding capability for requests whose
+// connection-scoped side effects must not begin after their caller cancels.
+// Implementations atomically check the request lifetime at the admission
+// point. Once admitted, the operation may complete even if its response caller
+// later disconnects.
+type RequestAdmission interface {
+	AdmitRequest(id string) bool
+}
+
 // ImmediateCloser is an optional transport capability for failing a
 // connection without waiting for a peer close handshake. CloseNow must be
 // safe concurrently with Recv and with another CloseNow call.
