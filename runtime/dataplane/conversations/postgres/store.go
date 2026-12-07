@@ -383,7 +383,7 @@ const (
 	maxQueuedCommitHints = 1024
 	maxCommitHintBatch   = 128
 	reconcilePayload     = "r"
-	initialNotifyRetry   = 100 * time.Millisecond
+	initialNotifyRetry   = 250 * time.Millisecond
 	maxNotifyRetry       = 2 * time.Second
 )
 
