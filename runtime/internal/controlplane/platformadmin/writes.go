@@ -19,7 +19,8 @@ import (
 
 // NewTeamAccount is what a platform administrator names to create a team account: its name, a slug that is free, and
 // the email of an existing user who becomes its owner.
-type NewTeamAccount struct{ Name, Slug, OwnerEmail string }
+// Kind is "members" or "customers" (ADR 0038 point 8); empty means members.
+type NewTeamAccount struct{ Name, Slug, OwnerEmail, Kind string }
 
 // Invitation is an invitation to a team account, as the platform administrator made it.
 type Invitation struct {
@@ -32,8 +33,12 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID string, n NewTea
 	if err := s.requireControl(userID); err != nil {
 		return AccountSummary{}, err
 	}
+	kind := n.Kind
+	if kind == "" {
+		kind = "members"
+	}
 	var id string
-	err := s.control.QueryRow(ctx, `SELECT robotelos_platform_create_team_account($1, $2, $3, $4)::text`, userID, n.Name, n.Slug, n.OwnerEmail).Scan(&id)
+	err := s.control.QueryRow(ctx, `SELECT robotelos_platform_create_team_account($1, $2, $3, $4, $5)::text`, userID, n.Name, n.Slug, n.OwnerEmail, kind).Scan(&id)
 	switch core.PgCode(err) {
 	case "":
 	case "23505":

@@ -4,9 +4,17 @@
 -- The column says what kind of workspace an account is: 'members' (its own people use the agents) or 'customers' (its customers do).
 -- The values, the default and the rule that it cannot change stay as they were.
 
+-- The chain may run again from its start (every file twice): the earlier migration then adds `audience` once more next
+-- to `kind`. The column that holds the truth is `kind`, so a returning `audience` is dropped, not renamed.
+DROP TRIGGER IF EXISTS accounts_audience_immutable ON accounts;
 DO $$
+DECLARE
+    has_audience boolean := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'audience');
+    has_kind boolean := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'kind');
 BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'audience') THEN
+    IF has_audience AND has_kind THEN
+        ALTER TABLE accounts DROP COLUMN audience;
+    ELSIF has_audience THEN
         ALTER TABLE accounts RENAME COLUMN audience TO kind;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_audience_check') THEN
@@ -25,7 +33,6 @@ BEGIN
     RETURN NEW;
 END
 $$;
-DROP TRIGGER IF EXISTS accounts_audience_immutable ON accounts;
 DROP TRIGGER IF EXISTS accounts_kind_immutable ON accounts;
 CREATE TRIGGER accounts_kind_immutable BEFORE UPDATE OF kind ON accounts
     FOR EACH ROW EXECUTE FUNCTION robotelos_accounts_kind_immutable();

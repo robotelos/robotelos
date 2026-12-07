@@ -101,7 +101,7 @@ func (s *platformAdminServer) CreatePlatformTeamAccount(ctx context.Context, r *
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "authentication required")
 	}
-	a, err := s.svc.CreateTeamAccount(ctx, p.UserID, platformadmin.NewTeamAccount{Name: r.GetName(), Slug: r.GetSlug(), OwnerEmail: r.GetOwnerEmail()})
+	a, err := s.svc.CreateTeamAccount(ctx, p.UserID, platformadmin.NewTeamAccount{Name: r.GetName(), Slug: r.GetSlug(), OwnerEmail: r.GetOwnerEmail(), Kind: r.GetKind()})
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "CreatePlatformTeamAccount", err)
 	}
