@@ -347,3 +347,58 @@ func TestNewFetcherValidatesItsOptions(t *testing.T) {
 		t.Errorf("gap equal to ttl: %v", err)
 	}
 }
+
+// A caller that leaves during the shared fetch must not poison the cache for the next caller: the fetch is the Fetcher's,
+// not the caller's, and a cancelled caller context must not become the answer of the minimum gap.
+func TestACancelledCallerDoesNotPoisonTheSharedFetch(t *testing.T) {
+	key := newKey(t, "k1")
+	started, release := make(chan struct{}), make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		_, _ = w.Write(jwks(key))
+	}))
+	t.Cleanup(srv.Close)
+	f, err := intakegrant.NewFetcher(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = f.Keys(ctx) // the leaving caller; its own answer does not matter
+	}()
+	<-started
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-done
+	b, err := f.Keys(t.Context())
+	if err != nil || !bytes.Equal(b, jwks(key)) {
+		t.Fatalf("the next caller got %q, %v; a cancelled caller poisoned the cache", b, err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("%d requests, want 1", hits.Load())
+	}
+}
+
+// A caller whose context is already cancelled gets no answer from a fetch it did not wait for, and records nothing.
+func TestAnAlreadyCancelledCallerLeavesNoFailureBehind(t *testing.T) {
+	key := newKey(t, "k1")
+	var hits atomic.Int32
+	srv := jwksServer(t, func() string { return string(jwks(key)) }, &hits)
+	f, err := intakegrant.NewFetcher(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _ = f.Keys(ctx)
+	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+		t.Fatalf("the next caller got %q, %v", b, err)
+	}
+}

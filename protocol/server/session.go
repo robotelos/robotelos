@@ -46,8 +46,10 @@ type session struct {
 	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
 	// because it reported that it cannot render them (or, on a strict server, said nothing).
 	textSurfaces atomic.Bool
-	connID       string // names this connection in the presence table
-	clientKind   string
+	// deliveryQueueBytes charges feed events while queued and until their transport send completes.
+	deliveryQueueBytes atomic.Int64
+	connID             string // names this connection in the presence table
+	clientKind         string
 }
 
 // ErrDraining is returned by Serve once Drain was called: the server takes no
@@ -129,6 +131,31 @@ func (se *session) send(v any) error {
 	}
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))
 	return nil
+}
+
+func (se *session) reserveDeliveryQueueBytes(n int) bool {
+	if n <= 0 {
+		return true
+	}
+	limit := int64(se.s.connectionQueue)
+	for {
+		current := se.deliveryQueueBytes.Load()
+		if int64(n) > limit-current {
+			return false
+		}
+		if se.deliveryQueueBytes.CompareAndSwap(current, current+int64(n)) {
+			se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
+			return true
+		}
+	}
+}
+
+func (se *session) releaseDeliveryQueueBytes(n int) {
+	if n <= 0 {
+		return
+	}
+	se.deliveryQueueBytes.Add(-int64(n))
+	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, -int64(n))
 }
 
 func (se *session) reply(id string, result any, perr *protocol.Error) error {
