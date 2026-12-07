@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Masaic contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: pr-issue-link
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-issue-link-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title-and-body:
+    name: pr issue link
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/check-pr-issue-link.sh
+          sparse-checkout-cone-mode: false
+      # Title, body and labels reach the script as environment variables,
+      # never interpolated into the shell command.
+      - name: check title and body
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: bash scripts/check-pr-issue-link.sh
