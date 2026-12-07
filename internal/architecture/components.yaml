@@ -77,14 +77,7 @@ components:
     mayImport: [operator]
   - name: rt-controlplane
     paths:
-      - runtime/internal/controlplane
-      - runtime/app/controlplane
-      - runtime/cmd/controlplane
-      - runtime/internal/credentialseal
-      - runtime/internal/entityname
-      - runtime/internal/mcpclient
-      - runtime/internal/promptcontract
-      - runtime/internal/web
+      - runtime/controlplane
       - cmd/robotelos-control-plane
     mayImport: [api, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
@@ -120,11 +113,15 @@ components:
       - runtime/cmd/robotelos
       - runtime/cmd/robotelos-e2e
       - cmd/robotelos
-    mayImport: [api, client, db, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-filelock, rt-shared]
   - name: rt-evalkit
     paths:
       - runtime/internal/evalkit
-    mayImport: [api, protocol, rt-dataplane]
+    mayImport: [api, protocol, rt-dataplane, rt-filelock]
+  - name: rt-filelock
+    paths:
+      - runtime/internal/filelock
+    mayImport: []
   - name: rt-mcp
     paths:
       - runtime/internal/mcpapi
@@ -151,11 +148,11 @@ components:
       - runtime/internal/mcpconn
       - runtime/internal/dashboards
       - runtime/internal/controlplane/platformtest
-      - runtime/internal/controlplane/obstest
+      - runtime/controlplane/platformtest/stack
       - runtime/internal/obs/obstest
       - runtime/internal/models/modelstest
       - runtime/internal/evalkit/reportstore/reportstoretest
-    mayImport: [api, fleet, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
+    mayImport: [api, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
   # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
   # and release_test.go checks it. It needs only the address helper of the shared platform package.
@@ -165,7 +162,7 @@ exceptions:
     since: "2026-12-04"
   # rotateepoch.go is exempt from the management-clients Depguard rule.
   - from: rt-cli
-    to: runtime/internal/controlplane/fleetsync
+    to: runtime/controlplane/fleetsync
     reason: runtime/app/cli/rotateepoch.go is exempt from the management-clients rule in .golangci.yml; the CLI reaches the control-plane fleet sync directly (ADR 0011)
     since: "2026-12-04"
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
@@ -184,7 +181,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-cli
     to: internal/version
-    reason: cmd/robotelos and runtime/app/cli/versioncmd.go report the build stamp
+    reason: cmd/robotelos, runtime/app/cli/versioncmd.go and runtime/internal/devstack (the supervisor checks the version of the binaries it starts) use the build stamp
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version

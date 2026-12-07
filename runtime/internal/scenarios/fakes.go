@@ -189,6 +189,30 @@ type ScriptedInterpreter struct {
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
+	// hooks run once, inside Infer, before the answer is given: what happens to the open question while the model is asked.
+	hooks map[string]func(context.Context)
+}
+
+// OnceDuring registers f to run once, inside the first call of Infer for the turn, before the call is answered. The agent has read
+// the open questions before it asks the interpreter, so f can change a question (with the engine's own calls) between that read and
+// the person's answer. A later call for the same turn, a retry for example, does not run it again.
+func (s *ScriptedInterpreter) OnceDuring(turn string, f func(ctx context.Context)) *ScriptedInterpreter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hooks == nil {
+		s.hooks = map[string]func(context.Context){}
+	}
+	s.hooks[turn] = f
+	return s
+}
+
+// takeHook removes and returns the hook of a turn.
+func (s *ScriptedInterpreter) takeHook(turn string) func(context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.hooks[turn]
+	delete(s.hooks, turn)
+	return f
 }
 
 // OpenKnown is, for every call in order, the values the interpreter was told the person may change.
@@ -223,7 +247,10 @@ func (s *ScriptedInterpreter) FailTimes(turn string, n int) *ScriptedInterpreter
 }
 
 // Infer implements interaction.Model.
-func (s *ScriptedInterpreter) Infer(_ context.Context, req interaction.Request) (json.RawMessage, error) {
+func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request) (json.RawMessage, error) {
+	if f := s.takeHook(req.TurnText); f != nil {
+		f(ctx) // outside the lock: it takes as long as the engine does
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++

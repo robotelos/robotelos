@@ -1,6 +1,6 @@
 # MCP servers slice (on the control plane)
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `McpServers` (`mcp_servers.proto`), package `runtime/internal/controlplane/mcpservers`. Out of date in one point: it says release schema 3; `releases.SchemaVersion` is 4 (`runtime/internal/controlplane/releases/compile.go`). Path pinned by code.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `McpServers` (`mcp_servers.proto`), package `runtime/controlplane/internal/mcpservers`. Out of date in one point: it says release schema 3; `releases.SchemaVersion` is 4 (`runtime/controlplane/releases/compile.go`). Path pinned by code.
 
 Fourth management slice of the web UI, built on the control plane's tables and on `core` (step 5 of
 [web-slices-on-control-plane.md](web-slices-on-control-plane.md)), after [Models](models-slice.md), [Prompts](prompts-slice.md) and [Skills](skills-slice.md). It is the
@@ -28,7 +28,7 @@ The model of step 5 was changed after the first build, before anything was pushe
    an outcome that is not known is `UNKNOWN` and never becomes a success.
 6. The `models` get the same per-environment credential binding as a follow-up step (an API key is not the same in dev and in prod).
 7. **A server is created with its first binding, which is required** (`CreateMcpServerRequest.initial_binding`, protovalidate `required`). There is no default environment for it: the request names `dev`, `stg` or `prod`,
-   or `all`. The MCP tool `create_mcp_server` and `robotelos mcp-server create` demand it too (`url` and `environment`, or `--url` with `--environment` or `--all-environments`).
+   or `all`. The MCP tool `create_mcp_server` demands it too (`url` and `environment`). `robotelos mcp-server create` is removed (2026-12-06, issue #190): a server is created with `robotelos apply -f` from a file of kind `McpServer` whose `spec.bindings` has at least one `{environment, url}` (also on every later apply; an archived server shows `(archived)` in the output); the first binding goes with the create call, the others are created after it (specific environments first, `all` last). `mcp-server binding create` stays. Apply never changes how an existing connection is reached: it refuses a changed binding URL, `transport`, `authType`, `authConfig` or `forwardUserToken` before any write and points to `mcp-server update` or `mcp-server binding update`; it also refuses adding `dev`, `stg` or `prod` to a server that has an `all` binding, because that environment would switch at once to a new binding with no credential (use `mcp-server binding create`). Apply applies `title` and `description` on the version read and leaves bindings that are not in the file alone. See [ADR 0032](../adr/0032-connection-rollout-and-versioned-credentials.md). Taken from the issue and plan checks, not from a test run for this document.
 8. **A binding can be the default binding of a server** (environment `all`, stored as a binding with no environment: one per server, a partial unique index). It applies to every environment that has no binding
    of its own, and it has **one version history, one lock number, one secret reference and therefore ONE credential for all of them**; a binding of an environment has its own credential. Which binding
    applies to an environment is decided by **one rule, in one place**: the binding of that environment, otherwise the default binding, otherwise none, which answers `FAILED_PRECONDITION` naming the
@@ -71,7 +71,7 @@ against an older server version stores nothing and asks to sync again. An archiv
 
 ## Calling out
 
-`runtime/internal/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged. The control plane **never dials directly**: every call goes through the
+`runtime/controlplane/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged. The control plane **never dials directly**: every call goes through the
 client. **Egress** is https to public addresses only; the operator opens it with `ROBOTELOS_MCP_EGRESS_ALLOW` and `ROBOTELOS_MCP_EGRESS_ALLOW_HTTP=true`. The value of the credential of the binding
 is read from the secret store for one call, never stored or logged, and no transaction is open while the server is being called. A server that authenticates and whose binding has no
 credential is not called (`FAILED_PRECONDITION` that names the credential). The errors of the client are written for the caller and keep secrets out.
@@ -134,7 +134,7 @@ created_at (default name) and have a `query` (the name or the description); the 
 
 ## Verification
 
-`go test -tags=integration ./runtime/internal/controlplane/{mcpservers,skills,platformapi,secretintake,server,agents} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`,
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`,
 `make test-race-control`, `make check`. pgTAP: `db/control/tests/mcp-servers.test.sql` (151, with the resolution function and the uniqueness of the default binding).
 
 ## The pages (done 2026-11-24)

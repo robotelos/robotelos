@@ -24,7 +24,7 @@ robotelos context delete prod
 - Tokens are never stored in the file. `--token-file` names a file that holds the token, and `--token-env` names an environment variable. The token is read each time it is needed.
 - A context is chosen in this order: `--context NAME` (before or after the command), then `ROBOTELOS_CONTEXT`, then `current-context`. An unknown name is an error. The CLI never falls back to the current context, because that would send a command to the wrong instance.
 
-Commands that talk to an instance use the resolved context. `db migrate` is different: it works on the database named by `ROBOTELOS_DATABASE_URL`, not on a context.
+Commands that talk to an instance use the resolved context. `db rotate-epoch` is different: it works on the database named by `ROBOTELOS_DATABASE_URL`, not on a context.
 
 ## Signing in (`login`, `logout`)
 
@@ -66,31 +66,25 @@ robotelos invitation accept <token>
 `TestEveryAccountsRPCHasExactlyOneCLICommand` fails when an RPC of the service has no command.
 
 
-## Database migrations (`db migrate`)
+## Database migrations
 
-```bash
-robotelos db migrate new create_employees   # empty file: <chain>/<UTC timestamp>_create_employees.sql
-robotelos db migrate status                 # each file: applied, pending or changed
-robotelos db migrate up                     # apply what is pending; refuses if an applied file changed
-```
-
-`up` and `status` read `ROBOTELOS_DATABASE_URL` from the environment, never from a flag. `--dir` or `ROBOTELOS_MIGRATIONS_DIR` selects another migrations directory. The rules are in [db/README.md](../../../db/README.md).
+The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). `robotelos db rotate-epoch` stays until it moves into the control-plane binary.
 
 ## Local stack (`dev`)
 
-`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker.
+`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or `--database-url`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
 
 ```bash
-robotelos dev up        # PostgreSQL in Docker, migrations, gateway (Ctrl-C stops the gateway)
+robotelos dev up        # PostgreSQL in Docker, robotelos-migrate, robotelos-data-plane (Ctrl-C stops it)
 robotelos dev status    # container state
-robotelos dev down      # remove the PostgreSQL container; add --volumes to delete its data
+robotelos dev down      # stop the processes (from any terminal), remove the PostgreSQL container; add --volumes to delete its data
 ```
 
 `up` does the following:
 
 - starts PostgreSQL 16 in the container `robotelos-dev-postgres` on `127.0.0.1:5433`, with the data in the volume `robotelos-dev-pgdata`;
-- applies the migrations embedded in the CLI (`db/`), so no checkout is needed;
-- creates two login roles, `robotelos_dev_app` (bound by row level security) and `robotelos_dev_worker`, and runs the gateway as them, the same way a deployment does;
+- runs `robotelos-migrate up`, so no checkout is needed;
+- creates three login roles, `robotelos_dev_app` (bound by row level security), `robotelos_dev_worker` and `robotelos_dev_engine`, and runs the data plane (gateway) as them, the same way a deployment does. It never receives the owner URL. Its config, log, pid file and credentials are in `~/.robotelos/dev/{config,logs,run,credentials}`;
 - runs the gateway on `127.0.0.1:8787` (HTTP with SSE and WebSocket) and `127.0.0.1:8788` (gRPC), with the built-in mock agent;
 - writes the context `dev` into the config file and makes it current, with the token in `~/.robotelos/dev/token`.
 - writes `~/.robotelos/dev/users.json` with two more development identities, Alice and Bob, each with an account of their own (their tokens are derived from the stack secret, so they stay the same on every start); the console signs in with them.
@@ -103,7 +97,7 @@ Try it with a client that accepts the token:
 robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
 ```
 
-Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again.
+Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url` (or `--database-url-file`, or `ROBOTELOS_DEV_DATABASE_URL`, never `ROBOTELOS_DATABASE_URL`; the flag value is visible in process lists), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again.
 
 ## Checks, scripting and dry runs
 
@@ -111,24 +105,18 @@ Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`. If the 
 robotelos dev doctor                    # Docker, config file, state directory and ports; exit 1 if any check fails
 robotelos dev up                        # runs the same checks first and lists every failure before starting
 robotelos context list -o json          # machine-readable output for scripts and CI
-robotelos db migrate status -o json
 robotelos dev status -o json
-robotelos db migrate up --dry-run       # runs the pending migrations in a transaction and rolls it back
+robotelos-migrate up --dry-run          # runs the pending migrations in a transaction and rolls it back
 ```
 
 - `doctor` checks every requirement and reports all of them, so one run shows everything to fix. A PostgreSQL port that is already published by a running `robotelos-dev-postgres` container passes: that is a restart, not a conflict.
 - `-o json` prints stable JSON with lists instead of nulls. `text` stays the default for people.
 - `--dry-run` applies the pending migrations in one transaction and always rolls it back, so the SQL is checked against the real database. It records no versions. Online migrations (`-- robotelos:online`, for example `CREATE INDEX CONCURRENTLY`) cannot run in a transaction, so they are refused in a dry run.
 
-## Repairing the version table (`db migrate repair`)
+## Repairing the version table
 
-Use this only when the database was changed by hand and the version table no longer matches the files.
+Use `robotelos-migrate repair [engine|control|data] --status applied|reverted --yes VERSION` (see `robotelos-migrate help`).
 
-```bash
-robotelos db migrate repair --status applied --yes VERSION   # the schema already has this migration
-robotelos db migrate repair --status reverted --yes VERSION  # forget the record; the next up applies it again
-```
-
-- Without `--yes` the command explains the risk and changes nothing.
-- Neither form runs the migration's SQL, and neither checks the schema. `applied` trusts that the change is already there.
-- A migration whose file has changed since it was applied is refused in both forms. A repair never rewrites a checksum, and forgetting the record would run the edited SQL again. Add a new migration instead.
+- Use it only when the database was changed by hand and the version table no longer matches the files.
+- Without `--yes` the command explains the risk and changes nothing. Neither form runs the migration's SQL or checks the schema.
+- A migration whose file has changed since it was applied is refused in both forms.
