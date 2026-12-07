@@ -16,7 +16,7 @@ import (
 // The deliberate slowdown of a store operation (docs/architecture/benchmarks.md, "Judging a run")
 // is a devtools matter only. The other release guards look at what is linked, and the slowdown
 // links nothing, so this one reads the source files of a build: the packages that hold it.
-var slowdownPackages = []string{"runtime/internal/conversations/postgres", "runtime/internal/gateway"}
+var slowdownPackages = []string{"runtime/dataplane/conversations/postgres", "runtime/dataplane/gateway"}
 
 // slowdownIn lists what the non-test files of a build hold of the slowdown: its setter, its
 // variable, and any write of the hook of the store.

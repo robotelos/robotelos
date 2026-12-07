@@ -11,8 +11,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 )
 
 // An answer and a change in one sentence (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md): "four people, and make the taxi

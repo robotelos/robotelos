@@ -11,7 +11,7 @@ package devstack
 import (
 	"errors"
 
-	"github.com/robotelos/robotelos/runtime/internal/gateway"
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 )
 
 // requireSandboxBuild refuses the goal agent in a release build, which does not carry the sandbox of the table and the taxi.

@@ -22,10 +22,10 @@ import (
 	"unicode/utf8"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/simuser"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // The flags of the model user and the variables that stand in for the first two on a new run.

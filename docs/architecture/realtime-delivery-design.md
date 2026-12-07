@@ -427,7 +427,7 @@ for all followers (the allocations per follower fall by 16 % at 100 followers, n
 
 ### 10.8 F3 built (2026-11-17)
 
-D2 is built in `runtime/internal/conversations/postgres` (`listener.go`, `store.go`, `bus.go`), `store.Interest`, and the feed.
+D2 is built in `runtime/dataplane/conversations/postgres` (`listener.go`, `store.go`, `bus.go`), `store.Interest`, and the feed.
 
 - **One listening connection.** `postgres.Listener` holds the one connection of a process and a counted set of channels; it listens to a
   channel only while somebody holds it, reconnects with backoff and tells its users to re-read (`OnConnect`). The store and the bus use it

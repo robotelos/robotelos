@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
 )
 
 func TestAnAnswerToAnOpenQuestionIsALabelOfItsOwn(t *testing.T) {
