@@ -59,7 +59,7 @@ override:
   - path: ^runtime/dataplane/internal/intake$
     threshold: 99
   - path: ^secretrevoke$
-    threshold: 98
+    threshold: 100
   - path: ^runtime/internal/intakegrant$
     threshold: 96
   - path: ^runtime/internal/controlplane/intakegrants$

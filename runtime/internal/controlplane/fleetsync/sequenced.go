@@ -29,7 +29,7 @@ func (c *Coordinator) ReportStatusSeq(ctx context.Context, fleetID, epoch string
 			CandidateDigest: r.CandidateDigest, CandidatePercent: r.CandidatePercent,
 		})
 	}
-	return c.applySet(ctx, fleetID, epoch, seq, "release", objects, func(tx pgx.Tx) error {
+	return c.applySet(ctx, fleetID, epoch, seq, "release", fixedObjects(objects), func(tx pgx.Tx) error {
 		return reportStatusTx(ctx, tx, fleetID, reports)
 	})
 }
@@ -43,15 +43,46 @@ func (c *Coordinator) ReportPoolsSeq(ctx context.Context, fleetID, epoch string,
 			ReadyReplicas: r.ReadyReplicas, Conditions: r.Conditions,
 		})
 	}
-	return c.applySet(ctx, fleetID, epoch, seq, "pool", objects, func(tx pgx.Tx) error {
+	return c.applySet(ctx, fleetID, epoch, seq, "pool", fixedObjects(objects), func(tx pgx.Tx) error {
 		return reportPoolsTx(ctx, tx, fleetID, reports)
 	})
 }
 
+// ReportSecretsSeq applies a fleet's whole set of secret reports (plan-secrets-3b.md, step 0d): what it did with each
+// secret revocation it received. Like ReportPoolsSeq it is a set of its own: it replaces only the fleet's secret
+// observations and never touches a release or a pool. In the one fleet transaction, after the session lock and the
+// sequence check, the version ids are canonicalized (an id that is not a UUID is refused before any query), the fleet's
+// own grant records of the reported versions are loaded and each entry is validated against them. A refused entry is
+// logged and skipped, never an error, so it cannot stop the sequence or roll back anything else. An accepted entry is
+// stored as an observation and, when its version is revoked, as the state of the revocation on this fleet; a state only
+// moves forward, is never deleted, and an event is recorded only when it changed.
+func (c *Coordinator) ReportSecretsSeq(ctx context.Context, fleetID, epoch string, seq int64, entries []SecretReportEntry) (int64, error) {
+	var accepted []SecretReportEntry
+	return c.applySet(ctx, fleetID, epoch, seq, "secret", func(tx pgx.Tx) ([]fleet.ObservedObject, error) {
+		var err error
+		if accepted, err = acceptSecretEntries(ctx, tx, fleetID, entries); err != nil {
+			return nil, err
+		}
+		objects := make([]fleet.ObservedObject, 0, len(accepted))
+		for _, e := range accepted {
+			objects = append(objects, secretObservation(e))
+		}
+		return objects, nil
+	}, func(tx pgx.Tx) error {
+		return writeSecretStates(ctx, tx, fleetID, accepted)
+	})
+}
+
+// fixedObjects is the set of a report whose objects do not depend on what the database holds.
+func fixedObjects(objects []fleet.ObservedObject) func(pgx.Tx) ([]fleet.ObservedObject, error) {
+	return func(pgx.Tx) ([]fleet.ObservedObject, error) { return objects, nil }
+}
+
 // applySet stores the whole set of one kind in the fleet's session, if seq is newer than the last applied in the epoch,
-// and runs report in the same transaction, so the status tables follow the session in order. A new epoch begins the
-// session; it replaces nothing of the other kind, which the agent reports in a call of its own.
-func (c *Coordinator) applySet(ctx context.Context, fleetID, epoch string, seq int64, kind string, objects []fleet.ObservedObject, report func(pgx.Tx) error) (acked int64, err error) {
+// and runs report in the same transaction, so the status tables follow the session in order. objects gives the set; it
+// runs in the transaction after the sequence check, so a stale report reads nothing. A new epoch begins the session; it
+// replaces nothing of the other kinds, which the agent reports in calls of their own.
+func (c *Coordinator) applySet(ctx context.Context, fleetID, epoch string, seq int64, kind string, objects func(pgx.Tx) ([]fleet.ObservedObject, error), report func(pgx.Tx) error) (acked int64, err error) {
 	if epoch == "" || seq < 1 {
 		return 0, core.Errorf(core.ErrInvalid, "a sequenced report needs an epoch and a sequence of 1 or more")
 	}
@@ -69,8 +100,12 @@ func (c *Coordinator) applySet(ctx context.Context, fleetID, epoch string, seq i
 		if seq <= last {
 			return nil // a delayed or repeated report: nothing changes
 		}
-		names := make([]string, 0, len(objects))
-		for _, o := range objects {
+		set, err := objects(tx)
+		if err != nil {
+			return err
+		}
+		names := make([]string, 0, len(set))
+		for _, o := range set {
 			if err := upsertObject(ctx, tx, fleetID, epoch, seq, o); err != nil {
 				return err
 			}

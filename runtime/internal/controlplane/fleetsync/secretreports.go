@@ -14,10 +14,14 @@ package fleetsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/robotelos/robotelos/fleet"
 )
 
 // The states a fleet may report. REQUESTED is the control plane's own state and is never accepted from a fleet.
@@ -198,4 +202,77 @@ func LoadSecretGrants(ctx context.Context, q secretGrantQuerier, fleetID string,
 		return nil, fmt.Errorf("scan the secret grant records of a fleet: %w", err)
 	}
 	return grants, nil
+}
+
+// logSecretRefusal logs a refused entry: the fleet, the reason and the version id when it is one. A report carries no
+// value; a malformed id is still not logged, because it is a string the agent chose.
+func logSecretRefusal(ctx context.Context, fleetID string, reason SecretRefusalReason, versionID string) {
+	version, ok := canonicalID(versionID)
+	if !ok {
+		version = "(not an id)"
+	}
+	slog.Default().WarnContext(ctx, "a secret report entry was refused", "fleet", fleetID, "reason", reason.String(), "version", version)
+}
+
+// acceptSecretEntries validates a fleet's secret entries in its fleet transaction. Version ids are canonicalized first:
+// an entry whose id is not a UUID is refused before any query, so it can never make the query fail and abort the
+// transaction. Then the fleet's own grant records of the reported versions are loaded and each entry is checked against
+// them. Every refusal is logged and dropped; only a failure of the database is an error.
+func acceptSecretEntries(ctx context.Context, tx pgx.Tx, fleetID string, entries []SecretReportEntry) ([]SecretReportEntry, error) {
+	valid := make([]SecretReportEntry, 0, len(entries))
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		id, ok := canonicalID(e.VersionID)
+		if !ok {
+			logSecretRefusal(ctx, fleetID, SecretRefusedInvalid, e.VersionID)
+			continue
+		}
+		valid, ids = append(valid, e), append(ids, id)
+	}
+	grants, err := LoadSecretGrants(ctx, tx, fleetID, ids)
+	if err != nil {
+		return nil, err
+	}
+	accepted, refused := ValidateSecretReport(fleetID, grants, valid)
+	for _, r := range refused {
+		logSecretRefusal(ctx, fleetID, r.Reason, r.Entry.VersionID)
+	}
+	return accepted, nil
+}
+
+// secretObservation is the observation stored for an accepted entry: the canonical version id and the state, nothing
+// the agent wrote.
+func secretObservation(e SecretReportEntry) fleet.ObservedObject {
+	return fleet.ObservedObject{Kind: "secret", Name: e.VersionID, Phase: e.State}
+}
+
+// writeSecretStates stores the state of each accepted entry whose version is revoked, as the fleet role. A state only
+// moves forward: APPLIED is never left, and a state equal to the stored one is not written, so a repeated report changes
+// neither the row nor its updated_at and records no event. A version that is granted but not revoked has no row to
+// write (the INSERT selects nothing), and never reaches the foreign key. An event is recorded only for a row that changed.
+func writeSecretStates(ctx context.Context, tx pgx.Tx, fleetID string, accepted []SecretReportEntry) error {
+	for _, e := range accepted {
+		var state string
+		err := tx.QueryRow(ctx, `INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+			SELECT $1::uuid, $2::uuid, $3, $4, $5::uuid, $6
+			WHERE EXISTS (SELECT 1 FROM secret_revocations r
+				WHERE r.account_id = $1::uuid AND r.environment = $3 AND r.secret_ref = $4 AND r.version_id = $5::uuid)
+			ON CONFLICT (account_id, fleet_id, environment, version_id) DO UPDATE SET state = EXCLUDED.state
+				WHERE secret_version_states.state <> 'APPLIED' AND secret_version_states.state IS DISTINCT FROM EXCLUDED.state
+			RETURNING state`, e.AccountID, fleetID, e.Environment, e.SecretRef, e.VersionID, e.State).Scan(&state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // unchanged, or not revoked
+		}
+		if err != nil {
+			return fmt.Errorf("store the state of a secret revocation: %w", err)
+		}
+		kind, text := "secret.revoked", "a secret revocation was applied (version "
+		if state == SecretStateUnresolved {
+			kind, text = "secret.unresolved", "a secret revocation could not be applied (version "
+		}
+		if err := recordEvent(ctx, tx, fleetEvent{fleetID: fleetID, kind: kind, message: text + e.VersionID + ")"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

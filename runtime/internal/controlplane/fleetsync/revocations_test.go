@@ -207,11 +207,18 @@ func TestRevocationsSurviveTheWireForm(t *testing.T) {
 	}
 }
 
-// ReportSecrets exists on the service so that agents and clients build, and answers Unimplemented until its handler is
-// built (step 0d of slice 3b).
-func TestReportSecretsIsNotYetServed(t *testing.T) {
+// ReportSecrets is served (step 0d of slice 3b) and is always sequenced: a report without an epoch or with a sequence
+// below 1 is refused before anything is read or written. What it writes is tested against PostgreSQL.
+func TestReportSecretsNeedsAnEpochAndASequence(t *testing.T) {
 	rig := startSyncRig(t, connectionsSnapshot(t, false))
-	if _, err := rig.grpc.ReportSecrets(context.Background(), &fleetv1.ReportSecretsRequest{}); status.Code(err) != codes.Unimplemented {
-		t.Fatalf("ReportSecrets = %v, want Unimplemented until its handler exists", err)
+	for name, req := range map[string]*fleetv1.ReportSecretsRequest{
+		"empty":          {},
+		"no epoch":       {Seq: 1},
+		"no sequence":    {Epoch: "e"},
+		"a sequence < 1": {Epoch: "e", Seq: -1},
+	} {
+		if _, err := rig.grpc.ReportSecrets(context.Background(), req); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: ReportSecrets = %v, want InvalidArgument", name, err)
+		}
 	}
 }

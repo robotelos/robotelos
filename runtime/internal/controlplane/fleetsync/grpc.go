@@ -118,9 +118,6 @@ type grpcService struct {
 	snapshot func(ctx context.Context, fleetID string) (fleet.Snapshot, error)
 }
 
-// TODO(3b step 0d): ReportSecrets is answered Unimplemented by the embedded UnimplementedFleetSyncServer until its
-// handler, with the validation of 0b, is built.
-
 func identityOf(ctx context.Context) Identity {
 	id, _ := ctx.Value(identityKey{}).(Identity)
 	return id
@@ -214,6 +211,43 @@ func (s *grpcService) ReportPools(ctx context.Context, r *fleetv1.ReportPoolsReq
 		return nil, s.fail(ctx, "ReportPools", err)
 	}
 	return &fleetv1.ReportPoolsResponse{}, nil
+}
+
+// ReportSecrets applies the fleet's whole set of secret reports (plan-secrets-3b.md, step 0d). The fleet is the one the
+// credential names (identityOf), never one from the request, and a report is always sequenced: without an epoch or with
+// a sequence below 1 it is InvalidArgument. A state that is not APPLIED or UNRESOLVED becomes an entry that the
+// validation refuses; a refused entry is logged and skipped, it never fails the call.
+//
+// Secret reports use the agent's one channel: the stream's sequence, or nextUnarySeq with the unary epoch, in the same
+// observation session as its release and pool reports. A unary ReportSecrets with another epoch than a live stream
+// supersedes that stream (joinSession, sequenced.go), as ReportStatus and ReportPools do.
+func (s *grpcService) ReportSecrets(ctx context.Context, r *fleetv1.ReportSecretsRequest) (*fleetv1.ReportSecretsResponse, error) {
+	if r.GetEpoch() == "" || r.GetSeq() < 1 {
+		return nil, status.Error(codes.InvalidArgument, "a secret report needs an epoch and a sequence of 1 or more")
+	}
+	entries := make([]SecretReportEntry, 0, len(r.GetReports()))
+	for _, x := range r.GetReports() {
+		entries = append(entries, SecretReportEntry{
+			Environment: x.GetEnvironment(), SecretRef: x.GetSecretRef(), VersionID: x.GetVersionId(), State: secretStateFromProto(x.GetState()),
+		})
+	}
+	acked, err := s.c.ReportSecretsSeq(ctx, identityOf(ctx).ID, r.GetEpoch(), r.GetSeq(), entries)
+	if err != nil {
+		return nil, s.fail(ctx, "ReportSecrets", err)
+	}
+	return &fleetv1.ReportSecretsResponse{AckedSeq: acked}, nil
+}
+
+// secretStateFromProto maps the wire state; anything but APPLIED or UNRESOLVED is no state, which validation refuses.
+func secretStateFromProto(st fleetv1.SecretRevocationState) string {
+	switch st {
+	case fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_APPLIED:
+		return SecretStateApplied
+	case fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_UNRESOLVED:
+		return SecretStateUnresolved
+	default:
+		return ""
+	}
 }
 
 // SnapshotToProto converts a snapshot to its wire form.

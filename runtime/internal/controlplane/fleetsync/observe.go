@@ -141,11 +141,15 @@ func conditionsOrNull(c json.RawMessage) any {
 }
 
 func upsertObject(ctx context.Context, tx pgx.Tx, fleetID, epoch string, seq int64, o fleet.ObservedObject) error {
-	if o.Kind != "release" && o.Kind != "pool" {
-		return core.Errorf(core.ErrInvalid, "an observed object is a release or a pool, not %q", o.Kind)
+	if o.Kind != "release" && o.Kind != "pool" && o.Kind != "secret" {
+		return core.Errorf(core.ErrInvalid, "an observed object is a release, a pool or a secret, not %q", o.Kind)
 	}
 	if o.Name == "" {
 		return core.Errorf(core.ErrInvalid, "an observed object needs a name")
+	}
+	if o.Kind == "secret" {
+		// A secret observation is its version id and its state; nothing else the agent sent is stored.
+		o = fleet.ObservedObject{Kind: o.Kind, Name: o.Name, Phase: o.Phase}
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO fleet_observed_objects (fleet_id, kind, name, generation, phase, digest, message, ready_replicas, conditions, epoch, seq, observed_at, candidate_digest, candidate_percent)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13)
@@ -208,6 +212,10 @@ func (c *Coordinator) ApplyState(ctx context.Context, fleetID, epoch string, seq
 		if seq <= last {
 			return nil // an old or repeated message: nothing changes
 		}
+		objects, secrets, err := acceptObserved(ctx, tx, fleetID, objects)
+		if err != nil {
+			return err
+		}
 		kinds, names := make([]string, 0, len(objects)), make([]string, 0, len(objects))
 		for _, o := range objects {
 			if err := upsertObject(ctx, tx, fleetID, epoch, seq, o); err != nil {
@@ -227,7 +235,7 @@ func (c *Coordinator) ApplyState(ctx context.Context, fleetID, epoch string, seq
 		}
 		// The status tables are written in this transaction, under the lock on the session: a stream that was
 		// superseded cannot land its report after the newer stream's.
-		if err := applyTx(ctx, tx, fleetID, objects); err != nil {
+		if err := applyTx(ctx, tx, fleetID, objects, secrets); err != nil {
 			acked = last
 			return err
 		}
@@ -252,13 +260,20 @@ func (c *Coordinator) ApplyUpsert(ctx context.Context, fleetID, epoch string, se
 		if seq <= last {
 			return nil
 		}
-		if err := upsertObject(ctx, tx, fleetID, epoch, seq, o); err != nil {
+		// A refused secret leaves nothing to store, and the sequence still advances.
+		objects, secrets, err := acceptObserved(ctx, tx, fleetID, []fleet.ObservedObject{o})
+		if err != nil {
 			return err
+		}
+		for _, o := range objects {
+			if err := upsertObject(ctx, tx, fleetID, epoch, seq, o); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE fleet_observation_sessions SET last_seq = $2, last_seen_at = now() WHERE fleet_id = $1`, fleetID, seq); err != nil {
 			return fmt.Errorf("record the sequence: %w", err)
 		}
-		if err := applyTx(ctx, tx, fleetID, []fleet.ObservedObject{o}); err != nil {
+		if err := applyTx(ctx, tx, fleetID, objects, secrets); err != nil {
 			acked = last
 			return err
 		}
@@ -282,6 +297,9 @@ func (c *Coordinator) ApplyDelete(ctx context.Context, fleetID, epoch string, se
 		acked = last
 		if seq <= last {
 			return nil
+		}
+		if id, ok := canonicalID(name); ok && kind == "secret" {
+			name = id // a secret observation is stored under its canonical version id; its state is never deleted
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM fleet_observed_objects WHERE fleet_id = $1 AND kind = $2 AND name = $3`, fleetID, kind, name); err != nil {
 			return fmt.Errorf("delete an observed object: %w", err)
@@ -319,11 +337,42 @@ func (c *Coordinator) Touch(ctx context.Context, fleetID, epoch string) (int64, 
 	return acked, err
 }
 
-// apply hands what the stream observed to the tables that status and pool status are read from,
-// so that nothing downstream needs to know which way a report arrived.
-func applyTx(ctx context.Context, tx pgx.Tx, fleetID string, objects []fleet.ObservedObject) error {
+// acceptObserved returns what a stream message stores: every object that is not a secret as it came, and of the
+// secrets only the accepted ones (acceptSecretEntries: name = canonical version id, phase = APPLIED or UNRESOLVED,
+// every other field ignored), with the accepted entries by version id for applyTx. A refused secret is logged and
+// dropped; it never fails the message.
+func acceptObserved(ctx context.Context, tx pgx.Tx, fleetID string, objects []fleet.ObservedObject) ([]fleet.ObservedObject, map[string]SecretReportEntry, error) {
+	stored := make([]fleet.ObservedObject, 0, len(objects))
+	var entries []SecretReportEntry
+	for _, o := range objects {
+		if o.Kind == "secret" {
+			entries = append(entries, SecretReportEntry{VersionID: o.Name, State: o.Phase})
+			continue
+		}
+		stored = append(stored, o)
+	}
+	if len(entries) == 0 {
+		return stored, nil, nil
+	}
+	accepted, err := acceptSecretEntries(ctx, tx, fleetID, entries)
+	if err != nil {
+		return nil, nil, err
+	}
+	secrets := make(map[string]SecretReportEntry, len(accepted))
+	for _, e := range accepted {
+		stored = append(stored, secretObservation(e))
+		secrets[e.VersionID] = e
+	}
+	return stored, secrets, nil
+}
+
+// apply hands what the stream observed to the tables that status, pool status and secret states are read from,
+// so that nothing downstream needs to know which way a report arrived. secrets are the accepted secret entries by
+// version id (acceptObserved); a secret object without one writes no state.
+func applyTx(ctx context.Context, tx pgx.Tx, fleetID string, objects []fleet.ObservedObject, secrets map[string]SecretReportEntry) error {
 	var statuses []fleet.StatusReport
 	var pools []fleet.PoolStatus
+	var accepted []SecretReportEntry
 	for _, o := range objects {
 		switch o.Kind {
 		case "release":
@@ -341,12 +390,19 @@ func applyTx(ctx context.Context, tx pgx.Tx, fleetID string, objects []fleet.Obs
 				PoolID: o.Name, ObservedGeneration: o.Generation, SourceDigest: o.Digest,
 				ReadyReplicas: o.ReadyReplicas, Conditions: o.Conditions,
 			})
+		case "secret":
+			if e, ok := secrets[o.Name]; ok {
+				accepted = append(accepted, e)
+			}
 		}
 	}
 	if err := reportStatusTx(ctx, tx, fleetID, statuses); err != nil {
 		return err
 	}
-	return reportPoolsTx(ctx, tx, fleetID, pools)
+	if err := reportPoolsTx(ctx, tx, fleetID, pools); err != nil {
+		return err
+	}
+	return writeSecretStates(ctx, tx, fleetID, accepted)
 }
 
 type observeService struct {
