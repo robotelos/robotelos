@@ -406,6 +406,9 @@
     "preview": "Current period",
     "previewNote": "This is a preview. It follows your usage and the plan, and it is not final until the period ends.",
     "invoicesNotConfigured": "Invoices are not available yet: no billing service is set up for this platform.",
-    "invoicesError": "Invoices could not be loaded."
+    "invoicesError": "Invoices could not be loaded.",
+    "focusPeriod": "Billing month",
+    "focusDownload": "Download cost file (FOCUS CSV)",
+    "focusEmpty": "No billed invoices in this month."
   }
 }

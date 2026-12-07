@@ -43,6 +43,13 @@ service Billing {
   rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse) {
     option (google.api.http) = { get: "/api/v1/accounts/{account_id}/billing/invoices" };
   }
+  // ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice
+  // whose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the
+  // header only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app
+  // is configured in the metering service.
+  rpc ExportFocus(ExportFocusRequest) returns (ExportFocusResponse) {
+    option (google.api.http) = { get: "/api/v1/accounts/{account_id}/billing/focus" };
+  }
 }
 
 // ChangeTiming says when a plan change or a cancellation takes effect.
@@ -139,6 +146,21 @@ message Invoice {
   // preview is true for the invoice that is still collecting the current period: its figures are not final.
   bool preview = 8;
   repeated InvoiceLine lines = 9;
+}
+
+message ExportFocusRequest {
+  string account_id = 1 [(buf.validate.field).string.min_len = 1];
+  // period is the billing month, written YYYY-MM.
+  string period = 2 [(buf.validate.field).string.pattern = "^[0-9]{4}-(0[1-9]|1[0-2])$"];
+}
+
+message ExportFocusResponse {
+  // filename is the suggested name of the file, robotelos-focus-YYYY-MM.csv.
+  string filename = 1;
+  // content is the CSV, with a header row.
+  string content = 2;
+  // rows is the number of charges in the file, not counting the header.
+  int32 rows = 3;
 }
 
 message ListInvoicesResponse {

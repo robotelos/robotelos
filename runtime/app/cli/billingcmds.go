@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -253,6 +254,41 @@ func buildBillingCancel(cmd *cobra.Command) argumentBuilder[platformInvocation] 
 				_, err := fmt.Fprintf(w, "cancelled the plan of %s (%s)\n", positional[0], when)
 				return err
 			})
+		}, nil
+	}
+}
+
+// buildBillingFocus writes the FOCUS cost file of one billing month: to stdout, or to the file named by --out.
+func buildBillingFocus(cmd *cobra.Command) argumentBuilder[platformInvocation] {
+	var period, out string
+	output := commandOutput(cmd, "billing focus <account-id> --period YYYY-MM [--out file.csv] [-o text|json]", 1)
+	cmd.Flags().StringVar(&period, "period", "", "the billing month, written YYYY-MM")
+	cmd.Flags().StringVar(&out, "out", "", "write the CSV to this file instead of standard output")
+	return func(positional []string) (platformInvocation, error) {
+		format, err := output()
+		if err != nil {
+			return nil, err
+		}
+		if period == "" {
+			return nil, errors.New("usage: robotelos billing focus <account-id> --period YYYY-MM [--out file.csv]")
+		}
+		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
+			r, err := c.Billing.ExportFocus(ctx, &controlplanev1.ExportFocusRequest{AccountId: positional[0], Period: period})
+			if err != nil {
+				return err
+			}
+			if out == "" {
+				if format == "json" {
+					return emit(stdout, format, r, nil)
+				}
+				_, err := io.WriteString(stdout, r.GetContent())
+				return err
+			}
+			if err := os.WriteFile(out, []byte(r.GetContent()), 0o600); err != nil {
+				return fmt.Errorf("write %s: %w", out, err)
+			}
+			_, err = fmt.Fprintf(stdout, "wrote %d charges of %s to %s\n", r.GetRows(), period, out)
+			return err
 		}, nil
 	}
 }

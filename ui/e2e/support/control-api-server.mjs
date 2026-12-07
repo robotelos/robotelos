@@ -264,6 +264,15 @@ const server = createServer((request, response) => {
     { id: "g1", number: "GATHER-1", status: "gathering", currency: "EUR", total: "61.5", preview: true, periodFrom: "2026-12-05T00:00:00Z", periodTo: "2027-01-05T00:00:00Z", lines: [{ name: "Team", quantity: "1", total: "49.9" }, { name: "AI credits", quantity: "250", total: "11.6" }] },
     { id: "i1", number: "INV-0001", status: "paid", currency: "EUR", total: "49.9", periodFrom: "2026-11-05T00:00:00Z", periodTo: "2026-12-05T00:00:00Z", lines: [] },
   ] });
+  // The cost file of a month: one billed invoice in 2026-11, none in any other month, a refusal for a month that is not YYYY-MM.
+  if (url.pathname === `/api/v1/accounts/${ACCOUNT}/billing/focus`) {
+    const period = url.searchParams.get("period") ?? "";
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(period)) return send(400, { code: 3, message: "the period is a month written YYYY-MM, for example 2026-11" });
+    const header = "BilledCost,BillingAccountId,BillingCurrency,ChargeCategory\n";
+    if (period === "2026-11") return send(200, { filename: "robotelos-focus-2026-11.csv", content: header + `49.9,${ACCOUNT},EUR,Purchase\n`, rows: 1 });
+    if (period === "2026-09") return send(400, { code: 9, message: "invoices are not available: no billing app is configured" });
+    return send(200, { filename: `robotelos-focus-${period}.csv`, content: header, rows: 0 });
+  }
   if (url.pathname === "/api/v1/admin/plans") return send(200, { plans: catalogOf(name) });
   if (url.pathname === "/api/v1/accounts") return send(200, { accounts: ACCOUNTS });
   // What the workspace has used of its allowance: 2,000 credits a month, 500 used. int64 arrives as a string.

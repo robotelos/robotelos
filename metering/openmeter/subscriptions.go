@@ -161,6 +161,7 @@ type omInvoice struct {
 		Total string `json:"total"`
 	} `json:"totals"`
 	Lines []struct {
+		Type     string `json:"type"`
 		Name     string `json:"name"`
 		Quantity string `json:"quantity"`
 		Totals   struct {
@@ -171,6 +172,14 @@ type omInvoice struct {
 			To   time.Time `json:"to"`
 		} `json:"period"`
 	} `json:"lines"`
+}
+
+// lineKind maps the meter's line type: a line charged by quantity (usage_based) is usage, anything else is a fee.
+func lineKind(t string) string {
+	if t == "usage_based" {
+		return metering.LineUsage
+	}
+	return metering.LineFee
 }
 
 // ListInvoices returns the invoices of a customer with their lines, the bill preview included. The invoices of a customer the meter
@@ -198,7 +207,7 @@ func (c *Client) ListInvoices(ctx context.Context, customerKey string) ([]meteri
 		for _, it := range res.Items {
 			inv := metering.Invoice{ID: it.ID, Number: it.Number, Status: it.Status, Currency: it.Currency, PeriodFrom: it.Period.From, PeriodTo: it.Period.To, Total: it.Totals.Total}
 			for _, l := range it.Lines {
-				inv.Lines = append(inv.Lines, metering.InvoiceLine{Name: l.Name, Quantity: l.Quantity, Total: l.Totals.Total, PeriodFrom: l.Period.From, PeriodTo: l.Period.To})
+				inv.Lines = append(inv.Lines, metering.InvoiceLine{Kind: lineKind(l.Type), Name: l.Name, Quantity: l.Quantity, Total: l.Totals.Total, PeriodFrom: l.Period.From, PeriodTo: l.Period.To})
 			}
 			out = append(out, inv)
 		}

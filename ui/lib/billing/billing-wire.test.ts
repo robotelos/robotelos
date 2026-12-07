@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { formatMoney, optionKind, timingFromChoice, toInvoicesView, toPlanPageView } from './billing-wire';
+import { formatMoney, isBillingMonth, optionKind, previousMonth, timingFromChoice, toInvoicesView, toPlanPageView } from './billing-wire';
 
 const free = { key: 'free', name: 'Free', currency: 'EUR', version: 1, status: 'active', baseFee: '0', includedCredits: '1000' };
 const team = { key: 'team', name: 'Team', currency: 'EUR', version: 2, status: 'active', baseFee: '49.90', includedCredits: '100000', creditPrice: '0.0002' };
@@ -118,5 +118,20 @@ describe('toInvoicesView', () => {
   it('survives an empty answer and missing fields', () => {
     expect(toInvoicesView({})).toEqual([]);
     expect(toInvoicesView({ invoices: [{}] })[0]).toMatchObject({ id: '', number: '', total: '0', lines: [], preview: false });
+  });
+});
+
+describe('the billing month of the cost file', () => {
+  it('is the month before now, in UTC, and rolls over the year', () => {
+    expect(previousMonth(new Date('2026-12-07T10:00:00Z'))).toBe('2026-11');
+    expect(previousMonth(new Date('2027-01-01T00:00:00Z'))).toBe('2026-12');
+    expect(previousMonth(new Date('2026-03-31T23:59:59Z'))).toBe('2026-02');
+    // 00:30 on the 1st in a zone ahead of UTC is still the last day of the month in UTC.
+    expect(previousMonth(new Date('2026-05-31T22:30:00Z'))).toBe('2026-04');
+  });
+
+  it('accepts only YYYY-MM with a real month', () => {
+    for (const ok of ['2026-11', '2027-01', '1999-12']) expect(isBillingMonth(ok)).toBe(true);
+    for (const bad of ['', '2026', '2026-13', '2026-00', '2026-1', '2026-11-01', '11-2026', ' 2026-11', '2026-11 ']) expect(isBillingMonth(bad)).toBe(false);
   });
 });

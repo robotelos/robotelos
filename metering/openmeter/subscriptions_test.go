@@ -215,7 +215,7 @@ func TestInvoicesAreReadForTheCustomerWithTheirLinesAndSandboxStatus(t *testing.
 		case "/api/v1/billing/invoices":
 			_, _ = w.Write([]byte(`{"totalCount":2,"items":[
 			 {"id":"i1","number":"GATHER-1","status":"gathering","currency":"EUR","period":{"from":"2026-12-05T00:00:00Z","to":"2027-01-05T00:00:00Z"},"totals":{"total":"10"},
-			  "lines":[{"name":"Base","quantity":"1","totals":{"total":"10"},"period":{"from":"2026-12-05T00:00:00Z","to":"2027-01-05T00:00:00Z"}},{"name":"AI credits","quantity":"0","totals":{"total":"0"}}]},
+			  "lines":[{"type":"flat_fee","name":"Base","quantity":"1","totals":{"total":"10"},"period":{"from":"2026-12-05T00:00:00Z","to":"2027-01-05T00:00:00Z"}},{"type":"usage_based","name":"AI credits","quantity":"0","totals":{"total":"0"}}]},
 			 {"id":"i2","number":"INV-9","status":"paid","currency":"EUR","totals":{"total":"59.90"}}]}`))
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
@@ -225,7 +225,7 @@ func TestInvoicesAreReadForTheCustomerWithTheirLinesAndSandboxStatus(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Number != "GATHER-1" || got[0].Total != "10" || len(got[0].Lines) != 2 || got[0].Lines[1].Name != "AI credits" || got[1].Total != "59.90" || got[0].PeriodTo.IsZero() {
+	if len(got) != 2 || got[0].Number != "GATHER-1" || got[0].Total != "10" || len(got[0].Lines) != 2 || got[0].Lines[1].Name != "AI credits" || got[0].Lines[0].Kind != "fee" || got[0].Lines[1].Kind != "usage" || got[1].Total != "59.90" || got[0].PeriodTo.IsZero() {
 		t.Fatalf("got = %+v", got)
 	}
 	if len(paths) != 2 || !strings.Contains(paths[1], "customers=cust1") || !strings.Contains(paths[1], "expand=lines") {

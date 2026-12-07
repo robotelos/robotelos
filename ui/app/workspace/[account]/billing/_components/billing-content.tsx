@@ -16,8 +16,8 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '~/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
-import { cancelSubscription, changePlan, getPlanPage, listInvoices, subscribe } from '~/lib/billing/billing-client';
-import { formatMoney, type InvoiceView, type PlanOptionView, type PlanPageView, type TimingChoice, toInvoicesView, toPlanPageView } from '~/lib/billing/billing-wire';
+import { cancelSubscription, changePlan, exportFocus, getPlanPage, listInvoices, subscribe } from '~/lib/billing/billing-client';
+import { formatMoney, isBillingMonth, previousMonth, type InvoiceView, type PlanOptionView, type PlanPageView, type TimingChoice, toInvoicesView, toPlanPageView } from '~/lib/billing/billing-wire';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { formatCredits, formatDate } from '~/lib/usage/usage-wire';
 
@@ -267,6 +267,60 @@ function ActionDialog({ accountId, view, action, locale, onClose, onDone }: { ac
   );
 }
 
+// The cost file of one billing month, in the FOCUS format that cost tools read. Nothing is downloaded for a month without billed invoices.
+function FocusExportBar({ accountId }: { accountId: string }) {
+  const [period, setPeriod] = useState(() => previousMonth(new Date()));
+  const [failure, setFailure] = useState<string | null>(null);
+  const [empty, setEmpty] = useState(false);
+  const download = useMutation({
+    mutationFn: () => exportFocus(accountId, period),
+    onMutate: () => {
+      setFailure(null);
+      setEmpty(false);
+    },
+    onSuccess: (file) => {
+      if (!file.rows) {
+        setEmpty(true);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([file.content ?? ''], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.filename ?? `robotelos-focus-${period}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+    onError: (error) => setFailure(error instanceof Error ? error.message : 'The cost file could not be created.'),
+  });
+  return (
+    <div className="mb-4 flex flex-wrap items-end gap-3" data-test="focus-export">
+      <label className="flex flex-col gap-1 text-sm">
+        <Trans i18nKey="common:billingPage.focusPeriod" />
+        <input
+          type="month"
+          className="rounded-md border bg-background px-2 py-1"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          data-test="focus-period"
+        />
+      </label>
+      <Button size="sm" variant="outline" disabled={!isBillingMonth(period) || download.isPending} onClick={() => download.mutate()} data-test="focus-download">
+        <Trans i18nKey="common:billingPage.focusDownload" />
+      </Button>
+      {empty ? (
+        <p className="text-sm text-muted-foreground" data-test="focus-empty">
+          <Trans i18nKey="common:billingPage.focusEmpty" />
+        </p>
+      ) : null}
+      {failure ? (
+        <p className="text-sm text-destructive" role="alert" data-test="focus-error">
+          {failure}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 // The bill preview and the past invoices. The preview is the invoice that is still collecting this period: its figures follow the
 // usage and are not final. A workspace without a billing app configured sees a note instead.
 function InvoicesCard({ accountId, locale }: { accountId: string; locale: string }) {
@@ -290,6 +344,7 @@ function InvoicesCard({ accountId, locale }: { accountId: string; locale: string
         </CardTitle>
       </CardHeader>
       <CardContent>
+        <FocusExportBar accountId={accountId} />
         {invoices.data.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-test="invoices-empty">
             <Trans i18nKey="common:billingPage.noInvoices" />

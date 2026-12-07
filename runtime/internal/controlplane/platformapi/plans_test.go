@@ -342,3 +342,35 @@ func TestAnOwnerSeesTheBillPreviewFirstAndAMaintainerToo(t *testing.T) {
 		t.Fatalf("developer = %v, want PermissionDenied", err)
 	}
 }
+
+func TestAnOwnerExportsTheFocusFileOfAMonthOverGRPCAndREST(t *testing.T) {
+	a := newAPI(t)
+	acct := a.tn.Account.ID
+	for _, who := range []string{a.tn.Owner.UserID, a.tn.Maintainer.UserID} {
+		got, err := a.billing.ExportFocus(as(who), &controlplanev1.ExportFocusRequest{AccountId: acct, Period: "2026-11"})
+		if err != nil || got.GetRows() != 1 || got.GetFilename() != "robotelos-focus-2026-11.csv" || !strings.Contains(got.GetContent(), ",i1,") {
+			t.Fatalf("export = %v, %v", got, err)
+		}
+	}
+	empty, err := a.billing.ExportFocus(as(a.tn.Owner.UserID), &controlplanev1.ExportFocusRequest{AccountId: acct, Period: "2026-10"})
+	if err != nil || empty.GetRows() != 0 || !strings.HasPrefix(empty.GetContent(), "BilledCost,") {
+		t.Fatalf("a month without invoices = %v, %v; want the header only", empty, err)
+	}
+	if _, err := a.billing.ExportFocus(as(a.tn.Developer.UserID), &controlplanev1.ExportFocusRequest{AccountId: acct, Period: "2026-11"}); code(err) != codes.PermissionDenied {
+		t.Fatalf("developer = %v, want PermissionDenied", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+acct+"/billing/focus?period=2026-11", nil)
+	req.Header.Set("Authorization", "Bearer user:"+a.tn.Owner.UserID)
+	rec := httptest.NewRecorder()
+	a.gateway.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"filename":"robotelos-focus-2026-11.csv"`) {
+		t.Fatalf("REST = %d %s", rec.Code, rec.Body.String())
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+acct+"/billing/focus?period=2026-13", nil)
+	bad.Header.Set("Authorization", "Bearer user:"+a.tn.Owner.UserID)
+	rec = httptest.NewRecorder()
+	a.gateway.ServeHTTP(rec, bad)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("REST with a bad period = %d, want 400", rec.Code)
+	}
+}

@@ -30,6 +30,7 @@ weight: 4
 | `robotelos billing subscribe ACCOUNT PLAN --version N` | Puts an account without a plan on an active plan version. The allowance set outside a plan is replaced by the plan's credits. Needs `billing.manage` (owners). |
 | `robotelos billing change ACCOUNT PLAN --version N --when now\|period-end --based-on SUBSCRIPTION` | Moves the account to another active plan version, now or at the end of the period. `--based-on` is the subscription id `get billing` showed; the change is refused when it moved since. A plan in another currency is refused. Needs `billing.manage` (owners). |
 | `robotelos billing cancel ACCOUNT --when now\|period-end --based-on SUBSCRIPTION` | Ends the plan now or at the end of the period; refused while a change is scheduled. Needs `billing.manage` (owners). |
+| `robotelos billing focus ACCOUNT --period YYYY-MM [--out file.csv]` | The cost file of one billing month in the FOCUS 1.4 format (CSV), one row per line of every billed invoice of the month; the preview, drafts and void invoices are not in it. Writes to standard output, or to the file. Needs `billing.read`. |
 
 Every RPC of the `Accounts`, `Agents`, `Deployments`, `Promotions` and `Fleets` services has exactly one command; a test fails when one is missing. The RPCs are in the [Control Plane API](/docs/reference/control-plane-api/).
 

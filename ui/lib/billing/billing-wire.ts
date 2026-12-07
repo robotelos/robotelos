@@ -212,3 +212,21 @@ export function toInvoicesView(list: ApiInvoiceList): InvoiceView[] {
     lines: (i.lines ?? []).map((l) => ({ name: l.name ?? '', quantity: l.quantity ?? '', total: l.total || '0' })),
   }));
 }
+
+/** The billing month before `now`, written YYYY-MM in UTC: the last month that has a final invoice. */
+export function previousMonth(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Whether `value` is a billing month the service accepts: YYYY-MM with a month from 01 to 12. */
+export function isBillingMonth(value: string): boolean {
+  return /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+/** The cost file of one billing month. */
+export interface ApiFocusExport {
+  filename?: string;
+  content?: string;
+  rows?: number;
+}

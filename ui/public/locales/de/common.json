@@ -406,6 +406,9 @@
     "preview": "Laufender Zeitraum",
     "previewNote": "Dies ist eine Vorschau. Sie folgt Ihrem Verbrauch und dem Tarif und ist erst mit dem Ende des Zeitraums endgültig.",
     "invoicesNotConfigured": "Rechnungen sind noch nicht verfügbar: Für diese Plattform ist kein Abrechnungsdienst eingerichtet.",
-    "invoicesError": "Rechnungen konnten nicht geladen werden."
+    "invoicesError": "Rechnungen konnten nicht geladen werden.",
+    "focusPeriod": "Abrechnungsmonat",
+    "focusDownload": "Kostendatei herunterladen (FOCUS-CSV)",
+    "focusEmpty": "In diesem Monat gibt es keine abgerechneten Rechnungen."
   }
 }

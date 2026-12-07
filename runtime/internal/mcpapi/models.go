@@ -108,6 +108,7 @@ var AuthoringToolForMethod = map[string]string{
 	"PlanAdmin/CreatePlanVersion":               "create_plan_version",
 	"Billing/GetPlanPage":                       "get_plan_page",
 	"Billing/ListInvoices":                      "list_invoices",
+	"Billing/ExportFocus":                       "export_focus",
 	"Billing/Subscribe":                         "subscribe_plan",
 	"Billing/ChangePlan":                        "change_plan",
 	"Billing/CancelSubscription":                "cancel_subscription",

@@ -139,8 +139,18 @@ type Invoice struct {
 	Lines   []InvoiceLine
 }
 
+// The kinds of an invoice line.
+const (
+	// LineFee is a charge of a fixed amount: the plan's fee. A line of a kind the adapter does not know is a fee.
+	LineFee = "fee"
+	// LineUsage is a charge by quantity: the credits beyond the allowance.
+	LineUsage = "usage"
+)
+
 // InvoiceLine is one charge of an invoice: the plan's fee or the credits beyond the allowance.
 type InvoiceLine struct {
+	// Kind is LineFee or LineUsage.
+	Kind                 string
 	Name                 string
 	Quantity             string
 	Total                string

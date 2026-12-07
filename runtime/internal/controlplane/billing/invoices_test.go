@@ -6,6 +6,7 @@ package billing_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,5 +114,59 @@ func TestInvoicesAreNotConfiguredWithoutAStore(t *testing.T) {
 func TestInvoicesOfAnInvalidAccountAreRefused(t *testing.T) {
 	if _, err := invoiceRig(t, meteringtest.NewInvoices()).Invoices(context.Background(), core.Actor{UserID: owner, AccountID: "x"}); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTheFocusFileNeedsTheReadPermissionAndTakesTheBilledInvoicesOfTheMonth(t *testing.T) {
+	nov := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
+	store := meteringtest.NewInvoices(
+		billing.Invoice{
+			ID: "nov", Status: "paid", Currency: "EUR", PeriodFrom: nov(1), PeriodTo: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			Lines: []billing.InvoiceLine{{Name: "Team", Kind: "fee", Quantity: "1", Total: "49.90"}},
+		},
+		billing.Invoice{
+			ID: "dec", Status: "paid", Currency: "EUR", PeriodFrom: day(1), PeriodTo: day(31),
+			Lines: []billing.InvoiceLine{{Name: "Team", Kind: "fee", Quantity: "1", Total: "49.90"}},
+		},
+		billing.Invoice{
+			ID: "preview", Status: "gathering", Currency: "EUR", PeriodFrom: nov(1), PeriodTo: day(1),
+			Lines: []billing.InvoiceLine{{Name: "Team", Kind: "fee", Quantity: "1", Total: "49.90"}},
+		},
+	)
+	svc := invoiceRig(t, store)
+	if _, err := svc.FocusExport(context.Background(), actor("u-nobody"), "2026-11"); !errors.Is(err, core.ErrForbidden) {
+		t.Fatalf("a stranger = %v, want forbidden", err)
+	}
+	if store.Calls() != 0 {
+		t.Fatal("a refused request reached the metering service")
+	}
+	got, err := svc.FocusExport(context.Background(), actor("u-reader"), "2026-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Rows != 1 || got.Filename != "robotelos-focus-2026-11.csv" {
+		t.Fatalf("export = %+v", got)
+	}
+	if strings.Contains(got.Content, "preview") || strings.Contains(got.Content, ",dec,") {
+		t.Fatalf("the file holds a preview or another month:\n%s", got.Content)
+	}
+	if !strings.Contains(got.Content, ",nov,") || !strings.Contains(got.Content, acct) {
+		t.Fatalf("the file holds neither the invoice nor the account:\n%s", got.Content)
+	}
+	if _, err := svc.FocusExport(context.Background(), actor("u-reader"), "November"); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a bad period = %v, want invalid", err)
+	}
+}
+
+func TestTheFocusFileIsRefusedWithoutABillingApp(t *testing.T) {
+	svc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
+		Plans: meteringtest.NewCatalog(), Store: meteringtest.NewSubscriptions(), Authorize: authorize,
+		EnsureCustomer: func(context.Context, string) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.FocusExport(context.Background(), actor(owner), "2026-11"); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("no billing app = %v, want failed precondition", err)
 	}
 }

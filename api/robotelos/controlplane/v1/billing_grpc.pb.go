@@ -28,6 +28,7 @@ const (
 	Billing_ChangePlan_FullMethodName         = "/robotelos.controlplane.v1.Billing/ChangePlan"
 	Billing_CancelSubscription_FullMethodName = "/robotelos.controlplane.v1.Billing/CancelSubscription"
 	Billing_ListInvoices_FullMethodName       = "/robotelos.controlplane.v1.Billing/ListInvoices"
+	Billing_ExportFocus_FullMethodName        = "/robotelos.controlplane.v1.Billing/ExportFocus"
 )
 
 // BillingClient is the client API for Billing service.
@@ -54,6 +55,11 @@ type BillingClient interface {
 	// then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
 	// FAILED_PRECONDITION when no billing app is configured in the metering service.
 	ListInvoices(ctx context.Context, in *ListInvoicesRequest, opts ...grpc.CallOption) (*ListInvoicesResponse, error)
+	// ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice
+	// whose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the
+	// header only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app
+	// is configured in the metering service.
+	ExportFocus(ctx context.Context, in *ExportFocusRequest, opts ...grpc.CallOption) (*ExportFocusResponse, error)
 }
 
 type billingClient struct {
@@ -114,6 +120,16 @@ func (c *billingClient) ListInvoices(ctx context.Context, in *ListInvoicesReques
 	return out, nil
 }
 
+func (c *billingClient) ExportFocus(ctx context.Context, in *ExportFocusRequest, opts ...grpc.CallOption) (*ExportFocusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExportFocusResponse)
+	err := c.cc.Invoke(ctx, Billing_ExportFocus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BillingServer is the server API for Billing service.
 // All implementations must embed UnimplementedBillingServer
 // for forward compatibility.
@@ -138,6 +154,11 @@ type BillingServer interface {
 	// then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
 	// FAILED_PRECONDITION when no billing app is configured in the metering service.
 	ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error)
+	// ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice
+	// whose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the
+	// header only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app
+	// is configured in the metering service.
+	ExportFocus(context.Context, *ExportFocusRequest) (*ExportFocusResponse, error)
 	mustEmbedUnimplementedBillingServer()
 }
 
@@ -162,6 +183,9 @@ func (UnimplementedBillingServer) CancelSubscription(context.Context, *CancelSub
 }
 func (UnimplementedBillingServer) ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListInvoices not implemented")
+}
+func (UnimplementedBillingServer) ExportFocus(context.Context, *ExportFocusRequest) (*ExportFocusResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ExportFocus not implemented")
 }
 func (UnimplementedBillingServer) mustEmbedUnimplementedBillingServer() {}
 func (UnimplementedBillingServer) testEmbeddedByValue()                 {}
@@ -274,6 +298,24 @@ func _Billing_ListInvoices_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Billing_ExportFocus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExportFocusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServer).ExportFocus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Billing_ExportFocus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServer).ExportFocus(ctx, req.(*ExportFocusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Billing_ServiceDesc is the grpc.ServiceDesc for Billing service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -300,6 +342,10 @@ var Billing_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListInvoices",
 			Handler:    _Billing_ListInvoices_Handler,
+		},
+		{
+			MethodName: "ExportFocus",
+			Handler:    _Billing_ExportFocus_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -3,7 +3,7 @@
 
 import { createClient, unwrap } from '@robotelos/control-api';
 
-import { type ApiInvoiceList, type ApiPlanPage, type ApiSubscription, type TimingChoice, timingFromChoice } from './billing-wire';
+import { type ApiFocusExport, type ApiInvoiceList, type ApiPlanPage, type ApiSubscription, type TimingChoice, timingFromChoice } from './billing-wire';
 
 // The Billing service of the Control API, called from the browser through the Next.js proxy, which carries the session cookie.
 
@@ -47,4 +47,9 @@ export async function cancelSubscription(accountId: string, when: TimingChoice, 
 /** The bill preview and the past invoices, at most 24. A 403 means the caller lacks billing.read; a 400 means no billing app is configured. */
 export async function listInvoices(accountId: string): Promise<ApiInvoiceList> {
   return unwrap(await client().GET('/api/v1/accounts/{accountId}/billing/invoices', { params: { path: { accountId } } }));
+}
+
+/** The FOCUS cost file of one billing month (YYYY-MM): the file name, the CSV and the number of charges. 403: no billing.read; 400: no billing app or a bad month. */
+export async function exportFocus(accountId: string, period: string): Promise<ApiFocusExport> {
+  return unwrap(await client().GET('/api/v1/accounts/{accountId}/billing/focus', { params: { path: { accountId }, query: { period } } }));
 }

@@ -345,6 +345,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/billing/focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice
+         *     whose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the
+         *     header only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app
+         *     is configured in the metering service.
+         */
+        get: operations["Billing_ExportFocus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/billing/invoices": {
         parameters: {
             query?: never;
@@ -2738,6 +2760,17 @@ export interface components {
         v1Evaluation: {
             id?: string;
         };
+        v1ExportFocusResponse: {
+            /** @description filename is the suggested name of the file, robotelos-focus-YYYY-MM.csv. */
+            filename?: string;
+            /** @description content is the CSV, with a header row. */
+            content?: string;
+            /**
+             * Format: int32
+             * @description rows is the number of charges in the file, not counting the header.
+             */
+            rows?: number;
+        };
         v1Fleet: {
             id?: string;
             name?: string;
@@ -4796,6 +4829,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1ListAuditEventsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ExportFocus: {
+        parameters: {
+            query?: {
+                /** @description period is the billing month, written YYYY-MM. */
+                period?: string;
+            };
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ExportFocusResponse"];
                 };
             };
             /** @description An unexpected error response. */

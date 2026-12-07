@@ -49,6 +49,11 @@ func (f *fakeBilling) ListInvoices(_ context.Context, r *controlplanev1.ListInvo
 	}}, nil
 }
 
+func (f *fakeBilling) ExportFocus(_ context.Context, r *controlplanev1.ExportFocusRequest) (*controlplanev1.ExportFocusResponse, error) {
+	f.record("ExportFocus:" + r.GetAccountId() + "/" + r.GetPeriod())
+	return &controlplanev1.ExportFocusResponse{Filename: "robotelos-focus-" + r.GetPeriod() + ".csv", Content: "BilledCost\n", Rows: 0}, nil
+}
+
 func (f *fakeBilling) Subscribe(_ context.Context, r *controlplanev1.SubscribeRequest) (*controlplanev1.Subscription, error) {
 	f.record(fmt.Sprintf("Subscribe:%s/%s/%d", r.GetAccountId(), r.GetPlanKey(), r.GetPlanVersion()))
 	return &controlplanev1.Subscription{Id: "sub-1", PlanKey: r.GetPlanKey()}, nil
@@ -74,11 +79,12 @@ func TestEveryBillingToolCallsItsOwnRPCAndDeclaresWhatItChanges(t *testing.T) {
 	}{
 		"Billing/GetPlanPage":        {map[string]any{"account_id": "a1"}, "GetPlanPage:a1", true},
 		"Billing/ListInvoices":       {map[string]any{"account_id": "a1"}, "ListInvoices:a1", true},
+		"Billing/ExportFocus":        {map[string]any{"account_id": "a1", "period": "2026-11"}, "ExportFocus:a1/2026-11", true},
 		"Billing/Subscribe":          {map[string]any{"account_id": "a1", "plan_key": "pro", "plan_version": 2}, "Subscribe:a1/pro/2", false},
 		"Billing/ChangePlan":         {map[string]any{"account_id": "a1", "plan_key": "team", "plan_version": 4, "timing": "now", "based_on_subscription_id": "sub-1"}, "ChangePlan:a1/team/4/CHANGE_TIMING_NOW/sub-1", false},
 		"Billing/CancelSubscription": {map[string]any{"account_id": "a1", "timing": "period_end", "based_on_subscription_id": "sub-1"}, "CancelSubscription:a1/CHANGE_TIMING_PERIOD_END/sub-1", false},
 	}
-	wantNames := map[string]string{"Billing/GetPlanPage": "get_plan_page", "Billing/ListInvoices": "list_invoices", "Billing/Subscribe": "subscribe_plan", "Billing/ChangePlan": "change_plan", "Billing/CancelSubscription": "cancel_subscription"}
+	wantNames := map[string]string{"Billing/GetPlanPage": "get_plan_page", "Billing/ListInvoices": "list_invoices", "Billing/ExportFocus": "export_focus", "Billing/Subscribe": "subscribe_plan", "Billing/ChangePlan": "change_plan", "Billing/CancelSubscription": "cancel_subscription"}
 	listed, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)

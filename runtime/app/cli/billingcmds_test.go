@@ -6,6 +6,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ type fakeBillingClient struct {
 	page       *controlplanev1.PlanPage
 	invoices   []*controlplanev1.Invoice
 	invoiceReq *controlplanev1.ListInvoicesRequest
+	focusReq   *controlplanev1.ExportFocusRequest
 	pageReq    *controlplanev1.GetPlanPageRequest
 	subscribed *controlplanev1.SubscribeRequest
 	changed    *controlplanev1.ChangePlanRequest
@@ -36,6 +39,11 @@ func (f *fakeBillingClient) GetPlanPage(_ context.Context, r *controlplanev1.Get
 func (f *fakeBillingClient) ListInvoices(_ context.Context, r *controlplanev1.ListInvoicesRequest, _ ...grpc.CallOption) (*controlplanev1.ListInvoicesResponse, error) {
 	f.invoiceReq = r
 	return &controlplanev1.ListInvoicesResponse{Invoices: f.invoices}, nil
+}
+
+func (f *fakeBillingClient) ExportFocus(_ context.Context, r *controlplanev1.ExportFocusRequest, _ ...grpc.CallOption) (*controlplanev1.ExportFocusResponse, error) {
+	f.focusReq = r
+	return &controlplanev1.ExportFocusResponse{Filename: "robotelos-focus-" + r.GetPeriod() + ".csv", Content: "BilledCost,BillingAccountId\n49.90,a1\n", Rows: 1}, nil
 }
 
 func (f *fakeBillingClient) Subscribe(_ context.Context, r *controlplanev1.SubscribeRequest, _ ...grpc.CallOption) (*controlplanev1.Subscription, error) {
@@ -158,6 +166,48 @@ func TestBillingCancelSendsTheTimingAndTheSubscriptionRead(t *testing.T) {
 	}
 	if _, err := runInvocation(t, platformClients{Billing: f}, "billing", "cancel", "acct-1", "--when", "now", "--based-on", "sub-1", "-o", "json"); err != nil {
 		t.Errorf("json: %v", err)
+	}
+}
+
+func TestBillingFocusWritesTheCsvToStdoutOrToAFile(t *testing.T) {
+	f := &fakeBillingClient{}
+	out, err := runInvocation(t, platformClients{Billing: f}, "billing", "focus", "acct-1", "--period", "2026-11")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.focusReq.GetAccountId() != "acct-1" || f.focusReq.GetPeriod() != "2026-11" {
+		t.Errorf("sent %v", f.focusReq)
+	}
+	if out != "BilledCost,BillingAccountId\n49.90,a1\n" {
+		t.Errorf("stdout = %q, want the CSV and nothing else", out)
+	}
+	path := filepath.Join(t.TempDir(), "nov.csv")
+	out, err = runInvocation(t, platformClients{Billing: f}, "billing", "focus", "acct-1", "--period", "2026-11", "--out", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(path)
+	if err != nil || string(written) != "BilledCost,BillingAccountId\n49.90,a1\n" {
+		t.Fatalf("file = %q, %v", written, err)
+	}
+	if !strings.Contains(out, "wrote 1 charges of 2026-11") {
+		t.Errorf("output = %q", out)
+	}
+	if out, err = runInvocation(t, platformClients{Billing: f}, "billing", "focus", "acct-1", "--period", "2026-11", "-o", "json"); err != nil || !strings.Contains(out, "robotelos-focus-2026-11.csv") {
+		t.Errorf("json = %q, %v", out, err)
+	}
+}
+
+func TestBillingFocusNeedsAPeriodBeforeAnyCall(t *testing.T) {
+	f := &fakeBillingClient{}
+	if _, err := runInvocation(t, platformClients{Billing: f}, "billing", "focus", "acct-1"); err == nil {
+		t.Fatal("no period was accepted")
+	}
+	if _, err := runInvocation(t, platformClients{Billing: f}, "billing", "focus", "--period", "2026-11"); err == nil {
+		t.Fatal("no account was accepted")
+	}
+	if f.focusReq != nil {
+		t.Fatal("a refused command made a call")
 	}
 }
 

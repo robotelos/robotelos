@@ -134,3 +134,15 @@ func (s *billingServer) ListInvoices(ctx context.Context, r *controlplanev1.List
 	}
 	return out, nil
 }
+
+func (s *billingServer) ExportFocus(ctx context.Context, r *controlplanev1.ExportFocusRequest) (*controlplanev1.ExportFocusResponse, error) {
+	actor, err := actorFrom(ctx, r.GetAccountId())
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.svc.FocusExport(ctx, actor, r.GetPeriod())
+	if err != nil {
+		return nil, toStatus(ctx, s.log, "ExportFocus", err)
+	}
+	return &controlplanev1.ExportFocusResponse{Filename: out.Filename, Content: out.Content, Rows: int32(out.Rows)}, nil
+}

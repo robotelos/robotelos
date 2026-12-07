@@ -88,3 +88,34 @@ test("the invoices card shows the bill preview as not final, then the past invoi
   await expect(rows.nth(1)).toContainText("INV-0001");
   await expect(rows.nth(1)).toHaveAttribute("data-tone", "ok");
 });
+
+test("the cost file of a month is downloaded as FOCUS CSV, and a month without invoices downloads nothing", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/billing`);
+  const period = page.getByTestId("focus-period");
+  const download = page.getByTestId("focus-download");
+
+  await period.fill("2026-11");
+  const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+  expect(file.suggestedFilename()).toBe("robotelos-focus-2026-11.csv");
+  const body = await (await import("node:fs/promises")).readFile((await file.path())!, "utf8");
+  expect(body.split("\n")[0]).toBe("BilledCost,BillingAccountId,BillingCurrency,ChargeCategory");
+  expect(body).toContain("49.9,");
+
+  // A month without billed invoices says so and downloads nothing.
+  await period.fill("2026-10");
+  await download.click();
+  await expect(page.getByTestId("focus-empty")).toContainText("No billed invoices");
+
+  // A refusal of the service is shown as it comes.
+  await period.fill("2026-09");
+  await download.click();
+  await expect(page.getByTestId("focus-error")).toContainText("no billing app is configured");
+});
+
+test("a month that is not complete cannot be requested", async ({ page }, testInfo) => {
+  await useStubApi(page, testInfo);
+  await page.goto(`/workspace/${ACCOUNT}/billing`);
+  await page.getByTestId("focus-period").fill("");
+  await expect(page.getByTestId("focus-download")).toBeDisabled();
+});

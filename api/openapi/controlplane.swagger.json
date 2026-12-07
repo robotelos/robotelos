@@ -1295,6 +1295,44 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/billing/focus": {
+      "get": {
+        "summary": "ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice\nwhose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the\nheader only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app\nis configured in the metering service.",
+        "operationId": "Billing_ExportFocus",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ExportFocusResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "period",
+            "description": "period is the billing month, written YYYY-MM.",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/billing/invoices": {
       "get": {
         "summary": "ListInvoices returns the bill preview (the invoice that collects the current period, status \"gathering\", preview true) first and\nthen the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.\nFAILED_PRECONDITION when no billing app is configured in the metering service.",
@@ -7805,6 +7843,24 @@
       "properties": {
         "id": {
           "type": "string"
+        }
+      }
+    },
+    "v1ExportFocusResponse": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string",
+          "description": "filename is the suggested name of the file, robotelos-focus-YYYY-MM.csv."
+        },
+        "content": {
+          "type": "string",
+          "description": "content is the CSV, with a header row."
+        },
+        "rows": {
+          "type": "integer",
+          "format": "int32",
+          "description": "rows is the number of charges in the file, not counting the header."
         }
       }
     },

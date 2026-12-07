@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/billing"
@@ -142,7 +143,8 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 	subs := meteringtest.NewSubscriptions()
 	invoices := meteringtest.NewInvoices(
 		billing.Invoice{ID: "g", Number: "GATHER-1", Status: "gathering", Currency: "EUR", Total: "49", Lines: []billing.InvoiceLine{{Name: "Base", Quantity: "1", Total: "49"}}},
-		billing.Invoice{ID: "i1", Number: "INV-1", Status: "paid", Currency: "EUR", Total: "49"},
+		billing.Invoice{ID: "i1", Number: "INV-1", Status: "paid", Currency: "EUR", Total: "49", PeriodFrom: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), PeriodTo: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			Lines: []billing.InvoiceLine{{Kind: "fee", Name: "Base", Quantity: "1", Total: "49"}}},
 	)
 	billingSvc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
 		Plans: catalog, Store: subs, Invoices: invoices,
