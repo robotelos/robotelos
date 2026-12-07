@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,8 @@ type fakeModels struct {
 	spec   *controlplanev1.ModelSpec
 	expect *int32
 	force  bool
+	// hook, when set, answers the four RPCs that apply uses (modelapply_test.go).
+	hook controlplanev1.ModelsServer
 }
 
 func (f *fakeModels) record(call string, spec *controlplanev1.ModelSpec, expect *int32, force bool) {
@@ -45,10 +48,10 @@ func (f *fakeModels) record(call string, spec *controlplanev1.ModelSpec, expect 
 	f.expect, f.force = expect, force
 }
 
-func (f *fakeModels) snapshot() ([]string, *controlplanev1.ModelSpec) {
+func (f *fakeModels) snapshot() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.calls...), f.spec
+	return append([]string(nil), f.calls...)
 }
 
 func (f *fakeModels) lock() (*int32, bool) {
@@ -76,24 +79,36 @@ func storedModel(id string) *controlplanev1.Model {
 	}
 }
 
-func (f *fakeModels) ListModels(_ context.Context, r *controlplanev1.ListModelsRequest) (*controlplanev1.ListModelsResponse, error) {
+func (f *fakeModels) ListModels(ctx context.Context, r *controlplanev1.ListModelsRequest) (*controlplanev1.ListModelsResponse, error) {
+	if f.hook != nil {
+		return f.hook.ListModels(ctx, r)
+	}
 	f.record(fmt.Sprintf("ListModels:%s/%v", r.GetAccountId(), r.GetIncludeArchived()), nil, nil, false)
 	return &controlplanev1.ListModelsResponse{Models: []*controlplanev1.Model{storedModel("model-1")}}, nil
 }
 
-func (f *fakeModels) GetModel(_ context.Context, r *controlplanev1.GetModelRequest) (*controlplanev1.Model, error) {
+func (f *fakeModels) GetModel(ctx context.Context, r *controlplanev1.GetModelRequest) (*controlplanev1.Model, error) {
+	if f.hook != nil {
+		return f.hook.GetModel(ctx, r)
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, "GetModel:"+r.GetAccountId()+"/"+r.GetModelId())
 	f.mu.Unlock()
 	return storedModel(r.GetModelId()), nil
 }
 
-func (f *fakeModels) CreateModel(_ context.Context, r *controlplanev1.CreateModelRequest) (*controlplanev1.Model, error) {
+func (f *fakeModels) CreateModel(ctx context.Context, r *controlplanev1.CreateModelRequest) (*controlplanev1.Model, error) {
+	if f.hook != nil {
+		return f.hook.CreateModel(ctx, r)
+	}
 	f.record("CreateModel:"+r.GetAccountId(), r.GetSpec(), nil, false)
 	return storedModel("model-new"), nil
 }
 
-func (f *fakeModels) UpdateModel(_ context.Context, r *controlplanev1.UpdateModelRequest) (*controlplanev1.Model, error) {
+func (f *fakeModels) UpdateModel(ctx context.Context, r *controlplanev1.UpdateModelRequest) (*controlplanev1.Model, error) {
+	if f.hook != nil {
+		return f.hook.UpdateModel(ctx, r)
+	}
 	f.record("UpdateModel:"+r.GetAccountId()+"/"+r.GetModelId(), r.GetSpec(), r.ExpectedVersion, r.GetForce())
 	return storedModel(r.GetModelId()), nil
 }
@@ -207,14 +222,12 @@ func TestEveryAuthoringRPCHasExactlyOneCLICommand(t *testing.T) {
 
 func TestEveryModelCommandCallsItsOwnRPC(t *testing.T) {
 	e := newCLIEnv(t)
-	create := []string{"model", "create", "a1", "--name", "gpt", "--provider", "openai", "--provider-model-id", "gpt-4.1", "--auth-strategy", "api_key"}
 	tests := map[string]struct {
 		args []string
 		want string
 	}{
 		"Models/ListModels":                {[]string{"model", "list", "a1", "--archived"}, "ListModels:a1/true"},
 		"Models/GetModel":                  {[]string{"model", "show", "a1", "m1"}, "GetModel:a1/m1"},
-		"Models/CreateModel":               {create, "CreateModel:a1"},
 		"Models/ArchiveModel":              {[]string{"model", "archive", "a1", "m1", "--expected-version", "2"}, "ArchiveModel:a1/m1"},
 		"Models/UnarchiveModel":            {[]string{"model", "unarchive", "a1", "m1", "--force"}, "UnarchiveModel:a1/m1"},
 		"Models/DeleteModel":               {[]string{"model", "delete", "a1", "m1", "--yes", "--force"}, "DeleteModel:a1/m1"},
@@ -225,23 +238,36 @@ func TestEveryModelCommandCallsItsOwnRPC(t *testing.T) {
 		if _, stderr, err := e.run(test.args...); err != nil {
 			t.Fatalf("%s: %v (%s)", strings.Join(test.args, " "), err, stderr)
 		}
-		if got, _ := e.models.snapshot(); len(got) != 1 || got[0] != test.want {
+		if got := e.models.snapshot(); len(got) != 1 || got[0] != test.want {
 			t.Errorf("%s (%s) reached %v, want [%s]", strings.Join(test.args, " "), rpc, got, test.want)
 		}
 		if want := platformCommandForMethod[rpc]; !strings.HasPrefix(strings.Join(test.args, " "), want+" ") {
 			t.Errorf("platformCommandForMethod[%s] = %q, but the test runs %v", rpc, want, test.args)
 		}
 	}
-	// UpdateModel first reads the stored model, then writes the merged spec on top of the version it read.
-	e.models.reset()
-	if _, stderr, err := e.run("model", "update", "a1", "m1", "--provider-model-id", "gpt-5"); err != nil {
-		t.Fatalf("model update: %v (%s)", err, stderr)
-	}
-	if got, _ := e.models.snapshot(); len(got) != 2 || got[0] != "GetModel:a1/m1" || got[1] != "UpdateModel:a1/m1" {
-		t.Errorf("model update reached %v, want a read then an update", got)
-	}
-	if expect, force := e.models.lock(); expect == nil || *expect != 2 || force {
-		t.Errorf("model update locked on %v, force %v; want the version it read, 2", expect, force)
+	// Applying a Model file reaches CreateModel for a name that is not stored, and a read then UpdateModel on the
+	// version it read for one that is (the fake lists one model, named gpt, at version 2).
+	for rpc, c := range map[string]struct {
+		name string
+		want []string
+	}{
+		"Models/CreateModel": {"other", []string{"ListModels:a1/true", "CreateModel:a1"}},
+		"Models/UpdateModel": {"gpt", []string{"ListModels:a1/true", "GetModel:a1/model-1", "UpdateModel:a1/model-1"}},
+	} {
+		e.models.reset()
+		file := writeFile(t, "model.yaml", strings.Replace(modelFile, "name: gpt", "name: "+c.name, 1))
+		if _, stderr, err := e.run("apply", "-f", file, "--account", "a1"); err != nil {
+			t.Fatalf("apply Model (%s): %v (%s)", rpc, err, stderr)
+		}
+		if got := e.models.snapshot(); !slices.Equal(got, c.want) {
+			t.Errorf("apply Model (%s) reached %v, want %v", rpc, got, c.want)
+		}
+		if platformCommandForMethod[rpc] != "apply Model" {
+			t.Errorf("platformCommandForMethod[%s] = %q, want apply Model", rpc, platformCommandForMethod[rpc])
+		}
+		if expect, force := e.models.lock(); rpc == "Models/UpdateModel" && (expect == nil || *expect != 2 || force) {
+			t.Errorf("apply Model locked on %v, force %v; want the version it read, 2", expect, force)
+		}
 	}
 }
 
@@ -266,7 +292,7 @@ func TestAChangeNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
 			if _, stderr, err := e.run(append(append([]string(nil), base...), c.extra...)...); err != nil {
 				t.Fatalf("%s %s: %v (%s)", verb, name, err, stderr)
 			}
-			calls, _ := e.models.snapshot()
+			calls := e.models.snapshot()
 			if reads := len(calls) == 2; reads != c.reads {
 				t.Errorf("%s with %s: calls %v", verb, name, calls)
 			}
@@ -281,58 +307,8 @@ func TestAChangeNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
 	if _, _, err := e.run("model", "archive", "a1", "m1", "--expected-version", "two"); err == nil {
 		t.Fatal("a version that is no number was accepted")
 	}
-	if got, _ := e.models.snapshot(); len(got) != 0 {
+	if got := e.models.snapshot(); len(got) != 0 {
 		t.Fatalf("a refused command reached the API: %v", got)
-	}
-}
-
-func TestCreateSendsEveryFlagAndHasNoWayToTakeACredential(t *testing.T) {
-	e := newCLIEnv(t)
-	args := []string{
-		"model", "create", "a1", "--name", "gpt", "--type", "chat", "--provider", "openai", "--provider-model-id", "gpt-4.1",
-		"--auth-strategy", "api_key", "--auth-config", `{"baseURL":"https://x.test"}`, "--label", "team=a", "--label", "env=dev",
-		"--context-window", "1000", "--max-output-tokens", "200", "--capability", "vision", "--capability", "streaming",
-	}
-	if _, stderr, err := e.run(args...); err != nil {
-		t.Fatalf("create: %v (%s)", err, stderr)
-	}
-	_, spec := e.models.snapshot()
-	if spec == nil || spec.GetName() != "gpt" || spec.GetModelType() != "chat" || spec.GetProvider() != "openai" || spec.GetProviderModelId() != "gpt-4.1" ||
-		spec.GetAuthStrategy() != "api_key" || spec.GetAuthConfig().AsMap()["baseURL"] != "https://x.test" ||
-		spec.GetLabels()["team"] != "a" || spec.GetLabels()["env"] != "dev" || spec.GetContextWindow() != 1000 || spec.GetMaxOutputTokens() != 200 ||
-		strings.Join(spec.GetCapabilities(), ",") != "vision,streaming" {
-		t.Fatalf("spec = %v", spec)
-	}
-	// Neither a flag with the value nor a source for it: the value goes to the intake with `model set-credential`.
-	for _, flag := range []string{"--credential", "--credential-env", "--credential-file", "--api-key", "--secret"} {
-		e.models.reset()
-		_, _, err := e.run("model", "create", "a1", "--name", "n", "--provider", "openai", "--provider-model-id", "x", "--auth-strategy", "api_key", flag, "sk-in-history")
-		if err == nil {
-			t.Errorf("model create accepted %s", flag)
-		}
-		if got, _ := e.models.snapshot(); len(got) != 0 {
-			t.Errorf("a refused command reached the API: %v", got)
-		}
-	}
-}
-
-func TestUpdateKeepsWhatItIsNotToldToChange(t *testing.T) {
-	e := newCLIEnv(t)
-	e.models.reset()
-	if _, stderr, err := e.run("model", "update", "a1", "m1", "--provider-model-id", "gpt-5", "--label", "env=prod", "--context-window", "2000"); err != nil {
-		t.Fatalf("update: %v (%s)", err, stderr)
-	}
-	_, spec := e.models.snapshot()
-	if spec.GetName() != "gpt" || spec.GetProvider() != "openai" || spec.GetAuthStrategy() != "api_key" || spec.GetAuthConfig().AsMap()["baseURL"] != "https://x.test" ||
-		spec.GetProviderModelId() != "gpt-5" || spec.GetContextWindow() != 2000 || spec.GetLabels()["env"] != "prod" || spec.GetLabels()["team"] != "" {
-		t.Fatalf("merged spec = %v; unchanged fields must come from the stored model and --label must replace the labels", spec)
-	}
-	e.models.reset()
-	if _, stderr, err := e.run("model", "update", "a1", "m1", "--name", "n", "--expected-version", "1", "--force"); err != nil {
-		t.Fatalf("update: %v (%s)", err, stderr)
-	}
-	if expect, force := e.models.lock(); expect == nil || *expect != 1 || !force {
-		t.Fatalf("locked on %v, force %v", expect, force)
 	}
 }
 
@@ -343,10 +319,6 @@ func TestDeleteNeedsConfirmationAndUsageErrorsReachNoRPC(t *testing.T) {
 		{"model", "delete", "a1", "m1"},
 		{"model", "list"},
 		{"model", "show", "a1"},
-		{"model", "create", "a1"},
-		{"model", "create", "a1", "--name", "n", "--provider", "openai", "--provider-model-id", "x", "--auth-strategy", "api_key", "--auth-config", "{not json"},
-		{"model", "create", "a1", "--name", "n", "--provider", "openai", "--provider-model-id", "x", "--auth-strategy", "api_key", "--label", "no-equals"},
-		{"model", "update", "a1"},
 		{"model", "archive", "a1"},
 		{"model", "unarchive", "a1"},
 		{"model", "credential-link", "a1"},
@@ -356,7 +328,7 @@ func TestDeleteNeedsConfirmationAndUsageErrorsReachNoRPC(t *testing.T) {
 			t.Errorf("%v: accepted invalid arguments", args)
 		}
 	}
-	if got, _ := e.models.snapshot(); len(got) != 0 {
+	if got := e.models.snapshot(); len(got) != 0 {
 		t.Fatalf("invalid commands reached the API: %v", got)
 	}
 }
@@ -377,42 +349,6 @@ func TestModelOutputIsATableOrTheRESTJSONShapeAndShowsOnlyTheReferenceAndWhether
 	text, _, err := e.run("model", "show", "a1", "m1")
 	if err != nil || !strings.Contains(text, "credential: stored") || !strings.Contains(text, "secret://models/m1") || !strings.Contains(text, "version: 2") {
 		t.Fatalf("show = %q, err = %v", text, err)
-	}
-}
-
-func TestAZeroLimitClearsItAndANegativeOneIsRefused(t *testing.T) {
-	e := newCLIEnv(t)
-	e.models.reset()
-	if _, stderr, err := e.run("model", "update", "a1", "m1", "--context-window", "0", "--max-output-tokens", "0"); err != nil {
-		t.Fatalf("update: %v (%s)", err, stderr)
-	}
-	_, spec := e.models.snapshot()
-	if spec.ContextWindow != nil || spec.MaxOutputTokens != nil {
-		t.Fatalf("0 must clear a limit, got %v / %v", spec.ContextWindow, spec.MaxOutputTokens)
-	}
-	e.models.reset()
-	for _, bad := range []string{"-1", "abc", "1.5", "3000000000"} {
-		if _, _, err := e.run("model", "update", "a1", "m1", "--context-window", bad); err == nil {
-			t.Errorf("--context-window %q was accepted", bad)
-		}
-	}
-	if got, _ := e.models.snapshot(); len(got) != 0 {
-		t.Fatalf("refused commands reached the API: %v", got)
-	}
-}
-
-func TestEmptyLabelsAndCapabilitiesCanBeClearedWithTheirOwnFlags(t *testing.T) {
-	e := newCLIEnv(t)
-	e.models.reset()
-	if _, stderr, err := e.run("model", "update", "a1", "m1", "--clear-labels", "--clear-capabilities"); err != nil {
-		t.Fatalf("update: %v (%s)", err, stderr)
-	}
-	_, spec := e.models.snapshot()
-	if len(spec.GetLabels()) != 0 || len(spec.GetCapabilities()) != 0 {
-		t.Fatalf("labels %v and capabilities %v must be cleared", spec.GetLabels(), spec.GetCapabilities())
-	}
-	if _, _, err := e.run("model", "update", "a1", "m1", "--clear-labels", "--label", "a=b"); err == nil {
-		t.Fatal("--clear-labels together with --label was accepted")
 	}
 }
 
@@ -455,7 +391,7 @@ func TestSetCredentialSendsTheValueFromTheEnvironmentOrAFileToTheIntakeAndNowher
 	if len(hits) != 1 || hits[0] != "PUT /api/v1/accounts/a1/credentials/models/m1 auth=Bearer "+testToken || body != "sk-from-env" {
 		t.Fatalf("the intake saw %v with body %q", hits, body)
 	}
-	if got, _ := e.models.snapshot(); len(got) != 1 || got[0] != "GetModel:a1/m1" {
+	if got := e.models.snapshot(); len(got) != 1 || got[0] != "GetModel:a1/m1" {
 		t.Fatalf("the command reached %v; it reads the model for its reference and nothing else", got)
 	}
 	if strings.Contains(stdout+stderr, "sk-from-env") || !strings.Contains(stdout, "secret://models/m1") {
@@ -556,26 +492,6 @@ func TestCredentialLinkPrintsOnlyTheAddressOnStandardOutput(t *testing.T) {
 	}
 }
 
-func TestCreateAcceptsOllamaWithNoneAndRefusesOtherPairingsBeforeAnyRPC(t *testing.T) {
-	e := newCLIEnv(t)
-	if _, stderr, err := e.run("model", "create", "a1", "--name", "local", "--provider", "ollama", "--provider-model-id", "llama3", "--auth-strategy", "none"); err != nil {
-		t.Fatalf("create ollama/none: %v (%s)", err, stderr)
-	}
-	if _, spec := e.models.snapshot(); spec == nil || spec.GetProvider() != "ollama" || spec.GetAuthStrategy() != "none" || spec.GetAuthConfig() != nil {
-		t.Fatalf("spec = %v, want ollama/none without an auth config", spec)
-	}
-	for name, pair := range map[string][2]string{"none with openai": {"openai", "none"}, "ollama with api_key": {"ollama", "api_key"}} {
-		e.models.reset()
-		_, _, err := e.run("model", "create", "a1", "--name", "n", "--provider", pair[0], "--provider-model-id", "x", "--auth-strategy", pair[1])
-		if err == nil || !strings.Contains(err.Error(), "ollama") {
-			t.Errorf("%s: err = %v, want a usage error naming ollama", name, err)
-		}
-		if got, _ := e.models.snapshot(); len(got) != 0 {
-			t.Errorf("%s reached the API: %v", name, got)
-		}
-	}
-}
-
 func TestSetCredentialRefusesAModelThatTakesNoCredentialBeforeTheIntake(t *testing.T) {
 	e := newCLIEnv(t)
 	e.with(map[string]string{"KEY": "sk-for-nothing"})
@@ -585,5 +501,34 @@ func TestSetCredentialRefusesAModelThatTakesNoCredentialBeforeTheIntake(t *testi
 	}
 	if hits, _ := e.intake.seen(); len(hits) != 0 {
 		t.Fatalf("the intake was reached: %v", hits)
+	}
+}
+
+func TestModelGroupStillRefusesAnUnknownFlag(t *testing.T) {
+	e := newCLIEnv(t)
+	e.models.reset()
+	_, _, err := e.run("model", "--bogus")
+	if err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Fatalf("model --bogus: err = %v, want an unknown flag error naming it", err)
+	}
+}
+
+func TestModelCreateAndUpdateAreGone(t *testing.T) {
+	e := newCLIEnv(t)
+	e.models.reset()
+	for _, args := range [][]string{
+		{"model", "create", "a1", "--name", "x", "--provider", "openai", "--provider-model-id", "m", "--auth-strategy", "api_key"},
+		{"model", "update", "a1", "m1", "--provider-model-id", "m"},
+	} {
+		_, _, err := e.run(args...)
+		if err == nil {
+			t.Fatalf("%v: accepted", args)
+		}
+		if !strings.Contains(err.Error(), "unknown command") || !strings.Contains(err.Error(), "apply -f") || !strings.Contains(err.Error(), "Model file") {
+			t.Errorf("%v: err = %q, want an unknown command that points to apply -f with a Model file", args, err)
+		}
+	}
+	if calls := e.models.snapshot(); len(calls) != 0 {
+		t.Fatalf("a removed command reached the API: %v", calls)
 	}
 }
