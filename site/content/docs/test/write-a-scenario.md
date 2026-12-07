@@ -68,6 +68,7 @@ The counters named by `state_equals` come from the target's inspection. The ship
 
 ### Effects
 
+`expected_effects` names a `capability` and either an exact `count` or a window with `min` and `max`, and optionally the `input` the provider must have stored. The runner reads the provider's record with `--effects-url`. Conversation text cannot satisfy it.
 
 ### End a run when its goal is met
 
@@ -76,11 +77,10 @@ By default a run with a `user` block goes on until the person is done or a limit
 - The goal here is not the spec's `goal` text. Only two things count: every `expected_effects` entry holds against the provider's record (the same comparison as the final grading, without its settle time), and every required `state_equals` criterion that applies to the profile holds. `expected_agent_drafts` and judged criteria are not part of it.
 - The reply that first shows the goal never ends the run. The run stops at the next reply with text, if the goal still holds then. If it no longer holds (a second booking, for example), the run goes on.
 - `user_repeats`, `agent_repeats` and a technical error win over `goal_reached`. If `max_turns` or `max_seconds` is reached before another reply, the stop stays as it is and the run is `INCOMPLETE`.
-- A failed read of the provider or the inspection during the run is a technical error.
+- A read of the provider or the inspection that runs past the end of the run's time stops the run with `max_seconds` (`INCOMPLETE`). Any other failed read is a technical error.
 - The final grading is unchanged and reads the settled record, but an early stop no longer sees over-counts that a later turn would have caused.
 
 Without `end`, the run goes to its limits, as before.
-`expected_effects` names a `capability` and either an exact `count` or a window with `min` and `max`, and optionally the `input` the provider must have stored. The runner reads the provider's record with `--effects-url`. Conversation text cannot satisfy it.
 
 ### A user block
 

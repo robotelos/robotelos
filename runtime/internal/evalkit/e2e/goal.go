@@ -82,7 +82,7 @@ type goalWatch struct{ seen bool }
 // an earlier reply must hold again at a later reply with text; the reply that first showed the goal never ends the run.
 func (w *goalWatch) after(reply []string, holds func() (bool, error)) (bool, error) {
 	answered := strings.TrimSpace(strings.Join(reply, " ")) != ""
-	if w.seen && !answered {
+	if !answered { // an empty reply neither shows the goal nor ends the run
 		return false, nil
 	}
 	ok, err := holds()

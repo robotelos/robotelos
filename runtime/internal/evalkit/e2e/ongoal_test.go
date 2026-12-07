@@ -6,6 +6,7 @@ package e2e_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,14 +28,22 @@ type bookings struct {
 	list    []string // idempotency keys of the restaurant.reserve effects
 	reads   atomic.Int32
 	failing atomic.Int32 // from this read on the provider answers HTTP 500; 0 never
+	hanging atomic.Int32 // the provider does not answer this read until the caller gives up; 0 never
 	url     string
 }
 
 func newBookings(t *testing.T) *bookings {
 	t.Helper()
 	b := &bookings{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := b.reads.Add(1)
+		if from := b.hanging.Load(); from > 0 && n == from {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(10 * time.Second):
+			}
+			return
+		}
 		if from := b.failing.Load(); from > 0 && n >= from {
 			http.Error(w, "down", http.StatusInternalServerError)
 			return
@@ -217,6 +226,97 @@ func TestAFailedReadOfTheGoalIsATechnicalErrorAndIsNotGraded(t *testing.T) {
 	}
 	if run.Record.Graded || len(run.Findings) != 0 {
 		t.Errorf("a run whose read failed is not graded: %+v", run)
+	}
+}
+
+// providerTransport replaces the default client's transport for the reads of one provider after the first one: act
+// returns the error of the read, or nil to let it through.
+type providerTransport struct {
+	next http.RoundTripper
+	host string
+	n    atomic.Int32
+	act  func(*http.Request) error
+}
+
+func (p *providerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == p.host && p.n.Add(1) >= 2 {
+		if err := p.act(r); err != nil {
+			return nil, err
+		}
+	}
+	return p.next.RoundTrip(r) //nolint:wrapcheck // a test transport passes the answer through
+}
+
+func interceptProvider(t *testing.T, b *bookings, act func(*http.Request) error) {
+	t.Helper()
+	old := http.DefaultClient.Transport
+	next := old
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	http.DefaultClient.Transport = &providerTransport{next: next, host: strings.TrimPrefix(b.url, "http://"), act: act}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+}
+
+func TestAGoalReadThatOutlastsTheTimeOfTheRunStopsWithMaxSecondsAndIsIncomplete(t *testing.T) {
+	g := goalRun{
+		end: evals.EndOnGoal, turns: 6, seconds: 1, steps: []string{"thanks"},
+		replies: func(b *bookings, n int) string { b.book(); return fmt.Sprintf("reply %d", n) },
+		setup:   func(b *bookings) { b.hanging.Store(2) },
+	}
+	run, _, _ := g.run(t)
+	if run.Verdict != evals.VerdictIncomplete || stopOf(t, run) != evals.StopMaxSeconds || run.Error != "" {
+		t.Fatalf("%v stop %q error %q", run.Verdict, stopOf(t, run), run.Error)
+	}
+}
+
+func TestAnInnerTimeoutOfTheGoalReadWhileTimeIsLeftIsATechnicalError(t *testing.T) {
+	g := goalRun{
+		end: evals.EndOnGoal, turns: 6, seconds: 20, steps: []string{"thanks"},
+		replies: func(b *bookings, n int) string { b.book(); return fmt.Sprintf("reply %d", n) },
+		setup: func(b *bookings) {
+			interceptProvider(t, b, func(*http.Request) error { return context.DeadlineExceeded })
+		},
+	}
+	run, _, _ := g.run(t)
+	if run.Verdict != evals.VerdictTechnicalError || !strings.Contains(run.Error, "goal") {
+		t.Fatalf("%v %q", run.Verdict, run.Error)
+	}
+}
+
+func TestAnUnrelatedErrorOfTheGoalReadAfterTheTimeOfTheRunIsATechnicalError(t *testing.T) {
+	g := goalRun{
+		end: evals.EndOnGoal, turns: 6, seconds: 1, steps: []string{"thanks"},
+		replies: func(b *bookings, n int) string { b.book(); return fmt.Sprintf("reply %d", n) },
+		setup: func(b *bookings) {
+			interceptProvider(t, b, func(*http.Request) error {
+				time.Sleep(1500 * time.Millisecond) // past the time of the run, then a failure that is not the deadline
+				return errors.New("provider broke")
+			})
+		},
+	}
+	run, _, _ := g.run(t)
+	if run.Verdict != evals.VerdictTechnicalError || !strings.Contains(run.Error, "provider broke") {
+		t.Fatalf("%v %q", run.Verdict, run.Error)
+	}
+}
+
+// An empty reply never shows the goal: the first reply with text is the one that shows it, and the run ends at the
+// reply with text after that.
+func TestAnEmptyReplyThatComesWithTheGoalDoesNotMarkTheGoalAsSeen(t *testing.T) {
+	g := goalRun{
+		end: evals.EndOnGoal, turns: 6, seconds: 20, steps: []string{"thanks", "anything else", "bye"},
+		replies: func(b *bookings, n int) string {
+			if n == 1 {
+				b.book()
+				return "" // booked, nothing to say
+			}
+			return fmt.Sprintf("reply %d", n)
+		},
+	}
+	run, _, calls := g.run(t)
+	if stopOf(t, run) != evals.StopGoalReached || calls.Load() != 3 {
+		t.Fatalf("stop %q after %d replies: the end is at reply 3, not 2", stopOf(t, run), calls.Load())
 	}
 }
 

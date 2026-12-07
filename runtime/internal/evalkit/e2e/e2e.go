@@ -1004,6 +1004,10 @@ turns:
 				ends, err := watch.after(reply, func() (bool, error) { return goal.holds(gctx) })
 				stopGoal()
 				if err != nil {
+					if errors.Is(err, context.DeadlineExceeded) && gctx.Err() == context.DeadlineExceeded && !time.Now().Before(timeUp) {
+						stop = evals.StopMaxSeconds // the read ran past the time of the run: the run is incomplete, not broken
+						break
+					}
 					res.Transcript = tr
 					return fail("%v", err)
 				}
