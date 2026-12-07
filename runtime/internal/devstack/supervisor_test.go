@@ -618,6 +618,8 @@ func TestAPidFileIsNeverSeenHalfWritten(t *testing.T) {
 				t.Errorf("a reader saw a broken file: %v", err)
 				return
 			}
+			// A reader that never lets go of the file would starve the remover on Windows; real readers poll.
+			time.Sleep(200 * time.Microsecond)
 		}
 	})
 	for range 200 {
@@ -625,8 +627,15 @@ func TestAPidFileIsNeverSeenHalfWritten(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Windows refuses to remove a file that the reader has open at this moment: the production helper tries again.
-		if err := retryFS(func() error { return os.Remove(o.pidFile()) }); err != nil {
-			t.Fatal(err)
+		// The test removes the file only to start the next round, so it may wait longer than the 100 ms of production code.
+		var rmErr error
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if rmErr = retryFS(func() error { return os.Remove(o.pidFile()) }); rmErr == nil {
+				break
+			}
+		}
+		if rmErr != nil {
+			t.Fatal(rmErr)
 		}
 	}
 	close(stop)
