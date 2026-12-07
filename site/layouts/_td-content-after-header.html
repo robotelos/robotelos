@@ -11,14 +11,15 @@ KEY is an entry of data/maturity.yaml, the same source as the badges on the mark
 {{- $level := index (partial "site-data.html" "maturity").levels $item.level }}
 <p class="page-maturity page-maturity--{{ $item.level }}">
   <span class="page-maturity__badge">{{ $level.label }}</span>
-  <span class="page-maturity__note">{{ $item.note }} <a href="{{ partial "lang-url.html" "docs/overview/status/" }}">What works today</a></span>
+  <span class="page-maturity__note">{{ $item.note }} <a href="{{ partial "lang-url.html" "docs/overview/status/" }}">{{ (partial "site-data.html" "ui").docs.status_link }}</a></span>
 </p>
 {{- end }}
 {{- if and .IsPage (eq .Section "docs") }}
-  {{- $prompt := printf "I'm looking at %s\n\nPlease explain this page and answer any questions I have about it." .Permalink | urlquery | safeURL }}
-  <div class="docs-ai-actions" role="group" aria-label="Ask an AI about this page">
-    <span class="docs-ai-actions__label">Ask about this page</span>
-    <a href="https://chatgpt.com/?hints=search&amp;q={{ $prompt }}" target="_blank" rel="noopener noreferrer" aria-label="Ask ChatGPT about this page">ChatGPT</a>
-    <a href="https://claude.ai/new?q={{ $prompt }}" target="_blank" rel="noopener noreferrer" aria-label="Ask Claude about this page">Claude</a>
+  {{- $ai := (partial "site-data.html" "ui").docs.ai }}
+  {{- $prompt := replace $ai.prompt "{url}" .Permalink | urlquery | safeURL }}
+  <div class="docs-ai-actions" role="group" aria-label="{{ $ai.aria }}">
+    <span class="docs-ai-actions__label">{{ $ai.label }}</span>
+    <a href="https://chatgpt.com/?hints=search&amp;q={{ $prompt }}" target="_blank" rel="noopener noreferrer" aria-label="{{ $ai.chatgpt_aria }}">{{ $ai.chatgpt }}</a>
+    <a href="https://claude.ai/new?q={{ $prompt }}" target="_blank" rel="noopener noreferrer" aria-label="{{ $ai.claude_aria }}">{{ $ai.claude }}</a>
   </div>
 {{- end }}

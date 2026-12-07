@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Developers page copy. Presentation: layouts/developers/list.html.
+# Text may contain <code> and <strong>. Links are site paths (url) rendered in the page language.
+# {link} in a sentence marks where the link {label,url} goes; move it to fit the word order.
+
+hero:
+  eyebrow: "Developers"
+  title: "Your first durable agent starts here."
+  lead: "Start locally. Connect your application. Define and ship your agent when you are ready."
+
+quickstart:
+  kicker: "Quickstart"
+  title: "A running instance in about five minutes"
+  lead: "You need Go and Docker. <code>robotelos dev up</code> starts PostgreSQL, applies the migrations and runs a gateway with a deterministic mock agent that shows approvals in action."
+  steps_label: "From laptop to production"
+  steps:
+    - { key: install, verb: "Start locally", short: "robotelos dev up runs PostgreSQL, a gateway and a mock agent." }
+    - { key: chat, verb: "Connect your app", short: "Follow the conversation over SSE, WebSocket or gRPC." }
+    - { key: define, verb: "Define your agent", short: "Describe it in YAML and apply it to a control plane." }
+    - { key: release, verb: "Deploy", short: "Roll out new versions declaratively." }
+  note: "Steps one and two run on your laptop. Defining and shipping an agent needs a Robotelos control plane; {link} shows how."
+  note_link: { label: "Ship an agent", url: "docs/operate/ship-an-agent/" }
+  primary: { label: "Follow the Quickstart", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Troubleshooting", url: "docs/troubleshooting/common-problems/" }
+
+tools:
+  kicker: "CLI and SDKs"
+  title: "Tools you build with"
+  items:
+    - title: "<code>robotelos</code> CLI"
+      maturity: local-dev
+      text: "Check your machine, run a local instance, migrate databases, and apply declarative resources with <code>robotelos apply -f</code>."
+      link: { label: "CLI reference →", url: "docs/reference/cli/" }
+    - title: "MCP server"
+      maturity: mcp-server
+      text: "Manage agents from an MCP-capable IDE or assistant through the same authorized Control API."
+      link: { label: "MCP →", url: "product/mcp/" }
+    - title: "TypeScript Control API client"
+      maturity: ts-sdk
+      text: "A generated client of the Control API for portals and tooling."
+      link: { label: "SDK →", url: "product/sdk/" }
+
+examples:
+  kicker: "Examples, reference and guides"
+  title: "Go deeper when you are ready"
+  cards:
+    - title: "Create your first agent"
+      text: "In the web console, with the robotelos command, or by asking Claude through the MCP server."
+      more: "Create an agent →"
+      url: "docs/getting-started/create-your-first-agent/"
+    - title: "Console tour"
+      text: "Click through the console from an empty project to a healthy rollout. Nothing to install."
+      more: "Take the tour →"
+      url: "tour/#tour-console"
+    - title: "API and protocol reference"
+      text: "The conversation protocol: messages, transports, delivery, approvals, security and conformance. The Control API and agent API reference."
+      more: "Specification →"
+      url: "docs/specification/"
+    - title: "Deployment guides"
+      text: "Run the gateway, operate fleets, ship an agent and release it gradually, observe it with OpenTelemetry."
+      more: "Guides →"
+      url: "docs/deploy/"
+
+path:
+  title: "A path through the documentation"
+  # Printed between the link and the description.
+  separator: ": "
+  items:
+    - { label: "Quickstart", url: "docs/getting-started/quickstart/", text: "run <code>robotelos dev up</code> and chat with the mock agent" }
+    - { label: "Create your first agent", url: "docs/getting-started/create-your-first-agent/", text: "in the console, on the command line or through Claude" }
+    - { label: "Execution model", url: "docs/concepts/execution-model/", text: "what survives a restart, and what is not guaranteed" }
+    - { label: "Ship an agent", url: "docs/operate/ship-an-agent/", text: "from a draft to production with declarative files" }

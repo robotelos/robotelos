@@ -19,8 +19,8 @@ Optional dict keys: end_url and end_label turn the last "Next" into a link. Used
     <div class="ui-tour__panel"><pre><code>{{ $s.code }}</code></pre>{{ with $s.command }}<p class="ui-tour__cmd"><span aria-hidden="true">$</span> <code>{{ . }}</code></p>{{ end }}</div>
     {{- else if eq $kind "chat" -}}
     <div class="ui-tour__panel ui-tour__chat">
-      {{- range $s.messages }}<p class="ui-tour__msg ui-tour__msg--{{ lower .who }}"><span class="ui-tour__who">{{ .who }}</span>{{ .text }}</p>{{ end -}}
-      <p class="ui-tour__note">Illustration</p>
+      {{- range $s.messages }}<p class="ui-tour__msg ui-tour__msg--{{ .role | default (lower .who) }}"><span class="ui-tour__who">{{ .who }}</span>{{ .text }}</p>{{ end -}}
+      <p class="ui-tour__note">{{ $t.illustration }}</p>
     </div>
     {{- end }}
   </figure>

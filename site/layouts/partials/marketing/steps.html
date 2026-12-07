@@ -6,6 +6,7 @@ numbered, exactly one focal stage, a short description each and no arrows.
 Input: dict "items" (key, verb, short, url) "focal" (key) "label" (accessible name). */ -}}
 {{- $items := .items -}}
 {{- $focal := .focal -}}
+{{- $ui := (partial "site-data.html" "ui").steps -}}
 <ol class="steps" style="--n:{{ len $items }}" aria-label="{{ .label }}">
   {{- range $i, $s := $items }}
   <li class="steps__step{{ if eq $s.key $focal }} steps__step--focal{{ end }}">
@@ -13,7 +14,7 @@ Input: dict "items" (key, verb, short, url) "focal" (key) "label" (accessible na
     <span class="steps__medallion" aria-hidden="true">{{ partial "marketing/step-icon.html" $s.key }}</span>
     <h3 class="steps__title">{{ $s.verb }}</h3>
     <p class="steps__text">{{ $s.short }}</p>
-    {{- with $s.url }}<a class="steps__link" href="{{ partial "lang-url.html" . }}">Learn more<span class="visually-hidden"> about {{ $s.verb }}</span> →</a>{{ end }}
+    {{- with $s.url }}<a class="steps__link" href="{{ partial "lang-url.html" . }}">{{ $ui.learn_more }}<span class="visually-hidden"> {{ replace $ui.learn_more_about "{verb}" $s.verb }}</span> →</a>{{ end }}
   </li>
   {{- end }}
 </ol>

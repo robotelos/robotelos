@@ -1,6 +1,10 @@
 {{- /* Homepage. Copy: data/home.yaml. Maturity: data/maturity.yaml. */ -}}
 {{- $h := (partial "site-data.html" "home") -}}
 {{- $repo := site.Params.github_repo -}}
+{{- $lb := $h.labels -}}
+{{- $ui := partial "site-data.html" "ui" -}}
+{{- /* Strings that home-scroll.js writes into the page. English fallbacks live in the script. */ -}}
+<script type="application/json" id="ui-strings">{{ $ui.js | jsonify | safeJS }}</script>
 
 <section class="band band--hero-midnight hero hero--premium" id="top">
   <div class="band__inner hero__grid hero__grid--premium">
@@ -11,7 +15,7 @@
       <div class="hero__cta">
         <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.hero.primary.url }}">{{ $h.hero.primary.label }}</a>
         <a class="btn" href="{{ partial "lang-url.html" $h.hero.secondary.url }}">{{ $h.hero.secondary.label }}</a>
-        <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">GitHub</a>
+        <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">{{ $ui.common.github }}</a>
       </div>
       <p class="hero__trust"><span class="hero__status">{{ $h.hero.status }}</span> {{ $h.hero.note }} <a href="{{ partial "lang-url.html" $h.hero.note_link.url }}">{{ $h.hero.note_link.label }} →</a></p>
       {{- with $h.hero.name_note }}
@@ -72,13 +76,13 @@
     <ol class="layers" data-layers>
       {{- range $i, $l := $t.layers }}
       <li class="layer layer--{{ $l.key }}" id="layer-{{ $l.key }}" data-layer="{{ $i }}">
-        <p class="layer__step">Layer {{ add $i 1 }}</p>
+        <p class="layer__step">{{ replace $lb.layer "{n}" (printf "%d" (add $i 1)) }}</p>
         <h3 class="layer__name">{{ $l.name }}</h3>
         <p class="layer__question">{{ $l.question }}</p>
         <dl class="layer__examples">
-          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "robot" }}In a robot</dt><dd>{{ $l.robot }}</dd></div>
-          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "game" }}In a game</dt><dd>{{ $l.game }}</dd></div>
-          <div class="layer__example layer__example--robotelos"><dt>{{ partial "home/story-icon.html" "robotelos" }}In Robotelos</dt><dd>{{ $l.robotelos }}</dd></div>
+          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "robot" }}{{ $lb.in_robot }}</dt><dd>{{ $l.robot }}</dd></div>
+          <div class="layer__example"><dt>{{ partial "home/story-icon.html" "game" }}{{ $lb.in_game }}</dt><dd>{{ $l.game }}</dd></div>
+          <div class="layer__example layer__example--robotelos"><dt>{{ partial "home/story-icon.html" "robotelos" }}{{ $lb.in_robotelos }}</dt><dd>{{ $l.robotelos }}</dd></div>
         </dl>
       </li>
       {{- end }}
@@ -88,7 +92,7 @@
       {{- range $i, $l := $t.layers }}
       {{- with $l.viz }}
       <figure class="layers-viz__panel" data-layer-panel="{{ $i }}" id="layer-panel-{{ $l.key }}">
-        <figcaption class="layers-viz__caption"><span class="layers-viz__kicker">Layer {{ add $i 1 }} · {{ $l.name }}</span> {{ .caption }}</figcaption>
+        <figcaption class="layers-viz__caption"><span class="layers-viz__kicker">{{ replace (replace $lb.layer_kicker "{n}" (printf "%d" (add $i 1))) "{name}" $l.name }}</span> {{ .caption }}</figcaption>
         <ul class="layers-viz__tree">
           {{- range .nodes }}
           <li class="lv-node lv-node--l{{ .level }}{{ with .state }} lv-node--{{ . }}{{ end }}"><span class="lv-node__tag">{{ .tag }}</span><span class="lv-node__label">{{ .label }}</span></li>
@@ -98,7 +102,7 @@
       </figure>
       {{- end }}
       {{- end }}
-      <p class="layers-viz__note">Illustrated with the dinner goal from the story below.</p>
+      <p class="layers-viz__note">{{ $lb.layers_viz_note }}</p>
     </div>
     <p class="layers__loop"><span aria-hidden="true">↺</span> {{ $t.loop }}</p>
 
@@ -123,7 +127,7 @@
     <p class="section-kicker section-kicker--ink">{{ $h.activities.kicker }}</p>
     <h2 class="h2--ink">{{ $h.activities.title }}</h2>
     <p class="band__lead band__lead--center band__lead--ink">{{ $h.activities.lead }}</p>
-    {{ partial "marketing/steps.html" (dict "items" $h.activities.items "focal" $h.activities.focal "label" "Platform activities") }}
+    {{ partial "marketing/steps.html" (dict "items" $h.activities.items "focal" $h.activities.focal "label" $lb.activities_aria) }}
     {{- /* Detail of the selected activity. Without JS every panel shows; home-scroll.js makes this a tab widget. */}}
     <div class="activity-detail" data-activity-detail>
       {{- range $i, $a := $h.activities.items }}
@@ -132,13 +136,13 @@
           <p class="activity-detail__kicker">{{ printf "%02d" (add $i 1) }} · {{ $a.verb }}</p>
           <h3>{{ $a.title }}</h3>
           <p>{{ $a.text }}</p>
-          {{- with $a.url }}<a class="btn btn--primary" href="{{ partial "lang-url.html" . }}">Learn more about {{ $a.verb }} →</a>{{ end }}
+          {{- with $a.url }}<a class="btn btn--primary" href="{{ partial "lang-url.html" . }}">{{ replace $lb.learn_more_about "{verb}" $a.verb }}</a>{{ end }}
         </div>
         {{- with $a.visual }}
-        <div class="activity-detail__visual" role="img" aria-label="Illustration: {{ .label }}">
-          <p class="activity-detail__vlabel"><span>{{ .label }}</span><span>illustrative</span></p>
+        <div class="activity-detail__visual" role="img" aria-label="{{ replace $lb.visual_aria "{label}" .label }}">
+          <p class="activity-detail__vlabel"><span>{{ .label }}</span><span>{{ $lb.illustrative }}</span></p>
           {{- with .goal }}
-          <p class="activity-detail__goal"><span>Goal: {{ .name | default "Dinner with Anna" }}</span><b class="goal-chip"><i>{{ .from }}</i><i>{{ .to }}</i></b></p>
+          <p class="activity-detail__goal"><span>{{ replace $lb.goal "{name}" (.name | default $lb.goal_default) }}</span><b class="goal-chip"><i>{{ .from }}</i><i>{{ .to }}</i></b></p>
           {{- end }}
           {{- with .fleet }}
           {{ partial "home/fleet-sync.html" . }}
@@ -151,7 +155,7 @@
             {{- end }}
           </ul>
           {{- end }}
-          {{- with .step }}<a class="activity-detail__story" href="#demo">{{ . }} See it play →</a>{{ end }}
+          {{- with .step }}<a class="activity-detail__story" href="#demo">{{ . }} {{ $lb.see_it_play }}</a>{{ end }}
         </div>
         {{- end }}
       </article>
@@ -171,27 +175,27 @@
     <div class="story" style="--story-steps: {{ len $d.steps }}" data-story>
       {{- /* Playback bar: shown by home-scroll.js. Without JS the whole story reads as one static board. */}}
       <div class="story__player" data-story-player hidden>
-        <p class="story__state" aria-live="polite"><span class="story__state-label">Goal status</span> <b class="story__state-chip" data-story-state>{{ (index $d.steps 0).state.label }}</b> <span class="story__state-label story__state-label--device">Where you are</span> <b class="story__where-chip" data-story-where>{{ (index $d.steps 0).you.where }}</b></p>
-        <div class="story__controls" role="group" aria-label="Story playback">
-          <button type="button" class="story__btn" data-story-prev aria-label="Previous step">‹</button>
-          <button type="button" class="story__btn story__btn--play" data-story-play aria-label="Pause">❚❚</button>
-          <button type="button" class="story__btn" data-story-next aria-label="Next step">›</button>
+        <p class="story__state" aria-live="polite"><span class="story__state-label">{{ $lb.story_goal_status }}</span> <b class="story__state-chip" data-story-state>{{ (index $d.steps 0).state.label }}</b> <span class="story__state-label story__state-label--device">{{ $lb.story_where }}</span> <b class="story__where-chip" data-story-where>{{ (index $d.steps 0).you.where }}</b></p>
+        <div class="story__controls" role="group" aria-label="{{ $lb.story_playback }}">
+          <button type="button" class="story__btn" data-story-prev aria-label="{{ $lb.story_previous }}">‹</button>
+          <button type="button" class="story__btn story__btn--play" data-story-play aria-label="{{ $lb.story_pause }}">❚❚</button>
+          <button type="button" class="story__btn" data-story-next aria-label="{{ $lb.story_next }}">›</button>
           <span class="story__count"><span data-story-n>1</span> / {{ len $d.steps }}</span>
         </div>
         <div class="story__progress" aria-hidden="true"><i data-story-bar></i></div>
       </div>
       {{- /* Device stage: one conversation that follows you from phone to laptop and back. Shown by home-scroll.js; the static board below is the no-JS version. */}}
       <div class="stage" data-story-stage hidden>
-        <ol class="stage__strip" aria-label="Story steps">
+        <ol class="stage__strip" aria-label="{{ $lb.story_steps }}">
           {{- range $i, $s := $d.steps }}
-          <li><button type="button" class="stage__dot" data-go="{{ $i }}" aria-label="Step {{ add $i 1 }}: {{ $s.you.title }}">{{ partial "home/stage-icon.html" $s.you.stage_icon }}<span>{{ $s.you.chip }}</span></button></li>
+          <li><button type="button" class="stage__dot" data-go="{{ $i }}" aria-label="{{ replace (replace $lb.story_step_aria "{n}" (printf "%d" (add $i 1))) "{title}" $s.you.title }}">{{ partial "home/stage-icon.html" $s.you.stage_icon }}<span>{{ $s.you.chip }}</span></button></li>
           {{- end }}
         </ol>
         <div class="stage__grid">
-          <div class="stage__device" data-stage-device="phone" role="img" aria-label="The conversation on the current device">
-            <div class="dev dev--phone"><i class="dev__notch"></i><p class="dev__bar"><span data-dev-where>Phone</span><b class="dev__net" data-dev-net>No signal</b></p><div class="dev__screen" data-dev-screen></div></div>
-            <div class="dev dev--laptop"><div class="dev__lid"><p class="dev__bar"><span data-dev-where>Laptop</span></p><div class="dev__screen" data-dev-screen></div></div><i class="dev__base"></i></div>
-            <div class="dev dev--pocket"><i class="dev__notch"></i><p class="dev__clock">17:42</p><p class="dev__lock" data-dev-where>In your pocket</p><div class="dev__notif" data-dev-notif></div></div>
+          <div class="stage__device" data-stage-device="phone" role="img" aria-label="{{ $lb.story_device_aria }}">
+            <div class="dev dev--phone"><i class="dev__notch"></i><p class="dev__bar"><span data-dev-where>{{ $lb.device_phone }}</span><b class="dev__net" data-dev-net>{{ $lb.device_no_signal }}</b></p><div class="dev__screen" data-dev-screen></div></div>
+            <div class="dev dev--laptop"><div class="dev__lid"><p class="dev__bar"><span data-dev-where>{{ $lb.device_laptop }}</span></p><div class="dev__screen" data-dev-screen></div></div><i class="dev__base"></i></div>
+            <div class="dev dev--pocket"><i class="dev__notch"></i><p class="dev__clock">{{ $lb.device_clock }}</p><p class="dev__lock" data-dev-where>{{ $lb.device_pocket }}</p><div class="dev__notif" data-dev-notif></div></div>
           </div>
           <div class="stage__info">
             <p class="stage__where" data-stage-where></p>
@@ -205,19 +209,19 @@
           <div class="snap snap--{{ $s.screen.view }}" data-step="{{ $i }}">
             {{- if eq $s.screen.view "call" }}
             <div class="call">
-              <p class="call__who">Robotelos</p>
-              <p class="call__time"><i></i>On a call · 0:23</p>
+              <p class="call__who">{{ $lb.call_who }}</p>
+              <p class="call__time"><i></i>{{ $lb.call_on }}</p>
               <div class="wave" aria-hidden="true">{{ range seq 24 }}<i></i>{{ end }}</div>
               <div class="call__caps">
-                {{- range $s.call }}<p class="cap cap--{{ .who }}"><span>{{ if eq .who "you" }}You{{ else }}Robotelos{{ end }}</span>{{ .text }}</p>{{ end }}
+                {{- range $s.call }}<p class="cap cap--{{ .who }}"><span>{{ if eq .who "you" }}{{ $lb.speaker_you }}{{ else }}{{ $lb.speaker_robotelos }}{{ end }}</span>{{ .text }}</p>{{ end }}
               </div>
-              <p class="call__goal">Goal created</p>
+              <p class="call__goal">{{ $lb.call_goal_created }}</p>
             </div>
             {{- else if eq $s.screen.view "lock" }}
             <p class="snap__notif">{{ $s.notif }}</p>
             {{- else }}
             <div class="app">
-              <div class="app__head"><span class="app__goal">Dinner with Anna</span><b class="app__state{{ with $s.state.tone }} app__state--{{ . }}{{ end }}">{{ $s.state.label }}</b></div>
+              <div class="app__head"><span class="app__goal">{{ $lb.goal_default }}</span><b class="app__state{{ with $s.state.tone }} app__state--{{ . }}{{ end }}">{{ $s.state.label }}</b></div>
               {{- with $s.offline_note }}<p class="app__offline">{{ . }}</p>{{ end }}
               <ul class="app__tasks">
                 {{- range $s.tasks }}
@@ -231,7 +235,7 @@
                   <p class="approval__kicker">{{ .approval.kicker }}</p>
                   <p class="approval__title">{{ .approval.title }}</p>
                   <p class="approval__detail">{{ .approval.detail }}</p>
-                  <div class="approval__actions"><span class="abtn abtn--no">Decline</span><span class="abtn abtn--yes">Approve</span></div>
+                  <div class="approval__actions"><span class="abtn abtn--no">{{ $lb.approval_decline }}</span><span class="abtn abtn--yes">{{ $lb.approval_approve }}</span></div>
                   <p class="approval__done">✓ {{ .approval.done }}</p>
                 </div>
                 {{- else }}
@@ -250,9 +254,9 @@
       </div>
       <div class="story__board">
         <div class="story__lanes" aria-hidden="true">
-          <span class="story__lane">You</span>
-          <span class="story__lane story__lane--goal">Goal</span>
-          <span class="story__lane">Robotelos</span>
+          <span class="story__lane">{{ $lb.lane_you }}</span>
+          <span class="story__lane story__lane--goal">{{ $lb.lane_goal }}</span>
+          <span class="story__lane">{{ $lb.lane_robotelos }}</span>
         </div>
         <ol class="story__steps">
           {{- range $i, $s := $d.steps }}
@@ -268,14 +272,14 @@
             </div>
             <div class="story__thread" aria-hidden="true"><span class="story__node"></span></div>
             <div class="story__robotelos{{ with $s.robotelos.tone }} story__robotelos--{{ . }}{{ end }}">
-              <h3><span class="visually-hidden">Robotelos: </span>{{ $s.robotelos.title }}</h3>
+              <h3><span class="visually-hidden">{{ $lb.robotelos_prefix }}</span>{{ $s.robotelos.title }}</h3>
               <p>{{ $s.robotelos.text }}</p>
             </div>
           </li>
           {{- end }}
         </ol>
       </div>
-      <p class="story__goal"><span class="story__goal-label">The goal, from start to finish</span> {{ $d.goal }}</p>
+      <p class="story__goal"><span class="story__goal-label">{{ $lb.story_goal_label }}</span> {{ $d.goal }}</p>
       <p class="fineprint story__note">{{ $d.note }}</p>
     </div>
 
@@ -300,7 +304,7 @@
     </div>
     <p class="band__more band__more--center">
       <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.developers.cta.url }}">{{ $h.developers.cta.label }}</a>
-      <a class="btn" href="{{ partial "lang-url.html" "docs/getting-started/create-your-first-agent/" }}">Create your first agent</a>
+      <a class="btn" href="{{ partial "lang-url.html" $lb.create_first_agent.url }}">{{ $lb.create_first_agent.label }}</a>
     </p>
   </div>
 </section>
@@ -312,7 +316,7 @@
     <p class="band__lead band__lead--center">{{ $h.closing.lead }}</p>
     <div class="hero__cta hero__cta--center">
       <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.closing.cta.url }}">{{ $h.closing.cta.label }}</a>
-      <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">View on GitHub</a>
+      <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">{{ $lb.view_github }}</a>
     </div>
   </div>
 </section>

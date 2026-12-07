@@ -4,6 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 */ -}}
 {{- $cover := and (.HasShortcode "blocks/cover") (not .Site.Params.ui.navbar_translucent_over_cover_disable) -}}
 {{- $baseURL := urls.Parse $.Site.Params.Baseurl -}}
+{{- $ui := partial "site-data.html" "ui" -}}
 
 <nav class="td-navbar robotelos-navbar{{- if $cover }} td-navbar-cover{{- end }}" data-bs-theme="dark" aria-label="{{ i18n "site" }}">
   <div class="container-fluid robotelos-navbar__shell">
@@ -62,7 +63,7 @@ SPDX-License-Identifier: Apache-2.0
         {{ partial "lang-switch.html" $p }}
         <li class="nav-item robotelos-navbar__mobile-only">
           <a class="nav-link robotelos-nav-link" href="{{ site.Params.github_repo }}" rel="noopener">
-            <span>GitHub</span>
+            <span>{{ $ui.common.github }}</span>
           </a>
         </li>
       </ul>
@@ -75,9 +76,9 @@ SPDX-License-Identifier: Apache-2.0
       {{- range .Site.Menus.main -}}
       {{- if not .Parent -}}
       {{- if .Params.github_nav -}}
-      <a class="robotelos-navbar__github nav-link--github" href="{{ site.Params.github_repo }}" target="_blank" rel="noopener" aria-label="Robotelos on GitHub">
+      <a class="robotelos-navbar__github nav-link--github" href="{{ site.Params.github_repo }}" target="_blank" rel="noopener" aria-label="{{ $ui.common.github_aria }}">
         {{ partial "icons/nav.html" (dict "id" "github" "class" "nav-icon nav-icon--github") }}
-        <span class="robotelos-navbar__github-label">GitHub</span>
+        <span class="robotelos-navbar__github-label">{{ $ui.common.github }}</span>
       </a>
       {{- end -}}
       {{- if .Params.cta -}}

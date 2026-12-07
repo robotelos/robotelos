@@ -105,3 +105,27 @@ architecture:
     - { label: "Architecture concepts", url: "docs/concepts/architecture/" }
     - { label: "Deployment guides", url: "docs/deploy/" }
   cta: { label: "Read the architecture documentation", url: "docs/concepts/architecture/" }
+
+# Labels around the copy above (navigation, buttons, headings of the fixed bands).
+labels:
+  nav_aria: "Platform sections"
+  nav_title: "Platform"
+  nav:
+    - { id: overview, label: "Overview" }
+    - { id: durable, label: "Durable execution" }
+    - { id: orchestrate, label: "Orchestration" }
+    - { id: connect, label: "Interaction" }
+    - { id: fleets, label: "Fleets" }
+    - { id: architecture, label: "Architecture" }
+    - { id: maturity, label: "Status" }
+  overview_kicker: "Overview"
+  learn_more: "Learn more →"
+  story_tag: "In the dinner story"
+  architecture_kicker: "Architecture"
+  architecture_alt: "Control plane, Fleet Agents, gateways and engines across environments"
+  deploy_cta: { label: "Deployment guides", url: "docs/deploy/" }
+  tour_cta: { label: "Interactive tour", url: "tour/" }
+  status_kicker: "Status"
+  status_links:
+    - { label: "What you can do today", url: "docs/overview/status/" }
+    - { label: "Roadmap", url: "docs/project/roadmap/" }

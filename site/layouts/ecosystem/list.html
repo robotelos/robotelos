@@ -1,16 +1,17 @@
 {{ define "main" -}}
+{{- $d := partial "site-data.html" "ecosystem" -}}
 <div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
-  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Ecosystem" "heroTitle" "Connect without lock-in." "heroLead" "Your choice of models, protocols, tools and infrastructure should remain yours. Integrations are grouped by what they help you do." "mascot" "plug") }}
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $d.hero.eyebrow "heroTitle" $d.hero.title "heroLead" $d.hero.lead "mascot" "plug") }}
 
-  <nav class="home-jump" id="ecosystem-jump" aria-label="Ecosystem sections">
+  <nav class="home-jump" id="ecosystem-jump" aria-label="{{ $d.nav.aria }}">
     <div class="home-jump__bar">
-      <span class="home-jump__label">Ecosystem</span>
+      <span class="home-jump__label">{{ $d.nav.label }}</span>
       <div class="home-jump__inner">
-        <a class="home-jump__link" href="#ecosystem-story">Open by design</a>
-        {{- range (partial "site-data.html" "ecosystem").groups }}
+        <a class="home-jump__link" href="#ecosystem-story">{{ $d.nav.story }}</a>
+        {{- range $d.groups }}
         <a class="home-jump__link" href="#{{ .id }}">{{ .short | default .title }}</a>
         {{- end }}
-        <a class="home-jump__link" href="#maturity">Maturity</a>
+        <a class="home-jump__link" href="#maturity">{{ $d.nav.maturity }}</a>
       </div>
     </div>
   </nav>
@@ -18,18 +19,18 @@
   <section class="band band--paper" id="ecosystem-story">
     <div class="band__inner feature-row">
       <div class="feature-row__copy">
-        <p class="section-kicker section-kicker--ink">Open by design</p>
-        <h2 class="h2--ink">Open interfaces, replaceable parts</h2>
-        <p class="band__lead band__lead--ink">Robotelos owns goals, execution and tenant-isolated state. Models, tools, transports and hosts sit at the edge behind small contracts, so each can change without rewriting your agents.</p>
-        <p><a href="{{ partial "lang-url.html" "platform/" }}#architecture">Platform architecture →</a></p>
+        <p class="section-kicker section-kicker--ink">{{ $d.story.kicker }}</p>
+        <h2 class="h2--ink">{{ $d.story.title }}</h2>
+        <p class="band__lead band__lead--ink">{{ $d.story.lead }}</p>
+        <p><a href="{{ partial "lang-url.html" $d.story.link.url }}">{{ $d.story.link.label }}</a></p>
       </div>
       <figure class="feature-row__media dd-frame">
-        {{ partial "design-system/illustration.html" (dict "name" "story-open-ecosystem" "variant" "dark" "inline" true "class" "ds-illustration ds-illustration--story" "alt" "Models, protocols, tools and hosts connected to Robotelos through open interfaces") }}
+        {{ partial "design-system/illustration.html" (dict "name" "story-open-ecosystem" "variant" "dark" "inline" true "class" "ds-illustration ds-illustration--story" "alt" $d.story.image_alt) }}
       </figure>
     </div>
   </section>
 
-  {{- range $i, $g := (partial "site-data.html" "ecosystem").groups }}
+  {{- range $i, $g := $d.groups }}
   {{- $ink := eq (mod $i 2) 1 }}
   <section class="band{{ if $ink }} band--paper{{ end }} ecosystem-group" id="{{ $g.id }}">
     <div class="band__inner band__inner--mid">
@@ -48,13 +49,13 @@
 
   <section class="band band--alt" id="maturity">
     <div class="band__inner">
-      <p class="section-kicker">Integration maturity</p>
-      <h2>Available, experimental, planned</h2>
-      <p class="band__lead band__lead--center"><strong>Available</strong>: ready to use and documented. <strong>Experimental</strong>: works today, with limits. <strong>Planned</strong>: on the roadmap.</p>
+      <p class="section-kicker">{{ $d.maturity.kicker }}</p>
+      <h2>{{ $d.maturity.title }}</h2>
+      <p class="band__lead band__lead--center">{{ $d.maturity.lead | safeHTML }}</p>
       {{ partial "marketing/maturity-table.html" }}
       <p class="band__more band__more--center">
-        <a class="btn btn--primary" href="{{ partial "lang-url.html" "docs/specification/" }}">Read the protocol specification</a>
-        <a class="btn" href="{{ partial "lang-url.html" "docs/project/roadmap/" }}">Roadmap</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" $d.maturity.primary.url }}">{{ $d.maturity.primary.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" $d.maturity.secondary.url }}">{{ $d.maturity.secondary.label }}</a>
       </p>
     </div>
   </section>

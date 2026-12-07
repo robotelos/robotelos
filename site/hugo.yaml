@@ -342,7 +342,7 @@ params:
   github_subdir: "site"
   github_branch: "main"
 
-  copyright: "Robotelos contributors · Apache-2.0 · Go gopher by [Renee French](https://reneefrench.blogspot.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+  # The footer text is the i18n key "copyright" (layouts/_partials/footer/copyright.html).
 
   offlineSearch: true
 

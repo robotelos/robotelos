@@ -1,5 +1,5 @@
 {{- /* Horizontal product switcher (OpenHands /product sub-nav). */ -}}
-<nav class="product-subnav" aria-label="Products">
+<nav class="product-subnav" aria-label="{{ (partial "site-data.html" "product").subnav.aria }}">
   <div class="product-subnav__inner">
     {{- $here := .RelPermalink -}}
     {{- range .Site.Menus.products -}}

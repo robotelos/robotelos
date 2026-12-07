@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Community page copy. Presentation: layouts/community/list.html.
+# Text may contain <code>. A url is a site path; "{repo}" at the start stands for the GitHub repository.
+
+hero:
+  eyebrow: "Community"
+  title: "Built in the open. Built together."
+  lead: "Help build the open infrastructure for durable, connected AI agents. Contribute code, propose ideas, build integrations and work with the cloud-native community."
+
+contribute:
+  title: "Ways to get involved"
+  cards:
+    - title: "GitHub"
+      text: "Source code, issues and pull requests. Star the repository to follow along."
+      more: "Open the repository →"
+      url: "{repo}"
+    - title: "Contributing"
+      text: "How to set up, which checks to run with <code>make check</code>, and what a reviewer looks for."
+      more: "Read the guide →"
+      url: "docs/project/contributing/"
+    - title: "Roadmap"
+      text: "Goals and tasks, more kinds of approval, real-time media, agents in more places."
+      more: "See what is next →"
+      url: "docs/project/roadmap/"
+    - title: "First issues"
+      text: "Issues the maintainers marked as a good place to start, with enough context to pick one up."
+      more: "Find a first issue →"
+      url: "{repo}/contribute"
+
+open_source:
+  kicker: "Open source"
+  title: "Open source at the core"
+  lead: "The infrastructure behind AI agents should be open, extensible and accessible to everyone. Run Robotelos on your own infrastructure under Apache-2.0, read every design decision in the repository, and help shape where it goes next."
+  points:
+    - title: "Architecture in the open."
+      text: "More than 30 architecture decision records, each with its status and what is implemented."
+      link: { label: "Vision and decisions", url: "docs/project/vision/" }
+    - title: "Contribute with confidence."
+      text: "One local gate, <code>make check</code>, runs the code generation checks, the build, coverage floors, vet and lint."
+
+blog:
+  kicker: "Engineering blog"
+  title: "Why Robotelos exists"
+  lead: "Robots and game characters have long pursued goals while the world changes around them. What carries over to AI agents, and what a real service still has to add."
+  primary: { label: "Read the article", url: "blog/outlive-the-process/" }
+  secondary: { label: "All articles", url: "blog/" }
+  image_alt: "A worker fails and a replacement resumes the recorded work"
+
+governance:
+  kicker: "Governance"
+  title: "How decisions are made"
+  points:
+    - title: "Maintainers."
+      text: "Robert Winkler leads the project. New maintainers join after sustained contributions, with the agreement of the current maintainers."
+      link: { label: "MAINTAINERS.md", url: "{repo}/blob/main/MAINTAINERS.md" }
+    - title: "Decisions in writing."
+      text: "Every significant design choice is an architecture decision record in the repository, with its status and how much of it is implemented."
+    - title: "Code of conduct."
+      text: "Everyone who takes part agrees to it."
+      link: { label: "CODE_OF_CONDUCT.md", url: "{repo}/blob/main/CODE_OF_CONDUCT.md" }
+    - title: "License."
+      text: "Apache-2.0 for the whole repository, with permissive dependencies only."
+      link: { label: "License", url: "docs/project/license/" }
+    - title: "Security."
+      text: "Please report vulnerabilities to the maintainers privately, not in a public issue."
+  closing: "Robotelos aims for vendor-neutral governance and close collaboration with the cloud-native ecosystem as the community grows."
+
+releases:
+  kicker: "Releases"
+  title: "Versions and changes"
+  lead: "Robotelos has not published a tagged release yet. Watch the repository to hear about the first one. Until then, protocol changes are recorded in the specification changelog."
+  primary: { label: "Protocol changelog", url: "docs/specification/changelog/" }
+  secondary: { label: "What you can do today", url: "docs/overview/status/" }
+
+closing:
+  title: "Start with one pull request"
+  lead: "Run Robotelos locally, pick something that bothered you, and send a fix."
+  primary: { label: "Join on GitHub", url: "{repo}" }
+  secondary: { label: "Run it locally", url: "docs/getting-started/quickstart/" }

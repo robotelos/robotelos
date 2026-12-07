@@ -18,7 +18,7 @@ Input: (partial "site-data.html" "home").why.video. Without JS or with reduced m
       <video playsinline preload="metadata" {{ with .poster }}poster="{{ . | relURL }}"{{ end }} src="{{ .src | relURL }}"></video>
       {{- end }}
       <div class="why-video__poster">
-        <button type="button" class="why-video__play" aria-label="Play the film: {{ .title_lead }} {{ .title_tail }}"{{ if not .src }} disabled{{ end }}>
+        <button type="button" class="why-video__play" aria-label="{{ replace .play_aria "{title}" (printf "%s %s" .title_lead .title_tail) }}"{{ if not .src }} disabled{{ end }}>
           <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
         </button>
         <span class="why-video__label">{{ .title_lead }} {{ .title_tail }}</span>

@@ -1,8 +1,6 @@
-<div class="product-strip" aria-label="Product surfaces">
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/console/" }}"><span>Console</span><small>Operators</small></a>
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/cli/" }}"><span>CLI</span><small>Automation</small></a>
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/mcp/" }}"><span>MCP</span><small>IDE</small></a>
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/sdk/" }}"><span>SDK</span><small>API</small></a>
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/gateway/" }}"><span>Gateway</span><small>MCoP</small></a>
-  <a class="product-strip__item" href="{{ partial "lang-url.html" "product/fleet/" }}"><span>Fleet</span><small>K8s</small></a>
+{{- $d := (partial "site-data.html" "product").strip -}}
+<div class="product-strip" aria-label="{{ $d.aria }}">
+  {{- range $d.items }}
+  <a class="product-strip__item" href="{{ partial "lang-url.html" .url }}"><span>{{ .name }}</span><small>{{ .note }}</small></a>
+  {{- end }}
 </div>
