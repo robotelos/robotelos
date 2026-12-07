@@ -136,9 +136,14 @@ func TestAPartOfAnAnswerFromAnotherPersonThanTheResponderIsIgnored(t *testing.T)
 	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_waits SET responders = '{par_other}' WHERE kind = 'INPUT'`); err != nil {
 		t.Fatal(err)
 	}
-	c.say("on Friday", "Quick question")
-	if got := w.lastAsked(); !slices.Equal(got, []string{"date", "time"}) {
-		t.Errorf("asked for %v, want both: nothing was kept", got)
+	before := len(w.askedFacts())
+	if err := c.conv.Send(w.ctx, "on Friday"); err != nil {
+		t.Fatal(err)
+	}
+	w.heard("on Friday")
+	// The question is not this person's: it is not put to them again (design-lost-question.md, L3).
+	if got := len(w.askedFacts()); got != before {
+		t.Errorf("%d questions were put to a person who may not answer", got-before)
 	}
 	if got := w.str(`SELECT version || ':' || coalesce(payload->>'given', '') FROM robotelos_engine_waits WHERE kind = 'INPUT'`); got != "1:" {
 		t.Errorf("the question changed: %s", got)
