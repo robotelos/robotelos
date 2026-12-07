@@ -25,7 +25,7 @@ A message is exactly one of three envelopes.
 - `body` depends on the operation.
 - `trace` is OPTIONAL. It carries W3C trace context (`traceparent`, `tracestate`) and W3C baggage (`baggage`) for transports without headers. Every member of `trace` is optional, so a request may carry `baggage` alone.
   - `tracestate` belongs to the `traceparent` of the same object. A `tracestate` without a `traceparent` MUST be ignored.
-  - A server reads exactly one baggage member, `robotelos.load.run.id`, which names a load test run. The value MUST match `[A-Za-z0-9._-]` and be 1 to 128 characters long. A server records it on the span of the request and nowhere else.
+  - A server reads exactly one baggage member, `robotelos.load.run.id`, which names a load test run. The value MUST match `[A-Za-z0-9._-]` and be 1 to 128 characters long. A server records it on the span of the request and on the span of each agent turn that the request queues (a reply turn or a resume turn), and nowhere else. It is not a metric attribute, a log field or an outbound header.
   - A server MUST NOT parse a `baggage` string longer than 1024 bytes. It ignores other members, an invalid value, a value that is too long and a string that is not valid baggage. None of these rejects the call.
   - A server checks the value after percent-decoding, so `a%2Eb` is the run id `a.b` and `%C3%A4` is ignored. It ignores properties on the member. If the key appears more than once, the last member wins. One invalid member anywhere in the string makes the whole string ignored, including a valid run id next to it.
   - Baggage travels only in the `trace` object of the envelope. A server does not read it from HTTP or gRPC headers.

@@ -690,7 +690,7 @@ here.
 - **Correlation.** The run id is in the account names, in the W3C baggage of every call (member `robotelos.load.run.id`, not the `traceparent`; the client sends it from the context,
   `protocol/client/trace.go`, and the server puts it on the request span as the attribute `robotelos.load.run.id`; the load tool sets it
   per case in `measure`), and in the user agent of REST calls. The
-  record holds start and end in UTC and the trace ids of the slowest calls.
+  record holds start and end in UTC and the trace ids of the slowest calls. The `robotelos.turn` span of the turns it queues carries it too (issue #126), so a trace search by run id finds both.
 - **Metrics.** Started: scrape before and after, and profiles, as `robotelos-load` does today. Remote: the environment's own
   telemetry backend, queried for the run's window and the service's resource attributes (`service.name`,
   `OTEL_RESOURCE_ATTRIBUTES`); a scrape only where the runner can reach an endpoint; never a profile.
