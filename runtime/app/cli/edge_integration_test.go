@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
+	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 )
 
 // Edge cases of the command line itself, written to find bugs.

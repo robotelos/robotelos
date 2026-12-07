@@ -92,7 +92,7 @@ Checked on 2026-12-02 against the code. Done and removed from the list: the UI h
 servers and Agents, the sign-in page, the removal of `apps/web`, the pinning of binding versions by a deployment
 (`db/control/migrations/20261118380000_deployment_connections.sql`), `DeleteAgent` under `agents.update`
 (`20261119130000_agents_delete_with_update.sql`) and the owner-only rule of a personal deployment
-(`20261119170000_rollout_allowed_subject.sql`, `AllowedSubject` in `runtime/internal/controlplane/deploy`). Work one task
+(`20261119170000_rollout_allowed_subject.sql`, `AllowedSubject` in `runtime/controlplane/deploy`). Work one task
 at a time; each follows the rules in `AGENTS.md` (test first and see it red, real PostgreSQL, one lock, no coverage
 exclusion without the owner's yes, design questions to the owner).
 
@@ -107,7 +107,7 @@ exclusion without the owner's yes, design questions to the owner).
    than `allowed_subject`. If the engine does not enforce it, stop and report; do not claim the agent is private. The
    environment's approvals apply to a personal agent (default, to be confirmed by the owner); deployments and status of a
    personal agent are visible to the owner only (row level security). Not checked on 2026-12-02.
-3. **Accounts tests.** `runtime/internal/controlplane/accounts` is still excluded in `.testcoverage.yml`. Write integration
+3. **Accounts tests.** `runtime/controlplane/accounts` is still excluded in `.testcoverage.yml`. Write integration
    tests for invitations and members (create, accept, expire, refuse a second use, roles, other account, cancelled
    context, concurrent accept), see them red where a mutation removes a guard, then remove the exclusion (a removal is
    allowed) and run `make check`. The Playwright tests of item 3 above belong here.

@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleetsync"
+	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 
 	"github.com/spf13/cobra"
