@@ -60,7 +60,6 @@ SPDX-License-Identifier: Apache-2.0
         {{- end -}}
         {{- end -}}
         {{- end -}}
-        {{ partial "lang-switch.html" $p }}
         <li class="nav-item robotelos-navbar__mobile-only">
           <a class="nav-link robotelos-nav-link" href="{{ site.Params.github_repo }}" rel="noopener">
             <span>{{ $ui.common.github }}</span>
@@ -70,6 +69,7 @@ SPDX-License-Identifier: Apache-2.0
     </div>
 
     <div class="robotelos-navbar__actions">
+      {{ partial "lang-switch.html" . }}
       <div class="robotelos-navbar__search">
         {{ partial "search-input.html" . }}
       </div>

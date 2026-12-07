@@ -2,26 +2,23 @@
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
 */ -}}
-{{- /* Language menu. Each entry links to the same page in that language when it exists, else to the home page of
-     that language. Not shown when the site has one language. */ -}}
+{{- /* Language switcher, in the header next to the search, not in the page menu. Each entry links to the same page in
+     that language when it exists, else to the home page of that language. Not shown when the site has one language. */ -}}
 {{- $p := . -}}
 {{- if gt (len site.Sites) 1 -}}
-<li class="nav-item dropdown robotelos-navbar__dropdown robotelos-navbar__lang">
-  <a class="nav-link dropdown-toggle robotelos-nav-link" href="#" role="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-label="{{ i18n "language" }}">
-    <span lang="{{ site.Language.Lang }}">{{ site.Language.Label }}</span>
-  </a>
-  <ul class="dropdown-menu dropdown-menu-dark robotelos-dropdown robotelos-dropdown--lang">
+<div class="lang-switch" data-lang-switch>
+  <button type="button" class="lang-switch__btn" aria-haspopup="true" aria-expanded="false" aria-label="{{ i18n "language" }}: {{ site.Language.Label }}">
+    <svg class="lang-switch__globe" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+    <span class="lang-switch__code">{{ upper site.Language.Lang }}</span>
+  </button>
+  <ul class="lang-switch__menu" hidden>
     {{- range site.Sites -}}
     {{- $s := . -}}
     {{- $href := $s.Home.RelPermalink -}}
     {{- range $p.AllTranslations }}{{ if eq .Language.Lang $s.Language.Lang }}{{ $href = .RelPermalink }}{{ end }}{{ end -}}
-    <li>
-      <a class="dropdown-item robotelos-dropdown__item{{ if eq $s.Language.Lang site.Language.Lang }} is-current{{ end }}" href="{{ $href }}" hreflang="{{ $s.Language.Lang }}" lang="{{ $s.Language.Lang }}"
-         {{- if eq $s.Language.Lang site.Language.Lang }} aria-current="true"{{ end }}>
-        <span class="robotelos-dropdown__title">{{ $s.Language.Label }}</span>
-      </a>
-    </li>
-    {{- end -}}
+    {{- $cur := eq $s.Language.Lang site.Language.Lang }}
+    <li><a href="{{ $href }}" hreflang="{{ $s.Language.Lang }}" lang="{{ $s.Language.Lang }}"{{ if $cur }} aria-current="true" class="is-current"{{ end }}>{{ $s.Language.Label }}</a></li>
+    {{- end }}
   </ul>
-</li>
+</div>
 {{- end -}}
