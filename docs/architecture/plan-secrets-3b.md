@@ -63,3 +63,9 @@ Rollout order: agents first, then control plane.
 
 - 0a owns: api/ and fleet/ wire types, `fleetlink/` (auto.go, gateway.go: interface assertions, the capability query parameter), and the GetSnapshot / SnapshotToProto part of runtime/internal/controlplane/fleetsync/grpc.go (strip first, then digest), with the old-client tests.
 - 0d (after 0a and 0b) owns only: the ReportSecrets handler, observe.go (kind "secret" mapping, validation wiring) and sequenced.go (applySet).
+
+## v7 amendment (round 6; overrides earlier text)
+
+- Reversal of v4/0b: the fleet role now has SELECT, INSERT and UPDATE(state) on secret_version_states (policy from migration 20261207100200; the state condition IN ('APPLIED','UNRESOLVED') only in WITH CHECK). The pgTAP assertion "a fleet has no access to the states" (db/control/tests/secret-revocations.test.sql:73) is updated accordingly. Step 0d owns the ReportSecrets handler, observe.go, sequenced.go, secretreports.go and these migration and test changes.
+- Ids are canonicalized FIRST (canonicalID, secretreports.go:77) on the unary and the stream path; an id that is not a UUID is refused and logged, dropped before any query, and never reaches `= ANY($2::uuid[])`. A refusal never aborts the transaction; a malformed id must not stop the sequence from advancing.
+- The state upsert is `... DO UPDATE SET state = EXCLUDED.state WHERE secret_version_states.state <> 'APPLIED' AND secret_version_states.state IS DISTINCT FROM EXCLUDED.state RETURNING ...`. A repeated whole-set report emits no event and leaves updated_at unchanged (tested).
