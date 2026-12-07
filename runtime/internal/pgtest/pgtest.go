@@ -67,7 +67,19 @@ var shared = &server{start: startContainer}
 // database, and Run terminates it after the tests. Call it from TestMain:
 //
 //	func TestMain(m *testing.M) { os.Exit(pgtest.Run(m)) }
-func Run(m *testing.M) int { return shared.serve(m.Run) }
+func Run(m *testing.M) int {
+	return shared.serve(func() int {
+		// Start before test execution and export the shared URL. A test in a
+		// package that pgtest cannot be imported from (for example migrate,
+		// which pgtest itself imports) can still share this one server through
+		// ROBOTELOS_TEST_DATABASE_URL.
+		if _, err := shared.baseURL(); err != nil {
+			fmt.Fprintf(os.Stderr, "start PostgreSQL for integration tests: %v\n", err)
+			return 1
+		}
+		return m.Run()
+	})
+}
 
 // BaseURL returns the database to test against: ROBOTELOS_TEST_DATABASE_URL, or the
 // container of this test binary, which needs Run in TestMain. The user is a superuser:

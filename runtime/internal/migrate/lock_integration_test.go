@@ -9,37 +9,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"testing"
-	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	testcontainers "github.com/testcontainers/testcontainers-go"
-	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 // If PostgreSQL grants the session lock but its result is lost to the caller,
 // the connection must unlock it or be discarded before it returns to the pool.
 func TestMigrationLockLostResultDoesNotLeakBackend(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	container, err := postgrescontainer.Run(ctx, "postgres:17.6-alpine",
-		postgrescontainer.WithDatabase("robotelos_test"),
-		postgrescontainer.WithUsername("robotelos_test"),
-		postgrescontainer.WithPassword("robotelos_test"),
-		postgrescontainer.BasicWaitStrategies(),
-		testcontainers.WithCmdArgs("-c", "max_connections=30"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := testcontainers.TerminateContainer(container); err != nil {
-			t.Errorf("terminate PostgreSQL test container: %v", err)
-		}
-	})
-	url, err := container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
+	url := os.Getenv("ROBOTELOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Fatal("pgtest TestMain did not provide the shared PostgreSQL URL")
 	}
 	db, err := sql.Open("pgx", url)
 	if err != nil {
