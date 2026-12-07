@@ -148,7 +148,7 @@ func Apply(ctx context.Context, db *sql.DB, migrations []Migration) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended('robotelos.migrate', 0))`); err != nil {
+	if err := takeMigrationLock(ctx, conn); err != nil {
 		return fmt.Errorf("migrate: take the migration lock: %w", err)
 	}
 	defer func() {

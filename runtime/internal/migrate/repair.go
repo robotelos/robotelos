@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // RepairStatus is what a repair records for a version.
@@ -90,7 +91,7 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 		return fmt.Errorf("migrate: get connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended('robotelos.migrate', 0))`); err != nil {
+	if err := takeMigrationLock(ctx, conn); err != nil {
 		return fmt.Errorf("migrate: take the migration lock: %w", err)
 	}
 	defer func() {
@@ -123,6 +124,43 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 		}
 	}
 	return nil
+}
+
+// takeMigrationLock waits for the migration lock without making PostgreSQL
+// track this wait in its deadlock graph. Several migrators can arrive together;
+// a blocking advisory lock can be selected as a deadlock victim when another
+// migration lock holder is itself waiting on DDL. Backoff bounds query traffic
+// while still respecting cancellation.
+func takeMigrationLock(ctx context.Context, conn *sql.Conn) error {
+	const query = `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`
+	delay := 10 * time.Millisecond
+	for {
+		var acquired bool
+		if err := conn.QueryRowContext(ctx, query).Scan(&acquired); err != nil {
+			return err
+		}
+		if acquired {
+			return nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if delay < 500*time.Millisecond {
+			delay *= 2
+			if delay > 500*time.Millisecond {
+				delay = 500 * time.Millisecond
+			}
+		}
+	}
 }
 
 // createVersionTable makes the version table if it does not exist yet. Apply and Repair share it.
