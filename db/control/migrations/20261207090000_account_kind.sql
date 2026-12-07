@@ -9,15 +9,15 @@
 DROP TRIGGER IF EXISTS accounts_audience_immutable ON accounts;
 DO $$
 DECLARE
-    has_audience boolean := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'audience');
-    has_kind boolean := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'kind');
+    has_audience boolean := EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'accounts'::regclass AND attname = 'audience' AND NOT attisdropped);
+    has_kind boolean := EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'accounts'::regclass AND attname = 'kind' AND NOT attisdropped);
 BEGIN
     IF has_audience AND has_kind THEN
         ALTER TABLE accounts DROP COLUMN audience;
     ELSIF has_audience THEN
         ALTER TABLE accounts RENAME COLUMN audience TO kind;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_audience_check') THEN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_audience_check' AND conrelid = 'accounts'::regclass) THEN
         ALTER TABLE accounts RENAME CONSTRAINT accounts_audience_check TO accounts_kind_check;
     END IF;
 END
