@@ -57,8 +57,8 @@ type EphemeralBus interface {
 // it is interested in. A server calls Watch when its first client subscribes to a
 // conversation and calls the release function when the last one leaves, so a process
 // is not woken for frames of conversations it has no listener for. Subscribe delivers
-// only watched conversations. Watch returns when the interest is in force: a frame
-// published after it returns is delivered.
+// only watched conversations. A successful Watch means interest was active before
+// it returned. Frames remain best effort, including across listener reconnects.
 type InterestBus interface {
 	EphemeralBus
 	Watch(ctx context.Context, conversationID string) (release func(), err error)

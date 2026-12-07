@@ -23,6 +23,27 @@ ACC, ACC_TINT, LINK = "#22d3ee", "rgba(6,182,212,0.10)", "#67e8f9"
 
 errors = []
 
+# One sentence per node, shown when a reader hovers, focuses or steps to it. Keyed by (diagram, node title).
+TIPS = {
+    ("agent-lifecycle", "Draft"): "The one editable copy. Change it as often as you like; nothing runs from it.",
+    ("agent-lifecycle", "Version"): "A frozen, numbered copy of the draft. Publishing never changes an earlier version.",
+    ("agent-lifecycle", "dev"): "Try a version here. A rollout to dev is a file you apply.",
+    ("agent-lifecycle", "stg"): "An optional rehearsal environment between dev and production.",
+    ("agent-lifecycle", "prod"): "Real users. Reached only by promotion, which can require evidence and a person's approval.",
+    ("deployment-flow", "Console / CLI"): "You ask for a deployment. It is only a record at this point; nothing has moved yet.",
+    ("deployment-flow", "Control plane"): "Stores the desired state. It never connects into a cluster.",
+    ("deployment-flow", "Fleet agent"): "Runs inside the cluster, pulls what it should run, applies it and reports back.",
+    ("deployment-flow", "Data DB"): "The cluster's own copy of the releases and which one is active.",
+    ("fleet-sync-loop", "Change committed"): "A committed change raises the fleet revision and notifies the coordinator.",
+    ("fleet-sync-loop", "Watch stream"): "The coordinator tells each waiting agent that something changed, so waiting costs the database nothing.",
+    ("fleet-sync-loop", "Agent pulls"): "The agent fetches a snapshot and verifies it before touching anything.",
+    ("fleet-sync-loop", "Agent applies"): "The verified release and its pools are applied to the cluster's own database.",
+    ("fleet-sync-loop", "Observe stream"): "The agent reports only what changed, so the control plane sees what really runs.",
+    ("server-roles", "gateway"): "Accepts client connections and speaks the conversation protocol.",
+    ("server-roles", "engine"): "Runs executions and records every step durably.",
+    ("approval-anatomy", "Book table for 2, Saturday 19:30"): "What the person sees. The approval is bound to exactly these details, so a changed request needs a new approval.",
+}
+
 
 def esc(s):
     return html.escape(s, quote=False)
@@ -53,7 +74,7 @@ class D:
         s += self.text(x + 14, y + 20, label.upper(), 7, SOFT, MONO, anchor="start", spacing="0.12em")
         self.zones.append(s)
 
-    def node(self, x, y, w, h, title, subs=(), eyebrow=None, focal=False, dashed=False, prose=False, quote=(), title_size=12):
+    def node(self, x, y, w, h, title, subs=(), eyebrow=None, focal=False, dashed=False, prose=False, quote=(), title_size=12, tip=None):
         lines = []  # (height, drawer)
         if eyebrow: lines.append((12, "eyebrow", eyebrow.upper()))
         lines.append((18, "title", title))
@@ -68,7 +89,12 @@ class D:
         sw = 1.2 if focal else 1
         dash = ' stroke-dasharray="5 4"' if dashed else ""
         self.step += 1
-        g = f'<g class="dg-step" style="animation-delay:{(self.step % 5)}s">'
+        tip = tip or TIPS.get((self.name, title))
+        label = title + (". " + tip if tip else "")
+        g = f'<g class="dg-step dg-node" tabindex="0" role="group" aria-label="{html.escape(label)}" data-step="{self.step}"'
+        if tip:
+            g += f' data-tip="{html.escape(tip)}"'
+        g += f' style="animation-delay:{(self.step % 5)}s">'
         g += f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{dash}/>'
         cx = x + w / 2
         for hgt, kind, t in lines:
@@ -207,7 +233,7 @@ def fleet_sync_loop():
 def server_roles():
     d = D("server-roles", "ddsr", 840, 328, "Two servers and their roles", "The control plane server runs the accounts, executions and fleets roles on its own PostgreSQL. The data plane server runs the gateway and engine roles on a data database per fleet.")
     d.zone(20, 28, 392, 220, "Control plane server · runtime/cmd/controlplane")
-    d.zone(428, 28, 392, 220, "Data plane server · runtime/cmd/dataplane")
+    d.zone(428, 28, 392, 220, "Data plane server · runtime/dataplane/cmd/dataplane")
     for i, (t, s) in enumerate([("accounts", ["identity, policy"]), ("executions", ["agents, deploys"]), ("fleets", ["sync with agents"])]):
         d.node(36 + i * 124, 52, 112, 60, t, s, eyebrow="role")
     for i, (t, s) in enumerate([("gateway", ["client connections"]), ("engine", ["runs executions"])]):

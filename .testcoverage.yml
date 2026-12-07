@@ -22,9 +22,9 @@ threshold:
 override:
   # Floors are the measured coverage of the package, rounded down. Packages that gained
   # tests are raised to their new value; the 0 entries have no unit tests yet.
-  - path: ^runtime/internal/engine$
+  - path: ^runtime/dataplane/engine$
     threshold: 0
-  - path: ^runtime/internal/goalagent$
+  - path: ^runtime/dataplane/goalagent$
     threshold: 0
   - path: ^runtime/internal/scenarios$
     threshold: 0
@@ -32,9 +32,9 @@ override:
     threshold: 18
   - path: ^runtime/internal/platform/httpserver$
     threshold: 94
-  - path: ^runtime/internal/controlplane/dispatch$
+  - path: ^runtime/dataplane/internal/dispatch$
     threshold: 72
-  - path: ^runtime/internal/controlplane/executions$
+  - path: ^runtime/internal/domain/executions$
     threshold: 75
   - path: ^harness/internal$
     threshold: 97
@@ -44,16 +44,22 @@ override:
     threshold: 94
   - path: ^runtime/internal/migrate$
     threshold: 47
-  - path: ^runtime/internal/gateway$
+  - path: ^runtime/dataplane/gateway$
     threshold: 47
   - path: ^runtime/internal/web/auth$
     threshold: 23
-  - path: ^runtime/internal/dataplane$
+  - path: ^runtime/dataplane$
     threshold: 46
   - path: ^runtime/internal/controlplane/server$
     threshold: 42
   - path: ^runtime/internal/devstack$
-    threshold: 49
+    threshold: 55
+  - path: ^runtime/internal/fleetsecrets$
+    threshold: 90
+  - path: ^runtime/internal/intakegrant$
+    threshold: 96
+  - path: ^runtime/internal/controlplane/intakegrants$
+    threshold: 94
 
 exclude:
   paths:

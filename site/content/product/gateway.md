@@ -6,8 +6,8 @@ tag: "Protocol"
 headline: "Deliver agent work with evidence-backed state"
 mascot: "mail"
 cta:
-  - label: "Client SDK"
-    url: "/docs/build/examples/client-sdk/"
+  - label: "Protocol reference"
+    url: "/docs/reference/protocol/"
     primary: true
   - label: "MCoP specification"
     url: "/docs/specification/"
@@ -18,10 +18,10 @@ The gateway owns conversation protocol (MCoP): subscribe to ordered frames, answ
 ## Use it when
 
 - You build chat, voice, or custom clients on WebSocket, gRPC, or HTTP/SSE.
-- You author agents that speak the protocol server SDK.
+- You build an application that talks to agents over the protocol.
 
 ## What to read next
 
-- [Client SDK example](/docs/build/examples/client-sdk/).
-- [Server SDK example](/docs/build/examples/server-sdk/).
+- [Create your first agent](/docs/getting-started/create-your-first-agent/).
+- [Protocol reference](/docs/reference/protocol/).
 - [Specification](/docs/specification/).

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

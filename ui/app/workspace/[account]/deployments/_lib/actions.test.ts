@@ -42,7 +42,7 @@ const byId = (a: Action[], id: string) => a.find((x) => x.id === id)!;
 
 test("a canary in the middle of its plan can advance, pause, be made stable now, or be aborted", () => {
   const a = actionsFor(rollout(), sandbox, owner, ctx);
-  expect(ids(a)).toEqual(["advance", "pause", "makeStable", "abort"]);
+  expect(ids(a)).toEqual(["advance", "pause", "makeStable", "abort", "stop"]);
   expect(byId(a, "advance").label).toBe("Advance to 100% now");
   expect(byId(a, "advance").effect).toContain("Skips the rest of the 25% step");
 });
@@ -50,7 +50,7 @@ test("a canary in the middle of its plan can advance, pause, be made stable now,
 test("on its last step the way forward completes the rollout and says v3 becomes the stable release", () => {
   const last = rollout({ currentStep: 2, split: { percent: 100, match: "" } });
   const a = actionsFor(last, sandbox, owner, ctx);
-  expect(ids(a)).toEqual(["complete", "pause", "abort"]);
+  expect(ids(a)).toEqual(["complete", "pause", "abort", "stop"]);
   expect(byId(a, "complete").label).toBe("Complete the rollout");
   expect(byId(a, "complete").effect).toContain("v3 becomes the stable release");
 });
@@ -63,10 +63,37 @@ test("a paused rollout offers to resume instead of pause", () => {
 
 test("a blue/green can be made stable, paused or aborted, and a stable-only rollout can go back", () => {
   const bg = rollout({ split: { percent: 100, match: "team=qa" } }, { strategy: { type: "blueGreen", steps: [], match: "team=qa", autoPromote: false } });
-  expect(ids(actionsFor(bg, sandbox, owner, ctx))).toEqual(["makeStable", "pause", "abort"]);
-  expect(ids(actionsFor(stableOnly(), sandbox, owner, ctx))).toEqual(["rollback"]);
-  expect(actionsFor({ ...stableOnly(), status: { ...stableOnly().status, previousVersion: 0 } }, sandbox, owner, ctx)).toEqual([]);
+  expect(ids(actionsFor(bg, sandbox, owner, ctx))).toEqual(["makeStable", "pause", "abort", "stop"]);
+  expect(ids(actionsFor(stableOnly(), sandbox, owner, ctx))).toEqual(["rollback", "stop"]);
+  expect(ids(actionsFor({ ...stableOnly(), status: { ...stableOnly().status, previousVersion: 0 } }, sandbox, owner, ctx))).toEqual(["stop"]);
   expect(actionsFor(rollout({ state: "REVOKED" }), sandbox, owner, ctx)).toEqual([]);
+});
+
+test("a revoked rollout keeps its version in the read model and still offers no action, not even Stop", () => {
+  const r = rollout({ state: "REVOKED", candidateVersion: 0, split: null }, { version: 2, revoked: true, strategy: null });
+  expect(actionsFor(r, sandbox, owner, ctx)).toEqual([]);
+  expect(actionsFor(r, live, owner, ctx)).toEqual([]);
+});
+
+test("Stop serving is offered for an active rollout, asks for a confirmation, and says nothing is served until a version is applied", () => {
+  const stop = byId(actionsFor(stableOnly(), sandbox, owner, ctx), "stop");
+  expect(stop.label).toBe("Stop serving");
+  expect(stop.confirm).toBe(true);
+  expect(stop.danger).toBe(false);
+  expect(stop.approval).toBe(false);
+  expect(stop.disabled).toBe("");
+  expect(stop.effect).toContain("Nothing is served until a version is applied again");
+  expect(stop.request).toEqual({ method: "POST", path: `/api/v1/accounts/${ACC}/agents/${AGENT}/environments/dev/rollout:revoke`, body: { expectedGeneration: "3" } });
+  // A canary in progress can be stopped as well: the candidate ends with it.
+  expect(ids(actionsFor(rollout(), sandbox, owner, ctx))).toContain("stop");
+});
+
+test("Stop serving needs the permission to manage deployments, and a role without it is told which", () => {
+  const stop = (p: typeof owner | null) => byId(actionsFor(stableOnly(), sandbox, p, ctx), "stop");
+  expect(stop(developer).disabled).toContain("deployments.manage");
+  expect(stop(reporter).disabled).toContain("deployments.manage");
+  expect(stop(owner).disabled).toBe("");
+  expect(stop(null).disabled).toBe("");
 });
 
 test("each action sends the request the API expects, with the generation the person saw", () => {
@@ -100,12 +127,12 @@ test("every action says what it will do to traffic and to running conversations,
 });
 
 test("an action the role may not take is shown disabled with the permission and the role", () => {
-  const a = actionsFor(rollout(), sandbox, reporter, ctx);
+  const a = actionsFor(rollout(), sandbox, reporter, ctx).filter((x) => x.id !== "stop"); // Stop has its own permission, tested below
   for (const x of a) {
     expect(x.disabled).toContain("agents.deploy");
     expect(x.disabled).toContain("reporter");
   }
-  expect(actionsFor(rollout(), sandbox, developer, ctx).every((x) => x.disabled === "")).toBe(true);
+  expect(actionsFor(rollout(), sandbox, developer, ctx).filter((x) => x.id !== "stop").every((x) => x.disabled === "")).toBe(true);
   // When the permissions could not be read, the server decides.
   expect(actionsFor(rollout(), sandbox, null, ctx).every((x) => x.disabled === "")).toBe(true);
 });

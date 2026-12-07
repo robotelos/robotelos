@@ -1,6 +1,6 @@
 # Harness container image: the gRPC harness process with HTTP probes.
 # Not built or run in CI yet; see deploy/harness/README.md.
-FROM golang:1.27 AS build
+FROM golang:1.27@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/harness ./harness/cmd/harness
@@ -10,7 +10,7 @@ RUN go install github.com/google/go-licenses/v2@v2.0.1 \
     && go-licenses save ./harness/cmd/harness --save_path /out/licenses/third-party --ignore github.com/robotelos/robotelos \
     && cp LICENSE /out/licenses/LICENSE
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/harness /harness
 COPY --from=build /out/licenses /licenses
 EXPOSE 9090 8081

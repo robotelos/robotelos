@@ -45,7 +45,7 @@ Robotelos runs as two servers.
 | Server | Roles | Holds |
 |---|---|---|
 | Control plane (`runtime/cmd/controlplane`) | `accounts`, `executions`, `fleets` | Definitions, versions, deployments, policy, identity, fleet snapshots |
-| Data plane (`runtime/cmd/dataplane`) | `gateway`, `engine` | Client connections, conversations, execution progress |
+| Data plane (`runtime/dataplane/cmd/dataplane`) | `gateway`, `engine` | Client connections, conversations, execution progress |
 
 Both ship as **one binary with roles**. For development, run every role in one process against one database. In production, run a Kubernetes Deployment per role from the same image, so the `gateway` scales with open connections and the `engine` with active executions.
 

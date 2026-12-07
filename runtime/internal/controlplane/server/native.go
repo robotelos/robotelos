@@ -25,8 +25,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/bearerauth"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/conversationaccess"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 

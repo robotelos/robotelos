@@ -28,12 +28,9 @@ The commands you will use most:
 
 Every command is described in the [Command-line tools reference](/docs/reference/cli/).
 
-## 3. Build something
+## 3. Create your own agent
 
-The [Examples](/docs/build/examples/) show working programs:
-
-- The [Client SDK example](/docs/build/examples/client-sdk/) connects from Go, sends a message and answers an approval.
-- The [Server SDK example](/docs/build/examples/server-sdk/) serves your own agent next to the built-in one.
+[Create your first agent](/docs/getting-started/create-your-first-agent/) shows the three ways to do it: in the web console, on the command line with `robotelos apply -f`, or by asking Claude through the Robotelos MCP server. You do not write a program to create an agent. Then [ship it to production](/docs/operate/ship-an-agent/).
 
 ## 4. Learn the model
 

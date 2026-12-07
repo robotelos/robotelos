@@ -26,8 +26,8 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accountapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/conversationaccess"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const (
@@ -230,10 +230,7 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 		sessions.Put(r.Context(), userIDKey, user.ID)
 		sessions.Put(r.Context(), emailKey, user.Email)
 		sessions.Put(r.Context(), displayNameKey, user.DisplayName)
-		if next == "" {
-			next = "/"
-		}
-		http.Redirect(w, r, next, http.StatusSeeOther)
+		redirectToNext(w, r, next)
 	})
 	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !requestFromSameOrigin(r, redirect) {
@@ -249,8 +246,7 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 			http.Error(w, "logout could not be completed", http.StatusInternalServerError)
 			return
 		}
-		next := safeNextPath(r.FormValue("next"))
-		http.Redirect(w, r, next, http.StatusSeeOther)
+		redirectToNext(w, r, r.FormValue("next"))
 	})
 	return sessions.LoadAndSave(mux), nil
 }
@@ -283,6 +279,17 @@ func clearFlowCookies(w http.ResponseWriter, secure bool) {
 	for _, name := range []string{stateCookie, nonceCookie, verifierCookie, nextCookie} {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/auth/callback", MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 	}
+}
+
+// redirectToNext sends the browser to next when it is a path on this site, and to "/" otherwise. The sign-in callback reads
+// next back from a cookie, which the browser can change, so it is checked again here, where it is used.
+func redirectToNext(w http.ResponseWriter, r *http.Request, next string) {
+	target, err := url.Parse(safeNextPath(next))
+	if err == nil && target.Hostname() == "" && target.Scheme == "" && strings.HasPrefix(target.Path, "/") && !strings.HasPrefix(target.Path, "//") {
+		http.Redirect(w, r, target.String(), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // safeNextPath returns next when it is a path on this site, and "/" otherwise. Browsers drop tabs and line breaks inside a

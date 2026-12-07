@@ -68,7 +68,7 @@ try {
     Remove-Item Env:ROBOTELOS_DATABASE_URL
     $tags = @()
     if ($StoreDelay) { $tags = @('-tags', 'devtools') }
-    & go build @tags -o $exe ./runtime/cmd/dataplane
+    & go build @tags -o $exe ./runtime/dataplane/cmd/dataplane
     Check 'go build'
 }
 finally { Pop-Location }

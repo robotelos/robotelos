@@ -24,12 +24,13 @@ sections:
     kicker: "Agent runtime and durable execution"
     title: "Your agents should outlive their processes."
     lead: "The engine separates the logical execution of an agent from the process that happens to run it."
+    story: "The restaurant's answer never arrives. The table stays unknown, so Robotelos asks the restaurant instead of booking a second one."
     points:
-      - "Only one worker owns a run at a time. It holds a lease, and a fence stops an older worker from committing after a newer one took over."
-      - "Every call to the outside world is written down and authorized before it is sent, under a key that stays the same when it is retried."
-      - "If a worker dies mid-call, the outcome is marked unknown. The replacement asks the provider what happened instead of sending the call again."
-      - "Waiting for an approval or an answer is recorded work. It survives restarts and does not hold a worker."
-    caveat: "Durability keeps accepted work alive; it cannot make a wrong plan right. A repeated request is safe when the provider recognizes its key, and Robotelos checks with the provider when it is not."
+      - { lead: "One owner at a time.", text: "A worker holds a lease on a run. A fence stops an older worker from committing after a newer one took over." }
+      - { lead: "Written down before sent.", text: "Every outside call is recorded and authorized first, under a key that stays the same on retry." }
+      - { lead: "Unknown, not failed.", text: "If a worker dies mid-call, the outcome is marked unknown. The replacement asks the provider what happened." }
+      - { lead: "Waiting is work.", text: "An approval or an answer is recorded, survives restarts and does not hold a worker." }
+    caveat: "Durability keeps accepted work alive; it cannot make a wrong plan right. A repeated request is safe when the provider recognizes its key, and Robotelos checks with the provider when it does not."
     maturity: [durable-engine, durable-conversations]
     illustration: "durable-execution"
     alt: "A worker fails, the old worker is fenced, and a replacement resumes from the recorded operation"
@@ -40,11 +41,12 @@ sections:
     kicker: "Goal-oriented orchestration"
     title: "From instructions to outcomes."
     lead: "Use AI where intelligence is needed. Use software where decisions can be made deterministically."
+    story: "\"Dinner with Anna\" becomes a goal with tasks: find a table, book a taxi, tell Anna. The model proposes the plan, code checks it, a Behavior Tree runs it."
     points:
-      - "Goal Manager: remembers each goal, checks whether it is met, and lets it wait, continue or stop on its own."
-      - "Task Planner: the model proposes a plan in a fixed format. Code checks it, for example that dates make sense and values come from your request, before it becomes the plan."
-      - "Behavior Tree: decides which step runs now and which one waits, based on recorded outcomes only."
-      - "Approvals and missing inputs are tracked as open questions, tied to the exact action and with an expiry."
+      - { lead: "Goal Manager.", text: "Remembers each goal, checks whether it is met, and lets it wait, continue or stop." }
+      - { lead: "Task Planner.", text: "The model proposes a plan in a fixed format. Code checks dates and values against your request before it becomes the plan." }
+      - { lead: "Behavior Tree.", text: "Decides which step runs now and which waits, from recorded outcomes only." }
+      - { lead: "Open questions.", text: "Approvals and missing inputs are tied to the exact action and expire." }
     caveat: "Plans are small today, up to three planned steps. Next: a ReAct strategy with the same protections, so you can compare both on the same work."
     maturity: [goal-orchestration, react-strategy, capability-resources]
     illustration: "goal-orchestration"
@@ -56,11 +58,12 @@ sections:
     kicker: "Real-time interaction"
     title: "One conversation. Every connected client."
     lead: "A client screen is a projection of shared state, never an independent authority."
+    story: "Start on the laptop, approve on the phone, glance at the watch. Every client receives each event at once and shows the same state."
     points:
-      - "The same messages over HTTP with Server-Sent Events, WebSocket and gRPC, checked by one end-to-end test suite."
-      - "Each conversation is one numbered stream. A client that reconnects continues where it stopped, or takes a fresh snapshot."
-      - "Every command has an id and gets a receipt, so sending it again after a dropped connection is safe."
-      - "Approvals appear as interactive cards (A2UI). Only the first valid answer counts, and an outdated one is refused."
+      - { lead: "One protocol, three transports.", text: "HTTP with Server-Sent Events, WebSocket and gRPC carry the same messages, checked by one end-to-end test suite." }
+      - { lead: "A numbered stream.", text: "A client that reconnects continues where it stopped, or takes a fresh snapshot." }
+      - { lead: "Safe to resend.", text: "Every command has an id and gets a receipt, so sending it again after a dropped connection is harmless." }
+      - { lead: "Approvals as cards.", text: "Interactive A2UI cards. Only the first valid answer counts; an outdated one is refused." }
     caveat: "Next: real-time audio and video over the protocol, and adapters for A2A and AG-UI."
     maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
     illustration: "multi-client-sync"
@@ -73,12 +76,13 @@ sections:
     kicker: "Control plane and fleets, out to the edge"
     title: "Define centrally. Run at the edge."
     lead: "One control plane decides what should run. Each fleet is a cluster you choose (a cloud region, your data centre or a site behind a firewall) with its own runtime, database and Fleet Agent."
+    story: "The same agent version reaches a cloud region and a factory edge site. When the edge loses its link it keeps working, then pulls the latest version and catches up."
     points:
-      - "Live conversations stay in the fleet. Gateway, engine and database run next to the people and systems they serve; only management traffic reaches the control plane."
-      - "The Fleet Agent only dials out. It works behind a firewall, the control plane holds no credentials for the fleet, and an optional client certificate binds each agent to its fleet. gRPC first, plain HTTP where a proxy blocks it."
-      - "When the link drops, the fleet keeps running the release it has. When it returns, the agent catches up with the latest desired state. Tested with network partitions, lossy links and killed pods."
-      - "Versions are fixed and identified by a digest that each fleet checks before it applies one. robotelos apply -f is safe to repeat; rollouts go out at once, as a canary or blue/green."
-      - "One Helm chart installs the Fleet Agent and the runtime operator. Runtime pools are shared; there is no workload per agent."
+      - { lead: "Conversations stay local.", text: "Gateway, engine and database run next to the people and systems they serve. Only management traffic reaches the control plane." }
+      - { lead: "Fleets pull.", text: "The Fleet Agent only dials out, so it works behind a firewall. The control plane holds no credentials for the fleet. gRPC first, plain HTTP where a proxy blocks it." }
+      - { lead: "Offline is normal.", text: "When the link drops, the fleet keeps running its release. When it returns, the agent catches up. Tested with partitions, lossy links and killed pods." }
+      - { lead: "Verified versions.", text: "Versions are fixed and identified by a digest each fleet checks before applying. robotelos apply -f is safe to repeat; rollouts go out at once, as a canary or blue/green." }
+      - { lead: "One chart.", text: "A single Helm chart installs the Fleet Agent and the runtime operator. Runtime pools are shared; there is no workload per agent." }
     caveat: "Fleets run on Kubernetes today. A rollout reaches each fleet's release store; next, gateways and engines serve the released version directly."
     maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
     illustration: "distributed-fleets"

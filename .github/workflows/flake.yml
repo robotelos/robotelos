@@ -30,19 +30,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Fault proxy and protocol fault tests
-        run: go test -race -count="${COUNT}" ./faultkit/... ./protocol/e2e ./protocol/server/memstore
+        run: go test -race -count="${COUNT}" -timeout 40m ./faultkit/... ./protocol/e2e ./protocol/server/memstore
         env:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Postgres resilience tests
-        run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 80m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" -run 'Chaos|Crash|Concurrent|Notify|Listener|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/internal/conversations/postgres
+        run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 80m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" -run 'Chaos|Crash|Concurrent|Notify|Listener|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
         env:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       - name: Engine fault tests
@@ -52,7 +52,7 @@ jobs:
       # Evidence of failed tests: seed, journal and turns (see evidence_integration_test.go).
       - name: Keep evidence of failures
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fault-artifacts
           path: fault-artifacts

@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+)
+
+// resolveBindings puts into the input of a step the outputs that the steps it is bound to have recorded. The plan holds the reference
+// (taskplanner.Binding), not the value, so its digest does not change with the world; the resolved input is what the Operation records, so
+// that a replay sends the same input. It is deterministic: the same plan and the same recorded results give the same input.
+//
+// A producer that has not succeeded, an output its result does not have, or an input that does not satisfy the capability's schema once the
+// outputs are in, is an error: nothing is sent.
+func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMessage) (json.RawMessage, error) {
+	step, ok := planStep(st.Plan, stepKey)
+	if !ok || len(step.Bindings) == 0 {
+		return input, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if len(input) > 0 {
+		if err := json.Unmarshal(input, &fields); err != nil {
+			return nil, fmt.Errorf("the input of step %q is not an object: %w", stepKey, err)
+		}
+	}
+	names := make([]string, 0, len(step.Bindings))
+	for field := range step.Bindings {
+		names = append(names, field)
+	}
+	sort.Strings(names)
+	for _, field := range names {
+		b := step.Bindings[field]
+		producer, ok := st.Ops[opKeyFor(st.Plan, b.Step)]
+		if !ok || producer.State != steps.StateSucceeded {
+			return nil, fmt.Errorf("step %q needs %s.%s for %s, and %s has not succeeded", stepKey, b.Step, b.Output, field, b.Step)
+		}
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(producer.Result, &result); err != nil {
+			return nil, fmt.Errorf("the result of step %q is not an object: %w", b.Step, err)
+		}
+		value, has := result[b.Output]
+		if !has || string(value) == "null" {
+			return nil, fmt.Errorf("the result of step %q has no %q for the input %s of step %q", b.Step, b.Output, field, stepKey)
+		}
+		fields[field] = value
+	}
+	resolved, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the input of step %q: %w", stepKey, err)
+	}
+	if def, found := e.cfg.Catalog.Lookup(step.Capability); found {
+		if issues := inputschema.Validate(def.InputSchema, resolved); len(issues) > 0 {
+			return nil, fmt.Errorf("step %q: the input with its bound values is not valid: %s %s", stepKey, issues[0].Path, issues[0].Code)
+		}
+	}
+	return resolved, nil
+}
+
+func planStep(p *taskplanner.Plan, key string) (taskplanner.Step, bool) {
+	if p == nil {
+		return taskplanner.Step{}, false
+	}
+	for _, s := range p.Steps {
+		if s.Key == key {
+			return s, true
+		}
+	}
+	return taskplanner.Step{}, false
+}

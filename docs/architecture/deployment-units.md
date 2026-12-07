@@ -1,6 +1,6 @@
 # Deployment units: proposal
 
-> Status: HISTORICAL (superseded by docs/adr/0011-two-servers-control-and-data-plane.md) | 2026-11-25 | Superseded in part, by its own status line: two servers with roles, not four units. Kept for the reasoning; path pinned by `runtime/internal/gateway/config.go`.
+> Status: HISTORICAL (superseded by docs/adr/0011-two-servers-control-and-data-plane.md) | 2026-11-25 | Superseded in part, by its own status line: two servers with roles, not four units. Kept for the reasoning; path pinned by `runtime/dataplane/gateway/config.go`.
 
 Status: **proposal** of 2026-11-12, **superseded in part by [ADR 0011](../adr/0011-two-servers-control-and-data-plane.md)** (2026-11-16): there are two servers, the control plane and the data plane, and the gateway and the engine are roles of the data plane binary, not units of their own. The text below is the reasoning and is kept; where it says four units, read two servers with the roles it names. It answers one question: what are the processes we deploy, and what do we call them?
 
@@ -55,7 +55,7 @@ Split a role into its own deployment only when one of the four questions above s
 
 ## What this changes in the repository
 
-- Built as decided in ADR 0011: `runtime/cmd/controlplane` is the control plane server (roles `accounts` and `executions`), `runtime/cmd/dataplane` the data plane server (roles `gateway` and `engine`), `runtime/cmd/migrate` stays, and the
+- Built as decided in ADR 0011: `runtime/cmd/controlplane` is the control plane server (roles `accounts` and `executions`), `runtime/dataplane/cmd/dataplane` the data plane server (roles `gateway` and `engine`), `runtime/cmd/migrate` stays, and the
   gateway is a role of the data plane (see `deploy/gateway/README.md`).
 - One `cmd/robotelos` entry point (or a thin `cmd` per role while the binary is being introduced) and one image.
 - `harness` stays a separate binary and image because it runs in a different place and under a different trust level.

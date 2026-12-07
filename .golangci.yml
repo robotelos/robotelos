@@ -62,30 +62,34 @@ linters:
             - '**/cmd/robotelos-control-plane/**.go'
             - '!$test'
           deny:
-            - pkg: github.com/robotelos/robotelos/runtime/internal/dataplane
-              desc: use the versioned contracts between planes
-            - pkg: github.com/robotelos/robotelos/runtime/internal/gateway
-              desc: the conversation gateway belongs to the data plane
-            - pkg: github.com/robotelos/robotelos/runtime/internal/engine
-              desc: execution progression belongs to the data plane
+            - pkg: github.com/robotelos/robotelos/runtime/dataplane
+              desc: use the versioned contracts between planes; the conversation gateway and execution progression belong to the data plane
         data-plane:
           list-mode: lax
           files:
-            - '**/runtime/internal/dataplane/**.go'
-            - '**/runtime/internal/gateway/**.go'
-            - '**/runtime/internal/engine/**.go'
-            - '**/runtime/cmd/dataplane/**.go'
-            - '**/runtime/app/dataplane/**.go'
+            - '**/runtime/dataplane/**.go'
             - '**/cmd/robotelos-data-plane/**.go'
             - '!$test'
-          allow:
-            # The legacy dispatch outbox and delegated signing stay on their current paths.
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/dispatch$
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/executions$
-            - github.com/robotelos/robotelos/runtime/internal/controlplane/delegation$
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: the data plane consumes versioned Control API contracts
+        domain:
+          files:
+            - '**/runtime/internal/domain/**.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/dataplane
+              desc: shared domain packages cannot depend on a plane
+            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
+              desc: the embedded local stack belongs to the explicit dev command
+            - pkg: github.com/robotelos/robotelos/runtime/app/
+              desc: domain packages do not import application or management-client code
+            - pkg: github.com/robotelos/robotelos/runtime/internal/mcpapi
+              desc: domain packages do not import management clients
+            - pkg: github.com/robotelos/robotelos/client
+              desc: domain packages do not import management clients
         management-clients:
           files:
             - '**/client/**.go'
@@ -107,13 +111,11 @@ linters:
               desc: management clients use the Control API
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: management clients use versioned Control API contracts
+            - pkg: github.com/robotelos/robotelos/runtime/internal/domain/
+              desc: management clients use versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
               desc: the embedded local stack belongs to the explicit dev command
-            - pkg: github.com/robotelos/robotelos/runtime/internal/dataplane
-              desc: use a versioned client to access another component
-            - pkg: github.com/robotelos/robotelos/runtime/internal/gateway
-              desc: use a versioned client to access another component
-            - pkg: github.com/robotelos/robotelos/runtime/internal/engine
+            - pkg: github.com/robotelos/robotelos/runtime/dataplane
               desc: use a versioned client to access another component
         public-contracts:
           files:

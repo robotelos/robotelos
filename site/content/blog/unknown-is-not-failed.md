@@ -71,7 +71,7 @@ The tests kill processes, because a mock cannot show you the gap. One test follo
 2. It sends a table request and waits until the test restaurant has actually booked the table.
 3. It kills the process at that moment with `SIGKILL`, before the engine can record the result.
 4. A second engine takes over the run when the first one's lease runs out. It finds the row still in `DISPATCHING` and asks the restaurant about the key.
-5. The test then checks two numbers: exactly one booking exists, and the restaurant was called exactly once. That shows the unknown outcome was settled by evidence, not by sending again.
+5. The test then checks that exactly one booking exists and that the engine did not send the booking request a second time. That shows the unknown outcome was settled by evidence, not by sending again.
 
 The engine has two hooks for such tests. One stops it after the intent is committed and before the provider is called. The other stops it after the provider was called and before the result is recorded. Those are the two gaps a recovery design has to survive.
 
@@ -79,7 +79,7 @@ The engine has two hooks for such tests. One stops it after the intent is commit
 
 - **Exactly-once.** Robotelos does not claim it. A sender can deliver at least once and make a repeat harmless where it controls the receiver. At a restaurant it does not, and only the provider's contract says what a second request does.
 - **A lookup that lags.** "Not found" may mean the request has not reached the system the lookup searches. A provider whose lookup is not read-your-writes should not be declared retry-safe. A request still on its way can also arrive just after a lookup reported it absent.
-- **Providers with neither.** With no key support and no reliable lookup, the honest outcome is a paused run and a person. That costs the person some waiting. I think it is the right trade against a double booking that was reported as success.
+- **Providers with neither.** Many real APIs have no key support and no reliable lookup, so this is a common case, not an edge case. The honest outcome is a paused run and a person. That costs the person some waiting. I think it is the right trade against a double booking that was reported as success.
 
 ## Takeaways
 

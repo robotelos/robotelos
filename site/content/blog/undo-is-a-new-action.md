@@ -1,6 +1,6 @@
 ---
 title: "Do the step nobody can undo last"
-description: "An agent cannot roll back a booking or a sent message. How Robotelos orders a plan by what can still be taken back, and holds a step until the recorded outcome of the one before."
+description: "An agent cannot roll back a booking or a sent message. Put the step nobody can undo last, and hold each step until the recorded outcome of the one before. What Robotelos enforces, and what stays a planning rule."
 date: 2026-12-02
 author: "Robert Winkler"
 params:
@@ -14,7 +14,7 @@ params:
 
 An agent books a table and a taxi, and then tells your friend Maria that dinner is on. Then the restaurant refuses the booking. You can cancel the taxi, perhaps for a fee. You cannot cancel the message.
 
-In a database you would roll back. Here there is nothing to roll back: the restaurant made the reservation in its own system, and the message has left. The best an agent can do afterwards is ask for a new action that offsets the old one. This article is about the cheaper move, which is to order the plan so that the step nobody can take back runs only after the steps that might still fail. It shows how Robotelos does that with plain data and a sequence, without asking the model to remember the rule.
+In a database you would roll back. Here there is nothing to roll back: the restaurant made the reservation in its own system, and the message has left. The best an agent can do afterwards is ask for a new action that offsets the old one. This article is about the cheaper move, which is to order the plan so that the step nobody can take back runs only after the steps that might still fail. It shows what Robotelos enforces with plain data and a sequence, and which part stays a planning rule that the plan's author has to follow.
 
 ## Undo is a new action
 
@@ -25,6 +25,8 @@ The idea of compensation is old. In 1987 Hector Garcia-Molina and Kenneth Salem 
 A cancellation is therefore an action in its own right. It needs its own permission, because a fee you have not seen is a decision you have not made. It needs its own key, because it can end unknown like any booking. And it needs evidence that it worked. The most useful single lesson from the saga idea is to need compensation less.
 
 ## How Robotelos orders the work
+
+Two things, so you know what is built and what is the direction. Today a capability says whether it only reads or has an effect, and whether a repeat is safe. It does not yet say whether it can be undone, so "irreversible steps last" is guidance for whoever writes or proposes the plan, and the engine enforces the order a plan declares, as the next three mechanisms show. The direction is that a capability also states what can offset it, such as a cancellation capability with its own approval, key and evidence, so that a plan can be checked for it: an irreversible step placed before a step that might still fail would be refused at admission, not just discouraged.
 
 A plan in Robotelos is data that code validates. Each step names a capability, its input, the steps it depends on, and the facts it produces. This is a trimmed example:
 

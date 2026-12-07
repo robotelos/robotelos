@@ -1,0 +1,77 @@
+# Console tour: prepared screenshots and two text panels, no running service.
+# box is x, y, width, height in pixels of the 1360 x 820 image. kind is shot (default), file or chat.
+width: 1360
+height: 820
+steps:
+  - image: /images/create-agent/2-new-project.png
+    title: "Start with a project"
+    text: "A project gathers your agents and the people who build them. Everything you create afterwards belongs to the project that is selected."
+    box: [425, 286, 510, 248]
+  - image: /images/create-agent/3a-models.png
+    title: "Add a model"
+    text: "A model says which AI model to call and through which provider. The credential is set separately, so it never ends up in a file."
+    box: [536, 272, 800, 84]
+  - image: /images/create-agent/3-prompt.png
+    title: "Add a prompt"
+    text: "The prompt holds the instructions an agent starts from. It is versioned, and many agents can share one."
+    box: [536, 226, 800, 50]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "A wizard with five steps"
+    text: "Identity, model, prompt, skills and review. You can go back to any step before you save."
+    box: [385, 145, 475, 38]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "Name the agent"
+    text: "Lowercase letters, digits and hyphens. The scope decides who can see it: team agents are visible to the whole workspace."
+    box: [393, 308, 830, 62]
+  - image: /images/create-agent/5-agent-review.png
+    title: "Review, then save"
+    text: "Nothing is created until you save. Saving creates the agent together with its first release."
+    box: [393, 308, 500, 205]
+  - image: /images/create-agent/6-agent-created.png
+    title: "The agent points at a prompt version"
+    text: "The prompt is shown read-only with its version, so editing the prompt later does not change this agent silently."
+    box: [561, 321, 750, 196]
+  - image: /images/create-agent/7-releases.png
+    title: "A release is a frozen copy"
+    text: "Release v1 is published and has a digest. The working draft stays editable and every saved change is tracked against it."
+    box: [536, 362, 800, 70]
+  - kind: file
+    title: "The same agent as a file"
+    text: "Everything so far can also be written as a description and applied with one command. Applying it twice changes nothing, so the file can live in Git."
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: Agent
+      metadata:
+        name: support-triage
+      spec:
+        model: <model id>
+        prompt: <prompt version id>
+        maxSteps: 20
+    command: "robotelos apply -f support-triage.yaml"
+  - kind: chat
+    title: "Or ask Claude"
+    text: "Connected to the Robotelos MCP server, Claude can do the same in plain language. This conversation is an illustration; the real answers depend on your setup."
+    messages:
+      - { who: "You", text: "Create a support agent called support-triage for our team, using our default model and the prompt called support. Limit it to 20 steps." }
+      - { who: "Claude", text: "Done. support-triage now has a draft that uses the default model and the support prompt, limited to 20 steps. Nothing runs yet. Want me to make a test version you can try in dev?" }
+      - { who: "You", text: "Yes, and show me what changed in the draft." }
+  - image: /images/create-agent/8-deploy-dev.png
+    title: "Deploying is a file you apply"
+    text: "Nothing runs in dev until a rollout is applied. The console shows the command, so the console and the command line stay consistent."
+    box: [313, 308, 990, 50]
+  - kind: file
+    title: "A rollout names the agent, the place and the release"
+    text: "This file says that dev should run release 1 of the agent. Production is changed the same way, but it waits for evidence and an approval."
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: AgentRollout
+      metadata:
+        agent: support-triage
+        environment: dev
+      spec:
+        version: 1
+    command: "robotelos apply -f rollout-dev.yaml"
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "After the rollout: running and healthy"
+    text: "The Deployments board now shows release v1 in dev as synced and healthy on its fleet. Production stays not deployed until you promote it."
+    box: [561, 645, 215, 80]

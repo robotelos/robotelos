@@ -28,7 +28,7 @@ import (
 	"github.com/robotelos/robotelos/faultkit/proxy"
 	"github.com/robotelos/robotelos/faultkit/record"
 	"github.com/robotelos/robotelos/faultkit/wait"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
@@ -81,7 +81,7 @@ func newFaultRig(t *testing.T, catalog Catalog) *faultRig {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
 	base := pgtest.BaseURL(t)
-	sch := pgtest.NewSchema(t, base, migrationsDir)
+	sch := pgtest.NewSchema(t, base, pgtest.MigrationsDir(t))
 	r := &faultRig{
 		t: t, ctx: ctx, base: base, sch: sch, admin: pgtest.OpenDB(t, sch.Admin, 4),
 		model: NewScriptedModel(ReserveProposal), rest: &Restaurant{}, report: &reportRecorder{},

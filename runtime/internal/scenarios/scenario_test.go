@@ -18,17 +18,15 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport"
-	"github.com/robotelos/robotelos/runtime/internal/compose"
-	"github.com/robotelos/robotelos/runtime/internal/conversations/postgres"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/goalagent"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
-
-const migrationsDir = "../../../db/migrations"
 
 var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
 
@@ -97,7 +95,7 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	t.Cleanup(cancel)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	w := &world{
 		t: t, ctx: ctx, sch: sch, live: live, admin: pgtest.OpenDB(t, sch.Admin, 4),
 		model: NewScriptedModel(modelAnswers...), rest: &Restaurant{}, taxi: &Restaurant{}, policy: &AllowAll{}, narr: NewScriptedNarrator(), chooser: NewScriptedChooser(), catalog: RestaurantCatalog(),

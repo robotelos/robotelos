@@ -30,6 +30,7 @@ path = [
   "design/**",
   ".gitattributes",
   ".github/dependabot.yml",
+  ".github/requirements/**",
   "docs/**",
   "features/**",
   "deploy/**",

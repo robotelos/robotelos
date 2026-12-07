@@ -74,7 +74,7 @@ approval requests, failures, delays) and for faults (drop a connection, delay a 
 
 ## Conformance SDK (`protocol/conformance`)
 
-`protocol/conformance` holds the scenarios (`Run(t, newTarget)`; `Scenarios()` to pick). It uses only the friendly client, so it checks what an application sees. Its contract (the `mock` agent, the four principals) is in the package documentation. According to the text of 2026-11-17 it runs on the in-memory server, on every transport binding (`protocol/e2e`) and on the gateway over PostgreSQL (`runtime/internal/gateway`); this was not rerun for the banner above.
+`protocol/conformance` holds the scenarios (`Run(t, newTarget)`; `Scenarios()` to pick). It uses only the friendly client, so it checks what an application sees. Its contract (the `mock` agent, the four principals) is in the package documentation. According to the text of 2026-11-17 it runs on the in-memory server, on every transport binding (`protocol/e2e`) and on the gateway over PostgreSQL (`runtime/dataplane/gateway`); this was not rerun for the banner above.
 
 - **Transport and server conformance:** given a way to dial, the suite checks ordering, resume, idempotent commands, receipts, approvals, slow consumers.
 - **Client conformance:** given a client implementation (another language later) and a scripted server, the suite checks reconnection and retry

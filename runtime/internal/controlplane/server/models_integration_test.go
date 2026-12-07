@@ -16,7 +16,7 @@ import (
 // The accounts role offers the Models service on every installation, and the credential intake and the one-time links
 // where a secret store is configured.
 func TestTheAccountsRoleServesModelsAndTheIntakeOnlyWhereAStoreIsConfigured(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	pool, err := pgxpool.New(t.Context(), sd.App)
 	if err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ This article gives a way to choose that I use for Robotelos: protect the effects
 
 Before you compare strategies, give each the same facts, the same capabilities, the same permission rules and the same recovery. If a lost reply can lead to a second reservation, fix dispatch and reconciliation first. No planner settles what a restaurant did, and a ReAct agent that asks again has the same problem as a planner that retries.
 
-Robotelos puts this layer in the engine, and a strategy is only a way of deciding the next step. A run's strategy is a setting of its request: a goal with a plan by default, or ReAct. A ReAct strategy is in development on the same foundation. It decides from a view of the operation ledger and returns a request, and the engine carries it out:
+Robotelos puts this layer in the engine, and a strategy is only a way of deciding the next step. A run's strategy is a setting of its request: a goal with a plan by default, or ReAct. The ReAct strategy is planned on the same foundation and is not available yet. It is designed to decide from a view of the operation ledger and return a request, and the engine carries it out.
 
 A strategy never does I/O. It looks at a view of the operation ledger (each operation with its key, capability, state, attempt and result) and answers with exactly one of six things:
 
@@ -69,7 +69,7 @@ Before comparing anything, restart the worker after the first booking is sent an
 
 ## Where this stands
 
-The goal-oriented strategy and the engine are experimental. Plans of up to three steps are supported today, and the ReAct strategy is in development. I do not know yet which strategy wins on which work. The aim of building both on one ledger is to find out with measurements instead of demos. [What you can use today](/platform/#maturity) says which parts are ready.
+The goal-oriented strategy and the engine are experimental. Plans of up to three steps are supported today, and the ReAct strategy is planned, not built. I do not know yet which strategy wins on which work. The aim of building both on one ledger is to find out with measurements instead of demos. [What you can use today](/platform/#maturity) says which parts are ready.
 
 ## Takeaways
 

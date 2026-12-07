@@ -1,6 +1,6 @@
 # The test pyramid: unit, integration and one end-to-end suite that runs against any environment
 
-> Status: TARGET | 2026-11-25 | Built: parts; `runtime/cmd/robotelos-e2e` and `runtime/internal/e2e` implement the top layer and cite this file. The owner's agreement is not recorded in the document. Continued by `robotelos-agent/PROPOSAL-EVAL-PLATFORM.md`; measurement: `measurement-design.md`.
+> Status: TARGET | 2026-11-25 | Built: parts; `runtime/cmd/robotelos-e2e` and `runtime/internal/evalkit/e2e` implement the top layer and cite this file. The owner's agreement is not recorded in the document. Continued by `robotelos-agent/PROPOSAL-EVAL-PLATFORM.md`; measurement: `measurement-design.md`.
 
 Status when written: design for agreement, 2026-11-17. Nothing here is built. It sorts the tests that exist into three layers, and it
 designs the top layer so that the same suite can run against a local stack, Dev, Staging and Production, and can look inside
@@ -17,7 +17,7 @@ About 185 test files in the main tree; 27 of them carry the build tag `integrati
 | Store, migration, row level security, pgTAP, gateway, controlplane, dataplane | `runtime/internal/...` with `integration` | Docker (Testcontainers) or `ROBOTELOS_TEST_DATABASE_URL` | integration |
 | Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
 | Protocol conformance over four transports with a mock agent | `protocol/e2e` | nothing | called "e2e", it is a protocol test: no real agent, no real process |
-| Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/internal/gateway` with `integration` | Docker | integration, with the mock agent |
+| Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/dataplane/gateway` with `integration` | Docker | integration, with the mock agent |
 | Interpreter and planner against a real model | `evalkit`, `robotelos-eval`, `models/live_planner_test.go` | Ollama | evaluation of a model, not of the system |
 | Load smoke over real transports | `protocol/loadtest`, `robotelos-load` | a running target | already remote-capable |
 | Console UI in a browser | `apps/console/e2e` (Playwright) | `wails dev` | UI test |
@@ -168,7 +168,7 @@ use the same command.
    `scripted`.
 4. **Production policy**: `check` mode only, specs tagged `prod-safe`, sandbox capabilities, synthetic account, rate limit.
 5. **Renaming without moving**: `protocol/e2e` is "protocol conformance", the scenarios are "integration scenarios".
-6. **Where the runner lives**: `runtime/internal/e2ecli`, called by the command `runtime/cmd/robotelos-e2e` (it needs the evaluation kit and the spec format, both in `runtime`), sharing
+6. **Where the runner lives**: `runtime/internal/evalkit/e2ecli`, called by the command `runtime/cmd/robotelos-e2e` (it needs the evaluation kit and the spec format, both in `runtime`), sharing
    `protocol/client/dial` with `robotelos-load`.
 
 ## 7. Guardrails and graders: one definition, two uses
