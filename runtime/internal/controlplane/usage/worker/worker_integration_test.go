@@ -581,3 +581,24 @@ func TestAVoiceCallIsForwardedAsMinutesAndNotRated(t *testing.T) {
 		t.Fatal("the voice call was not marked forwarded")
 	}
 }
+
+// A row of the voice provider without seconds is what an older control plane or agent leaves of a voice call. It is held, not
+// rated as a model call of zero credits and marked forwarded, which would lose the minutes without a trace.
+func TestAVoiceRowWithoutSecondsIsHeldAndNotForwarded(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.s.Env.Ctx()
+	if err := f.w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Env.Exec(`INSERT INTO usage_inbox (source_key, account_id, fleet_id, occurred_at, provider, model, traffic_class, status, received_at, next_attempt_at)
+		VALUES ('call/old', $1, $2, $3, 'robotelos', 'voice-call', 'live', 'ok', $3, $3)`, f.tn.Account.ID, f.fleetID, f.now)
+	if err := f.w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.meter.Ingested) != 0 {
+		t.Fatalf("%d events reached the meter, want none", len(f.meter.Ingested))
+	}
+	if n := platformtest.Value[int64](f.s.Env, `SELECT count(*) FROM usage_inbox WHERE source_key = 'call/old' AND forwarded_at IS NULL AND last_error <> ''`); n != 1 {
+		t.Fatal("the row was not held with a reason")
+	}
+}

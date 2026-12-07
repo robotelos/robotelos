@@ -236,3 +236,14 @@ func TestParseFocusPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyInvoicesKnownToBeBilledAreExported(t *testing.T) {
+	for status, want := range map[string]bool{
+		"issued": true, "paid": true, "overdue": true, "uncollectible": true, "payment_processing_pending": true,
+		"gathering": false, "draft_created": false, "issuing_syncing": false, "voided": false, "void": false, "deleted": false, "": false, "something_new": false,
+	} {
+		if got := billed(status); got != want {
+			t.Errorf("billed(%q) = %v, want %v", status, got, want)
+		}
+	}
+}

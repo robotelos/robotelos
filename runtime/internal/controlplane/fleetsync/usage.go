@@ -189,5 +189,5 @@ func validVoice(r fleet.UsageRow) bool {
 	if r.VoiceSeconds < 0 {
 		return false
 	}
-	return r.VoiceSeconds == 0 || r.InputTokens+r.OutputTokens+r.CachedInputTokens+r.ReasoningTokens == 0
+	return r.VoiceSeconds == 0 || (r.InputTokens == 0 && r.OutputTokens == 0 && r.CachedInputTokens == 0 && r.ReasoningTokens == 0)
 }

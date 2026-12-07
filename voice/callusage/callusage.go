@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package callusage records a finished voice call as a row of the usage outbox (ADR 0041, slice S8). The voice gateway connects as
-// robotelos_voice, a database role that inserts rows and does nothing else, so a compromised gateway can add a call of its own account
-// and can read and change nothing.
+// robotelos_voice, a database role that inserts rows and does nothing else, so a compromised gateway can add voice calls and can read and
+// change nothing. Which account a call names is the caller's word: the isolation between accounts rests on the gateway's API token and on
+// the fleet's grants of accounts, not on the role.
 package callusage
 
 import (

@@ -67,15 +67,13 @@ func ParseFocusPeriod(s string) (time.Time, error) {
 }
 
 // billed says whether an invoice in this status holds charges that were billed. The preview (gathering), the drafts, the invoices
-// that are being issued, and the void or deleted ones are not.
+// that are being issued, the voided or deleted ones and any status not known to be billed are not (an allow list).
 func billed(status string) bool {
 	switch {
-	case status == metering.StatusGathering, status == "void", status == "deleted", status == "":
-		return false
-	case strings.HasPrefix(status, "draft"), strings.HasPrefix(status, "issuing"):
-		return false
+	case status == "issued", status == "overdue", status == "paid", status == "uncollectible", strings.HasPrefix(status, "payment_processing"):
+		return true
 	}
-	return true
+	return false
 }
 
 // BuildFocus returns the charges of the invoices whose period starts in the month of `month`, in a stable order. It refuses an

@@ -346,6 +346,12 @@ func (w *Worker) Forward(ctx context.Context) (int, error) {
 			sent = append(sent, r.key)
 			continue
 		}
+		if r.provider == voiceProvider && r.model == voiceModel {
+			// A voice call that arrives without its seconds (a control plane or an agent older than the voice rows dropped them) must not
+			// be rated as a model call of zero credits and marked forwarded: it waits, and an operator sees it.
+			held[r.key] = "a voice call without its seconds"
+			continue
+		}
 		credits, err := catalog.Credits(r.provider, r.model, r.status, r.input, r.output, r.reasoning)
 		if err != nil {
 			held[r.key] = err.Error()
@@ -566,3 +572,9 @@ func voiceEvent(r inboxRow) usage.Event {
 		"environment": environment, "fleet": r.fleet,
 	}}
 }
+
+// The provider and the model of the row of a voice call (see usagestore.ProviderVoice and ModelVoice).
+const (
+	voiceProvider = "robotelos"
+	voiceModel    = "voice-call"
+)

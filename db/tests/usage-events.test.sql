@@ -4,7 +4,7 @@
 
 BEGIN;
 
-SELECT plan(30);
+SELECT plan(31);
 
 SELECT has_table('robotelos_usage_events');
 SELECT col_is_pk('robotelos_usage_events', ARRAY['source_key'], 'one call writes one row: the source key is the key');
@@ -91,6 +91,12 @@ SELECT throws_ok(
                                           agent_id, provider, model, input_tokens, traffic_class, status, voice_seconds)
      VALUES ('call_3', 'acct_1', '2026-12-04 10:05:00+00', '', '', 0, '', 'robotelos', 'voice-call', 3, 'live', 'ok', 5) $$,
   '23514', NULL, 'a voice call with tokens is refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, conversation_id, turn_id, attempt,
+                                          agent_id, provider, model, input_tokens, traffic_class, status)
+     VALUES ('call_4', 'acct_1', '2026-12-04 10:05:00+00', '', '', 0, '', 'openai', 'gpt-x', 5, 'live', 'ok') $$,
+  '42501', NULL, 'the voice role cannot write a model call'
 );
 SELECT throws_ok($$ SELECT count(*) FROM robotelos_usage_events $$, '42501', NULL, 'the voice role reads nothing');
 RESET ROLE;

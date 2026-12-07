@@ -10,11 +10,13 @@ ALTER TABLE robotelos_usage_events ADD COLUMN IF NOT EXISTS voice_seconds bigint
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'robotelos_usage_events_voice_seconds_check' AND conrelid = 'robotelos_usage_events'::regclass) THEN
-        ALTER TABLE robotelos_usage_events ADD CONSTRAINT robotelos_usage_events_voice_seconds_check CHECK (voice_seconds >= 0);
+        ALTER TABLE robotelos_usage_events ADD CONSTRAINT robotelos_usage_events_voice_seconds_check CHECK (voice_seconds >= 0) NOT VALID;
+        ALTER TABLE robotelos_usage_events VALIDATE CONSTRAINT robotelos_usage_events_voice_seconds_check;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'robotelos_usage_events_voice_no_tokens_check' AND conrelid = 'robotelos_usage_events'::regclass) THEN
         ALTER TABLE robotelos_usage_events ADD CONSTRAINT robotelos_usage_events_voice_no_tokens_check
-            CHECK (voice_seconds = 0 OR (input_tokens = 0 AND output_tokens = 0 AND cached_input_tokens = 0 AND reasoning_tokens = 0));
+            CHECK (voice_seconds = 0 OR (input_tokens = 0 AND output_tokens = 0 AND cached_input_tokens = 0 AND reasoning_tokens = 0)) NOT VALID;
+        ALTER TABLE robotelos_usage_events VALIDATE CONSTRAINT robotelos_usage_events_voice_no_tokens_check;
     END IF;
 END
 $$;
@@ -39,7 +41,10 @@ $$;
 
 GRANT INSERT ON robotelos_usage_events TO robotelos_voice;
 
--- Like the application role: a row is written for the account the session is bound to, and for no other.
+-- A row is a voice call and nothing else (seconds, the voice provider and model, not yet reported), so this role cannot write a model
+-- call. Its account is the one the session binds; the binding is stated by the caller, so the isolation between accounts rests on the
+-- gateway's API token and on the fleet's grants, not on this policy.
 DROP POLICY IF EXISTS voice_insert_own_account ON robotelos_usage_events;
 CREATE POLICY voice_insert_own_account ON robotelos_usage_events FOR INSERT TO robotelos_voice
-    WITH CHECK (account_id = (SELECT NULLIF(current_setting('robotelos.account_id', true), '')));
+    WITH CHECK (account_id = (SELECT NULLIF(current_setting('robotelos.account_id', true), ''))
+                AND voice_seconds > 0 AND provider = 'robotelos' AND model = 'voice-call' AND reported_at IS NULL);

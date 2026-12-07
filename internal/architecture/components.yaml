@@ -56,7 +56,7 @@ components:
     mayImport: [api]
   - name: voice
     paths: [voice]
-    mayImport: [protocol]
+    mayImport: [protocol, usagestore]
   - name: operator
     paths: [operator]
     mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, usagestore]

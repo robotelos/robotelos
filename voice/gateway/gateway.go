@@ -169,6 +169,7 @@ type FinishedCall struct {
 	AccountID, MemberID, AgentID string
 	Environment                  string
 	OccurredAt                   time.Time
+	// OccurredAt is when the call ended and was recorded: the period it counts in.
 	// Seconds is the time a person was in the call, rounded up to whole seconds; never zero.
 	Seconds int64
 }
@@ -189,6 +190,13 @@ type StartResponse struct {
 // ErrForbiddenURL is returned for a robotelos_url the gateway was not configured to accept.
 var ErrForbiddenURL = errors.New("gateway: this robotelos_url is not allowed")
 
+// newUsageKey is the identity of a call in the usage outbox, platform wide and for ever: 128 random bits, never the short session id.
+func newUsageKey() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return "voice/" + hex.EncodeToString(b[:])
+}
+
 func newID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
@@ -205,6 +213,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		return StartResponse{}, ErrForbiddenURL
 	}
 	id := newID()
+	usageKey := newUsageKey()
 	room := "robotelos-" + id
 	identity := req.UserIdentity
 	if identity == "" {
@@ -220,7 +229,6 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		_ = closer.Close()
 		return StartResponse{}, err
 	}
-	started := time.Now()
 	sctx, cancel := context.WithCancel(context.Background())
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
@@ -253,7 +261,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		if r.err != nil {
 			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
 		}
-		g.recordCall(id, req, started, sess.Length())
+		g.recordCall(usageKey, req, sess.Length())
 		g.mu.Lock()
 		delete(g.sessions, id)
 		g.mu.Unlock()
@@ -438,7 +446,7 @@ func UpstreamTransport(url, named string) (string, error) {
 
 // recordCall hands a finished call to the recorder. A call nobody joined, a request without an account and a gateway without a
 // recorder record nothing. The write must outlive the session's context, so it has its own.
-func (g *Gateway) recordCall(id string, req StartRequest, started time.Time, length time.Duration) {
+func (g *Gateway) recordCall(usageKey string, req StartRequest, length time.Duration) {
 	if g.cfg.CallRecorder == nil || req.AccountID == "" || length <= 0 {
 		return
 	}
@@ -446,11 +454,11 @@ func (g *Gateway) recordCall(id string, req StartRequest, started time.Time, len
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := g.cfg.CallRecorder.RecordCall(ctx, FinishedCall{
-		SourceKey: "voice/" + id, AccountID: req.AccountID, MemberID: req.MemberID, AgentID: req.AgentID,
-		Environment: g.cfg.Environment, OccurredAt: started.UTC(), Seconds: seconds,
+		SourceKey: usageKey, AccountID: req.AccountID, MemberID: req.MemberID, AgentID: req.AgentID,
+		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
 	})
 	if err != nil {
 		// The call is over and cannot be undone; the session id is enough to find it.
-		g.cfg.Log.Error("usage of a voice call was not recorded", "session", id, "account", req.AccountID, "seconds", seconds, "error", err)
+		g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", usageKey, "account", req.AccountID, "seconds", seconds, "error", err)
 	}
 }

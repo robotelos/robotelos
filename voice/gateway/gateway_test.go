@@ -510,8 +510,8 @@ func TestAFinishedCallIsRecordedWithItsSecondsAndItsAccount(t *testing.T) {
 	if c.Seconds != 2 {
 		t.Fatalf("seconds %d, want 1.1 s rounded up to 2", c.Seconds)
 	}
-	if !strings.HasPrefix(c.SourceKey, "voice/") {
-		t.Fatalf("source key %q, want the session under voice/", c.SourceKey)
+	if len(c.SourceKey) != len("voice/")+32 || !strings.HasPrefix(c.SourceKey, "voice/") {
+		t.Fatalf("source key %q, want voice/ and 128 random bits", c.SourceKey)
 	}
 }
 
