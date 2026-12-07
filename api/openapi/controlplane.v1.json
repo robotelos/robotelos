@@ -66,6 +66,10 @@
       "description": "Prompts manages the prompts of an account and their versions. Every operation is scoped to one account and, for a\nchange, needs the prompts.manage permission (docs/architecture/prompts-slice.md). A personal prompt, with its\nversions, is seen and changed by its owner only. A save that changes something stores a new version; a save that\nchanges nothing stores none. Prompt.version is the number of the current version and is the lock: a change names\nthe version it was built on or sets force."
     },
     {
+      "name": "Secrets",
+      "description": "Secrets is the account's side of the secret versions a fleet holds (docs/architecture/design-secrets.md, slices 3a and\n3b). No message of this service carries a secret value: only references (secret://kind/id), version ids, environments\nand states. A value is typed into the fleet's intake with the grant IssueSecretIntakeGrant returns.\n\nThe {id} of a secret is the id segment of its reference: the model id of secret://models/{id}, the binding id of\nsecret://mcp-bindings/{id}."
+    },
+    {
       "name": "Skills",
       "description": "Skills manages the skills of an account and their versions. Every operation is scoped to one account and, for a\nchange, needs the skills.manage permission (docs/architecture/skills-slice.md). A personal skill, with its versions,\nis seen and changed by its owner only. A save that changes what a version holds stores a new version; a save that\nchanges only the name, the description or the scope stores none, and neither does a save that changes nothing.\nSkill.version is the number of the current version and is the lock: a change names the version it was built on or\nsets force."
     },
@@ -5479,6 +5483,173 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/secret-intake-grants": {
+      "post": {
+        "summary": "IssueSecretIntakeGrant allocates a new version of the secret for one fleet in one environment and returns a short-lived\ngrant, signed by the control plane, that the fleet's intake accepts once. It needs the permission that manages the\nobject the reference names. The grant is a credential: hand it to the person who types the value, not to a log.",
+        "operationId": "Secrets_IssueSecretIntakeGrant",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1SecretIntakeGrant"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretsIssueSecretIntakeGrantBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Secrets"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/secrets/{id}": {
+      "get": {
+        "summary": "GetSecret returns the versions of a secret that were granted to fleets, with the state of each per environment.",
+        "operationId": "Secrets_GetSecret",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Secret"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Secrets"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/secrets/{id}/versions/{versionId}:revoke": {
+      "post": {
+        "summary": "RevokeSecretVersion revokes one version of a secret. Every fleet that holds the version learns it with its next\nsnapshot and stops opening it. An unknown version, one of another account or one of another secret is NOT_FOUND. A\nrepeat succeeds and changes nothing. It needs the permission that manages the object the reference names.",
+        "operationId": "Secrets_RevokeSecretVersion",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1SecretVersion"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretsRevokeSecretVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Secrets"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/skills": {
       "get": {
         "operationId": "Skills_ListSkills",
@@ -7773,6 +7944,26 @@
             "description": "Store on top of the current version although the prompt has moved on."
           }
         }
+      },
+      "SecretsIssueSecretIntakeGrantBody": {
+        "type": "object",
+        "properties": {
+          "fleetId": {
+            "type": "string",
+            "description": "The fleet that receives the value, by its id."
+          },
+          "environment": {
+            "type": "string",
+            "description": "The environment the version is for: dev, stg or prod."
+          },
+          "secretRef": {
+            "type": "string",
+            "description": "The reference of the secret, for example secret://models/{model_id}."
+          }
+        }
+      },
+      "SecretsRevokeSecretVersionBody": {
+        "type": "object"
       },
       "SkillsCreateSkillBody": {
         "type": "object",
@@ -10486,6 +10677,72 @@
             "description": "What is worth knowing about a contract that was saved: parts that check nothing, dead alternatives."
           }
         }
+      },
+      "v1Secret": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1SecretVersion"
+            }
+          }
+        }
+      },
+      "v1SecretIntakeGrant": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "fleetId": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "secretRef": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "SecretIntakeGrant is a signed grant for one version. The token is a secret until it is spent or has expired."
+      },
+      "v1SecretVersion": {
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/v1SecretVersionState"
+          }
+        },
+        "description": "SecretVersion is one version of a secret in one environment and its state; nothing else."
+      },
+      "v1SecretVersionState": {
+        "type": "string",
+        "enum": [
+          "SECRET_VERSION_STATE_UNSPECIFIED",
+          "SECRET_VERSION_STATE_GRANTED",
+          "SECRET_VERSION_STATE_PENDING",
+          "SECRET_VERSION_STATE_REVOKED",
+          "SECRET_VERSION_STATE_UNRESOLVED"
+        ],
+        "default": "SECRET_VERSION_STATE_UNSPECIFIED",
+        "description": "SecretVersionState is the state of a version in one environment, over every fleet that holds it.\n\n - SECRET_VERSION_STATE_GRANTED: Granted and not revoked.\n - SECRET_VERSION_STATE_PENDING: Revoked; not every fleet that holds it has confirmed yet.\n - SECRET_VERSION_STATE_REVOKED: Revoked and confirmed by every fleet that holds it.\n - SECRET_VERSION_STATE_UNRESOLVED: Revoked, and a fleet that holds it reported that it could not apply the revocation."
       },
       "v1SetActiveAccountRequest": {
         "type": "object",
