@@ -372,6 +372,7 @@ func TestStoreFailuresMapToStatuses(t *testing.T) {
 		notBody []string
 	}{
 		"version exists": {fleetsecrets.ErrVersionExists, 409, nil, []string{"has_credential", "unknown"}},
+		"revoked":        {fmt.Errorf("put: %w", fleetsecrets.ErrRevoked), 409, nil, []string{"has_credential", "unknown", "revoked"}},
 		"bad binding":    {fmt.Errorf("x: %w", fleetsecrets.ErrInvalidBinding), 422, nil, []string{"has_credential"}},
 		"provider":       {fmt.Errorf("seal: %w", fleetsecrets.ErrProvider), 503, nil, []string{"has_credential", "unknown"}},
 		"before write":   {errors.New("begin: connection refused"), 503, nil, []string{"has_credential", "unknown"}},
@@ -558,7 +559,7 @@ func TestNothingSecretInAnyResponseOrLog(t *testing.T) {
 	r := newRig(t, "nonprod")
 	var toks []string
 	var replies []reply
-	for _, e := range []error{nil, fleetsecrets.ErrVersionExists, fleetsecrets.ErrProvider, fleetsecrets.ErrInvalidBinding, fleetsecrets.ErrOutcomeUnknown, errors.New("boom " + testValue)} {
+	for _, e := range []error{nil, fleetsecrets.ErrVersionExists, fleetsecrets.ErrRevoked, fleetsecrets.ErrProvider, fleetsecrets.ErrInvalidBinding, fleetsecrets.ErrOutcomeUnknown, errors.New("boom " + testValue)} {
 		r.store.err = e
 		tok := r.grant(r.ids("dev")).Value
 		toks = append(toks, tok)
@@ -849,7 +850,7 @@ func TestAnUnauthorizedAnswerIsNotCachedAndAsksForABearerToken(t *testing.T) {
 func TestTheAccountIdIsNeverLogged(t *testing.T) {
 	r := newRig(t, "nonprod")
 	var accounts []string
-	for _, e := range []error{nil, fleetsecrets.ErrVersionExists, fleetsecrets.ErrProvider, fleetsecrets.ErrInvalidBinding, fleetsecrets.ErrOutcomeUnknown, errors.New("boom")} {
+	for _, e := range []error{nil, fleetsecrets.ErrVersionExists, fleetsecrets.ErrRevoked, fleetsecrets.ErrProvider, fleetsecrets.ErrInvalidBinding, fleetsecrets.ErrOutcomeUnknown, errors.New("boom")} {
 		r.store.err = e
 		i := r.ids("dev")
 		accounts = append(accounts, i.account)
@@ -890,5 +891,29 @@ func TestAGrantWithANonCanonicalUUIDIsUnprocessableAndWritesNothing(t *testing.T
 				t.Fatalf("the refusal is not logged as a binding problem: %s", r.logs)
 			}
 		})
+	}
+}
+
+// A refusal for a revoked version answers like a version that exists: the same status and the same body, so the answer is no
+// oracle for a revocation. Only the log tells them apart.
+func TestRevokedVersionAnswersLikeAnExistingOneAndLogsItsOwnReason(t *testing.T) {
+	answer := func(err error) (int, string, string) {
+		r := newRig(t, "nonprod")
+		r.store.err = err
+		tok := r.grant(r.ids("dev"))
+		got := r.post(tok.Value, testValue)
+		r.assertNoLeak(tok.Value, got)
+		return got.code, got.body, r.logs.String()
+	}
+	codeX, bodyX, logX := answer(fleetsecrets.ErrVersionExists)
+	codeR, bodyR, logR := answer(fmt.Errorf("put: %w", fleetsecrets.ErrRevoked))
+	if codeR != http.StatusConflict || codeR != codeX || bodyR != bodyX {
+		t.Fatalf("revoked: %d %q, exists: %d %q", codeR, bodyR, codeX, bodyX)
+	}
+	if !strings.Contains(logR, "version revoked") || strings.Contains(logR, "version exists") {
+		t.Errorf("the log does not carry its own reason: %s", logR)
+	}
+	if !strings.Contains(logX, "version exists") {
+		t.Errorf("the log of an existing version changed: %s", logX)
 	}
 }
