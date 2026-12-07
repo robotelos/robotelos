@@ -4,8 +4,12 @@
 package fleetsync
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -103,7 +107,7 @@ func TestValidateSecretReport(t *testing.T) {
 		},
 		{
 			name: "an account that is not an id", fleet: repFleet,
-			entries: []SecretReportEntry{entry("", "", "dev", "secret://models/m1", repVersion, SecretStateApplied)},
+			entries: []SecretReportEntry{entry("b1", "", "dev", "secret://models/m1", repVersion, SecretStateApplied)},
 			reasons: []SecretRefusalReason{SecretRefusedInvalid},
 		},
 		{
@@ -185,5 +189,96 @@ func TestValidateSecretReportIgnoresMalformedGrants(t *testing.T) {
 	_, refused := ValidateSecretReport(repFleet, grants, []SecretReportEntry{entry(repAccount, "", "dev", "secret://models/m1", repVersion, SecretStateApplied)})
 	if len(refused) != 1 || refused[0].Reason != SecretRefusedNotGranted {
 		t.Fatalf("refused %+v, want not_granted", refused)
+	}
+}
+
+// A report on the wire names no account, and the stream names only the version: an empty account, environment or
+// reference is taken from this fleet's own grant of the version. A value that is given must still match.
+func TestValidateSecretReportFillsEmptyFieldsFromTheFleetsOwnGrant(t *testing.T) {
+	cases := []struct {
+		name   string
+		in     SecretReportEntry
+		reason SecretRefusalReason
+	}{
+		{name: "only the version and the state", in: entry("", "", "", "", repVersion4, SecretStateUnresolved)},
+		{name: "no account, matching environment and reference", in: entry("", "", "prod", "secret://mcp-bindings/x", repVersion4, SecretStateApplied)},
+		{name: "no account, another environment", in: entry("", "", "dev", "", repVersion4, SecretStateApplied), reason: SecretRefusedMismatch},
+		{name: "no account, another reference", in: entry("", "", "", "secret://mcp-bindings/y", repVersion4, SecretStateApplied), reason: SecretRefusedMismatch},
+		{name: "a given account must still match", in: entry(repAccount, "", "", "", repVersion4, SecretStateApplied), reason: SecretRefusedForeignAccount},
+		{name: "a given account that is not an id", in: entry("b2", "", "", "", repVersion4, SecretStateApplied), reason: SecretRefusedInvalid},
+		{name: "no account for a version of another fleet", in: entry("", "", "", "", repVersion3, SecretStateApplied), reason: SecretRefusedForeignFleet},
+		{name: "no state", in: entry("", "", "", "", repVersion4, ""), reason: SecretRefusedInvalid},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			accepted, refused := ValidateSecretReport(repFleet, repGrants(), []SecretReportEntry{tc.in})
+			if tc.reason != "" {
+				if len(accepted) != 0 || len(refused) != 1 || refused[0].Reason != tc.reason {
+					t.Fatalf("accepted %+v, refused %+v, want refused as %s", accepted, refused, tc.reason)
+				}
+				return
+			}
+			want := entry(repAccount2, repFleet, "prod", "secret://mcp-bindings/x", repVersion4, tc.in.State)
+			if len(refused) != 0 || len(accepted) != 1 || accepted[0] != want {
+				t.Fatalf("accepted %+v, refused %+v, want %+v", accepted, refused, want)
+			}
+		})
+	}
+}
+
+// Two of this fleet's own grants name one version under two accounts: nothing says which account the report is for,
+// so the entry is refused, with or without an account in it (fail closed).
+func TestValidateSecretReportRefusesAVersionHeldUnderTwoAccounts(t *testing.T) {
+	grants := append(repGrants(), SecretGrant{AccountID: repAccount, FleetID: repFleet, Environment: "prod", SecretRef: "secret://mcp-bindings/x", VersionID: repVersion4})
+	for _, e := range []SecretReportEntry{
+		entry("", "", "", "", repVersion4, SecretStateApplied),
+		entry(repAccount2, "", "prod", "secret://mcp-bindings/x", repVersion4, SecretStateApplied),
+	} {
+		accepted, refused := ValidateSecretReport(repFleet, grants, []SecretReportEntry{e})
+		if len(accepted) != 0 || len(refused) != 1 || refused[0].Reason != SecretRefusedAmbiguous || refused[0].Reason.String() != "ambiguous" {
+			t.Fatalf("%+v: accepted %+v, refused %+v, want ambiguous", e, accepted, refused)
+		}
+	}
+	// The other versions of the fleet are not affected.
+	if accepted, _ := ValidateSecretReport(repFleet, grants, []SecretReportEntry{entry("", "", "", "", repVersion, SecretStateApplied)}); len(accepted) != 1 {
+		t.Fatalf("accepted %+v, want the unambiguous version", accepted)
+	}
+}
+
+// recordingQuerier is a secretGrantQuerier that records the calls and fails them: the tests below check what reaches
+// the database, not what comes back.
+type recordingQuerier struct {
+	calls [][]any
+}
+
+func (q *recordingQuerier) Query(_ context.Context, _ string, args ...any) (pgx.Rows, error) {
+	q.calls = append(q.calls, args)
+	return nil, errors.New("recorded")
+}
+
+// Without a reported version the grant records are not read at all.
+func TestLoadSecretGrantsSkipsTheQueryWithoutVersions(t *testing.T) {
+	q := &recordingQuerier{}
+	for _, ids := range [][]string{nil, {}, {"v1", "not-a-uuid", ""}} {
+		grants, err := LoadSecretGrants(context.Background(), q, repFleet, ids)
+		if err != nil || grants != nil {
+			t.Fatalf("LoadSecretGrants(%q) = %+v, %v, want nothing and no query", ids, grants, err)
+		}
+	}
+	if len(q.calls) != 0 {
+		t.Fatalf("%d queries ran, want none", len(q.calls))
+	}
+}
+
+// Only canonical UUIDs reach the query: a malformed id would raise 22P02 on $2::uuid[] and abort the fleet transaction.
+func TestLoadSecretGrantsSendsOnlyCanonicalIDs(t *testing.T) {
+	q := &recordingQuerier{}
+	_, err := LoadSecretGrants(context.Background(), q, repFleet, []string{"10000000-0000-0000-0000-0000000000AA", "x", repVersion})
+	if err == nil || len(q.calls) != 1 {
+		t.Fatalf("err %v, %d calls, want the recorded failure of one query", err, len(q.calls))
+	}
+	ids, ok := q.calls[0][1].([]string)
+	if !ok || !reflect.DeepEqual(ids, []string{"10000000-0000-0000-0000-0000000000aa", repVersion}) || q.calls[0][0] != repFleet {
+		t.Fatalf("query arguments %+v, want the fleet and the two canonical ids", q.calls[0])
 	}
 }

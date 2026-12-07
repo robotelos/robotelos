@@ -63,6 +63,9 @@ const (
 	SecretRefusedMismatch SecretRefusalReason = "mismatch"
 	// SecretRefusedDuplicate: the version was already reported earlier in the same report.
 	SecretRefusedDuplicate SecretRefusalReason = "duplicate"
+	// SecretRefusedAmbiguous: this fleet holds the version under more than one account, so nothing says which account
+	// the entry is for (fail closed).
+	SecretRefusedAmbiguous SecretRefusalReason = "ambiguous"
 )
 
 func (r SecretRefusalReason) String() string { return string(r) }
@@ -115,11 +118,16 @@ func ValidateSecretReport(fleetID string, granted []SecretGrant, entries []Secre
 	return accepted, refused
 }
 
+// checkSecretEntry checks one entry. An empty account, environment or reference is taken from this fleet's own grant of
+// the version (a report on the wire names no account, the stream names only the version); a value that is given must
+// match that grant.
 func checkSecretEntry(fleet string, fleetOK bool, own map[string][]SecretGrant, elsewhere, seen map[string]bool, e SecretReportEntry) (SecretReportEntry, SecretRefusalReason) {
-	account, okA := canonicalID(e.AccountID)
+	account, okA := "", true
+	if e.AccountID != "" {
+		account, okA = canonicalID(e.AccountID)
+	}
 	version, okV := canonicalID(e.VersionID)
-	if !fleetOK || !okA || !okV || e.Environment == "" || e.SecretRef == "" ||
-		(e.State != SecretStateApplied && e.State != SecretStateUnresolved) {
+	if !fleetOK || !okA || !okV || (e.State != SecretStateApplied && e.State != SecretStateUnresolved) {
 		return SecretReportEntry{}, SecretRefusedInvalid
 	}
 	if e.FleetID != "" {
@@ -138,24 +146,23 @@ func checkSecretEntry(fleet string, fleetOK bool, own map[string][]SecretGrant, 
 		}
 		return SecretReportEntry{}, SecretRefusedNotGranted
 	}
-	var match *SecretGrant
-	for i := range grants {
-		if grants[i].AccountID == account {
-			match = &grants[i]
-			break
-		}
+	// The trigger on secret_versions keeps a version id to one environment and reference per account, so more than one
+	// grant of a version on this fleet means two accounts hold it: nothing says which one the entry is for.
+	if len(grants) != 1 {
+		return SecretReportEntry{}, SecretRefusedAmbiguous
 	}
-	if match == nil {
+	match := grants[0]
+	if account != "" && match.AccountID != account {
 		return SecretReportEntry{}, SecretRefusedForeignAccount
 	}
-	if match.Environment != e.Environment || match.SecretRef != e.SecretRef {
+	if (e.Environment != "" && match.Environment != e.Environment) || (e.SecretRef != "" && match.SecretRef != e.SecretRef) {
 		return SecretReportEntry{}, SecretRefusedMismatch
 	}
 	if seen[version] {
 		return SecretReportEntry{}, SecretRefusedDuplicate
 	}
 	seen[version] = true
-	return SecretReportEntry{AccountID: account, FleetID: fleet, Environment: match.Environment, SecretRef: match.SecretRef, VersionID: version, State: e.State}, ""
+	return SecretReportEntry{AccountID: match.AccountID, FleetID: fleet, Environment: match.Environment, SecretRef: match.SecretRef, VersionID: version, State: e.State}, ""
 }
 
 // secretGrantQuerier is what LoadSecretGrants needs: a transaction or a pool.
@@ -163,11 +170,22 @@ type secretGrantQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// LoadSecretGrants reads the grant records of a fleet. Run it in a transaction of the fleet role scoped to the fleet
-// (robotelos.fleet_id): row level security then returns only the fleet's own records of accounts still granted to it.
-func LoadSecretGrants(ctx context.Context, q secretGrantQuerier, fleetID string) ([]SecretGrant, error) {
+// LoadSecretGrants reads the grant records of a fleet for the given version ids, the ones a report names. Run it in a
+// transaction of the fleet role scoped to the fleet (robotelos.fleet_id): row level security then returns only the
+// fleet's own records of accounts still granted to it. Only ids in canonical UUID form reach the query (a malformed id
+// would raise an error that aborts the caller's transaction); without one, nothing is read.
+func LoadSecretGrants(ctx context.Context, q secretGrantQuerier, fleetID string, versionIDs []string) ([]SecretGrant, error) {
+	ids := make([]string, 0, len(versionIDs))
+	for _, v := range versionIDs {
+		if id, ok := canonicalID(v); ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	rows, err := q.Query(ctx, `SELECT account_id::text, fleet_id::text, environment, secret_ref, version_id::text
-		FROM secret_versions WHERE fleet_id = $1 ORDER BY account_id, environment, version_id`, fleetID)
+		FROM secret_versions WHERE fleet_id = $1 AND version_id = ANY($2::uuid[]) ORDER BY account_id, environment, version_id`, fleetID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("read the secret grant records of a fleet: %w", err)
 	}

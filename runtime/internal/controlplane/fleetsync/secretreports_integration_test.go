@@ -23,8 +23,9 @@ func recordSecretVersion(e *platformtest.Env, accountID, fleetID, ref, versionID
 		accountID, fleetID, ref, versionID)
 }
 
-// loadAsFleet reads what was delivered to the fleet the way the coordinator does: as robotelos_fleet, scoped to the fleet.
-func loadAsFleet(t *testing.T, e *platformtest.Env, fleetID string) []fleetsync.SecretGrant {
+// loadAsFleet reads what was delivered to the fleet for the version ids the way the coordinator does: as robotelos_fleet,
+// scoped to the fleet.
+func loadAsFleet(t *testing.T, e *platformtest.Env, fleetID string, versionIDs ...string) []fleetsync.SecretGrant {
 	t.Helper()
 	var grants []fleetsync.SecretGrant
 	err := pgx.BeginFunc(e.Ctx(), e.Fleet, func(tx pgx.Tx) error {
@@ -32,7 +33,7 @@ func loadAsFleet(t *testing.T, e *platformtest.Env, fleetID string) []fleetsync.
 			return fmt.Errorf("set fleet context: %w", err)
 		}
 		var err error
-		grants, err = fleetsync.LoadSecretGrants(e.Ctx(), tx, fleetID)
+		grants, err = fleetsync.LoadSecretGrants(e.Ctx(), tx, fleetID, versionIDs)
 		return err
 	})
 	if err != nil {
@@ -51,7 +52,7 @@ func TestSecretReportIsValidatedAgainstTheFleetsGrantRecords(t *testing.T) {
 	recordSecretVersion(e, two.ID, shared.ID, "secret://models/m2", v2)
 	recordSecretVersion(e, one.ID, onlyOne.ID, "secret://models/m3", v3)
 
-	grants := loadAsFleet(t, e, shared.ID)
+	grants := loadAsFleet(t, e, shared.ID, v1, v2, v3)
 	if len(grants) != 2 {
 		t.Fatalf("the shared fleet loaded %d grant records (%+v), want its own two", len(grants), grants)
 	}
@@ -79,7 +80,7 @@ func TestSecretReportIsValidatedAgainstTheFleetsGrantRecords(t *testing.T) {
 	}
 
 	// The fleet that holds only account one's other version sees that one and nothing of the shared fleet.
-	if g := loadAsFleet(t, e, onlyOne.ID); len(g) != 1 || g[0].VersionID != v3 || g[0].FleetID != onlyOne.ID {
+	if g := loadAsFleet(t, e, onlyOne.ID, v1, v2, v3); len(g) != 1 || g[0].VersionID != v3 || g[0].FleetID != onlyOne.ID {
 		t.Fatalf("the second fleet loaded %+v, want only version %s", g, v3)
 	}
 }
@@ -88,9 +89,10 @@ func TestLoadSecretGrantsSeesNothingOfAnAccountNoLongerGranted(t *testing.T) {
 	e := platformtest.New(t)
 	one := e.NewAccount()
 	f := e.NewFleet("nonprod", one)
-	recordSecretVersion(e, one.ID, f.ID, "secret://models/m1", uuid.NewString())
+	v := uuid.NewString()
+	recordSecretVersion(e, one.ID, f.ID, "secret://models/m1", v)
 	e.Exec(`DELETE FROM fleet_account_grants WHERE fleet_id = $1 AND account_id = $2`, f.ID, one.ID)
-	if g := loadAsFleet(t, e, f.ID); len(g) != 0 {
+	if g := loadAsFleet(t, e, f.ID, v); len(g) != 0 {
 		t.Fatalf("a fleet no longer granted the account loaded %+v", g)
 	}
 }
@@ -99,7 +101,23 @@ func TestLoadSecretGrantsReportsAFailedQuery(t *testing.T) {
 	e := platformtest.New(t)
 	ctx, cancel := context.WithCancel(e.Ctx())
 	cancel()
-	if _, err := fleetsync.LoadSecretGrants(ctx, e.Fleet, uuid.NewString()); err == nil {
+	if _, err := fleetsync.LoadSecretGrants(ctx, e.Fleet, uuid.NewString(), []string{uuid.NewString()}); err == nil {
 		t.Fatal("a cancelled load returned no error")
+	}
+}
+
+// Only the grant records of the versions a report names are read, and an id that is not a UUID never reaches the query.
+func TestLoadSecretGrantsReadsOnlyTheReportedVersions(t *testing.T) {
+	e := platformtest.New(t)
+	one := e.NewAccount()
+	f := e.NewFleet("nonprod", one)
+	v1, v2 := uuid.NewString(), uuid.NewString()
+	recordSecretVersion(e, one.ID, f.ID, "secret://models/m1", v1)
+	recordSecretVersion(e, one.ID, f.ID, "secret://models/m2", v2)
+	if g := loadAsFleet(t, e, f.ID, v2, "not-a-uuid"); len(g) != 1 || g[0].VersionID != v2 {
+		t.Fatalf("loaded %+v, want only version %s", g, v2)
+	}
+	if g := loadAsFleet(t, e, f.ID); len(g) != 0 {
+		t.Fatalf("loaded %+v without a version id, want nothing", g)
 	}
 }

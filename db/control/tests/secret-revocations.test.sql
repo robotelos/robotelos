@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- pgTAP: which secret versions a fleet was granted, which were revoked, and the per-fleet state of a revocation
--- (migrations 20261207100000 and 20261207100100; docs/architecture/plan-secrets-3b.md, step 0b).
+-- (migrations 20261207100000, 20261207100100 and 20261207100200; docs/architecture/plan-secrets-3b.md, steps 0b and 0d).
 --
 -- What these tests pin down:
 --   * row level security is forced on the three tables, and an account reads and writes only its own rows,
@@ -10,15 +10,18 @@
 --     in its own name (requested_by is the user of the session),
 --   * a revocation is idempotent (ON CONFLICT DO NOTHING) and lands in one transaction with its outbox and audit rows,
 --   * the fleet role reads the versions granted to its own fleet and the revocations of the accounts granted to it, nothing else,
+--   * the fleet role reads and writes the states of its own fleet for the accounts still granted to it, only APPLIED or
+--     UNRESOLVED, only the state column, and never deletes one (plan v7, migration 20261207100200),
 --   * nobody (no role but a superuser) may UPDATE, DELETE or TRUNCATE secret_versions or secret_revocations, or
 --     DELETE or TRUNCATE secret_version_states,
---   * a state names a version granted to that fleet and a revocation of it, and APPLIED is terminal,
+--   * a state names a version granted to that fleet and a revocation of it, APPLIED is terminal, and UNRESOLVED never
+--     moves back to REQUESTED,
 --   * kind "secret" observations and the events secret.revoked and secret.unresolved are allowed, fleet level only.
 -- No secret value appears anywhere: the tables hold references and version ids only.
 
 BEGIN;
 
-SELECT plan(86);
+SELECT plan(107);
 
 -- Test data, written as the table owner ------------------------------------------------------------------
 
@@ -70,7 +73,11 @@ SELECT table_privs_are('secret_revocations', 'robotelos_control', ARRAY['SELECT'
 SELECT table_privs_are('secret_version_states', 'robotelos_control', ARRAY['INSERT', 'SELECT', 'UPDATE'], 'the control plane writes the states and never deletes one');
 SELECT table_privs_are('secret_versions', 'robotelos_fleet', ARRAY['SELECT'], 'a fleet reads its grant records');
 SELECT table_privs_are('secret_revocations', 'robotelos_fleet', ARRAY['SELECT'], 'a fleet reads the revocations of its accounts');
-SELECT table_privs_are('secret_version_states', 'robotelos_fleet', ARRAY[]::text[], 'a fleet has no access to the states');
+SELECT table_privs_are('secret_version_states', 'robotelos_fleet', ARRAY['INSERT', 'SELECT'], 'a fleet reads and records states, and never deletes one');
+SELECT column_privs_are('secret_version_states', 'state', 'robotelos_fleet', ARRAY['INSERT', 'SELECT', 'UPDATE'], 'a fleet changes the state of a state');
+SELECT column_privs_are('secret_version_states', 'updated_at', 'robotelos_fleet', ARRAY['INSERT', 'SELECT'], 'and no other column');
+SELECT column_privs_are('secret_version_states', 'fleet_id', 'robotelos_fleet', ARRAY['INSERT', 'SELECT'], 'not even the fleet of a state');
+SELECT has_index('secret_versions', 'idx_secret_versions_fleet_version', ARRAY['fleet_id', 'version_id'], 'the grant records of a fleet are found by version id');
 SELECT ok(NOT (has_table_privilege('public', t, 'SELECT') OR has_table_privilege('public', t, 'INSERT')
               OR has_table_privilege('public', t, 'UPDATE') OR has_table_privilege('public', t, 'DELETE')), 'PUBLIC has no access to ' || t)
   FROM unnest(ARRAY['secret_versions', 'secret_revocations', 'secret_version_states']) AS t;
@@ -221,7 +228,7 @@ SELECT throws_ok(
   '42501', NULL, 'a fleet cannot revoke');
 SELECT throws_ok($$ UPDATE secret_versions SET recorded_at = now() $$, '42501', NULL, 'a fleet cannot change a grant record');
 SELECT throws_ok($$ DELETE FROM secret_revocations $$, '42501', NULL, 'a fleet cannot withdraw a revocation');
-SELECT throws_ok($$ SELECT count(*) FROM secret_version_states $$, '42501', NULL, 'a fleet cannot read the states');
+SELECT is((SELECT count(*)::int FROM secret_version_states), 0, 'a fleet reads no state before one is written');
 
 SELECT set_config('robotelos.fleet_id', '', true);
 SELECT is((SELECT count(*)::int FROM secret_versions) + (SELECT count(*)::int FROM secret_revocations), 0, 'without a fleet in the session nothing is visible');
@@ -260,9 +267,9 @@ SELECT throws_ok(
 SELECT lives_ok(
   $$ UPDATE secret_version_states SET state = 'APPLIED' WHERE fleet_id = '00000000-0000-0000-0000-0000000000f1' $$,
   'REQUESTED moves to APPLIED');
-SELECT lives_ok(
+SELECT throws_ok(
   $$ UPDATE secret_version_states SET state = 'REQUESTED' WHERE fleet_id = '00000000-0000-0000-0000-0000000000f2' $$,
-  'UNRESOLVED may move back to REQUESTED');
+  '23514', NULL, 'UNRESOLVED never moves back to REQUESTED');
 SELECT throws_ok(
   $$ UPDATE secret_version_states SET state = 'REQUESTED' WHERE fleet_id = '00000000-0000-0000-0000-0000000000f1' $$,
   '23514', NULL, 'APPLIED never moves back to REQUESTED');
@@ -290,6 +297,71 @@ SELECT throws_ok($$ UPDATE secret_version_states SET state = 'REQUESTED' $$, '42
 SELECT set_config('robotelos.account_id', '00000000-0000-0000-0000-0000000000b2', true);
 SELECT is((SELECT count(*)::int FROM secret_version_states), 0, 'account two reads none of the states of account one');
 RESET ROLE;
+
+-- The fleet writes the states of its own fleet (plan v7) ----------------------------------------------------------
+
+SET LOCAL ROLE robotelos_control;
+SELECT lives_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000f3', 'prod', 'secret://mcp-bindings/x', '10000000-0000-0000-0000-000000000003', 'REQUESTED') $$,
+  'the control plane records a requested revocation for fleet f3');
+RESET ROLE;
+
+SET LOCAL ROLE robotelos_fleet;
+SELECT set_config('robotelos.fleet_id', '00000000-0000-0000-0000-0000000000f3', true);
+SELECT results_eq($$ SELECT version_id::text, state FROM secret_version_states $$,
+  $$ VALUES ('10000000-0000-0000-0000-000000000003'::text, 'REQUESTED'::text) $$,
+  'fleet f3 reads the state of its own fleet and none of f1 or f2');
+SELECT lives_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000f3', 'prod', 'secret://mcp-bindings/x', '10000000-0000-0000-0000-000000000003', 'APPLIED')
+     ON CONFLICT (account_id, fleet_id, environment, version_id) DO UPDATE SET state = EXCLUDED.state
+     WHERE secret_version_states.state <> 'APPLIED' AND secret_version_states.state IS DISTINCT FROM EXCLUDED.state $$,
+  'the fleet moves its REQUESTED state to APPLIED with the upsert of its report');
+SELECT is((SELECT state FROM secret_version_states), 'APPLIED', 'the state of f3 is APPLIED');
+SELECT lives_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000f3', 'prod', 'secret://mcp-bindings/x', '10000000-0000-0000-0000-000000000003', 'UNRESOLVED')
+     ON CONFLICT (account_id, fleet_id, environment, version_id) DO UPDATE SET state = EXCLUDED.state
+     WHERE secret_version_states.state <> 'APPLIED' AND secret_version_states.state IS DISTINCT FROM EXCLUDED.state $$,
+  'a late UNRESOLVED after APPLIED is a no-op, not an error');
+SELECT is((SELECT state FROM secret_version_states), 'APPLIED', 'and the state stays APPLIED');
+SELECT throws_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000f3', 'prod', 'secret://mcp-bindings/x', '10000000-0000-0000-0000-0000000000ee', 'REQUESTED') $$,
+  '42501', NULL, 'a fleet cannot write REQUESTED');
+SELECT throws_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000f1', 'dev', 'secret://models/m1', '10000000-0000-0000-0000-0000000000ee', 'APPLIED') $$,
+  '42501', NULL, 'a fleet cannot write a state of another fleet');
+SELECT lives_ok(
+  $$ UPDATE secret_version_states SET state = 'APPLIED' WHERE fleet_id = '00000000-0000-0000-0000-0000000000f2' $$,
+  'an update of another fleet''s state reaches no row');
+SELECT throws_ok($$ UPDATE secret_version_states SET updated_at = now() $$, '42501', NULL, 'a fleet changes no column but the state');
+SELECT throws_ok($$ DELETE FROM secret_version_states $$, '42501', NULL, 'a fleet cannot delete a state');
+RESET ROLE;
+SELECT is((SELECT state FROM secret_version_states WHERE fleet_id = '00000000-0000-0000-0000-0000000000f2'), 'UNRESOLVED',
+  'the state of f2 was not changed by fleet f3');
+
+-- f2 holds an UNRESOLVED state: its fleet may move it to APPLIED, never back to REQUESTED.
+SET LOCAL ROLE robotelos_fleet;
+SELECT set_config('robotelos.fleet_id', '00000000-0000-0000-0000-0000000000f2', true);
+SELECT throws_ok($$ UPDATE secret_version_states SET state = 'REQUESTED' $$, '23514', NULL, 'a fleet cannot move UNRESOLVED back to REQUESTED');
+SELECT lives_ok($$ UPDATE secret_version_states SET state = 'APPLIED' $$, 'the fleet moves its UNRESOLVED state to APPLIED');
+SELECT is((SELECT state FROM secret_version_states), 'APPLIED', 'the state of f2 is APPLIED');
+RESET ROLE;
+
+-- A fleet no longer granted the account reads and writes none of its states.
+DELETE FROM fleet_account_grants WHERE fleet_id = '00000000-0000-0000-0000-0000000000f3' AND account_id = '00000000-0000-0000-0000-0000000000b2';
+SET LOCAL ROLE robotelos_fleet;
+SELECT set_config('robotelos.fleet_id', '00000000-0000-0000-0000-0000000000f3', true);
+SELECT is((SELECT count(*)::int FROM secret_version_states), 0, 'a fleet no longer granted the account reads none of its states');
+SELECT throws_ok(
+  $$ INSERT INTO secret_version_states (account_id, fleet_id, environment, secret_ref, version_id, state)
+     VALUES ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000f3', 'prod', 'secret://mcp-bindings/x', '10000000-0000-0000-0000-0000000000ef', 'UNRESOLVED') $$,
+  '42501', NULL, 'and writes none');
+RESET ROLE;
+INSERT INTO fleet_account_grants (fleet_id, account_id) VALUES ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000b2');
 
 -- Observations and events of kind secret, fleet level only ------------------------------------------------------
 
