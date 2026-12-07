@@ -25,11 +25,11 @@ Never include real credentials, tokens or customer data. Use test values.
 
 | Step | Time frame |
 |---|---|
-| Acknowledge the report | within 14 days |
-| Assess it (accepted or declined, with a severity) | within 30 days of the report |
-| Fix and publish the advisory | within 90 days of the report |
+| Acknowledge the report | within 30 days |
+| Assess it (accepted or declined, with a severity) | within 60 days of the report |
+| Fix and publish the advisory | within 120 days of the report |
 
-If a report is accepted, we work on a fix with you through the private advisory and agree on disclosure before publishing it. If a fix needs longer than 90 days, we tell you why and agree on a new date. Once a fix is available, the advisory is published at <https://github.com/robotelos/robotelos/security/advisories>, with credit to the reporter unless they ask otherwise.
+If a report is accepted, we work on a fix with you through the private advisory and agree on disclosure before publishing it. If a fix needs longer than 120 days, we tell you why and agree on a new date. Once a fix is available, the advisory is published at <https://github.com/robotelos/robotelos/security/advisories>, with credit to the reporter unless they ask otherwise.
 
 Reports about the handling of credentials, tenant isolation, authorization and fencing are in scope. Reports about a dependency are welcome; the fix is usually an update of that dependency.
 
@@ -47,8 +47,8 @@ Remediation thresholds, counted from the day the finding is known:
 |---|---|
 | A known malicious package | Remove at once; no release until it is gone |
 | A reachable vulnerability (govulncheck) | Blocks the merge; fix before merging |
-| Critical or high severity (Dependabot) | Fix within 30 days |
-| Medium severity | Fix within 90 days |
+| Critical or high severity (Dependabot) | Fix within 60 days |
+| Medium severity | Fix within 120 days |
 | Low severity | Fix with the next routine dependency update |
 | A licence not on the allow list | Blocks the release; replace the dependency or record a decision |
 
@@ -63,7 +63,7 @@ CodeQL analyses every pull request and every push to `main` (GitHub code scannin
 | Finding | Threshold |
 |---|---|
 | Security severity critical or high, or severity error | Blocks the merge; fix before merging |
-| Security severity medium | Fix within 90 days |
+| Security severity medium | Fix within 120 days |
 | Security severity low, warnings and notes | Fix when the code is next changed |
 
 A finding may be suppressed only when it is not exploitable: dismiss the alert in code scanning as "false positive" or "won't fix" with a written reason. A suppression is reviewed like any other change.
