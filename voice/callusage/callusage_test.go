@@ -102,3 +102,25 @@ func TestWithoutADatabaseThereIsNoRecorderAndWithoutATokenItIsRefused(t *testing
 	}
 	closeFn()
 }
+
+// The deadline of the caller holds even though its cancellation does not: three attempts of 5 s do not run past it.
+func TestTheWriteKeepsTheDeadlineOfTheCaller(t *testing.T) {
+	r := newRecorder(slowStore{}, 3, time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	err := r.RecordCall(ctx, gateway.FinishedCall{SourceKey: "k", AccountID: "a", OccurredAt: time.Now(), Seconds: 1})
+	if err == nil {
+		t.Fatal("a write that never answers succeeded")
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("the write took %v, want it to stop at the caller's deadline of 150 ms", took)
+	}
+}
+
+type slowStore struct{}
+
+func (slowStore) Insert(ctx context.Context, _ usagestore.Row) (bool, error) {
+	<-ctx.Done()
+	return false, ctx.Err()
+}

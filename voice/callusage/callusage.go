@@ -46,15 +46,25 @@ func (r *Recorder) RecordCall(ctx context.Context, c gateway.FinishedCall) error
 		Provider: usagestore.ProviderVoice, Model: usagestore.ModelVoice, TrafficClass: usagestore.TrafficLive, Status: usagestore.StatusOK,
 		Environment: environmentOf(c.Environment), VoiceSeconds: c.Seconds,
 	}
+	// A cancelled context does not stop the write, but the deadline the caller set holds: the attempts all fit inside it.
+	base := context.WithoutCancel(ctx)
+	if dl, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		base, cancel = context.WithDeadline(base, dl)
+		defer cancel()
+	}
 	var err error
 	for i := range r.attempts {
-		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		wctx, cancel := context.WithTimeout(base, 5*time.Second)
 		_, err = r.store.Insert(wctx, row)
 		cancel()
 		if err == nil {
 			return nil
 		}
 		if i < r.attempts-1 {
+			if base.Err() != nil {
+				break
+			}
 			time.Sleep(r.wait)
 		}
 	}

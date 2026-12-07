@@ -457,14 +457,16 @@ func UpstreamTransport(url, named string) (string, error) {
 	return "", fmt.Errorf("gateway: name the transport (ws, grpc or sse) of %q: the customer's lane cannot discover one", url)
 }
 
-// segments records a call as it runs. Segment n is the seconds from the end of segment n-1 to the call's length so far rounded up;
-// a write that fails leaves the segment open, so the next flush repeats its key and carries what was missed.
+// segments records a call as it runs. Segment n is the seconds from the end of segment n-1 to the call's length so far rounded up.
+// A segment that could not be written stays pending exactly as it was, key, seconds and time: the retry sends the same row, so a write
+// that landed but was reported as failed is stored once and nothing is lost or counted twice. The next segment is cut after it.
 type segments struct {
 	g        *Gateway
 	key      string
 	req      StartRequest
 	n        int
 	recorded int64
+	pending  *FinishedCall
 }
 
 func (s *segments) tick(sess *voice.Session, stop <-chan struct{}) {
@@ -491,26 +493,35 @@ func (s *segments) tick(sess *voice.Session, stop <-chan struct{}) {
 // without a recorder record nothing. The write must outlive the session's context, so it has its own.
 func (s *segments) flush(length time.Duration) {
 	g := s.g
-	if g.cfg.CallRecorder == nil || s.req.AccountID == "" || length <= 0 {
+	if g.cfg.CallRecorder == nil || s.req.AccountID == "" {
+		return
+	}
+	if s.pending != nil && !s.write(*s.pending) {
 		return
 	}
 	total := int64((length + time.Second - 1) / time.Second)
 	seconds := total - s.recorded
-	if seconds <= 0 {
+	if length <= 0 || seconds <= 0 {
 		return
 	}
-	key := fmt.Sprintf("%s/%d", s.key, s.n)
+	c := FinishedCall{
+		SourceKey: fmt.Sprintf("%s/%d", s.key, s.n), AccountID: s.req.AccountID, MemberID: s.req.MemberID, AgentID: s.req.AgentID,
+		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
+	}
+	s.pending = &c
+	s.write(c)
+}
+
+// write sends one segment and, when it is stored, moves on to the next.
+func (s *segments) write(c FinishedCall) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := g.cfg.CallRecorder.RecordCall(ctx, FinishedCall{
-		SourceKey: key, AccountID: s.req.AccountID, MemberID: s.req.MemberID, AgentID: s.req.AgentID,
-		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
-	})
-	if err != nil {
-		// The seconds stay open and the next flush carries them under the same key.
-		g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", key, "account", s.req.AccountID, "seconds", seconds, "error", err)
-		return
+	if err := s.g.cfg.CallRecorder.RecordCall(ctx, c); err != nil {
+		s.g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", c.SourceKey, "account", c.AccountID, "seconds", c.Seconds, "error", err)
+		return false
 	}
-	s.recorded = total
+	s.recorded += c.Seconds
 	s.n++
+	s.pending = nil
+	return true
 }

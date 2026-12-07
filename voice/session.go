@@ -312,6 +312,8 @@ func (s *Session) Run(ctx context.Context) error {
 		log.Info("voice: nobody is in the call any more, ending the session")
 	case result = <-fail:
 	}
+	// The call is over from here: what winds down afterwards, and a session that does not wind down, is not time a person was in it.
+	s.presence.leave(time.Now())
 	cancel()
 	turns.Flush()
 	wg.Wait()

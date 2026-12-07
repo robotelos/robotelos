@@ -302,6 +302,11 @@ func TestFocusKeepsTaxOutOfTheCostOfALineAndWritesItAsItsOwnRow(t *testing.T) {
 	if got := column(t, table, 2, "ChargeDescription"); got != "Tax on Team plan" {
 		t.Errorf("tax description = %q", got)
 	}
+	for _, name := range []string{"PricingQuantity", "PricingUnit"} {
+		if got := column(t, table, 2, name); got != "" {
+			t.Errorf("a tax row has %s %q, FOCUS leaves it null", name, got)
+		}
+	}
 	if got := column(t, table, 2, "ChargeFrequency"); got != "Recurring" {
 		t.Errorf("tax of a fee is charged as the fee is, got %q", got)
 	}
@@ -312,5 +317,26 @@ func TestFocusRefusesATaxThatIsNotANumber(t *testing.T) {
 	inv[0].Lines = []metering.InvoiceLine{{Name: "Plan", Kind: metering.LineFee, Quantity: "1", Total: "10", Tax: "ten"}}
 	if _, err := BuildFocus("a", "", inv, day(2026, 11)); err == nil {
 		t.Fatal("a tax that is not a decimal was exported")
+	}
+}
+
+func TestFocusWritesTheTaxOfACreditAsANegativeTaxRow(t *testing.T) {
+	inv := november()
+	inv[0].Lines = []metering.InvoiceLine{{Name: "Goodwill", Kind: metering.LineFee, Quantity: "1", Total: "-11.90", Tax: "-1.90"}}
+	rows, err := BuildFocus("a", "", inv, day(2026, 11))
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := rowsOf(t, rows)
+	if len(table) != 3 {
+		t.Fatalf("rows incl. header = %d, want the credit and its tax", len(table))
+	}
+	for row, want := range map[int][2]string{1: {"-10.00", "Credit"}, 2: {"-1.90", "Tax"}} {
+		if got := column(t, table, row, "BilledCost"); got != want[0] {
+			t.Errorf("row %d BilledCost = %q, want %q", row, got, want[0])
+		}
+		if got := column(t, table, row, "ChargeCategory"); got != want[1] {
+			t.Errorf("row %d ChargeCategory = %q, want %q", row, got, want[1])
+		}
 	}
 }

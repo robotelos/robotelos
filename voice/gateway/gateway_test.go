@@ -585,4 +585,53 @@ func TestASegmentThatFailedIsCarriedByTheNext(t *testing.T) {
 	if len(got) == 0 || !strings.HasSuffix(got[0].SourceKey, "/0") {
 		t.Fatalf("the first row that got through is %+v, want the key of segment 0, repeated", got)
 	}
+	// The retry is the row that failed, not a bigger one: a write that landed and was reported as failed must not lose seconds.
+	if got[0].Seconds != 1 {
+		t.Fatalf("the retried segment has %d seconds, want the 1 it had when it failed", got[0].Seconds)
+	}
+}
+
+// A session that does not end after it was told to must not keep a call running on the account's bill: the call is over when the
+// session decided to end, not when its last goroutine returns.
+func TestASessionThatDoesNotEndStopsCountingWhenItWasToldToEnd(t *testing.T) {
+	env := protocoltest.Start(t)
+	person := protocoltest.NewPrincipal("par_alice", "acct_1")
+	conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := inferencetest.New(t, "secret")
+	inf := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	rec := &callRecord{}
+	g := gateway.New(gateway.Config{
+		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: stuckSTT{}, TTS: inf, StopTimeout: 100 * time.Millisecond,
+		CallRecorder: rec, SegmentEvery: 200 * time.Millisecond,
+		NewTransport: func(string) voice.Transport { return &call{done: make(chan struct{})} },
+		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
+			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
+			return c, nopCloser{}, err
+		},
+	})
+	started, err := g.Start(t.Context(), gateway.StartRequest{ConversationID: conv.ID(), RobotelosToken: "tok", AccountID: "acct-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	g.Stop(started.ID)
+	time.Sleep(200 * time.Millisecond)
+	before := sum(rec.got())
+	time.Sleep(2500 * time.Millisecond)
+	if after := sum(rec.got()); after != before {
+		t.Fatalf("the seconds grew from %d to %d after the session was told to end", before, after)
+	}
+	if before > 2 {
+		t.Fatalf("%d seconds for a call that lasted about half a second", before)
+	}
+}
+
+func sum(calls []gateway.FinishedCall) (n int64) {
+	for _, c := range calls {
+		n += c.Seconds
+	}
+	return n
 }

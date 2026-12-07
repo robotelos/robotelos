@@ -118,6 +118,8 @@ Related: issue 1 (must be closed first).
 
 ## 3. voice: a voice call records its minutes per segment, so a crash loses at most one segment
 
+> **Status:** the gateway part is built (commit 66a3110b: `SegmentEvery`, keys `voice/<call key>/<n>`, a pending segment is retried unchanged). Open: the pgTAP and integration acceptance criteria below, which have not run.
+
 **Labels:** enhancement, voice, data-plane · **Size:** M · **Depends on:** none (slice S8) · **Plan tasks:** A1.1 to A1.3
 
 ### In plain words
