@@ -145,7 +145,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/internal/dataplane/releasestore ./runtime/internal/dataplane/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/agents ./runtime/internal/controlplane/deploy ./runtime/internal/controlplane/fleets ./runtime/internal/controlplane/fleetsync ./runtime/internal/controlplane/fleetevents ./runtime/internal/controlplane/reconcile ./runtime/internal/controlplane/platformapi ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/testfixtures ./runtime/internal/controlplane/channels ./runtime/internal/controlplane/voicecatalog ./runtime/internal/controlplane/secretintake ./runtime/internal/controlplane/platformtest ./runtime/internal/controlplane/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -221,7 +221,7 @@ test-faults:
 	mkdir -p $(FAULT_ARTIFACTS)
 	$(GO) test -race -count=$(COUNT) ./faultkit/... ./protocol/e2e ./protocol/server/memstore
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
-		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/internal/conversations/postgres
+		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
 
@@ -325,12 +325,12 @@ fuzz:
 # metrics and logs arrive in a Grafana stack (grafana/otel-lgtm, about 1 GB, takes
 # a minute). Needs Docker or Podman. Opt-in: it is slow and pulls a large image.
 test-telemetry:
-	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/internal/gateway -run '^TestTelemetryReachesGrafana$' -v
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/dataplane/gateway -run '^TestTelemetryReachesGrafana$' -v
 
 # Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
 # credentials, and ingress mTLS credentials. See features/local-development.md.
 test-substrate-e2e:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/dataplane -run '^TestSubstrateExecutionEndToEnd$$' -v
+	$(GO) test -tags=integration -count=1 ./runtime/dataplane -run '^TestSubstrateExecutionEndToEnd$$' -v
 
 vet:
 	$(GO) vet ./...

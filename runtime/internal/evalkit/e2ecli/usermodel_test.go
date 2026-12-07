@@ -16,9 +16,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/simuser"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 

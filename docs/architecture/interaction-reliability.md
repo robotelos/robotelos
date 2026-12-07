@@ -1,6 +1,6 @@
 # Making the interaction layer reliable
 
-> Status: PROPOSED | 2026-11-25 | Research note of 2026-11-13. The interaction layer exists (`runtime/internal/interaction`); which of these proposals were built since was not checked.
+> Status: PROPOSED | 2026-11-25 | Research note of 2026-11-13. The interaction layer exists (`runtime/dataplane/interaction`); which of these proposals were built since was not checked.
 
 Status: proposal and research note, 2026-11-13. It extends section 13 of `goal-planner-behavior-plan.md` (the interaction layer as built) and answers the
 review of that layer: what would make "is this turn work?" as dependable as we can make it, for telephony and every other channel. Nothing here is built.

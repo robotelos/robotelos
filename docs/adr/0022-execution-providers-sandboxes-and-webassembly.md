@@ -6,7 +6,7 @@
 - **Scope:** Which abstractions execute an Operation and provision an isolated environment, where WebAssembly is used and where not, and how Agent Substrate is used. Not the capability resource (ADR 0019), not the message set (ADR 0021).
 - **Depends on:** ADR 0001 (Runtime, Harness, host), ADR 0002 (Broker rule, ledger), ADR 0014 (pools, delegation as an engine operation).
 - **Records:** ADR-X1 and ADR-X3 to ADR-X8 of the study, section 9. ADR-X2 is ADR 0019.
-- **Evidence:** read on 2026-11-25, nothing executed: `runtime/internal/engine/types.go` (`Provider`, `OutcomeProvider`), `runtime/internal/execution/hosts/contracts.go` (`ExecutionHost`), `runtime/internal/execution/providers/doc.go` and `runtime/internal/execution/runs/doc.go` (both removed 2026-11-27), `harness/wasmhost/transport.go`, `go.mod` (wazero v1.12.0, Substrate v1.0.1); the study sections 1 to 6. Statements about wazero, Substrate, runwasi, Extism and the Component Model are the study's: wazero and Substrate from their source in the module cache, the others from documentation only.
+- **Evidence:** read on 2026-11-25, nothing executed: `runtime/dataplane/engine/types.go` (`Provider`, `OutcomeProvider`), `runtime/dataplane/internal/execution/hosts/contracts.go` (`ExecutionHost`), `runtime/internal/execution/providers/doc.go` and `runtime/internal/execution/runs/doc.go` (both removed 2026-11-27), `harness/wasmhost/transport.go`, `go.mod` (wazero v1.12.0, Substrate v1.0.1); the study sections 1 to 6. Statements about wazero, Substrate, runwasi, Extism and the Component Model are the study's: wazero and Substrate from their source in the module cache, the others from documentation only.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # The conversation model: listener, workers and narrator
 
-> Status: TARGET | 2026-11-25 | Agreed with the owner on 2026-11-14 (its own first line). Built: parts; verified by existence only: `runtime/internal/narrator`, `runtime/internal/interaction`, progress and choices (`protocol-slice-multimodal.md`). Not checked requirement by requirement.
+> Status: TARGET | 2026-11-25 | Agreed with the owner on 2026-11-14 (its own first line). Built: parts; verified by existence only: `runtime/dataplane/narrator`, `runtime/dataplane/interaction`, progress and choices (`protocol-slice-multimodal.md`). Not checked requirement by requirement.
 
 Status when written: proposal, 2026-11-14, agreed in discussion with the project owner. Nothing here is built. It changes parts of what is built (section 8) and builds on `interaction-reliability.md` (how a turn is classified) and ADR 0002 (the engine).
 

@@ -213,7 +213,7 @@ ROBOTELOS_E2E_LIVE_VOICE=1 \
   ROBOTELOS_E2E_VOICE_GATEWAY_BIN=/tmp/robotelos-voice-gateway \
   ROBOTELOS_E2E_VOICE_CALLER_BIN=/tmp/robotelos-voice-caller \
   ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b \
-  go test -tags=integration ./runtime/internal/dataplane -run '^TestLiveGoalSpecsOverTextAndVoice$' -count=1 -v
+  go test -tags=integration ./runtime/dataplane -run '^TestLiveGoalSpecsOverTextAndVoice$' -count=1 -v
 ```
 
 Azure can supply all three language model roles as in the text test. Set `ROBOTELOS_E2E_SPECS` to use a different directory for both runs, `ROBOTELOS_E2E_K` to repeat each scenario, or `ROBOTELOS_E2E_REPORT` to write separate reports with `.text.json` and `.voice.json` suffixes. Opting in with missing configuration fails the test. CI's local chain remains available for deterministic transport coverage.
