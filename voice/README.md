@@ -143,6 +143,17 @@ Known limits (design 3.8 and 3.9):
 - A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
 - The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
 
+## Recording test calls (planned, not built)
+
+The simulated caller will be able to record a test call so a failed run can be listened to
+([design](../docs/architecture/design-e2e-audio-recording.md), [ADR 0040](../docs/adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)).
+Nothing here exists yet:
+
+- `CALLER_RECORDING=on` in the environment of `voice-caller` allows recording; the start request of a call must also ask for it.
+- `robotelos test run --record-audio` and `--record-dir` keep `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`. The flag is
+  refused with the text channel and unless `--environment local`.
+- Limits: 120 s per call, 7 days for CI artifacts, 50 MB per CI run. The gateway and the product never store audio.
+
 ## Limits of this first version
 
 - A turn ends after a fixed quiet time (900 ms). There is no turn detection by meaning and no echo handling beyond what the
