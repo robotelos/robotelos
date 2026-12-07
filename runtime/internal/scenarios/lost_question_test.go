@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // An open question is never lost (design-lost-question.md, path L3). An answer that the engine does not take, because the question
