@@ -498,7 +498,7 @@ func TestManyClaimsAtOnceLetExactlyOneThrough(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			const n = 16
+			const n = 32
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 			sups := make([]*supervisor, n)
 			errs := make([]error, n)

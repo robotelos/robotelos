@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/internal/version"
+	"github.com/robotelos/robotelos/runtime/internal/filelock"
 )
 
 // releaseBase is where the release archives are published.
@@ -489,32 +490,23 @@ func (s *supervisor) claim(ctx context.Context, external bool) error {
 	if start, err := processStart(self.Supervisor); err == nil {
 		self.SupervisorStart = start
 	}
+	var stopped *pidState // the stale state whose children this claim has stopped already
 	for attempt := 0; ; attempt++ {
-		err := createPidFile(s.o.pidFile(), self)
-		if err == nil {
+		if attempt >= 5 {
+			return fmt.Errorf("another robotelos dev up is starting: %w", os.ErrExist)
+		}
+		stale, err := s.createOrFindStale(ctx, self, stopped)
+		if err != nil {
+			return err
+		}
+		if stale == nil {
 			break
 		}
-		if !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if attempt >= 5 {
-			return fmt.Errorf("another robotelos dev up is starting: %w", err)
-		}
-		st, ok, rerr := readPidFile(s.o.pidFile())
-		if rerr != nil {
-			return rerr
-		}
-		if !ok {
-			continue // it went away between the two calls: try again
-		}
-		if identAlive(st.Supervisor, st.SupervisorStart) {
-			return fmt.Errorf("a local stack is already running (robotelos dev up, pid %d); stop it with robotelos dev down", st.Supervisor)
-		}
-		s.logger.Warn("the last robotelos dev up did not stop cleanly; stopping what it left behind", "children", len(st.Children))
-		stopPids(ctx, st.Children, s.o.Grace, s.logger)
-		if err := s.removeStale(st); err != nil {
-			return err
-		}
+		s.logger.Warn("the last robotelos dev up did not stop cleanly; stopping what it left behind", "children", len(stale.Children))
+		// Outside the lock: stopping takes up to the grace period for each child. stopPids checks the identity of every process, so two
+		// claimers stopping the same children do no harm.
+		stopPids(ctx, stale.Children, s.o.Grace, s.logger)
+		stopped = stale
 	}
 	s.claimed = self
 	// A marker for another supervisor is a leftover; one that names this claim stays: dev down may have written it already.
@@ -533,35 +525,63 @@ func (s *supervisor) claim(ctx context.Context, external bool) error {
 	return nil
 }
 
-// removeStale removes the stale file, but only if it is still the stale one: it is moved aside first (atomic), checked, and put back when
-// it turns out to be somebody's new file.
+// createOrFindStale is the critical section of claim, under the run lock: it creates the pid file, and when one is there already it
+// refuses a live supervisor, removes the stale file once its children are stopped (stopped is that state), and otherwise returns the stale
+// state so that the caller stops its children outside the lock. It returns nil when this claim's file exists.
+func (s *supervisor) createOrFindStale(ctx context.Context, self pidState, stopped *pidState) (*pidState, error) {
+	lock, err := lockRun(ctx, s.o, "another robotelos dev up is starting")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Release() }()
+	for range 5 {
+		err := createPidFile(s.o.pidFile(), self)
+		if err == nil {
+			return nil, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		st, ok, rerr := readPidFile(s.o.pidFile())
+		if rerr != nil {
+			return nil, rerr
+		}
+		if !ok {
+			continue // it went away between the two calls: try again
+		}
+		if identAlive(st.Supervisor, st.SupervisorStart) {
+			return nil, fmt.Errorf("a local stack is already running (robotelos dev up, pid %d); stop it with robotelos dev down", st.Supervisor)
+		}
+		if stopped == nil || !reflect.DeepEqual(st, *stopped) {
+			return &st, nil
+		}
+		if err := s.removeStale(st); err != nil {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("another robotelos dev up is starting: %w", os.ErrExist)
+}
+
+// removeStale removes the stale file, but only if it still has the stale content. The caller holds the run lock: every claimer and dev down
+// creates, removes or replaces the file only under it, so what is read here is what is removed. Once a file is there, the exclusive create
+// (createPidFile, the second guard) cannot replace it either.
 func (s *supervisor) removeStale(stale pidState) error {
-	path := s.o.pidFile()
-	aside := fmt.Sprintf("%s.stale-%d", path, os.Getpid())
-	// Not retried: a sharing error here means somebody has the file open, so it may be a live claim; moving it aside anyway would open a
-	// window in which it is missing and a second dev up could take the name. Failing is the safe answer.
-	if err := os.Rename(path, aside); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("move the stale pid file aside: %w", err)
+	got, ok, err := readPidFile(s.o.pidFile())
+	if err != nil {
+		return err
 	}
-	got, ok, err := readPidFile(aside)
-	if err == nil && ok && reflect.DeepEqual(got, stale) {
-		if err := removeFile(aside); err != nil {
-			return fmt.Errorf("remove the stale pid file: %w", err)
-		}
-		return nil
+	if !ok || !reflect.DeepEqual(got, stale) {
+		return nil // gone or replaced: not ours to remove
 	}
-	// It was another dev up's new file: give it back.
-	if lerr := retryFS(func() error { return linkFile(aside, path) }); lerr != nil {
-		_ = removeFile(aside)
-		return fmt.Errorf("another robotelos dev up is starting: %w", lerr)
+	if err := removeFile(s.o.pidFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the stale pid file: %w", err)
 	}
-	_ = removeFile(aside)
 	return nil
 }
 
+// update and release take no run lock: the pid file that names this claim is written and removed only by this live supervisor. A claimer
+// or dev down touches the file only when its supervisor is gone, and then it is not this one.
+//
 // update writes the children into the file, but only while the file still names this claim: no blind overwrite.
 func (s *supervisor) update(children []childPid) error {
 	st, ok, err := readPidFile(s.o.pidFile())
@@ -677,6 +697,25 @@ func (s *supervisor) run(ctx context.Context, specs []Spec) (err error) {
 	}
 }
 
+// removeStalePidFile removes the pid file of a supervisor that is gone, under the run lock and only while it still names st: a new dev up
+// may have taken the name since dev down read it, and its file must stay.
+func removeStalePidFile(ctx context.Context, o Options, st pidState) error {
+	beforeDownRemove()
+	lock, err := lockRun(ctx, o, "a robotelos dev command is busy with the run directory")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Release() }()
+	cur, ok, err := readPidFile(o.pidFile())
+	if err != nil || !ok || !sameClaim(cur, st) {
+		return nil //nolint:nilerr // unreadable or replaced: not the file dev down read, so it stays
+	}
+	if err := removeFile(o.pidFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the pid file: %w", err)
+	}
+	return nil
+}
+
 // stopFromPidFile is dev down for the processes. With a live supervisor it writes the stop marker that names it and waits until the supervisor
 // has released the file (or died). It never removes the file of a live supervisor: only when the wait ran out it says so, kills the supervisor
 // by its checked identity and removes the file after the process is gone.
@@ -719,13 +758,48 @@ func stopFromPidFile(ctx context.Context, o Options, stdout io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "stopped %s (pid %d)\n", c.Name, c.PID)
 	}
 	// The supervisor is gone now. Its own release has removed the file; if it could not, remove it, but only the file that was ours to read.
-	if cur, ok, err := readPidFile(o.pidFile()); err == nil && ok && sameClaim(cur, st) {
-		if err := removeFile(o.pidFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove the pid file: %w", err)
-		}
+	if err := removeStalePidFile(ctx, o, st); err != nil {
+		return err
 	}
 	if stopNames(o.stopFile(), st) == markerOurs { // an unreadable marker stays
 		_ = removeFile(o.stopFile())
 	}
 	return nil
+}
+
+// beforeDownRemove is a test seam: it runs between dev down's last look at a stale pid file and its removal, where a new dev up may take over.
+var beforeDownRemove = func() {}
+
+// runLockWait is how long a dev up or dev down waits for the run lock. The lock is held for a few file operations only (never while
+// children are stopped), so a holder that does not let go in this time has hung.
+var runLockWait = 10 * time.Second
+
+const runLockPoll = 10 * time.Millisecond
+
+// lockRun takes the run lock, <run dir>/dev.lock, which guards every removal of a stale pid file. The file is never deleted (deleting it
+// would let two holders lock two different files). Each call opens its own handle, so holders in one process exclude each other too, and
+// the kernel releases the lock when a holder dies. timeoutMsg is the error text when the lock stays taken.
+func lockRun(ctx context.Context, o Options, timeoutMsg string) (*filelock.Lock, error) {
+	if err := os.MkdirAll(o.runDir(), 0o700); err != nil {
+		return nil, fmt.Errorf("create the run directory: %w", err)
+	}
+	path := filepath.Join(o.runDir(), "dev.lock")
+	deadline := time.Now().Add(runLockWait)
+	for {
+		l, err := filelock.Try(path)
+		if err == nil {
+			return l, nil
+		}
+		if !errors.Is(err, filelock.ErrHeld) {
+			return nil, fmt.Errorf("take the run lock: %w", err)
+		}
+		if !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("%s: %w", timeoutMsg, err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the run lock: %w", ctx.Err())
+		case <-time.After(runLockPoll):
+		}
+	}
 }

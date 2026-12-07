@@ -229,3 +229,30 @@ func TestWatchStopTreatsAnUnreadableMarkerAsNotYetAndKeepsWatching(t *testing.T)
 		t.Fatal("stopSeen must be set")
 	}
 }
+
+// A new dev up takes the name between dev down's look at the stale pid file and its delete: the new file must survive.
+func TestDownKeepsTheNewFileOfAClaimerThatReplacedTheStaleOne(t *testing.T) {
+	o := testOptions(t, t.TempDir()).withDefaults()
+	if err := writePidFile(o.pidFile(), pidState{Supervisor: 2147483000, Claim: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := pidState{Supervisor: os.Getpid(), Claim: "fresh"}
+	old := beforeDownRemove
+	t.Cleanup(func() { beforeDownRemove = old })
+	beforeDownRemove = func() {
+		beforeDownRemove = func() {}
+		if err := os.Remove(o.pidFile()); err != nil {
+			t.Error(err)
+		}
+		if err := createPidFile(o.pidFile(), fresh); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := stopFromPidFile(context.Background(), o, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := readPidFile(o.pidFile())
+	if err != nil || !ok || got.Claim != "fresh" {
+		t.Fatalf("the new claim's file must survive: %+v ok=%v err=%v", got, ok, err)
+	}
+}

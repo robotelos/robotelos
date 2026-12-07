@@ -135,6 +135,7 @@ components:
       - runtime/internal/personas
       - runtime/internal/simuser
       - runtime/internal/trials
+      - runtime/internal/filelock
       - runtime/internal/reportstore
       - runtime/internal/capabilities/sandbox
       - runtime/cmd/robotelos
