@@ -2644,6 +2644,8 @@ export interface components {
             slug?: string;
             /** @description owner_email is the email of an existing user, who becomes the primary owner. */
             ownerEmail?: string;
+            /** @description kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0038 point 8). */
+            kind?: string;
         };
         v1CurrentUser: {
             userId?: string;

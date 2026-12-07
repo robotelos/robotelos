@@ -113,6 +113,25 @@ func TestAdministratorsListAndReadAccountsAcrossTenants(t *testing.T) {
 	}
 }
 
+func TestAdministratorsChooseTheKindOfATeamAccount(t *testing.T) {
+	env := platformtest.New(t)
+	svc := platformadmin.New(env.Control, func(id string) bool { return id == adminID })
+	owner := env.NewAccount()
+	for _, tc := range []struct{ kind, want string }{{"", "members"}, {"members", "members"}, {"customers", "customers"}} {
+		slug := "kind-" + tc.want + "-" + owner.ID[:6] + tc.kind
+		created, err := svc.CreateTeamAccount(env.Ctx(), adminID, platformadmin.NewTeamAccount{Name: "K", Slug: slug, OwnerEmail: owner.Owner.Email, Kind: tc.kind})
+		if err != nil {
+			t.Fatalf("kind %q: %v", tc.kind, err)
+		}
+		if env.Count(`SELECT count(*) FROM accounts WHERE id = $1 AND kind = $2`, created.ID, tc.want) != 1 {
+			t.Fatalf("kind %q: the account is not stored as %q", tc.kind, tc.want)
+		}
+	}
+	if _, err := svc.CreateTeamAccount(env.Ctx(), adminID, platformadmin.NewTeamAccount{Name: "K", Slug: "kind-bad-" + owner.ID[:6], OwnerEmail: owner.Owner.Email, Kind: "audience"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("an unknown kind: %v, want invalid", err)
+	}
+}
+
 func TestAdministratorsCreateTeamAccountsAndInviteMembers(t *testing.T) {
 	env := platformtest.New(t)
 	svc := platformadmin.New(env.Control, func(id string) bool { return id == adminID })
