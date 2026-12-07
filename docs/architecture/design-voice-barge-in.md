@@ -243,7 +243,8 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 
 | Task | Content | Blocked by |
 |---|---|---|
-| A1 | Protocol: event, command, server checks; all four transports and PostgreSQL | proposal change |
+| A1a | Protocol: event, command, server checks, memory and PostgreSQL stores, schema (built) | proposal change |
+| A1b | Protocol: fault-injection scenarios and conformance over the four transports | A1a |
 | A2 | Client: `client.Project` shows `interrupted`, `playedMs`, `heardText`; `Conversation.MarkHeard` | A1 |
 | A3 | Voice: playout reports played and total audio per message; the heard-text estimator waits for question 1 of ADR 0038 | none for played and total |
 | A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question) | A1, A2, A3 |
