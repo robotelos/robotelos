@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/secretrevoke"
 )
 
 // A revocation that lands before its version: the version is refused at Put, and nothing is stored.
@@ -191,6 +194,45 @@ func TestRevokeForAnotherAccountIsRefusedByRowLevelSecurity(t *testing.T) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
 		t.Fatalf("want SQLSTATE 42501, got %v", err)
+	}
+}
+
+// A Revoke whose commit is not answered is ErrOutcomeUnknown (the store's and secretrevoke's sentinel are one), and the caller's
+// retry of the same call is success and leaves exactly one revocation, which closes the version.
+func TestRevokeSaysUnknownWhenTheCommitIsNotAnsweredAndARetryIsSafe(t *testing.T) {
+	f := newFixture(t)
+	b := testBinding()
+	if err := f.put.Put(context.Background(), b, testValue); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := f.revoker.Config()
+	cfg.ConnConfig.Tracer = cancelAfterInsert{cancel}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s, err := NewStore(pool, f.kp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Revoke(ctx, b.AccountID, b.Environment, b.SecretID, b.VersionID)
+	if !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, secretrevoke.ErrOutcomeUnknown) {
+		t.Fatalf("want ErrOutcomeUnknown, got %v", err)
+	}
+	for range 2 {
+		if err := f.rev.Revoke(context.Background(), b.AccountID, b.Environment, b.SecretID, b.VersionID); err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+	}
+	var n int
+	if err := f.admin.QueryRow(context.Background(), `SELECT count(*) FROM fleet_secret_revocations`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rows=%d err=%v", n, err)
+	}
+	if _, err := f.read.Open(context.Background(), b); !errors.Is(err, ErrRevoked) {
+		t.Fatalf("want ErrRevoked, got %v", err)
 	}
 }
 
