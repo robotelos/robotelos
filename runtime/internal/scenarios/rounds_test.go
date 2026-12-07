@@ -75,8 +75,8 @@ func (w *world) roundReports() int {
 func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T) {
 	type value struct{ field, value, message string }
 	inOrder := []value{
+		{"party_size", "4", "four people"},
 		{"table.date", "2030-06-14", "the table on the 14th"},
-		{"table.party_size", "4", "four people"},
 		{"table.time", "19:00", "the table at 19:00"},
 		{"taxi.date", "2030-06-14", "the taxi on the 14th"},
 		{"taxi.time", "18:30", "the taxi at 18:30"},
@@ -93,7 +93,7 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 			w.interp.On(request, InterpretWork)
 			t.Cleanup(func() {
 				if t.Failed() {
-					t.Logf("state: %s asked: %v", w.liveState(), w.askedFacts())
+				t.Logf("state: %s asked: %v interpreter calls: %d open: %v", w.liveState(), w.askedFacts(), w.interp.Calls(), w.interp.OpenInputs())
 				}
 			})
 			last := map[string]int{}
@@ -117,15 +117,18 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 			}
 			for i, v := range order {
 				step := strings.Split(v.field, ".")[0]
+				if step == "party_size" {
+					step = "table"
+				}
+				versionBefore := w.count(`SELECT coalesce(max(version), 0) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND task_key = $1`, step)
 				c.send(v.message)
+				w.eventually("the answer to be recorded", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND task_key = $1 AND (status <> 'OPEN' OR version > $2)`, step, versionBefore) == 1
+				})
 				if name == "in_order" && i == 4 {
 					// The first round is answered: the second is told as soon as the tree reaches the steps that wait (it holds every step while one lacks values).
 					w.approveUntil("the second round to be told", func() bool { return w.roundReports() == 1 })
 				}
-				w.eventually("the reminder question to be told", func() bool {
-					facts := w.askedFacts()
-					return len(facts) >= 2 && slices.Equal(fieldsOf(facts[len(facts)-1]), []string{"text"})
-				})
 				if i < last[step] && w.stepOps(step) != 0 {
 					t.Fatalf("%s was sent after %d of 7 values, before its own last value", step, i+1)
 				}
