@@ -49,6 +49,8 @@ func (s *Server) raiseChoice(tx store.Tx, t *store.Turn, spec AgentSpec, turn pr
 	if err != nil {
 		return err
 	}
+	// A backstop: the turn passed to commitTurn is never silent and has parts, so an empty
+	// id cannot happen today. It stops an obligation that names nothing if that changes.
 	if questionID == "" {
 		return errors.New("choice: the question was not written, so the choice has no question to name")
 	}
