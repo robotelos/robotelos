@@ -207,3 +207,10 @@
     &.is-current { color: #fff; background: rgba(129, 140, 248, 0.28); font-weight: 600; } }
 }
 @media (max-width: 991.98px) { .lang-switch__btn { height: 34px; padding: 0 8px; } .lang-switch__code { display: none; } }
+
+// Notice on English-only pages for readers who came from a translated page (assets/js/lang-notice.js).
+.lang-notice { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: #1b2142; border-bottom: 1px solid rgba(165, 180, 252, 0.28); color: #e6e9f5; font-size: 14px;
+  p { margin: 0; text-align: center; }
+  a { color: #a5b4fc; font-weight: 600; white-space: nowrap; }
+}
+.lang-notice__close { border: 0; background: transparent; color: #aab4cf; font-size: 20px; line-height: 1; padding: 2px 8px; cursor: pointer; &:hover { color: #fff; } }
