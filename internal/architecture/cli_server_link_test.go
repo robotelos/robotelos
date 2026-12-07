@@ -33,7 +33,7 @@ var cliServerPackages = []string{
 
 // forbiddenInCLI are the server trees the CLI must end up without. Gateway, dataplane, persistence, migrate and the control plane
 // server run as released binaries that dev up supervises. (devstack no longer links any of them: it only starts processes.)
-var forbiddenInCLI = []string{"gateway", "dataplane", "persistence", "controlplane", "migrate", "engine"}
+var forbiddenInCLI = []string{"dataplane", "persistence", "controlplane", "migrate"} // dataplane covers the gateway and the engine
 
 func TestTheReleaseCLILinksOnlyTheKnownRemainingServerPackages(t *testing.T) {
 	root := repoRoot(t)
