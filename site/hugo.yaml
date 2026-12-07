@@ -4,7 +4,30 @@
 # Documentation site for Robotelos, built with Hugo and the Docsy theme. Pages are
 # Markdown under content/docs/. See README.md for building and writing pages.
 baseURL: 'https://robotelos.dev/'
-locale: 'en-US'
+defaultContentLanguage: en
+defaultContentLanguageInSubdir: false
+
+# Four languages. English is the source. A page that has no translation is not generated in the other
+# languages; links from a translated page to an untranslated one go to the English page (see
+# layouts/_partials/lang-url.html). Translated pages are `name.<lang>.md` next to the English file; translated
+# data files live in data/<lang>/ and replace the English file of the same name (layouts/_partials/site-data.html).
+languages:
+  en:
+    label: 'English'
+    locale: 'en-US'
+    weight: 1
+  de:
+    label: 'Deutsch'
+    locale: 'de-DE'
+    weight: 2
+  zh:
+    label: '简体中文'
+    locale: 'zh-Hans-CN'
+    weight: 3
+  ja:
+    label: '日本語'
+    locale: 'ja-JP'
+    weight: 4
 title: 'Robotelos'
 
 enableRobotsTXT: true

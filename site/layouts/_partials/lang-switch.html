@@ -1,0 +1,27 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Language menu. Each entry links to the same page in that language when it exists, else to the home page of
+     that language. Not shown when the site has one language. */ -}}
+{{- $p := . -}}
+{{- if gt (len site.Sites) 1 -}}
+<li class="nav-item dropdown robotelos-navbar__dropdown robotelos-navbar__lang">
+  <a class="nav-link dropdown-toggle robotelos-nav-link" href="#" role="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-label="{{ i18n "language" }}">
+    <span lang="{{ site.Language.Lang }}">{{ site.Language.Label }}</span>
+  </a>
+  <ul class="dropdown-menu dropdown-menu-dark robotelos-dropdown robotelos-dropdown--lang">
+    {{- range site.Sites -}}
+    {{- $s := . -}}
+    {{- $href := $s.Home.RelPermalink -}}
+    {{- range $p.AllTranslations }}{{ if eq .Language.Lang $s.Language.Lang }}{{ $href = .RelPermalink }}{{ end }}{{ end -}}
+    <li>
+      <a class="dropdown-item robotelos-dropdown__item{{ if eq $s.Language.Lang site.Language.Lang }} is-current{{ end }}" href="{{ $href }}" hreflang="{{ $s.Language.Lang }}" lang="{{ $s.Language.Lang }}"
+         {{- if eq $s.Language.Lang site.Language.Lang }} aria-current="true"{{ end }}>
+        <span class="robotelos-dropdown__title">{{ $s.Language.Label }}</span>
+      </a>
+    </li>
+    {{- end -}}
+  </ul>
+</li>
+{{- end -}}

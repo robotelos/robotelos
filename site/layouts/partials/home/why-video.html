@@ -3,8 +3,8 @@ SPDX-License-Identifier: Apache-2.0
 
 Scroll-expanding video band. The section is tall, the stage is sticky, and home-scroll.js writes the
 scroll progress to --p (0 to 1). The player grows from a thumbnail in the headline to full screen.
-Input: site.Data.home.why.video. Without JS or with reduced motion the player simply sits below the headline. */ -}}
-{{- $v := site.Data.home.why.video -}}
+Input: (partial "site-data.html" "home").why.video. Without JS or with reduced motion the player simply sits below the headline. */ -}}
+{{- $v := (partial "site-data.html" "home").why.video -}}
 {{- with $v }}
 <section class="why-video" id="why-video" aria-labelledby="why-video-title" data-why-video>
   <div class="why-video__stage">

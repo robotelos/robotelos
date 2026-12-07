@@ -82,7 +82,7 @@
         <p>{{ $p.architecture.text }}</p>
         <p class="solution-arch__links">
           {{- range $i, $l := $p.architecture.links -}}
-          {{- if $i }} · {{ end -}}<a href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+          {{- if $i }} · {{ end -}}<a href="{{ partial "lang-url.html" $l.url }}">{{ $l.label }}</a>
           {{- end -}}
         </p>
       </div>
@@ -94,8 +94,8 @@
       <h2>Next step</h2>
       <p class="band__lead band__lead--center">{{ $p.next.text }}</p>
       <div class="hero__cta hero__cta--center">
-        <a class="btn btn--primary" href="{{ $p.next.url | relURL }}">{{ $p.next.label }}</a>
-        <a class="btn" href="{{ "solutions/" | relURL }}">All solutions</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" $p.next.url }}">{{ $p.next.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" "solutions/" }}">All solutions</a>
       </div>
       {{- with $p.related }}
       <p class="solution-related">Related:

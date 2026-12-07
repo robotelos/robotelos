@@ -12,12 +12,12 @@
           <p>Source code, issues and pull requests. Star the repository to follow along.</p>
           <span class="pillar__more">Open the repository →</span>
         </a>
-        <a class="pillar" href="{{ "docs/project/contributing/" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "docs/project/contributing/" }}">
           <h3>Contributing</h3>
           <p>How to set up, which checks to run with <code>make check</code>, and what a reviewer looks for.</p>
           <span class="pillar__more">Read the guide →</span>
         </a>
-        <a class="pillar" href="{{ "docs/project/roadmap/" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "docs/project/roadmap/" }}">
           <h3>Roadmap</h3>
           <p>Goals and tasks, more kinds of approval, real-time media, agents in more places.</p>
           <span class="pillar__more">See what is next →</span>
@@ -38,7 +38,7 @@
         <h2>Open source at the core</h2>
         <p class="band__lead">The infrastructure behind AI agents should be open, extensible and accessible to everyone. Run Robotelos on your own infrastructure under Apache-2.0, read every design decision in the repository, and help shape where it goes next.</p>
         <ul class="tick-list">
-          <li><strong>Architecture in the open.</strong> More than 30 architecture decision records, each with its status and what is implemented. <a href="{{ "docs/project/vision/" | relURL }}">Vision and decisions</a></li>
+          <li><strong>Architecture in the open.</strong> More than 30 architecture decision records, each with its status and what is implemented. <a href="{{ partial "lang-url.html" "docs/project/vision/" }}">Vision and decisions</a></li>
           <li><strong>Contribute with confidence.</strong> One local gate, <code>make check</code>, runs the code generation checks, the build, coverage floors, vet and lint.</li>
         </ul>
       </div>
@@ -52,7 +52,7 @@
         <p class="section-kicker">Engineering blog</p>
         <h2>Why Robotelos exists</h2>
         <p class="band__lead">Robots and game characters have long pursued goals while the world changes around them. What carries over to AI agents, and what a real service still has to add.</p>
-        <p><a class="btn btn--primary" href="{{ "blog/outlive-the-process/" | relURL }}">Read the article</a> <a class="btn" href="{{ "blog/" | relURL }}">All articles</a></p>
+        <p><a class="btn btn--primary" href="{{ partial "lang-url.html" "blog/outlive-the-process/" }}">Read the article</a> <a class="btn" href="{{ partial "lang-url.html" "blog/" }}">All articles</a></p>
       </div>
       <figure class="feature-row__media dd-frame">
         {{ partial "design-system/illustration.html" (dict "name" "durable-execution" "variant" "dark" "alt" "A worker fails and a replacement resumes the recorded work") }}
@@ -68,7 +68,7 @@
         <li><strong>Maintainers.</strong> Robert Winkler leads the project. New maintainers join after sustained contributions, with the agreement of the current maintainers. <a href="{{ $repo }}/blob/main/MAINTAINERS.md" rel="noopener">MAINTAINERS.md</a></li>
         <li><strong>Decisions in writing.</strong> Every significant design choice is an architecture decision record in the repository, with its status and how much of it is implemented.</li>
         <li><strong>Code of conduct.</strong> Everyone who takes part agrees to it. <a href="{{ $repo }}/blob/main/CODE_OF_CONDUCT.md" rel="noopener">CODE_OF_CONDUCT.md</a></li>
-        <li><strong>License.</strong> Apache-2.0 for the whole repository, with permissive dependencies only. <a href="{{ "docs/project/license/" | relURL }}">License</a></li>
+        <li><strong>License.</strong> Apache-2.0 for the whole repository, with permissive dependencies only. <a href="{{ partial "lang-url.html" "docs/project/license/" }}">License</a></li>
         <li><strong>Security.</strong> Please report vulnerabilities to the maintainers privately, not in a public issue.</li>
       </ul>
       <p>Robotelos aims for vendor-neutral governance and close collaboration with the cloud-native ecosystem as the community grows.</p>
@@ -80,7 +80,7 @@
       <p class="section-kicker">Releases</p>
       <h2>Versions and changes</h2>
       <p class="band__lead">Robotelos has not published a tagged release yet. Watch the repository to hear about the first one. Until then, protocol changes are recorded in the specification changelog.</p>
-      <p><a class="btn" href="{{ "docs/specification/changelog/" | relURL }}">Protocol changelog</a> <a class="btn btn--ghost" href="{{ "docs/overview/status/" | relURL }}">What you can do today</a></p>
+      <p><a class="btn" href="{{ partial "lang-url.html" "docs/specification/changelog/" }}">Protocol changelog</a> <a class="btn btn--ghost" href="{{ partial "lang-url.html" "docs/overview/status/" }}">What you can do today</a></p>
     </div>
   </section>
 
@@ -90,7 +90,7 @@
       <p class="band__lead band__lead--center">Run Robotelos locally, pick something that bothered you, and send a fix.</p>
       <div class="hero__cta hero__cta--center">
         <a class="btn btn--primary" href="{{ $repo }}" rel="noopener">Join on GitHub</a>
-        <a class="btn" href="{{ "docs/getting-started/quickstart/" | relURL }}">Run it locally</a>
+        <a class="btn" href="{{ partial "lang-url.html" "docs/getting-started/quickstart/" }}">Run it locally</a>
       </div>
     </div>
   </section>

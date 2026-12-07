@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Short interface strings used by templates ({{ i18n "key" }}). Long page copy lives in data/ and content/.
+# English is the source. Add a key here first, then to de.yaml, zh.yaml and ja.yaml.
+language: "Language"
+menu: "Menu"
+site: "Site"

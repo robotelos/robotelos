@@ -6,12 +6,12 @@ Shown under the title of a documentation page that sets maturity: KEY in its fro
 KEY is an entry of data/maturity.yaml, the same source as the badges on the marketing pages.
 */ -}}
 {{- with .Params.maturity }}
-{{- $item := index site.Data.maturity.items . -}}
+{{- $item := index (partial "site-data.html" "maturity").items . -}}
 {{- if not $item -}}{{- errorf "docs: unknown maturity key %q in %s" . $.File.Path -}}{{- end }}
-{{- $level := index site.Data.maturity.levels $item.level }}
+{{- $level := index (partial "site-data.html" "maturity").levels $item.level }}
 <p class="page-maturity page-maturity--{{ $item.level }}">
   <span class="page-maturity__badge">{{ $level.label }}</span>
-  <span class="page-maturity__note">{{ $item.note }} <a href="{{ "docs/overview/status/" | relURL }}">What works today</a></span>
+  <span class="page-maturity__note">{{ $item.note }} <a href="{{ partial "lang-url.html" "docs/overview/status/" }}">What works today</a></span>
 </p>
 {{- end }}
 {{- if and .IsPage (eq .Section "docs") }}

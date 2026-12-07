@@ -1,5 +1,5 @@
 {{- /* Platform page. Copy: data/platform.yaml. */ -}}
-{{- $d := site.Data.platform -}}
+{{- $d := (partial "site-data.html" "platform") -}}
 
 <section class="band band--paper" id="overview">
   <div class="band__inner">
@@ -31,13 +31,13 @@
       <p class="fineprint">{{ $s.caveat }}</p>
       <p class="maturity-row">
         {{- range $s.maturity -}}
-        {{- $item := index site.Data.maturity.items . -}}
+        {{- $item := index (partial "site-data.html" "maturity").items . -}}
         <span class="maturity-row__item">{{ $item.name }} {{ partial "marketing/maturity.html" . }}</span>
         {{- end -}}
       </p>
       <p>
         {{- range $j, $l := $s.links -}}
-        {{- if $j }} · {{ end -}}<a href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+        {{- if $j }} · {{ end -}}<a href="{{ partial "lang-url.html" $l.url }}">{{ $l.label }}</a>
         {{- end -}}
       </p>
     </div>
@@ -63,9 +63,9 @@
     </div>
     <p class="band__lead band__lead--center">{{ $d.architecture.ownership }}</p>
     <p class="band__more band__more--center">
-      <a class="btn btn--primary" href="{{ $d.architecture.cta.url | relURL }}">{{ $d.architecture.cta.label }}</a>
-      <a class="btn" href="{{ "docs/deploy/" | relURL }}">Deployment guides</a>
-      <a class="btn btn--ghost" href="{{ "tour/" | relURL }}">Interactive tour</a>
+      <a class="btn btn--primary" href="{{ partial "lang-url.html" $d.architecture.cta.url }}">{{ $d.architecture.cta.label }}</a>
+      <a class="btn" href="{{ partial "lang-url.html" "docs/deploy/" }}">Deployment guides</a>
+      <a class="btn btn--ghost" href="{{ partial "lang-url.html" "tour/" }}">Interactive tour</a>
     </p>
   </div>
 </section>
@@ -81,6 +81,6 @@
       {{ partial "marketing/robotelos-gopher.html" (dict "pose" "checklist" "class" "gopher--section" "alt" "") }}
     </div>
     {{ partial "marketing/maturity-table.html" }}
-    <p class="band__more band__more--center"><a href="{{ "docs/overview/status/" | relURL }}">What you can do today</a> · <a href="{{ "docs/project/roadmap/" | relURL }}">Roadmap</a></p>
+    <p class="band__more band__more--center"><a href="{{ partial "lang-url.html" "docs/overview/status/" }}">What you can do today</a> · <a href="{{ partial "lang-url.html" "docs/project/roadmap/" }}">Roadmap</a></p>
   </div>
 </section>

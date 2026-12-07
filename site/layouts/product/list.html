@@ -6,7 +6,7 @@
       <p class="section-kicker eyebrow eyebrow--prompt">Products</p>
       <h1>Build and run durable agents your way</h1>
       <p class="marketing-hero__lead">One control plane. Work with it from the browser, the terminal, your IDE, a protocol client or your operations tooling.</p>
-      <div class="hero__cta"><a class="btn btn--primary" href="{{ "tour/" | relURL }}">Take a tour</a></div>
+      <div class="hero__cta"><a class="btn btn--primary" href="{{ partial "lang-url.html" "tour/" }}">Take a tour</a></div>
       </div>
       {{ partial "marketing/robotelos-gopher.html" (dict "pose" "boxes" "class" "gopher--hero" "eager" true) }}
     </div>
@@ -29,7 +29,7 @@
     <div class="band__inner">
       <h2>How the pieces fit together</h2>
       <p class="band__lead">Control API for catalog and policy. Gateway for conversations and approvals. Engine for durable progression.</p>
-      <p class="band__more"><a href="{{ "docs/concepts/architecture/" | relURL }}">Architecture →</a> · <a href="{{ "docs/overview/surfaces/" | relURL }}">Product map (docs) →</a></p>
+      <p class="band__more"><a href="{{ partial "lang-url.html" "docs/concepts/architecture/" }}">Architecture →</a> · <a href="{{ partial "lang-url.html" "docs/overview/surfaces/" }}">Product map (docs) →</a></p>
     </div>
   </section>
 </div>

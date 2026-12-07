@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+language: "语言"
+menu: "菜单"
+site: "网站"

@@ -9,7 +9,7 @@ entries grouped by level.
 {{- if not $keys -}}
   {{- $keys = slice -}}
   {{- range $lvl := slice "available" "experimental" "planned" -}}
-    {{- range $k, $v := site.Data.maturity.items -}}
+    {{- range $k, $v := (partial "site-data.html" "maturity").items -}}
       {{- if eq $v.level $lvl -}}{{- $keys = $keys | append $k -}}{{- end -}}
     {{- end -}}
   {{- end -}}
@@ -19,7 +19,7 @@ entries grouped by level.
     <thead><tr><th scope="col">Capability</th><th scope="col">Status</th><th scope="col">What it means today</th></tr></thead>
     <tbody>
       {{- range $keys -}}
-      {{- $item := index site.Data.maturity.items . -}}
+      {{- $item := index (partial "site-data.html" "maturity").items . -}}
       <tr>
         <th scope="row">{{ $item.name }}</th>
         <td>{{ partial "marketing/maturity.html" . }}</td>

@@ -1,5 +1,5 @@
 {{- /* Homepage. Copy: data/home.yaml. Maturity: data/maturity.yaml. */ -}}
-{{- $h := site.Data.home -}}
+{{- $h := (partial "site-data.html" "home") -}}
 {{- $repo := site.Params.github_repo -}}
 
 <section class="band band--hero-midnight hero hero--premium" id="top">
@@ -9,11 +9,11 @@
       <h1>{{ $h.hero.title_lead }} <span class="accent accent--periwinkle">{{ $h.hero.title_accent }}</span></h1>
       <p class="hero__lead">{{ $h.hero.lead }}</p>
       <div class="hero__cta">
-        <a class="btn btn--primary" href="{{ $h.hero.primary.url | relURL }}">{{ $h.hero.primary.label }}</a>
-        <a class="btn" href="{{ $h.hero.secondary.url | relURL }}">{{ $h.hero.secondary.label }}</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.hero.primary.url }}">{{ $h.hero.primary.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" $h.hero.secondary.url }}">{{ $h.hero.secondary.label }}</a>
         <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">GitHub</a>
       </div>
-      <p class="hero__trust"><span class="hero__status">{{ $h.hero.status }}</span> {{ $h.hero.note }} <a href="{{ $h.hero.note_link.url | relURL }}">{{ $h.hero.note_link.label }} →</a></p>
+      <p class="hero__trust"><span class="hero__status">{{ $h.hero.status }}</span> {{ $h.hero.note }} <a href="{{ partial "lang-url.html" $h.hero.note_link.url }}">{{ $h.hero.note_link.label }} →</a></p>
       {{- with $h.hero.name_note }}
       <p class="hero__name"><strong>{{ .term }}</strong> = {{ .text }}</p>
       {{- end }}
@@ -30,7 +30,7 @@
     <ul class="persona-strip">
       {{- range $h.personas.items }}
       <li>
-        <a class="persona-strip__item" href="{{ .cta.url | relURL }}">
+        <a class="persona-strip__item" href="{{ partial "lang-url.html" (.cta.url) }}">
           <span class="persona-strip__who">{{ .who }}</span>
           <span class="persona-strip__q">{{ .question }}</span>
           <span class="persona-strip__cta">{{ .cta.label }} →</span>
@@ -53,7 +53,7 @@
       {{- range $h.why.paragraphs }}
       <p class="band__lead band__lead--ink">{{ . }}</p>
       {{- end }}
-      <p><a href="{{ $h.why.story_link.url | relURL }}">{{ $h.why.story_link.label }} →</a></p>
+      <p><a href="{{ partial "lang-url.html" $h.why.story_link.url }}">{{ $h.why.story_link.label }} →</a></p>
     </div>
     <figure class="feature-row__media feature-row__media--venn">
       {{ partial "diagrams/venn-robotelos.html" . }}
@@ -112,7 +112,7 @@
     <p class="layers__status">{{ partial "marketing/maturity.html" $t.maturity }} {{ $t.status }}</p>
     <p class="band__more band__more--center">
       {{- range $j, $l := $t.links }}
-      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ partial "lang-url.html" $l.url }}">{{ $l.label }}</a>
       {{- end }}
     </p>
   </div>
@@ -132,7 +132,7 @@
           <p class="activity-detail__kicker">{{ printf "%02d" (add $i 1) }} · {{ $a.verb }}</p>
           <h3>{{ $a.title }}</h3>
           <p>{{ $a.text }}</p>
-          {{- with $a.url }}<a class="btn btn--primary" href="{{ . | relURL }}">Learn more about {{ $a.verb }} →</a>{{ end }}
+          {{- with $a.url }}<a class="btn btn--primary" href="{{ partial "lang-url.html" . }}">Learn more about {{ $a.verb }} →</a>{{ end }}
         </div>
         {{- with $a.visual }}
         <div class="activity-detail__visual" role="img" aria-label="Illustration: {{ .label }}">
@@ -281,7 +281,7 @@
 
     <p class="band__more band__more--center">
       {{- range $j, $l := $d.links }}
-      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+      <a class="btn{{ if eq $j 0 }} btn--primary{{ end }}" href="{{ partial "lang-url.html" $l.url }}">{{ $l.label }}</a>
       {{- end }}
     </p>
   </div>
@@ -299,8 +299,8 @@
       <p class="fineprint">{{ $.RenderString $h.developers.note }}</p>
     </div>
     <p class="band__more band__more--center">
-      <a class="btn btn--primary" href="{{ $h.developers.cta.url | relURL }}">{{ $h.developers.cta.label }}</a>
-      <a class="btn" href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent</a>
+      <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.developers.cta.url }}">{{ $h.developers.cta.label }}</a>
+      <a class="btn" href="{{ partial "lang-url.html" "docs/getting-started/create-your-first-agent/" }}">Create your first agent</a>
     </p>
   </div>
 </section>
@@ -311,7 +311,7 @@
     <h2>{{ $h.closing.title }}</h2>
     <p class="band__lead band__lead--center">{{ $h.closing.lead }}</p>
     <div class="hero__cta hero__cta--center">
-      <a class="btn btn--primary" href="{{ $h.closing.cta.url | relURL }}">{{ $h.closing.cta.label }}</a>
+      <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.closing.cta.url }}">{{ $h.closing.cta.label }}</a>
       <a class="btn btn--ghost" href="{{ $repo }}" rel="noopener">View on GitHub</a>
     </div>
   </div>

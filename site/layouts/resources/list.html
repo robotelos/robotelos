@@ -14,7 +14,7 @@
     <div class="band__inner">
       <div class="resource-grid">
         {{- range .Site.Menus.resources -}}
-        {{- $href := .URL | relLangURL -}}
+        {{- $href := partial "lang-url.html" .URL -}}
         {{- $ext := hasPrefix .URL "http" -}}
         <a class="resource-card" href="{{ if $ext }}{{ .URL }}{{ else }}{{ $href }}{{ end }}"
            {{- if $ext }} target="_blank" rel="noopener"{{- end -}}>

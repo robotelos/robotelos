@@ -3,7 +3,7 @@
   <div class="product-subnav__inner">
     {{- $here := .RelPermalink -}}
     {{- range .Site.Menus.products -}}
-    {{- $href := .URL | relLangURL -}}
+    {{- $href := partial "lang-url.html" .URL -}}
     <a class="product-subnav__link{{- if eq $here $href }} is-active{{- end -}}"
        href="{{ $href }}"
        {{- if .Pre }} title="{{ .Pre }}"{{- end -}}>

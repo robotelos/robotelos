@@ -28,8 +28,8 @@
       <p class="section-kicker">For evaluators</p>
       <h2>Your stack. Your rules.</h2>
       <p class="band__lead">Walk the platform in minutes—then send security and platform leads to the same tour instead of a slide deck.</p>
-      <a class="btn btn--primary" href="{{ "tour/" | relURL }}">Take a tour</a>
-      <a class="btn" href="{{ "enterprise/" | relURL }}">Production overview</a>
+      <a class="btn btn--primary" href="{{ partial "lang-url.html" "tour/" }}">Take a tour</a>
+      <a class="btn" href="{{ partial "lang-url.html" "enterprise/" }}">Production overview</a>
     </div>
     <div class="tour-cta__visual">
       {{ partial "diagrams/control-plane-stack.html" . }}
@@ -42,12 +42,12 @@
     <h2>Integrate where your teams already work</h2>
     <p class="band__lead band__lead--center">Console for operators, CLI for pipelines, MCP for IDEs, SDKs for portals, MCoP for agents.</p>
     <div class="integrate-grid">
-      <a class="integrate-card" href="{{ "product/console/" | relURL }}"><strong>Console</strong><span>Operator workspace</span></a>
-      <a class="integrate-card" href="{{ "product/cli/" | relURL }}"><strong>CLI</strong><span>CI &amp; runbooks</span></a>
-      <a class="integrate-card" href="{{ "product/mcp/" | relURL }}"><strong>MCP</strong><span>IDE tools</span></a>
-      <a class="integrate-card" href="{{ "product/gateway/" | relURL }}"><strong>Gateway</strong><span>Protocol clients</span></a>
+      <a class="integrate-card" href="{{ partial "lang-url.html" "product/console/" }}"><strong>Console</strong><span>Operator workspace</span></a>
+      <a class="integrate-card" href="{{ partial "lang-url.html" "product/cli/" }}"><strong>CLI</strong><span>CI &amp; runbooks</span></a>
+      <a class="integrate-card" href="{{ partial "lang-url.html" "product/mcp/" }}"><strong>MCP</strong><span>IDE tools</span></a>
+      <a class="integrate-card" href="{{ partial "lang-url.html" "product/gateway/" }}"><strong>Gateway</strong><span>Protocol clients</span></a>
     </div>
-    <p class="band__more band__more--center"><a href="{{ "product/" | relURL }}">Compare all products →</a></p>
+    <p class="band__more band__more--center"><a href="{{ partial "lang-url.html" "product/" }}">Compare all products →</a></p>
   </div>
 </section>
 
@@ -57,7 +57,7 @@
       <p class="section-kicker">Developers</p>
       <h2>Ship clients without guessing state</h2>
       <p class="band__lead">Ordered frames, explicit approvals, stable identities—documented SDKs and a conformance-minded protocol.</p>
-      <a class="btn" href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent</a>
+      <a class="btn" href="{{ partial "lang-url.html" "docs/getting-started/create-your-first-agent/" }}">Create your first agent</a>
     </div>
     <div class="code-panel code-panel--short" aria-hidden="true">
       <div class="code-panel__bar"><i></i><i></i><i></i><span>connect</span></div>
@@ -76,11 +76,11 @@
     <dl class="faq-list faq-list--tight">
       <div class="faq-item">
         <dt>Is this only documentation?</dt>
-        <dd>No—this site markets the product; <a href="{{ "docs/" | relURL }}">docs</a> are the reference library. Start on the home page, drill into <a href="{{ "product/" | relURL }}">products</a> or <a href="{{ "tour/" | relURL }}">tour</a>.</dd>
+        <dd>No—this site markets the product; <a href="{{ partial "lang-url.html" "docs/" }}">docs</a> are the reference library. Start on the home page, drill into <a href="{{ partial "lang-url.html" "product/" }}">products</a> or <a href="{{ partial "lang-url.html" "tour/" }}">tour</a>.</dd>
       </div>
       <div class="faq-item">
         <dt>Where is the hosted cloud?</dt>
-        <dd>Self-host is the supported path today. <a href="{{ "enterprise/" | relURL }}">Production overview</a> explains governance; hosted tiers are discussed openly in <a href="{{ "community/" | relURL }}">community</a>.</dd>
+        <dd>Self-host is the supported path today. <a href="{{ partial "lang-url.html" "enterprise/" }}">Production overview</a> explains governance; hosted tiers are discussed openly in <a href="{{ partial "lang-url.html" "community/" }}">community</a>.</dd>
       </div>
       <div class="faq-item">
         <dt>How is Robotelos different from coding-agent tools?</dt>

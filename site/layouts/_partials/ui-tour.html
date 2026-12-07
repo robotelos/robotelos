@@ -4,9 +4,9 @@ SPDX-License-Identifier: Apache-2.0
 The console tour: screenshots and two text panels, steps from data/console_tour.yaml. No backend.
 Optional dict keys: end_url and end_label turn the last "Next" into a link. Used by the shortcode and the /tour page.
 */ -}}
-{{- $t := site.Data.console_tour -}}
+{{- $t := (partial "site-data.html" "console_tour") -}}
 {{- $js := resources.Get "js/ui-tour.js" | minify | fingerprint -}}
-<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}"{{ with .end_url }} data-end-url="{{ . | relURL }}"{{ end }}{{ with .end_label }} data-end-label="{{ . }}"{{ end }}>
+<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}"{{ with .end_url }} data-end-url="{{ partial "lang-url.html" . }}"{{ end }}{{ with .end_label }} data-end-label="{{ . }}"{{ end }}>
   {{ range $i, $s := $t.steps }}
   {{- $kind := $s.kind | default "shot" }}
   <figure class="ui-tour__step ui-tour__step--{{ $kind }}"{{ if eq $kind "shot" }} data-box="{{ delimit $s.box "," }}"{{ end }} data-title="{{ $s.title }}">

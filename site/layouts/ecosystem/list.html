@@ -7,7 +7,7 @@
       <span class="home-jump__label">Ecosystem</span>
       <div class="home-jump__inner">
         <a class="home-jump__link" href="#ecosystem-story">Open by design</a>
-        {{- range site.Data.ecosystem.groups }}
+        {{- range (partial "site-data.html" "ecosystem").groups }}
         <a class="home-jump__link" href="#{{ .id }}">{{ .short | default .title }}</a>
         {{- end }}
         <a class="home-jump__link" href="#maturity">Maturity</a>
@@ -21,7 +21,7 @@
         <p class="section-kicker section-kicker--ink">Open by design</p>
         <h2 class="h2--ink">Open interfaces, replaceable parts</h2>
         <p class="band__lead band__lead--ink">Robotelos owns goals, execution and tenant-isolated state. Models, tools, transports and hosts sit at the edge behind small contracts, so each can change without rewriting your agents.</p>
-        <p><a href="{{ "platform/" | relURL }}#architecture">Platform architecture →</a></p>
+        <p><a href="{{ partial "lang-url.html" "platform/" }}#architecture">Platform architecture →</a></p>
       </div>
       <figure class="feature-row__media dd-frame">
         {{ partial "design-system/illustration.html" (dict "name" "story-open-ecosystem" "variant" "dark" "inline" true "class" "ds-illustration ds-illustration--story" "alt" "Models, protocols, tools and hosts connected to Robotelos through open interfaces") }}
@@ -29,7 +29,7 @@
     </div>
   </section>
 
-  {{- range $i, $g := site.Data.ecosystem.groups }}
+  {{- range $i, $g := (partial "site-data.html" "ecosystem").groups }}
   {{- $ink := eq (mod $i 2) 1 }}
   <section class="band{{ if $ink }} band--paper{{ end }} ecosystem-group" id="{{ $g.id }}">
     <div class="band__inner band__inner--mid">
@@ -37,11 +37,11 @@
       <p class="band__lead{{ if $ink }} band__lead--ink{{ end }}">{{ $g.lead }}</p>
       <ul class="ecosystem-list">
         {{- range $g.items }}
-        {{- $item := index site.Data.maturity.items .key }}
+        {{- $item := index (partial "site-data.html" "maturity").items .key }}
         <li><span class="ecosystem-list__name">{{ .name }}</span> {{ partial "marketing/maturity.html" .key }}<span class="ecosystem-list__note">{{ $item.note }}</span></li>
         {{- end }}
       </ul>
-      <p class="fineprint">{{ $g.note }} <a href="{{ $g.link.url | relURL }}">{{ $g.link.label }} →</a></p>
+      <p class="fineprint">{{ $g.note }} <a href="{{ partial "lang-url.html" $g.link.url }}">{{ $g.link.label }} →</a></p>
     </div>
   </section>
   {{- end }}
@@ -53,8 +53,8 @@
       <p class="band__lead band__lead--center"><strong>Available</strong>: ready to use and documented. <strong>Experimental</strong>: works today, with limits. <strong>Planned</strong>: on the roadmap.</p>
       {{ partial "marketing/maturity-table.html" }}
       <p class="band__more band__more--center">
-        <a class="btn btn--primary" href="{{ "docs/specification/" | relURL }}">Read the protocol specification</a>
-        <a class="btn" href="{{ "docs/project/roadmap/" | relURL }}">Roadmap</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" "docs/specification/" }}">Read the protocol specification</a>
+        <a class="btn" href="{{ partial "lang-url.html" "docs/project/roadmap/" }}">Roadmap</a>
       </p>
     </div>
   </section>

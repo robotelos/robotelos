@@ -16,11 +16,11 @@
       {{ partial "marketing/steps.html" (dict "items" $steps "focal" "install" "label" "From laptop to production") }}
       <div class="dev-home-code">
         {{ partial "marketing/dev-snippets.html" "devp" }}
-        <p class="fineprint">Steps one and two run on your laptop. Defining and shipping an agent needs a Robotelos control plane; <a href="{{ "docs/operate/ship-an-agent/" | relURL }}">Ship an agent</a> shows how.</p>
+        <p class="fineprint">Steps one and two run on your laptop. Defining and shipping an agent needs a Robotelos control plane; <a href="{{ partial "lang-url.html" "docs/operate/ship-an-agent/" }}">Ship an agent</a> shows how.</p>
       </div>
       <p class="band__more band__more--center">
-        <a class="btn btn--primary" href="{{ "docs/getting-started/quickstart/" | relURL }}">Follow the Quickstart</a>
-        <a class="btn" href="{{ "docs/troubleshooting/common-problems/" | relURL }}">Troubleshooting</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" "docs/getting-started/quickstart/" }}">Follow the Quickstart</a>
+        <a class="btn" href="{{ partial "lang-url.html" "docs/troubleshooting/common-problems/" }}">Troubleshooting</a>
       </p>
     </div>
   </section>
@@ -33,17 +33,17 @@
         <article class="solution-caps__item">
           <h3><code>robotelos</code> CLI {{ partial "marketing/maturity.html" "local-dev" }}</h3>
           <p>Check your machine, run a local instance, migrate databases, and apply declarative resources with <code>robotelos apply -f</code>.</p>
-          <p><a href="{{ "docs/reference/cli/" | relURL }}">CLI reference →</a></p>
+          <p><a href="{{ partial "lang-url.html" "docs/reference/cli/" }}">CLI reference →</a></p>
         </article>
         <article class="solution-caps__item">
           <h3>MCP server {{ partial "marketing/maturity.html" "mcp-server" }}</h3>
           <p>Manage agents from an MCP-capable IDE or assistant through the same authorized Control API.</p>
-          <p><a href="{{ "product/mcp/" | relURL }}">MCP →</a></p>
+          <p><a href="{{ partial "lang-url.html" "product/mcp/" }}">MCP →</a></p>
         </article>
         <article class="solution-caps__item">
           <h3>TypeScript Control API client {{ partial "marketing/maturity.html" "ts-sdk" }}</h3>
           <p>A generated client of the Control API for portals and tooling.</p>
-          <p><a href="{{ "product/sdk/" | relURL }}">SDK →</a></p>
+          <p><a href="{{ partial "lang-url.html" "product/sdk/" }}">SDK →</a></p>
         </article>
       </div>
     </div>
@@ -54,22 +54,22 @@
       <p class="section-kicker">Examples, reference and guides</p>
       <h2>Go deeper when you are ready</h2>
       <div class="pillars">
-        <a class="pillar" href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "docs/getting-started/create-your-first-agent/" }}">
           <h3>Create your first agent</h3>
           <p>In the web console, with the robotelos command, or by asking Claude through the MCP server.</p>
           <span class="pillar__more">Create an agent →</span>
         </a>
-        <a class="pillar" href="{{ "tour/#tour-console" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "tour/#tour-console" }}">
           <h3>Console tour</h3>
           <p>Click through the console from an empty project to a healthy rollout. Nothing to install.</p>
           <span class="pillar__more">Take the tour →</span>
         </a>
-        <a class="pillar" href="{{ "docs/specification/" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "docs/specification/" }}">
           <h3>API and protocol reference</h3>
           <p>The conversation protocol: messages, transports, delivery, approvals, security and conformance. The Control API and agent API reference.</p>
           <span class="pillar__more">Specification →</span>
         </a>
-        <a class="pillar" href="{{ "docs/deploy/" | relURL }}">
+        <a class="pillar" href="{{ partial "lang-url.html" "docs/deploy/" }}">
           <h3>Deployment guides</h3>
           <p>Run the gateway, operate fleets, ship an agent and release it gradually, observe it with OpenTelemetry.</p>
           <span class="pillar__more">Guides →</span>
@@ -77,10 +77,10 @@
       </div>
       <h2 id="docs-path">A path through the documentation</h2>
       <ol class="docs-path">
-        <li><a href="{{ "docs/getting-started/quickstart/" | relURL }}">Quickstart</a>: run <code>robotelos dev up</code> and chat with the mock agent</li>
-        <li><a href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent</a>: in the console, on the command line or through Claude</li>
-        <li><a href="{{ "docs/concepts/execution-model/" | relURL }}">Execution model</a>: what survives a restart, and what is not guaranteed</li>
-        <li><a href="{{ "docs/operate/ship-an-agent/" | relURL }}">Ship an agent</a>: from a draft to production with declarative files</li>
+        <li><a href="{{ partial "lang-url.html" "docs/getting-started/quickstart/" }}">Quickstart</a>: run <code>robotelos dev up</code> and chat with the mock agent</li>
+        <li><a href="{{ partial "lang-url.html" "docs/getting-started/create-your-first-agent/" }}">Create your first agent</a>: in the console, on the command line or through Claude</li>
+        <li><a href="{{ partial "lang-url.html" "docs/concepts/execution-model/" }}">Execution model</a>: what survives a restart, and what is not guaranteed</li>
+        <li><a href="{{ partial "lang-url.html" "docs/operate/ship-an-agent/" }}">Ship an agent</a>: from a draft to production with declarative files</li>
       </ol>
     </div>
   </section>

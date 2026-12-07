@@ -1,5 +1,5 @@
 {{- /* Enterprise page. Copy: data/enterprise.yaml. Contact: params.enterprise_contact in hugo.yaml. */ -}}
-{{- $e := site.Data.enterprise -}}
+{{- $e := (partial "site-data.html" "enterprise") -}}
 {{- $contact := site.Params.enterprise_contact -}}
 
 <header class="marketing-hero marketing-hero--enterprise band--hero-midnight marketing-hero--mascot">
@@ -10,7 +10,7 @@
     <p class="marketing-hero__lead marketing-hero__lead--wide">{{ $e.hero.lead }}</p>
     <div class="hero__cta">
       <a class="btn btn--primary" href="{{ $e.hero.primary.url }}">{{ $e.hero.primary.label }}</a>
-      <a class="btn" href="{{ $e.hero.secondary.url | relURL }}">{{ $e.hero.secondary.label }}</a>
+      <a class="btn" href="{{ partial "lang-url.html" $e.hero.secondary.url }}">{{ $e.hero.secondary.label }}</a>
     </div>
     </div>
     {{ partial "marketing/robotelos-gopher.html" (dict "pose" "briefcase" "class" "gopher--hero" "eager" true) }}
@@ -55,7 +55,7 @@
       </ul>
       <p class="maturity-row">
         {{- range $s.maturity -}}
-        {{- $item := index site.Data.maturity.items . -}}
+        {{- $item := index (partial "site-data.html" "maturity").items . -}}
         <span class="maturity-row__item">{{ $item.name }} {{ partial "marketing/maturity.html" . }}</span>
         {{- end -}}
       </p>
@@ -84,7 +84,7 @@
           <p class="plan__text">{{ $ed.text }}</p>
         </header>
         <ul class="plan__list">{{ range $ed.points }}<li>{{ . }}</li>{{ end }}</ul>
-        <a class="btn plan__cta{{ if eq $k "community" }} btn--primary{{ end }}" href="{{ if hasPrefix $ed.cta.url "#" }}{{ $ed.cta.url }}{{ else }}{{ $ed.cta.url | relURL }}{{ end }}">{{ $ed.cta.label }}</a>
+        <a class="btn plan__cta{{ if eq $k "community" }} btn--primary{{ end }}" href="{{ if hasPrefix $ed.cta.url "#" }}{{ $ed.cta.url }}{{ else }}{{ partial "lang-url.html" $ed.cta.url }}{{ end }}">{{ $ed.cta.label }}</a>
       </article>
       {{- end }}
     </div>
@@ -105,7 +105,7 @@
       {{- else }}
       <a class="btn btn--primary" href="{{ site.Params.github_repo }}/issues/new?title=Design%20partner%3A%20" rel="noopener">Start the conversation on GitHub</a>
       {{- end }}
-      <a class="btn" href="{{ "docs/getting-started/quickstart/" | relURL }}">Try Robotelos first</a>
+      <a class="btn" href="{{ partial "lang-url.html" "docs/getting-started/quickstart/" }}">Try Robotelos first</a>
     </div>
   </div>
 </section>
