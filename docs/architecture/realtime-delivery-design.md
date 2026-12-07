@@ -831,7 +831,7 @@ per statement, including the turn signal and any reconciliation hints.
 PostgreSQL receives two array parameters regardless of the number of hints.
 Retry merges pending and in-flight hints without exceeding the pending
 limit or overwriting newer heads. Failed SQL sends retry with a capped delay
-from 100 ms to 2 s; a successful send resets the delay. Journal polling remains
+from 250 ms to 2 s; a successful send resets the delay. Journal polling remains
 the fallback for lost or delayed notifications.
 
 A commit that cannot reserve an exact hint marks its shard for
