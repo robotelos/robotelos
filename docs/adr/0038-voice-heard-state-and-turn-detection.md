@@ -1,6 +1,6 @@
 # ADR 0038: Voice barge-in, heard state (V3b) and turn detection (V3c)
 
-- **Status:** Proposed, 2026-12-04; amended 2026-12-06. V3b: findings 1 to 4 (M2 total_ms and value checks, M7 `question_event_id`, M8 inverted bind rule, M11 with its store reader method) and the context note (M11) were approved by the owner; the details that follow from them (M3, M4, M9, M12, M13) are proposed and were not reviewed one by one by the owner in chat on 2026-12-06. Four items are recommended and wait for the owner: `method` "estimate" (M5), markers only for interrupted or unplayed messages plus every choice question (M6), a voice re-ask (M10, question 4) and "estimate by rate" instead of "last sentence" (question 1). V3c: Proposed, nothing agreed. Questions 2 and 3 are open.
+- **Status:** V3b Accepted (owner, 2026-12-06 and 2026-12-07); V3c Proposed. On 2026-12-06 the owner approved findings 1 to 4 (M2 `total_ms` and value checks, M7 `question_event_id`, M8 inverted bind rule, M11 with its store reader method), the model note (M11) and the recording limits of ADR 0040. On 2026-12-07 the owner told the agent to follow its recommendations on the four open items: `method` "estimate" (M5), markers only for interrupted or unplayed messages plus every choice question (M6), a spoken re-ask (M10, question 4) and "estimate by rate" instead of "last sentence" (question 1). The details that follow from the approved findings (M3, M4, M9, M12, M13) were written by the agent and were not reviewed one by one in chat. V3c: nothing agreed; questions 2 and 3 are open. Proposed 2026-12-04, amended 2026-12-06 and 2026-12-07.
 - **Implemented:** no. V3a (stop, resume after noise, hold and drop stale speech) is built and off by default (`BARGE_IN`). V3b and V3c are not built.
 - **Date:** 2026-12-04 (amended 2026-12-06)
 - **Scope:** What the system knows about how much of an agent message the person heard, and how the voice channel decides that a person has finished talking. Not the voice quality gates beyond Q6, and not the choice of speech services.
@@ -45,9 +45,9 @@ M3. **The listener is the sender.** The marker's sender is the person who listen
 
 M4. **Which marker counts.** The dedup key is (message event ID, sender). Playback can resume after noise (V3a), so one message can get several markers from the same listener. The latest marker per key counts for the model note (M11) and for "interrupted". The bind rule only asks for any marker of that sender with `played_ms > 0` for the question. A repeat with the same `command_id` is idempotent, as for every command. A new marker for the same message and sender with another `command_id` is a new event. The test line "idempotent by message ID" of the first draft changes accordingly: idempotency is by `command_id`, and the latest marker per key wins. The first draft said at most one marker per message and sender; that is replaced.
 
-M5. **`method` is an estimate by the gateway's own playout counter** (recommended, owner confirmation pending). LiveKit gives no played position (design 3.1), so the gateway counts what its playout buffer wrote. The value is `"estimate"`. The value `"aligned"` is reserved for word timing and is not built.
+M5. **`method` is an estimate by the gateway's own playout counter** (owner decided 2026-12-07: follow the recommendation). LiveKit gives no played position (design 3.1), so the gateway counts what its playout buffer wrote. The value is `"estimate"`. The value `"aligned"` is reserved for word timing and is not built.
 
-M6. **Which messages get a marker** (recommended, owner confirmation pending; the marker for every choice question is required by M8, so only the markers for other messages are pending). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none.
+M6. **Which messages get a marker** (owner decided 2026-12-07: follow the recommendation). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none.
 
 M7. **The question names its obligation.** `ObligationContent` gains `question_event_id`, set by `raiseChoice` to the committed question message. An approval obligation has none. The gateway uses it instead of guessing from a later frame (design 3.5).
 
@@ -55,7 +55,7 @@ M8. **Inverted bind rule.** A spoken answer (source `voice`) binds only if a hea
 
 M9. **Re-ask is a new version of the same obligation.** The agent re-raises the same obligation with a bumped `version`. [protocol-v1-proposal.md](../architecture/protocol-v1-proposal.md), section 14, defines `superseded` as "a new version of the request", and `applyAnswerEffect` checks `oc.Version` (`bindings.go`). `superseded` gets no new meaning. An answer to the old version is `STALE`.
 
-M10. **The re-ask is spoken** (recommended, owner confirmation pending; open question 4). The refused spoken answer leads to the question being asked again by voice, not only shown in text. The model writes the words; no fixed sentence.
+M10. **The re-ask is spoken** (owner decided 2026-12-07: follow the recommendation; question 4). The refused spoken answer leads to the question being asked again by voice, not only shown in text. The model writes the words; no fixed sentence.
 
 M11. **The model's context says the reply was interrupted** (approved). A short note built by code, for example "interrupted after: ...", is added to the interrupted message in the model's history. The message is never shortened. It needs a **new** store reader method for markers. Widening `Messages` is not an option: `applyAnswerEffect` takes the last of `Messages()` as the trigger (`bindings.go`, near lines 73 to 78).
 
@@ -116,7 +116,7 @@ C3. **V3c is gated by measurement, not by taste.** It is built only if the measu
 
 ## Open questions for the owner
 
-1. First version of "how far": the estimate by speaking rate (recommended and used in M1 to M5, owner confirmation pending), or the last sentence played in full (the earlier proposal)?
+1. First version of "how far": the estimate by speaking rate (recommended and used in M1 to M5; owner decided 2026-12-07: follow the recommendation), or the last sentence played in full (the earlier proposal)?
 2. After V3b, should `BARGE_IN` be on by default, or stay off until V3c? (Open.)
 3. Is V3c wanted at all before there is a measured problem with the timer? (Open.)
-4. May a refused spoken answer to an unheard choice fall back to asking the person again by voice (recommended, M10), or must it always show the question in text? (Owner confirmation pending.)
+4. May a refused spoken answer to an unheard choice fall back to asking the person again by voice (M10), or must it always show the question in text? (Owner decided 2026-12-07: by voice, as recommended.)
