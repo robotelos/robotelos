@@ -349,31 +349,210 @@ func TestARefusedCompletionAsksTheKeptValuesAgain(t *testing.T) {
 		name, outcome   string
 		values, changes map[string]string
 		willRefuse      bool
+		version         int      // of the question after the refusal
+		question        []string // what it asks then
+		kept            bool     // whether something stays kept
+		again           map[string]string
+		wantKept        []string
 	}{
-		{"an invalid value", "ANSWER_INVALID", map[string]string{"time": `"late"`, "party_size": `"2"`}, nil, true},
-		{"a change that cannot be made", "ANSWER_CHANGE_REFUSED", map[string]string{"time": `"20:00"`, "party_size": `"2"`}, map[string]string{"nowhere.time": `"1"`}, false},
+		// The refusal names the time, which was never kept: the kept date stays, nothing is written and the version stays.
+		{"an invalid value", "ANSWER_INVALID", map[string]string{"time": `"late"`, "party_size": `"2"`}, nil, true,
+			2, []string{"party_size", "time"}, true, map[string]string{"time": `"20:00"`}, []string{"time"}},
+		// The refusal names no field of the question: everything is asked again.
+		{"a change that cannot be made", "ANSWER_CHANGE_REFUSED", map[string]string{"time": `"20:00"`, "party_size": `"2"`}, map[string]string{"nowhere.time": `"1"`}, false,
+			3, []string{"date", "party_size", "time"}, false, map[string]string{"date": friday}, []string{"date"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := planBooking(t)
 			r.mustKeep("evt_1", 1, answeredAt, map[string]string{"date": friday}, "date")
+			stored := r.payload()
 			if rec := r.complete("evt_2", answeredAt, tc.values, tc.changes); rec.WillRefuse != tc.willRefuse {
 				t.Errorf("will refuse = %v", rec.WillRefuse)
 			}
 			r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:"+tc.outcome })
-			r.wantQuestion(3, "date", "party_size", "time")
-			if strings.Contains(r.payload(), `"given"`) {
-				t.Errorf("the value is still kept: %s", r.payload())
+			r.wantQuestion(tc.version, tc.question...)
+			if kept := strings.Contains(r.payload(), `"given"`); kept != tc.kept {
+				t.Errorf("kept = %v, want %v: %s", kept, tc.kept, r.payload())
+			}
+			if tc.kept && r.payload() != stored {
+				t.Errorf("a value that was not kept was refused, and the row was written:\n%s\n%s", stored, r.payload())
 			}
 			if stored := r.storedAsk(); len(stored) != 3 {
 				t.Errorf("the stored ask is %+v", stored)
 			}
 			r.waitReAsk()
-			if asks := r.reAsked(); asks["date"] == nil || asks["time"] == nil || asks["party_size"] == nil {
-				t.Errorf("asked again for %v", asks)
+			if got := r.reAskFields(); !slices.Equal(got, tc.question) {
+				t.Errorf("asked again for %v, want %v", got, tc.question)
 			}
 			// The person can give it again.
-			r.mustKeep("evt_3", 3, answeredAt, map[string]string{"date": friday}, "date")
+			r.mustKeep("evt_3", tc.version, answeredAt, tc.again, tc.wantKept...)
 		})
+	}
+}
+
+// tamperGiven replaces the value that a question keeps for a field, as a value that was fine when it was kept and is not any more.
+func (r *partialRun) tamperGiven(field, value string) {
+	r.t.Helper()
+	if _, err := r.admin.ExecContext(r.ctx, `
+		UPDATE robotelos_engine_waits SET payload = jsonb_set(payload::jsonb, ARRAY['given', $1::text, 'value'], $2::jsonb)::json WHERE kind = 'INPUT'`,
+		field, value); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// tamperPlan gives the step a value outside the question that the contract refuses, in a plan whose digest is computed again.
+func (r *partialRun) tamperPlan() {
+	r.t.Helper()
+	var raw string
+	if err := r.admin.QueryRowContext(r.ctx, `SELECT plan::text FROM robotelos_engine_runs`).Scan(&raw); err != nil {
+		r.t.Fatal(err)
+	}
+	var plan taskplanner.Plan
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil {
+		r.t.Fatal(err)
+	}
+	input := map[string]json.RawMessage{}
+	if err := json.Unmarshal(plan.Steps[0].Input, &input); err != nil {
+		r.t.Fatal(err)
+	}
+	input["restaurant_name"] = json.RawMessage(`""`)
+	changed, err := json.Marshal(input)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if plan, err = plan.WithStepChange(plan.Steps[0].Key, changed); err != nil {
+		r.t.Fatal(err)
+	}
+	out, err := json.Marshal(plan)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_runs SET plan = $1::json`, string(out)); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// keptFields are the fields the stored question keeps, sorted.
+func (r *partialRun) keptFields() []string {
+	r.t.Helper()
+	var p struct {
+		Given map[string]json.RawMessage `json:"given"`
+	}
+	if err := json.Unmarshal([]byte(r.payload()), &p); err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for f := range p.Given {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// refuseAfterKeeping keeps the date and the time, lets prepare change what is stored, answers the rest and waits for the engine's
+// refusal as ANSWER_INVALID and for the question to be put again.
+func (r *partialRun) refuseAfterKeeping(prepare func()) {
+	r.t.Helper()
+	r.mustKeep("evt_1", 1, answeredAt, map[string]string{"date": friday, "time": `"21:00"`}, "date", "time")
+	prepare()
+	r.complete("evt_2", answeredAt, map[string]string{"party_size": `"2"`}, nil)
+	r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:ANSWER_INVALID" })
+	r.waitReAsk()
+}
+
+// One kept value is refused when the question completes: it is dropped and asked again, the others stay kept and are not asked.
+func TestARefusedKeptValueIsDroppedAloneAndTheOthersStay(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	r.wantQuestion(3, "party_size", "time")
+	if got := r.keptFields(); !slices.Equal(got, []string{"date"}) {
+		t.Errorf("kept %v, want the date alone", got)
+	}
+	if stored := r.storedAsk(); len(stored) != 3 {
+		t.Errorf("the stored ask is %+v", stored)
+	}
+	got := r.reAsked()
+	if got["date"] != nil || got["time"]["reason"] != "INVALID" || got["party_size"] == nil {
+		t.Errorf("asked again for %v", got)
+	}
+	r.mustKeep("evt_3", 3, answeredAt, map[string]string{"time": `"20:00"`}, "time")
+}
+
+// A kept value that fails when it is composed again is dropped alone, as a refusal that names it.
+func TestAKeptValueThatFailsCompositionAtCompletionIsDroppedAlone(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("date", `{"time":"20:00"}`) })
+	r.wantQuestion(3, "date", "party_size")
+	if got := r.keptFields(); !slices.Equal(got, []string{"time"}) {
+		t.Errorf("kept %v, want the time alone", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"date", "party_size"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// A refusal for a field that the question never asked cannot be mended through this question: everything is asked again.
+func TestAFaultOutsideTheQuestionDropsAllKeptValues(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(r.tamperPlan)
+	r.wantQuestion(3, "date", "party_size", "time")
+	if got := r.keptFields(); len(got) != 0 {
+		t.Errorf("kept %v, want nothing", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"date", "party_size", "time"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// A refusal that names a kept field and a field outside the question drops only the kept field it names.
+func TestAMixedFaultDropsOnlyTheNamedKeptValue(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() {
+		r.tamperGiven("time", `"late"`)
+		r.tamperPlan()
+	})
+	r.wantQuestion(3, "party_size", "time")
+	if got := r.keptFields(); !slices.Equal(got, []string{"date"}) {
+		t.Errorf("kept %v, want the date alone", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"party_size", "time"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// An answer built on the version before a field-wise drop is stale.
+func TestAnAnswerBuiltBeforeAFieldWiseDropIsStale(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	_, err := engine.AnswerObligation(r.ctx, r.appDB(), engine.ObligationAnswerRequest{
+		AccountID: r.account, ConversationID: r.conversation, TriggerEventID: "evt_old", ObligationID: r.o.ID, Version: 2, By: r.starter,
+		Values: rawValues(map[string]string{"time": `"20:00"`, "party_size": `"2"`}), Now: func() time.Time { return answeredAt },
+	})
+	if !errors.Is(err, engine.ErrObligationStale) {
+		t.Errorf("an answer for the version before the drop: %v", err)
+	}
+	r.wantQuestion(3, "party_size", "time")
+}
+
+// The same decision taken twice, and the message that kept the values delivered again, change nothing after a field-wise drop.
+func TestARedeliveryAfterAFieldWiseDropKeepsAndBooksNothingTwice(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	after := r.payload()
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_commands SET status = 'PENDING', outcome = '' WHERE kind = 'ANSWER'`); err != nil {
+		t.Fatal(err)
+	}
+	r.runUntil(r.engine("engine-3", engine.Hooks{}), "the second decision", func() bool { return r.command() == "REJECTED:ANSWER_STALE" })
+	if n := r.reAskOps(); n != 1 {
+		t.Errorf("%d re-ask operations, want 1", n)
+	}
+	r.mustKeep("evt_1", 3, answeredAt.Add(time.Hour), map[string]string{"date": friday, "time": `"21:00"`}, "date")
+	if got := r.payload(); got != after {
+		t.Errorf("the redelivery changed the question:\n%s\n%s", after, got)
+	}
+	r.wantQuestion(3, "party_size", "time")
+	if n := r.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'c/%'`); n != 0 {
+		t.Errorf("%d bookings", n)
 	}
 }
 

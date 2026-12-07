@@ -361,7 +361,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 			}
 			again := asked
 			if asked != nil && mendable(outcome) && len(asked.kept) > 0 {
-				restored, err := restoreKept(ctx, tx, *asked)
+				restored, err := restoreKept(ctx, tx, *asked, refusedFields(faults))
 				if err != nil {
 					return err
 				}
