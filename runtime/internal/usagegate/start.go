@@ -37,11 +37,20 @@ func Start(r stateReader, maxAge time.Duration, log *slog.Logger) (*Table, func(
 	return t, func() { cancel(); <-done; unregister() }
 }
 
-func registerAge(t *Table) func() {
-	m := otel.GetMeterProvider().Meter("github.com/robotelos/robotelos/runtime/usagegate")
-	g, err := m.Float64ObservableGauge("robotelos.usage.gate.state_age",
+// CreateInstruments creates the gate's instruments on mp, so that the catalog of metrics can be checked against the code.
+func CreateInstruments(mp metric.MeterProvider) {
+	_, _ = ageGauge(mp.Meter("github.com/robotelos/robotelos/runtime/usagegate"))
+}
+
+func ageGauge(m metric.Meter) (metric.Float64ObservableGauge, error) {
+	return m.Float64ObservableGauge("robotelos.usage.gate.state_age",
 		metric.WithDescription("Seconds since the control plane computed the limit state the gate refuses on; before the first state, since the gate started"),
 		metric.WithUnit("s"))
+}
+
+func registerAge(t *Table) func() {
+	m := otel.GetMeterProvider().Meter("github.com/robotelos/robotelos/runtime/usagegate")
+	g, err := ageGauge(m)
 	if err != nil {
 		return func() {}
 	}

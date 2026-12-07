@@ -27,6 +27,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/inspect"
 	"github.com/robotelos/robotelos/runtime/internal/models"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/usagegate"
 	"github.com/robotelos/robotelos/runtime/internal/usagerecord"
 )
 
@@ -146,6 +147,7 @@ var instrumented = []string{
 	"runtime/internal/goalagent",
 	"runtime/internal/inspect",
 	"runtime/internal/models",
+	"runtime/internal/usagegate",
 	"runtime/internal/usagerecord",
 }
 
@@ -166,6 +168,7 @@ func catalog(t *testing.T) map[string]bool {
 	fleetsync.CreateInstruments(r)
 	usageworker.CreateInstruments(r)
 	usagerecord.CreateInstruments(p)
+	usagegate.CreateInstruments(r)
 
 	// One name of each source, so that a constructor that stopped creating is noticed here.
 	for _, n := range []string{
