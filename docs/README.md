@@ -53,7 +53,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Test layers and the coverage gate | [architecture/test-pyramid.md](architecture/test-pyramid.md); `AGENTS.md`, section "Coverage" | Faults: [architecture/fault-injection-strategy.md](architecture/fault-injection-strategy.md). Acceptance scenarios: [ROBOTELOS-AGENT-E2E-SCENARIOS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) |
 | Secrets and credentials | No single document. Agent platform: target architecture, section 9. Decisions: [ADR 0005](adr/0005-aws-secrets-and-credential-encryption.md) and [ADR 0016](adr/0016-openbao-as-portable-secrets-backend.md) (both Proposed), [ADR 0025](adr/0025-delegated-credentials-for-mcp-servers.md) (Proposed), [ADR 0029](adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) | |
 | Retention and erasure; scale-out; license | [ADR 0004](adr/0004-retention-erasure-and-gdpr.md); [ADR 0003](adr/0003-scale-out-with-partitioning-replicas-and-citus.md); [ADR 0008](adr/0008-license-strategy.md) | |
-| Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md) |
+| Web application | [ADR 0012](adr/0012-react-web-and-go-backend.md) | Where it stands: [architecture/web-ui-status.md](architecture/web-ui-status.md). Node-free distribution study (proposed): [ADR 0039](adr/0039-web-console-distribution.md) |
 | Voice | [architecture/voice-e2e-plan.md](architecture/voice-e2e-plan.md), [architecture/voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | |
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
 | Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
@@ -119,6 +119,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
+| [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
