@@ -50,7 +50,7 @@ public contracts for the extraction.
 | Outbound writing, backpressure and ordering barriers | `session.send`, `subscription.sendBatch`, the SSE queue and binding-level write serialization | Internal delivery writer. Bindings continue to own framing, socket deadlines and the separate SSE RPC response path. |
 | Subscription generation, shared feed and recovery | `protocol/server/subscription.go`, `feed.go`, and the replay and resume paths | Internal delivery lifecycle, fan-out and recovery. Consume journal reads and wake-ups through narrow read-only contracts. Preserve per-conversation sequence and client-applied checkpoints. |
 | Recipient projection and encoding | `session.deliver`, `snapshotFrom`, `subscription.sendBatch` | The server owns policy and private metadata. The delivery encoder receives already projected events. Prepared-byte reuse depends on equivalence tests and profiling. |
-| PostgreSQL interest, presence and ephemeral notifications | `runtime/internal/conversations/postgres/listener.go`, `bus.go`, `presence.go`, and notification paths in `store.go` | Keep one shared listener at the runtime composition boundary. Extract independent adapter responsibilities only where the store and gateway can still share this connection. |
+| PostgreSQL interest, presence and ephemeral notifications | `runtime/dataplane/conversations/postgres/listener.go`, `bus.go`, `presence.go`, and notification paths in `store.go` | Keep one shared listener at the runtime composition boundary. Extract independent adapter responsibilities only where the store and gateway can still share this connection. |
 | Durable execution, receipts and journal mutation | Server command handlers, store transactions and runtime workers | Existing server, journal and worker owners. Connection teardown only ends delivery. |
 
 Start the internal implementation under `protocol/internal/delivery`, which
@@ -129,7 +129,7 @@ passed.
 
 ```sh
 go test ./protocol/server -run '^TestDeliveryReadsStayWithinCeiling$' -bench '^BenchmarkDeliveryReads$' -benchtime=30x -count=3
-go test -tags=integration ./runtime/internal/conversations/postgres -run '^$' -bench '^BenchmarkPostgresDelivery$' -benchtime=30x -count=3
+go test -tags=integration ./runtime/dataplane/conversations/postgres -run '^$' -bench '^BenchmarkPostgresDelivery$' -benchtime=30x -count=3
 ```
 
 The PostgreSQL run used `ROBOTELOS_TEST_DATABASE_URL` and recorded zero
