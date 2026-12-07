@@ -306,3 +306,27 @@ func TestTheGRPCClientSendsSecretReportsWithTheirEpochAndSequence(t *testing.T) 
 		t.Fatalf("request = %v", r)
 	}
 }
+
+// Two revocations of one version id (another account) are one report entry: APPLIED only when both writes are confirmed.
+func TestAVersionIsReportedAppliedOnlyWhenEveryRevocationOfItIs(t *testing.T) {
+	a1 := fleet.SecretRevocation{AccountID: "acc-1", Environment: "dev", SecretRef: "secret://models/m-1", VersionID: "sv_01"}
+	a2 := a1
+	a2.AccountID = "acc-2"
+	c := newSecretControl(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), a1, a2)}})
+	c.noObserve = true
+	rv := &fakeRevoker{script: map[fleet.SecretRevocation][]error{a2: {errors.New("down")}}}
+	a := secretAgent(t, c, nil, rv)
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	first := c.secretReports()[0]
+	if len(first) != 1 || first[0].VersionID != "sv_01" || first[0].State != fleet.SecretUnresolved {
+		t.Fatalf("report = %+v, want one entry for sv_01, UNRESOLVED while one of its writes failed", first)
+	}
+	run(t, a)
+	eventually(t, "the version to be reported applied", func() bool {
+		rr := c.secretReports()
+		last := rr[len(rr)-1]
+		return len(last) == 1 && last[0].State == fleet.SecretApplied
+	})
+}
