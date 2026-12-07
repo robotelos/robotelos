@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: the usage inbox (migration 20261204110000, ADR 0038).
+-- pgTAP: the usage inbox (migration 20261204110000, ADR 0041).
 --   * a fleet inserts rows of an account it was granted and no other, and reads back only its own,
 --   * the same source key stores once,
 --   * the control role forwards (update) and sweeps (delete), and a fleet changes or deletes nothing,

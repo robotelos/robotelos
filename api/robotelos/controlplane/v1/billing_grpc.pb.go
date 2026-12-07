@@ -34,7 +34,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Billing lets an account see its plan and move between plans (ADR 0038). Reading needs billing.read (owners and maintainers);
+// Billing lets an account see its plan and move between plans (ADR 0041). Reading needs billing.read (owners and maintainers);
 // subscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the
 // subscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE.
 type BillingClient interface {
@@ -118,7 +118,7 @@ func (c *billingClient) ListInvoices(ctx context.Context, in *ListInvoicesReques
 // All implementations must embed UnimplementedBillingServer
 // for forward compatibility.
 //
-// Billing lets an account see its plan and move between plans (ADR 0038). Reading needs billing.read (owners and maintainers);
+// Billing lets an account see its plan and move between plans (ADR 0041). Reading needs billing.read (owners and maintainers);
 // subscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the
 // subscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE.
 type BillingServer interface {

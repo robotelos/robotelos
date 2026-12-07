@@ -20,7 +20,7 @@ export const TeamNameSchema = z
 
 export const KINDS = ['members', 'customers'] as const;
 
-/** Who uses the project's agents. It is chosen when the project is created and cannot change (ADR 0038, point 8). */
+/** Who uses the project's agents. It is chosen when the project is created and cannot change (ADR 0041, point 8). */
 export const KindSchema = z.enum(KINDS).describe('Who uses the agents of the project');
 
 export const CreateTeamSchema = z.object({ name: TeamNameSchema, kind: KindSchema.default('members') });

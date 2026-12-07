@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: the limit state the data plane refuses on (migration 20261206130000, ADR 0038 slice S6, Q13).
+-- pgTAP: the limit state the data plane refuses on (migration 20261206130000, ADR 0041 slice S6, Q13).
 --   * only the usage reader writes the tables, and the platform roles read through a definer function,
 --   * a state without limits is one row with no account, and no state at all is no row.
 

@@ -33,7 +33,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// Usage tells an account what it has used of its allowance (ADR 0038). It needs the usage.read permission, which owners and
+// Usage tells an account what it has used of its allowance (ADR 0041). It needs the usage.read permission, which owners and
 // maintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds.
 type UsageClient interface {
 	// GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the
@@ -104,7 +104,7 @@ func (c *usageClient) ClearMemberBudget(ctx context.Context, in *ClearMemberBudg
 // All implementations must embed UnimplementedUsageServer
 // for forward compatibility.
 //
-// Usage tells an account what it has used of its allowance (ADR 0038). It needs the usage.read permission, which owners and
+// Usage tells an account what it has used of its allowance (ADR 0041). It needs the usage.read permission, which owners and
 // maintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds.
 type UsageServer interface {
 	// GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the

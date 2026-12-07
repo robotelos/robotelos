@@ -1,4 +1,4 @@
--- A platform suspension is its own record (ADR 0038, review of 2026-12-06). It used to sit on usage_allowances, so removing the
+-- A platform suspension is its own record (ADR 0041, review of 2026-12-06). It used to sit on usage_allowances, so removing the
 -- allowance row (a plan takes the allowance over) removed the suspension with it, and an account on a plan could not be suspended.
 -- Forward-only and additive: the old columns stay and are no longer read.
 

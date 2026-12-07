@@ -15,11 +15,11 @@
     },
     {
       "name": "PlanAdmin",
-      "description": "PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
+      "description": "PlanAdmin manages the plan catalog (ADR 0041, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
     },
     {
       "name": "Billing",
-      "description": "Billing lets an account see its plan and move between plans (ADR 0038). Reading needs billing.read (owners and maintainers);\nsubscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the\nsubscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE."
+      "description": "Billing lets an account see its plan and move between plans (ADR 0041). Reading needs billing.read (owners and maintainers);\nsubscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the\nsubscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE."
     },
     {
       "name": "Channels",
@@ -87,7 +87,7 @@
     },
     {
       "name": "Usage",
-      "description": "Usage tells an account what it has used of its allowance (ADR 0038). It needs the usage.read permission, which owners and\nmaintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds."
+      "description": "Usage tells an account what it has used of its allowance (ADR 0041). It needs the usage.read permission, which owners and\nmaintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds."
     },
     {
       "name": "UsageAdmin",
@@ -9492,7 +9492,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "kind says who uses the workspace's agents: \"members\" (the default when empty) or \"customers\" (ADR 0038, point 8). It is\nset here and cannot change afterwards."
+            "description": "kind says who uses the workspace's agents: \"members\" (the default when empty) or \"customers\" (ADR 0041, point 8). It is\nset here and cannot change afterwards."
           }
         }
       },
@@ -9579,7 +9579,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "kind is \"members\" (the default) or \"customers\"; it cannot change after creation (ADR 0038 point 8)."
+            "description": "kind is \"members\" (the default) or \"customers\"; it cannot change after creation (ADR 0041 point 8)."
           }
         }
       },

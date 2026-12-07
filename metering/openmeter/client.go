@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package openmeter is the only package that knows OpenMeter's HTTP API (ADR 0038). It implements metering.Meter with a small
+// Package openmeter is the only package that knows OpenMeter's HTTP API (ADR 0041). It implements metering.Meter with a small
 // net/http client for the calls the first slice uses: batch ingest, meters, features, customers, entitlements, grants and the
 // entitlement value. The self-hosted API needs no key and has no tenant isolation: reach it from the control plane only.
 //

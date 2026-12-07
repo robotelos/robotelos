@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package billing holds the plan catalog of the platform (ADR 0038, slice S2): the plans an account can subscribe to.
+// Package billing holds the plan catalog of the platform (ADR 0041, slice S2): the plans an account can subscribe to.
 // The catalog lives in the metering service, which versions plans and owns their lifecycle; this package states
 // what a plan is for Robotelos, who may change it, and what a valid plan looks like. It knows no OpenMeter type.
 package billing

@@ -32,7 +32,7 @@ releaseStore:
   # robotelos_release_writer_login on robotelos_data).
   databaseSecret: robotelos-release-db
 
-# Usage reporting (ADR 0038). On, the fleet agent reads the usage rows of the model calls from the engine database and reports
+# Usage reporting (ADR 0041). On, the fleet agent reads the usage rows of the model calls from the engine database and reports
 # them to the control plane. The secret is one you create (the chart holds none) with the key reader-url: a login that is a
 # member of robotelos_usage_reader on the database the gateway and the engine write to.
 usage:

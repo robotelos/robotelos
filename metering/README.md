@@ -1,6 +1,6 @@
 # metering: the Go SDK for tenant usage and billing
 
-`github.com/robotelos/robotelos/metering` is how Go code in Robotelos talks to the metering and billing service (ADR 0038). It uses
+`github.com/robotelos/robotelos/metering` is how Go code in Robotelos talks to the metering and billing service (ADR 0041). It uses
 the standard library only, so the control plane, the data plane and an operator module can all import it.
 
 | Package | What it is |

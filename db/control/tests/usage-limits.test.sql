@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: robotelos_usage_member_budgets_in_force (migration 20261206100000, ADR 0038 slice S6).
+-- pgTAP: robotelos_usage_member_budgets_in_force (migration 20261206100000, ADR 0041 slice S6).
 
 BEGIN;
 

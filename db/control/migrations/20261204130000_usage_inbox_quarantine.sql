@@ -1,4 +1,4 @@
--- Quarantine of usage rows that the meter or the rating keeps refusing (ADR 0038, plan gap of milestone M2).
+-- Quarantine of usage rows that the meter or the rating keeps refusing (ADR 0041, plan gap of milestone M2).
 --
 --   * rejections counts how often a row was refused for a reason a retry cannot cure: the meter rejected the event as invalid,
 --     or no multiplier covers its model. A transport failure does not count; the meter being down must never quarantine rows.

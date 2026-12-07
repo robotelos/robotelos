@@ -1,5 +1,5 @@
-# OpenMeter for development and the openmeter-tagged tests (ADR 0038, plan U0.10). Not a production configuration:
-# the operator of an installation chooses its own (ADR 0038 point 10).
+# OpenMeter for development and the openmeter-tagged tests (ADR 0041, plan U0.10). Not a production configuration:
+# the operator of an installation chooses its own (ADR 0041 point 10).
 address: 0.0.0.0:8888
 
 telemetry:
@@ -17,7 +17,7 @@ aggregation:
     retry:
       enabled: true
 
-# The sink commits in batches; the quickstart's minCommitCount of 1 does not hold under load (spike, ADR 0038 context).
+# The sink commits in batches; the quickstart's minCommitCount of 1 does not hold under load (spike, ADR 0041 context).
 # Dedup is in memory here, so the dedup window is lost with the sink worker's restart; a production installation
 # decides its own dedup driver and window (plan U0.13).
 sink:

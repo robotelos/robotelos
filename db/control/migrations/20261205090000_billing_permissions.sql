@@ -1,4 +1,4 @@
--- Plans and subscriptions of an account (ADR 0038, slice S3).
+-- Plans and subscriptions of an account (ADR 0041, slice S3).
 --
 --   * billing.read: owners and maintainers see the plan of the account and the plans it can move to.
 --   * billing.manage: only owners subscribe the account to a plan, change it or cancel it. A change moves money, so it is not a

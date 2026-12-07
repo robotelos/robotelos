@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package usagegate is the data plane's side of the hard stop (ADR 0038, slice S6): a small table of the accounts and members that
+// Package usagegate is the data plane's side of the hard stop (ADR 0041, slice S6): a small table of the accounts and members that
 // may not spend, which the control plane keeps fresh, and a usage.Gate that reads it before each model call. The data plane never
-// asks the meter (ADR 0038 point 2).
+// asks the meter (ADR 0041 point 2).
 //
 // The gate accepts overshoot and fails open. It refuses only what the last state names; it cannot know what was spent since. A
 // state older than the bound is not trusted in either direction: the call runs, and the caller counts it so an operator is alerted.

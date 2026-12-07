@@ -1,4 +1,4 @@
--- The usage inbox keeps the environment a fleet reports for each row (ADR 0038). The fleet is already there (fleet_id).
+-- The usage inbox keeps the environment a fleet reports for each row (ADR 0041). The fleet is already there (fleet_id).
 -- Forward-only and additive: rows reported before this migration have none, shown as "unknown".
 
 ALTER TABLE usage_inbox ADD COLUMN IF NOT EXISTS environment text NOT NULL DEFAULT '';

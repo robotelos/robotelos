@@ -15,7 +15,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
 )
 
-// KindMembers and KindCustomers are the two kinds of workspace (ADR 0038, slice S5). The kind is set when the account is
+// KindMembers and KindCustomers are the two kinds of workspace (ADR 0041, slice S5). The kind is set when the account is
 // created and cannot change.
 const (
 	KindMembers   = "members"

@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: usage.read, usage_customers and usage_allowances (migration 20261204120000, ADR 0038).
+-- pgTAP: usage.read, usage_customers and usage_allowances (migration 20261204120000, ADR 0041).
 
 BEGIN;
 

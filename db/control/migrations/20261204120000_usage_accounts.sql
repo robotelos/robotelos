@@ -1,4 +1,4 @@
--- Tenant usage in the control plane (ADR 0038, plan tasks U3.5, U4.1 and U4.2).
+-- Tenant usage in the control plane (ADR 0041, plan tasks U3.5, U4.1 and U4.2).
 --
 --   * usage.read: owners and maintainers read what the account has used of its allowance. It is not a permission of every member.
 --   * usage_customers: the customer that the meter holds for an account, and how far its set-up is. A reconciler creates it for every

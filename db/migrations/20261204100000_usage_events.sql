@@ -1,5 +1,5 @@
 -- Usage events: one row per model call, the durable record of tenant usage
--- (docs/adr/0038-metering-and-billing-on-the-openmeter-data-model.md point 3,
+-- (docs/adr/0041-metering-and-billing-on-the-openmeter-data-model.md point 3,
 -- docs/architecture/tenant-usage-and-billing-plan.md, U1.2).
 --
 --   * The row holds counts and identifiers, never a prompt, an answer or a fact. It has no foreign key:

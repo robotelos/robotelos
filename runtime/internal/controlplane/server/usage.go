@@ -25,7 +25,7 @@ import (
 )
 
 // usageConfig is the configuration of the usage role: the control database (robotelos_control) and the meter. The role is the
-// only one that talks to the meter for writing (ADR 0038, decision 2).
+// only one that talks to the meter for writing (ADR 0041, decision 2).
 type usageConfig struct {
 	databaseURL string
 	meterURL    string

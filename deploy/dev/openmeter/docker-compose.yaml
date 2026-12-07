@@ -1,4 +1,4 @@
-# OpenMeter pinned for development and the openmeter-tagged tests (ADR 0038, plan U0.10).
+# OpenMeter pinned for development and the openmeter-tagged tests (ADR 0041, plan U0.10).
 #   docker compose -f deploy/dev/openmeter/docker-compose.yaml up -d --wait
 #   ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter ./runtime/internal/controlplane/usage/...
 # Every image is pinned by digest; the digests are those of the upstream release line read on 2026-12-04 (revision

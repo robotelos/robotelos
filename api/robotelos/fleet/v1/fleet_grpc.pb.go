@@ -51,11 +51,11 @@ type FleetSyncClient interface {
 	ReportStatus(ctx context.Context, in *ReportStatusRequest, opts ...grpc.CallOption) (*ReportStatusResponse, error)
 	ReportPools(ctx context.Context, in *ReportPoolsRequest, opts ...grpc.CallOption) (*ReportPoolsResponse, error)
 	// ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
-	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+	// this fleet serves (ADR 0041). The control plane commits them and names the source keys it holds; the agent marks
 	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
 	ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error)
 	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
-	// who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+	// who used up their budget (ADR 0041, hard stop). The agent writes it to the data database, where the data plane reads it.
 	GetUsageLimits(ctx context.Context, in *GetUsageLimitsRequest, opts ...grpc.CallOption) (*UsageLimits, error)
 }
 
@@ -148,11 +148,11 @@ type FleetSyncServer interface {
 	ReportStatus(context.Context, *ReportStatusRequest) (*ReportStatusResponse, error)
 	ReportPools(context.Context, *ReportPoolsRequest) (*ReportPoolsResponse, error)
 	// ReportUsage hands the control plane the usage rows (one per model call) that the data plane recorded for the accounts
-	// this fleet serves (ADR 0038). The control plane commits them and names the source keys it holds; the agent marks
+	// this fleet serves (ADR 0041). The control plane commits them and names the source keys it holds; the agent marks
 	// those reported and sends the rest again. A row is identified by its source key, so a repeated batch changes nothing.
 	ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error)
 	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
-	// who used up their budget (ADR 0038, hard stop). The agent writes it to the data database, where the data plane reads it.
+	// who used up their budget (ADR 0041, hard stop). The agent writes it to the data database, where the data plane reads it.
 	GetUsageLimits(context.Context, *GetUsageLimitsRequest) (*UsageLimits, error)
 	mustEmbedUnimplementedFleetSyncServer()
 }

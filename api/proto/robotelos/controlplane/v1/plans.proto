@@ -11,7 +11,7 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1";
 
-// PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is
+// PlanAdmin manages the plan catalog (ADR 0041, slice S2). Only a platform administrator may call it; everyone else is
 // refused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan
 // is a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE.
 service PlanAdmin {

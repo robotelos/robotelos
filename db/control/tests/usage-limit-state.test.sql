@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: the limit state the control plane publishes (migration 20261206140000, ADR 0038 slice S6, Q13).
+-- pgTAP: the limit state the control plane publishes (migration 20261206140000, ADR 0041 slice S6, Q13).
 --   * the control role replaces it, a fleet reads the accounts it was granted and the time, and writes nothing,
 --   * a reason other than '' or 'suspended' is refused.
 

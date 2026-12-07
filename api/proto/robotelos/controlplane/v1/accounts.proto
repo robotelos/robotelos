@@ -154,7 +154,7 @@ message CreateAccountRequest {
       expression: "this.trim() != ''"
     }
   ];
-  // kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+  // kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0041, point 8). It is
   // set here and cannot change afterwards.
   string kind = 2 [(buf.validate.field).string = {in: ["", "members", "customers"]}];
 }

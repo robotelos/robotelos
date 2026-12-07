@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package usagestore is public so that the fleet agent, a separate module, can use it, as it uses releasestore. It is the data
-// plane's side of tenant usage (ADR 0038): a Writer records one row per model call in the data
+// plane's side of tenant usage (ADR 0041): a Writer records one row per model call in the data
 // database, and a Reader hands the rows that were not yet reported to the control plane and marks
 // them reported one by one. A row holds counts and identifiers, never a prompt, an answer or a fact.
 // Neither side knows a control plane table.

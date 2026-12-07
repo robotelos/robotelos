@@ -399,7 +399,7 @@ func (x *ListAccountsResponse) GetAccounts() []*Account {
 type CreateAccountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0038, point 8). It is
+	// kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0041, point 8). It is
 	// set here and cannot change afterwards.
 	Kind          string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields

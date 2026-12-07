@@ -16,7 +16,7 @@ type LimitsControl interface {
 	GetUsageLimits(ctx context.Context) (UsageLimits, error)
 }
 
-// LimitsSink is where the state goes: the data database, which the data plane reads (ADR 0038, hard stop).
+// LimitsSink is where the state goes: the data database, which the data plane reads (ADR 0041, hard stop).
 type LimitsSink interface {
 	// ReplaceUsageLimits stores the state whole, so a limit that was lifted leaves with the rest.
 	ReplaceUsageLimits(ctx context.Context, l UsageLimits) error

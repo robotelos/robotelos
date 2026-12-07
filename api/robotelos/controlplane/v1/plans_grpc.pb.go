@@ -35,7 +35,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is
+// PlanAdmin manages the plan catalog (ADR 0041, slice S2). Only a platform administrator may call it; everyone else is
 // refused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan
 // is a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE.
 type PlanAdminClient interface {
@@ -138,7 +138,7 @@ func (c *planAdminClient) CreatePlanVersion(ctx context.Context, in *CreatePlanV
 // All implementations must embed UnimplementedPlanAdminServer
 // for forward compatibility.
 //
-// PlanAdmin manages the plan catalog (ADR 0038, slice S2). Only a platform administrator may call it; everyone else is
+// PlanAdmin manages the plan catalog (ADR 0041, slice S2). Only a platform administrator may call it; everyone else is
 // refused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan
 // is a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE.
 type PlanAdminServer interface {

@@ -41,7 +41,7 @@ A new migration goes in the chain whose tables it changes: `robotelos db migrate
 | `20261113120100_conversations.sql` | Conversations, journal, membership, receipts, pending approvals, home-account index |
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
-| `20261204100000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0038): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
+| `20261204100000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0041): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
 
 **Control plane chain**
 
@@ -66,7 +66,7 @@ A new migration goes in the chain whose tables it changes: `robotelos db migrate
 | `20261126100000_persona_schema_extension.sql` | Personas get `traits` and a `speech` JSON object; `tone`, `knowledge_level` and `emotional_state` may be empty (unspecified) and default to it; `German` joins `English`; pgTAP: `db/control/tests/test-fixtures.test.sql` |
 | `20261203090000_model_provider_ollama.sql` | Provider `ollama` and auth strategy `none` for models: the four provider and auth strategy checks of `ai_model_versions` are replaced, and a pairing check allows `none` only with `ollama` (and the reverse) and only with no secret reference; pgTAP: `db/control/tests/ai-models.test.sql` |
 | `20261204110000_usage_inbox.sql` | The usage rows a fleet reports, kept until the usage role has forwarded them to the meter and for 35 days after (`usage_inbox`, the source key is the key); the batch number per fleet and agent run, for gap visibility only (`usage_report_state`); a fleet inserts only rows of an account it was granted; pgTAP: `db/control/tests/usage-inbox.test.sql` |
-| `20261205090000_billing_permissions.sql` | `billing.read` (owners, maintainers) and `billing.manage` (owners): the plan page and plan changes (ADR 0038, S3); the control role may delete an allowance row; pgTAP: `db/control/tests/billing-permissions.test.sql` |
+| `20261205090000_billing_permissions.sql` | `billing.read` (owners, maintainers) and `billing.manage` (owners): the plan page and plan changes (ADR 0041, S3); the control role may delete an allowance row; pgTAP: `db/control/tests/billing-permissions.test.sql` |
 | `20261204140000_usage_multipliers.sql` | `usage_multipliers`: the credits per token of each provider and model (default one per thousand), read by the usage role on every pass. |
 | `20261204130000_usage_inbox_quarantine.sql` | `usage_inbox.rejections` and its index: a row that the meter or the rating refuses ten times is quarantined and no longer forwarded. |
 | `20261204120000_usage_accounts.sql` | `usage.read` for owners and maintainers; `usage_customers` (the customer of an account in the meter and how far its set-up is) and `usage_allowances` (credits per month, a version, a suspension), both the control role's only; a definer function that lists the accounts without a customer; pgTAP: `db/control/tests/usage-accounts.test.sql` |

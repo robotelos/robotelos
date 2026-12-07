@@ -82,7 +82,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		g.closePools()
 		return nil, err
 	}
-	// The usage of every model call of a turn is written to the application database (ADR 0038). A gateway that
+	// The usage of every model call of a turn is written to the application database (ADR 0041). A gateway that
 	// cannot reach it does not start, like the other pools.
 	if g.usagePool, err = openDataPool(ctx, cfg.DatabaseURL, 4); err != nil {
 		g.closePools()
@@ -94,7 +94,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		return nil, err
 	}
 	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
-	// The hard stop (ADR 0038, S6): the gate refuses a model call of an account or member the control plane named, from a state
+	// The hard stop (ADR 0041, S6): the gate refuses a model call of an account or member the control plane named, from a state
 	// the fleet agent keeps in this database. It fails open when the state is missing or old.
 	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
 	if err != nil {

@@ -1,4 +1,4 @@
--- The workspace audience becomes the account kind (ADR 0038, point 8).
+-- The workspace audience becomes the account kind (ADR 0041, point 8).
 --
 -- "Audience" already means the OAuth2 and OIDC audience claim in this codebase (ROBOTELOS_API_OIDC_AUDIENCE, the token checks).
 -- The column says what kind of workspace an account is: 'members' (its own people use the agents) or 'customers' (its customers do).

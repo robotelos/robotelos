@@ -242,7 +242,7 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 
-	// The usage of every model call is written as robotelos_engine (ADR 0038). An engine run carries its origin
+	// The usage of every model call is written as robotelos_engine (ADR 0041). An engine run carries its origin
 	// (the engine sets it per claim); a call outside a run, such as the planner of a goal, is counted as unattributed and writes no row.
 	usagePool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -254,7 +254,7 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
-	// The hard stop (ADR 0038, S6): see the gateway. The state is read through the same role that writes the usage.
+	// The hard stop (ADR 0041, S6): see the gateway. The state is read through the same role that writes the usage.
 	limitsReader, err := usagestore.NewLimitsReader(usagePool)
 	if err != nil {
 		return err

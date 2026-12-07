@@ -1,4 +1,4 @@
--- The limit state the data plane refuses on (ADR 0038, slice S6, Q13).
+-- The limit state the data plane refuses on (ADR 0041, slice S6, Q13).
 --
 --   * The usage role computes, for the whole platform, which accounts are suspended and which members used up their budget, and
 --     replaces this table with it in one transaction. usage_limit_meta says when. The data plane never reads the meter.

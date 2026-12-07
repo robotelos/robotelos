@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package metering is the Go SDK for tenant usage and billing in Robotelos (ADR 0038). It states, in Robotelos's own words and
+// Package metering is the Go SDK for tenant usage and billing in Robotelos (ADR 0041). It states, in Robotelos's own words and
 // with the standard library only, what a metering and billing service must offer, so that the control plane, the data plane and
 // an operator module can use one contract without importing the service's wire types.
 //

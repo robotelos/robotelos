@@ -1,4 +1,4 @@
--- Who suspended an account, who lifted it, and when (ADR 0038, review of 2026-12-06). usage_suspensions holds the state in force and
+-- Who suspended an account, who lifted it, and when (ADR 0041, review of 2026-12-06). usage_suspensions holds the state in force and
 -- loses a row when the suspension is lifted; this log keeps the history. Append-only: the control role inserts and reads, and no
 -- one updates or deletes a row. Forward-only and additive.
 

@@ -1,4 +1,4 @@
--- The limit state the data plane refuses on (ADR 0038, slice S6, Q13).
+-- The limit state the data plane refuses on (ADR 0041, slice S6, Q13).
 --
 --   * The fleet agent copies the control plane's state here, whole, in one transaction: the accounts that may not spend and the
 --     members who used up their budget, and the time the control plane computed it. The data plane never asks the meter.

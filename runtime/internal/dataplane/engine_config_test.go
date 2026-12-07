@@ -56,7 +56,7 @@ func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// The environment of the process is stamped on every usage row (ADR 0038); it is optional, and a wrong one is named.
+// The environment of the process is stamped on every usage row (ADR 0041); it is optional, and a wrong one is named.
 func TestTheEngineEnvironmentIsReadAndCheckedOrLeftEmpty(t *testing.T) {
 	cfg, err := LoadEngineConfig(env(engineEnv()))
 	if err != nil || cfg.Environment != "" {

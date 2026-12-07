@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package usagerecord turns the usage of a model call into a row of the data database (ADR 0038). It
+// Package usagerecord turns the usage of a model call into a row of the data database (ADR 0041). It
 // is the platform side of the model seam: the models package hands it a call, and it writes through
 // usagestore. A write that fails is retried briefly, then counted and logged; it never changes the
 // result of the model call, which has already happened.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package usage is the control plane's side of tenant usage (ADR 0038). It forwards the usage rows that the fleets reported to a
+// Package usage is the control plane's side of tenant usage (ADR 0041). It forwards the usage rows that the fleets reported to a
 // meter that follows OpenMeter's data model, keeps one customer and one entitlement per account, and answers what an account has
 // used of its allowance. Only the control plane talks to the meter: the data plane never does, and the meter has no tenant
 // isolation of its own, so every read here checks the caller's account first.
