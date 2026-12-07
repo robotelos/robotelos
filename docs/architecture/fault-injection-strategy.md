@@ -1,6 +1,6 @@
 # Fault-injection and chaos testing strategy
 
-> Status: TARGET | 2026-11-25 | The five decisions of section 10 were taken on 2026-11-17. Built: phase 0, verified by existence: package `faultkit`, the fault targets of the Makefile, `.github/workflows/flake.yml`. Phases 1 to 3 are open. "Execution engine (not built)" under Scope is out of date: `runtime/internal/engine` exists. Path pinned by code.
+> Status: TARGET | 2026-11-25 | The five decisions of section 10 were taken on 2026-11-17. Built: phase 0, verified by existence: package `faultkit`, the fault targets of the Makefile, `.github/workflows/flake.yml`. Phases 1 to 3 are open. "Execution engine (not built)" under Scope is out of date: `runtime/dataplane/engine` exists. Path pinned by code.
 
 - **Status when written:** Proposal (draft); the five decisions in section 10 were taken on 2026-11-17; nothing is built
 - **Date:** 2026-11-17 (revised the same day: no fault hooks in production code by default)
@@ -55,7 +55,7 @@ Each class names the layer it attacks and the tiers that cover it (tiers in sect
 | Fault class | Examples | Layer | Tier |
 |---|---|---|---|
 | Crash between transactions | Process dies after the decision commit and before dispatch; after dispatch, before the result is recorded | Engine, turn worker | 0 (decorator), 2 (real kill) |
-| **Ambiguous commit** | `COMMIT` reaches Postgres, the acknowledgement is lost; the caller sees an error but the data is durable. Target today: `tx.Commit()` in `finish` (`runtime/internal/conversations/postgres/store.go`), reached by command handling and by the turn result commit in `protocol/server/server.go` | Store to Postgres | 0 (`after` mode), 1, 2 |
+| **Ambiguous commit** | `COMMIT` reaches Postgres, the acknowledgement is lost; the caller sees an error but the data is durable. Target today: `tx.Commit()` in `finish` (`runtime/dataplane/conversations/postgres/store.go`), reached by command handling and by the turn result commit in `protocol/server/server.go` | Store to Postgres | 0 (`after` mode), 1, 2 |
 | Process kill | `SIGKILL` of the gateway, engine or worker; coordinator restart | Process | 2 |
 | **Zombie worker** | A worker is frozen (`SIGSTOP`) past its lease, another takes over, the first resumes and tries to commit. Target today: the turn lease (`ClaimTurn`, `ExtendLease`, `CompleteTurn` returning `ErrLeaseLost`); target later: engine epochs | Fencing, leases | 2 |
 | Database unavailable | Connection cut mid-transaction; Postgres container stopped and restarted; failover | Postgres | 1, 2 |
@@ -108,7 +108,7 @@ A wrapper around the store, host adapter, agent port, `transport.Conn` or `Clock
 ### Tier 1: network, database and time
 
 - **Proxy.** A shared test helper, extracted from `chaosProxy` in
-  [resilience_integration_test.go](../../runtime/internal/conversations/postgres/resilience_integration_test.go), with `cut`, `latency`,
+  [resilience_integration_test.go](../../runtime/dataplane/conversations/postgres/resilience_integration_test.go), with `cut`, `latency`,
   `blackhole` (accept, never answer) and `reset`, plus a **one-way cut**: forward the client's bytes, drop the server's reply. The Tier 0
   `after` mode covers the logical ambiguous commit (the transaction is durable, the caller gets an error). The one-way cut covers what a
   wrapper cannot: how the real driver, pool and store classify a connection lost during `COMMIT`, which must be a retryable infrastructure
@@ -254,7 +254,7 @@ and random scenarios fail on both stores; with `CompleteTurn` dropped from the t
 Still open: the section 14 SDK decisions, Phase 1 to 3. The nightly workflow also runs once on a pull request that changes it (count 2), and `upload-artifact` is pinned to `v7.0.2`, the latest release. The
 process tests are not built on Windows (`SIGSTOP`); they passed 20 repeats of all five process and database-side tests (100 runs, 324 s) locally.
 
-**Phase 1 status (2026-11-17).** The engine of ADR 0002 is in `runtime/internal/engine` (epochs, `progress_version`, `fact_seq`, Operations with
+**Phase 1 status (2026-11-17).** The engine of ADR 0002 is in `runtime/dataplane/engine` (epochs, `progress_version`, `fact_seq`, Operations with
 intent before dispatch and `UNKNOWN` resolved by evidence). It has crash hooks (`Hooks.AfterIntent`, `Hooks.AfterDispatch`, nil in production) and
 `runtime/internal/scenarios` already covers three single-crash rows with them (S1: after the intent, after the dispatch, during planning).
 `runtime/internal/scenarios/fault_test.go` adds the rows those cannot show, against PostgreSQL:

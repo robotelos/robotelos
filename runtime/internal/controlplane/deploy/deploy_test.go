@@ -247,15 +247,16 @@ func TestRevokeStopsServingWithoutDeletingHistory(t *testing.T) {
 	f := newFixture(t)
 	a, _ := f.publish(t, "support")
 	f.deployTo(t, a, 1, "dev", 0)
-	if _, err := f.deploy.Revoke(f.env.Ctx(), f.developer, a.ID, "dev", 1); !errors.Is(err, core.ErrForbidden) {
+	if _, err := f.deploy.RevokeRollout(f.env.Ctx(), f.developer, a.ID, "dev", gen(1)); !errors.Is(err, core.ErrForbidden) {
 		t.Fatalf("a developer revoking = %v, want ErrForbidden", err)
 	}
-	d, err := f.deploy.Revoke(f.env.Ctx(), f.maintainer, a.ID, "dev", 1)
+	r, err := f.deploy.RevokeRollout(f.env.Ctx(), f.maintainer, a.ID, "dev", gen(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Kind != "revoke" || d.Generation != 2 {
-		t.Fatalf("revoke = %+v", d)
+	history, _ := f.deploy.History(f.env.Ctx(), f.reporter, a.ID, "dev", 10)
+	if r.Generation != 2 || len(history) != 2 || history[0].Kind != "revoke" || history[0].Generation != 2 {
+		t.Fatalf("revoke = %+v, history = %+v", r, history)
 	}
 	active, _ := f.deploy.GetActive(f.env.Ctx(), f.reporter, a.ID, "dev")
 	if active.State != "REVOKED" || active.Generation != 2 {

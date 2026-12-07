@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -322,5 +323,45 @@ func TestStorePersistsTheKEKPerAccount(t *testing.T) {
 		if got, err := f.read.Open(ctx, b); err != nil || !bytes.Equal(got, testValue) {
 			t.Fatalf("open %s: %v", b.AccountID, err)
 		}
+	}
+}
+
+// cancelAfterInsert cancels a context when the INSERT of a version has run, so that the commit that follows cannot be answered.
+type cancelAfterInsert struct{ cancel context.CancelFunc }
+
+func (cancelAfterInsert) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (c cancelAfterInsert) TraceQueryEnd(_ context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
+	if d.Err == nil && strings.Contains(d.CommandTag.String(), "INSERT") {
+		c.cancel()
+	}
+}
+
+// A context that is cancelled before the commit is ErrOutcomeUnknown through Put, not a plain failure. pgx may return before
+// it writes the commit, so this test shows the mapping and not a commit that was sent and not answered; the unknown answer is
+// the safe one in both cases: the version may or may not be stored, and a caller must not call it either.
+func TestStorePutSaysUnknownWhenTheCommitIsNotAnswered(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := f.intake.Config()
+	cfg.ConnConfig.Tracer = cancelAfterInsert{cancel}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s, err := NewStore(pool, f.kp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Put(ctx, testBinding(), testValue)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("want ErrOutcomeUnknown, got %v", err)
+	}
+	if errors.Is(err, ErrVersionExists) || strings.Contains(err.Error(), string(testValue)) {
+		t.Fatalf("the error is misclassified or holds the value: %v", err)
 	}
 }

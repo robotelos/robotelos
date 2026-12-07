@@ -9,9 +9,9 @@ import (
 	"flag"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/models"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // maxRetries is how often a call is repeated after an outage when a wait is set.

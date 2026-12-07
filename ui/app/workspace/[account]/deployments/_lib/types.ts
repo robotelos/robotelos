@@ -41,7 +41,7 @@ export type ApiRollout = {
   agentId: string;
   environment: string;
   generation: Int64;
-  spec: { version?: number; strategy?: ApiStrategy | null; paused: boolean };
+  spec: { version?: number; strategy?: ApiStrategy | null; paused: boolean; revoked?: boolean };
   status: {
     state: string;
     digest: string;

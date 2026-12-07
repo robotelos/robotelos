@@ -7,7 +7,7 @@
   transports and fan-out between server replicas. Not the journal, the command model or the
   execution model (ADR 0002).
 - **Evidence:** `docs/architecture/protocol-v1-proposal.md` (sections 7, 12, 13), `docs/architecture/protocol-slices.md`,
-  `protocol/server/session.go`, `protocol/transport/*`, `runtime/internal/conversations/postgres/bus.go`
+  `protocol/server/session.go`, `protocol/transport/*`, `runtime/dataplane/conversations/postgres/bus.go`
   and `store.go`, and the Centrifugo documentation (configuration, transports overview, channels,
   proxy, subscription tokens, FAQ). The Centrifugo pages were read through a summarizing fetch; some
   option details are marked unverified below.
@@ -27,7 +27,7 @@ Three things are already built or specified:
 1. **Client transports.** In-memory, HTTP + SSE (`POST /v1/rpc`, `GET /v1/stream`), WebSocket and
    gRPC bidirectional streams, all passing the same end-to-end suite. Pushes are batched frames with
    per-frame cursors, and a slow consumer resumes from its checkpoint (`protocol/server/session.go`).
-2. **Multi-node fan-out in Postgres.** `runtime/internal/conversations/postgres/bus.go` implements an
+2. **Multi-node fan-out in Postgres.** `runtime/dataplane/conversations/postgres/bus.go` implements an
    interest-based `LISTEN/NOTIFY` bus for ephemeral frames: 64 shards, a process listens to a shard
    only while it watches a conversation on it, and sends are coalesced every 10 ms. `store.go` sends
    `NOTIFY` after a commit to wake waiters in other processes. Presence (listeners) is also in Postgres
@@ -131,7 +131,7 @@ ordering and authorship (INV-17).
 
 Status changed from Proposed to Accepted by the project owner (consolidation decision O7). Checked against the code on 2026-11-25 (read, not run):
 
-- **Implemented.** The transports are in `protocol/transport/` (`websocket`, `httpsse`, `grpcbind`, `lane`); the feed, fan-out and subscriptions are in `protocol/server/feed.go`, `subscription.go` and `ephemeral.go`; the PostgreSQL bus and the listener are in `runtime/internal/conversations/postgres/bus.go` and `listener.go`. `docs/architecture/realtime-delivery-design.md` records steps F2 to F4 as built on 2026-11-17 with a measurement (`docs/architecture/benchmarks.md`).
+- **Implemented.** The transports are in `protocol/transport/` (`websocket`, `httpsse`, `grpcbind`, `lane`); the feed, fan-out and subscriptions are in `protocol/server/feed.go`, `subscription.go` and `ephemeral.go`; the PostgreSQL bus and the listener are in `runtime/dataplane/conversations/postgres/bus.go` and `listener.go`. `docs/architecture/realtime-delivery-design.md` records steps F2 to F4 as built on 2026-11-17 with a measurement (`docs/architecture/benchmarks.md`).
 - **No Centrifugo dependency exists** (decision 5): `go.mod` has no such module.
 - **Still open, unchanged:** every item under "Open questions" (expected connections per node, a browser need for WebTransport, Centrifugo's limits). None blocks the accepted decision; each is a precondition of revisiting option B (decision 3).
 - **Correction.** "Both are on the allowed list in `AGENTS.md`" under Consequences: the allowed licence list is in `scripts/dependency-licenses.ps1`; `AGENTS.md` points to it.
