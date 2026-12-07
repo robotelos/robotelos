@@ -1140,6 +1140,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/secret-intake-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * IssueSecretIntakeGrant allocates a new version of the secret for one fleet in one environment and returns a short-lived
+         *     grant, signed by the control plane, that the fleet's intake accepts once. It needs the permission that manages the
+         *     object the reference names. The grant is a credential: hand it to the person who types the value, not to a log.
+         */
+        post: operations["Secrets_IssueSecretIntakeGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/secrets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetSecret returns the versions of a secret that were granted to fleets, with the state of each per environment. */
+        get: operations["Secrets_GetSecret"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/secrets/{id}/versions/{versionId}:revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * RevokeSecretVersion revokes one version of a secret. Every fleet that holds the version learns it with its next
+         *     snapshot and stops opening it. An unknown version, one of another account or one of another secret is NOT_FOUND. A
+         *     repeat succeeds and changes nothing. It needs the permission that manages the object the reference names.
+         */
+        post: operations["Secrets_RevokeSecretVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/skills": {
         parameters: {
             query?: never;
@@ -1894,6 +1953,15 @@ export interface components {
             /** @description Store on top of the current version although the prompt has moved on. */
             force?: boolean;
         };
+        SecretsIssueSecretIntakeGrantBody: {
+            /** @description The fleet that receives the value, by its id. */
+            fleetId?: string;
+            /** @description The environment the version is for: dev, stg or prod. */
+            environment?: string;
+            /** @description The reference of the secret, for example secret://models/{model_id}. */
+            secretRef?: string;
+        };
+        SecretsRevokeSecretVersionBody: Record<string, never>;
         SkillsCreateSkillBody: {
             spec?: components["schemas"]["v1SkillSpec"];
         };
@@ -3198,6 +3266,37 @@ export interface components {
             /** @description What is worth knowing about a contract that was saved: parts that check nothing, dead alternatives. */
             warnings?: components["schemas"]["v1ContractProblem"][];
         };
+        v1Secret: {
+            id?: string;
+            versions?: components["schemas"]["v1SecretVersion"][];
+        };
+        /** @description SecretIntakeGrant is a signed grant for one version. The token is a secret until it is spent or has expired. */
+        v1SecretIntakeGrant: {
+            token?: string;
+            versionId?: string;
+            fleetId?: string;
+            environment?: string;
+            secretRef?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        /** @description SecretVersion is one version of a secret in one environment and its state; nothing else. */
+        v1SecretVersion: {
+            versionId?: string;
+            environment?: string;
+            state?: components["schemas"]["v1SecretVersionState"];
+        };
+        /**
+         * @description SecretVersionState is the state of a version in one environment, over every fleet that holds it.
+         *
+         *      - SECRET_VERSION_STATE_GRANTED: Granted and not revoked.
+         *      - SECRET_VERSION_STATE_PENDING: Revoked; not every fleet that holds it has confirmed yet.
+         *      - SECRET_VERSION_STATE_REVOKED: Revoked and confirmed by every fleet that holds it.
+         *      - SECRET_VERSION_STATE_UNRESOLVED: Revoked, and a fleet that holds it reported that it could not apply the revocation.
+         * @default SECRET_VERSION_STATE_UNSPECIFIED
+         * @enum {string}
+         */
+        v1SecretVersionState: "SECRET_VERSION_STATE_UNSPECIFIED" | "SECRET_VERSION_STATE_GRANTED" | "SECRET_VERSION_STATE_PENDING" | "SECRET_VERSION_STATE_REVOKED" | "SECRET_VERSION_STATE_UNRESOLVED";
         v1SetActiveAccountRequest: {
             accountId?: string;
         };
@@ -6555,6 +6654,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1Prompt"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Secrets_IssueSecretIntakeGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretsIssueSecretIntakeGrantBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1SecretIntakeGrant"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Secrets_GetSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Secret"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Secrets_RevokeSecretVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                id: string;
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretsRevokeSecretVersionBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1SecretVersion"];
                 };
             };
             /** @description An unexpected error response. */
