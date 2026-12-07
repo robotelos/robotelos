@@ -115,7 +115,7 @@ func TestSuperviseDispatchWaitsForTheWorkerBeforeReturning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		var workerExited atomic.Bool
-		worker := func(ctx context.Context) error {
+		worker := func(ctx context.Context) error { //nolint:unparam // the supervisor takes a worker that returns an error
 			<-ctx.Done()
 			<-release
 			workerExited.Store(true)
@@ -148,7 +148,7 @@ func TestSuperviseDispatchGivesUpAfterTheBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stuck := make(chan struct{})
 		defer close(stuck)
-		worker := func(context.Context) error { <-stuck; return nil }
+		worker := func(context.Context) error { <-stuck; return nil } //nolint:unparam // the supervisor takes a worker that returns an error
 		server := func(ctx context.Context) error { <-ctx.Done(); return nil }
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
