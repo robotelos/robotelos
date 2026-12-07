@@ -108,6 +108,12 @@ type Options struct {
 	// DisableStreams makes the agent use the long poll and the unary reports even when its
 	// connection can hold streams.
 	DisableStreams bool
+	// SecretRevoker writes the secret revocations of the snapshot into the fleet's data database. Nil means the fleet
+	// has none: every revocation is reported UNRESOLVED, never APPLIED.
+	SecretRevoker SecretRevoker
+	// RevokeMinBackoff and RevokeMaxBackoff bound the wait before a failed revocation write is tried again
+	// (default 1 s and 30 s). The retry runs in the agent loop, whether or not the control plane is reachable.
+	RevokeMinBackoff, RevokeMaxBackoff time.Duration
 }
 
 // Applied is what the agent has done with one key.
@@ -137,6 +143,7 @@ type Agent struct {
 	// reportedPools is the last pool status sent, to report only changes between revisions.
 	reportedPools string
 	st            streams
+	sec           secretSet
 }
 
 // New constructs an agent. infra and cache may be nil (no pools; no persistence).
@@ -167,6 +174,12 @@ func New(control Control, rt Runtime, infra Infra, cache Cache, opts Options) (*
 	}
 	if opts.MaxBackoff < opts.MinBackoff {
 		opts.MaxBackoff = 30 * time.Second
+	}
+	if opts.RevokeMinBackoff <= 0 {
+		opts.RevokeMinBackoff = time.Second
+	}
+	if opts.RevokeMaxBackoff < opts.RevokeMinBackoff {
+		opts.RevokeMaxBackoff = max(30*time.Second, opts.RevokeMinBackoff)
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -211,6 +224,9 @@ func (a *Agent) Restore(ctx context.Context) error {
 	a.mu.Lock()
 	a.accepted, a.snapshot = snap.Revision, snap
 	a.mu.Unlock()
+	// Revocations first: a revoked version is closed before releases that may refer to it are activated.
+	a.takeSecrets(snap.SecretRevocations)
+	a.writeSecrets(ctx)
 	a.apply(ctx, snap)
 	return nil
 }
@@ -238,6 +254,8 @@ func (a *Agent) reconcile(ctx context.Context) error {
 			return fmt.Errorf("persist snapshot: %w", err)
 		}
 	}
+	a.takeSecrets(snap.SecretRevocations)
+	a.writeSecrets(ctx)
 	reports := a.apply(ctx, snap)
 	var errs []error
 	if err := a.reportStatus(ctx, reports); err != nil {
@@ -433,7 +451,12 @@ func (a *Agent) Run(ctx context.Context) error {
 	backoff := a.opts.MinBackoff
 	lastSync, lastObserve, lastLocal := time.Time{}, time.Now(), time.Now()
 	for ctx.Err() == nil {
+		// Pending revocation writes are retried here, on their own backoff, whatever the control plane does.
+		a.writeSecrets(ctx)
 		wait, observeEvery := a.cadence()
+		if d, ok := a.untilSecretDue(); ok {
+			wait = min(wait, max(d, time.Millisecond))
+		}
 		due := time.Since(lastSync) >= a.opts.ResyncEvery
 		if !due {
 			rev, err := a.nextChange(ctx, wait)
