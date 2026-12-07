@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/authoring"
+	"github.com/robotelos/robotelos/runtime/controlplane/authoring"
 )
 
 // Every RPC of the agent lifecycle services is reachable from the CLI, and the CLI has one way to

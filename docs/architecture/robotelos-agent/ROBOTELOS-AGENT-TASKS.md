@@ -24,7 +24,7 @@ The story texts below are the ones of 2026-11-21 with their dated status notes. 
 | MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `runtime/internal/evalkit/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
 | MA-E2E-02 scripted model fixtures | In part | Scenario B runs with only the model scripted (ledger I14; `runtime/internal/models/modelstest`) | A fixture selectable per spec with visible failure on mismatch, exhaustion and unused entries: not verified as built. `evals/cassette.go` exists and is used by a test only; the measurement design plans a replay lane on it |
 | MA-API-01 idempotent agent draft command | **Done** | ledger I01; `db/control/migrations/20261122101500_agent_create_command_receipts.sql` | The MCP tool forwards a command id the caller supplies (MA-PARITY-01); the CLI sends none, `apply` is idempotent by name |
-| MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/internal/controlplane/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
+| MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/controlplane/internal/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
 | MA-AGENT-02 status queries outside durable goals | Open | ledger section 3 lists the status query as open; platform reads exist as capabilities (E15) but go through planning | The story as written |
 | MA-CAP-01 pin assistant capabilities to a release | Open, **retargeted** | the catalog is code (`runtime/dataplane/capabilities/registry.go`); the release holds no capability list | The "typed versioned graph in PostgreSQL" of the story text is withdrawn. Target: [ADR 0019](../../adr/0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md), stage 1 a list of capability ids in the release (item PI-2 of the planning task list), stage 2 a `Capability` resource (tasks S2-1 to S2-7 there) |
 | MA-EFFECT-01 shared effect authority from agent authoring | In part | ledger I02 (idempotent provider, `UNKNOWN` on a lost response), E16 and E17 (platform writes with a version fence and the person's approval) | Concurrent duplicate and permission-denied cases across the scenarios D, H, I, J, M. Persistence of Task and Effect: [ADR 0026](../../adr/0026-persistence-of-task-and-effect.md), tasks in the planning task list |
@@ -110,7 +110,7 @@ command id (none exists; the provider treats the create itself as its replay).
 - **Objective / component:** Verify and, only if needed, extend the existing
   public `Agents/CreateAgent` contract for a draft with an atomic idempotency
   receipt. Do not introduce a parallel agent-create API.
-- **Current references:** `runtime/internal/controlplane/agents`; generated
+- **Current references:** `runtime/controlplane/agents`; generated
   Control API in `api/`; CLI/MCP adapters; agent authoring integration tests.
 - **Proposed changes / files:** Inspect the existing public command first;
   extend only if it lacks stable command identity/receipt or conditional
@@ -171,7 +171,7 @@ check in the runner.
 - **Objective / component:** Route deployed-agent status question through
   public read capability and avoid creating durable work.
 - **Current references:** `runtime/dataplane/goalagent`; capability registry;
-  `runtime/internal/controlplane/agents`; `runtime/internal/evalkit/e2e`.
+  `runtime/controlplane/agents`; `runtime/internal/evalkit/e2e`.
 - **Proposed changes / files:** Add minimal query path to the assistant
   composition using same release/authorization resolution; no Goal creation.
 - **Dependencies:** MA-E2E-01, MA-AGENT-01 or shared routing contract, release
@@ -196,7 +196,7 @@ check in the runner.
   capabilities through a release-scoped catalog and typed versioned graph in
   PostgreSQL.
 - **Current references:** `runtime/dataplane/capabilities/registry.go`;
-  `runtime/internal/controlplane/agents`; current SQL migrations and release
+  `runtime/controlplane/agents`; current SQL migrations and release
   schema; protocol/runtime capability contracts.
 - **Proposed changes / files:** Add/extend migrations, repositories and release
   resolution for typed definitions and relationship versions. Separate
@@ -241,7 +241,7 @@ check in the runner.
   pinned Genkit Go, skills, tools, model and capability grants; preserve shared
   platform APIs/effect authority.
 - **Current references:** Agent release/configuration in
-  `runtime/internal/controlplane/agents`; Genkit proposal ADR 0009; capability
+  `runtime/controlplane/agents`; Genkit proposal ADR 0009; capability
   registry and public tool/MCP adapter.
 - **Proposed changes / files:** Add release example/config and adapter
   integration in the existing supported runtime boundary. Do not move built-in
@@ -367,7 +367,7 @@ check in the runner.
 - **Objective:** The server stores the author's intent as the resource id and a "version pinned" flag (not name text) next to the resolved version id, resolves at apply, and returns both. Additive API and data; today the draft binds version ids only.
 - **Dependencies:** MA-DECL-01, MA-DECL-25. (DO6, DO7, DO8, DO15, DO16 decided.)
 - **First failing test:** an integration test against the real Control API: a reference without a version is stored as written and, applied again after a new version exists, resolves to that version; a reference with a version does not move.
-- **Acceptance:** existing drafts are backfilled as pinned and no pin moves; for UI, API and MCP writes an unchanged id keeps the stored intent and a changed id is pinned (an empty `server_version_id` keeps the draft's pin unless the server is archived), tested on CLI, MCP and UI; the UI has no "follow newest" control; a change of intent alone (the same resolved ids) is stored but creates no new version (`sameSpec`, `runtime/internal/controlplane/agents/agents.go`, and `CreateAgentVersion` of an unchanged draft); authorization and row-level security are covered.
+- **Acceptance:** existing drafts are backfilled as pinned and no pin moves; for UI, API and MCP writes an unchanged id keeps the stored intent and a changed id is pinned (an empty `server_version_id` keeps the draft's pin unless the server is archived), tested on CLI, MCP and UI; the UI has no "follow newest" control; a change of intent alone (the same resolved ids) is stored but creates no new version (`sameSpec`, `runtime/controlplane/agents/agents.go`, and `CreateAgentVersion` of an unchanged draft); authorization and row-level security are covered.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
 
@@ -514,7 +514,7 @@ check in the runner.
 
 ### MA-DECL-25 — Refuse references to archived resources
 
-- **Objective:** Every agent write that references an archived `Model` or `McpServer` fails, also for a reference already held (today the held pin is kept, `runtime/internal/controlplane/agents/pins.go`).
+- **Objective:** Every agent write that references an archived `Model` or `McpServer` fails, also for a reference already held (today the held pin is kept, `runtime/controlplane/agents/pins.go`).
 - **Dependencies:** MA-DECL-01. Decided: publishing (an `AgentRelease`) from such a draft is refused; cloning is allowed, and the clone must name the archived references.
 - **First failing test:** an integration test: saving a draft that already pins an archived server is refused.
 - **Acceptance:** the error names the resource on CLI, MCP and UI, each tested; running rollouts are unaffected (tested); publishing from a draft with an archived reference is refused (tested); cloning such a draft is allowed and the clone names the archived references (tested); the sentence "A pin that already exists stays" in `agents-slice.md` is corrected.
@@ -662,7 +662,7 @@ WebRTC claims complete from mocks; label evidence lane and version.
 
 ## Status update 2026-11-22: MA-AGENT-01 and MA-API-01 in the deterministic lane
 
-Scenario B runs end to end in `runtime/internal/controlplane/e2e/authoring_scenario_test.go` (proofs I14, I15 in
+Scenario B runs end to end in `runtime/controlplane/internal/e2e/authoring_scenario_test.go` (proofs I14, I15 in
 [ROBOTELOS-AGENT-PROGRESS.md](ROBOTELOS-AGENT-PROGRESS.md)): the data plane, the Control API, the engine's delegation and a scripted
 model only. **Not met as written:** MA-AGENT-01 says the same accepted Goal/run resumes after the input. The engine ends the run
 that asks a planning question and starts a new run on the answer; the goal exists once a plan is accepted. The test asserts one
@@ -673,7 +673,7 @@ DESIGN-EARLY-GOAL.md (removed 2026-11-27). **Not run:** a real model (Azure/Olla
 
 ## Status update 2026-11-25: what changed since the update above
 
-- **The criterion "the same accepted Goal resumes" is met on the open-slot path.** The task contract was built (ledger section 4b, slice 1, steps A to E), open slots are always on (owner decision of 2026-11-24), and `TestScenarioBTheSameGoalSurvivesTheQuestionAndTheAnswerOnTheOpenSlotPath` in `runtime/internal/controlplane/e2e/authoring_scenario_test.go` asserts it (ledger row E14). The "not met as written" of the update of 2026-11-22 is history.
+- **The criterion "the same accepted Goal resumes" is met on the open-slot path.** The task contract was built (ledger section 4b, slice 1, steps A to E), open slots are always on (owner decision of 2026-11-24), and `TestScenarioBTheSameGoalSurvivesTheQuestionAndTheAnswerOnTheOpenSlotPath` in `runtime/controlplane/internal/e2e/authoring_scenario_test.go` asserts it (ledger row E14). The "not met as written" of the update of 2026-11-22 is history.
 - **Still not run:** a real model on Scenario B, and Scenario B over WebRTC voice.
 - **MA-REACT-02 is withdrawn, MA-REACT-01 moved, MA-CAP-01 retargeted, MA-PARITY-01 added** (see the table at the top and the notes on the stories).
 - **Completion policy, added:** no natural-language text in code, in any language (owner decision of 2026-11-25); answers, progress and narration stay model-written.
