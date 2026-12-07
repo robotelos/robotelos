@@ -383,7 +383,19 @@ const (
 	maxQueuedCommitHints = 1024
 	maxCommitHintBatch   = 128
 	reconcilePayload     = "r"
+	initialNotifyRetry   = 100 * time.Millisecond
+	maxNotifyRetry       = 2 * time.Second
 )
+
+func nextCommitHintRetry(current time.Duration) time.Duration {
+	if current <= 0 {
+		return initialNotifyRetry
+	}
+	if current >= maxNotifyRetry/2 {
+		return maxNotifyRetry
+	}
+	return current * 2
+}
 
 // enqueueCommitHint is called under outMu. Existing heads remain coalesced by
 // conversation. An unadmitted exact hint becomes one journal recheck per shard.
@@ -448,6 +460,7 @@ func (s *Store) notifyLoop(ctx context.Context) {
 	defer s.bg.Done()
 	t := time.NewTicker(10 * time.Millisecond)
 	defer t.Stop()
+	var retryDelay time.Duration
 	for {
 		select {
 		case <-ctx.Done():
@@ -458,9 +471,22 @@ func (s *Store) notifyLoop(ctx context.Context) {
 		if batch.len() == 0 {
 			continue
 		}
-		if err := s.sendCommitHints(ctx, batch); err != nil && ctx.Err() == nil {
+		if err := s.sendCommitHints(ctx, batch); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			s.requeue(batch)
+			retryDelay = nextCommitHintRetry(retryDelay)
+			timer := time.NewTimer(retryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			continue
 		}
+		retryDelay = 0
 	}
 }
 

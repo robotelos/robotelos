@@ -489,7 +489,11 @@ func TestCommitQueueOverflowWakesJournalReaderOnPostgres(t *testing.T) {
 	storetest.Seed(t, writer, id)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	wait.Eventually(t, "PostgreSQL listener initial connection", time.Second, reader.lis.Connected)
+	releaseInterest, err := reader.lis.Add(ctx, reader.commitChannel(id))
+	if err != nil {
+		t.Fatalf("listen for the overflow conversation: %v", err)
+	}
+	defer releaseInterest()
 
 	release, err := reader.Watch(ctx, id)
 	if err != nil {
@@ -539,7 +543,13 @@ func TestCommitHintBatchEscapesPostgresArrayValues(t *testing.T) {
 	reader := sd.newStore(t, WithNotify(sd.App), WithPollInterval(time.Hour))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	wait.Eventually(t, "PostgreSQL listener initial connection", time.Second, reader.lis.Connected)
+	for _, id := range []string{`conv_quote"`, `conv_back\slash`, "conv_peer"} {
+		releaseInterest, err := reader.lis.Add(ctx, reader.commitChannel(id))
+		if err != nil {
+			t.Fatalf("listen for %q: %v", id, err)
+		}
+		defer releaseInterest()
+	}
 
 	batch := commitHintBatch{}
 	waiters := map[string]*waiter{}
