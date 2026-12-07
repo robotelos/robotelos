@@ -150,10 +150,14 @@ const (
 // InvoiceLine is one charge of an invoice: the plan's fee or the credits beyond the allowance.
 type InvoiceLine struct {
 	// Kind is LineFee or LineUsage.
-	Kind                 string
-	Name                 string
-	Quantity             string
-	Total                string
+	Kind     string
+	Name     string
+	Quantity string
+	// Feature is the feature a usage line charges (FeatureCredits, FeatureVoice); empty on a fee.
+	Feature string
+	// Total is the amount of the line including tax that is added to it. Tax is the tax in it, a decimal; empty is none. The
+	// net amount of the line is Total minus Tax.
+	Total, Tax           string
 	PeriodFrom, PeriodTo time.Time
 }
 

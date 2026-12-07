@@ -433,15 +433,18 @@ type callRecord struct {
 	mu    sync.Mutex
 	calls []gateway.FinishedCall
 	fail  bool
+	// failFirst refuses this many first writes and takes the later ones.
+	failFirst, attempts int
 }
 
 func (r *callRecord) RecordCall(_ context.Context, c gateway.FinishedCall) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.calls = append(r.calls, c)
-	if r.fail {
+	r.attempts++
+	if r.fail || (r.failFirst > 0 && r.attempts <= r.failFirst) {
 		return errors.New("the database is down")
 	}
+	r.calls = append(r.calls, c)
 	return nil
 }
 
@@ -452,6 +455,11 @@ func (r *callRecord) got() []gateway.FinishedCall {
 }
 
 func startRecordedCall(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay time.Duration) {
+	t.Helper()
+	startRecordedCallEvery(t, rec, req, stay, 0)
+}
+
+func startRecordedCallEvery(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay, every time.Duration) {
 	t.Helper()
 	env := protocoltest.Start(t)
 	person := protocoltest.NewPrincipal("par_alice", "acct_1")
@@ -464,7 +472,7 @@ func startRecordedCall(t *testing.T, rec gateway.CallRecorder, req gateway.Start
 	theCall := &peopleCall{call: &call{done: make(chan struct{})}, people: make(chan int, 4)}
 	g := gateway.New(gateway.Config{
 		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: inf, TTS: inf,
-		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod",
+		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod", SegmentEvery: every,
 		NewTransport: func(string) voice.Transport { return theCall },
 		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
 			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
@@ -510,8 +518,8 @@ func TestAFinishedCallIsRecordedWithItsSecondsAndItsAccount(t *testing.T) {
 	if c.Seconds != 2 {
 		t.Fatalf("seconds %d, want 1.1 s rounded up to 2", c.Seconds)
 	}
-	if len(c.SourceKey) != len("voice/")+32 || !strings.HasPrefix(c.SourceKey, "voice/") {
-		t.Fatalf("source key %q, want voice/ and 128 random bits", c.SourceKey)
+	if len(c.SourceKey) != len("voice/")+32+len("/0") || !strings.HasPrefix(c.SourceKey, "voice/") || !strings.HasSuffix(c.SourceKey, "/0") {
+		t.Fatalf("source key %q, want voice/, 128 random bits and the number of the segment", c.SourceKey)
 	}
 }
 
@@ -528,4 +536,53 @@ func TestACallThatCostsNothingOrHasNoAccountIsNotRecorded(t *testing.T) {
 	startRecordedCall(t, nil, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond) // no recorder: must not panic
 	failing := &callRecord{fail: true}
 	startRecordedCall(t, failing, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond)
+}
+
+// A running call is recorded in segments, so that a gateway that dies loses at most the last one. The segments add up to the whole
+// seconds of the call rounded up once, and each has a key of its own that a retry repeats.
+func TestARunningCallIsRecordedInSegmentsThatAddUpToItsLength(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCallEvery(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 2500*time.Millisecond, 400*time.Millisecond)
+	got := rec.got()
+	if len(got) < 3 {
+		t.Fatalf("%d rows for a call of 2.5 s cut every 0.4 s, want several: %+v", len(got), got)
+	}
+	var sum int64
+	keys := map[string]bool{}
+	var prefix string
+	for i, c := range got {
+		sum += c.Seconds
+		if c.Seconds < 1 {
+			t.Errorf("segment %d has %d seconds, a row has at least one", i, c.Seconds)
+		}
+		if keys[c.SourceKey] {
+			t.Errorf("segment key %q repeated", c.SourceKey)
+		}
+		keys[c.SourceKey] = true
+		base, _, _ := strings.Cut(strings.TrimPrefix(c.SourceKey, "voice/"), "/")
+		if prefix != "" && base != prefix {
+			t.Errorf("segments of one call have different calls in their keys: %q and %q", prefix, base)
+		}
+		prefix = base
+	}
+	if sum != 3 {
+		t.Fatalf("segments add up to %d seconds, want 2.5 s rounded up once to 3", sum)
+	}
+}
+
+// A write that fails is not lost: the next one carries what it missed, under the key of the segment that failed.
+func TestASegmentThatFailedIsCarriedByTheNext(t *testing.T) {
+	rec := &callRecord{failFirst: 1}
+	startRecordedCallEvery(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 2200*time.Millisecond, 700*time.Millisecond)
+	got := rec.got()
+	var sum int64
+	for _, c := range got {
+		sum += c.Seconds
+	}
+	if sum != 3 {
+		t.Fatalf("recorded %d seconds after one failed write, want all 3 of a 2.2 s call: %+v", sum, got)
+	}
+	if len(got) == 0 || !strings.HasSuffix(got[0].SourceKey, "/0") {
+		t.Fatalf("the first row that got through is %+v, want the key of segment 0, repeated", got)
+	}
 }

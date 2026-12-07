@@ -161,11 +161,13 @@ type omInvoice struct {
 		Total string `json:"total"`
 	} `json:"totals"`
 	Lines []struct {
-		Type     string `json:"type"`
-		Name     string `json:"name"`
-		Quantity string `json:"quantity"`
-		Totals   struct {
-			Total string `json:"total"`
+		Type       string `json:"type"`
+		Name       string `json:"name"`
+		FeatureKey string `json:"featureKey"`
+		Quantity   string `json:"quantity"`
+		Totals     struct {
+			Total      string `json:"total"`
+			TaxesTotal string `json:"taxesTotal"`
 		} `json:"totals"`
 		Period struct {
 			From time.Time `json:"from"`
@@ -207,7 +209,7 @@ func (c *Client) ListInvoices(ctx context.Context, customerKey string) ([]meteri
 		for _, it := range res.Items {
 			inv := metering.Invoice{ID: it.ID, Number: it.Number, Status: it.Status, Currency: it.Currency, PeriodFrom: it.Period.From, PeriodTo: it.Period.To, Total: it.Totals.Total}
 			for _, l := range it.Lines {
-				inv.Lines = append(inv.Lines, metering.InvoiceLine{Kind: lineKind(l.Type), Name: l.Name, Quantity: l.Quantity, Total: l.Totals.Total, PeriodFrom: l.Period.From, PeriodTo: l.Period.To})
+				inv.Lines = append(inv.Lines, metering.InvoiceLine{Kind: lineKind(l.Type), Name: l.Name, Quantity: l.Quantity, Feature: l.FeatureKey, Total: l.Totals.Total, Tax: l.Totals.TaxesTotal, PeriodFrom: l.Period.From, PeriodTo: l.Period.To})
 			}
 			out = append(out, inv)
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math/big"
 	"regexp"
 	"sort"
 	"strings"
@@ -99,29 +100,80 @@ func BuildFocus(accountID, accountName string, invoices []metering.Invoice, mont
 			return nil, fmt.Errorf("invoice %s has the currency %q, which is not an ISO 4217 code", inv.ID, inv.Currency)
 		}
 		for _, l := range inv.Lines {
-			row, err := focusRow(accountID, accountName, inv, l)
+			line, tax, err := focusRows(accountID, accountName, inv, l)
 			if err != nil {
 				return nil, err
 			}
-			rows = append(rows, row)
+			rows = append(rows, line)
+			if tax != nil {
+				rows = append(rows, *tax)
+			}
 		}
 	}
 	return rows, nil
 }
 
-func focusRow(accountID, accountName string, inv metering.Invoice, l metering.InvoiceLine) (FocusRow, error) {
+// focusRows returns the row of a line and, when the line carries tax, a second row for the tax. The cost of the line is its net
+// amount: FOCUS counts tax as a charge of its own.
+func focusRows(accountID, accountName string, inv metering.Invoice, l metering.InvoiceLine) (FocusRow, *FocusRow, error) {
 	if !decimal.MatchString(l.Total) {
-		return FocusRow{}, fmt.Errorf("invoice %s, line %q: the amount %q is not a decimal", inv.ID, l.Name, l.Total)
+		return FocusRow{}, nil, fmt.Errorf("invoice %s, line %q: the amount %q is not a decimal", inv.ID, l.Name, l.Total)
 	}
+	net, tax := l.Total, ""
+	if l.Tax != "" {
+		if !decimal.MatchString(l.Tax) {
+			return FocusRow{}, nil, fmt.Errorf("invoice %s, line %q: the tax %q is not a decimal", inv.ID, l.Name, l.Tax)
+		}
+		if t, ok := new(big.Rat).SetString(l.Tax); ok && t.Sign() != 0 {
+			total, _ := new(big.Rat).SetString(l.Total)
+			net, tax = formatLike(new(big.Rat).Sub(total, t), l.Total, l.Tax), l.Tax
+		}
+	}
+	r, err := focusRow(accountID, accountName, inv, l, net)
+	if err != nil || tax == "" {
+		return r, nil, err
+	}
+	t := r
+	t.BilledCost, t.ChargeCategory = tax, "Tax"
+	t.ChargeDescription = "Tax on " + l.Name
+	t.PricingQuantity, t.PricingUnit = "", ""
+	return r, &t, nil
+}
+
+// formatLike writes x with as many decimals as the longer of the two operands it came from, so 59.38 - 9.48 is 49.90.
+func formatLike(x *big.Rat, a, b string) string {
+	places := max(decimals(a), decimals(b))
+	return x.FloatString(places)
+}
+
+func decimals(s string) int {
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		return len(s) - i - 1
+	}
+	return 0
+}
+
+// pricingUnit names what a usage line counts. A feature this code does not know is counted in units.
+func pricingUnit(feature string) string {
+	switch feature {
+	case "", metering.FeatureCredits:
+		return "Credit"
+	case metering.FeatureVoice:
+		return "Minute"
+	}
+	return "Unit"
+}
+
+func focusRow(accountID, accountName string, inv metering.Invoice, l metering.InvoiceLine, net string) (FocusRow, error) {
 	r := FocusRow{
-		BilledCost: l.Total, BillingAccountID: accountID, BillingAccountName: accountName, BillingCurrency: inv.Currency,
+		BilledCost: net, BillingAccountID: accountID, BillingAccountName: accountName, BillingCurrency: inv.Currency,
 		BillingPeriodStart: inv.PeriodFrom, BillingPeriodEnd: inv.PeriodTo, ChargeDescription: l.Name, InvoiceID: inv.ID,
 		ChargePeriodStart: l.PeriodFrom, ChargePeriodEnd: l.PeriodTo,
 	}
 	if r.ChargePeriodStart.IsZero() || r.ChargePeriodEnd.IsZero() {
 		r.ChargePeriodStart, r.ChargePeriodEnd = inv.PeriodFrom, inv.PeriodTo
 	}
-	negative := strings.HasPrefix(l.Total, "-")
+	negative := strings.HasPrefix(net, "-")
 	switch {
 	case negative:
 		r.ChargeCategory, r.ChargeFrequency = "Credit", "One-Time"
@@ -134,7 +186,7 @@ func focusRow(accountID, accountName string, inv metering.Invoice, l metering.In
 		if !decimal.MatchString(l.Quantity) {
 			return FocusRow{}, fmt.Errorf("invoice %s, line %q: the quantity %q is not a decimal", inv.ID, l.Name, l.Quantity)
 		}
-		r.PricingQuantity, r.PricingUnit = l.Quantity, "Credit"
+		r.PricingQuantity, r.PricingUnit = l.Quantity, pricingUnit(l.Feature)
 	} else {
 		r.PricingQuantity, r.PricingUnit = "1", "Month"
 	}

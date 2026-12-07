@@ -320,7 +320,7 @@ func (s *Session) Run(ctx context.Context) error {
 
 // Length is the time people were in the call: from a person coming to the last one leaving, the time nobody was in it not counted,
 // and the grace that waited for a return not counted. It is zero for a call nobody joined. It is final once Run has returned.
-func (s *Session) Length() time.Duration { return s.presence.total() }
+func (s *Session) Length() time.Duration { return s.presence.total(time.Now()) }
 
 // presence adds up intervals in which at least one person was in the call.
 type presence struct {
@@ -346,8 +346,12 @@ func (p *presence) leave(now time.Time) {
 	}
 }
 
-func (p *presence) total() time.Duration {
+// total is the time so far: an interval that is still open counts up to now, so a call can be measured while it runs.
+func (p *presence) total(now time.Time) time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !p.since.IsZero() && now.After(p.since) {
+		return p.sum + now.Sub(p.since)
+	}
 	return p.sum
 }

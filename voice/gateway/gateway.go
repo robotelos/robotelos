@@ -91,6 +91,9 @@ type Config struct {
 	CallRecorder CallRecorder
 	// Environment is the environment (dev, stg or prod) of this process; it is named on every recorded call.
 	Environment string
+	// SegmentEvery is how often a running call is recorded, as a segment of the seconds since the last one, so that a gateway that
+	// dies loses at most the last segment. Zero is one minute.
+	SegmentEvery time.Duration
 
 	// APIToken is the shared secret callers of the control API present as a bearer token.
 	// Without it the API is open, which is for tests and a closed local setup only.
@@ -162,15 +165,16 @@ type StartRequest struct {
 	AgentID   string `json:"agent_id,omitempty"`
 }
 
-// FinishedCall is a call that ended, as the usage of voice minutes needs it.
+// FinishedCall is a segment of a call, the last one when the call ended, as the usage of voice minutes needs it.
 type FinishedCall struct {
 	// SourceKey identifies the call: the same call recorded twice is one row.
 	SourceKey                    string
 	AccountID, MemberID, AgentID string
 	Environment                  string
 	OccurredAt                   time.Time
-	// OccurredAt is when the call ended and was recorded: the period it counts in.
-	// Seconds is the time a person was in the call, rounded up to whole seconds; never zero.
+	// OccurredAt is when the segment was recorded: the period it counts in.
+	// Seconds is the time a person was in the call since the previous segment of it, whole seconds; never zero. The cut is made on the
+	// total of the call rounded up once, so the segments add up to the call's seconds and no segment rounds up on its own.
 	Seconds int64
 }
 
@@ -257,11 +261,20 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 	go func() {
 		defer close(r.done)
 		defer func() { _ = closer.Close() }()
+		seg := &segments{g: g, key: usageKey, req: req}
+		stopTicks := make(chan struct{})
+		ticked := make(chan struct{})
+		go func() {
+			defer close(ticked)
+			seg.tick(sess, stopTicks)
+		}()
 		r.err = sess.Run(sctx)
+		close(stopTicks)
+		<-ticked
 		if r.err != nil {
 			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
 		}
-		g.recordCall(usageKey, req, sess.Length())
+		seg.flush(sess.Length())
 		g.mu.Lock()
 		delete(g.sessions, id)
 		g.mu.Unlock()
@@ -444,21 +457,60 @@ func UpstreamTransport(url, named string) (string, error) {
 	return "", fmt.Errorf("gateway: name the transport (ws, grpc or sse) of %q: the customer's lane cannot discover one", url)
 }
 
-// recordCall hands a finished call to the recorder. A call nobody joined, a request without an account and a gateway without a
-// recorder record nothing. The write must outlive the session's context, so it has its own.
-func (g *Gateway) recordCall(usageKey string, req StartRequest, length time.Duration) {
-	if g.cfg.CallRecorder == nil || req.AccountID == "" || length <= 0 {
+// segments records a call as it runs. Segment n is the seconds from the end of segment n-1 to the call's length so far rounded up;
+// a write that fails leaves the segment open, so the next flush repeats its key and carries what was missed.
+type segments struct {
+	g        *Gateway
+	key      string
+	req      StartRequest
+	n        int
+	recorded int64
+}
+
+func (s *segments) tick(sess *voice.Session, stop <-chan struct{}) {
+	if s.g.cfg.CallRecorder == nil || s.req.AccountID == "" {
 		return
 	}
-	seconds := int64((length + time.Second - 1) / time.Second)
+	every := s.g.cfg.SegmentEvery
+	if every <= 0 {
+		every = time.Minute
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.flush(sess.Length())
+		}
+	}
+}
+
+// flush records the seconds of the call that are not recorded yet. A call nobody joined, a request without an account and a gateway
+// without a recorder record nothing. The write must outlive the session's context, so it has its own.
+func (s *segments) flush(length time.Duration) {
+	g := s.g
+	if g.cfg.CallRecorder == nil || s.req.AccountID == "" || length <= 0 {
+		return
+	}
+	total := int64((length + time.Second - 1) / time.Second)
+	seconds := total - s.recorded
+	if seconds <= 0 {
+		return
+	}
+	key := fmt.Sprintf("%s/%d", s.key, s.n)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := g.cfg.CallRecorder.RecordCall(ctx, FinishedCall{
-		SourceKey: usageKey, AccountID: req.AccountID, MemberID: req.MemberID, AgentID: req.AgentID,
+		SourceKey: key, AccountID: s.req.AccountID, MemberID: s.req.MemberID, AgentID: s.req.AgentID,
 		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
 	})
 	if err != nil {
-		// The call is over and cannot be undone; the session id is enough to find it.
-		g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", usageKey, "account", req.AccountID, "seconds", seconds, "error", err)
+		// The seconds stay open and the next flush carries them under the same key.
+		g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", key, "account", s.req.AccountID, "seconds", seconds, "error", err)
+		return
 	}
+	s.recorded = total
+	s.n++
 }
