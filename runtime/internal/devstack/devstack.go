@@ -230,7 +230,7 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 	}
 
 	sandboxURL := ""
-	if lookupEnv("ROBOTELOS_GATEWAY_AGENT") == "goal" {
+	if lookupEnv("ROBOCOP_GATEWAY_AGENT") == "goal" {
 		url, stop, err := startSandbox(o.SandboxAddr)
 		if err != nil {
 			return err
@@ -304,7 +304,7 @@ func prepareRoles(o Options, st State) ([]loginRole, error) {
 
 // passthrough are the variables of the operator that reach the data plane, as the in-process gateway took them.
 var passthrough = []string{
-	"ROBOTELOS_GATEWAY_AGENT", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR",
+	"ROBOCOP_GATEWAY_AGENT", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR",
 	"ROBOTELOS_MODELS_PLANNER", "ROBOTELOS_MODELS_TIMEOUT", "ROBOTELOS_MODELS_PROVIDER",
 	"ROBOTELOS_ENGINE_ZONE", "ROBOTELOS_ENGINE_INPUT_TTL", "ROBOTELOS_ENGINE_TEST_CAPABILITIES",
 }
@@ -325,22 +325,22 @@ func dataPlaneEnv(o Options, owner string, logins []loginRole, sandboxURL string
 	}
 	env := map[string]string{
 		"ROBOTELOS_DATAPLANE_ROLES":             "gateway",
-		"ROBOTELOS_GATEWAY_DATABASE_URL":        urls[appRole],
-		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": urls[workerRole],
-		"ROBOTELOS_GATEWAY_TOKENS_FILE":         o.tokensFile(),
-		"ROBOTELOS_GATEWAY_HTTP_ADDR":           o.HTTPAddr,
-		"ROBOTELOS_GATEWAY_GRPC_ADDR":           o.GRPCAddr,
-		"ROBOTELOS_GATEWAY_INSPECT":             "true",    // the evaluation judges the state of the system through it
-		"ROBOTELOS_GATEWAY_ENVIRONMENT":         "local",   // the local stack says what it is
-		"ROBOTELOS_GATEWAY_EFFECTS":             "sandbox", // its effects are simulated
-		"ROBOTELOS_GATEWAY_AGENT":               "mock",
+		"ROBOCOP_GATEWAY_DATABASE_URL":        urls[appRole],
+		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": urls[workerRole],
+		"ROBOCOP_GATEWAY_TOKENS_FILE":         o.tokensFile(),
+		"ROBOCOP_GATEWAY_HTTP_ADDR":           o.HTTPAddr,
+		"ROBOCOP_GATEWAY_GRPC_ADDR":           o.GRPCAddr,
+		"ROBOCOP_GATEWAY_INSPECT":             "true",    // the evaluation judges the state of the system through it
+		"ROBOCOP_GATEWAY_ENVIRONMENT":         "local",   // the local stack says what it is
+		"ROBOCOP_GATEWAY_EFFECTS":             "sandbox", // its effects are simulated
+		"ROBOCOP_GATEWAY_AGENT":               "mock",
 	}
 	for _, k := range passthrough {
 		if v := lookupEnv(k); v != "" {
 			env[k] = v
 		}
 	}
-	if env["ROBOTELOS_GATEWAY_AGENT"] == "goal" {
+	if env["ROBOCOP_GATEWAY_AGENT"] == "goal" {
 		// The goal agent hands its work to the engine, so the data plane runs both roles. The sandbox providers of the table and
 		// the taxi (devtools build only) are started by the CLI; the engine books into them.
 		env["ROBOTELOS_DATAPLANE_ROLES"] = "gateway,engine"

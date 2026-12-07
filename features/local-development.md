@@ -56,7 +56,7 @@ The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes
 
 ### Released agents in the kind install
 
-`scripts/k8s-install.sh up` with the engine (`engine=true`) installs the nonprod gateway with `gateway.releasedAgents.environment=dev`. The script adds the key `data-url` to the Secret `robotelos-conversation-db` (login `svc_gateway`, the same password as `app-url`, database `robotelos_data`); the chart sets `ROBOTELOS_GATEWAY_DATA_URL` from it and `ROBOTELOS_GATEWAY_ENVIRONMENT=dev`. The gateway pod waits in an init container until the data database has the newest data migration (the column `serving_releases.allowed_subject`), which the nonprod fleet agent creates and applies. Without the engine the gateway keeps the fixed agents only. Verify with `bash scripts/helm-check.sh`; the live install is not part of that check.
+`scripts/k8s-install.sh up` with the engine (`engine=true`) installs the nonprod gateway with `gateway.releasedAgents.environment=dev`. The script adds the key `data-url` to the Secret `robotelos-conversation-db` (login `svc_gateway`, the same password as `app-url`, database `robotelos_data`); the chart sets `ROBOCOP_GATEWAY_DATA_URL` from it and `ROBOCOP_GATEWAY_ENVIRONMENT=dev`. The gateway pod waits in an init container until the data database has the newest data migration (the column `serving_releases.allowed_subject`), which the nonprod fleet agent creates and applies. Without the engine the gateway keeps the fixed agents only. Verify with `bash scripts/helm-check.sh`; the live install is not part of that check.
 
 ### pgTAP database unit tests
 

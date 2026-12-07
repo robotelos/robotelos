@@ -76,8 +76,8 @@ ui:
   enabled: false
   # The address people open; the control plane checks it on every change request (CSRF).
   origin: http://127.0.0.1:3100
-  # The conversation gateway the UI forwards /mcop to. Empty: chat is not available.
-  protocolURL: ""
+  # The conversation gateway the UI forwards /robocop to. Empty: chat is not available.
+  robocopURL: ""
   nodePort: 30000
 
 # The fleet coordinator, the one thing a data plane cluster dials. Fleets authenticate with a bearer

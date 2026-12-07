@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Agent Playground: plan (text and voice)
 
-> Status: PLAN | 2026-11-25 | Executed in part: P1 (text) is built by its last section, and `ui/lib/mcop` exists on this branch. P2 to P6 were not checked. The owner's agreement to the whole plan is not recorded in the document.
+> Status: PLAN | 2026-11-25 | Executed in part: P1 (text) is built by its last section, and `ui/lib/robocop` exists on this branch. P2 to P6 were not checked. The owner's agreement to the whole plan is not recorded in the document.
 
 **Status when written:** plan for agreement (2026-11-19). Nothing is built. This plan is for the playground in the web UI
 (`web-ui-status.md`, [ADR 0012](../adr/0012-react-web-and-go-backend.md)); it adds the playground to its order of work and ties it to the voice and
@@ -46,7 +46,7 @@ It depends on things that do not exist in the new stack: a Supabase session toke
   update, duplicate, delete) are on branches, not on `main`. `main` has the accounts, models and platform services.
 - **Conversation access:** `Accounts.IssueConversationToken` (`POST /api/v1/accounts/{account_id}/conversation-token`)
   returns a short-lived bearer token and the participant id.
-- **Browser protocol client:** `apps/web/src/lib/mcop.ts` is a minimal SSE client (stream, frames). It has no send,
+- **Browser protocol client:** `apps/web/src/lib/robocop.ts` is a minimal SSE client (stream, frames). It has no send,
   resume, obligations, capabilities or lane.
 - **Voice:** the voice gateway starts a call with `POST /v1/sessions` (`conversation_id`, `robotelos_token`, `language`)
   and returns the LiveKit URL, room and a user token. A person who has only the room speaks the protocol over the
@@ -62,7 +62,7 @@ It depends on things that do not exist in the new stack: a Supabase session toke
 | In the earlier web UI | In the new UI |
 |---|---|
 | Supabase session | the opaque session the UI already has; Next.js route handlers and server actions |
-| AI-SDK chat to the agent runtime | **MCoP** from the browser (WebSocket or SSE): conversation, journal with cursors, obligations, A2UI surfaces |
+| AI-SDK chat to the agent runtime | **RoboCoP** from the browser (WebSocket or SSE): conversation, journal with cursors, obligations, A2UI surfaces |
 | Mock user and simulation token | decision D3 below |
 | `/api/livekit/voice-session` | a Next.js route that calls `IssueConversationToken`, then the gateway's `POST /v1/sessions` |
 | LiveKit transcription for the transcript | the conversation journal is the transcript (the call is only a transport) |
@@ -80,13 +80,13 @@ Each slice is one pull request with Playwright coverage and runs on the stack of
 D5, and add the playground to `web-ui-status.md` after "Agents".
 
 **P1 Text playground, single agent.** Route `workspace/[account]/chat`. A server action issues the conversation
-token. A typed browser MCoP client replaces `mcop.ts`: initialize with capabilities, create or open a conversation
+token. A typed browser RoboCoP client replaces `robocop.ts`: initialize with capabilities, create or open a conversation
 with the chosen agent, send, snapshot and resume from the cursor, answer obligations, `update_capabilities`. Messages
 render from the journal; A2UI surfaces render with the existing generative-UI renderer, with the text fallback when
 the page reports it cannot render. Thread list from the conversation list. *Done when:* a person picks an agent, sends
 a message, taps a choice, reloads the page and sees the same conversation. Test: Playwright against the real stack
 (`scripts/ui-e2e.ps1`, which starts the gateway with the mock agent; `e2e/playground/playground.live.spec.ts` passes there), plus a protocol
-conformance test of the TypeScript client against the gateway (`ROBOTELOS_E2E_CONFORMANCE=1` with the same script).
+conformance test of the TypeScript client against the gateway (`ROBOCOP_E2E_CONFORMANCE=1` with the same script).
 
 **P2 Config bar and inside view.** Agent and version from the Agents API, channel (sets the channel and caller class
 the conversation records), the protocol log as the internals drawer first, then the Operation ledger and run state
@@ -116,7 +116,7 @@ speech and a fake microphone for the voice route.
 ## 5. Dependencies and order
 
 P1 needs the Agents API and the agent picker (`feat/agents`, `feat/ui-agents`) or, as a stop gap, a fixed agent id from
-configuration. P3 needs P1 and the TypeScript lane. P4 needs P1. The TypeScript lane and the browser MCoP client are the
+configuration. P3 needs P1 and the TypeScript lane. P4 needs P1. The TypeScript lane and the browser RoboCoP client are the
 new engineering; the rest is rewiring.
 
 ## 6. Risks
@@ -143,5 +143,5 @@ Decided by the owner on 2026-11-19:
 
 ## 8. Status
 
-- **P1 (text, one agent): built on `feat/ui-playground-text`** (pull request against the foundation branch). A typed MCoP client for the browser (`ui/lib/mcop`: SSE transport, view reducer, projection, resume after a dropped stream, rebuild after a gap, commands, a choice answered against the version seen, `update_capabilities`), the `/mcop` proxy of the Next.js server (stream and rpc only, bearer token only, no cookie), the A2UI renderer for the surfaces the server builds (an action that is not an answer to an obligation is not an action), and the page `workspace/[account]/chat` with agent picker, thread list kept in this browser, widgets switch, and the conversation in the address (`?c=`) so a reload comes back to it. The protocol server takes the control plane's conversation tokens (`--jwt-secret-file`). Tests: unit tests of each module, a contract test of the client against the real Go server through the real proxy (it found that the protocol version is `"1"`), and browser tests with the real protocol server against a stand-in Control API.
+- **P1 (text, one agent): built on `feat/ui-playground-text`** (pull request against the foundation branch). A typed RoboCoP client for the browser (`ui/lib/robocop`: SSE transport, view reducer, projection, resume after a dropped stream, rebuild after a gap, commands, a choice answered against the version seen, `update_capabilities`), the `/robocop` proxy of the Next.js server (stream and rpc only, bearer token only, no cookie), the A2UI renderer for the surfaces the server builds (an action that is not an answer to an obligation is not an action), and the page `workspace/[account]/chat` with agent picker, thread list kept in this browser, widgets switch, and the conversation in the address (`?c=`) so a reload comes back to it. The protocol server takes the control plane's conversation tokens (`--jwt-secret-file`). Tests: unit tests of each module, a contract test of the client against the real Go server through the real proxy (it found that the protocol version is `"1"`), and browser tests with the real protocol server against a stand-in Control API.
 - **Not yet:** the widgets-off path against a server that handles `capabilities.ui` (it needs pull request 43); the Agents API on this branch (the picker reads agents and rollouts, which `feat/agents` and the rollout API provide); P2 to P6.

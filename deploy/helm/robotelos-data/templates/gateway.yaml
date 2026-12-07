@@ -8,7 +8,7 @@
 {{- if not .Values.releaseStore.dev }}{{ fail "gateway.releasedAgents.environment needs releaseStore.dev: released agents are read from the data database, which only releaseStore.dev creates in the development PostgreSQL" }}{{ end }}
 {{- if not .Values.engine.enabled }}{{ fail "gateway.releasedAgents.environment needs engine.enabled: released agents run with the models the engine settings name" }}{{ end }}
 {{- if .Values.engine.envFrom }}{{ fail "gateway.releasedAgents.environment cannot be used with engine.envFrom: the gateway would serve the mock agent, which the gateway refuses with a data database URL" }}{{ end }}
-{{- if .Values.gateway.externalConfig }}{{ fail "gateway.releasedAgents.environment cannot be used with gateway.externalConfig: the chart sets no environment variables of the gateway then, set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in gateway.envFrom" }}{{ end }}
+{{- if .Values.gateway.externalConfig }}{{ fail "gateway.releasedAgents.environment cannot be used with gateway.externalConfig: the chart sets no environment variables of the gateway then, set ROBOCOP_GATEWAY_DATA_URL and ROBOCOP_GATEWAY_ENVIRONMENT in gateway.envFrom" }}{{ end }}
 {{- end }}
 {{- if not .Values.gateway.externalConfig }}
 apiVersion: v1
@@ -123,37 +123,37 @@ spec:
             {{- if not .Values.gateway.externalConfig }}
             {{- if and .Values.engine.enabled (not .Values.engine.envFrom) }}
             # The goal agent: it interprets with a model and hands work to the engine.
-            - {name: ROBOTELOS_GATEWAY_AGENT, value: "goal"}
+            - {name: ROBOCOP_GATEWAY_AGENT, value: "goal"}
             - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
             - {name: ROBOTELOS_MODELS_INTERPRETER, value: {{ .Values.engine.models.model | quote }}}
             - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
             {{- else }}
-            - {name: ROBOTELOS_GATEWAY_AGENT, value: "mock"}
+            - {name: ROBOCOP_GATEWAY_AGENT, value: "mock"}
             {{- end }}
-            - name: ROBOTELOS_GATEWAY_DATABASE_URL
+            - name: ROBOCOP_GATEWAY_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
-            - name: ROBOTELOS_GATEWAY_WORKER_DATABASE_URL
+            - name: ROBOCOP_GATEWAY_WORKER_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: worker-url}}
             {{- with $ra }}
-            - name: ROBOTELOS_GATEWAY_DATA_URL
+            - name: ROBOCOP_GATEWAY_DATA_URL
               valueFrom: {secretKeyRef: {name: {{ $.Values.gateway.databaseSecret }}, key: data-url}}
-            - {name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: {{ . | quote }}}
+            - {name: ROBOCOP_GATEWAY_ENVIRONMENT, value: {{ . | quote }}}
             {{- end }}
-            - {name: ROBOTELOS_GATEWAY_JWT_JWKS_URL, value: {{ required "gateway.jwksURL is required: where the control plane publishes the public key of its conversation tokens" .Values.gateway.jwksURL | quote }}}
-            - {name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: {{ .Values.gateway.tokenIssuer }}}
-            - {name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}
+            - {name: ROBOCOP_GATEWAY_JWT_JWKS_URL, value: {{ required "gateway.jwksURL is required: where the control plane publishes the public key of its conversation tokens" .Values.gateway.jwksURL | quote }}}
+            - {name: ROBOCOP_GATEWAY_JWT_ISSUER, value: {{ .Values.gateway.tokenIssuer }}}
+            - {name: ROBOCOP_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}
             {{- end }}
-            - {name: ROBOTELOS_GATEWAY_HTTP_ADDR, value: ":8787"}
+            - {name: ROBOCOP_GATEWAY_HTTP_ADDR, value: ":8787"}
             {{- if $peerRouting }}
             - name: ROBOCOP_SSE_OWNER
               valueFrom:
                 fieldRef: {fieldPath: metadata.name}
             - {name: ROBOCOP_SSE_PEER_DOMAIN, value: {{ printf "robotelos-gateway-peers.%s.svc.%s" .Release.Namespace .Values.gateway.clusterDomain | quote }}}
             {{- end }}
-            - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
+            - {name: ROBOCOP_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
-            - {name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127.0.0.1:6060"}
+            - {name: ROBOCOP_GATEWAY_DIAG_ADDR, value: "127.0.0.1:6060"}
             {{- end }}
             {{- with .Values.telemetry.endpoint }}
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }}}

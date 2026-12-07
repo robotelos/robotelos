@@ -20,14 +20,14 @@ spec:
           env:
             - name: ROBOTELOS_DATAPLANE_ROLES
               value: gateway
-            - name: ROBOTELOS_GATEWAY_DATABASE_URL
+            - name: ROBOCOP_GATEWAY_DATABASE_URL
               valueFrom: {secretKeyRef: {name: robotelos-gateway-db, key: app-url}}
-            - name: ROBOTELOS_GATEWAY_WORKER_DATABASE_URL
+            - name: ROBOCOP_GATEWAY_WORKER_DATABASE_URL
               valueFrom: {secretKeyRef: {name: robotelos-gateway-db, key: worker-url}}
-            - name: ROBOTELOS_GATEWAY_TOKENS_FILE
+            - name: ROBOCOP_GATEWAY_TOKENS_FILE
               value: /etc/robotelos/tokens.json
             # The goal agent interprets every turn with a model; without these the gateway does not
-            # start. Set ROBOTELOS_GATEWAY_AGENT=mock only for a development cluster.
+            # start. Set ROBOCOP_GATEWAY_AGENT=mock only for a development cluster.
             - name: ROBOTELOS_MODELS_OLLAMA_URL
               value: http://ollama.robotelos.svc:11434
             - name: ROBOTELOS_MODELS_INTERPRETER
@@ -35,8 +35,8 @@ spec:
             - name: ROBOTELOS_MODELS_NARRATOR
               value: qwen3:8b
             # Optional: state the target in /.well-known/robotelos. Unset says nothing.
-            # - {name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: stg}   # local, dev, stg or prod
-            # - {name: ROBOTELOS_GATEWAY_EFFECTS, value: sandbox}   # sandbox or real
+            # - {name: ROBOCOP_GATEWAY_ENVIRONMENT, value: stg}   # local, dev, stg or prod
+            # - {name: ROBOCOP_GATEWAY_EFFECTS, value: sandbox}   # sandbox or real
           volumeMounts:
             - {name: tokens, mountPath: /etc/robotelos, readOnly: true}
           livenessProbe:

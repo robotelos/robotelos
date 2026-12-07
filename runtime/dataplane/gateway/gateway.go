@@ -36,7 +36,7 @@ type Gateway struct {
 	logger   *slog.Logger
 	appDB    *sql.DB
 	workerDB *sql.DB
-	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
+	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOCOP_GATEWAY_DATA_URL is set
 	store    *postgres.Store
 	server   *server.Server
 	bus      *postgres.Bus

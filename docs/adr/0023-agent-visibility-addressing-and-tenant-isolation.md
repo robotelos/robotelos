@@ -9,7 +9,7 @@
 
 ## Context
 
-The gateway serves a fixed agent (VERIFIED): `gateway.agents` returns one `server.AgentSpec`, either the goal agent under the id `concierge` or the mock, chosen by `ROBOTELOS_GATEWAY_AGENT`; `protocol/server` keeps the specs in a map built at start. An agent deployed through the control plane reaches the fleet's release store, and nothing in the gateway reads it: `configprovider` and the split router have no production caller.
+The gateway serves a fixed agent (VERIFIED): `gateway.agents` returns one `server.AgentSpec`, either the goal agent under the id `concierge` or the mock, chosen by `ROBOCOP_GATEWAY_AGENT`; `protocol/server` keeps the specs in a map built at start. An agent deployed through the control plane reaches the fleet's release store, and nothing in the gateway reads it: `configprovider` and the split router have no production caller.
 
 The control database has had `agents.visibility` since the first resource migration: `text NOT NULL DEFAULT 'internal'` with the values `public` and `internal`. No Go code, proto field or fleet item reads or writes it. `agent_versions` has a second, unrelated `visibility` column with the default `private`, also unused.
 
@@ -43,7 +43,7 @@ One addressing rule is built: `fleet.Item.AllowedSubject` travels to `serving_re
 ## Consequences
 
 - A public type of `protocol/server` changes (the optional directory). Embedders that pass a fixed list keep working.
-- The gateway and the engine role read the release store in the database their application roles already connect to (the release tables are in that database), as `robotelos_app`, and each needs an environment name to read pointers for: `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_ENGINE_ENVIRONMENT`. Neither variable exists in the code yet.
+- The gateway and the engine role read the release store in the database their application roles already connect to (the release tables are in that database), as `robotelos_app`, and each needs an environment name to read pointers for: `ROBOCOP_GATEWAY_ENVIRONMENT` and `ROBOTELOS_ENGINE_ENVIRONMENT`. Neither variable exists in the code yet.
 - Staleness after a pointer change is bounded by the cache rule of decision 3; the bound is not chosen yet (open point 1). ADR 0013 decision 6 (staleness policy, revocation latency) is still unmeasured.
 - A release that names a model provider the process did not configure is `Blocked` until per-request provider selection exists; the models layer opens one provider with one key per process today (`runtime/dataplane/models`).
 - An `internal` agent is refused for a client. Sub-agent calls will read the same store without the visibility filter; they are not designed.

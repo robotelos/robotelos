@@ -24,9 +24,9 @@ spec:
             - {name: ROBOTELOS_WEB_ORIGIN, value: {{ .Values.ui.origin | quote }}}
             - {name: PORT, value: "3000"}
             - {name: HOSTNAME, value: "0.0.0.0"}
-            {{- with .Values.ui.protocolURL }}
-            # The conversation gateway behind /mcop.
-            - {name: ROBOTELOS_PROTOCOL_URL, value: {{ . | quote }}}
+            {{- with .Values.ui.robocopURL }}
+            # The conversation gateway behind /robocop.
+            - {name: ROBOCOP_PROTOCOL_URL, value: {{ . | quote }}}
             {{- end }}
           ports:
             - {name: http, containerPort: 3000}

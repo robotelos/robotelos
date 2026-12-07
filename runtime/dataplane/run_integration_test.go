@@ -45,14 +45,14 @@ func gatewayEnv(t *testing.T, roles, httpAddr string) map[string]string {
 		t.Fatal(err)
 	}
 	return map[string]string{
-		"ROBOTELOS_DATAPLANE_ROLES":             roles,
-		"ROBOTELOS_GATEWAY_DATABASE_URL":        sd.App,
-		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
-		"ROBOTELOS_GATEWAY_TOKENS_FILE":         tokens,
-		"ROBOTELOS_GATEWAY_HTTP_ADDR":           httpAddr,
-		"ROBOTELOS_GATEWAY_GRPC_ADDR":           "off",
-		"ROBOTELOS_GATEWAY_MAX_CONNS":           "10",
-		"ROBOTELOS_GATEWAY_AGENT":               "mock", // these tests are about the roles, not the models
+		"ROBOTELOS_DATAPLANE_ROLES":           roles,
+		"ROBOCOP_GATEWAY_DATABASE_URL":        sd.App,
+		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
+		"ROBOCOP_GATEWAY_TOKENS_FILE":         tokens,
+		"ROBOCOP_GATEWAY_HTTP_ADDR":           httpAddr,
+		"ROBOCOP_GATEWAY_GRPC_ADDR":           "off",
+		"ROBOCOP_GATEWAY_MAX_CONNS":           "10",
+		"ROBOCOP_GATEWAY_AGENT":               "mock", // these tests are about the roles, not the models
 	}
 }
 
@@ -143,7 +143,7 @@ func TestDataPlaneRunsTheGatewayAndTheDispatchWorkerTogether(t *testing.T) {
 func TestDataPlaneRejectsInvalidDispatchConfigurationBeforeStartingTheGateway(t *testing.T) {
 	gw := freeAddr(t)
 	env := gatewayEnv(t, "gateway,dispatch", gw)
-	env["ROBOTELOS_DATABASE_URL"] = env["ROBOTELOS_GATEWAY_DATABASE_URL"]
+	env["ROBOTELOS_DATABASE_URL"] = env["ROBOCOP_GATEWAY_DATABASE_URL"]
 	errc := make(chan error, 1)
 	go func() { errc <- Run(t.Context(), func(k string) string { return env[k] }, quiet()) }()
 	select {

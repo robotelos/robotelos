@@ -137,7 +137,7 @@ const (
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	return serviceconfig.Load("ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
+	return serviceconfig.Load("ROBOCOP_GATEWAY_", getenv, os.ReadFile, loadConfig)
 }
 
 // loadConfig parses and validates the effective gateway and model settings.
@@ -193,7 +193,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	burst := func(key string) int {
 		if strings.EqualFold(strings.TrimSpace(getenv(key)), "off") {
-			problems = append(problems, key+" must be a positive whole number; switch the rate off with ROBOTELOS_GATEWAY_COMMAND_RATE=off")
+			problems = append(problems, key+" must be a positive whole number; switch the rate off with ROBOCOP_GATEWAY_COMMAND_RATE=off")
 			return 0
 		}
 		return limit(key)
@@ -215,64 +215,64 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		DatabaseURL:       getenv("ROBOTELOS_GATEWAY_DATABASE_URL"),
-		WorkerDatabaseURL: getenv("ROBOTELOS_GATEWAY_WORKER_DATABASE_URL"),
-		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
-		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
-		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
+		DatabaseURL:       getenv("ROBOCOP_GATEWAY_DATABASE_URL"),
+		WorkerDatabaseURL: getenv("ROBOCOP_GATEWAY_WORKER_DATABASE_URL"),
+		DataDatabaseURL:   getenv("ROBOCOP_GATEWAY_DATA_URL"),
+		HTTPAddr:          str("ROBOCOP_GATEWAY_HTTP_ADDR", ":8787"),
+		GRPCAddr:          str("ROBOCOP_GATEWAY_GRPC_ADDR", ":8788"),
 		SSEOwner:          getenv("ROBOCOP_SSE_OWNER"),
 		SSEPeerDomain:     getenv("ROBOCOP_SSE_PEER_DOMAIN"),
-		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
-		JWTSecretFile:     getenv("ROBOTELOS_GATEWAY_JWT_SECRET_FILE"),
-		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
-		JWTIssuer:         getenv("ROBOTELOS_GATEWAY_JWT_ISSUER"),
-		JWTAudience:       getenv("ROBOTELOS_GATEWAY_JWT_AUDIENCE"),
-		Workers:           integer("ROBOTELOS_GATEWAY_WORKERS", 8),
-		TurnLease:         duration("ROBOTELOS_GATEWAY_TURN_LEASE", 30*time.Second),
-		MaxTurnAttempts:   integer("ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS", 3),
-		MockAgentDelay:    duration("ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY", 0),
-		MaxConns:          integer("ROBOTELOS_GATEWAY_MAX_CONNS", 20),
-		ShutdownTimeout:   duration("ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", 30*time.Second),
-		PublicURL:         getenv("ROBOTELOS_GATEWAY_PUBLIC_URL"),
-		PublicGRPCAddr:    getenv("ROBOTELOS_GATEWAY_PUBLIC_GRPC_ADDR"),
-		DiagAddr:          getenv("ROBOTELOS_GATEWAY_DIAG_ADDR"),
+		TokensFile:        getenv("ROBOCOP_GATEWAY_TOKENS_FILE"),
+		JWTSecretFile:     getenv("ROBOCOP_GATEWAY_JWT_SECRET_FILE"),
+		JWTJWKSURL:        getenv("ROBOCOP_GATEWAY_JWT_JWKS_URL"),
+		JWTIssuer:         getenv("ROBOCOP_GATEWAY_JWT_ISSUER"),
+		JWTAudience:       getenv("ROBOCOP_GATEWAY_JWT_AUDIENCE"),
+		Workers:           integer("ROBOCOP_GATEWAY_WORKERS", 8),
+		TurnLease:         duration("ROBOCOP_GATEWAY_TURN_LEASE", 30*time.Second),
+		MaxTurnAttempts:   integer("ROBOCOP_GATEWAY_MAX_TURN_ATTEMPTS", 3),
+		MockAgentDelay:    duration("ROBOCOP_GATEWAY_MOCK_AGENT_DELAY", 0),
+		MaxConns:          integer("ROBOCOP_GATEWAY_MAX_CONNS", 20),
+		ShutdownTimeout:   duration("ROBOCOP_GATEWAY_SHUTDOWN_TIMEOUT", 30*time.Second),
+		PublicURL:         getenv("ROBOCOP_GATEWAY_PUBLIC_URL"),
+		PublicGRPCAddr:    getenv("ROBOCOP_GATEWAY_PUBLIC_GRPC_ADDR"),
+		DiagAddr:          getenv("ROBOCOP_GATEWAY_DIAG_ADDR"),
 	}
 	if strings.EqualFold(cfg.GRPCAddr, "off") {
 		cfg.GRPCAddr = ""
 	}
-	if v := getenv("ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"); v != "" {
+	if v := getenv("ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE must be true or false")
+			problems = append(problems, "ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE must be true or false")
 		}
 		cfg.AllowUnsafeDatabaseRole = b
 	}
-	if v := getenv("ROBOTELOS_GATEWAY_INSPECT"); v != "" {
+	if v := getenv("ROBOCOP_GATEWAY_INSPECT"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_INSPECT must be true or false")
+			problems = append(problems, "ROBOCOP_GATEWAY_INSPECT must be true or false")
 		}
 		cfg.Inspect = b
 	}
-	if v := getenv("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE"); v != "" {
+	if v := getenv("ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE must be true or false")
+			problems = append(problems, "ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE must be true or false")
 		}
 		cfg.DiagAllowRemote = b
 	}
-	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
-	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
-	cfg.CommandRate = rate("ROBOTELOS_GATEWAY_COMMAND_RATE")
-	cfg.CommandBurst = burst("ROBOTELOS_GATEWAY_COMMAND_BURST")
-	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY")); v != "" {
+	cfg.MaxConnectionsPerPrincipal = limit("ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
+	cfg.MaxSubscriptionsPerConnection = limit("ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
+	cfg.CommandRate = rate("ROBOCOP_GATEWAY_COMMAND_RATE")
+	cfg.CommandBurst = burst("ROBOCOP_GATEWAY_COMMAND_BURST")
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_AUTHORING_CAPABILITY")); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY must be true or false")
+			problems = append(problems, "ROBOCOP_GATEWAY_AUTHORING_CAPABILITY must be true or false")
 		}
 		cfg.AuthoringCapability = b
 	}
-	switch cfg.Agent = str("ROBOTELOS_GATEWAY_AGENT", AgentGoal); cfg.Agent {
+	switch cfg.Agent = str("ROBOCOP_GATEWAY_AGENT", AgentGoal); cfg.Agent {
 	case AgentGoal:
 		m, err := models.LoadConfig(getenv, models.NeedInterpreter, models.NeedNarrator)
 		if err != nil {
@@ -281,44 +281,44 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		cfg.Models = m
 	case AgentMock:
 	default:
-		problems = append(problems, "ROBOTELOS_GATEWAY_AGENT must be goal or mock, not "+cfg.Agent)
+		problems = append(problems, "ROBOCOP_GATEWAY_AGENT must be goal or mock, not "+cfg.Agent)
 	}
-	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_ALLOWED_ORIGINS")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_ALLOWED_ORIGINS")); v != "" {
 		for p := range strings.SplitSeq(v, ",") {
 			cfg.AllowedOrigins = append(cfg.AllowedOrigins, strings.TrimSpace(p))
 		}
 		if err := websocket.ValidateOriginPatterns(cfg.AllowedOrigins); err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_ALLOWED_ORIGINS: "+err.Error())
+			problems = append(problems, "ROBOCOP_GATEWAY_ALLOWED_ORIGINS: "+err.Error())
 		}
 	}
-	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_ENVIRONMENT")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_ENVIRONMENT")); v != "" {
 		if !protocol.ValidEnvironment(v) {
-			problems = append(problems, "ROBOTELOS_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
+			problems = append(problems, "ROBOCOP_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
 		}
 		cfg.Environment = v
 	}
-	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_EFFECTS")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_EFFECTS")); v != "" {
 		if !protocol.ValidEffectsMode(v) {
-			problems = append(problems, "ROBOTELOS_GATEWAY_EFFECTS must be sandbox or real, not "+v)
+			problems = append(problems, "ROBOCOP_GATEWAY_EFFECTS must be sandbox or real, not "+v)
 		}
 		cfg.EffectsMode = v
 	}
-	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS")); v != "" {
 		for name := range strings.SplitSeq(v, ",") {
 			name = strings.TrimSpace(name)
 			if name == "" {
-				problems = append(problems, "ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS: a claim name is empty")
+				problems = append(problems, "ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS: a claim name is empty")
 				break
 			}
 			cfg.JWTLabelClaims = append(cfg.JWTLabelClaims, name)
 		}
 		if cfg.JWTSecretFile == "" && cfg.JWTJWKSURL == "" {
-			problems = append(problems, "ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS needs JWT authentication (ROBOTELOS_GATEWAY_JWT_SECRET_FILE or ROBOTELOS_GATEWAY_JWT_JWKS_URL)")
+			problems = append(problems, "ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS needs JWT authentication (ROBOCOP_GATEWAY_JWT_SECRET_FILE or ROBOCOP_GATEWAY_JWT_JWKS_URL)")
 		}
 	}
 	if cfg.DiagAddr != "" {
 		if err := diag.CheckAddr(cfg.DiagAddr, cfg.DiagAllowRemote); err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_DIAG_ADDR: "+err.Error())
+			problems = append(problems, "ROBOCOP_GATEWAY_DIAG_ADDR: "+err.Error())
 		}
 	}
 	dev, err := loadDevStore(getenv)
@@ -327,28 +327,28 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.devStore = dev
 	if cfg.DatabaseURL == "" {
-		problems = append(problems, "ROBOTELOS_GATEWAY_DATABASE_URL is required (the robotelos_app role)")
+		problems = append(problems, "ROBOCOP_GATEWAY_DATABASE_URL is required (the robotelos_app role)")
 	}
 	if cfg.WorkerDatabaseURL == "" {
-		problems = append(problems, "ROBOTELOS_GATEWAY_WORKER_DATABASE_URL is required (the robotelos_worker role)")
+		problems = append(problems, "ROBOCOP_GATEWAY_WORKER_DATABASE_URL is required (the robotelos_worker role)")
 	}
 	if cfg.DataDatabaseURL != "" {
 		if cfg.Environment == "" {
-			problems = append(problems, "ROBOTELOS_GATEWAY_DATA_URL needs ROBOTELOS_GATEWAY_ENVIRONMENT: a released agent runs in one environment")
+			problems = append(problems, "ROBOCOP_GATEWAY_DATA_URL needs ROBOCOP_GATEWAY_ENVIRONMENT: a released agent runs in one environment")
 		}
 		if cfg.Agent != AgentGoal {
-			problems = append(problems, "ROBOTELOS_GATEWAY_DATA_URL needs ROBOTELOS_GATEWAY_AGENT=goal: released agents answer with the models of the goal agent")
+			problems = append(problems, "ROBOCOP_GATEWAY_DATA_URL needs ROBOCOP_GATEWAY_AGENT=goal: released agents answer with the models of the goal agent")
 		}
 	}
 	hasJWT := cfg.JWTSecretFile != "" || cfg.JWTJWKSURL != ""
 	if cfg.TokensFile == "" && !hasJWT {
-		problems = append(problems, "authentication is required, the gateway will not start open: set ROBOTELOS_GATEWAY_TOKENS_FILE (development) or ROBOTELOS_GATEWAY_JWT_SECRET_FILE / ROBOTELOS_GATEWAY_JWT_JWKS_URL")
+		problems = append(problems, "authentication is required, the gateway will not start open: set ROBOCOP_GATEWAY_TOKENS_FILE (development) or ROBOCOP_GATEWAY_JWT_SECRET_FILE / ROBOCOP_GATEWAY_JWT_JWKS_URL")
 	}
 	if cfg.JWTSecretFile != "" && cfg.JWTJWKSURL != "" {
-		problems = append(problems, "set only one of ROBOTELOS_GATEWAY_JWT_SECRET_FILE and ROBOTELOS_GATEWAY_JWT_JWKS_URL")
+		problems = append(problems, "set only one of ROBOCOP_GATEWAY_JWT_SECRET_FILE and ROBOCOP_GATEWAY_JWT_JWKS_URL")
 	}
 	if hasJWT && (cfg.JWTIssuer == "" || cfg.JWTAudience == "") {
-		problems = append(problems, "ROBOTELOS_GATEWAY_JWT_ISSUER and ROBOTELOS_GATEWAY_JWT_AUDIENCE are required with JWT authentication")
+		problems = append(problems, "ROBOCOP_GATEWAY_JWT_ISSUER and ROBOCOP_GATEWAY_JWT_AUDIENCE are required with JWT authentication")
 	}
 	if len(problems) > 0 {
 		return Config{}, errors.New("gateway configuration: " + strings.Join(problems, "; "))

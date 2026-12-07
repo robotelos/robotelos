@@ -99,17 +99,17 @@ targets:
 "@)
 
 $env:ROBOTELOS_DATAPLANE_ROLES = 'gateway'
-$env:ROBOTELOS_GATEWAY_DATABASE_URL = "postgres://svc_gateway:$app@127.0.0.1:$pg/robotelos?sslmode=disable"
-$env:ROBOTELOS_GATEWAY_WORKER_DATABASE_URL = "postgres://svc_engine:$worker@127.0.0.1:$pg/robotelos?sslmode=disable"
-$env:ROBOTELOS_GATEWAY_TOKENS_FILE = $tokens
-$env:ROBOTELOS_GATEWAY_HTTP_ADDR = "127.0.0.1:$http"
+$env:ROBOCOP_GATEWAY_DATABASE_URL = "postgres://svc_gateway:$app@127.0.0.1:$pg/robotelos?sslmode=disable"
+$env:ROBOCOP_GATEWAY_WORKER_DATABASE_URL = "postgres://svc_engine:$worker@127.0.0.1:$pg/robotelos?sslmode=disable"
+$env:ROBOCOP_GATEWAY_TOKENS_FILE = $tokens
+$env:ROBOCOP_GATEWAY_HTTP_ADDR = "127.0.0.1:$http"
 $grpc = Port 'ROBOTELOS_JUDGED_GRPC_PORT' '8798'
-$env:ROBOTELOS_GATEWAY_GRPC_ADDR = "127.0.0.1:$grpc"
-$env:ROBOTELOS_GATEWAY_AGENT = 'mock'
+$env:ROBOCOP_GATEWAY_GRPC_ADDR = "127.0.0.1:$grpc"
+$env:ROBOCOP_GATEWAY_AGENT = 'mock'
 # The generator drives everything as one principal.
-$env:ROBOTELOS_GATEWAY_COMMAND_RATE = 'off'
-$env:ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL = 'off'
-$env:ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION = 'off'
+$env:ROBOCOP_GATEWAY_COMMAND_RATE = 'off'
+$env:ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL = 'off'
+$env:ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION = 'off'
 $env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:$otlp"
 $env:OTEL_EXPORTER_OTLP_PROTOCOL = 'http/protobuf'
 $env:OTEL_METRIC_EXPORT_INTERVAL = '5000'

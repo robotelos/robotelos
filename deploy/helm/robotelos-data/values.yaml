@@ -92,9 +92,9 @@ gateway:
   databaseSecret: robotelos-conversation-db
   # Released agents answer chat (docs/architecture/design-released-agents-answer-chat.md). Empty: off. Set to local, dev,
   # stg or prod: the gateway reads the serving releases of that environment from robotelos_data through the secret key
-  # data-url (ROBOTELOS_GATEWAY_DATA_URL; the chart holds no URL) and waits for the newest data migration before it starts.
+  # data-url (ROBOCOP_GATEWAY_DATA_URL; the chart holds no URL) and waits for the newest data migration before it starts.
   # Needs releaseStore.dev and engine.enabled without engine.envFrom, and does not combine with externalConfig: with
-  # external settings set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in envFrom yourself.
+  # external settings set ROBOCOP_GATEWAY_DATA_URL and ROBOCOP_GATEWAY_ENVIRONMENT in envFrom yourself.
   releasedAgents:
     environment: ""
 

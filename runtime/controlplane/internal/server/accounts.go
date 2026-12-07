@@ -225,17 +225,17 @@ func loadAccountsConfig(getenv func(string) string) (accountsConfig, error) {
 		clientID:            value("ROBOTELOS_WEB_OIDC_CLIENT_ID"),
 		clientSecret:        value("ROBOTELOS_WEB_OIDC_CLIENT_SECRET"),
 		redirectURL:         value("ROBOTELOS_WEB_OIDC_REDIRECT_URL"),
-		protocolJWTIssuer:   value("ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER"),
-		protocolJWTAudience: value("ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE"),
+		protocolJWTIssuer:   value("ROBOCOP_WEB_JWT_ISSUER"),
+		protocolJWTAudience: value("ROBOCOP_WEB_JWT_AUDIENCE"),
 	}
-	if secretFile := value("ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE"); secretFile != "" {
+	if secretFile := value("ROBOCOP_WEB_JWT_SECRET_FILE"); secretFile != "" {
 		secret, err := os.ReadFile(secretFile)
 		if err != nil {
-			return accountsConfig{}, fmt.Errorf("read ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE: %w", err)
+			return accountsConfig{}, fmt.Errorf("read ROBOCOP_WEB_JWT_SECRET_FILE: %w", err)
 		}
 		cfg.protocolJWTSecret = bytes.TrimSpace(secret)
 		if len(cfg.protocolJWTSecret) < 32 {
-			return accountsConfig{}, errors.New("ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE must contain at least 32 bytes")
+			return accountsConfig{}, errors.New("ROBOCOP_WEB_JWT_SECRET_FILE must contain at least 32 bytes")
 		}
 	}
 	signer, err := loadTokenSigner(getenv)
@@ -510,23 +510,23 @@ func publicURLOf(stated, redirectURL string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-// loadTokenSigner reads the control plane's token signing key (ADR-MA-009): ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE is a PEM
-// ECDSA P-256 private key that signs conversation tokens, and ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES lists, comma
+// loadTokenSigner reads the control plane's token signing key (ADR-MA-009): ROBOCOP_WEB_JWT_KEY_FILE is a PEM
+// ECDSA P-256 private key that signs conversation tokens, and ROBOCOP_WEB_JWT_RETIRED_KEY_FILES lists, comma
 // separated, keys that no longer sign but stay published until the tokens they signed have expired. No setting is not an
 // error: the shared secret still signs, for a deployment that has not migrated. Nothing here is a secret in the process
 // environment; the key is a file.
 func loadTokenSigner(getenv func(string) string) (signingkeys.Provider, error) {
-	keyFile := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE"))
-	retiredList := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES"))
-	baoAddr := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_ADDR"))
-	baoToken := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_TOKEN_FILE"))
-	baoKey := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_KEY"))
+	keyFile := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_KEY_FILE"))
+	retiredList := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_RETIRED_KEY_FILES"))
+	baoAddr := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_OPENBAO_ADDR"))
+	baoToken := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_OPENBAO_TOKEN_FILE"))
+	baoKey := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_OPENBAO_KEY"))
 	if baoAddr != "" || baoToken != "" || baoKey != "" {
 		return loadOpenBaoSigner(getenv, keyFile != "" || retiredList != "", baoAddr, baoToken, baoKey)
 	}
 	if keyFile == "" {
 		if retiredList != "" {
-			return nil, errors.New("ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES needs ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE")
+			return nil, errors.New("ROBOCOP_WEB_JWT_RETIRED_KEY_FILES needs ROBOCOP_WEB_JWT_KEY_FILE")
 		}
 		return nil, nil
 	}
@@ -538,7 +538,7 @@ func loadTokenSigner(getenv func(string) string) (signingkeys.Provider, error) {
 	}
 	ring, err := signingkeys.Load(paths...)
 	if err != nil {
-		return nil, fmt.Errorf("ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE / _RETIRED_KEY_FILES: %w", err)
+		return nil, fmt.Errorf("ROBOCOP_WEB_JWT_KEY_FILE / _RETIRED_KEY_FILES: %w", err)
 	}
 	return ring, nil
 }
@@ -547,24 +547,24 @@ func loadTokenSigner(getenv func(string) string) (signingkeys.Provider, error) {
 // deployment without a cloud KMS: the private key never reaches this process. It is exclusive with the key file.
 func loadOpenBaoSigner(getenv func(string) string, fileKeyToo bool, addr, tokenFile, key string) (signingkeys.Provider, error) {
 	if fileKeyToo {
-		return nil, errors.New("ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE and ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_* are alternatives; set one")
+		return nil, errors.New("ROBOCOP_WEB_JWT_KEY_FILE and ROBOCOP_WEB_JWT_OPENBAO_* are alternatives; set one")
 	}
 	if addr == "" || tokenFile == "" || key == "" {
-		return nil, errors.New("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_ADDR, _TOKEN_FILE and _KEY must be set together")
+		return nil, errors.New("ROBOCOP_WEB_JWT_OPENBAO_ADDR, _TOKEN_FILE and _KEY must be set together")
 	}
 	minVersion := 0
-	if v := strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_MIN_VERSION")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_OPENBAO_MIN_VERSION")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return nil, errors.New("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_MIN_VERSION must be a positive integer")
+			return nil, errors.New("ROBOCOP_WEB_JWT_OPENBAO_MIN_VERSION must be a positive integer")
 		}
 		minVersion = n
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	signer, err := openbao.Open(ctx, openbao.Config{Addr: addr, TokenFile: tokenFile, Key: key, Mount: strings.TrimSpace(getenv("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_MOUNT")), MinVersion: minVersion})
+	signer, err := openbao.Open(ctx, openbao.Config{Addr: addr, TokenFile: tokenFile, Key: key, Mount: strings.TrimSpace(getenv("ROBOCOP_WEB_JWT_OPENBAO_MOUNT")), MinVersion: minVersion})
 	if err != nil {
-		return nil, fmt.Errorf("ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_*: %w", err)
+		return nil, fmt.Errorf("ROBOCOP_WEB_JWT_OPENBAO_*: %w", err)
 	}
 	return signer, nil
 }

@@ -318,7 +318,7 @@ up)
     ${image_args[@]+"${image_args[@]}"} \
     --set "fleetEndpoint.hosts={${endpoint_host}}" \
     --set "mcp.publicURL=https://127.0.0.1:${mcp_port}" \
-    --set "ui.protocolURL=http://robotelos-gateway.${data_ns}.svc:8787" \
+    --set "ui.robocopURL=http://robotelos-gateway.${data_ns}.svc:8787" \
     --set "ui.origin=http://127.0.0.1:${ui_port}" --set "oidc.redirectURL=http://127.0.0.1:${ui_port}/auth/callback" \
     --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" \
     --set "fleets[1].name=prod" --set "fleets[1].class=prod" --set "fleets[1].credentialHash=$(hash_of "${tok_prod}")"

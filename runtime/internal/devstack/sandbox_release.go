@@ -15,8 +15,8 @@ import (
 // requireSandboxBuild refuses the goal agent in a release build, which does not carry the sandbox of the table and the taxi.
 // It runs first in Up, before anything is checked or started.
 func requireSandboxBuild() error {
-	if lookupEnv("ROBOTELOS_GATEWAY_AGENT") == "goal" {
-		return errors.New("ROBOTELOS_GATEWAY_AGENT=goal needs the sandbox of the table and the taxi, which a release build does not carry: rebuild with `go build -tags devtools ./runtime/cmd/robotelos`")
+	if lookupEnv("ROBOCOP_GATEWAY_AGENT") == "goal" {
+		return errors.New("ROBOCOP_GATEWAY_AGENT=goal needs the sandbox of the table and the taxi, which a release build does not carry: rebuild with `go build -tags devtools ./runtime/cmd/robotelos`")
 	}
 	return nil
 }

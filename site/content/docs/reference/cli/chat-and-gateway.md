@@ -19,7 +19,7 @@ Type a message and the agent answers. A message that starts with `run ` makes th
 
 ## gateway
 
-The gateway runs the conversation protocol on PostgreSQL. It takes no flags; it reads its settings from `ROBOTELOS_GATEWAY_*` variables. The list is in the [gateway configuration reference](/docs/reference/gateway-configuration/). It writes its log as JSON. It exits with code 2 when the configuration is wrong, and with code 1 if it stops with an error.
+The gateway runs the conversation protocol on PostgreSQL. It takes no flags; it reads its settings from `ROBOCOP_GATEWAY_*` variables. The list is in the [gateway configuration reference](/docs/reference/gateway-configuration/). It writes its log as JSON. It exits with code 2 when the configuration is wrong, and with code 1 if it stops with an error.
 
 ## Next steps
 

@@ -39,7 +39,7 @@ it.
    Roles talk to each other through the database and versioned contracts, never through in-process
    shortcuts, so that a split stays possible (the rule of the proposal, kept).
 3. **`runtime/cmd/gateway` goes away** once the data plane runs the gateway role with the same
-   configuration (`ROBOTELOS_GATEWAY_*` keeps its names for now) and the image and manifests run it.
+   configuration (`ROBOCOP_GATEWAY_*` keeps its names for now) and the image and manifests run it.
 4. **The development server goes away.** Done 2026-11-17: `robotelos dev up` (PostgreSQL in Docker, migrations, the gateway
    with the mock agent) is the local environment, and the quick start, the examples and `robotelos-chat` use it, so the data
    plane needs no development mode. `protocol/cmd/robotelos-protocol-server` was removed. What is lost is a start without
@@ -95,7 +95,7 @@ The `ui/README.md` setup needs the Control API with `ROBOTELOS_CONTROLPLANE_ROLE
   documentation and the CI line that tests the gateway package follow.
 - The gateway and the engine share one binary and one release, so a change to either releases both.
   That is the price of two servers and is accepted.
-- The environment variables keep their `ROBOTELOS_GATEWAY_*` and `ROBOTELOS_SUBSTRATE_*` names in this
+- The environment variables keep their `ROBOCOP_GATEWAY_*` and `ROBOTELOS_SUBSTRATE_*` names in this
   step; renaming them is a separate, breaking change and is not decided here.
 
 ## Not decided
@@ -103,5 +103,5 @@ The `ui/README.md` setup needs the Control API with `ROBOTELOS_CONTROLPLANE_ROLE
 - Whether the Broker becomes a third unit for trust reasons (open in the proposal, unchanged).
 - Whether the management API and the identity issuer stay in one control plane process. Both are
   roles of one program now, so a split stays a deployment choice (`ROBOTELOS_CONTROLPLANE_ROLES`).
-- The prefix of the environment variables (`ROBOTELOS_WEB_*`, `ROBOTELOS_GATEWAY_*`): a separate, breaking
+- The prefix of the environment variables (`ROBOTELOS_WEB_*`, `ROBOCOP_GATEWAY_*`): a separate, breaking
   change.

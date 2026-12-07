@@ -38,9 +38,9 @@ Tokens must be at least 8 characters. Use long random values, and keep the file 
 ## 3. Set the configuration
 
 ```bash
-export ROBOTELOS_GATEWAY_DATABASE_URL='postgres://robotelos_app:CHANGE_ME@localhost:5432/robotelos?sslmode=disable'
-export ROBOTELOS_GATEWAY_WORKER_DATABASE_URL='postgres://robotelos_worker:CHANGE_ME@localhost:5432/robotelos?sslmode=disable'
-export ROBOTELOS_GATEWAY_TOKENS_FILE="$HOME/.config/robotelos/tokens.json"
+export ROBOCOP_GATEWAY_DATABASE_URL='postgres://robotelos_app:CHANGE_ME@localhost:5432/robotelos?sslmode=disable'
+export ROBOCOP_GATEWAY_WORKER_DATABASE_URL='postgres://robotelos_worker:CHANGE_ME@localhost:5432/robotelos?sslmode=disable'
+export ROBOCOP_GATEWAY_TOKENS_FILE="$HOME/.config/robotelos/tokens.json"
 ```
 
 The full list of variables and their defaults is in the [gateway configuration reference](/docs/reference/gateway-configuration/).
@@ -66,9 +66,9 @@ curl -s http://127.0.0.1:8787/readyz
 
 ## 5. Run more replicas
 
-Start more processes with the same configuration. They share the database and wake each other through `LISTEN/NOTIFY`. Each replica uses `ROBOTELOS_GATEWAY_WORKERS` concurrent agent turns, so the total throughput is the sum over replicas.
+Start more processes with the same configuration. They share the database and wake each other through `LISTEN/NOTIFY`. Each replica uses `ROBOCOP_GATEWAY_WORKERS` concurrent agent turns, so the total throughput is the sum over replicas.
 
-A turn that is not finished within `ROBOTELOS_GATEWAY_TURN_LEASE` (default 30 seconds) is claimed again by another worker. After `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` attempts it ends as failed.
+A turn that is not finished within `ROBOCOP_GATEWAY_TURN_LEASE` (default 30 seconds) is claimed again by another worker. After `ROBOCOP_GATEWAY_MAX_TURN_ATTEMPTS` attempts it ends as failed.
 
 ## Container and Kubernetes
 

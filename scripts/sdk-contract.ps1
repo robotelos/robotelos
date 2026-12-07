@@ -108,9 +108,9 @@ try {
   $pageTokenKey = New-Object byte[] 32
   $rng.GetBytes($pageTokenKey)
   $env:ROBOTELOS_API_PAGE_TOKEN_KEYS = [Convert]::ToBase64String($pageTokenKey)
-  $env:ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE = $jwtKey
-  $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER = 'robotelos-control'
-  $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE = 'robotelos-gateway'
+  $env:ROBOCOP_WEB_JWT_SECRET_FILE = $jwtKey
+  $env:ROBOCOP_WEB_JWT_ISSUER = 'robotelos-control'
+  $env:ROBOCOP_WEB_JWT_AUDIENCE = 'robotelos-gateway'
   $env:ROBOTELOS_WEB_CREDENTIAL_KEY_FILE = $sealKey
   $env:ROBOTELOS_WEB_SECRET_STORE_DIR = Join-Path $work 'secrets'
   $env:ROBOTELOS_ENVIRONMENT = 'test'

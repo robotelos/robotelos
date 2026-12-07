@@ -132,9 +132,9 @@ func TestLoadAccountsConfig(t *testing.T) {
 	e := accountsEnv(t)
 	e["ROBOTELOS_WEB_HTTP_ADDR"] = " 127.0.0.1:9 "
 	e["ROBOTELOS_WEB_COOKIE_SECURE"] = "false"
-	e["ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE"] = secret
-	e["ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER"] = "iss"
-	e["ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE"] = "aud"
+	e["ROBOCOP_WEB_JWT_SECRET_FILE"] = secret
+	e["ROBOCOP_WEB_JWT_ISSUER"] = "iss"
+	e["ROBOCOP_WEB_JWT_AUDIENCE"] = "aud"
 	cfg, err = loadAccountsConfig(env(e))
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +152,8 @@ func TestLoadAccountsConfigRefusesBadSettings(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ key, value, want string }{
 		"cookie flag":      {"ROBOTELOS_WEB_COOKIE_SECURE", "maybe", "true or false"},
-		"missing secret":   {"ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE", filepath.Join(t.TempDir(), "none"), "read ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE"},
-		"short secret":     {"ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE", short, "at least 32 bytes"},
+		"missing secret":   {"ROBOCOP_WEB_JWT_SECRET_FILE", filepath.Join(t.TempDir(), "none"), "read ROBOCOP_WEB_JWT_SECRET_FILE"},
+		"short secret":     {"ROBOCOP_WEB_JWT_SECRET_FILE", short, "at least 32 bytes"},
 		"no client secret": {"ROBOTELOS_WEB_OIDC_CLIENT_SECRET", "", "ROBOTELOS_WEB_OIDC_CLIENT_SECRET"},
 		"no database":      {"ROBOTELOS_WEB_DATABASE_URL", "  ", "ROBOTELOS_WEB_DATABASE_URL"},
 	} {

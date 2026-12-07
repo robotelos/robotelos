@@ -40,7 +40,7 @@ ollama pull qwen3:8b
 ## 2. Start the stack (terminal 1, stays in the foreground)
 
 ```powershell
-$env:ROBOTELOS_GATEWAY_AGENT      = "goal"   # without it, dev up serves the mock agent
+$env:ROBOCOP_GATEWAY_AGENT      = "goal"   # without it, dev up serves the mock agent
 $env:ROBOTELOS_MODELS_OLLAMA_URL  = "http://127.0.0.1:11434"
 $env:ROBOTELOS_MODELS_INTERPRETER = "qwen3:8b"
 $env:ROBOTELOS_MODELS_NARRATOR    = "qwen3:8b"

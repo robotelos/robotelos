@@ -33,7 +33,7 @@ Find your symptom below. Each entry says what usually causes it and what to do.
 
 **Likely cause:** one or more settings are missing or wrong.
 
-**What to do:** read the message in the terminal. The gateway lists every problem at once, and it exits with code 2. Check that each `ROBOTELOS_GATEWAY_*` variable is set, and that the database address and the two database roles are correct. The full list is in the [gateway configuration reference](/docs/reference/gateway-configuration/).
+**What to do:** read the message in the terminal. The gateway lists every problem at once, and it exits with code 2. Check that each `ROBOCOP_GATEWAY_*` variable is set, and that the database address and the two database roles are correct. The full list is in the [gateway configuration reference](/docs/reference/gateway-configuration/).
 
 ## A migration shows as "changed"
 

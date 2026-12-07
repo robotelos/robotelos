@@ -68,7 +68,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Release store | `compiled_releases`, `serving_releases`, `conversation_releases` in the data database | `db/data/migrations` (seven files) |
 | Runtime pools | `AgentRuntimePool` custom resource and the pool in the desired state | `operator/api/v1alpha1/types.go`, `fleet/types.go`; [ADR 0014](../../adr/0014-shared-runtime-pools-no-workload-per-agent.md) |
 | Data-plane roles | One binary with roles `gateway`, `engine` and the legacy `dispatch` (the default when no role is named) | `runtime/dataplane/roles.go` |
-| Gateway | Serves the conversation protocol; one agent chosen by `ROBOTELOS_GATEWAY_AGENT`: the goal agent under the id `concierge`, or a mock | `runtime/dataplane/gateway` (`agents.go`, `config.go`), `protocol/server` |
+| Gateway | Serves the conversation protocol; one agent chosen by `ROBOCOP_GATEWAY_AGENT`: the goal agent under the id `concierge`, or a mock | `runtime/dataplane/gateway` (`agents.go`, `config.go`), `protocol/server` |
 | Refusal of `react` | A release that pins `react` is refused and reported `Blocked` | `fleet/agent.go`, `runtime/dataplane/internal/split/router.go`, `runtime/dataplane/internal/configprovider/{provider,turn}.go` |
 
 ### 2.5 Hosts, harness, observation, tests

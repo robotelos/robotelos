@@ -1,6 +1,6 @@
 # Engine and Harness: where the line runs, and how the goal path enters the production processes
 
-> Status: TARGET | 2026-11-25 | Built: section 6. Verified: `ROBOTELOS_GATEWAY_AGENT` defaults to `goal` (`runtime/dataplane/gateway/config.go`); the roles `gateway`, `engine`, `dispatch` exist (`runtime/dataplane/roles.go`). Sections 1 and 3 were rewritten from the code on 2026-11-25 (read, not run); sections 2, 4 and 5 are the design as written. Terms: `docs/architecture/README.md`; step executor and providers: ADR 0021 and ADR 0022. Path pinned by a migration.
+> Status: TARGET | 2026-11-25 | Built: section 6. Verified: `ROBOCOP_GATEWAY_AGENT` defaults to `goal` (`runtime/dataplane/gateway/config.go`); the roles `gateway`, `engine`, `dispatch` exist (`runtime/dataplane/roles.go`). Sections 1 and 3 were rewritten from the code on 2026-11-25 (read, not run); sections 2, 4 and 5 are the design as written. Terms: `docs/architecture/README.md`; step executor and providers: ADR 0021 and ADR 0022. Path pinned by a migration.
 
 Status when written: design for agreement, 2026-11-17. Nothing here was built then. It answers two requests of the product owner: think about how
 the separation between the engine and the harness makes sense, and put the goal agent, the engine and the planner into the
@@ -16,7 +16,7 @@ Rewritten on 2026-11-25 from the code. When this design was written (2026-11-17)
 | Engine | `runtime/dataplane/engine` | claim with a fence epoch, decisions bound to the facts they read, the Operation ledger, planning calls, admission, Goal, evaluation of the behavior tree, dispatch to capability providers, waits for input and approval, the report to the conversation. |
 | Goal agent | `runtime/dataplane/goalagent` | the protocol agent: interprets a turn, submits a run, has the narrator write the reply. |
 | Composition | `runtime/dataplane/compose` | builds agent and engine from their dependencies; used by the data plane roles. |
-| Data plane, role `gateway` | `runtime/dataplane/gateway` | the conversation protocol on PostgreSQL. Its agent is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (default) or `mock`. |
+| Data plane, role `gateway` | `runtime/dataplane/gateway` | the conversation protocol on PostgreSQL. Its agent is chosen by `ROBOCOP_GATEWAY_AGENT`: `goal` (default) or `mock`. |
 | Data plane, role `engine` | `runtime/dataplane/engine_role.go` | runs the engine above. |
 | Data plane, role `dispatch` | `runtime/dataplane/internal/dispatch.go` | the older outbox worker that starts AgentExecutions on the Substrate host (the scaffold of ADR 0001). It is the default role when none is named. |
 | Harness | `harness/`, `api/proto/robotelos/harness/v1` | the contract (`Start`, `Inspect`), transports, a conformance suite. |
@@ -67,14 +67,14 @@ Rewritten on 2026-11-25; the text of 2026-11-17 announced these as changes to co
 
 ## 4. Putting the goal path into the processes (replacing the mock agent)
 
-**Gateway role.** The agent of the gateway is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (the default) or `mock` (kept for the
+**Gateway role.** The agent of the gateway is chosen by `ROBOCOP_GATEWAY_AGENT`: `goal` (the default) or `mock` (kept for the
 development mode without a model, as ADR 0011 describes). The goal agent is built with `compose.Agent` from:
 
 | Variable | Meaning |
 |---|---|
 | `ROBOTELOS_MODELS_OLLAMA_URL` | the model server (Ollama first, ADR 0009) |
 | `ROBOTELOS_MODELS_INTERPRETER`, `ROBOTELOS_MODELS_NARRATOR` | model names for the two fast calls |
-| `ROBOTELOS_GATEWAY_DATABASE_URL` | already exists (role `robotelos_app`); the agent submits runs with it |
+| `ROBOCOP_GATEWAY_DATABASE_URL` | already exists (role `robotelos_app`); the agent submits runs with it |
 
 **Engine role.** It builds the engine with `compose.Engine` and runs `Engine.Run`:
 
@@ -124,7 +124,7 @@ without change. The mock agent stays for the in-memory development server and fo
 Built, test first, and run through real processes:
 
 - **Roles.** `ROBOTELOS_DATAPLANE_ROLES` knows `gateway`, `engine` and `dispatch`. `dispatch` is the old outbox worker that starts AgentExecutions on the Substrate host and stays the default when no role is named, so existing deployments behave as before. `engine` is the new engine of ADR 0002 (`runtime/dataplane/engine_role.go`): it opens the engine database role and the application role, checks the schema version, opens the models, builds the engine through `compose.Engine` with the domain capabilities and runs it. Its configuration is read and checked at start (`LoadEngineConfig`); a missing database or model is a start-up error.
-- **Gateway.** The agent is chosen by `ROBOTELOS_GATEWAY_AGENT`: `goal` (the default) serves the goal agent as `concierge`, built through `compose.Agent` from the models of the environment (`ROBOTELOS_MODELS_*`, read by `models.LoadConfig`); `mock` serves the mock agent. A gateway without its models does not start. `robotelos dev up` stays the development mode: it serves the mock unless `ROBOTELOS_GATEWAY_AGENT=goal` and the models are given, and the goal agent needs a build with `-tags devtools` (a release build refuses it at the start).
+- **Gateway.** The agent is chosen by `ROBOCOP_GATEWAY_AGENT`: `goal` (the default) serves the goal agent as `concierge`, built through `compose.Agent` from the models of the environment (`ROBOTELOS_MODELS_*`, read by `models.LoadConfig`); `mock` serves the mock agent. A gateway without its models does not start. `robotelos dev up` stays the development mode: it serves the mock unless `ROBOCOP_GATEWAY_AGENT=goal` and the models are given, and the goal agent needs a build with `-tags devtools` (a release build refuses it at the start).
 - **The first domain capability, `reminder.create`.** Migration `20261117100000_reminders.sql` (table with row level security, unique idempotency key), its pgTAP test, the catalog entry and the provider (`runtime/dataplane/capabilities`): the reminder is named by the idempotency key, `Lookup` answers from the key, the local time is turned into an instant in the engine's zone. `engine.Call` carries the account.
 - **Deployment examples** and the README of `deploy/gateway` list the new variables and an engine deployment.
 

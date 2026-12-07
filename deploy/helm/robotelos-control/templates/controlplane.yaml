@@ -87,9 +87,9 @@ spec:
             - {name: ROBOTELOS_WEB_SECRET_STORE_DIR, value: /var/lib/robotelos/secrets}
             - {name: ROBOTELOS_ENVIRONMENT, value: development}
             {{- end }}
-            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE, value: /etc/robotelos/token-signing/signing-key}
-            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER, value: robotelos-control}
-            - {name: ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE, value: robotelos-gateway}
+            - {name: ROBOCOP_WEB_JWT_KEY_FILE, value: /etc/robotelos/token-signing/signing-key}
+            - {name: ROBOCOP_WEB_JWT_ISSUER, value: robotelos-control}
+            - {name: ROBOCOP_WEB_JWT_AUDIENCE, value: robotelos-gateway}
             - name: ROBOTELOS_CONTROL_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-url}}
             # The control plane enables fleet administration only with a list of administrators. They are user ids

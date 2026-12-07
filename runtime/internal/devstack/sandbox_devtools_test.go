@@ -51,7 +51,7 @@ func TestTheSandboxServesOnTheLoopbackAndCanBeSwitchedOff(t *testing.T) {
 
 // A build with the sandbox accepts every agent, the goal agent included.
 func TestADevtoolsBuildAcceptsTheGoalAgent(t *testing.T) {
-	t.Setenv("ROBOTELOS_GATEWAY_AGENT", "goal")
+	t.Setenv("ROBOCOP_GATEWAY_AGENT", "goal")
 	if err := requireSandboxBuild(); err != nil {
 		t.Fatalf("a build with the sandbox refused the goal agent: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestUpWithTheGoalAgentRunsTheSandboxAndTellsTheDataPlane(t *testing.T) {
 	o.SandboxAddr = "127.0.0.1:0"
 	t.Cleanup(func() { lookupEnv = os.Getenv })
 	lookupEnv = func(k string) string {
-		return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434"}[k]
+		return map[string]string{"ROBOCOP_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434"}[k]
 	}
 	r := startUp(t, o)
 	killStrays(t, waitForLine(t, record))
@@ -82,7 +82,7 @@ func TestUpWithTheGoalAgentRunsTheSandboxAndTellsTheDataPlane(t *testing.T) {
 			sandboxURL = v
 		}
 	}
-	if !strings.HasPrefix(sandboxURL, "http://127.0.0.1:") || !strings.Contains(env, "ROBOTELOS_ENGINE_TAXI_URL="+sandboxURL) || !strings.Contains(env, "ROBOTELOS_GATEWAY_EFFECTS=sandbox") {
+	if !strings.HasPrefix(sandboxURL, "http://127.0.0.1:") || !strings.Contains(env, "ROBOTELOS_ENGINE_TAXI_URL="+sandboxURL) || !strings.Contains(env, "ROBOCOP_GATEWAY_EFFECTS=sandbox") {
 		t.Fatalf("the data plane must know the sandbox for the table and the taxi:\n%s", env)
 	}
 	if strings.Contains(env, ownerPassword) {

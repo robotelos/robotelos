@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// The browser reaches the conversation protocol (MCoP) through the UI's own origin, at /mcop, so that no CORS and no
+// The browser reaches the conversation protocol (RoboCoP) through the UI's own origin, at /robocop, so that no CORS and no
 // second public address are needed. Only the two routes of the HTTP and server sent events binding pass: the stream
 // (GET /v1/stream) and the requests (POST /v1/rpc). The request carries its own bearer token, the short lived
 // conversation token the Control API issued, so the session cookie is not forwarded and cannot be used here.
@@ -9,13 +9,13 @@
 const allowed = new Map<string, string>([["/v1/stream", "GET"], ["/v1/rpc", "POST"]]);
 const forwarded = ["authorization", "accept", "content-type", "robotelos-connection", "traceparent", "tracestate"];
 
-export async function proxyMcopRequest(
+export async function proxyRoboCoPRequest(
   request: Request,
   fetchImpl: typeof fetch = fetch,
   env: Record<string, string | undefined> = process.env,
 ): Promise<Response> {
   const incoming = new URL(request.url);
-  const path = incoming.pathname.replace(/^\/mcop/, "");
+  const path = incoming.pathname.replace(/^\/robocop/, "");
   if (allowed.get(path) !== request.method.toUpperCase()) return Response.json({ error: "not_found" }, { status: 404 });
 
   const headers = new Headers();
@@ -26,7 +26,7 @@ export async function proxyMcopRequest(
   const body = request.method === "GET" ? undefined : await request.arrayBuffer();
   let upstream: Response;
   try {
-    upstream = await fetchImpl(new URL(path, env.ROBOTELOS_PROTOCOL_URL ?? "http://127.0.0.1:8787"), {
+    upstream = await fetchImpl(new URL(path, env.ROBOCOP_PROTOCOL_URL ?? "http://127.0.0.1:8787"), {
       method: request.method, headers, body, cache: "no-store", redirect: "manual", signal: request.signal,
     });
   } catch {

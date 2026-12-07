@@ -1,6 +1,6 @@
 ---
 title: "Gateway configuration"
-description: "Every ROBOTELOS_GATEWAY_* environment variable of the gateway, with its default."
+description: "Every ROBOCOP_GATEWAY_* environment variable of the gateway, with its default."
 weight: 4
 ---
 
@@ -10,23 +10,23 @@ The gateway reads its configuration from the environment at startup and validate
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ROBOTELOS_GATEWAY_DATABASE_URL` | required | PostgreSQL connection as `robotelos_app` |
-| `ROBOTELOS_GATEWAY_WORKER_DATABASE_URL` | required | PostgreSQL connection as `robotelos_worker` |
-| `ROBOTELOS_GATEWAY_DATA_URL` | unset | Optional. PostgreSQL connection to `robotelos_data` as a member of `robotelos_app`. Set it and the gateway also answers for released agents (an agent id that is a control-plane UUID). Needs `ROBOTELOS_GATEWAY_ENVIRONMENT` and the goal agent. It is a secret and never appears in a log or an error. The gateway does not start when the database is down, its role bypasses row level security (unless `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` is set) or its schema is not migrated. `/readyz` does not check it |
-| `ROBOTELOS_GATEWAY_TOKENS_FILE` | required | Path to the bearer-token file (JSON). Tokens must be at least 8 characters |
-| `ROBOTELOS_GATEWAY_HTTP_ADDR` | `:8787` | SSE, WebSocket, `/healthz` and `/readyz` |
-| `ROBOTELOS_GATEWAY_GRPC_ADDR` | `:8788` | gRPC listener; `off` disables it |
-| `ROBOTELOS_GATEWAY_ALLOWED_ORIGINS` | none | Comma separated origins whose web pages may open a WebSocket, for example `app.example.com,*.partner.test`. A `*` matches any characters except a slash, dots included. Empty allows only pages served from the gateway's own host. A bare `*` is refused at startup |
-| `ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL` | `20` | Connections one principal may hold at once. The one over the limit is answered with `limit_exceeded` and closed. `off` removes the limit |
-| `ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `100` | Conversations one connection may follow. Subscribing again to one already followed does not count. `off` removes the limit |
-| `ROBOTELOS_GATEWAY_COMMAND_RATE` | `20` | Commands per second one principal may send over all its connections. Over the limit a command is answered with `rate_limited` and the wait. `off` removes the limit |
-| `ROBOTELOS_GATEWAY_COMMAND_BURST` | twice the rate | Commands a principal may send at once before the rate applies |
-| `ROBOTELOS_GATEWAY_WORKERS` | `8` | Concurrent agent turns per replica |
-| `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | A turn not finished within this time is claimed again |
-| `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | After this many attempts the turn ends as failed |
-| `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | Connection pool size per role |
-| `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
-| `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
+| `ROBOCOP_GATEWAY_DATABASE_URL` | required | PostgreSQL connection as `robotelos_app` |
+| `ROBOCOP_GATEWAY_WORKER_DATABASE_URL` | required | PostgreSQL connection as `robotelos_worker` |
+| `ROBOCOP_GATEWAY_DATA_URL` | unset | Optional. PostgreSQL connection to `robotelos_data` as a member of `robotelos_app`. Set it and the gateway also answers for released agents (an agent id that is a control-plane UUID). Needs `ROBOCOP_GATEWAY_ENVIRONMENT` and the goal agent. It is a secret and never appears in a log or an error. The gateway does not start when the database is down, its role bypasses row level security (unless `ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` is set) or its schema is not migrated. `/readyz` does not check it |
+| `ROBOCOP_GATEWAY_TOKENS_FILE` | required | Path to the bearer-token file (JSON). Tokens must be at least 8 characters |
+| `ROBOCOP_GATEWAY_HTTP_ADDR` | `:8787` | SSE, WebSocket, `/healthz` and `/readyz` |
+| `ROBOCOP_GATEWAY_GRPC_ADDR` | `:8788` | gRPC listener; `off` disables it |
+| `ROBOCOP_GATEWAY_ALLOWED_ORIGINS` | none | Comma separated origins whose web pages may open a WebSocket, for example `app.example.com,*.partner.test`. A `*` matches any characters except a slash, dots included. Empty allows only pages served from the gateway's own host. A bare `*` is refused at startup |
+| `ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL` | `20` | Connections one principal may hold at once. The one over the limit is answered with `limit_exceeded` and closed. `off` removes the limit |
+| `ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `100` | Conversations one connection may follow. Subscribing again to one already followed does not count. `off` removes the limit |
+| `ROBOCOP_GATEWAY_COMMAND_RATE` | `20` | Commands per second one principal may send over all its connections. Over the limit a command is answered with `rate_limited` and the wait. `off` removes the limit |
+| `ROBOCOP_GATEWAY_COMMAND_BURST` | twice the rate | Commands a principal may send at once before the rate applies |
+| `ROBOCOP_GATEWAY_WORKERS` | `8` | Concurrent agent turns per replica |
+| `ROBOCOP_GATEWAY_TURN_LEASE` | `30s` | A turn not finished within this time is claimed again |
+| `ROBOCOP_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | After this many attempts the turn ends as failed |
+| `ROBOCOP_GATEWAY_MAX_CONNS` | `20` | Connection pool size per role |
+| `ROBOCOP_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
+| `ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
 
 ## Startup checks
 

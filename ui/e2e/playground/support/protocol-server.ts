@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 // The gateway (the data plane in its gateway role, with the mock agent) that scripts/ui-e2e.ps1 starts for the browser tests.
 // It takes the conversation tokens the control plane issues: HS256 with the secret of a file, an issuer and an audience, which
-// `mint` signs with. The UI's /mcop proxy reaches it at ROBOTELOS_PROTOCOL_URL, which playwright.config.ts gives the Next.js server
+// `mint` signs with. The UI's /robocop proxy reaches it at ROBOCOP_PROTOCOL_URL, which playwright.config.ts gives the Next.js server
 // from the same port.
 //
 // These tests used to build and start protocol/cmd/robotelos-protocol-server, an in-memory server that is no longer in the
@@ -14,14 +14,14 @@ import { readFileSync } from "node:fs";
 // TODO: a protocol server that starts without PostgreSQL (in memory, mock agent, the control plane's tokens) would let the
 // `gateway` project run without the stack again.
 
-const secretFile = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE;
-const issuer = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER ?? "robotelos-control";
-const audience = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE ?? "robotelos-gateway";
+const secretFile = process.env.ROBOCOP_E2E_PROTOCOL_JWT_SECRET_FILE;
+const issuer = process.env.ROBOCOP_E2E_PROTOCOL_JWT_ISSUER ?? "robotelos-control";
+const audience = process.env.ROBOCOP_E2E_PROTOCOL_JWT_AUDIENCE ?? "robotelos-gateway";
 
 /** Whether the gateway of scripts/ui-e2e.ps1 is there to talk to. */
-export const gatewayAvailable = Boolean(secretFile && process.env.ROBOTELOS_E2E_PROTOCOL_PORT);
+export const gatewayAvailable = Boolean(secretFile && process.env.ROBOCOP_E2E_PROTOCOL_PORT);
 export const gatewayMissing =
-  "needs the gateway that scripts/ui-e2e.ps1 starts (ROBOTELOS_E2E_PROTOCOL_PORT and ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE are not set): " +
+  "needs the gateway that scripts/ui-e2e.ps1 starts (ROBOCOP_E2E_PROTOCOL_PORT and ROBOCOP_E2E_PROTOCOL_JWT_SECRET_FILE are not set): " +
   "run `pwsh scripts/ui-e2e.ps1 --project=playground`";
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
