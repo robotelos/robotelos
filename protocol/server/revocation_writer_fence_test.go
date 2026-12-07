@@ -30,17 +30,16 @@ func (c *firstSendGate) Send(ctx context.Context, msg []byte) error {
 		if c.ignoreContext {
 			<-c.release
 			return c.Conn.Send(context.Background(), msg)
-		} else {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			default:
-			}
-			select {
-			case <-c.release:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		select {
+		case <-c.release:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 	return c.Conn.Send(ctx, msg)
