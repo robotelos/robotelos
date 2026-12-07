@@ -187,6 +187,68 @@ done
 pass "without gateway.enabled the data plane has no gateway"
 has "${gw}" '(^|[^O])BYPASSRLS PASSWORD|LOGIN BYPASSRLS' && fail "a gateway login bypasses row level security"
 pass "no gateway login bypasses row level security"
+for setting in numeric_zero quoted_zero off positive; do
+  case "${setting}" in
+    numeric_zero) setting_args=(--set gateway.processQueueBytes=0) ;;
+    quoted_zero) setting_args=(--set-string gateway.processQueueBytes=0) ;;
+    off) setting_args=(--set-string gateway.processQueueBytes=off) ;;
+    positive) setting_args=(--set gateway.processQueueBytes=1048576) ;;
+  esac
+  process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' "${setting_args[@]}")"
+  has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
+  case "${setting}" in
+    positive) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
+    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
+    *) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
+  esac
+done
+pass "the gateway process queue limit accepts numeric and quoted zero, a byte cap, and off"
+for setting in numeric quoted off null; do
+  case "${setting}" in
+    numeric) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: 1048576
+YAML
+)" ;;
+    quoted) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: "0"
+YAML
+)" ;;
+    off) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: off
+YAML
+)" ;;
+    null) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: null
+YAML
+)" ;;
+  esac
+  case "${setting}" in
+    numeric) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
+    quoted) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
+    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
+    null) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
+  esac
+done
+pass "gateway process queue values handle numeric, quoted zero, bare off, and null consistently"
+for setting in true fractional; do
+  case "${setting}" in
+    true) if helm template robotelos-data "${data}" "${gw_args[@]}" -f - <<'YAML' >/dev/null 2>&1
+gateway:
+  processQueueBytes: true
+YAML
+  then fail "the gateway process queue accepts boolean true"; fi ;;
+    fractional) if helm template robotelos-data "${data}" "${gw_args[@]}" -f - <<'YAML' >/dev/null 2>&1
+gateway:
+  processQueueBytes: 1.5
+YAML
+  then fail "the gateway process queue accepts a fractional byte count"; fi ;;
+  esac
+done
+pass "gateway process queue values reject booleans and fractional byte counts"
 
 # Canary: only a data database can serve a candidate, so with releaseStore.dev the fleet agent publishes into one
 # (ADR 0013), on the development PostgreSQL. A prod fleet has that without a gateway, with an owner secret of its own.

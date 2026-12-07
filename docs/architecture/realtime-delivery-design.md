@@ -518,16 +518,42 @@ When a connection has no budget for another feed event, that subscription
 leaves the shared feed and reads from the journal, preserving durable replay.
 The `robotelos.connection.delivery_queue.bytes` up-down counter reports charged
 feed bytes across the process; `robotelos.feed.fallbacks` reports
-`connection_budget` transitions.
+`connection_budget` or `process_budget` transitions, according to which
+aggregate limit refused admission.
 
 The per-subscription feed budget still admits one event when the queue is empty,
 even if that event exceeds `FeedQueueBytes`, so every subscriber can make
-progress. The aggregate connection budget is enforced for that event as well.
+progress. The aggregate connection and process budgets are enforced for that
+event as well. `ProcessQueueBytes` defaults to the per-connection cap multiplied
+by the default per-principal connection limit; Go embedders can set a different
+process cap or disable it with a negative value. The gateway exposes this as
+`ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
+with `off` disabling the cap). A value of `0` selects the default. The shared
+process and per-connection counters are locked together and both limits are
+checked before either counter changes.
 
-This bounds the live-feed queue and synchronous sends. It does not yet include
-pull-mode batches, bytes retained after a transport's `Send` enqueues data into
-its own buffers, aggregate process or tenant budgets, or blocked-write time.
-Those need transport-aware accounting and remain open on #151.
+This bounds estimated live-feed queue bytes and synchronous sends across a
+server process. It does not include pull-mode batches, bytes retained after a
+transport's `Send` enqueues data into its own buffers, aggregate tenant budgets
+across gateways, or blocked-write time. Queue fallback preserves replay but
+increases journal reads; catch-up throttling and transport-owned buffer
+accounting remain open on #151.
+
+The focused `BenchmarkDeliveryReads` comparison used Go 1.27.4 on an AMD EPYC
+9V45 runner (`GOMAXPROCS=4`), with three samples each on the PR #228 parent and
+the process-budget change. Command: `go test ./protocol/server -run '^$' -bench '^BenchmarkDeliveryReads$' -benchmem -count=3`. Medians are shown; the
+short shared-runner samples vary enough that they do not establish a latency
+improvement or a stable p99 change.
+
+| Followers | Median ns/event (before → after) | Median benchmark p99 ns (before → after) | Median allocs/event (before → after) | Journal views/event |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 152,912 → 157,559 | 552,309 → 626,639 | 193 → 193 | 1.0 → 1.0 |
+| 10 | 235,136 → 242,142 | 1,006,016 → 1,026,410 | 494 → 494 | 1.0 → 1.0 |
+| 100 | 924,239 → 1,022,034 | 4,653,402 → 4,441,859 | 3,492 → 3,490 | 1.0 → 1.0 |
+
+These memstore measurements exercise delivery-read fan-out; they do not measure
+PostgreSQL, blocked transports, process-budget saturation, or multi-gateway
+loads. The bound is a correctness/resource limit, not a performance claim.
 
 ### SSE owner routing (issue #151, R4)
 

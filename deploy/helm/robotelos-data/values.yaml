@@ -74,6 +74,9 @@ gateway:
   ssePeerRouting: false
   clusterDomain: cluster.local
   grpcEnabled: false
+  # Estimated live-feed queue bytes shared by this gateway process. Empty uses the server default; off disables it.
+  # Quote large exact byte values in YAML to avoid numeric precision loss.
+  processQueueBytes: ""
   # External settings use envFrom and optional mounts. Provision the database separately.
   externalConfig: false
   envFrom: []

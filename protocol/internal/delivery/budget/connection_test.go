@@ -67,3 +67,58 @@ func TestConnectionQueueRefusesReleaseUnderflow(t *testing.T) {
 		t.Fatalf("used after refused release = %d, want 4", got)
 	}
 }
+
+func TestChildConnectionQueueChargesAndReleasesParent(t *testing.T) {
+	process := NewConnectionQueue(10)
+	first := NewChildConnectionQueue(8, process)
+	second := NewChildConnectionQueue(8, process)
+	if !first.Reserve(6) || process.Used() != 6 {
+		t.Fatalf("first child reservation failed: child=%d process=%d", first.Used(), process.Used())
+	}
+	if second.Reserve(5) {
+		t.Fatal("reservation over the shared process budget succeeded")
+	}
+	if got := second.Used(); got != 0 {
+		t.Fatalf("failed reservation retained child bytes: %d", got)
+	}
+	if !first.Release(6) || first.Used() != 0 || process.Used() != 0 {
+		t.Fatalf("child release did not clear both budgets: child=%d process=%d", first.Used(), process.Used())
+	}
+}
+
+func TestChildConnectionQueueIdentifiesRejectingLimit(t *testing.T) {
+	process := NewConnectionQueue(10)
+	child := NewChildConnectionQueue(5, process)
+	if ok, reason := child.ReserveWithReason(6); ok || reason != "connection_budget" {
+		t.Fatalf("local rejection = (%v, %q), want connection_budget", ok, reason)
+	}
+	other := NewChildConnectionQueue(10, process)
+	if !other.Reserve(6) {
+		t.Fatal("could not fill shared process budget")
+	}
+	if ok, reason := child.ReserveWithReason(5); ok || reason != "process_budget" {
+		t.Fatalf("process rejection = (%v, %q), want process_budget", ok, reason)
+	}
+}
+
+func TestConcurrentChildReservationsStayWithinParentLimit(t *testing.T) {
+	const limit = 100
+	process := NewConnectionQueue(limit)
+	var wg sync.WaitGroup
+	var accepted atomic.Int32
+	for range 100 {
+		wg.Go(func() {
+			child := NewChildConnectionQueue(10, process)
+			if child.Reserve(10) {
+				accepted.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if got := process.Used(); got != limit {
+		t.Fatalf("process queue used = %d, want %d", got, limit)
+	}
+	if got := accepted.Load(); got != limit/10 {
+		t.Fatalf("accepted concurrent child reservations = %d, want %d", got, limit/10)
+	}
+}
