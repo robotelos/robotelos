@@ -687,8 +687,9 @@ here.
 
 ### 7.9 Observing the target and comparing environments
 
-- **Correlation.** The run id is in the account names, in the `traceparent` of every call (the client carries it,
-  `protocol/client/trace.go`; the gRPC server of the Control API has the `otelgrpc` handler), and in the user agent of REST calls. The
+- **Correlation.** The run id is in the account names, in the W3C baggage of every call (member `robotelos.load.run.id`, not the `traceparent`; the client sends it from the context,
+  `protocol/client/trace.go`, and the server puts it on the request span as the attribute `robotelos.load.run.id`; the load tool sets it
+  per case in `measure`), and in the user agent of REST calls. The
   record holds start and end in UTC and the trace ids of the slowest calls.
 - **Metrics.** Started: scrape before and after, and profiles, as `robotelos-load` does today. Remote: the environment's own
   telemetry backend, queried for the run's window and the service's resource attributes (`service.name`,
@@ -863,7 +864,7 @@ Read in the tree on 2026-11-26. Each row is a question a developer asks after a 
 Two rules of `observability.md` bind these additions. No content (principle 3): a statement span has no arguments, a model span
 no prompt. Bounded metric attributes (principle 4): the run id is never a metric attribute. On a stack the run started it is a
 resource attribute set at start (`OTEL_RESOURCE_ATTRIBUTES`, no code change); on a shared environment the run is found by its
-window, its test accounts and its trace context (7.9).
+window, its test accounts and the baggage member on the request spans (7.9). The loader tags request spans only, and only as a span attribute.
 
 ### 8.8 The loop of one run
 
@@ -1314,7 +1315,9 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
 - **b3, part 3c: links and acceptance** (code built, review pending; the "Accepted when" below has not been run). Developer
   tool, no MCP or UI counterpart.
   - Each finding (FAIL or NOT_JUDGED) gets an Explore link for the window of the first run; a series of a query with a `trace`
-    block also a Tempo search for `robotelos.store.<operation>`. Links change no verdict.
+    block also two Tempo searches for `robotelos.store.<operation>`: one under the request spans that carry the run id
+    (`{ span.robotelos.load.run.id = "<id>" } >> { name = "robotelos.store.<operation>" ... }`, only with a valid run id) and the
+    time-window search. Links change no verdict. Limits: the store spans of a turn are in a trace of their own, linked to the request span (issue 126), so the run-id search does not find them. The judge's own warm-up (before the measured window) is not tagged; the warm-up events a scenario sends itself are tagged with the id of the case. The link text is tested, the search result is not verified: whether Tempo accepts the `>>` operator with an unquoted dotted attribute name has not been checked on a live stack.
   - `scripts/judged-stack.ps1 -StoreDelay "update=250ms"` runs a `devtools` build whose store operation waits inside the
     measured operation. Rules and how to run it: `benchmarks.md`, "Judging a run".
   - Known gaps: the links were not opened in a real Grafana. Only the gateway role reads the delay, not the engine. A record

@@ -158,7 +158,7 @@ Each entry of `queries` is one query for one label set.
 | `error`, `unreachable` | Why the backend gave no answer. |
 | `reason` | What there is to tell a person: a regression, why it was not judged, or an improvement. |
 | `confirmation` | On a timing that was above its limit: `values` of the repetitions and the `median`. |
-| `links` | On a finding: `explore` and `traces`. |
+| `links` | On a finding: `explore`, `run_traces` (by run id) and `traces` (by time window). |
 
 A baseline file has `environment`, `load` and, per query name, `hash`, `commit` and `series`, each series with `median`, `min`, `max` and `n`.
 

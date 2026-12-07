@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
@@ -115,8 +116,12 @@ type target struct {
 }
 
 // measure runs a scenario and adds what the server did and what the run cost this process.
+// Every connection and command of the scenario carries id as the run id baggage member, so that a
+// trace search can find the requests of one case. That includes the warm-up events a scenario
+// sends itself; the judge's warm-up (judging.begin) runs outside measure and is not tagged. An id
+// that a server would ignore is not tagged: a one-line warning goes to warn and the run goes on.
 // Server numbers are the change over the whole run, set-up and drain included.
-func measure(ctx context.Context, tg *target, r runner) (loadtest.Result, error) {
+func measure(ctx context.Context, tg *target, r runner, id string, warn io.Writer) (loadtest.Result, error) {
 	var before map[string]float64
 	if tg.metrics != nil {
 		var err error
@@ -124,6 +129,7 @@ func measure(ctx context.Context, tg *target, r runner) (loadtest.Result, error)
 			return loadtest.Result{}, fmt.Errorf("read server metrics: %w", err)
 		}
 	}
+	ctx = withRunID(ctx, id, warn)
 	p0 := loadtest.ReadProcess()
 	res, err := r.Run(ctx)
 	if err != nil {
@@ -281,4 +287,24 @@ func checkRemoteFlags(url, metricsURL, pprofURL, pprofDir string, pprofSeconds i
 		return 2
 	}
 	return 0
+}
+
+// withRunID returns ctx with id as the baggage member the client sends with every request, next to
+// any baggage ctx has. An id that is not valid is not tagged and is warned about.
+func withRunID(ctx context.Context, id string, warn io.Writer) context.Context {
+	if !protocol.ValidRunID(id) {
+		say(warn, "WARNING: run id %q is not valid as a trace tag (1 to %d of A-Z a-z 0-9 . _ -); its requests are not tagged\n", id, protocol.MaxRunIDLen)
+		return ctx
+	}
+	m, err := baggage.NewMemberRaw(protocol.RunIDBaggageKey, id)
+	if err != nil {
+		say(warn, "WARNING: run id %q cannot be tagged: %v\n", id, err)
+		return ctx
+	}
+	b, err := baggage.FromContext(ctx).SetMember(m)
+	if err != nil {
+		say(warn, "WARNING: run id %q cannot be tagged: %v\n", id, err)
+		return ctx
+	}
+	return baggage.ContextWithBaggage(ctx, b)
 }

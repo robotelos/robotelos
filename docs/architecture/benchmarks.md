@@ -254,10 +254,11 @@ re-judged; every other result keeps its first value.
 
 **Grafana links.** Every finding of a judged run, that is a result that is FAIL or NOT_JUDGED, gets links into the Grafana the
 run was judged with, over the window of the first run. PASS and NOT_APPLICABLE results get none. They are in `run.json`
-(`links.explore`, `links.traces` on the query result), in the "Findings" of `report.md` and on stderr.
+(`links.explore`, `links.run_traces`, `links.traces` on the query result), in the "Findings" of `report.md` and on stderr.
 
 - `explore` is the query exactly as asked, in Explore, evaluated at the same time, so the instant value shown is the judged one.
-- `traces` is a Tempo search for the spans of the series, for queries that declare it in `queries.json`:
+- `run_traces` is a Tempo search for the request spans that carry the run id (baggage member `robotelos.load.run.id`, set per case by the load tool) and, below them, the spans of the series. It needs a valid run id. The store spans of a turn are in their own trace (issue 126) and are not found by it. The judge's warm-up is untagged; the warm-up events of a scenario are tagged. The link text is tested; the Tempo result is not verified live.
+- `traces` is a Tempo search for the spans of the series over the time window, for queries that declare it in `queries.json`:
   `"trace": {"span": "robotelos.store.{robotelos_store_operation}", "except": ["claim_turn"]}` (`claim_turn` has no spans). A timing
   with a baseline it is compared with searches only spans slower than its limit. There is no trace link when a label of the span
   is missing (also for a series that only the baseline has), excepted or not a plain name (`A-Za-z0-9_.`). The `trace` block is

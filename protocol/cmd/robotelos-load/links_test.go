@@ -59,7 +59,7 @@ func TestAConfirmedFailureHasLinksInTheRecordTheReportAndOnStderr(t *testing.T) 
 	if code != 1 || lag.Status != loadtest.StatusFail || lag.Confirmation == nil {
 		t.Fatalf("exit %d, %+v: %s", code, lag, stderr)
 	}
-	if lag.Links == nil || lag.Links.Explore == "" || lag.Links.Traces == "" {
+	if lag.Links == nil || lag.Links.Explore == "" || lag.Links.Traces == "" || lag.Links.RunTraces == "" {
 		t.Fatalf("links %+v: %s", lag.Links, stderr)
 	}
 	if got := queryResult(t, r, "events"); got.Links != nil {
@@ -72,12 +72,12 @@ func TestAConfirmedFailureHasLinksInTheRecordTheReportAndOnStderr(t *testing.T) 
 	if !strings.HasPrefix(lag.Links.Explore, s.url+"/explore?") || len(r.Warnings) != 0 {
 		t.Errorf("%q, warnings %v", lag.Links.Explore, r.Warnings)
 	}
-	for _, link := range []string{lag.Links.Explore, lag.Links.Traces} {
+	for _, link := range []string{lag.Links.Explore, lag.Links.Traces, lag.Links.RunTraces} {
 		if !strings.Contains(report, link) {
 			t.Errorf("report.md lacks %q:\n%s", link, report)
 		}
 	}
-	want := "finding query lag: " + lag.Reason + "\n  explore: " + lag.Links.Explore + "\n  traces: " + lag.Links.Traces + "\n"
+	want := "finding query lag: " + lag.Reason + "\n  explore: " + lag.Links.Explore + "\n  traces of this run (by run id): " + lag.Links.RunTraces + "\n  traces in the time window: " + lag.Links.Traces + "\n"
 	if !strings.Contains(stderr, want) || strings.Contains(stderr, "finding query events") {
 		t.Errorf("stderr lacks %q:\n%s", want, stderr)
 	}
