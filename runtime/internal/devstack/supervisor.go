@@ -700,7 +700,6 @@ func (s *supervisor) run(ctx context.Context, specs []Spec) (err error) {
 // removeStalePidFile removes the pid file of a supervisor that is gone, under the run lock and only while it still names st: a new dev up
 // may have taken the name since dev down read it, and its file must stay.
 func removeStalePidFile(ctx context.Context, o Options, st pidState) error {
-	beforeDownRemove()
 	lock, err := lockRun(ctx, o, "a robotelos dev command is busy with the run directory")
 	if err != nil {
 		return err
@@ -710,6 +709,7 @@ func removeStalePidFile(ctx context.Context, o Options, st pidState) error {
 	if err != nil || !ok || !sameClaim(cur, st) {
 		return nil //nolint:nilerr // unreadable or replaced: not the file dev down read, so it stays
 	}
+	beforeDownRemove() // test seam: the window between the re-read and the remove
 	if err := removeFile(o.pidFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove the pid file: %w", err)
 	}

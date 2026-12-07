@@ -236,23 +236,30 @@ func TestDownKeepsTheNewFileOfAClaimerThatReplacedTheStaleOne(t *testing.T) {
 	if err := writePidFile(o.pidFile(), pidState{Supervisor: 2147483000, Claim: "stale"}); err != nil {
 		t.Fatal(err)
 	}
-	fresh := pidState{Supervisor: os.Getpid(), Claim: "fresh"}
+	claimer := newSupervisor(o, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	claimed := make(chan error, 1)
 	old := beforeDownRemove
 	t.Cleanup(func() { beforeDownRemove = old })
+	// The seam runs inside the window between dev down's re-read and its remove. A real claim starts there. With the run lock it waits
+	// until dev down is done; without the lock it would replace the stale file at once and dev down would then delete the new one.
 	beforeDownRemove = func() {
 		beforeDownRemove = func() {}
-		if err := os.Remove(o.pidFile()); err != nil {
-			t.Error(err)
-		}
-		if err := createPidFile(o.pidFile(), fresh); err != nil {
-			t.Error(err)
-		}
+		go func() { claimed <- claimer.claim(context.Background(), false) }()
+		time.Sleep(400 * time.Millisecond)
 	}
 	if err := stopFromPidFile(context.Background(), o, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	select {
+	case err := <-claimed:
+		if err != nil {
+			t.Fatalf("the claim must succeed once dev down is done: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the claim never finished")
+	}
 	got, ok, err := readPidFile(o.pidFile())
-	if err != nil || !ok || got.Claim != "fresh" {
+	if err != nil || !ok || got.Claim != claimer.claimed.Claim || claimer.claimed.Claim == "" {
 		t.Fatalf("the new claim's file must survive: %+v ok=%v err=%v", got, ok, err)
 	}
 }
