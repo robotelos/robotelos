@@ -79,7 +79,7 @@ Tests against the real services skip themselves without credentials:
 
 Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `LIVEKIT_PUBLIC_URL`,
 `LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
-`BARGE_IN` (`on` or `off`, default `off`) (see `cmd/voice-gateway/main.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+`BARGE_IN` (`on` or `off`, default `off`), `VOICE_USAGE_DATABASE_URL` (the data database as the insert-only role `robotelos_voice`; finished calls of an account are recorded as voice minutes, ADR 0041; needs `GATEWAY_TOKEN`) and `VOICE_ENVIRONMENT` (dev, stg or prod) (see `cmd/voice-gateway/main.go`). A start request names `account_id`, `member_id` and `agent_id` for the usage of the call; without an account the call is not recorded. Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
 
 ## Local speech with Speaches
 

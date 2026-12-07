@@ -59,6 +59,9 @@ type Session struct {
 	// captioned after an interrupt, and an open choice stops all of this (see admit and ChoiceReporter).
 	BargeIn bool
 
+	// presence adds up the time people were in the call (see Length).
+	presence presence
+
 	mu           sync.Mutex // see bargein.go
 	epoch        uint64
 	po           *playout      // nil without barge-in
@@ -79,7 +82,7 @@ const (
 
 // watchPeople closes gone when nobody has come within joinTimeout, or when the last person has
 // been away for grace.
-func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}) {
+func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}, p *presence) {
 	timer := time.NewTimer(joinTimeout)
 	defer timer.Stop()
 	seen := false
@@ -93,8 +96,10 @@ func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time
 				return
 			case n > 0:
 				seen = true
+				p.enter(time.Now())
 				timer.Stop()
 			case seen:
+				p.leave(time.Now())
 				timer.Reset(grace)
 			}
 		case <-timer.C:
@@ -134,8 +139,12 @@ func (s *Session) Run(ctx context.Context) error {
 		if joinTimeout <= 0 {
 			joinTimeout = DefaultJoinTimeout
 		}
-		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone) })
+		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone, &s.presence) })
+	} else {
+		// A call that does not report its people has a person in it from the join until the end.
+		s.presence.enter(time.Now())
 	}
+	defer func() { s.presence.leave(time.Now()) }()
 	fail := make(chan error, 4)
 	report := func(err error) {
 		select {
@@ -307,4 +316,38 @@ func (s *Session) Run(ctx context.Context) error {
 	turns.Flush()
 	wg.Wait()
 	return result
+}
+
+// Length is the time people were in the call: from a person coming to the last one leaving, the time nobody was in it not counted,
+// and the grace that waited for a return not counted. It is zero for a call nobody joined. It is final once Run has returned.
+func (s *Session) Length() time.Duration { return s.presence.total() }
+
+// presence adds up intervals in which at least one person was in the call.
+type presence struct {
+	mu    sync.Mutex
+	since time.Time // zero when nobody is in the call
+	sum   time.Duration
+}
+
+func (p *presence) enter(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.since.IsZero() {
+		p.since = now
+	}
+}
+
+func (p *presence) leave(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.since.IsZero() {
+		p.sum += now.Sub(p.since)
+		p.since = time.Time{}
+	}
+}
+
+func (p *presence) total() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sum
 }

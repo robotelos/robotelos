@@ -137,3 +137,68 @@ func TestACallThatDoesNotReportPeopleRunsUntilItEnds(t *testing.T) {
 		t.Errorf("the session ended with %v", err)
 	}
 }
+
+// The length of a call is what a person was in it: from the first person who came to the last one who left, never the grace that
+// waited for a return, and never a call nobody joined.
+func TestTheLengthOfACallIsTheTimeAPersonWasInIt(t *testing.T) {
+	call := newPeopleCall()
+	sess, done := startMeasuredSession(t, call, 300*time.Millisecond, time.Minute)
+	call.people <- 1
+	time.Sleep(400 * time.Millisecond)
+	call.people <- 0
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got := sess.Length()
+	if got < 350*time.Millisecond || got > 650*time.Millisecond {
+		t.Fatalf("length %v, want about 400 ms: the person's time without the 300 ms grace", got)
+	}
+}
+
+func TestACallNobodyJoinedHasNoLength(t *testing.T) {
+	call := newPeopleCall()
+	sess, done := startMeasuredSession(t, call, time.Minute, 200*time.Millisecond)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := sess.Length(); got != 0 {
+		t.Fatalf("length %v, want 0 for a call nobody joined", got)
+	}
+}
+
+func TestAPersonWhoLeftAndCameBackIsCountedForTheWholeTimeTheyWereIn(t *testing.T) {
+	call := newPeopleCall()
+	sess, done := startMeasuredSession(t, call, 500*time.Millisecond, time.Minute)
+	call.people <- 1
+	time.Sleep(200 * time.Millisecond)
+	call.people <- 0
+	time.Sleep(100 * time.Millisecond)
+	call.people <- 1
+	time.Sleep(200 * time.Millisecond)
+	call.people <- 0
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got := sess.Length()
+	if got < 350*time.Millisecond || got > 650*time.Millisecond {
+		t.Fatalf("length %v, want about 400 ms (200 + 200): the 100 ms the person was away are not counted", got)
+	}
+}
+
+func startMeasuredSession(t *testing.T, call *peopleCall, grace, joinTimeout time.Duration) (*voice.Session, <-chan error) {
+	t.Helper()
+	env := protocoltest.Start(t)
+	conn := env.Connect(protocoltest.NewPrincipal("par_alice", "acct_1"))
+	conv, err := conn.Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := inferencetest.New(t, "secret")
+	gw := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	sess := &voice.Session{Conversation: conv, STT: gw, TTS: gw, Transport: call, Grace: grace, JoinTimeout: joinTimeout}
+	ctx, cancel := context.WithCancel(env.Context())
+	out := make(chan error, 1)
+	go func() { out <- sess.Run(ctx) }()
+	t.Cleanup(cancel)
+	return sess, out
+}

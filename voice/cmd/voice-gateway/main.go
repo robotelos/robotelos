@@ -21,6 +21,8 @@
 //	STT_MODEL, TTS_MODEL, TTS_VOICE                     defaults of the provider (deepgram/nova-3, cartesia/sonic-2, or the Speaches models)
 //	QUIET_MS                                            silence that ends a turn (default 900)
 //	BARGE_IN                                            on or off (default): hold the agent's speech so that it can be interrupted
+//	VOICE_USAGE_DATABASE_URL                            the data database as robotelos_voice (insert only): finished calls of an account are recorded as voice minutes (needs GATEWAY_TOKEN)
+//	VOICE_ENVIRONMENT                                   dev, stg or prod: the environment named on each recorded call
 package main
 
 import (
@@ -42,6 +44,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/voice"
+	"github.com/robotelos/robotelos/voice/callusage"
 	"github.com/robotelos/robotelos/voice/gateway"
 	"github.com/robotelos/robotelos/voice/livekit"
 	"github.com/robotelos/robotelos/voice/provider"
@@ -81,6 +84,11 @@ func run(log *slog.Logger) error {
 	if token == "" && os.Getenv("GATEWAY_INSECURE") != "true" {
 		return errors.New("GATEWAY_TOKEN is required: the control API starts calls and hands out room tokens; set GATEWAY_INSECURE=true only for a closed local experiment")
 	}
+	recorder, closeUsage, err := callusage.Connect(context.Background(), os.Getenv("VOICE_USAGE_DATABASE_URL"), token)
+	if err != nil {
+		return err
+	}
+	defer closeUsage()
 	allowed := splitList(os.Getenv("ROBOTELOS_ALLOWED_URLS"))
 	sp, err := provider.FromEnv(os.Getenv, key, secret)
 	if err != nil {
@@ -90,6 +98,8 @@ func run(log *slog.Logger) error {
 		LiveKitURL: lkURL, PublicLiveKitURL: env("LIVEKIT_PUBLIC_URL", lkURL), APIKey: key, APISecret: secret,
 		STT: sp.STT, TTS: sp.TTS, Quiet: quiet, Log: log, BargeIn: bargeIn,
 		APIToken:          token,
+		CallRecorder:      recorder,
+		Environment:       os.Getenv("VOICE_ENVIRONMENT"),
 		AllowRobotelosURL: func(u string) bool { return gateway.URLAllowed(u, allowed) },
 		STTOptions:        sp.STTOptions,
 		TTSOptions:        sp.TTSOptions,

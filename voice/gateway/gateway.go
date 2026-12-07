@@ -87,6 +87,11 @@ type Config struct {
 	// connection, which is opened when they first speak on it. Nil serves no lane.
 	DialUpstream func(ctx context.Context, req StartRequest) (transport.Conn, error)
 
+	// CallRecorder, when set, is handed every finished call of an account (see FinishedCall). Nil records nothing.
+	CallRecorder CallRecorder
+	// Environment is the environment (dev, stg or prod) of this process; it is named on every recorded call.
+	Environment string
+
 	// APIToken is the shared secret callers of the control API present as a bearer token.
 	// Without it the API is open, which is for tests and a closed local setup only.
 	APIToken string
@@ -150,6 +155,27 @@ type StartRequest struct {
 	RobotelosTransport string `json:"robotelos_transport,omitempty"`
 	UserIdentity       string `json:"user_identity,omitempty"`
 	UserName           string `json:"user_name,omitempty"`
+	// AccountID, MemberID and AgentID say whose call this is, for the usage of voice minutes. Only a caller that holds the API token can
+	// say it, so it is as trusted as the caller. Without an account the call is not recorded.
+	AccountID string `json:"account_id,omitempty"`
+	MemberID  string `json:"member_id,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"`
+}
+
+// FinishedCall is a call that ended, as the usage of voice minutes needs it.
+type FinishedCall struct {
+	// SourceKey identifies the call: the same call recorded twice is one row.
+	SourceKey                    string
+	AccountID, MemberID, AgentID string
+	Environment                  string
+	OccurredAt                   time.Time
+	// Seconds is the time a person was in the call, rounded up to whole seconds; never zero.
+	Seconds int64
+}
+
+// CallRecorder records a finished call. A failure is logged by the gateway and does not change the call.
+type CallRecorder interface {
+	RecordCall(ctx context.Context, c FinishedCall) error
 }
 
 // StartResponse is what the person needs to join.
@@ -194,6 +220,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		_ = closer.Close()
 		return StartResponse{}, err
 	}
+	started := time.Now()
 	sctx, cancel := context.WithCancel(context.Background())
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
@@ -226,6 +253,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		if r.err != nil {
 			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
 		}
+		g.recordCall(id, req, started, sess.Length())
 		g.mu.Lock()
 		delete(g.sessions, id)
 		g.mu.Unlock()
@@ -406,4 +434,23 @@ func UpstreamTransport(url, named string) (string, error) {
 		return "ws", nil
 	}
 	return "", fmt.Errorf("gateway: name the transport (ws, grpc or sse) of %q: the customer's lane cannot discover one", url)
+}
+
+// recordCall hands a finished call to the recorder. A call nobody joined, a request without an account and a gateway without a
+// recorder record nothing. The write must outlive the session's context, so it has its own.
+func (g *Gateway) recordCall(id string, req StartRequest, started time.Time, length time.Duration) {
+	if g.cfg.CallRecorder == nil || req.AccountID == "" || length <= 0 {
+		return
+	}
+	seconds := int64((length + time.Second - 1) / time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := g.cfg.CallRecorder.RecordCall(ctx, FinishedCall{
+		SourceKey: "voice/" + id, AccountID: req.AccountID, MemberID: req.MemberID, AgentID: req.AgentID,
+		Environment: g.cfg.Environment, OccurredAt: started.UTC(), Seconds: seconds,
+	})
+	if err != nil {
+		// The call is over and cannot be undone; the session id is enough to find it.
+		g.cfg.Log.Error("usage of a voice call was not recorded", "session", id, "account", req.AccountID, "seconds", seconds, "error", err)
+	}
 }

@@ -428,3 +428,104 @@ func TestStoppingASessionThatDoesNotEndReturnsAfterTheStopTimeout(t *testing.T) 
 		t.Errorf("Stop took %v, want about the stop timeout of 300 ms", took)
 	}
 }
+
+type callRecord struct {
+	mu    sync.Mutex
+	calls []gateway.FinishedCall
+	fail  bool
+}
+
+func (r *callRecord) RecordCall(_ context.Context, c gateway.FinishedCall) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, c)
+	if r.fail {
+		return errors.New("the database is down")
+	}
+	return nil
+}
+
+func (r *callRecord) got() []gateway.FinishedCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]gateway.FinishedCall(nil), r.calls...)
+}
+
+func startRecordedCall(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay time.Duration) {
+	t.Helper()
+	env := protocoltest.Start(t)
+	person := protocoltest.NewPrincipal("par_alice", "acct_1")
+	conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := inferencetest.New(t, "secret")
+	inf := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	theCall := &peopleCall{call: &call{done: make(chan struct{})}, people: make(chan int, 4)}
+	g := gateway.New(gateway.Config{
+		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: inf, TTS: inf,
+		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod",
+		NewTransport: func(string) voice.Transport { return theCall },
+		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
+			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
+			return c, nopCloser{}, err
+		},
+	})
+	t.Cleanup(g.Close)
+	req.ConversationID, req.RobotelosToken = conv.ID(), "tok"
+	if _, err := g.Start(env.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if stay > 0 {
+		theCall.people <- 1
+		time.Sleep(stay)
+		theCall.people <- 0
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for g.Active() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not end")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A finished call of an account is recorded once, with its whole seconds rounded up, the account, the agent and the environment of the
+// process; the source key is the session, so a retry of the write is the same row.
+func TestAFinishedCallIsRecordedWithItsSecondsAndItsAccount(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCall(t, rec, gateway.StartRequest{AccountID: "acct-1", MemberID: "u1", AgentID: "agent-1"}, 1100*time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(rec.got()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := rec.got()
+	if len(got) != 1 {
+		t.Fatalf("%d calls recorded, want 1", len(got))
+	}
+	c := got[0]
+	if c.AccountID != "acct-1" || c.MemberID != "u1" || c.AgentID != "agent-1" || c.Environment != "prod" || c.SourceKey == "" || c.OccurredAt.IsZero() {
+		t.Fatalf("call %+v", c)
+	}
+	if c.Seconds != 2 {
+		t.Fatalf("seconds %d, want 1.1 s rounded up to 2", c.Seconds)
+	}
+	if !strings.HasPrefix(c.SourceKey, "voice/") {
+		t.Fatalf("source key %q, want the session under voice/", c.SourceKey)
+	}
+}
+
+// Nothing is recorded for a call nobody joined, for a request without an account, or without a recorder; a recorder that fails does
+// not hurt the call.
+func TestACallThatCostsNothingOrHasNoAccountIsNotRecorded(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCall(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 0) // nobody joins; the join timeout ends it
+	startRecordedCall(t, rec, gateway.StartRequest{}, 300*time.Millisecond) // no account
+	time.Sleep(200 * time.Millisecond)
+	if got := rec.got(); len(got) != 0 {
+		t.Fatalf("recorded %+v, want nothing", got)
+	}
+	startRecordedCall(t, nil, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond) // no recorder: must not panic
+	failing := &callRecord{fail: true}
+	startRecordedCall(t, failing, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond)
+}
