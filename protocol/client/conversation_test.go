@@ -81,3 +81,20 @@ func TestProjectCarriesHowAChoiceWasAnswered(t *testing.T) {
 		t.Errorf("obligations = %+v", got)
 	}
 }
+
+func TestProjectCarriesTheQuestionOfAChoice(t *testing.T) {
+	alice, agent, obl := "par_alice", "par_agent", "obl_1"
+	var v protocol.View
+	v.ApplySnapshot(protocol.Snapshot{
+		Cursor: protocol.Cursor{Sequence: 2},
+		State: []protocol.Event{
+			ev(protocol.TypeObligation, agent, &obl, protocol.ObligationContent{
+				Kind: protocol.ObligationKindChoice, Status: protocol.ObligationOpen, Version: 1, QuestionEventID: "evt_q",
+			}),
+		},
+	})
+	got := Project("conv_1", alice, v).Obligations
+	if len(got) != 1 || got[0].QuestionEventID != "evt_q" {
+		t.Errorf("obligations = %+v", got)
+	}
+}
