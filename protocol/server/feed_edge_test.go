@@ -937,3 +937,51 @@ func TestSubscriptionsEndWithTheirConnection(t *testing.T) {
 		}
 	})
 }
+
+type gatedFrameSender struct {
+	transport.Conn
+	pushes chan string
+	gate   chan struct{}
+}
+
+func (c *gatedFrameSender) Send(ctx context.Context, data []byte) error {
+	var push protocol.Push
+	if err := json.Unmarshal(data, &push); err != nil {
+		return fmt.Errorf("decode test push: %w", err)
+	}
+	c.pushes <- push.Push
+	select {
+	case <-c.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestRemovalFencesRemainingChunksOfDequeuedBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		// Force one stored event per transport push.
+		r.srv.limits.MaxMessageBytes = 1
+		conn := &gatedFrameSender{pushes: make(chan string, 3), gate: make(chan struct{})}
+		se := &session{s: r.srv, ctx: t.Context(), conn: conn}
+		sub := newSubscription(se, "conversation", 0, true)
+		batch := events(1, 2)
+		sent := make(chan bool, 1)
+		go func() { sent <- sub.sendBatch(t.Context(), batch, true) }()
+		if got := <-conn.pushes; got != protocol.PushFrames {
+			t.Fatalf("first push = %q", got)
+		}
+		sub.remove()
+		close(conn.gate)
+		if got := <-conn.pushes; got != protocol.PushResnapshot {
+			t.Fatalf("first push after revocation = %q, want resnapshot", got)
+		}
+		if <-sent {
+			t.Fatal("sendBatch reported the revoked batch as fully delivered")
+		}
+		if sub.sent != 1 {
+			t.Fatalf("sent position = %d, want only the first chunk", sub.sent)
+		}
+	})
+}
