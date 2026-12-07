@@ -48,7 +48,7 @@ The full list of variables and their defaults is in the [gateway configuration r
 ## 4. Start it
 
 ```bash
-ROBOTELOS_DATAPLANE_ROLES=gateway go run ./runtime/cmd/dataplane
+ROBOTELOS_DATAPLANE_ROLES=gateway go run ./runtime/dataplane/cmd/dataplane
 ```
 
 The gateway is a role of the data plane server: one binary, `dataplane`, runs the roles in `ROBOTELOS_DATAPLANE_ROLES` (`gateway`, `engine`). It serves the conversation protocol with the `gateway` role. The gateway checks at startup that the application role cannot bypass row level security and that the schema is at least the version it needs. If it cannot start, it logs every configuration problem at once and exits with code 2.

@@ -2,7 +2,7 @@
 
 > Status: IMPLEMENTED | 2026-11-25 | Built for the conversation tables, by its own status line. The one point that was out of date (row level security is also on the execution tables, migration `20261113120400_execution_rls.sql`) is corrected in the status paragraph; the rest of the body was not re-checked. Rules for new tables: `db/AGENTS.md`.
 
-Status when written: **built for the conversation tables**, 2026-11-12 (migrations `0002` to `0004`, `runtime/internal/conversations/postgres`, pgTAP tests in `db/tests/conversations-rls.test.sql`). Not yet on the execution tables (`robotelos_executions`, `robotelos_dispatch_outbox`). **Since then (checked 2026-11-25):** the execution tables have row level security too (migration `db/migrations/20261113120400_execution_rls.sql`, which begins "Row level security for the execution tables"). It answers: does RLS, as Supabase uses it, work with plain PostgreSQL and Go, and how do we use it?
+Status when written: **built for the conversation tables**, 2026-11-12 (migrations `0002` to `0004`, `runtime/dataplane/conversations/postgres`, pgTAP tests in `db/tests/conversations-rls.test.sql`). Not yet on the execution tables (`robotelos_executions`, `robotelos_dispatch_outbox`). **Since then (checked 2026-11-25):** the execution tables have row level security too (migration `db/migrations/20261113120400_execution_rls.sql`, which begins "Row level security for the execution tables"). It answers: does RLS, as Supabase uses it, work with plain PostgreSQL and Go, and how do we use it?
 
 ## Short answer
 

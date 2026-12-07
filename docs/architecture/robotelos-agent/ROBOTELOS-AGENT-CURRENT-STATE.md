@@ -8,7 +8,7 @@ It lists what is built of the agent platform, by component, with the path where 
 
 - The target is [ROBOTELOS-AGENT-ARCHITECTURE.md](ROBOTELOS-AGENT-ARCHITECTURE.md).
 - The status authority with proofs, commands and measured numbers is the ledger, [ROBOTELOS-AGENT-PROGRESS.md](ROBOTELOS-AGENT-PROGRESS.md). Where this summary and the ledger differ, the ledger and the code win.
-- The worktree held uncommitted changes of other sessions when this was written (`runtime/internal/goalagent/agent.go` and three scenario tests); they are not described here.
+- The worktree held uncommitted changes of other sessions when this was written (`runtime/dataplane/goalagent/agent.go` and three scenario tests); they are not described here.
 
 Two statements of the earlier version of this document were wrong and are withdrawn: there is **no ReAct runtime**, and there is **no capability resource, capability API or capability graph in PostgreSQL** (sections 3 and 4).
 
@@ -18,27 +18,27 @@ Two statements of the earlier version of this document were wrong and are withdr
 
 | Component | What is built | Where |
 |---|---|---|
-| Engine core | Claim with a fence epoch and a lease (75 s default, set at the claim only); decisions that commit only on unchanged epoch, progress version and fact sequence; Operations committed `AUTHORIZED` before dispatch; a re-claimed `DISPATCHING` Operation becomes `UNKNOWN` and is resolved by provider evidence | `runtime/internal/engine` (`types.go`, `engine.go`); [ADR 0002](../../adr/0002-engine-owned-progression-and-operation-ledger.md) |
+| Engine core | Claim with a fence epoch and a lease (75 s default, set at the claim only); decisions that commit only on unchanged epoch, progress version and fact sequence; Operations committed `AUTHORIZED` before dispatch; a re-claimed `DISPATCHING` Operation becomes `UNKNOWN` and is resolved by provider evidence | `runtime/dataplane/engine` (`types.go`, `engine.go`); [ADR 0002](../../adr/0002-engine-owned-progression-and-operation-ledger.md) |
 | Durable state | Runs, Operations (kinds `model` and `capability`; states `AUTHORIZED`, `DISPATCHING`, `SUCCEEDED`, `FAILED`, `UNKNOWN`), waits, commands, plan revisions, goals, goal events, facts | `db/migrations/20261113130000_goals_and_engine.sql`, `20261118120000_engine_waits.sql`, `20261118130000_engine_commands.sql`, `20261119120000_engine_replan.sql`, `20261125100000_waits_per_run.sql` |
-| Provider seam | `engine.Provider` (`Invoke`, `Lookup`), the typed `engine.OutcomeProvider` (`APPLIED`, `NOT_APPLIED`, `UNKNOWN`), `ErrRefused` for a refusal before any effect; providers registered in a map by capability id | `runtime/internal/engine/types.go`, `provider_outcome.go` |
-| Goal Manager | Goal state, criteria evaluated three-valued, lifecycle with suspend and abandon; a Goal is created from an admitted plan and is one to one with a run; at most five open runs per conversation (`MaxOpenGoals`); a follow-up is matched to an open goal by code or by a model chooser | `runtime/internal/goals`, `runtime/internal/engine/{planning,suspend,abandon,submit}.go`, `runtime/internal/goalagent`; [DESIGN-MULTI-GOAL.md](DESIGN-MULTI-GOAL.md) layer 1 |
-| Task Planner | Schema-enforced semantic proposal; validation of structure, dates, slots and grounding of values in the request; compile to a plan with a digest; at most 3 planned steps (`MaxPlanSteps`) and 16 compiled steps (`MaxSteps`); repair by up to two more model calls; revision of a running plan | `runtime/internal/planning/taskplanner`, `runtime/internal/engine/{planning,replan}.go` |
-| Typed ports and derivation (H1 to H3) | `PortType` on inputs and outputs; `ExpandAnswer` adds the producing step, the dependency and the binding; the engine resolves a binding at dispatch and records the resolved input; a precondition nothing produces becomes a question or a capability gap | `taskplanner/{plan,derive}.go`, `runtime/internal/engine/bindings.go`; ledger row E18 |
+| Provider seam | `engine.Provider` (`Invoke`, `Lookup`), the typed `engine.OutcomeProvider` (`APPLIED`, `NOT_APPLIED`, `UNKNOWN`), `ErrRefused` for a refusal before any effect; providers registered in a map by capability id | `runtime/dataplane/engine/types.go`, `provider_outcome.go` |
+| Goal Manager | Goal state, criteria evaluated three-valued, lifecycle with suspend and abandon; a Goal is created from an admitted plan and is one to one with a run; at most five open runs per conversation (`MaxOpenGoals`); a follow-up is matched to an open goal by code or by a model chooser | `runtime/dataplane/internal/goals`, `runtime/dataplane/engine/{planning,suspend,abandon,submit}.go`, `runtime/dataplane/goalagent`; [DESIGN-MULTI-GOAL.md](DESIGN-MULTI-GOAL.md) layer 1 |
+| Task Planner | Schema-enforced semantic proposal; validation of structure, dates, slots and grounding of values in the request; compile to a plan with a digest; at most 3 planned steps (`MaxPlanSteps`) and 16 compiled steps (`MaxSteps`); repair by up to two more model calls; revision of a running plan | `runtime/dataplane/planning/taskplanner`, `runtime/dataplane/engine/{planning,replan}.go` |
+| Typed ports and derivation (H1 to H3) | `PortType` on inputs and outputs; `ExpandAnswer` adds the producing step, the dependency and the binding; the engine resolves a binding at dispatch and records the resolved input; a precondition nothing produces becomes a question or a capability gap | `taskplanner/{plan,derive}.go`, `runtime/dataplane/engine/bindings.go`; ledger row E18 |
 | Progressive disclosure (H4) | Above 20 offered capabilities (`SelectionThreshold`) the model chooses at most 6 (`MaxSelection`) from a one-line index; the planning call holds the contracts of the choice and of what its typed inputs need | `taskplanner/select.go`; ledger row E19 |
-| Behavior Tree | Node kinds `SEQUENCE`, `FALLBACK`, `AWAIT`, `AWAIT_INPUT`, `CAPABILITY`; lowered from the plan on every step (lowering version 1); reads Operation outcomes only; one intent at a time | `runtime/internal/planning/behavior/behavior.go` |
-| Missing values and approvals | Input obligations and answers; approval waits bound to a fingerprint with a 30 minute default expiry; the need for approval is the capability owner's flag | `runtime/internal/engine/{openinputs,obligation,answers,approvals,waits}.go`; [DESIGN-TASK-CONTRACT.md](DESIGN-TASK-CONTRACT.md) steps A to E |
-| Turn handling | Routing, interpretation with one correction attempt, decision by code, narration from recorded facts with a check of assertions | `runtime/internal/interaction`, `runtime/internal/goalagent`, `runtime/internal/narrator` |
-| Model access | Genkit behind an adapter; roles interpreter, chooser, narrator and planner (kinds select and plan); providers Ollama and Azure; one provider and one key per process | `runtime/internal/models` |
+| Behavior Tree | Node kinds `SEQUENCE`, `FALLBACK`, `AWAIT`, `AWAIT_INPUT`, `CAPABILITY`; lowered from the plan on every step (lowering version 1); reads Operation outcomes only; one intent at a time | `runtime/dataplane/internal/planning/behavior/behavior.go` |
+| Missing values and approvals | Input obligations and answers; approval waits bound to a fingerprint with a 30 minute default expiry; the need for approval is the capability owner's flag | `runtime/dataplane/engine/{openinputs,obligation,answers,approvals,waits}.go`; [DESIGN-TASK-CONTRACT.md](DESIGN-TASK-CONTRACT.md) steps A to E |
+| Turn handling | Routing, interpretation with one correction attempt, decision by code, narration from recorded facts with a check of assertions | `runtime/dataplane/interaction`, `runtime/dataplane/goalagent`, `runtime/dataplane/narrator` |
+| Model access | Genkit behind an adapter; roles interpreter, chooser, narrator and planner (kinds select and plan); providers Ollama and Azure; one provider and one key per process | `runtime/dataplane/models` |
 
 ### 2.2 Capabilities and providers
 
 | Component | What is built | Where |
 |---|---|---|
-| Capability contract | `taskplanner.CapabilityDef`: id, version, description, input schema, outputs, outcome, kind, `RetrySafe`, `RequiresApproval`, `Serves`, typed ports | `runtime/internal/planning/taskplanner/plan.go` |
-| Catalog | Go literals compiled into the engine: `reminder.create`, `restaurant.reserve`, `taxi.book`; test capabilities behind a flag. A capability without a provider is left out. One catalog per engine process. | `runtime/internal/capabilities/registry.go`, `runtime/internal/dataplane/engine_role.go` (`catalogAndProviders`) |
-| Platform capabilities | 21 reads and 7 fenced writes of the Control API as capabilities, and `agent.create_draft`, offered when the engine has a Control API address and a delegation key; they act for the person of the run | `runtime/internal/capabilities/platform`, `runtime/internal/capabilities/agentauthoring`; ledger rows E15 to E17 |
-| Native provider | Reminders in the engine's database | `runtime/internal/capabilities/reminders.go` |
-| Remote HTTP provider with receipts | Honours the idempotency key and answers a lookup; used for the restaurant and taxi capabilities | `runtime/internal/capabilities/reservation` |
+| Capability contract | `taskplanner.CapabilityDef`: id, version, description, input schema, outputs, outcome, kind, `RetrySafe`, `RequiresApproval`, `Serves`, typed ports | `runtime/dataplane/planning/taskplanner/plan.go` |
+| Catalog | Go literals compiled into the engine: `reminder.create`, `restaurant.reserve`, `taxi.book`; test capabilities behind a flag. A capability without a provider is left out. One catalog per engine process. | `runtime/dataplane/capabilities/registry.go`, `runtime/dataplane/engine_role.go` (`catalogAndProviders`) |
+| Platform capabilities | 21 reads and 7 fenced writes of the Control API as capabilities, and `agent.create_draft`, offered when the engine has a Control API address and a delegation key; they act for the person of the run | `runtime/dataplane/capabilities/platform`, `runtime/dataplane/capabilities/agentauthoring`; ledger rows E15 to E17 |
+| Native provider | Reminders in the engine's database | `runtime/dataplane/capabilities/reminders.go` |
+| Remote HTTP provider with receipts | Honours the idempotency key and answers a lookup; used for the restaurant and taxi capabilities | `runtime/dataplane/capabilities/reservation` |
 | Development sandbox world | A local restaurant and taxi service whose bookings can be read back as effects; for development and tests only | `runtime/internal/capabilities/sandbox` |
 | Policy | The seam `taskplanner.Policy`; the engine role uses a policy that allows every account every capability | `engine_role.go` (`allowAll`) |
 
@@ -67,19 +67,19 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Fleet agent | Applies a snapshot and writes the release store | `operator/cmd/fleet-agent`, `releasestore/` |
 | Release store | `compiled_releases`, `serving_releases`, `conversation_releases` in the data database | `db/data/migrations` (seven files) |
 | Runtime pools | `AgentRuntimePool` custom resource and the pool in the desired state | `operator/api/v1alpha1/types.go`, `fleet/types.go`; [ADR 0014](../../adr/0014-shared-runtime-pools-no-workload-per-agent.md) |
-| Data-plane roles | One binary with roles `gateway`, `engine` and the legacy `dispatch` (the default when no role is named) | `runtime/internal/dataplane/roles.go` |
-| Gateway | Serves the conversation protocol; one agent chosen by `ROBOTELOS_GATEWAY_AGENT`: the goal agent under the id `concierge`, or a mock | `runtime/internal/gateway` (`agents.go`, `config.go`), `protocol/server` |
-| Refusal of `react` | A release that pins `react` is refused and reported `Blocked` | `fleet/agent.go`, `runtime/internal/dataplane/split/router.go`, `runtime/internal/dataplane/configprovider/{provider,turn}.go` |
+| Data-plane roles | One binary with roles `gateway`, `engine` and the legacy `dispatch` (the default when no role is named) | `runtime/dataplane/roles.go` |
+| Gateway | Serves the conversation protocol; one agent chosen by `ROBOTELOS_GATEWAY_AGENT`: the goal agent under the id `concierge`, or a mock | `runtime/dataplane/gateway` (`agents.go`, `config.go`), `protocol/server` |
+| Refusal of `react` | A release that pins `react` is refused and reported `Blocked` | `fleet/agent.go`, `runtime/dataplane/internal/split/router.go`, `runtime/dataplane/internal/configprovider/{provider,turn}.go` |
 
 ### 2.5 Hosts, harness, observation, tests
 
 | Component | What is built | Where |
 |---|---|---|
-| Sandbox host contract | `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) with a Substrate adapter. Production callers are the legacy dispatch paths. `Suspend` has no production caller. | `runtime/internal/execution/hosts`, `runtime/internal/dataplane/dispatch.go`, `runtime/internal/dataplane/dispatch` |
+| Sandbox host contract | `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) with a Substrate adapter. Production callers are the legacy dispatch paths. `Suspend` has no production caller. | `runtime/dataplane/internal/execution/hosts`, `runtime/dataplane/internal/dispatch.go`, `runtime/dataplane/internal/dispatch` |
 | Harness contract | Unary `Start` and `Inspect`; a prototype runtime; a conformance suite; a wazero host used by the conformance tests only | `api/proto/robotelos/harness/v1/harness.proto`, `harness/` |
-| Telemetry | OpenTelemetry API in core packages with a closed list of metric attribute keys; spans per claim and per Operation; metrics for runs, Operations, waits, replans, model calls and duration | `runtime/internal/obs`, `otelsetup/`, `runtime/internal/engine/telemetry.go`, `runtime/internal/models/telemetry.go`; [`observability.md`](../observability.md) |
-| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/e2e` |
-| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
+| Telemetry | OpenTelemetry API in core packages with a closed list of metric attribute keys; spans per claim and per Operation; metrics for runs, Operations, waits, replans, model calls and duration | `runtime/internal/obs`, `otelsetup/`, `runtime/dataplane/engine/telemetry.go`, `runtime/dataplane/models/telemetry.go`; [`observability.md`](../observability.md) |
+| Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/evalkit/e2e` |
+| Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evalkit/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
 
 ## 3. Built, but not wired into a running role
 
@@ -89,7 +89,7 @@ These exist as code with tests and are used by no production path. They matter b
 |---|---|---|
 | Admission of a conversation to a release, with canary split and the per-conversation pin | `split.Router` and `configprovider.Provider`, including `ForEngine`, which implements `engine.AgentAdmitter` | No non-test file outside `configprovider` imports either package. The engine role is assembled without an admitter (`engine_role.go`, `assemble`). |
 | Agent, model and instructions from the pinned release | `engine.Agent` and `ModelRequest.Agent` | Filled only when an admitter is set; none is set in the engine role. |
-| One model step with returned tool requests | `(*Models).RequestTools` and the `ReAct` model spec | No production caller (`runtime/internal/models/tools.go`). |
+| One model step with returned tool requests | `(*Models).RequestTools` and the `ReAct` model spec | No production caller (`runtime/dataplane/models/tools.go`). |
 | Connections of a release | `fleet.Item.Connections` reaches the fleet agent | The release-store writer does not store them; no data migration has a table for them. |
 | Agent visibility | Column `agents.visibility` (`public`, `internal`, default `internal`) and an unused `agent_versions.visibility` | Only the migration mentions them (`db/control/migrations/20261117100001_control_plane_resources.sql`); no Go, proto or fleet code reads them. |
 
@@ -103,9 +103,9 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 |---|---|---|---|
 | 1 | The gateway and the engine do not read the release store (requirement R-DYN) | Section 3 | [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) phases C and D; serving `goal_task` releases (slice 19) is required ([ADR 0023][adr23] decision 3) |
 | 2 | No `react` runtime. None of the packages `steps`, `react`, `toolschema`, `mcpconn`, `mcptools`, `reactagent` exists; there is no step executor | Directory listing of `runtime/internal` | [REACT-STRATEGY-TASKS.md](REACT-STRATEGY-TASKS.md) |
-| 3 | No capability resource, store, API, CLI kind or MCP tool; no capability list in the release; the catalog and its providers are compiled in | `runtime/internal/capabilities/registry.go`; `compile.go`; no capability table in `db/control/migrations` | [ADR 0019][adr19]; [PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md) |
+| 3 | No capability resource, store, API, CLI kind or MCP tool; no capability list in the release; the catalog and its providers are compiled in | `runtime/dataplane/capabilities/registry.go`; `compile.go`; no capability table in `db/control/migrations` | [ADR 0019][adr19]; [PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md) |
 | 4 | No per-account execution policy | `engine_role.go` (`allowAll`) | [ADR 0019][adr19] |
-| 5 | No token count anywhere; interpreter, chooser and narrator calls are not Operations | `runtime/internal/models/telemetry.go`; `runtime/internal/engine/planning.go` | [`measurement-design.md`](../measurement-design.md); roadmap card D0 |
+| 5 | No token count anywhere; interpreter, chooser and narrator calls are not Operations | `runtime/dataplane/models/telemetry.go`; `runtime/dataplane/engine/planning.go` | [`measurement-design.md`](../measurement-design.md); roadmap card D0 |
 | 6 | The strategy cannot be authored through the CLI manifest or the MCP tool | `runtime/cmd/robotelos/platformcmds.go`, `runtime/internal/mcpapi/agents.go` (no strategy key) | [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) |
 | 7 | Visibility is not carried to the data plane; no agent directory | Section 3 | [ADR 0023][adr23]; ReAct plan slices 16a to 18 |
 | 8 | No connection table and no secret resolver in the data plane | Section 3 | [ADR 0024][adr24]; ReAct plan slices 13 and 14 |
@@ -121,7 +121,7 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 | 18 | The retention purge does not cover the engine tables | [ADR 0026][adr26] decision 5 | Not planned now: OPEN, owner gate ([ADR 0026][adr26] task T1; [ADR 0004][adr04] is Proposed) |
 | 19 | No embedded Wasm provider, no worker role, no artifact store; no `agent.run`; the engine never suspends an actor | wazero is imported under `harness/` only | [ADR 0022][adr22] |
 | 20 | Delegation: provisioning and rotation of the engine's signing key; the `forwardUserToken` path | [ADR 0029][adr29] open points | [ADR 0025][adr25] (`forwardUserToken`) |
-| 21 | The target rule "no natural-language text in code" (owner decisions O12 and O12-fix) is not met: three built violations, not to be extended | the word list `positions` (English and German ordinals) in `runtime/internal/goalagent/bind.go`; the sentences of `Fallback` and `StoppedFallback` in `runtime/internal/narrator/narrator.go`, used by `runtime/internal/goalagent/reporter.go`; the labels of the approval surface in `protocol/server/approvals.go` | [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md) |
+| 21 | The target rule "no natural-language text in code" (owner decisions O12 and O12-fix) is not met: three built violations, not to be extended | the word list `positions` (English and German ordinals) in `runtime/dataplane/goalagent/bind.go`; the sentences of `Fallback` and `StoppedFallback` in `runtime/dataplane/narrator/narrator.go`, used by `runtime/dataplane/goalagent/reporter.go`; the labels of the approval surface in `protocol/server/approvals.go` | [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md) |
 
 ## 5. Doc-only and legacy packages
 
@@ -130,7 +130,7 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 | `agent-sdk/` | Not a supported surface; nothing imports it. |
 | `robotelos_executions`, `robotelos_execution_events`, `robotelos_dispatch_outbox` and the `dispatch` role | The scaffold that preceded the engine of ADR 0002. Do not extend. |
 
-The doc-only packages (among them those for tasks, effects, durability and execution providers and runs), `execution-sdk` and the legacy `harness/internal/behavior` directory were removed on 2026-11-27 ([cleanup record](CLEANUP-MARKED-FOR-DELETION.md), D1 to D11). The Behavior Tree of the engine is `runtime/internal/planning/behavior`. Task and Effect are derived from the plan and the ledger ([ADR 0026][adr26]).
+The doc-only packages (among them those for tasks, effects, durability and execution providers and runs), `execution-sdk` and the legacy `harness/internal/behavior` directory were removed on 2026-11-27 ([cleanup record](CLEANUP-MARKED-FOR-DELETION.md), D1 to D11). The Behavior Tree of the engine is `runtime/dataplane/internal/planning/behavior`. Task and Effect are derived from the plan and the ledger ([ADR 0026][adr26]).
 
 ## 6. Not covered here
 

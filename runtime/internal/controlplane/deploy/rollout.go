@@ -16,13 +16,14 @@ import (
 )
 
 // RolloutSpec is what is wanted: the published version an environment serves for an agent.
-// A nil Version means the environment serves nothing (the rollout is revoked). Strategy says how
-// the version reaches an environment that serves another: at once (the default), as a canary or as
-// a blue/green. While a canary or blue/green runs, Version is the candidate, not the stable
+// Version is required. Revoked stops the environment serving Version and keeps it in the spec, so
+// a read-back applies unchanged. Strategy says how the version reaches an environment that serves
+// another: at once (the default), as a canary or as a blue/green. While a canary or blue/green runs, Version is the candidate, not the stable
 // version; applying the stable version again ends it (an abort), and applying the candidate with
 // no strategy makes it the stable version. Paused holds a canary or blue/green where it is.
 type RolloutSpec struct {
 	Version  *int
+	Revoked  bool
 	Strategy Strategy
 	Paused   bool
 }
@@ -78,99 +79,117 @@ type ApplyRolloutInput struct {
 
 // ApplyRollout makes Spec the desired state. Applying what is already desired changes nothing
 // and writes nothing, so it is safe to repeat. A different version is a new generation.
-// Production is reached only through a promotion; a nil version stops an environment serving
-// and needs the approval role.
+// Production is reached only through a promotion. Spec.Version is required; Spec.Revoked stops
+// the environment serving that version, needs the approval role and is never a promotion.
 func (s *Service) applyRollout(ctx context.Context, actor core.Actor, in ApplyRolloutInput) (Rollout, applyTrace, error) {
-	if in.Spec.Version != nil && (*in.Spec.Version < 1 || *in.Spec.Version > math.MaxInt32) {
+	if in.Spec.Version == nil {
+		return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "spec.version is required")
+	}
+	if *in.Spec.Version < 1 || *in.Spec.Version > math.MaxInt32 {
 		return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "a version number is between 1 and %d", math.MaxInt32)
 	}
 	if !core.IsUUID(in.AgentID) {
 		return Rollout{}, applyTrace{}, core.Errorf(core.ErrNotFound, "agent does not exist")
+	}
+	perm := core.PermAgentsDeploy // applying a version; stopping an environment is a heavier permission
+	if in.Spec.Revoked {
+		// Tested on the raw spec: normalize would turn an empty strategy into the immediate one.
+		st := in.Spec.Strategy
+		if (st.Type != "" && st.Type != StrategyImmediate) || len(st.Steps) > 0 || st.Match != "" || st.AutoPromote || in.Spec.Paused {
+			return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "stopping takes no strategy")
+		}
+		perm = core.PermDeploymentsManage
 	}
 	strategy, err := in.Spec.Strategy.normalize(in.Spec.Paused)
 	if err != nil {
 		return Rollout{}, applyTrace{}, err
 	}
 	in.Spec.Strategy = strategy
-	if in.Spec.Version == nil && (strategy.Type != StrategyImmediate || in.Spec.Paused) {
-		return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "stopping an environment takes no strategy")
-	}
-	perm := core.PermAgentsDeploy // applying a version; stopping an environment is a heavier permission
-	if in.Spec.Version == nil {
-		perm = core.PermDeploymentsManage
-	}
 	var out Rollout
 	var tr applyTrace
 	err = core.InTx(ctx, s.pool, actor, perm, func(ctx context.Context, tx pgx.Tx) error {
-		env, err := loadEnv(ctx, tx, in.Environment)
-		if err != nil {
-			return err
-		}
-		if !env.enabled {
-			return core.Errorf(core.ErrFailedPrecondition, "%s is not enabled for this account", env.name)
-		}
-		if err := lockTarget(ctx, tx, in.AgentID, env.id); err != nil {
-			return err
-		}
-		cur, exists, err := currentActive(ctx, tx, in.AgentID, env.id)
-		if err != nil {
-			return fmt.Errorf("read active version: %w", err)
-		}
-		tr = applyTrace{environment: env.name}
-		expected := int64(0)
-		if exists {
-			expected = cur.Generation
-			tr.before = cur.Generation
-		}
-		if in.ExpectedGeneration != nil {
-			expected = *in.ExpectedGeneration
-			if exists && expected != cur.Generation || !exists && expected != 0 {
-				// Even a request that would change nothing is refused when it was based on a stale view.
-				return core.NewVersionConflict("environment "+env.name, cur.Generation, expected, "%s is at generation %d, not %d: reload and try again", env.name, cur.Generation, expected)
-			}
-		}
-
-		if env.live && in.Spec.Version != nil {
-			// A gated environment is changed through a promotion that this apply derives (ADR 0018, decision 3).
-			pending, d, err := s.deriveProductionChange(ctx, tx, actor, in, env, cur, exists, expected)
-			if err != nil {
-				return err
-			}
-			out, err = readRollout(ctx, tx, in.AgentID, env)
-			if err != nil && !errors.Is(err, core.ErrNotFound) {
-				return err
-			}
-			out.AgentID, out.Environment, out.Status.PendingPromotion = in.AgentID, env.name, pending
-			tr.requested, tr.superseded = d.requested, d.superseded
-			return nil
-		}
-		if in.Spec.Version == nil {
-			if !exists {
-				return core.Errorf(core.ErrFailedPrecondition, "nothing is deployed to %s", env.name)
-			}
-			if cur.State != "REVOKED" {
-				v := versionRow{versionID: cur.VersionID, releaseID: cur.ReleaseID, digest: cur.Digest, number: cur.VersionNumber}
-				if _, err := activate(ctx, tx, actor, activation{agentID: in.AgentID, env: env, version: v, kind: "revoke", expected: expected, state: "REVOKED"}); err != nil {
-					return err
-				}
-			}
-		} else {
-			v, err := loadVersion(ctx, tx, in.AgentID, *in.Spec.Version)
-			if err != nil {
-				return err
-			}
-			if a, ok, err := planActivation(in, cur, exists, v); err != nil {
-				return err
-			} else if ok {
-				a.agentID, a.env, a.expected = in.AgentID, env, expected
-				if _, err := activate(ctx, tx, actor, a); err != nil {
-					return err
-				}
-			}
-		}
-		out, err = readRollout(ctx, tx, in.AgentID, env)
+		var err error
+		out, tr, err = s.applyRolloutTx(ctx, tx, actor, in)
 		return err
 	})
+	return out, tr, err
+}
+
+// applyRolloutTx is the body of an apply, in the caller's transaction. A revoke with no version
+// revokes the stable version it finds after the lock; RevokeRollout relies on that.
+func (s *Service) applyRolloutTx(ctx context.Context, tx pgx.Tx, actor core.Actor, in ApplyRolloutInput) (Rollout, applyTrace, error) {
+	env, err := loadEnv(ctx, tx, in.Environment)
+	if err != nil {
+		return Rollout{}, applyTrace{}, err
+	}
+	if !env.enabled {
+		return Rollout{}, applyTrace{}, core.Errorf(core.ErrFailedPrecondition, "%s is not enabled for this account", env.name)
+	}
+	if err := lockTarget(ctx, tx, in.AgentID, env.id); err != nil {
+		return Rollout{}, applyTrace{}, err
+	}
+	cur, exists, err := currentActive(ctx, tx, in.AgentID, env.id)
+	if err != nil {
+		return Rollout{}, applyTrace{}, fmt.Errorf("read active version: %w", err)
+	}
+	tr := applyTrace{environment: env.name}
+	expected := int64(0)
+	if exists {
+		expected = cur.Generation
+		tr.before = cur.Generation
+	}
+	if in.ExpectedGeneration != nil {
+		expected = *in.ExpectedGeneration
+		if exists && expected != cur.Generation || !exists && expected != 0 {
+			// Even a request that would change nothing is refused when it was based on a stale view.
+			return Rollout{}, tr, core.NewVersionConflict("environment "+env.name, cur.Generation, expected, "%s is at generation %d, not %d: reload and try again", env.name, cur.Generation, expected)
+		}
+	}
+
+	if in.Spec.Revoked {
+		if !exists {
+			return Rollout{}, tr, core.Errorf(core.ErrNotFound, "nothing is deployed to %s", env.name)
+		}
+		if in.Spec.Version != nil && *in.Spec.Version != cur.VersionNumber {
+			return Rollout{}, tr, core.Errorf(core.ErrFailedPrecondition, "%s serves version %d: revoke the version that is deployed, or apply the new version first", env.name, cur.VersionNumber)
+		}
+		if cur.State != "REVOKED" {
+			v := versionRow{versionID: cur.VersionID, releaseID: cur.ReleaseID, digest: cur.Digest, number: cur.VersionNumber}
+			if _, err := activate(ctx, tx, actor, activation{agentID: in.AgentID, env: env, version: v, kind: "revoke", expected: expected, state: "REVOKED"}); err != nil {
+				return Rollout{}, tr, err
+			}
+		}
+		out, err := readRollout(ctx, tx, in.AgentID, env)
+		return out, tr, err
+	}
+
+	if env.live {
+		// A gated environment is changed through a promotion that this apply derives (ADR 0018, decision 3).
+		pending, d, err := s.deriveProductionChange(ctx, tx, actor, in, env, cur, exists, expected)
+		if err != nil {
+			return Rollout{}, tr, err
+		}
+		out, err := readRollout(ctx, tx, in.AgentID, env)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return Rollout{}, tr, err
+		}
+		out.AgentID, out.Environment, out.Status.PendingPromotion = in.AgentID, env.name, pending
+		tr.requested, tr.superseded = d.requested, d.superseded
+		return out, tr, nil
+	}
+	v, err := loadVersion(ctx, tx, in.AgentID, *in.Spec.Version)
+	if err != nil {
+		return Rollout{}, tr, err
+	}
+	if a, ok, err := planActivation(in, cur, exists, v); err != nil {
+		return Rollout{}, tr, err
+	} else if ok {
+		a.agentID, a.env, a.expected = in.AgentID, env, expected
+		if _, err := activate(ctx, tx, actor, a); err != nil {
+			return Rollout{}, tr, err
+		}
+	}
+	out, err := readRollout(ctx, tx, in.AgentID, env)
 	return out, tr, err
 }
 
@@ -261,6 +280,8 @@ func readRollout(ctx context.Context, tx pgx.Tx, agentID string, env envRow) (Ro
 	r.Spec.Paused = cur.Paused
 	switch {
 	case cur.State == "REVOKED":
+		n := cur.VersionNumber
+		r.Spec.Version, r.Spec.Revoked = &n, true
 	case cur.hasCandidate():
 		n := cur.CandidateVersionNumber
 		r.Spec.Version = &n
@@ -386,3 +407,19 @@ type applyTrace struct {
 
 // derived says what deriving a production change did.
 type derived struct{ requested, superseded bool }
+
+// RevokeRollout stops an environment serving an agent: it sets revoked on the current spec, with
+// the stable version read in the same transaction. Revoking a revoked rollout changes nothing.
+func (s *Service) RevokeRollout(ctx context.Context, actor core.Actor, agentID, environment string, expectedGeneration *int64) (Rollout, error) {
+	if !core.IsUUID(agentID) {
+		return Rollout{}, core.Errorf(core.ErrNotFound, "agent does not exist")
+	}
+	in := ApplyRolloutInput{AgentID: agentID, Environment: environment, Spec: RolloutSpec{Revoked: true, Strategy: Strategy{Type: StrategyImmediate}}, ExpectedGeneration: expectedGeneration}
+	var out Rollout
+	err := core.InTx(ctx, s.pool, actor, core.PermDeploymentsManage, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, _, err = s.applyRolloutTx(ctx, tx, actor, in)
+		return err
+	})
+	return out, err
+}

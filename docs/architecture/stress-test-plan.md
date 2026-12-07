@@ -106,7 +106,7 @@ result can be compared from one commit to the next.
 - The Control API: 19 services and 126 RPCs in `api/proto/robotelos/controlplane/v1`, each with an HTTP binding, reached over gRPC
   and over the REST gateway (grpc-gateway).
 - The Conversation API of the data plane (MCoP): the message layer in `protocol/`, its bindings (WebSocket, HTTP and SSE, gRPC,
-  the lane for data channels), the gateway role in `runtime/internal/gateway` on PostgreSQL, and the engine role behind it.
+  the lane for data channels), the gateway role in `runtime/dataplane/gateway` on PostgreSQL, and the engine role behind it.
 - What lies between the planes as far as a stress run touches it: fleet sync, the release store, the outbox and the reconciler.
 - The oracle, the run record, and how a run is looked at.
 
@@ -172,7 +172,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
   reader (`readEvents` in `protocol/transport/httpsse/server.go`), the gRPC codec (`protocol/transport/grpcbind`), the hand-written
   JWT and JWKS verification (`protocol/server/auth/jwt.go`), the discovery document, and the engine's operation keys. WebSocket
   framing belongs to the library; the message layer above it is covered by `FuzzSessionMessages`. A "ticket" was searched for in
-  `protocol/`, `runtime/internal/gateway`, `cp/conversationaccess` and `voice/` and **not found**.
+  `protocol/`, `runtime/dataplane/gateway`, `cp/conversationaccess` and `voice/` and **not found**.
 - Surfaces of the control plane with no fuzz target: the REST gateway as a whole (see 3.3), and the request messages of Accounts,
   PlatformAdmin, Channels, VoiceCatalog, Personas, MockUsers, Deployments, AgentRollouts, Promotions and Fleets.
 
@@ -237,7 +237,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
 
 ### 3.5 Benchmarks and recorded numbers
 
-13 benchmarks: `protocol/server` 5, `cp/e2e/perf_test.go` 4, `runtime/internal/conversations/postgres` 3, `operator/projector` 1.
+13 benchmarks: `protocol/server` 5, `cp/e2e/perf_test.go` 4, `runtime/dataplane/conversations/postgres` 3, `operator/projector` 1.
 `make bench`, `bench-save` and `bench-compare` cover `./protocol/server/` only. Numbers are recorded by hand in `benchmarks.md`
 and `control-plane-poc.md`, each marked as one run on a laptop. No benchmark has a threshold; the count gate
 `TestDeliveryReadsStayWithinCeiling` is the one check of work done.
@@ -261,7 +261,7 @@ columns do not run either, and `make check` on the developer machine is the only
 
 | The survey said | What the tree shows |
 |---|---|
-| The `ExpectedGeneration` of deployments has no race test | `ApplyRollout`, promotions and approvals have six concurrency tests at service level in `cp/deploy`. What is missing: the race detector for that package, a test through the API, and any concurrent test for `Deploy`, `Rollback` and `Revoke` |
+| The `ExpectedGeneration` of deployments has no race test | `ApplyRollout`, promotions and approvals have six concurrency tests at service level in `cp/deploy`. What is missing: the race detector for that package, a test through the API, and any concurrent test for `Deploy`, `Rollback` and `RevokeAgentRollout` |
 | No pagination test under writes | One exists, sequential, for one list (3.3) |
 | No fuzz through the REST gateway | A seeded mutation test exists for 4 resources (3.3); no fuzz target, no other service |
 | Nothing of fuzz, race or load runs in CI | Seed inputs run with every `go test`; `flake.yml` runs the fault tests under `-race` nightly; fuzzing, `test-race-control`, load and soak do not run |
@@ -383,7 +383,7 @@ rows) and ST11 (the Control API rows and the oracle column).
 | Skills (7) | `cp/skills` (1), `cp/skillpatch` (1); REST mutation test | `skills_race_integration_test.go` (4), `skills_concurrency_integration_test.go` (1) | `TestLoadWebSlices` | none; ST4 | as Models |
 | McpServers (18) | `cp/mcpservers/fuzz_test.go` (4); REST mutation test | `mcpservers_race_integration_test.go` (7), `mcpservers_concurrency_integration_test.go` (1) | `TestLoadWebSlices` | none; ST4 | as Models |
 | Agents (11) | `cp/agents/fuzz_test.go` (5), `cp/releases` (3), `entityname` (1); `FuzzAgentNameRuleMatchesTheDatabase` in no target; no REST test; ST1, ST2 | `agents_test.go` (2), `agents_authoring_integration_test.go` (3) | `TestLoadPlatformAPIEndpoints`, `TestLoadControlPlane` | `TestStabilityPlatformAPISoak` | `CP-A1` inside the load test; ST3 |
-| Deployments (9), AgentRollouts (4), Promotions (6) | `cp/selector` (1) for the canary match, in no target; no request fuzz; ST1, ST2 | `cp/deploy` (6) at service level, without `-race`; none through the API; none for Deploy, Rollback, Revoke; ST3 | Deploy, GetDeploymentStatus, ListPromotions, Overview in `TestLoadPlatformAPIEndpoints` | same mix in the soak | `CP-G1`, `CP-G2` inside the load test; ST3 |
+| Deployments (9), AgentRollouts (4), Promotions (6) | `cp/selector` (1) for the canary match, in no target; no request fuzz; ST1, ST2 | `cp/deploy` (6) at service level, without `-race`; none through the API; none for Deploy, Rollback, RevokeAgentRollout; ST3 | Deploy, GetDeploymentStatus, ListPromotions, Overview in `TestLoadPlatformAPIEndpoints` | same mix in the soak | `CP-G1`, `CP-G2` inside the load test; ST3 |
 | Fleets (10), AccountFleets (1), FleetEvents (1) | `fleet` (2), in no target; ST1 | `cp/reconcile` (1), `cp/fleetsync` (2), without `-race`; ST3 | `TestLoadIdleFleetsPollingAgainstNotifications`, `TestLoadControlPlane` | fleet agents run inside the soak; `TestChaosFleetSyncSurvivesNetworkAndPodFaults` on kind | `CP-O1` as a wait in the load tests; ST3 |
 | Permissions (1), Audit (1) | none; ST2 | not applicable (reads) | none; ST4 | none | none |
 | PlatformAdmin (11) | none; ST2 | none; ST3 | none; ST4 | none | none; ST3 (it crosses accounts by design, so T1 needs its own cases) |
@@ -416,9 +416,9 @@ rows) and ST11 (the Control API rows and the oracle column).
 | Connection churn | not applicable | `TestSubscribeAndLeaveChurnLeavesNoFeed` | `idle`; no churn scenario; ST6 | none; ST6 | `RES-S` |
 | Ephemeral frames and presence | none | `protocol/e2e/ephemeral_test.go`, `ephemeral_cluster_test.go` | none; not planned first | none | `DP-P1`; ST6 |
 | Interrupt and cancel | none | none | none | none | none. **Blocked:** no cancel command exists in the protocol on `main` (slice 6 of `protocol-slices.md`); cancelling is a message the goal agent interprets (`engine/abandon.go`); ST7 |
-| Conversation store on PostgreSQL (`runtime/internal/conversations/postgres`) | none | `TestConcurrentWritersOnPostgres`; chaos, killed and frozen workers, lost and refused commits; nightly 20 times | 3 benchmarks with the tag `integration` | none; ST6 | `faulttest.CheckJournal` |
-| Gateway process (`runtime/internal/gateway`) | config validation tests | 36 tests, most with the tag `integration`, over three bindings | `robotelos-load -url`; the host run is open (M5) | none; ST6 | none of its own |
-| Engine progression (`runtime/internal/engine`, `runtime/internal/scenarios`) | none (operation keys); ST2, low priority | 9 crash-matrix rows, two engines, superseded facts | none; ST7 | none; ST7 | `engine_oracle_test.go`, not callable from outside |
+| Conversation store on PostgreSQL (`runtime/dataplane/conversations/postgres`) | none | `TestConcurrentWritersOnPostgres`; chaos, killed and frozen workers, lost and refused commits; nightly 20 times | 3 benchmarks with the tag `integration` | none; ST6 | `faulttest.CheckJournal` |
+| Gateway process (`runtime/dataplane/gateway`) | config validation tests | 36 tests, most with the tag `integration`, over three bindings | `robotelos-load -url`; the host run is open (M5) | none; ST6 | none of its own |
+| Engine progression (`runtime/dataplane/engine`, `runtime/internal/scenarios`) | none (operation keys); ST2, low priority | 9 crash-matrix rows, two engines, superseded facts | none; ST7 | none; ST7 | `engine_oracle_test.go`, not callable from outside |
 | Effects and `UNKNOWN` | not applicable | lost acknowledgement and kill-after-effect tests, one run at a time | none; ST7 | none; ST7 | engine oracle; provider count |
 | Fleet sync and release store on the data plane (`fleet`, `fleetlink`, `dataplane/releasestore`) | `fleet` (2), in no target; ST1 | 41 and 13 tests, none found concurrent by name | `TestLoadControlPlane` (convergence) | chaos on kind | `CP-O1` |
 | Telemetry (`otelsetup`, `protocol/telemetry`, `runtime/internal/obs`) | none | none | metric deltas in `robotelos-load` results | `make test-telemetry` is one functional test; cardinality over hours unchecked; ST6 | not applicable |
@@ -444,7 +444,7 @@ has to confirm it.
 | Name | Design | Slice |
 |---|---|---|
 | `TestOfEightCallersOnOneVersionExactlyOneWinsOnEveryLockedOperation` | For each entry of `lockedRequests`, through gRPC and REST: 8 callers with the same `expected_version`; one succeeds, seven are `ABORTED` with the current version in the error; one version more is stored | ST3 |
-| `TestConcurrentDeployRollbackAndRevokeOnOneGenerationLetOneWin` | The three Deployments RPCs with the same `expected_generation`, 12 mixed callers; one wins; `CP-G1` and `CP-G2` hold. Also: add `cp/deploy`, `cp/reconcile`, `cp/fleetsync` and the untested service packages to `test-race-control` | ST3 |
+| `TestConcurrentDeployRollbackAndRevokeOnOneGenerationLetOneWin` | Deploy and Rollback of the Deployments service and `RevokeAgentRollout` with the same `expected_generation`, 12 mixed callers; one wins; `CP-G1` and `CP-G2` hold. Also: add `cp/deploy`, `cp/reconcile`, `cp/fleetsync` and the untested service packages to `test-race-control` | ST3 |
 | `TestNoPrincipalReachesAnotherAccountThroughAnyRPC` | Two seeded accounts. For each of the 126 RPCs (table from the descriptors, complete or the test fails) and each foreign principal (owner of the other account, member of the other account, a user with no membership): the call names the victim's ids, also with the caller's own account id and the victim's resource id. Property: never OK, never 5xx, no victim value in the answer, the victim's rows unchanged by fingerprint. PlatformAdmin has its own expected answers | ST3 |
 | `TestAWalkOverEveryPagedListUnderConcurrentWritesRepeatsNothingAndSkipsNothingThatStayed` | For each of the 12 `paginatedLists`: seeded writers create and delete while a reader pages with sizes 1 to 7. Property: no row twice; every row that existed before the walk and was not touched during it appears once | ST3 |
 | `TestABodyAboveTheLimitIsRefusedBeforeItIsRead` | 64 MiB to a create route over real HTTP: answered 413 or 400 quickly, heap growth far below the body size. A second case sends a body one byte per second and requires the connection to end. Red first: no limit was found | ST3 |
@@ -526,11 +526,11 @@ Read on `feat/goal-agent-unified` at `a69cbf64`. Paths are on that branch unless
 
 | Piece | Where | Status |
 |---|---|---|
-| The target states what it is: `environment` (`local`, `dev`, `stg`, `prod`) and `effects_mode` (`sandbox`, `real`) in `/.well-known/robotelos` | `protocol/discovery.go`; gateway settings `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_GATEWAY_EFFECTS` (`runtime/internal/gateway/config.go:278-286`); `robotelos dev up` states `local` and `sandbox` (`runtime/internal/devstack/devstack.go:422-423`) | Built there. On `main` the document has protocol versions and transports only |
-| The guard before any run (`verifyTarget`): it refuses a target that states nothing (treated as production), one that states `prod`, an `--environment` that differs from the statement, a `--discovery-url` document that does not list the target's own address, and real or unstated effects with more than one run per spec | `runtime/internal/e2ecli/verify.go` | Built there. `robotelos-e2e` on `main` trusts its `--environment` flag and refuses `prod` (`runtime/cmd/robotelos-e2e/main.go:118-123`) |
-| A target is described by flags: `--url`, `--transport`, `--token-env` (the name of a variable, never a value), `--agent`, `--environment`, `--discovery-url`, `--inspect-url`, `--effects-url`, `--parallel` | `runtime/internal/e2ecli/e2ecli.go:80-120` | Built there |
+| The target states what it is: `environment` (`local`, `dev`, `stg`, `prod`) and `effects_mode` (`sandbox`, `real`) in `/.well-known/robotelos` | `protocol/discovery.go`; gateway settings `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_GATEWAY_EFFECTS` (`runtime/dataplane/gateway/config.go:278-286`); `robotelos dev up` states `local` and `sandbox` (`runtime/internal/devstack/devstack.go:422-423`) | Built there. On `main` the document has protocol versions and transports only |
+| The guard before any run (`verifyTarget`): it refuses a target that states nothing (treated as production), one that states `prod`, an `--environment` that differs from the statement, a `--discovery-url` document that does not list the target's own address, and real or unstated effects with more than one run per spec | `runtime/internal/evalkit/e2ecli/verify.go` | Built there. `robotelos-e2e` on `main` trusts its `--environment` flag and refuses `prod` (`runtime/cmd/robotelos-e2e/main.go:118-123`) |
+| A target is described by flags: `--url`, `--transport`, `--token-env` (the name of a variable, never a value), `--agent`, `--environment`, `--discovery-url`, `--inspect-url`, `--effects-url`, `--parallel` | `runtime/internal/evalkit/e2ecli/e2ecli.go:80-120` | Built there |
 | Exit codes 0 to 5 and the verdict `INCOMPLETE` | `e2ecli.TestCodes` (`e2ecli.go:43`), `e2ecli/codes.go` | Built there |
-| Thresholds per environment (`--budgets`); reports filed under suite, profile with the stated environment, and channel | `runtime/internal/e2e/budget.go`; `e2ecli.go:260` with `runtime/internal/reportstore` | Built there |
+| Thresholds per environment (`--budgets`); reports filed under suite, profile with the stated environment, and channel | `runtime/internal/evalkit/e2e/budget.go`; `e2ecli.go:260` with `runtime/internal/evalkit/reportstore` | Built there |
 | `robotelos test run`, `lint`, `controls`; development tools only with the tag `devtools` | `runtime/cmd/robotelos/testcmds.go`, `controlscmd_devtools.go`, `internal/architecture/release_test.go` | Built there |
 | Any run against production (`prod-safe` scenarios, one run, no faults, a synthetic account) | proposal, section 10 | Proposed. Production is always refused today |
 | Job file and job directory with intent before contact, resume; `robotelos test upload` | proposal 5.2 and 7.4, slices S3 and S5 | Proposed |
@@ -843,7 +843,7 @@ Load on a platform that calls language models needs three layers, and each answe
 
 Load never runs against a real model: it costs, it hits the provider's limits, and it is not repeatable. And one common aim needs
 no load at all: **fewer model calls is a property of a path, and a scenario test can assert it.** One does already:
-`runtime/internal/dataplane/goal_path_integration_test.go:51` requires one interpreter call, one planner call and at least two
+`runtime/dataplane/goal_path_integration_test.go:51` requires one interpreter call, one planner call and at least two
 narrator calls. ST13 makes that a stated budget per scenario path, in calls now and in tokens once they are counted.
 
 ### 8.7 The signals the loop needs, and what is missing
@@ -852,13 +852,13 @@ Read in the tree on 2026-11-26. Each row is a question a developer asks after a 
 
 | Question | Evidence | Today | Slice |
 |---|---|---|---|
-| Can a turn do with fewer model calls or tokens? | Calls and tokens per turn, by role | Totals only: `robotelos.model.calls` and `robotelos.model.duration` by role, provider and result (`runtime/internal/models/telemetry.go`). Model spans carry `gen_ai.operation.name` and `gen_ai.request.model`; no `gen_ai.usage.*` exists anywhere, and the client reads no token count from a response | ST12 |
+| Can a turn do with fewer model calls or tokens? | Calls and tokens per turn, by role | Totals only: `robotelos.model.calls` and `robotelos.model.duration` by role, provider and result (`runtime/dataplane/models/telemetry.go`). Model spans carry `gen_ai.operation.name` and `gen_ai.request.model`; no `gen_ai.usage.*` exists anywhere, and the client reads no token count from a response | ST12 |
 | Would a cache help? | The same input asked again, seen by a digest of the request on the span, never by its content. A keyed digest, so it cannot confirm a guess of the text | Nothing | ST12 |
 | Would goroutines help? | Independent waits that run one after another: sibling spans of one turn that do not overlap although neither needs the other's result | Spans for request, command, store operation, turn and model call. No span per SQL statement | ST12, query in ST15 |
 | Is the database the cost? | Statements per turn, one statement repeated within a trace, slow statements, waits for the pool and for locks | `robotelos.store.*` spans, `robotelos.store.operation.duration`, `robotelos.store.lock.wait`, `db.client.connection.wait_time`. No pgx query tracing | ST12 |
 | Is it CPU, memory or a lock? | Go runtime metrics; CPU and mutex profiles; profiles over the whole run | Runtime metrics "are not enabled yet" (`observability.md`, "What differs from the first proposal"). pprof on demand through `protocol/server/diag`, gateway only. Continuous profiling only of the gateway in the nonprod kind installation (`deploy/helm/README.md`, "Profiles"), not persisted; none elsewhere | ST12, ST14 |
 | Which run was this? | A run id on the telemetry and a mark on the time axis | Nothing. `robotelos.run.id` is the engine's run, so the stress run needs another name | ST12, ST14 |
-| Where do I look? | Dashboards, rules and provisioning as files | None. `deploy/dev/docker-compose.yaml:43` and `runtime/internal/gateway/telemetry_e2e_test.go:36` use `grafana/otel-lgtm:latest`, unpinned | ST14 |
+| Where do I look? | Dashboards, rules and provisioning as files | None. `deploy/dev/docker-compose.yaml:43` and `runtime/dataplane/gateway/telemetry_e2e_test.go:36` use `grafana/otel-lgtm:latest`, unpinned | ST14 |
 
 Two rules of `observability.md` bind these additions. No content (principle 3): a statement span has no arguments, a model span
 no prompt. Bounded metric attributes (principle 4): the run id is never a metric attribute. On a stack the run started it is a
@@ -921,17 +921,17 @@ What follows for the plan:
 
 | Piece | Where | Status |
 |---|---|---|
-| Scenario format (`evals.Spec`), criteria, verdict, simulated user (scripted only) | `runtime/internal/evals` | On `main` |
-| End-to-end runner over the protocol, 15 specs | `runtime/internal/e2e`, `runtime/cmd/robotelos-e2e`, `runtime/internal/e2e/testdata/specs` | On `main` |
+| Scenario format (`evals.Spec`), criteria, verdict, simulated user (scripted only) | `runtime/internal/evalkit/evals` | On `main` |
+| End-to-end runner over the protocol, 15 specs | `runtime/internal/evalkit/e2e`, `runtime/cmd/robotelos-e2e`, `runtime/internal/evalkit/e2e/testdata/specs` | On `main` |
 | Evaluation kit for interpreter, planner and narrator against a model | `runtime/internal/evalkit`, `runtime/cmd/robotelos-eval` | On `main` |
-| Report store (immutable reports by suite, profile and channel; memory and file) | `runtime/internal/reportstore` | On `main`; used by `robotelos-e2e` only |
-| Inspection of a conversation's runs (counts only) | `runtime/internal/inspect`, gateway route | On `main` |
+| Report store (immutable reports by suite, profile and channel; memory and file) | `runtime/internal/evalkit/reportstore` | On `main`; used by `robotelos-e2e` only |
+| Inspection of a conversation's runs (counts only) | `runtime/dataplane/inspect`, gateway route | On `main` |
 | Personas and Mock Users: Control API (12 RPCs), CLI, MCP tools, pages | `test_fixtures.proto`, `cp/testfixtures`, `ui/app/workspace/[account]/tests` | On `main` |
 | `Evaluation` as evidence for a promotion (`RecordEvaluation`) | `platform.proto` | On `main` |
 | Test SDK and conformance suite for the protocol | `protocol/protocoltest`, `protocol/conformance` | On `main` (this is the "Test SDK" of `sdk-strategy.md`: an in-memory server for testing a client or an agent) |
 | Voice chain with spec files | `voice/scripts/chain-e2e.sh`, `chain-specs`, `chain-specs-voice` | On `main` |
 | **The platform proposal** | `docs/architecture/robotelos-agent/PROPOSAL-EVAL-PLATFORM.md` | Branch `feat/goal-agent-unified` only; proposal, owner decisions D1, D4, D6 taken |
-| Verdict rule with `INCOMPLETE` (S1a); spec lint (B1); preflight (B2); effect bounds (B3); `runtime/internal/e2ecli` (B4a); `robotelos test run` and `robotelos test lint` with exit codes 0 to 5 (B4b); the target states `environment` and `effects_mode` in the discovery document (B5a, B5b); build tag `devtools` (S2a); `robotelos test controls` with four wrong-on-purpose agents (S2b) | `runtime/cmd/robotelos/testcmds.go`, `runtime/internal/e2ecli`, `runtime/internal/controlagents`, `protocol/discovery.go`, `internal/architecture/release_test.go` | Built on that branch (82 commits ahead of `main`); not on `main` |
+| Verdict rule with `INCOMPLETE` (S1a); spec lint (B1); preflight (B2); effect bounds (B3); `runtime/internal/evalkit/e2ecli` (B4a); `robotelos test run` and `robotelos test lint` with exit codes 0 to 5 (B4b); the target states `environment` and `effects_mode` in the discovery document (B5a, B5b); build tag `devtools` (S2a); `robotelos test controls` with four wrong-on-purpose agents (S2b) | `runtime/cmd/robotelos/testcmds.go`, `runtime/internal/evalkit/e2ecli`, `runtime/internal/controlagents`, `protocol/discovery.go`, `internal/architecture/release_test.go` | Built on that branch (82 commits ahead of `main`); not on `main` |
 | Job directory, resume, regrade, diff, HTML report (S3); personas as files (S4); upload and result pages with `test_jobs`, `test_trials`, `test_scores`, `test_artifacts` (S5); provider faults and `robotelos test oracle` (S6); stored definitions, workers, judges, schedules (S7 to S11) | the proposal, sections 11, 12 and 16 | **Proposed only.** No table, API or page for test results exists on any branch I read |
 
 So the extensions the owner mentions are: the CLI (`robotelos test run`, `lint`, `controls`), the data plane (the discovery statement,
@@ -966,7 +966,7 @@ exist yet.
 
 ### 9.4 What the stress suite must not depend on while that work is unfinished
 
-- No import of `runtime/internal/e2ecli`, `controlagents` or anything else that exists only on the branch.
+- No import of `runtime/internal/evalkit/e2ecli`, `controlagents` or anything else that exists only on the branch.
 - No `robotelos test` verb in ST1 to ST6: make targets, `go test` and `robotelos-load` are the front door until the merge.
 - No table, migration, proto or page for results.
 - No use of the discovery statement before it is on `main`; until then the loopback rule of 7.3. ST10 is the first slice that
@@ -1487,7 +1487,7 @@ result page; `docs/development/concurrent-worktrees.md`, which `docs/README.md` 
 - Anything about Agent Substrate, Kubernetes pools or a live cluster is unverified, as `AGENTS.md` requires, and no slice of this
   plan depends on it.
 - For sections 7.4 to 7.9, read and not run: on the eval branch at `a69cbf64` the files `protocol/discovery.go`,
-  `runtime/internal/e2ecli/verify.go`, `codes.go` and the flags of `e2ecli.go`, `runtime/cmd/robotelos/testcmds.go`, the two gateway
+  `runtime/internal/evalkit/e2ecli/verify.go`, `codes.go` and the flags of `e2ecli.go`, `runtime/cmd/robotelos/testcmds.go`, the two gateway
   settings and the two lines of `devstack.go`; on `main` `runtime/internal/cliconfig/config.go`, the inspection's count names,
   the RPC lists of Accounts, PlatformAdmin, Models and McpServers, and `deploy/helm/README.md`. The budgets file and the report key
   were seen by name and line only.
@@ -1498,8 +1498,8 @@ result page; `docs/development/concurrent-worktrees.md`, which `docs/README.md` 
   production gateway offers a mock or scripted agent; that a platform administrator's test user may exist in each environment;
   that `traceparent` sent by the runner reaches the environment's trace backend; what retention deletes for a test account; that
   a second local gateway stating `stg` is enough to accept ST10. Runner placement in clusters and cluster faults are unverified.
-- For sections 8.6 to 8.9, checked by reading on 2026-11-26: `runtime/internal/models/telemetry.go` (the two metrics, the two
-  `gen_ai` attributes, no content), that no `gen_ai.usage` and no token field is read anywhere in `runtime/internal/models`, that
+- For sections 8.6 to 8.9, checked by reading on 2026-11-26: `runtime/dataplane/models/telemetry.go` (the two metrics, the two
+  `gen_ai` attributes, no content), that no `gen_ai.usage` and no token field is read anywhere in `runtime/dataplane/models`, that
   no pgx tracer is set, the line on runtime metrics in `observability.md`, the `latest` tag in two places, `modelstest` (answers
   at once, no token fields, takes a `*testing.T`), the call counts asserted in `goal_path_integration_test.go`, and with `gh`
   that pull requests 72, 73 and 74 are open.

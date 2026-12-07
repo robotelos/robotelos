@@ -26,7 +26,7 @@ go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 | Manage accounts and invitations | `robotelos account`, `invitation` | [Instances, sign-in and accounts](/docs/reference/cli/instances-and-sign-in/) |
 | Create or change agents, versions, rollouts, evaluations and environments | `robotelos apply -f FILE` | [Resources](/docs/reference/cli/resources/) |
 | Read agents, versions, rollouts, promotions, the audit trail and fleets | `robotelos get KIND [NAME]` | [Resources](/docs/reference/cli/resources/) |
-| Decide, withdraw or advance a release | `robotelos approve`, `reject`, `cancel`, `advance`, `can-i` | [Resources](/docs/reference/cli/resources/) |
+| Decide, withdraw or advance a release | `robotelos approve`, `reject`, `cancel`, `advance`, `revoke`, `can-i` | [Resources](/docs/reference/cli/resources/) |
 | Run a complete instance on your machine | `robotelos dev up`, `doctor`, `status`, `down` | [Local stack and database](/docs/reference/cli/local-stack-and-database/) |
 | Migrate or check the database | `robotelos db migrate` | [Local stack and database](/docs/reference/cli/local-stack-and-database/) |
 | Administer fleets and runtime pools | `robotelos fleet`, `robotelos pool` | [Fleets and runtime pools](/docs/reference/cli/fleets/) |

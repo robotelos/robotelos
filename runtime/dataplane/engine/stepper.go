@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/react"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+)
+
+// stepRun takes a ReAct run one step further (ADR 0024): react.Next decides from the committed
+// Operations, and the engine carries the decision out. It reports no further progress only after
+// a dispatch was recorded, so process gives the claim back after every call; a commit that bumps
+// no fact sequence goes on in this pass, because the release would leave the run without a wake.
+func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
+	view := reactView(st)
+	// A run whose answer was posted is done whatever its agent is now: the release reaches only
+	// tool calls, so the decision needs none, and a refusal that arrives now changes nothing.
+	if _, done := react.Next(view, react.Spec{}).(steps.Done); done {
+		return true, e.complete(ctx, st)
+	}
+	// An answer already decided is settled before the agent is asked for: admission decides only
+	// the next step, so a refusal after a crash in the middle of sending neither posts twice nor
+	// pauses a run whose answer went out. Sending gives the claim back (D3); settling by evidence
+	// goes on in this pass. An unfinished model step still waits for admission.
+	for _, o := range orderedOps(st) {
+		if o.Capability == steps.CapModelStep || (o.Capability == steps.ToolKindMCP && o.State == steps.StateAuthorized) {
+			continue // a model step or a tool call is sent only after the agent is admitted
+		}
+		switch o.State {
+		case steps.StateAuthorized:
+			return false, e.dispatch(ctx, st, o)
+		case steps.StateDispatching, steps.StateUnknown:
+			return true, e.advanceOp(ctx, st, o)
+		}
+	}
+	if e.cfg.Agents == nil || e.cfg.StepModel == nil {
+		return e.stopReact(ctx, st, "strategy_not_allowed", "strategy_not_allowed", stopNotAllowed)
+	}
+	agent, err := e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+	switch {
+	case errors.Is(err, ErrRefused):
+		// The agent is not available to this conversation: an answer, so the run stops once. Any
+		// other error may pass and is retried, unlike the goal path, which fails the Operation.
+		return e.stopReact(ctx, st, "not_authorized", "agent_refused", stopNotAllowed)
+	case err != nil:
+		return false, fmt.Errorf("engine: admit the agent of %s: %w", st.ID, err)
+	}
+	if agent.Strategy != steps.StrategyReact || agent.React == nil {
+		return e.stopReact(ctx, st, "strategy_not_allowed", "strategy_not_allowed", stopNotAllowed)
+	}
+	switch req := react.Next(view, *agent.React).(type) {
+	case steps.Advance:
+		o := st.Ops[req.Key]
+		if o.State != steps.StateAuthorized {
+			return true, e.advanceOp(ctx, st, o) // a model step is asked again, a capability resolved by evidence
+		}
+		if o.Capability == steps.CapModelStep {
+			return false, e.dispatchStep(ctx, st, o, agent)
+		}
+		return false, e.dispatch(ctx, st, o)
+	case steps.Model:
+		in, err := json.Marshal(stepInput{Step: req.Step, Final: req.Final, ReleaseDigest: agent.React.ReleaseDigest, After: settledBefore(st)})
+		if err != nil {
+			return false, fmt.Errorf("engine: encode the model step: %w", err)
+		}
+		return true, e.createReactOp(ctx, st, op{Key: req.Key, Kind: "model", Capability: steps.CapModelStep, Input: in}, "model_step")
+	case steps.Emit:
+		sum := sha256.Sum256([]byte(st.ID + "/" + req.Key))
+		in, err := json.Marshal(map[string]string{
+			"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
+			"event_id": "evt_" + hex.EncodeToString(sum[:12]), "text": req.Text,
+		})
+		if err != nil {
+			return false, fmt.Errorf("engine: encode the answer: %w", err)
+		}
+		return true, e.createReactOp(ctx, st, op{Key: req.Key, Kind: "capability", Capability: steps.CapSay, Input: in}, "answer")
+	case steps.Stop:
+		return e.stopReact(ctx, st, req.Why, req.Why, req.Code)
+	case steps.Invoke:
+		return e.invokeTool(ctx, st, req, *agent.React)
+	default:
+		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
+	}
+}
+
+// stepInput is the frozen input of a model step: what it follows, by digest.
+type stepInput struct {
+	Step          int       `json:"step"`
+	Final         bool      `json:"final"`
+	ReleaseDigest string    `json:"release_digest"`
+	After         []settled `json:"after"`
+}
+
+type settled struct {
+	OpKey        string `json:"op_key"`
+	ResultDigest string `json:"result_digest"`
+}
+
+// settledBefore lists the model steps and tool calls that succeeded, by their stored digest.
+func settledBefore(st *runState) []settled {
+	out := []settled{}
+	for _, o := range orderedOps(st) {
+		if (o.State == steps.StateSucceeded && strings.HasPrefix(o.Key, "m")) || neverSent(o) {
+			out = append(out, settled{OpKey: o.Key, ResultDigest: o.ResultDigest})
+		}
+	}
+	return out
+}
+
+// complete finishes a run whose answer was posted.
+func (e *Engine) complete(ctx context.Context, st *runState) error {
+	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {
+			return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
+		}
+		return nil
+	})
+	if err == nil {
+		e.runEnded(ctx, st, "completed")
+		if forcedFinalAnswered(st) {
+			e.tel.reactStop(ctx, stopFinalForced)
+		}
+		e.logReact(ctx, st.ID, "", "completed", "")
+	}
+	return err
+}
+
+// reactView is the ledger react.Next decides from. A model step carries the final flag frozen in
+// its stored input; an input that cannot be read leaves the flag false.
+func reactView(st *runState) steps.Ledger {
+	view := steps.Ledger{}
+	for _, o := range orderedOps(st) {
+		v := steps.Op{Key: o.Key, Capability: o.Capability, State: o.State, Attempt: o.Attempt, Result: o.Result}
+		if o.Capability == steps.CapModelStep {
+			var in stepInput
+			if json.Unmarshal(o.Input, &in) == nil {
+				v.Final = in.Final
+			}
+		}
+		view.Ops = append(view.Ops, v)
+	}
+	return view
+}

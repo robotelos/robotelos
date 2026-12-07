@@ -29,7 +29,7 @@ Not a loss, for completeness: a new request while a step question is open starts
 
 ## 4. How
 
-- `messageSchema(kinds []string)` in `runtime/internal/models`; the kinds come from the facts through an exported `narrator.AllowedAsserts(facts)`. `REPLY` is always allowed when a `user.message` fact is present.
+- `messageSchema(kinds []string)` in `runtime/dataplane/models`; the kinds come from the facts through an exported `narrator.AllowedAsserts(facts)`. `REPLY` is always allowed when a `user.message` fact is present.
 - `engine.go:396-399`: a `FAILED` Operation with the prefix `r/ask/` sets `told: false` in the wait payload instead of pausing. `Obligation` exposes `Told`. `stillAsking` is used when any open question is untold.
 - `answers.go:69-73, 188-191` and `partial.go:66-69` join `robotelos_engine_runs` on `status = 'RUNNING'`.
 - `refuse` in `applyAnswerCommand`: for `ANSWER_STALE` with an open wait, read the row again and call `askAgain` with it. `askAgain` gets a parameter that says the outcome is to be reported.

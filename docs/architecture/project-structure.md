@@ -66,7 +66,7 @@ violation (`TestTopLevelPackagesRespectDependencyDirection`). The root rules inc
 (`runtime/internal/controlagents`) unless built with the tag `devtools`.
 
 Runtime and harness meet only through `api/robotelos/harness/v1` and `api/robotelos/execution`. Substrate protobuf and Kubernetes
-client access stays in the operator subtree. Substrate protobufs stay in `runtime/internal/execution/hosts/substrate`.
+client access stays in the operator subtree. Substrate protobufs stay in `runtime/dataplane/internal/execution/hosts/substrate`.
 `.golangci.yml` adds Depguard checks for direct application and public API imports.
 The release tests inspect transitive dependencies for Kubernetes clients and persistence.
 
@@ -77,7 +77,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | Command | What it is |
 |---|---|
 | `cmd/robotelos-control-plane` | Control plane server. Roles in `ROBOTELOS_CONTROLPLANE_ROLES`: `accounts`, `executions`, `reconciler`, `fleets` (`runtime/internal/controlplane/server/roles.go`). |
-| `cmd/robotelos-data-plane` | Data plane server. Roles in `ROBOTELOS_DATAPLANE_ROLES`: `gateway`, `engine`, `dispatch`; an empty value means `dispatch` (`runtime/internal/dataplane/roles.go`). |
+| `cmd/robotelos-data-plane` | Data plane server. Roles in `ROBOTELOS_DATAPLANE_ROLES`: `gateway`, `engine`, `dispatch`; an empty value means `dispatch` (`runtime/dataplane/roles.go`). |
 | `cmd/robotelos` | The command line tool (resources, database migrations, local dev stack, test runs). |
 | `cmd/robotelos-mcp-server` | Serves the Control API to MCP clients over streamable HTTP; forwards the caller's token to the gRPC API. |
 | `cmd/robotelos-fleet-agent` | Synchronizes releases and optionally projects pool intent. |
@@ -130,7 +130,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | Release and rollout | `releases` (pure compiler of the release document, ADR 0013), `deploy` (what is active where, promotions), `reconcile` (level-based worker), `fleetsync` (control plane side of the fleet protocol), `fleets`, `fleetstatus`, `fleetevents` |
 | Accounts and administration | `accounts`, `audit`, `platformadmin`, `keycloakadmin`, `conversationaccess` |
 | Secrets | `secretstore`, `secretintake` (ADR 0005, 0016) |
-| Moved out | `apiidentity`, `delegation` (ADR-MA-009) and `executions` are in `runtime/internal/domain/`; `dispatch` is in `runtime/internal/dataplane/dispatch` (section 10; repository-structure-plan step 3) |
+| Moved out | `apiidentity`, `delegation` (ADR-MA-009) and `executions` are in `runtime/internal/domain/`; `dispatch` is in `runtime/dataplane/internal/dispatch` (section 10; repository-structure-plan step 3) |
 | Tests | `platformtest` (Test SDK on a real PostgreSQL; `fakes`, `k8s`, `stack`), `e2e` (control plane end to end), `obstest` |
 
 Outside `controlplane/`: `web/auth` (browser OIDC login), `mcpapi` (the MCP adapter of the Control API), `client/apiclient` (narrow-scope
@@ -140,13 +140,13 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 
 | Package | Owns |
 |---|---|
-| `evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
-| `evalkit` | Classification measurements against labelled cases, with baselines. |
-| `e2e`, `e2ecli` | The end-to-end runner (specs under `e2e/testdata`) and the logic of the `robotelos-e2e` command. |
+| `evalkit/evals` | Scenario specs, the simulated user, transcripts, checks, the pass^k metric, recorded model calls. |
+| `evalkit` (root) | Classification measurements against labelled cases, with baselines. |
+| `evalkit/e2e`, `evalkit/e2ecli` | The end-to-end runner (specs under `evalkit/e2e/testdata`) and the logic of the `robotelos-e2e` command. |
 | `scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. |
 | `catalog` | The manifest of the acceptance scenarios (S1 to S50 and the extra ones). It is not a capability catalog. |
-| `trials` | The job directory of `robotelos test run` (resumable trials). |
-| `reportstore`, `reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
+| `evalkit/trials` | The job directory of `robotelos test run` (resumable trials). |
+| `evalkit/reportstore`, `evalkit/reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
 | `controlagents` | Negative controls: protocol agents that are wrong on purpose (devtools builds only). |
 | `devstack` | A complete local instance for testing (`robotelos dev up`). |
 | `mcpmock`, `pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |

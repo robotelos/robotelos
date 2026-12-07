@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // A question that asks several values of one step may be answered over several messages: what was given is kept on the open question,
