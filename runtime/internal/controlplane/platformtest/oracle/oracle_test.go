@@ -23,9 +23,6 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
 
-// The oracle's own test is five levels below the repository root.
-const migrations = "../../../../../db/migrations"
-
 // world is a database in which every rule holds: two accounts with their dependencies.
 type world struct {
 	env  *platformtest.Env
@@ -37,7 +34,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	env := platformtest.New(t, platformtest.WithMigrationsDir(migrations))
+	env := platformtest.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	w := &world{env: env, db: stdlib.OpenDBFromPool(env.Admin), a: env.NewAccount(), b: env.NewAccount()}
 	t.Cleanup(func() { _ = w.db.Close() })
 	w.deps = w.a.NewDependencies()

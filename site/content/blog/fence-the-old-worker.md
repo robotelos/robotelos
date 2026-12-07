@@ -41,37 +41,46 @@ WHERE run_id = (
 RETURNING run_id, epoch;
 ```
 
-(The real query also claims runs that have a pending command, such as a request to stop.) Every change to a run then goes through one commit function. It locks the run row and compares three numbers with the ones the worker read when it started:
+Read it from the inside out:
 
-```go
-SELECT epoch, progress_version, fact_seq
-  FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE
+- The inner query picks one run that is `RUNNING`, whose wake time has come, and whose lease is empty or already over. The clock is the database's own clock.
+- `FOR UPDATE SKIP LOCKED` locks that row, and a worker that finds it locked skips to the next one instead of waiting.
+- The outer update raises the epoch by one, records the new owner and sets a new lease end.
+- It returns the run and the new epoch, which is the number every later write must carry.
 
-if epoch != st.Epoch { return errFenced }   // this worker no longer owns the run
-if decision && (progress != st.Progress || facts != st.FactSeq) {
-	return errStale                          // the world changed; decide again
-}
-```
+(The real query also claims runs that have a pending command, such as a request to stop.) Every change to a run then goes through one commit step. It locks the run's row and compares three numbers with the ones the worker read when it started. The *progress counter* goes up every time a decision about the run is committed. The *fact counter* goes up every time something that happened outside is recorded, such as a receipt.
+
+1. **The epoch.** If it differs, this worker no longer owns the run. The commit is refused as *fenced*, and the worker walks away.
+2. **The progress counter,** for decisions only. If it moved, something else already advanced the run.
+3. **The fact counter,** for decisions only. If it moved, a new fact arrived after the worker started thinking. The commit is refused as *stale*.
 
 Because the lock and the comparison happen in one transaction, there is no gap between the check and the write.
 
 ## Decisions are fenced, facts are not
 
-Two different errors come out of that function. `errFenced` means the worker's turn is over, and it walks away. `errStale` means the worker still owns the run, but a fact arrived after it started thinking, so it reads the state again and decides again.
+Two different refusals come out of that step. *Fenced* means the worker's turn is over, and it walks away. *Stale* means the worker still owns the run, but a fact arrived after it started thinking, so it reads the state again and decides again.
 
-This is the difference between a *decision* and a *fact*. A decision, such as "resend the request", is fenced and checked against the facts it was based on. A fact, such as "the restaurant replied", is always recorded, against the attempt that produced it, and it increments `fact_seq`. That is why a genuine receipt carried by an old worker is not thrown away. Ownership says who may decide. A verified receipt says what happened outside the system.
+This is the difference between a *decision* and a *fact*. A decision, such as "resend the request", is fenced and checked against the facts it was based on. A fact, such as "the restaurant replied", is always recorded, against the attempt that produced it, and it increases the fact counter. That is why a genuine receipt carried by an old worker is not thrown away. Ownership says who may decide. A verified receipt says what happened outside the system.
 
 Sending is protected too. Before any provider call, the operation moves to `DISPATCHING` in a commit fenced by the epoch. A stale worker's first step at 6:10 is that write, it is refused, and nothing leaves the process.
 
 ## How we test it
 
-`TestEngineFrozenPastItsLeaseIsFenced` reproduces the evening. One engine sends the booking and crashes. A second takes over, asks the provider for evidence and freezes at the moment between reading and committing. A third engine takes the run and finishes it. When the frozen engine wakes with a decision computed under an old epoch, the fence refuses it. The test asserts that the restaurant was called twice (the first epoch, and the retry under the same key) and not three times, and that the finished operation stays finished. Another test freezes a real process with `SIGSTOP`, resumes it and checks that it changes nothing. That one needs Linux or macOS and is skipped on Windows. The tests are in [fault_test.go](https://github.com/robotelos/robotelos/blob/main/runtime/internal/scenarios/fault_test.go).
+One test reproduces the evening in these steps:
+
+1. One engine sends the booking and then crashes.
+2. A second engine takes over, asks the restaurant for evidence, and is frozen at the moment between reading the answer and committing its decision.
+3. A third engine takes the run and finishes it.
+4. The frozen engine wakes up holding a decision made under an old epoch and tries to commit it. The database refuses it.
+5. The test checks that the restaurant was called twice, once for the first epoch and once for the retry under the same key, and not three times, and that the finished operation stays finished.
+
+A second test freezes a real process with `SIGSTOP`, resumes it later and checks that it changes nothing. That one needs Linux or macOS and is skipped on Windows.
 
 ## What fencing does not do
 
 - **It narrows the window and does not close it.** A worker can pass the check, record its attempt and stall again before the request leaves, and a request already on its way cannot be called back. Only the provider can close that gap, by recognizing the key of a duplicate. That is why fencing and [idempotency keys](/blog/unknown-is-not-failed/) go together.
 - **It does not prove the restored state is consistent.** Fencing checks who writes. It does not check that what the writer read belongs together. I count that as an open question.
-- **It does not solve upgrades.** A new release can meet a run recorded by older code. Robotelos pins the capability versions a plan was admitted against and verifies the plan's digest when it loads it, so a run finishes under the version it was accepted with.
+- **It is not an upgrade story.** A new release can meet a run recorded by older code, and that is a separate problem. Robotelos pins the capability versions a plan was admitted against and verifies the plan's digest when it loads it, so a run finishes under the version it was accepted with.
 
 ## Takeaways
 

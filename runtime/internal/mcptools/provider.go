@@ -12,10 +12,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/mcpconn"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // Provider runs the tool calls of ReAct. One Provider serves one engine environment.
@@ -40,11 +40,6 @@ func NewProvider(runner *mcpconn.Runner, environment string, providers obs.Provi
 		return nil, errors.New("mcptools: an environment is required")
 	}
 	return &Provider{runner: runner, environment: environment, providers: providers}, nil
-}
-
-type output struct {
-	IsError bool   `json:"is_error,omitempty"`
-	Text    string `json:"text"`
 }
 
 // Invoke calls the tool named by the input. The output is {"text":...}, or {"is_error":true,"text":...} when the
@@ -83,7 +78,7 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: the call of a tool failed: %w", err)
 	}
-	body, err := json.Marshal(output{IsError: result.IsError, Text: result.Text})
+	body, err := json.Marshal(steps.ToolOutput{IsError: result.IsError, Text: result.Text})
 	if err != nil {
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: encode the output: %w", err)

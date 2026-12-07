@@ -110,28 +110,33 @@ menu:
     - name: "CLI and SDKs"
       parent: developers
       url: "/developers/#sdks"
-      pre: "robotelos CLI, Go client and server SDKs"
+      pre: "robotelos CLI and MCP server"
       weight: 3
-    - name: "Examples"
+    - name: "Create your first agent"
       parent: developers
-      url: "/docs/build/examples/"
-      pre: "Complete programs you can run"
+      url: "/docs/getting-started/create-your-first-agent/"
+      pre: "Console, command line or Claude"
       weight: 4
+    - name: "Console tour"
+      parent: developers
+      url: "/tour/#tour-console"
+      pre: "Click through it, nothing to install"
+      weight: 5
     - name: "API and protocol reference"
       parent: developers
       url: "/docs/specification/"
       pre: "Conversation protocol and Control API"
-      weight: 5
+      weight: 6
     - name: "Deployment guides"
       parent: developers
       url: "/docs/deploy/"
       pre: "Gateways, fleets and gradual releases"
-      weight: 6
+      weight: 7
     - name: "Test and evaluate agents"
       parent: developers
       url: "/docs/test/"
       pre: "Scenario specs, personas and verdicts"
-      weight: 7
+      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
@@ -245,9 +250,9 @@ menu:
       url: "/docs/specification/"
       pre: "Protocol, transports, security, conformance"
       weight: 2
-    - name: "Examples"
-      url: "/docs/build/examples/"
-      pre: "Client SDK, server SDK, CLI walkthrough"
+    - name: "Create your first agent"
+      url: "/docs/getting-started/create-your-first-agent/"
+      pre: "Console, command line or Claude"
       weight: 3
     - name: "Product map (docs)"
       url: "/docs/overview/surfaces/"
@@ -341,4 +346,6 @@ module:
     min: 0.170.0
   imports:
     - path: github.com/google/docsy
+      disable: false
+    - path: github.com/hugomods/swagger-ui
       disable: false

@@ -24,7 +24,7 @@ Robotelos is open-source infrastructure for agents that people rely on. You desc
 | **Gateway** | Serves the protocol on top of PostgreSQL | [Run the gateway](/docs/deploy/run-the-gateway/) |
 | **Control plane** | Accounts, agents, releases, rollouts, promotions and the audit trail | [Ship an agent](/docs/operate/ship-an-agent/) |
 | **Fleets** | A fleet agent and a runtime operator in each cluster that runs your agents | [Fleets](/docs/concepts/fleets/) |
-| **SDKs and tools** | Go client and server libraries, and the `robotelos` command | [Build](/docs/build/) |
+| **Ways to use it** | The web console, the `robotelos` command and the MCP server for your coding agent | [Create your first agent](/docs/getting-started/create-your-first-agent/) |
 
 {{< diagram name="platform-overview" caption="Clients, Control API, gateway, engine, PostgreSQL and execution hosts inside one platform boundary." >}}
 

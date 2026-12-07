@@ -11,6 +11,10 @@
 
 **Engineering purposeful autonomy.**
 
+[![ci](https://github.com/robotelos/robotelos/actions/workflows/ci.yml/badge.svg)](https://github.com/robotelos/robotelos/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/robotelos/robotelos/graph/badge.svg)](https://codecov.io/gh/robotelos/robotelos)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/robotelos/robotelos/badge)](https://scorecard.dev/viewer/?uri=github.com/robotelos/robotelos)
+
 Robotelos is an open source **platform**, not an agent SDK or a library. At its core is a **durable engine** that executes agent definitions, the way a workflow engine executes workflow definitions. A definition describes what an agent can do and how it should behave: its capabilities, instructions, and tools. You deploy it, and the engine runs it. Nobody scripts the goals. When a person talks to the agent, the platform infers the goal from their messages, plans the tasks, and works toward it. Work survives failures and resumes instead of starting over.
 
 **The current focus is conversational AI:** agents that people talk to through the interfaces they already use, with the platform keeping those conversations live and the work behind them recoverable.
@@ -52,7 +56,7 @@ The project is under active development. Some areas are prototypes or plans, and
 
 The diagram shows the layers of one platform, from your infrastructure at the bottom to the clients at the top.
 
-See the [architecture](https://robotelos.dev/docs/concepts/architecture/) and the [status page](https://robotelos.dev/docs/overview/status/) for what is implemented today, and the [roadmap](https://robotelos.dev/docs/project/roadmap/) for what comes next.
+See the [architecture](https://robotelos.dev/docs/concepts/architecture/) and the [status page](https://robotelos.dev/docs/overview/status/) for what is implemented today, the [roadmap](https://robotelos.dev/docs/project/roadmap/) for project direction, and the [GitHub roadmap project](https://github.com/orgs/robotelos/projects/1/views/5) for issue-level planning.
 
 ## How Robotelos runs a fleet of runtimes
 
@@ -118,13 +122,76 @@ Because every frame carries its own cursor, a client never skips a position or a
 
 For more detail, see [multiple clients](https://robotelos.dev/docs/concepts/multi-client/) and [approvals](https://robotelos.dev/docs/concepts/approvals/).
 
+## Install the CLI
+
+> **Not available yet.** This section describes a release that does not exist: `v0.1.0` is not published, so the commands below fail until it is. The installers (`scripts/install.sh`, `scripts/install.ps1`) are covered by tests against local test releases, not by a real release. The macOS and Windows paths are UNVERIFIED in CI, and so are the release downloads, because no real release exists.
+
+Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/robotelos/robotelos/releases/latest/download/install.sh | sh
+# a specific version, a pre-release too:
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/robotelos/robotelos/releases/latest/download/install.sh | sh -s -- --version 0.1.0-rc.1
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1 | iex
+# a specific version:
+& ([scriptblock]::Create((irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1))) -Version 0.1.0-rc.1
+```
+
+The load test tool `robotelos-load` is a developer tool. It is not installed by the installers. Download `robotelos-load_<version>_<os>_<arch>` (tar.gz, zip for Windows) from the release page and check it against `checksums.txt` as above.
+
+The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\robotelos\bin` (Windows). They need no `sudo` and edit no shell profile, so add that directory to your `PATH` if it is not there.
+
+What the installer verifies:
+
+- **sha256, always.** It compares the archive with its entry in `checksums.txt` and installs nothing on a mismatch.
+- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced.
+
+The installer does not verify itself. Running `curl | sh` trusts what the download returns, over HTTPS. To check first, download the installer, the checksums and the signature, verify them, and only then run it:
+
+```sh
+base=https://github.com/robotelos/robotelos/releases/latest/download
+curl --proto '=https' --tlsv1.2 -fsSLO "$base/install.sh" -O "$base/checksums.txt" -O "$base/checksums.txt.sigstore.json"
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$' \
+  checksums.txt
+grep ' install.sh$' checksums.txt | sha256sum -c -   # on macOS: ... | shasum -a 256 -c -
+sh install.sh
+```
+
+The signed `checksums.txt` lists the installers and the archives, so the `sha256sum` line checks `install.sh` against the signature. The installer then verifies the archive the same way. `latest` resolves to a stable release only: to install a pre-release, pass its version as shown above. While only a pre-release exists, `releases/latest/download` has nothing to serve, so fetch the installer from `releases/download/v0.1.0-rc.1/` instead (the same file names).
+
+## Try a snapshot
+
+After a merge to `main`, snapshot images and Helm charts are published to GHCR and are readable without a login. A snapshot is not a release: its version starts with `0.0.0-dev`, for example `0.0.0-dev.66+40b7c85`. The newest one is the newest tag of the package `charts/robotelos-control` under the organization's Packages on GitHub (the registry writes `+` as `_`; Helm accepts the `+` form).
+
+```sh
+docker pull ghcr.io/robotelos/robotelos-control-plane:main
+helm pull oci://ghcr.io/robotelos/charts/robotelos-control --version 0.0.0-dev.66+40b7c85
+```
+
+To install a snapshot on two local kind clusters, from a checkout of `main` (published mode exists on `main` once this change has merged; the script of an older snapshot commit has no `ROBOTELOS_VERSION`), set the version and run the install script. It builds nothing: the charts and the six images come from `ghcr.io/robotelos`, and the kind nodes pull the images themselves. You need Docker, kind, kubectl, Helm, openssl and curl:
+
+```sh
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up
+ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
+```
+
+The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI snapshot archives are attached to each snapshot run as workflow artifacts. `scripts/k8s-install.sh down` removes everything.
+
 ## Try the web application locally
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.
 
-You need Docker, kind, kubectl, Helm, Go, and GNU Make. From the repository root, run:
+You need Docker, kind, kubectl, Helm, Go, GoReleaser, and GNU Make. From the repository root, run:
 
 ```sh
+make release-snapshot
 make k8s-install-up
 make k8s-install-verify
 ```

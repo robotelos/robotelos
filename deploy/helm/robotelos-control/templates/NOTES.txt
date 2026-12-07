@@ -1,3 +1,5 @@
 The control plane runs in namespace {{ .Release.Namespace }}.
+{{- if .Values.ui.enabled }}
   UI:     {{ .Values.ui.origin }}   (NodePort {{ .Values.ui.nodePort }})
+{{- end }}
   Fleets: dial the NodePort {{ .Values.fleetEndpoint.nodePort }} of a node of this cluster, over TLS.

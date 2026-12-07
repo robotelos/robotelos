@@ -10,6 +10,21 @@
 @import "nav_overrides";
 @import "content_components";
 
+// Keep the generated API explorer within the same readable column as the docs.
+.control-api-explorer {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.control-api-explorer .swagger-ui {
+  font-family: inherit;
+}
+
+.control-api-explorer .swagger-ui .wrapper {
+  max-width: none;
+  padding: 0;
+}
+
 // ---------- colour tokens ----------
 
 [data-bs-theme="dark"] {
@@ -2370,3 +2385,60 @@
 
 // Brand overrides must load last (legacy .robotelos-home cyan rules above).
 @import "brand_unified";
+
+// Interactive docs diagrams: hover or focus a node to read what it is; the script adds a caption and a step-through bar.
+.dg-node { outline: none; cursor: pointer; }
+.dg-node rect { transition: fill .15s, stroke .15s; }
+.dg-figure:has(.dg-node:hover, .dg-node:focus, .dg-node.is-on) .dg-node:not(:hover):not(:focus):not(.is-on) { opacity: .45; transition: opacity .15s; }
+.dg-node:hover rect:first-child,
+.dg-node:focus rect:first-child,
+.dg-node.is-on rect:first-child { stroke: #22d3ee; stroke-opacity: 1; fill: rgba(6, 182, 212, 0.14); }
+.dg-node:focus-visible rect:first-child { stroke-width: 2; }
+.dg-node.is-on { animation: none; }
+.dg-tip { margin: .5rem 0 0; min-height: 2.6em; font-size: .9rem; color: #d4d4d8; }
+.dg-tip:empty::before { content: "Hover, focus or step through the boxes to read what each one does."; color: #71717a; }
+.dg-bar { display: flex; gap: .5rem; align-items: center; margin-top: .4rem; }
+.dg-bar button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .2rem .7rem; font-size: .8rem; cursor: pointer; }
+.dg-bar button:hover, .dg-bar button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.dg-bar .dg-count { font-size: .75rem; color: #71717a; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .dg-node rect, .dg-figure .dg-node { transition: none; } }
+
+// Console tour: controls above, screenshots zoom to the highlighted area. Without script every step shows as a figure.
+.ui-tour { margin: 1.5rem 0; outline: none; }
+.ui-tour__step { margin: 0 0 1.5rem; }
+.ui-tour.is-live .ui-tour__step { margin: 0; }
+.ui-tour figcaption { margin: .2rem 0 .7rem; color: #e4e4e7; font-size: 1rem; line-height: 1.5; min-height: 3em; }
+.ui-tour__shot { position: relative; aspect-ratio: 1360 / 820; border: 1px solid rgba(250,250,250,.28); border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 4px rgba(250,250,250,.05), 0 12px 32px rgba(0,0,0,.5); background: #0a0f1d; }
+.ui-tour__zoom { position: absolute; inset: 0; transform-origin: 0 0; transition: transform .5s cubic-bezier(.4,0,.2,1); }
+.ui-tour.is-still .ui-tour__zoom, .ui-tour.is-still .ui-tour__hl { transition: none; }
+.ui-tour__shot img { display: block; width: 100%; height: 100%; margin: 0; border: 0; box-shadow: none; border-radius: 0; }
+.ui-tour__hl { display: none; position: absolute; border: 2px solid #22d3ee; border-radius: 6px; box-shadow: 0 0 0 9999px rgba(0,0,0,.42), 0 0 14px rgba(34,211,238,.55); pointer-events: none; }
+.ui-tour.is-live .ui-tour__hl { display: block; }
+.ui-tour__panel { aspect-ratio: 1360 / 820; overflow: auto; border: 1px solid rgba(250,250,250,.28); border-radius: 10px; background: #0b1020; padding: clamp(.8rem, 3vw, 2rem); box-shadow: 0 0 0 4px rgba(250,250,250,.05), 0 12px 32px rgba(0,0,0,.5); display: flex; flex-direction: column; justify-content: center; gap: .9rem; }
+.ui-tour__panel pre { margin: 0; background: rgba(250,250,250,.04); border: 1px solid rgba(250,250,250,.12); border-radius: 8px; padding: 1rem 1.2rem; font-size: clamp(.78rem, 1.9vw, 1rem); line-height: 1.6; color: #e4e4e7; }
+.ui-tour__cmd { margin: 0; color: #67e8f9; font-size: clamp(.8rem, 1.9vw, 1rem); }
+.ui-tour__cmd span { color: #71717a; margin-right: .4rem; }
+.ui-tour__chat { gap: .7rem; }
+.ui-tour__msg { margin: 0; max-width: 84%; padding: .7rem 1rem; border-radius: 12px; font-size: clamp(.8rem, 1.9vw, 1rem); line-height: 1.5; color: #e4e4e7; background: rgba(250,250,250,.07); }
+.ui-tour__msg--you { align-self: flex-end; background: rgba(101,88,211,.35); }
+.ui-tour__msg--claude { align-self: flex-start; }
+.ui-tour__who { display: block; margin-bottom: .15rem; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #a1a1aa; }
+.ui-tour__note { margin: 0; align-self: center; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: #71717a; }
+.ui-tour__bar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .8rem; }
+.ui-tour__bar > button { background: transparent; color: #e4e4e7; border: 1px solid rgba(250,250,250,.25); border-radius: 6px; padding: .35rem .9rem; font-size: .9rem; cursor: pointer; min-height: 2.2rem; }
+.ui-tour__bar > button:hover:not(:disabled), .ui-tour__bar > button:focus-visible { border-color: #22d3ee; color: #67e8f9; }
+.ui-tour__bar > button:disabled { opacity: .4; cursor: default; }
+.ui-tour__bar > button.is-final { background: rgba(101,88,211,.5); border-color: #a5b4fc; }
+.ui-tour__dots { display: flex; flex-wrap: wrap; gap: 0; margin-left: .3rem; }
+.ui-tour__dots button { position: relative; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.ui-tour__dots button::before { content: ""; position: absolute; inset: 0; margin: auto; width: .6rem; height: .6rem; border-radius: 50%; border: 1px solid rgba(250,250,250,.45); }
+.ui-tour__dots button.is-done::before { background: rgba(34,211,238,.35); border-color: rgba(34,211,238,.6); }
+.ui-tour__dots button.is-on::before { background: #22d3ee; border-color: #22d3ee; width: .75rem; height: .75rem; }
+.ui-tour__dots button:focus-visible { outline: 2px solid #22d3ee; border-radius: 4px; }
+.ui-tour__zoombtn { margin-left: auto; }
+.ui-tour__pos { font-size: .8rem; color: #a1a1aa; }
+@media (max-width: 600px) { .ui-tour__dots { order: 5; width: 100%; margin: 0; } .ui-tour__zoombtn { margin-left: 0; } .ui-tour__pos { margin-left: auto; } }
+
+.diagram-hint { margin: .5rem 0 0; font-size: .8rem; color: #94a3b8; text-align: center; }
+.feature-row:has(.enterprise-diagram) .feature-row__media .diagram-hint { margin-top: .6rem; }
+@media (max-width: 900px) { .feature-row:has(.enterprise-diagram) { grid-template-columns: 1fr; } }

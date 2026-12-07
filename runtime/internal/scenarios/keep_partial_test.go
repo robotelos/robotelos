@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 // engine.KeepPartial: what the person gave of a question that asks more is kept on the question.

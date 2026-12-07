@@ -2,7 +2,7 @@
 
 > Status: TARGET | 2026-11-25 | Built: the resource model, the manifests, the CLI commands, the receipt and the rollout path (every statement tagged VERIFIED was read in the code at commit `e286e104`; nothing was executed). Not built: everything tagged TARGET, PROPOSED or OPEN, listed in section 10.
 
-Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/internal/controlplane/agents`, `runtime/internal/controlplane/releases`, `runtime/internal/mcpapi`, `runtime/internal/capabilities`, `fleet`.
+Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/internal/controlplane/agents`, `runtime/internal/controlplane/releases`, `runtime/internal/mcpapi`, `runtime/dataplane/capabilities`, `fleet`.
 
 The file keeps its old name (`ROBOTELOS-AGENT-SDK-DESIGN.md`) because other documents link to it. It is not the design of a code library. It describes how a developer defines an agent, publishes it and rolls it out through the Control Plane, and what the two execution strategies need from that definition. The Go packages that are called SDK are listed in [`../sdk-strategy.md`](../sdk-strategy.md).
 
@@ -81,7 +81,7 @@ VERIFIED (`AgentSpec`, `platform.proto:238-276`).
 
 **Strategy.** VERIFIED: a scalar enum (`platform.proto:231-235, 275`), stored as `goal_task` or `react` in `agent_versions.execution_strategy` (`20261121123000_agent_execution_strategy.sql`), written to the release as `settings.strategy` (`compile.go:517`). An omitted strategy is stored as `goal_task` (`agents.go:206-210`). An unknown value is refused before anything is written (`agents.go:195-199`, `compile.go:227-231`). There is no configuration object next to the strategy and none is planned (ADR 0020): the parameters of a strategy are the existing spec fields.
 
-**`max_steps`.** VERIFIED: validated 1 to 50; when unset the release omits `settings.maxSteps` (`compile.go:508-510`), and no reader in `runtime/internal/dataplane`, `runtime/internal/engine` or `fleet` applies a default. The proto comment and the column default say 20. TARGET (DECIDED-BY-DEFAULT, ADR 0020 decision 7): the default is 10 and the cap is 50, applied in one place at admission; the limit counts model steps. The proto comment and the column default are to be changed with that slice.
+**`max_steps`.** VERIFIED: validated 1 to 50; when unset the release omits `settings.maxSteps` (`compile.go:508-510`), and no reader in `runtime/dataplane`, `runtime/dataplane/engine` or `fleet` applies a default. The proto comment and the column default say 20. TARGET (DECIDED-BY-DEFAULT, ADR 0020 decision 7): the default is 10 and the cap is 50, applied in one place at admission; the limit counts model steps. The proto comment and the column default are to be changed with that slice.
 
 **`execution_type`.** VERIFIED: `state_machine` is accepted, cannot be combined with an explicit strategy (`agents.go:200-202`) and runs as `goal_task` (`compile.go:169-172`, `fleet.ReleaseStrategy`). It is a setting carried over from the TypeScript product and has no meaning of its own in the Go runtime (DECIDED-BY-DEFAULT). PROPOSED: refuse it for new agents once no draft uses it.
 
@@ -120,7 +120,7 @@ Agents.UpdateAgent / DuplicateAgent / DeleteAgent
 
 **Command id and receipt.** `command_id` is optional and must be a UUID. It is for command producers that retry. The receipt is stored in `agent_create_command_receipts` under the key `(account_id, subject_user_id, command_id)` in the same transaction as the agent. A repeat with the same id and the same payload digest returns the original receipt after the caller's read permission is checked again; if the agent was deleted meanwhile, the receipt is returned without agent and draft. A repeat with a changed payload is a conflict. There is no RPC that looks a receipt up: repeating the call is the lookup.
 
-- VERIFIED: the engine's `agent.create_draft` capability sends a command id (`runtime/internal/capabilities/agentauthoring/provider.go:107`).
+- VERIFIED: the engine's `agent.create_draft` capability sends a command id (`runtime/dataplane/capabilities/agentauthoring/provider.go:107`).
 - VERIFIED (2026-11-26): the MCP tool `create_agent` takes an optional `command_id` and forwards it as given; it never makes one up, so only a caller that sends the same one again gets an idempotent retry (`runtime/internal/mcpapi/agents.go`; MA-PARITY-01).
 - The CLI sends none and will not: `robotelos apply` is idempotent by name (it reads the agent, then creates or updates).
 
@@ -192,8 +192,9 @@ metadata:
   environment: dev                    # dev, stg or prod
   generation: 3                       # optional: refuse if the rollout has moved on
 spec:
-  version: 1                          # leave out to stop serving the agent
+  version: 1                          # required in every apply
   paused: false
+  revoked: false                      # true stops serving the agent; the version stays in the spec
   strategy:                           # leave out for immediate
     type: canary                      # immediate, canary or blueGreen
     steps:
@@ -261,7 +262,7 @@ The per-type `create` and `update` commands are removed. A command is removed **
 
 - A reference **without** a version is resolved again on every apply, to the newest version. The diff and the apply output show it.
 - A reference **with** a version stays frozen.
-- This applies to dependency references only. An omitted `spec.version` of an `AgentRollout` still means stop serving (section 5.3).
+- This applies to dependency references only. `spec.version` of an `AgentRollout` is required in every apply ("spec.version is required"); stopping is the field `spec.revoked: true` (2026-12-04, issue #62; [design](../design-delete-rollout.md), section 4; section 5.3).
 - "Re-applying is a no-op" means: nothing changes when the newest versions equal the resolved ones. An outdated reference without a version re-applies as a change.
 - "Newest" is the current version of the resource. For a sub-agent it is the current published version, never a draft or a preview (`AgentSpec.sub_agent_release_ids` in `platform.proto`); MA-DECL-08 orders a folder accordingly. A reference to an archived resource fails (see "Owner decisions of 2026-11-26" below). A reference that names an MCP tool the resolved server version no longer has is refused.
 
@@ -339,7 +340,7 @@ status:
 | DO14 | **DECIDED 2026-11-26** (D6): `agent update` goes. Background: fate of `agent update`: its `--name` renames, which a file identified by name does not express (`runtime/cmd/robotelos/agentcmds.go:29`; related to DO7) | removal of `agent update` |
 | DO15 | **DECIDED 2026-11-26** (D2): existing drafts count as pinned | nothing |
 | DO16 | **DECIDED 2026-11-26** (D3): an unchanged id keeps the stored intent, a changed id is pinned; no "follow newest" control in the UI for now | nothing |
-| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading: `readRollout` and the apply without a version in `runtime/internal/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way | MA-DECL-20 |
+| DO17 | **DECIDED 2026-11-26:** a pending approval shows the requested `spec.version` plus `status`; applying again creates no second request. Background: an `AgentRollout` that was never deployed and has only a pending promotion reads back without `spec.version`, so applying the output again fails with "nothing is deployed" (VERIFIED by reading, before issue #62 removed the apply without a version: `readRollout` and the apply without a version in `runtime/internal/controlplane/deploy/rollout.go:147-149, 245-254`). A revoked or already serving rollout does not fail this way. **Amended 2026-12-04 (issue #62):** a revoked rollout keeps its stable version in the spec and shows `spec.revoked: true` and `status.state: REVOKED`, so `get -o yaml | apply` is round trip safe; an apply without `spec.version` is `INVALID_ARGUMENT` | MA-DECL-20 |
 | DO18 | **DECIDED in part 2026-11-26:** the owner explicitly OK'd CLI-first. Still OPEN: what form `apply`, `diff`, `init`, `get -o yaml` and `delete` take in the MCP tools and the web UI. Also: MCP tool inputs name ids, so MCP too has no "follow newest" way, while the owner stated that exception only for the UI | the MCP and UI form of these five operations (MA-DECL-32). The CLI stories do not wait for it |
 | DO19 | **DECIDED 2026-11-26:** only `robotelos diff` | nothing; MA-DECL-09 |
 | DO20 | What an MCP tool reports, and what the web UI shows, about an overwrite or a difference (decision 9) | MA-DECL-02, 09, 32 |
@@ -407,7 +408,7 @@ What happens at each step (VERIFIED unless tagged):
 What is **not** available for `react` today:
 
 - VERIFIED (2026-11-26): the strategy is written with `spec.strategy: react` in the `Agent` manifest or the `strategy` input of the MCP tools `create_agent` and `update_agent_draft`. The web UI has no strategy control.
-- No runtime executes a `react` release (gap G3). VERIFIED: the fleet reports such a release `Blocked` with the reason that the strategy is not wired (`fleet/agent.go:372, 421`), and the data plane refuses it at admission (`runtime/internal/dataplane/split/router.go:123`, `runtime/internal/dataplane/configprovider/provider.go:85, 95`, `turn.go:42`). It never falls through to `goal_task`. TARGET: the invariant that survives the ReAct runtime is "a strategy a process cannot run is refused at admission with a named reason and reported `Blocked`". The runtime is planned in [`REACT-STRATEGY-PLAN.md`](REACT-STRATEGY-PLAN.md) and decided in ADR 0024.
+- No runtime executes a `react` release (gap G3). VERIFIED: the fleet reports such a release `Blocked` with the reason that the strategy is not wired (`fleet/agent.go:372, 421`), and the data plane refuses it at admission (`runtime/dataplane/internal/split/router.go:123`, `runtime/dataplane/internal/configprovider/provider.go:85, 95`, `turn.go:42`). It never falls through to `goal_task`. TARGET: the invariant that survives the ReAct runtime is "a strategy a process cannot run is refused at admission with a named reason and reported `Blocked`". The runtime is planned in [`REACT-STRATEGY-PLAN.md`](REACT-STRATEGY-PLAN.md) and decided in ADR 0024.
 - Connections stop at the fleet (gap G6) and credentials of MCP servers cannot be resolved in the data plane; a server with `forward_user_token` will fail closed in round one (ADR 0024, ADR 0025).
 
 TARGET behaviour of a `react` agent (ADR 0020, ADR 0024; not built): the model sees the pinned MCP tools and a catalog of the pinned skills by name and description; fetching a skill activates it and narrows the usable tools to the ones the active skills permit; `maxSteps` bounds the model steps. A `react` agent never sees semantic capabilities or typed ports.
@@ -418,11 +419,11 @@ A `goal_task` agent is authored, published and rolled out exactly as in section 
 
 **Today (VERIFIED).** Capabilities are not Control Plane resources and are not part of an agent or a release.
 
-- The catalog is Go code: `reminder.create`, `restaurant.reserve`, `taxi.book` (`runtime/internal/capabilities/registry.go:24-33`), `agent.create_draft` (same file) and 28 `platform.*` capabilities built from Control API methods (`runtime/internal/capabilities/platform/catalog.go:60-209`; see [`MCP-CAPABILITY-INVENTORY.md`](MCP-CAPABILITY-INVENTORY.md)).
-- What an engine offers is decided by the deployment's configuration, the same for every agent it serves: a capability is offered when a provider exists for it; the authoring and platform capabilities are offered when the engine has a Control API address and a delegation key (`runtime/internal/dataplane/engine_role.go:272-341`).
+- The catalog is Go code: `reminder.create`, `restaurant.reserve`, `taxi.book` (`runtime/dataplane/capabilities/registry.go:24-33`), `agent.create_draft` (same file) and 28 `platform.*` capabilities built from Control API methods (`runtime/dataplane/capabilities/platform/catalog.go:60-209`; see [`MCP-CAPABILITY-INVENTORY.md`](MCP-CAPABILITY-INVENTORY.md)).
+- What an engine offers is decided by the deployment's configuration, the same for every agent it serves: a capability is offered when a provider exists for it; the authoring and platform capabilities are offered when the engine has a Control API address and a delegation key (`runtime/dataplane/engine_role.go:272-341`).
 - Every account may use the whole catalog (`Policy: allowAll{}`, `engine_role.go:256`).
 - The pinned skills, tools and sub-agents of a release are compiled into it for both strategies; the goal path does not use them as capabilities.
-- Typed ports (`taskplanner.PortType`, `InputTypes`, `OutputTypes`, `runtime/internal/planning/taskplanner/plan.go:50-66`) exist only on the compiled-in definitions.
+- Typed ports (`taskplanner.PortType`, `InputTypes`, `OutputTypes`, `runtime/dataplane/planning/taskplanner/plan.go:50-66`) exist only on the compiled-in definitions.
 
 **TARGET, stage 1 (ADR 0019 decision 2, owner decision O8).** A `goal_task` release carries a list of capability ids. Before selection and planning the engine intersects its process catalog with that list; an id the process does not know is refused at admission and the release is reported `Blocked`. A `react` release carries no such list. OPEN (ADR 0019, open point 1): where the list lives in the release and how an agent version states it in the Control API and in the manifest. PROPOSED by this document: a field of `AgentSpec` (working name `capability_ids`), a key `spec.capabilities` of the `Agent` manifest, a top-level `capabilities[]` in the release with a new schema version, and a `react` spec that names capabilities is refused at validation. Tasks: 14, 15 and 15a to 15d of [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md); stage 2 is S2-1 to S2-7 there.
 
@@ -457,7 +458,7 @@ VERIFIED. This table is today; section 5.5 changes the CLI column as TARGET and 
 | Create an agent | `Agents.CreateAgent` | `apply` kind `Agent` | `create_agent` | Command id: API yes; MCP tool yes, when the caller gives one; CLI no (section 4) |
 | Select the strategy | `AgentSpec.strategy` | `spec.strategy` | input `strategy` of `create_agent` and `update_agent_draft` | The web UI has no strategy control |
 | Guardrails | `guardrails_input`, `guardrails_output` | no manifest key | inputs `guardrails_input`, `guardrails_output` (`runtime/internal/mcpapi/agents.go:67-68`) | The manifest lacks the key |
-| Rollouts, promotions, environments | yes | yes | no tool (`runtime/internal/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`) | The parity map of the MCP adapter covers the authoring services only |
+| Rollouts, promotions, environments | yes | yes | no tool (`runtime/internal/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`), except `revoke_agent_rollout` (issue #62) | The parity map of the MCP adapter covers the authoring services only |
 | Credentials | never in the Control API | `set-credential` writes to the intake over HTTP | `set_model_credential` and `set_mcp_binding_credential` return a one-time link | By design |
 
 ## 10. Not yet available
@@ -468,7 +469,7 @@ The list is taken from the review of 2026-11-25 (workstream B, section 3) and ke
 
 | Id | Gap | Evidence (VERIFIED) | Where it is decided or planned |
 |---|---|---|---|
-| G1 | No `Capability` Control Plane resource, store, API, CLI kind or MCP tool; catalog and providers are compiled in | `runtime/internal/capabilities/registry.go:24-33`; `engine_role.go:272-341`; no capability table in `db/control/migrations` | ADR 0019 |
+| G1 | No `Capability` Control Plane resource, store, API, CLI kind or MCP tool; catalog and providers are compiled in | `runtime/dataplane/capabilities/registry.go:24-33`; `engine_role.go:272-341`; no capability table in `db/control/migrations` | ADR 0019 |
 | G2 | The release carries no `capabilities[]`; `engine.Config.Providers` is keyed by capability id | `compile.go:173-187` | ADR 0019 (release list first) |
 | G3 | No ReAct runtime: the packages of the plan do not exist; `(*Models).RequestTools` has no production caller | `runtime/internal` has no `steps`, `react`, `mcpconn`, `mcptools`, `reactagent`, `toolschema` directory | ADR 0024; `REACT-STRATEGY-PLAN.md` |
 | G4 | **Closed 2026-11-26** (MA-PARITY-01): the strategy is authored through the CLI manifest and the MCP tools; the web UI has no control for it | `platformcmds.go`, `mcpapi/agents.go` and their tests | ADR 0020 |

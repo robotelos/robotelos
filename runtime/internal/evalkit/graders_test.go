@@ -6,8 +6,8 @@ package evalkit_test
 import (
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
 )
 
 func grade(t *testing.T, name string, c evalkit.NarratorCase, text string) evalkit.Verdict {

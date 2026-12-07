@@ -160,7 +160,8 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
   JSON), `url` or `raw` (bytes, base64), plus `mediaType`.
 - **`relations`** (optional array, at most 8): references to **earlier events of the same conversation**, `{event_id, rel_type}`. The graph is
   acyclic by construction. First-party types in v1: `robotelos.reply`, `robotelos.cause`; reserved: `robotelos.thread`, `robotelos.edit`,
-  `robotelos.annotation`, `robotelos.reference`, `robotelos.child_of`.
+  `robotelos.annotation`, `robotelos.reference`, `robotelos.child_of`. `robotelos.annotation` becomes first-party with
+  `robotelos.heard` (proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built).
 - **`unsigned`** holds per-reader additions that are never part of identity: the sender's own `command_id` echo.
 
 ### 6.2 Timeline events and state events
@@ -177,7 +178,8 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
 | `robotelos.conversation` | state | `""` | `kind`, `conversation_version`, `title?`, `home_account` (opaque reference), `bridges?` (`[{gateway, external_conversation_id, kind}]`) |
 | `robotelos.participant` | state | participant id | `kind`, `role`, `membership` (`invite`, `join`, `leave`), `display?`, `owner?` (participant id, for agents), `agent?` (`{agent_id, version}`), `channel?` (kind only), `verification` |
 | `robotelos.message` | timeline | | `parts`, `mentions?`, `agent?` (set by the server for agent-authored messages: `{agent_id, version}`) |
-| `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`) |
+| `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`), `question_event_id?` (a choice: the agent message that asks it; proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built) |
+| `robotelos.heard` | timeline | | Proposed, not built ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `interrupted`, `played_ms`, `total_ms`, `heard_text`, `method` (`estimate`; `aligned` reserved). Related to the agent message by `robotelos.annotation`; the sender is the listener |
 | `robotelos.execution` | state | execution id | `status` (`admitted`, `running`, `waiting`, `cancelling`, `succeeded`, `failed`, `cancelled`, `cancel_incomplete`), `wait_reason?`, `summary?` |
 | `robotelos.outcome` | timeline | | `status` (`succeeded`, `failed`, `unknown`), `execution_id?`, `operation_ref?`, `parts` (summary), `evidence_ref?`; related by `robotelos.cause` to the operation or obligation |
 
@@ -253,6 +255,8 @@ Reserved types: `robotelos.session`, `robotelos.attribution`, `robotelos.surface
 | `robotelos.submit_message` | conversation | `parts`, `mentions?`, `relations?` | the sender may speak (role not `observer`); each mention is a participant; each relation target exists in this conversation |
 | `robotelos.answer_obligation` | obligation, version | `answer` (`approve`, `reject`, `request_revision`, `provide_input`), `request_digest` (for approvals), `edited_arguments?`, `value?` | see section 10 |
 | `robotelos.request_cancellation` | execution | `reason?` | the sender is the owner of the agent or of the conversation; the owner of the work decides the consequence |
+
+Proposed, not built ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), slice 12): `robotelos.mark_heard`, target `{event_id}`, content `{played_ms, total_ms, heard_text, method, interrupted}`. Checks: the sender is a joined member; the target is an agent message of this conversation; `played_ms <= total_ms`; `total_ms` under a cap derived from the text length; `heard_text` is a word-boundary prefix of the message text. The connection kind `voice` is not checked (INV-22). A repeat with the same `command_id` is idempotent; the latest marker per (message, sender) counts.
 
 Reserved commands: `robotelos.surface_action`, `robotelos.redact`, `robotelos.set_focus`.
 
@@ -472,6 +476,13 @@ Three message shapes, all JSON objects, all bounded by the negotiated `max_messa
 | **gRPC** | a bidirectional stream `Connect(stream Message) returns (stream Message)`, each message a JSON `bytes` payload | yes | an IDL is needed; use `bytes`, not `google.protobuf.Struct` (numbers become `float64` and digests unstable **[V-other]**); browsers need gRPC-Web or Connect; best for gateways and agents |
 | **In-memory, stdio** | a pair of channels or pipes | yes | tests, local tools and the first end-to-end test |
 
+For HTTP and SSE, the account and subject authenticated by the transport credential on every
+RPC must match the identity that opened the stream. Optional end-user claims do not change this
+identity. The server checks the match before reading the RPC body or admitting a command.
+An authenticated caller with a mismatched identity gets the same response as a caller naming
+an unknown stream. Credentials renewed for the same identity can still use the stream.
+All bindings apply the same account and subject check to `refresh_auth`.
+
 ### 12.4 What a transport must provide
 
 Ordered, reliable delivery of whole messages (or an emulation of it); an authenticated peer bound **server-side** to a principal, account and
@@ -602,7 +613,7 @@ sequenceDiagram
 
 ## 14. State machines
 
-**Obligation:** `open` goes to `answered`, `expired`, `cancelled` or `superseded` (a new version of the request). Every change is a new state event
+**Obligation:** `open` goes to `answered`, `expired`, `cancelled` or `superseded` (a new version of the request; a re-ask of an unheard choice is such a new version, and an answer to the old one is `STALE`, ADR 0038). Every change is a new state event
 with a higher `version`.
 
 **Visible execution status:** `admitted`, `running`, `waiting` (with a wait reason), `cancelling`, then `succeeded`, `failed`, `cancelled` or
@@ -697,8 +708,9 @@ Each invariant is a test (cases are in the conformance suite sketch of the earli
 | INV-18 | A view never reveals a sender it may not see (reserved with views) |
 | INV-19 | A relation points only to an earlier event of the same conversation; the graph is acyclic |
 | INV-20 | A view removes a relation whose target it cannot see (reserved with views) |
-| INV-21 | Edits and annotations never change an event's identity or position (reserved) |
+| INV-21 | Edits and annotations never change an event's identity or position (reserved; the first annotation, `robotelos.heard`, is proposed in ADR 0038 and not built) |
 | INV-22 | Capabilities are hints, never authority; no silent downgrade |
+| INV-23 | A voice answer binds only to a question that this listener heard: a `robotelos.heard` marker from the same sender with `played_ms > 0` exists for the question. A tap or a typed answer needs no marker (proposed, ADR 0038, not built) |
 
 **Shared test material:** a language-independent suite (the conformance suite sketch of the earlier review (not published)) with the scenario format, the test hooks (`reset`, `seed`,
 `commit_fact`, `advance_clock`, `inject_fault`), reducer fixtures in AHP's fixture format, and A2UI's published conformance YAML and JSON Schemas for

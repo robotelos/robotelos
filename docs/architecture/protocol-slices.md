@@ -89,6 +89,7 @@ Not built: cancelled/dismissed answers, edited arguments, `required_assurance`, 
 | 9 | Gateway (webhook ingress, `command_id = <gateway>:<id>`), parties and verification levels | slice 2 |
 | 10 | Adapters: AG-UI, A2A, A2UI surface payload, AHP | slice 4 |
 | 11 | WebRTC and IMS data channel bindings, chunking | slice 5 |
+| 12 | **Heard marker** (proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built): event `robotelos.heard` with relation `robotelos.annotation`, command `robotelos.mark_heard`, `question_event_id` on the choice obligation, and the rule that a voice answer binds only to a question this listener heard. Tasks A1 to A13 in [design-voice-barge-in.md](design-voice-barge-in.md), section 4 | slices 2 and 7 (built) |
 
 More ideas, with reasons, are in [learnings-durable-streams.md](learnings-durable-streams.md): conversation forks, bracketed snapshots, a `closed` marker, the conformance suite as a standalone tool, retention with a sweeper, and the TypeScript reactive store.
 

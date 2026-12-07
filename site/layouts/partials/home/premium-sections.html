@@ -43,6 +43,8 @@
 
 {{ partial "home/jump-nav.html" . }}
 
+{{- /* The "Why Robotelos exists" film band is switched off until the film is done. To bring it back, add: {{ partial "home/why-video.html" . }} */ -}}
+
 <section class="band band--paper" id="why-robotelos">
   <div class="band__inner feature-row">
     <div class="feature-row__copy">
@@ -67,9 +69,9 @@
     <h2 id="thinking-title">{{ $t.title }}</h2>
     <p class="band__lead band__lead--center">{{ $t.lead }}</p>
 
-    <ol class="layers">
+    <ol class="layers" data-layers>
       {{- range $i, $l := $t.layers }}
-      <li class="layer layer--{{ $l.key }}">
+      <li class="layer layer--{{ $l.key }}" id="layer-{{ $l.key }}" data-layer="{{ $i }}">
         <p class="layer__step">Layer {{ add $i 1 }}</p>
         <h3 class="layer__name">{{ $l.name }}</h3>
         <p class="layer__question">{{ $l.question }}</p>
@@ -81,6 +83,23 @@
       </li>
       {{- end }}
     </ol>
+    {{- /* The selected layer drawn with the dinner goal from the story below. All three show without JS. */}}
+    <div class="layers-viz" data-layers-viz>
+      {{- range $i, $l := $t.layers }}
+      {{- with $l.viz }}
+      <figure class="layers-viz__panel" data-layer-panel="{{ $i }}" id="layer-panel-{{ $l.key }}">
+        <figcaption class="layers-viz__caption"><span class="layers-viz__kicker">Layer {{ add $i 1 }} · {{ $l.name }}</span> {{ .caption }}</figcaption>
+        <ul class="layers-viz__tree">
+          {{- range .nodes }}
+          <li class="lv-node lv-node--l{{ .level }}{{ with .state }} lv-node--{{ . }}{{ end }}"><span class="lv-node__tag">{{ .tag }}</span><span class="lv-node__label">{{ .label }}</span></li>
+          {{- end }}
+        </ul>
+        <p class="layers-viz__up"><span aria-hidden="true">↑</span> {{ .up }}</p>
+      </figure>
+      {{- end }}
+      {{- end }}
+      <p class="layers-viz__note">Illustrated with the dinner goal from the story below.</p>
+    </div>
     <p class="layers__loop"><span aria-hidden="true">↺</span> {{ $t.loop }}</p>
 
     <div class="layers__adds">
@@ -105,6 +124,39 @@
     <h2 class="h2--ink">{{ $h.activities.title }}</h2>
     <p class="band__lead band__lead--center band__lead--ink">{{ $h.activities.lead }}</p>
     {{ partial "marketing/steps.html" (dict "items" $h.activities.items "focal" $h.activities.focal "label" "Platform activities") }}
+    {{- /* Detail of the selected activity. Without JS every panel shows; home-scroll.js makes this a tab widget. */}}
+    <div class="activity-detail" data-activity-detail>
+      {{- range $i, $a := $h.activities.items }}
+      <article class="activity-detail__panel" data-activity="{{ $i }}" id="activity-panel-{{ $a.key }}">
+        <div class="activity-detail__copy">
+          <p class="activity-detail__kicker">{{ printf "%02d" (add $i 1) }} · {{ $a.verb }}</p>
+          <h3>{{ $a.title }}</h3>
+          <p>{{ $a.text }}</p>
+          {{- with $a.url }}<a class="btn btn--primary" href="{{ . | relURL }}">Learn more about {{ $a.verb }} →</a>{{ end }}
+        </div>
+        {{- with $a.visual }}
+        <div class="activity-detail__visual" role="img" aria-label="Illustration: {{ .label }}">
+          <p class="activity-detail__vlabel"><span>{{ .label }}</span><span>illustrative</span></p>
+          {{- with .goal }}
+          <p class="activity-detail__goal"><span>Goal: {{ .name | default "Dinner with Anna" }}</span><b class="goal-chip"><i>{{ .from }}</i><i>{{ .to }}</i></b></p>
+          {{- end }}
+          {{- with .fleet }}
+          {{ partial "home/fleet-sync.html" . }}
+          {{- else with .connect }}
+          {{ partial "home/connect-sync.html" . }}
+          {{- else }}
+          <ul>
+            {{- range .rows }}
+            <li><span>{{ .text }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}">{{ .tag }}</b></li>
+            {{- end }}
+          </ul>
+          {{- end }}
+          {{- with .step }}<a class="activity-detail__story" href="#demo">{{ . }} See it play →</a>{{ end }}
+        </div>
+        {{- end }}
+      </article>
+      {{- end }}
+    </div>
   </div>
 </section>
 
@@ -116,7 +168,83 @@
     <h2 id="demo-title">{{ $d.title }}</h2>
     <p class="band__lead band__lead--center">{{ $d.lead }}</p>
 
-    <div class="story" style="--story-steps: {{ len $d.steps }}">
+    <div class="story" style="--story-steps: {{ len $d.steps }}" data-story>
+      {{- /* Playback bar: shown by home-scroll.js. Without JS the whole story reads as one static board. */}}
+      <div class="story__player" data-story-player hidden>
+        <p class="story__state" aria-live="polite"><span class="story__state-label">Goal status</span> <b class="story__state-chip" data-story-state>{{ (index $d.steps 0).state.label }}</b> <span class="story__state-label story__state-label--device">Where you are</span> <b class="story__where-chip" data-story-where>{{ (index $d.steps 0).you.where }}</b></p>
+        <div class="story__controls" role="group" aria-label="Story playback">
+          <button type="button" class="story__btn" data-story-prev aria-label="Previous step">‹</button>
+          <button type="button" class="story__btn story__btn--play" data-story-play aria-label="Pause">❚❚</button>
+          <button type="button" class="story__btn" data-story-next aria-label="Next step">›</button>
+          <span class="story__count"><span data-story-n>1</span> / {{ len $d.steps }}</span>
+        </div>
+        <div class="story__progress" aria-hidden="true"><i data-story-bar></i></div>
+      </div>
+      {{- /* Device stage: one conversation that follows you from phone to laptop and back. Shown by home-scroll.js; the static board below is the no-JS version. */}}
+      <div class="stage" data-story-stage hidden>
+        <ol class="stage__strip" aria-label="Story steps">
+          {{- range $i, $s := $d.steps }}
+          <li><button type="button" class="stage__dot" data-go="{{ $i }}" aria-label="Step {{ add $i 1 }}: {{ $s.you.title }}">{{ partial "home/stage-icon.html" $s.you.stage_icon }}<span>{{ $s.you.chip }}</span></button></li>
+          {{- end }}
+        </ol>
+        <div class="stage__grid">
+          <div class="stage__device" data-stage-device="phone" role="img" aria-label="The conversation on the current device">
+            <div class="dev dev--phone"><i class="dev__notch"></i><p class="dev__bar"><span data-dev-where>Phone</span><b class="dev__net" data-dev-net>No signal</b></p><div class="dev__screen" data-dev-screen></div></div>
+            <div class="dev dev--laptop"><div class="dev__lid"><p class="dev__bar"><span data-dev-where>Laptop</span></p><div class="dev__screen" data-dev-screen></div></div><i class="dev__base"></i></div>
+            <div class="dev dev--pocket"><i class="dev__notch"></i><p class="dev__clock">17:42</p><p class="dev__lock" data-dev-where>In your pocket</p><div class="dev__notif" data-dev-notif></div></div>
+          </div>
+          <div class="stage__info">
+            <p class="stage__where" data-stage-where></p>
+            <h3 class="stage__title" data-stage-title></h3>
+            <p class="stage__text" data-stage-text></p>
+            <div class="stage__rt" data-stage-rt><h4 data-stage-rt-title></h4><p data-stage-rt-text></p></div>
+          </div>
+        </div>
+        <div class="stage__snaps" data-stage-snaps hidden>
+          {{- range $i, $s := $d.steps }}
+          <div class="snap snap--{{ $s.screen.view }}" data-step="{{ $i }}">
+            {{- if eq $s.screen.view "call" }}
+            <div class="call">
+              <p class="call__who">Robotelos</p>
+              <p class="call__time"><i></i>On a call · 0:23</p>
+              <div class="wave" aria-hidden="true">{{ range seq 24 }}<i></i>{{ end }}</div>
+              <div class="call__caps">
+                {{- range $s.call }}<p class="cap cap--{{ .who }}"><span>{{ if eq .who "you" }}You{{ else }}Robotelos{{ end }}</span>{{ .text }}</p>{{ end }}
+              </div>
+              <p class="call__goal">Goal created</p>
+            </div>
+            {{- else if eq $s.screen.view "lock" }}
+            <p class="snap__notif">{{ $s.notif }}</p>
+            {{- else }}
+            <div class="app">
+              <div class="app__head"><span class="app__goal">Dinner with Anna</span><b class="app__state{{ with $s.state.tone }} app__state--{{ . }}{{ end }}">{{ $s.state.label }}</b></div>
+              {{- with $s.offline_note }}<p class="app__offline">{{ . }}</p>{{ end }}
+              <ul class="app__tasks">
+                {{- range $s.tasks }}
+                <li><span>{{ .label }}</span><b class="tag{{ with .tone }} tag--{{ . }}{{ end }}"{{ with .flip }} data-flip="{{ . }}"{{ end }}>{{ .tag }}</b></li>
+                {{- end }}
+              </ul>
+              <div class="app__chat">
+                {{- range $s.chat }}
+                {{- if .approval }}
+                <div class="approval" data-approval>
+                  <p class="approval__kicker">{{ .approval.kicker }}</p>
+                  <p class="approval__title">{{ .approval.title }}</p>
+                  <p class="approval__detail">{{ .approval.detail }}</p>
+                  <div class="approval__actions"><span class="abtn abtn--no">Decline</span><span class="abtn abtn--yes">Approve</span></div>
+                  <p class="approval__done">✓ {{ .approval.done }}</p>
+                </div>
+                {{- else }}
+                <p class="msg msg--{{ .who }}">{{ .text }}</p>
+                {{- end }}
+                {{- end }}
+              </div>
+            </div>
+            {{- end }}
+          </div>
+          {{- end }}
+        </div>
+      </div>
       <div class="story__acts" aria-hidden="true">
         {{- range $d.acts }}<p class="story__act">{{ . }}</p>{{ end }}
       </div>
@@ -129,11 +257,12 @@
         <ol class="story__steps">
           {{- range $i, $s := $d.steps }}
           {{- $off := eq $s.you.icon "offline" }}
-          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}"
+          <li class="story__step{{ if $off }} is-offline{{ end }}{{ if ge $i $half }} is-act-two{{ end }}" style="--i: {{ $i }}" data-state="{{ $s.state.label }}" data-where="{{ $s.you.where }}" data-device="{{ $s.screen.device }}"{{ if $s.screen.offline }} data-offline="true"{{ end }}{{ with $s.state.tone }} data-tone="{{ . }}"{{ end }}
             {{- if eq $i 0 }} data-act="{{ index $d.acts 0 }}"{{ else if eq $i $half }} data-act="{{ index $d.acts 1 }}"{{ end }}>
             <div class="story__you">
               <span class="story__num">{{ add $i 1 }}</span>
               {{ partial "home/story-icon.html" $s.you.icon }}
+              {{- with $s.you.where }}<p class="story__where">{{ . }}</p>{{ end }}
               <h3>{{ $s.you.title }}</h3>
               <p>{{ $s.you.text }}</p>
             </div>
@@ -171,7 +300,7 @@
     </div>
     <p class="band__more band__more--center">
       <a class="btn btn--primary" href="{{ $h.developers.cta.url | relURL }}">{{ $h.developers.cta.label }}</a>
-      <a class="btn" href="{{ "docs/build/examples/" | relURL }}">Examples</a>
+      <a class="btn" href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent</a>
     </p>
   </div>
 </section>

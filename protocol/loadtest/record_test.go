@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 const sampleRunID = "20261125T101500Z-e84bd5ac-cp-load-rest"
@@ -312,10 +314,7 @@ func TestTheWriterRefusesWhatItCannotKeepSafe(t *testing.T) {
 // A relative output directory is resolved from the repository root (the directory with go.mod),
 // never from the package a test happens to run in.
 func TestARelativeOutputDirectoryIsResolvedFromTheRepositoryRoot(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := repo.Path(t)
 	got, err := OutDir("stress-runs")
 	if err != nil || got != filepath.Join(root, "stress-runs") {
 		t.Fatalf("OutDir = %q, %v; want under %s", got, err, root)

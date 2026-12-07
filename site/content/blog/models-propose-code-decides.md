@@ -39,24 +39,13 @@ In Robotelos the planner's output is only a proposal. The package says so in its
 
 **3. Admit.** For each capability in the plan, a policy decides whether the account may use it. The plan is pinned to the capability versions it was admitted against, and steps whose capability requires approval are marked. Then the plan is compiled deterministically: the same proposal gives the same steps and the same digest, whatever order the model listed them in.
 
-```go
-func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol Policy) (Plan, error) {
-	if err := Validate(p, cat); err != nil { return Plan{}, err }
-	for _, s := range p.Steps {
-		if err := pol.Authorize(ctx, accountID, s.Capability); err != nil {
-			return Plan{}, fmt.Errorf("admit %s: %w", s.Capability, err)
-		}
-		// pin the capability version; remember whether it requires approval
-	}
-	return compile(p, pins, approvals)
-}
-```
+In plain steps, admission does this for one proposal: it runs the validation again, asks the policy for every capability in the plan whether this account may use it, and stops with an error naming the capability if the answer is no. Along the way it records which version of each capability the plan was admitted against, and which steps need approval. Only then does it compile the plan.
 
 **4. Verify on load.** The admitted plan is stored with its digest and never changes. A new plan is a new revision. When a worker loads a run, it recomputes the digest, so the plan it executes is known to be the plan that was admitted.
 
-Inputs get the same treatment. A capability's input schema has `additionalProperties: false` and typed formats such as a date. A step whose values are still the planner's placeholders waits for you with an explicit "await input" node, so a step is never sent with a value nobody gave.
+Inputs get the same treatment. A capability's input format names every field with a type, such as a date, and does not allow extra fields. A step whose values are still the planner's placeholders waits for you with an explicit step that waits for your input, so a step is never sent with a value nobody gave.
 
-## The model is never asked twice
+## A recorded answer is never asked for again
 
 Recovery is where models cause quiet damage. If a restarted worker asked the model for the plan again, it might get a different one and present it as the old one. Robotelos records each model call in the same ledger as every other operation, under a key like `m1`. A call whose result was recorded is never asked again. A call that was in flight when the worker died had no effect on the world, so it is simply asked again. The stored plan, not a fresh answer, is what recovery reads. Goal criteria are evaluated by code over recorded facts, and a wrong spoken "confirmed" cannot release a step that waits for a recorded outcome.
 

@@ -18,6 +18,11 @@ Params: name (required), variant (dark|light|auto, default auto), alt, class, wi
 {{- $vh := float (index (index $m 0) 2) -}}
 {{- $w := cond (isset . "width") (float .width) $vw -}}
 {{- $h := math.Round (div (mul $w $vh) $vw) -}}
+{{- if and .inline (ne $variant "auto") -}}
+{{- /* Inline SVG so parts of it can react to hover and focus. The file carries its own ids, scoped by name. */ -}}
+<div class="ds-picture ds-picture--inline">{{ readFile (printf "static/design/illustrations/%s-%s.svg" $name $variant) | safeHTML }}</div>
+<p class="diagram-hint"><span aria-hidden="true">&#9758;</span> Hover, tap or focus a part to read what it does.</p>
+{{- else -}}
 <picture class="ds-picture">
   {{- if eq $variant "auto" -}}
   <source srcset="{{ $light | relURL }}" media="(prefers-color-scheme: light)">
@@ -41,5 +46,6 @@ Params: name (required), variant (dark|light|auto, default auto), alt, class, wi
   >
   {{- end -}}
 </picture>
+{{- end -}}
 {{- with .caption -}}<figcaption class="diagram-caption">{{ . | safeHTML }}</figcaption>{{- end -}}
 {{- with .fineprint -}}<p class="fineprint fineprint--diagram">{{ . | safeHTML }}</p>{{- end -}}

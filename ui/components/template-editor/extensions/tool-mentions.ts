@@ -7,8 +7,9 @@ import type { TemplateTool } from '../types';
 
 const TOOL_MENTION_REGEX = /(?:Use the tool\s+)?@[A-Za-z0-9_-]*$/i;
 
-function buildReplacement(toolName: string) {
-  const sanitized = toolName.replace(/'/g, "\\'");
+export function buildReplacement(toolName: string) {
+  // The backslash first: escaping the quote adds backslashes, and a name that already ends in one would cancel the escape.
+  const sanitized = toolName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   return `Use the tool '${sanitized}'`;
 }
 

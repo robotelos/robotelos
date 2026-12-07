@@ -5,17 +5,49 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-# Hugo enables module resolution when go.mod is in its project directory.
+# Hugo reads module dependencies from these temporary files.
 # Serialize builds so a second process cannot remove an active build's files.
 mkdir .hugo-module-lock
-trap 'rmdir .hugo-module-lock' EXIT
 if [[ -e go.mod || -L go.mod || -e go.sum || -L go.sum ]]; then
+  rmdir .hugo-module-lock
   echo 'The site directory already contains a go.mod or go.sum.' >&2
   exit 2
 fi
-trap 'rm -f -- go.mod go.sum; rmdir .hugo-module-lock' EXIT
+
+openapi_source=../api/openapi/controlplane.v1.json
+openapi_dir=static/openapi
+openapi_target="$openapi_dir/controlplane.v1.json"
+if [[ ! -f $openapi_source ]]; then
+  rmdir .hugo-module-lock
+  echo "Generated OpenAPI document not found: $openapi_source" >&2
+  exit 2
+fi
+if [[ -e $openapi_target || -L $openapi_target ]]; then
+  rmdir .hugo-module-lock
+  echo "Refusing to overwrite existing file: $openapi_target" >&2
+  exit 2
+fi
+
+openapi_dir_created=0
+if [[ ! -d $openapi_dir ]]; then
+  openapi_dir_created=1
+fi
+openapi_staged=1
+cleanup() {
+  rm -f -- go.mod go.sum
+  if [[ $openapi_staged -eq 1 ]]; then
+    rm -f -- "$openapi_target"
+  fi
+  if [[ $openapi_dir_created -eq 1 ]]; then
+    rmdir -- "$openapi_dir" 2>/dev/null || true
+  fi
+  rmdir .hugo-module-lock
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+mkdir -p -- "$openapi_dir"
+cp -- "$openapi_source" "$openapi_target"
 cp -- hugo-go.mod go.mod
 cp -- hugo-go.sum go.sum
 GOWORK=off hugo "$@"

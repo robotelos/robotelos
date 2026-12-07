@@ -94,7 +94,9 @@ This page lists the facts of the scenario test commands. For steps, start with [
 | `--user-budget` | `0` | The most characters of requests and answers of the model user in one trial. 0 means no limit. |
 | `--user-prompt-file` | empty | A UTF-8 file with behaviour rules in place of the built-in ones. Falls back to `ROBOTELOS_E2E_USER_PROMPT_FILE`. |
 | `--user-temperature` | `0` | Temperature of the model user, 0 to 2. Above 0 every repeat has its own seed. |
-| `--persona` | empty | A persona file for every spec, or a comma-separated list of files and `as-written`. A list needs `--job-dir`. See [Personas and mock users](/docs/test/personas/). |
+| `--persona` | empty | A persona file for every spec, or a comma-separated list of files, `account:NAME` entries and `as-written`. A list needs `--job-dir`. See [Personas and mock users](/docs/test/personas/). |
+| `--account` | active account | The account ID that `account:NAME` personas are read from. Refused without an `account:` entry. |
+| `--config` | empty | A run config file that supplies recurring flags. See [Run config file](/docs/test/run-config/). `test resume` refuses it. |
 | `--judge-model` | empty | The Ollama model that judges specs with a `judge` criterion. Advisory. Falls back to `ROBOTELOS_E2E_JUDGE_MODEL`. |
 | `--judge-model-url` | empty | The address of that server, never the target. Falls back to `ROBOTELOS_E2E_JUDGE_MODEL_URL`. |
 
@@ -159,7 +161,7 @@ Never read 0 as success unless you also read the printed summary. A run with a b
 | `ROBOTELOS_E2E_USER_PROMPT_FILE` | Stands in for `--user-prompt-file`. |
 | `ROBOTELOS_E2E_JUDGE_MODEL`, `ROBOTELOS_E2E_JUDGE_MODEL_URL` | Stand in for `--judge-model` and `--judge-model-url`. |
 | `ROBOTELOS_GATEWAY_AGENT` | Read when you start the stack: `goal` serves the goal agent, `mock` the mock agent. A release build refuses `goal`. Not read by `test run`. |
-| `ROBOTELOS_ENGINE_TEST_CAPABILITIES` | Read when you start the stack: `true` makes the engine offer the test-only capabilities that four specs in `runtime/internal/e2e/testdata/specs` need. |
+| `ROBOTELOS_ENGINE_TEST_CAPABILITIES` | Read when you start the stack: `true` makes the engine offer the test-only capabilities that four specs in `runtime/internal/evalkit/e2e/testdata/specs` need. |
 
 ## The classification kit: `robotelos-eval`
 
@@ -173,6 +175,7 @@ robotelos-eval interpreter|narrator|planner|chooser --url URL --model NAME [--da
 
 ## Next steps
 
+- [Run config file](/docs/test/run-config/)
 - [Repeat, resume and compare](/docs/test/repeat-resume-compare/)
 - [Personas and mock users](/docs/test/personas/)
 - [Checklist for agents](/docs/test/for-agents/)

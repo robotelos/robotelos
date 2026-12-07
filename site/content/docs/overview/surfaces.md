@@ -13,11 +13,11 @@ Robotelos is one control plane that you can reach in several ways. It is built a
 
 | Surface | Use it when | Where it runs | Start here |
 | --- | --- | --- | --- |
-| **Console** | You manage accounts, agents, catalogs, and settings in a browser | Your machine or cluster; talks to the gateway | [Quickstart](/docs/getting-started/quickstart/) |
-| **CLI** | You script or automate Control API operations from a terminal | Your CI or laptop | [CLI reference](/docs/reference/cli/) |
-| **MCP** | An IDE or tool host needs account-scoped MCP tools | MCP host → gateway | [Examples](/docs/build/examples/) |
+| **Console** | You manage accounts, agents, catalogs, and settings in a browser | Your machine or cluster; talks to the control plane | [Create your first agent](/docs/getting-started/create-your-first-agent/) |
+| **CLI** | You script or automate Control API operations from a terminal | Your CI or laptop | [Create your first agent](/docs/getting-started/create-your-first-agent/#way-2-the-command-line) |
+| **MCP** | An IDE or tool host needs account-scoped MCP tools | MCP host → MCP server | [Ask Claude](/docs/getting-started/create-your-first-agent/#way-3-ask-claude) |
 | **Control API SDK** | You embed admin/catalog calls in TypeScript | Your app → REST gateway | [Control API](/docs/reference/control-plane-api/) |
-| **Gateway & MCoP** | You build clients or agents on the conversation protocol | Gateway + execution hosts | [Client SDK example](/docs/build/examples/client-sdk/) |
+| **Gateway & MCoP** | You build clients or agents on the conversation protocol | Gateway + execution hosts | [Protocol reference](/docs/reference/protocol/) |
 | **Fleet & operations** | You operate rollouts, telemetry, and execution placement | Kubernetes + substrate adapters | [Run the gateway](/docs/deploy/run-the-gateway/) |
 
 ## How the pieces fit together

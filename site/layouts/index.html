@@ -4,6 +4,8 @@
 </div>
 {{- $tabs := resources.Get "js/dev-tabs.js" | minify | fingerprint -}}
 {{- $copy := resources.Get "js/dev-copy.js" | minify | fingerprint -}}
+{{- $scroll := resources.Get "js/home-scroll.js" | minify | fingerprint -}}
 <script src="{{ $tabs.RelPermalink }}" defer></script>
 <script src="{{ $copy.RelPermalink }}" defer></script>
+<script src="{{ $scroll.RelPermalink }}" defer></script>
 {{- end }}

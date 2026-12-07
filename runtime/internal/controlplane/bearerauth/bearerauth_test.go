@@ -24,7 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const (

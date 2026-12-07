@@ -6,9 +6,11 @@ weight: 2
 
 The control plane serves two APIs. The **Control API** is for people, the CLI, the console and CI. The **fleet coordinator API** is for fleet agents only. Both are defined as protobuf in `api/proto/robotelos/`, and the Control API is also served as REST under `/api/v1/`.
 
+Use the [interactive Control API reference](#interactive-control-api-reference) to browse operations, request and response schemas, and examples. The explorer is generated from the protobuf contract; it does not send requests. To call the API, use your own control-plane URL and the authentication method described below. The [OpenAPI 3 document](/openapi/controlplane.v1.json) is also available to download.
+
 | API | Defined in | Served by role | Caller |
 |---|---|---|---|
-| Control API: `Accounts`, `Agents`, `Deployments`, `Promotions`, `Fleets` | `controlplane/v1/accounts.proto`, `platform.proto` | `accounts` | Users, CLI, console, CI |
+| Control API | `controlplane/v1/*.proto` | `accounts` | Users, CLI, console, CI |
 | Fleet coordinator: `FleetSync`, `FleetWatch`, `FleetObserve` | `fleet/v1/fleet.proto` | `fleets` | Fleet agents |
 
 Roles are chosen with `ROBOTELOS_CONTROLPLANE_ROLES` (comma separated). Exit code 2 means the configuration is wrong.
@@ -69,7 +71,7 @@ An agent has a freely editable **draft** and immutable **versions**.
 | `SetEnvironmentEnabled` | `PATCH .../environments/{environment}` | Turn the optional `stg` on or off |
 | `DeployAgentRelease` | `POST .../agents/{agent_id}/environments/{environment}/deployments` | Assign a release to `dev` or `stg` |
 | `RollbackDeployment` | `POST .../agents/{agent_id}/environments/{environment}:rollback` | Return to the previous version |
-| `RevokeDeployment` | `POST .../agents/{agent_id}/environments/{environment}:revoke` | Stop serving the agent there |
+| `RevokeAgentRollout` | `POST .../rollout:revoke` | Stop serving the agent there (sets `spec.revoked`); replaces the removed `RevokeDeployment` |
 | `GetDeploymentStatus` | `GET .../agents/{agent_id}/environments/{environment}/status` | Desired state, phase and per-fleet observation |
 | `ListDeployments` | `GET .../agents/{agent_id}/environments/{environment}/deployments` | History |
 | `RecordEvaluation` | `POST .../agents/{agent_id}/evaluations` | Evidence a promotion gate can require |
@@ -115,6 +117,12 @@ States: `requested`, `awaiting_approval`, `approved`, `applying`, `succeeded`, `
 | `FleetObserve` | `Observe` (bidirectional stream) | Hello with epoch, state of the world, then upserts, deletes and heartbeats |
 
 The same operations are carried over HTTP/1.1 as JSON (`/v1/fleet/revision:wait`, `/v1/fleet/snapshot`, `/v1/fleet/status`, `/v1/fleet/pools`, and `/v1/fleet/watch` as a stream of JSON lines); `Observe` is gRPC's alone. See [Watch and Observe](/docs/concepts/fleets/streams/) and [Transports](/docs/concepts/fleets/transports/).
+
+## Interactive Control API reference
+
+This reference covers the Control API defined in `controlplane/v1`. It does not include the fleet coordinator API, which has separate gRPC and HTTP/1.1 transports documented above. The generated OpenAPI document also contains `Personas` and `MockUsers`, which are test-fixture services.
+
+{{< swagger-ui >}}
 
 ## Next steps
 

@@ -85,7 +85,7 @@ Checked on 2026-11-25 by reading files; nothing was run. Paths are relative to t
 | A2 | Datasets `ri/evalkit/testdata/{planner,interpreter,narrator,chooser}.json` | planner 79 cases (dev 45, held 34); interpreter 191 (dev 92, held 99; counted on 2026-12-01, in the branch of [design-date-fields-prompt.md](design-date-fields-prompt.md)); narrator 68 (dev 41, held 27); chooser 38 (dev 19, held 19). Counted from the files | input of A1 | committed | n/a | The planner dataset's catalog is below `SelectionThreshold = 20` (`ri/planning/taskplanner/select.go:24`), so the dataset never exercises the selection stage (ledger E19 says the same) |
 | A3 | Committed baselines `ri/evalkit/testdata/baselines/` | `planner-qwen3-8b.json`: `task-planner@12`, 78 cases, k=2, 156 runs, 2 unusable, 84 failed checks summed over the graders, latency p50 1574 ms, p90 3085 ms. `interpreter-qwen3-8b-{dev,held}.json` (as of 2026-12-01, same branch): prompt `interaction-interpreter@18#5f1dc7070a65`, 92 and 99 cases, k=3, attempts 1. `narrator-qwen3-8b.json`: prompt `narrator@3`, 29 cases, k=2. All read from the files | `--baseline` | committed | a live result, frozen | The planner baseline has 78 cases, the dataset 79. The narrator baseline has 29 of 68 cases and an old prompt (ledger E24 calls it stale). There is no chooser baseline file |
 | A4 | Measured numbers in the progress ledger | Planner dataset on qwen3:8b: rows E07, E09, E10, E11, E12. Selection and derivation: E19. Interpreter and chooser: E20, E21, E23, E25. Live scenarios: L01 to L09, E05, E06, E10a, E24. Voice stages: E02 to E06 | prose | Markdown rows | live | No result file is kept for the planner runs with k=3 (the committed planner baseline is the k=2 run). Rows differ in k, prompt and commit and are not comparable with each other unless the row says so |
-| A5 | Live model tests `ri/models/live_{planner,interpreter,selector}_test.go` | Planner cases, interpreter values, selection over 31 capabilities with k=3 and choice then plan then derivation (`live_selector_test.go:23,49,76,123`) | `ROBOTELOS_EVAL_OLLAMA_URL=… ROBOTELOS_EVAL_MODEL=… go test ./runtime/internal/models -run TestLive… -v` | the test log | live; skipped without the variable | The cases are Go literals: no dev and held split, no report file, no baseline |
+| A5 | Live model tests `ri/models/live_{planner,interpreter,selector}_test.go` | Planner cases, interpreter values, selection over 31 capabilities with k=3 and choice then plan then derivation (`live_selector_test.go:23,49,76,123`) | `ROBOTELOS_EVAL_OLLAMA_URL=… ROBOTELOS_EVAL_MODEL=… go test ./runtime/dataplane/models -run TestLive… -v` | the test log | live; skipped without the variable | The cases are Go literals: no dev and held split, no report file, no baseline |
 | A6 | Integration scenarios `ri/scenarios` (build tag `integration`) | Engine, planner and goal agent on real PostgreSQL with scripted models; they assert ledger rows, facts, events and telemetry | `go test -tags=integration ./runtime/internal/scenarios -run '<Test>' -count=1` (needs a container engine or `ROBOTELOS_TEST_DATABASE_URL`) | pass or fail | deterministic | Providers are in-process fakes (`ri/scenarios/fakes.go`). No scenario uses the MCP mock: `ri/mcpmock` is imported only by `runtime/cmd/mcpmock`, `ri/mcpclient/client_test.go` and `ri/controlplane/platformtest/stack` (search of `runtime/`). The full suite took 732 s (ledger E19) |
 | A7 | Reference run `TestSpecs` (`ri/scenarios/spec_test.go:28`) | JSON specs on the real composition with a scripted model; `ROBOTELOS_EVAL_TRIALS` repeats | as A6 | pass or fail | deterministic | |
 | A8 | Live scenario lanes `ri/scenarios/live_{edge,openslots,narrator}_test.go` (`TestLiveEdge`, `live_edge_test.go:375`) | Edge cases, open slots and the narrator against a real model | as A5 with the `integration` tag | the test log; ledger rows L03 to L08 | live | The full edge run is k=1 (ledger L08) |
@@ -174,7 +174,7 @@ Measures for the prototypes the owner asked to judge by numbers (PROPOSED defini
 
 ### B.4 Measures of the `react` strategy only
 
-Defined in [REACT-STRATEGY-PLAN.md](robotelos-agent/REACT-STRATEGY-PLAN.md), section 3.13, and owned there: `robotelos.react.steps`, `robotelos.react.tool.calls`, `robotelos.react.stops`, `robotelos.react.skill.fetches`, `robotelos.mcp.unavailable` (read in revision 4 of that plan on 2026-11-25; none is built). This document does not restate them. Section 3.14 of that plan says, measure by measure of B.2, what the ReAct slices emit; if a name there differs from this document, this document wins and that table is corrected.
+Defined in [REACT-STRATEGY-PLAN.md](robotelos-agent/REACT-STRATEGY-PLAN.md), section 3.13, and owned there: `robotelos.react.steps`, `robotelos.react.tool.calls`, `robotelos.react.stops`, `robotelos.react.skill.fetches`, `robotelos.mcp.unavailable` (read in revision 4 of that plan on 2026-11-25; `robotelos.react.steps`, `robotelos.react.tool.calls` and `robotelos.react.stops` are built, in `runtime/dataplane/engine/telemetry_steps.go`; `robotelos.react.skill.fetches` and `robotelos.mcp.unavailable` are not). This document does not restate them. Section 3.14 of that plan says, measure by measure of B.2, what the ReAct slices emit; if a name there differs from this document, this document wins and that table is corrected.
 
 Three requests of this document to that plan, so that the two strategies stay comparable. The plan took all three (its 3.13 and 3.14):
 
@@ -668,7 +668,7 @@ All four were accepted as recommended (status of 2026-11-16 in section 4). The t
   `scripts/dependency-licenses.ps1` when it is added. `hdrhistogram-go` is confirmed by that script.
 - How the load tool reads the server's metrics and profiles. **Settled since (corrected 2026-11-25):** the note here said
   the OpenTelemetry setup was in `runtime/internal/telemetry` and that there was no `net/http/pprof`. That package does not
-  exist; the setup is the top-level package `otelsetup` (used by `runtime/cmd/dataplane/main.go`), and the profile endpoint
+  exist; the setup is the top-level package `otelsetup` (used by `runtime/dataplane/cmd/dataplane/main.go`), and the profile endpoint
   was built as the diagnostics listener `protocol/server/diag` (section 9). The tool reads metrics with `-metrics-url` and
   profiles with `-pprof-url`.
 - Whether `benchstat` reports a useful interval for real `robotelos-load` runs. It reads the lines and computes an interval
@@ -735,16 +735,16 @@ TARGET, none built, no box ticked. Only what Parts B to D decide and no other ta
 - [ ] **MT-7. Seed for evaluation runs** (C.3; ADR 0028 decision 5; ReAct task 40 waits for it). Files: `ri/models/models.go` (`Spec`), `ri/models/models_test.go`, `runtime/cmd/robotelos-eval/modelconfig.go`. Needs: none.
   - First failing test: `TestAnEvaluationRunSendsItsSeedAndProductionSendsNone`.
   - Acceptance: optional seed, sent only when set; if the Genkit Ollama configuration cannot pass it, stop, record that in Part F question 10, and the header keeps `seed: none`.
-  - Verify: `go test ./runtime/internal/models/ ./runtime/cmd/robotelos-eval/ -count=1`.
+  - Verify: `go test ./runtime/dataplane/models/ ./runtime/cmd/robotelos-eval/ -count=1`.
 - [ ] **MT-8. Suite COMP** (Part D; T9). Files: new `ri/e2e/testdata/compare/` and the runner fields of D.3 in `ri/e2e`. Needs: ReAct task 38, stage 2 tasks S2-1 to S2-6. **OWNER GATE:** Part F question 6, and the agreement of the eval platform's owner, who owns `ri/e2e`.
   - First failing test: `TestAComparisonTrialRecordsTheFieldsOfD3ForBothStrategies`.
   - Acceptance: at least one spec per class of D.1 item 4; effects read back from one record (the MCP mock keeps none today: the task decides between an effect record in the mock and the sandbox with an MCP front, and says which).
-  - Verify: `go test ./runtime/internal/e2e/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/e2e/ -count=1`.
 - [ ] **MT-9. Replay lane** (C.8). Files: `ri/evals/wrappers.go` (a recorded planner model), `ri/evals/cassette.go`, new `ri/evalkit/replay_test.go`, new cassette file under `ri/evalkit/testdata/`. Needs: planning task 9 (baseline B1).
   - First failing test: `TestTheRecordedHeldPlannerAnswersReplayWithoutAModel`.
   - Acceptance: runs in `make check` without a model host; a changed prompt or request fails with the case id, not silently.
-  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evals/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evalkit/evals/ -count=1`.
 - [ ] **MT-10. Run header, benchmark lines and paired comparison** (C.6, C.7). Files: `ri/evalkit/report.go`, `ri/evalkit/report_test.go`, `ri/evals/stats.go`, `ri/evals/stats_test.go`, `runtime/cmd/robotelos-eval/main.go`. Needs: planning task 6.
   - First failing test: `TestAReportCarriesTheRunHeader`; then `TestThePairedComparisonOfTwoRunsIsAnExactTwoSidedBinomialTest`.
   - Acceptance: the header fields of C.6, `tokens: absent` and `seed: none` where true; Wilson interval printed; old baseline files still load.
-  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evals/ ./runtime/cmd/robotelos-eval/ -count=1`.
+  - Verify: `go test ./runtime/internal/evalkit/ ./runtime/internal/evalkit/evals/ ./runtime/cmd/robotelos-eval/ -count=1`.

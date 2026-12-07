@@ -19,12 +19,12 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/robotelos/robotelos/runtime/internal/compose"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // recordedLogs keeps every record an engine logs.
@@ -152,7 +152,7 @@ func TestAReactRunCountsItsStepsAndLeaksNoText(t *testing.T) {
 		return true
 	})
 
-	// A run that stops: the model asks for a tool, which is not carried out yet. One record for the
+	// A run that stops: the model keeps asking for a tool of no release. One record for the
 	// stop, although it takes several passes.
 	sm := &ScriptedStepModel{answer: engine.StepResult{Requests: []engine.ToolRequest{{CallID: "c1", Name: "add", Input: []byte(`{"secret":"planted-argument"}`)}}}}
 	stopped := &recordedLogs{}
@@ -165,7 +165,12 @@ func TestAReactRunCountsItsStepsAndLeaksNoText(t *testing.T) {
 	w2.eventually("the run to pause", func() bool { return w2.runStatus(run2) == "PAUSED" })
 	w2.claimGivenBack(run2)
 
-	want = []string{"m1|model_step|", "r/stop/internal|stop|tool_not_supported"}
+	// The tool is in no release here: each call is refused without being sent, and the run pauses at the step limit.
+	want = nil
+	for k := 1; k <= 10; k++ {
+		want = append(want, fmt.Sprintf("m%d|model_step|", k), fmt.Sprintf("m%d/t0|tool_refused|not_linked", k))
+	}
+	want = append(want, "m11|model_step|", "m11/t0|tool_refused|no_tools_in_final_step", "r/stop/internal|stop|max_steps")
 	if got := stopped.decisions(run2); !slices.Equal(got, want) {
 		t.Errorf("decisions of a stop %q, want %q", got, want)
 	}
@@ -231,7 +236,7 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	w.telemetry = o.Providers
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	c.send("Forget it")
 	w.eventually("the wish to stop to be recorded", func() bool {
@@ -243,6 +248,13 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	})
 
 	requireSteps(t, o, map[string]string{})
+	// The capability mcp exists only on the react path: a goal run cannot inflate the tool counter.
+	if _, ok := o.Metric("robotelos.react.tool.calls"); ok {
+		t.Error("a goal run recorded robotelos.react.tool.calls")
+	}
+	if _, ok := o.Metric("robotelos.react.stops"); ok {
+		t.Error("a goal run recorded robotelos.react.stops")
+	}
 }
 
 // A paused run that goes on and stops for the same reason makes no new report: the new decision is

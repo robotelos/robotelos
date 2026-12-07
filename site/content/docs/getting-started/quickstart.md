@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Go 1.27, and Docker for the full instance. If you do not have Docker, run the [Server SDK](/docs/build/examples/server-sdk/) and [Client SDK](/docs/build/examples/client-sdk/) examples instead. They keep conversations in memory.
+This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Go 1.27 and Docker. When you have talked to the built-in agent, [create your own](/docs/getting-started/create-your-first-agent/): in the console, with `robotelos apply -f`, or by asking Claude.
 
 ## Step 1: Get the tools
 
@@ -64,7 +64,7 @@ Type a message and the mock agent answers. Now type:
 run ls -la
 ```
 
-The agent asks for your approval before it runs the command. To answer approvals in your own program, see the [Go client example](/docs/build/examples/client-sdk/).
+The agent asks for your approval before it runs the command.
 
 ## Step 5: Stop, and clean up
 
@@ -80,7 +80,7 @@ Add `--volumes` to also delete the data.
 
 {{< gopher pose="celebrate" >}}
 
-- Try the [Client SDK example](/docs/build/examples/client-sdk/) to write your own program.
-- Plug in your own agent with the [Server SDK example](/docs/build/examples/server-sdk/).
+- [Create your first agent](/docs/getting-started/create-your-first-agent/) in the console, on the command line or with Claude.
+- Ship it to production with [Ship an agent](/docs/operate/ship-an-agent/).
 - See every command in the [Command-line tools reference](/docs/reference/cli/).
 - Stuck? See [Troubleshooting](/docs/troubleshooting/common-problems/).

@@ -10,11 +10,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/api/robotelos/execution"
+	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
@@ -28,7 +28,7 @@ func TestPostgresDispatchOutboxLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = store.Close() }()
-	if err := store.Migrate(ctx, filepath.Join("..", "..", "..", "..", "db", "migrations")); err != nil {
+	if err := store.Migrate(ctx, repo.Path(t, "db", "migrations")); err != nil {
 		t.Fatal(err)
 	}
 	unique := randomTestID(t)

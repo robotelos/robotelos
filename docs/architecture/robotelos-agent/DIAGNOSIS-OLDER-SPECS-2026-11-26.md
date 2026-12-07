@@ -2,7 +2,7 @@
 
 > Status: PLAN | 2026-11-26 | Findings and open fixes; nothing here is fixed. Proof: the runs named below.
 
-**Runs.** qwen3:8b for interpreter, narrator and planner; own dev stack with `ROBOTELOS_ENGINE_TEST_CAPABILITIES=true`; `robotelos-e2e --profile live --k 1 --quiet 15s --specs runtime/internal/e2e/testdata/specs`. One run per spec, so these are findings, not pass rates.
+**Runs.** qwen3:8b for interpreter, narrator and planner; own dev stack with `ROBOTELOS_ENGINE_TEST_CAPABILITIES=true`; `robotelos-e2e --profile live --k 1 --quiet 15s --specs runtime/internal/evalkit/e2e/testdata/specs`. One run per spec, so these are findings, not pass rates.
 
 **Result: 5 of 16 pass, 11 fail.** The same 5 pass and the same 11 fail with a binary built from `69015b01` (before the goal work: suspend and resume, several goals, the live fixes). **The goal work did not cause any of the 11.** When they started failing is not established; `E06` (2026-11-23) reports 13 of 16, on an older build with other settings.
 

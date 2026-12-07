@@ -22,7 +22,7 @@ Every command accepts `-o json` for scripts. Add `--account ID` to work in an ac
 | You say | In Robotelos | The command |
 |---|---|---|
 | "Create the agent", "edit it" | the agent and its **draft** | `robotelos apply -f agent.yaml` |
-| "Publish", "release version 1" (the **Publish** button in the console) | a numbered, frozen **version** | `robotelos apply -f` an `AgentVersion` file |
+| "Publish", "release version 1" (the **Publish** button in the console) | a numbered, frozen **version** | `robotelos apply -f` an `AgentRelease` file |
 | "Deploy to dev", "roll out" | an **AgentRollout** says which version an environment runs | `robotelos apply -f` an `AgentRollout` file |
 | "Request production", "promote" | the same rollout for `prod`, which waits as a **promotion** | `robotelos apply -f` the production rollout, then `approve` or `reject` |
 
@@ -207,8 +207,12 @@ spec:
 ```
 
 ```yaml
-spec: {}          # no version: the environment stops serving the agent (needs a maintainer)
+spec:
+  version: 2      # the version that is deployed now (required)
+  revoked: true   # the environment stops serving the agent (needs a maintainer)
 ```
+
+The same, as a command: `robotelos revoke rollout support dev`. The rollout keeps its version and shows `REVOKED`; apply `revoked: false`, or a new version, to serve again. Leaving `spec.version` out is an error. In `prod` a revoke is never a promotion and does not cancel a pending one.
 
 ```bash
 robotelos get revisions support/prod     # every generation, newest first

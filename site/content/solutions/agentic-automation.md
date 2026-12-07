@@ -28,6 +28,13 @@ scenario:
       text: "A cancellation fee needs your consent. The plan waits for it without holding a worker."
     - who: "Recovery"
       text: "A worker restarts. Its replacement rebuilds from the record and continues from the same operation keys."
+fit:
+  yes:
+    - "Steps call services that may not answer, and a blind retry could double-book or double-pay."
+    - "Some actions need a human decision before they run."
+    - "You must show afterwards what happened, what is unknown and why."
+  no:
+    - "The work is a single, harmless call that can safely run again."
 capabilities:
   - name: "Proposals checked by code"
     text: "Schema-enforced model proposals, validated and compiled to a plan with a digest; repair is bounded."

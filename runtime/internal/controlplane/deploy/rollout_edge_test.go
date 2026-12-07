@@ -175,7 +175,7 @@ func TestApprovingAfterTheEnvironmentMovedOnIsRefusedAndChangesNothing(t *testin
 		t.Fatal(err)
 	}
 	second := f.applyProd(t, a, 2, gen(1))
-	stop, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "prod", Spec: deploy.RolloutSpec{}, ExpectedGeneration: gen(1)})
+	stop, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: a.ID, Environment: "prod", Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true}, ExpectedGeneration: gen(1)})
 	if err != nil || stop.Generation != 2 {
 		t.Fatalf("stopping production = %+v, %v", stop, err)
 	}

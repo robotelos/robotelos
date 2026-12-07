@@ -67,6 +67,16 @@ func TestAnAgentRolloutMapsItsRefusalsToStatusCodes(t *testing.T) {
 		})
 		return err
 	}
+	revokeBySpec := func(user, env string, version int32) error {
+		_, err := a.rollouts.ApplyAgentRollout(as(user), &controlplanev1.ApplyAgentRolloutRequest{
+			AccountId: acct, AgentId: agent, Environment: env, Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(version), Revoked: true},
+		})
+		return err
+	}
+	revokeByVerb := func(user, env, agentID string, expected *int64) error {
+		_, err := a.rollouts.RevokeAgentRollout(as(user), &controlplanev1.RevokeAgentRolloutRequest{AccountId: acct, AgentId: agentID, Environment: env, ExpectedGeneration: expected})
+		return err
+	}
 	if err := apply(dev, "dev", ptr(int32(1)), ptr(int64(0))); err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +84,25 @@ func TestAnAgentRolloutMapsItsRefusalsToStatusCodes(t *testing.T) {
 		err  error
 		want codes.Code
 	}{
-		"a stale generation":      {apply(dev, "dev", ptr(int32(1)), ptr(int64(7))), codes.Aborted},
-		"production directly":     {apply(a.tn.Owner.UserID, "prod", ptr(int32(1)), nil), codes.FailedPrecondition},
-		"a version that is none":  {apply(dev, "dev", ptr(int32(9)), nil), codes.NotFound},
-		"an unknown environment":  {apply(dev, "beta", ptr(int32(1)), nil), codes.InvalidArgument},
-		"a reporter writing":      {apply(a.tn.Reporter.UserID, "dev", ptr(int32(1)), nil), codes.PermissionDenied},
-		"a developer stopping it": {apply(dev, "dev", nil, nil), codes.PermissionDenied},
-		"a stranger":              {apply(a.s.NewTenant().Owner.UserID, "dev", ptr(int32(1)), nil), codes.PermissionDenied},
+		"a stale generation":       {apply(dev, "dev", ptr(int32(1)), ptr(int64(7))), codes.Aborted},
+		"production directly":      {apply(a.tn.Owner.UserID, "prod", ptr(int32(1)), nil), codes.FailedPrecondition},
+		"a version that is none":   {apply(dev, "dev", ptr(int32(9)), nil), codes.NotFound},
+		"an unknown environment":   {apply(dev, "beta", ptr(int32(1)), nil), codes.InvalidArgument},
+		"a reporter writing":       {apply(a.tn.Reporter.UserID, "dev", ptr(int32(1)), nil), codes.PermissionDenied},
+		"no version":               {apply(dev, "dev", nil, nil), codes.InvalidArgument},
+		"a developer stopping it":  {revokeBySpec(dev, "dev", 1), codes.PermissionDenied},
+		"a developer revoking it":  {revokeByVerb(dev, "dev", agent, nil), codes.PermissionDenied},
+		"revoking another version": {revokeBySpec(a.tn.Maintainer.UserID, "dev", 2), codes.FailedPrecondition},
+		"revoking with a strategy": {func() error {
+			_, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev",
+				Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true, Strategy: &controlplanev1.RolloutStrategy{Type: "canary", Steps: []*controlplanev1.CanaryStep{{Percent: 5}}}}})
+			return err
+		}(), codes.InvalidArgument},
+		"revoking on a stale generation":     {revokeByVerb(a.tn.Maintainer.UserID, "dev", agent, ptr(int64(7))), codes.Aborted},
+		"revoking in a disabled environment": {revokeByVerb(a.tn.Maintainer.UserID, "stg", agent, nil), codes.FailedPrecondition},
+		"revoking an agent that is none":     {revokeByVerb(a.tn.Maintainer.UserID, "dev", "nope", nil), codes.NotFound},
+		"revoking what never began":          {revokeByVerb(a.tn.Maintainer.UserID, "dev", func() string { id, _ := a.publishedAgent(t, "other"); return id }(), nil), codes.NotFound},
+		"a stranger":                         {apply(a.s.NewTenant().Owner.UserID, "dev", ptr(int32(1)), nil), codes.PermissionDenied},
 		"a rollout that never began": {func() error {
 			_, err := a.rollouts.GetAgentRollout(as(dev), &controlplanev1.GetAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "stg"})
 			return err
@@ -91,9 +113,9 @@ func TestAnAgentRolloutMapsItsRefusalsToStatusCodes(t *testing.T) {
 			t.Errorf("%s: code = %v (%v), want %v", name, got, c.err, c.want)
 		}
 	}
-	// Stopping it needs a maintainer, and the spec then has no version.
-	r, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", Spec: &controlplanev1.AgentRolloutSpec{}})
-	if err != nil || r.GetSpec().Version != nil || r.GetStatus().GetState() != "REVOKED" || r.GetGeneration() != 2 {
+	// Stopping it needs a maintainer, and the spec keeps the version and says revoked.
+	r, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true}})
+	if err != nil || r.GetSpec().GetVersion() != 1 || !r.GetSpec().GetRevoked() || r.GetStatus().GetState() != "REVOKED" || r.GetGeneration() != 2 {
 		t.Fatalf("stopping the rollout = %+v, %v", r, err)
 	}
 }
@@ -321,5 +343,39 @@ func TestAnEnvironmentChangeOverTheAPINamesTheVersionItWasBuiltOnOrForces(t *tes
 	}
 	if forced, err := a.deploys.SetPromotionPolicy(as(maint), &controlplanev1.SetPromotionPolicyRequest{AccountId: acct, Environment: "prod", Policy: policy, Force: true}); err != nil || forced.GetPromotionMinApprovals() != 3 {
 		t.Fatalf("a forced change = %+v, %v", forced, err)
+	}
+}
+
+func TestRevokingARolloutOverTheAPIKeepsTheVersionAndReadsBackAsRevoked(t *testing.T) {
+	a := newAPI(t)
+	dev, maint, acct := a.tn.Developer.UserID, a.tn.Maintainer.UserID, a.tn.Account.ID
+	agent, _ := a.publishedAgent(t, "support")
+	path := "/api/v1/accounts/" + acct + "/agents/" + agent + "/environments/dev/rollout"
+	if _, err := a.rollouts.ApplyAgentRollout(as(dev), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1))}}); err != nil {
+		t.Fatal(err)
+	}
+
+	r, err := a.rollouts.RevokeAgentRollout(as(maint), &controlplanev1.RevokeAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", ExpectedGeneration: ptr(int64(1))})
+	if err != nil || r.GetGeneration() != 2 || r.GetStatus().GetState() != "REVOKED" || r.GetSpec().GetVersion() != 1 || !r.GetSpec().GetRevoked() {
+		t.Fatalf("RevokeAgentRollout = %+v, %v", r, err)
+	}
+	// What is read back applies again without a change.
+	got, err := a.rollouts.GetAgentRollout(as(dev), &controlplanev1.GetAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev"})
+	if err != nil || !got.GetSpec().GetRevoked() || got.GetSpec().GetVersion() != 1 {
+		t.Fatalf("GetAgentRollout = %+v, %v", got, err)
+	}
+	again, err := a.rollouts.ApplyAgentRollout(as(maint), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", Spec: got.GetSpec()})
+	if err != nil || again.GetGeneration() != 2 {
+		t.Fatalf("applying the read-back = %+v, %v; want generation 2", again, err)
+	}
+
+	// Over REST: the new route exists and the old one is gone.
+	status, out := a.rest(t, http.MethodPost, path+":revoke", maint, map[string]any{"expectedGeneration": "2"})
+	if status != http.StatusOK || out["generation"] != "2" || out["spec"].(map[string]any)["revoked"] != true {
+		t.Fatalf("POST rollout:revoke = %d %v", status, out)
+	}
+	status, _ = a.rest(t, http.MethodPost, "/api/v1/accounts/"+acct+"/agents/"+agent+"/environments/dev:revoke", maint, map[string]any{})
+	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+		t.Fatalf("POST environments/dev:revoke = %d, want the old route to be gone", status)
 	}
 }

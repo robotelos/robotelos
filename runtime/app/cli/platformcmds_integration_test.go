@@ -29,12 +29,12 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
@@ -54,13 +54,14 @@ type cliHarness struct {
 	addr string
 	s    *stack.Stack
 	// web is the address of the credential intake, once a test starts one; env is what the commands read from the environment.
-	web string
-	env map[string]string
+	web    string
+	active *activeAccount
+	env    map[string]string
 }
 
 func newCLIHarness(t *testing.T) *cliHarness {
 	t.Helper()
-	s := stack.New(t, platformtest.WithMigrationsDir("../../../db/migrations"))
+	s := stack.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +73,7 @@ func newCLIHarness(t *testing.T) *cliHarness {
 		}
 		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
 	}
-	accounts := &activeAccount{}
+	accounts := &activeAccount{byUser: map[string]string{}}
 	server := apiserver.New(authenticate, accounts, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, CredentialLinks: s.Intake}.Register(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -81,7 +82,7 @@ func newCLIHarness(t *testing.T) *cliHarness {
 	}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	return &cliHarness{t: t, addr: listener.Addr().String(), s: s, env: map[string]string{}}
+	return &cliHarness{t: t, addr: listener.Addr().String(), s: s, env: map[string]string{}, active: accounts}
 }
 
 // activeAccount answers GetCurrentUser so commands can default to the user's active account.
@@ -230,11 +231,24 @@ func TestTheWholeLifecycleFromTheCommandLine(t *testing.T) {
 	}
 
 	// Rolling back and stopping are edits of the same resource.
-	if out := must(maint, "apply -f "+rollout("dev", "1", "")+" --account "+acct); !strings.Contains(out, "generation 2") {
+	if out := must(maint, "apply -f "+rollout("dev", "1", "  version: 1\n  revoked: true\n")+" --account "+acct); !strings.Contains(out, "generation 2") {
 		t.Fatalf("stopping the rollout: %q", out)
 	}
 	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "state: REVOKED") {
 		t.Fatalf("get a stopped rollout: %q", out)
+	}
+	if out := must(dev, "get rollout support/dev --account "+acct); !strings.Contains(out, "version: 1 (revoked)") {
+		t.Fatalf("a stopped rollout shows its version and the revoked flag: %q", out)
+	}
+	// The verb stops the same way; on a rollout that is already stopped it changes nothing.
+	if _, err := h.run(dev, "revoke rollout support/dev --account "+acct); err == nil || !strings.Contains(err.Error(), "PermissionDenied") {
+		t.Fatalf("revoke without the permission = %v", err)
+	}
+	if out := must(maint, "revoke rollout support dev --account "+acct); !strings.Contains(out, "agentrollout/support/dev generation 2 revoked") {
+		t.Fatalf("revoke verb: %q", out)
+	}
+	if _, err := h.run(maint, "revoke rollout support/dev --generation 1 --account "+acct); err == nil || !strings.Contains(err.Error(), "Aborted") {
+		t.Fatalf("revoke on a stale generation = %v", err)
 	}
 	if out := must(dev, "get rollouts support --account "+acct); !strings.Contains(out, "dev") || !strings.Contains(out, "prod") {
 		t.Fatalf("get rollouts: %q", out)

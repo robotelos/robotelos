@@ -12,8 +12,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/voicecatalog"
+	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 type voiceCatalogServer struct {

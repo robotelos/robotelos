@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 var httpBody = regexp.MustCompile(`body:\s*"([^"]*)"`)
@@ -20,7 +22,7 @@ var httpBody = regexp.MustCompile(`body:\s*"([^"]*)"`)
 // "spec": {...}}, whichever service it belongs to. A method that sends only one field as its body
 // (body: "spec") makes a client learn a second form, and it is easy to send the wrong one.
 func TestEveryRESTBodyIsTheWholeRequest(t *testing.T) {
-	root := filepath.Join("..", "..", "api", "proto")
+	root := repo.Path(t, "api", "proto")
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".proto") {

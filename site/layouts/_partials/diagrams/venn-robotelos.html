@@ -9,18 +9,23 @@ set labels sit outside the circles, every overlap is named, and only the centre 
   <defs>
     <clipPath id="venn-a"><circle cx="320" cy="222" r="170"/></clipPath>
     <clipPath id="venn-b"><circle cx="235" cy="369" r="170"/></clipPath>
+    <clipPath id="venn-c"><circle cx="405" cy="369" r="170"/></clipPath>
   </defs>
 
   <g class="venn__sets">
-    <circle cx="320" cy="222" r="170"/>
-    <circle cx="235" cy="369" r="170"/>
-    <circle cx="405" cy="369" r="170"/>
+    <g class="vx vx--set" id="vx-a" tabindex="0" role="img" aria-label="Durable execution: accepted work survives restarts and lost replies"><circle cx="320" cy="222" r="170"/></g>
+    <g class="vx vx--set" id="vx-b" tabindex="0" role="img" aria-label="Goal orchestration: the model proposes, code checks the plan before it acts"><circle cx="235" cy="369" r="170"/></g>
+    <g class="vx vx--set" id="vx-c" tabindex="0" role="img" aria-label="Real-time interaction: every client follows one live, resumable conversation"><circle cx="405" cy="369" r="170"/></g>
   </g>
+  <g class="vx" id="vx-ab" tabindex="0" role="img" aria-label="Durable and goal-driven, but not live: workflows"><g clip-path="url(#venn-a)"><g clip-path="url(#venn-b)"><rect class="vx__hit" width="640" height="600"/></g></g></g>
+  <g class="vx" id="vx-ac" tabindex="0" role="img" aria-label="Durable and live, but no goals: sessions"><g clip-path="url(#venn-a)"><g clip-path="url(#venn-c)"><rect class="vx__hit" width="640" height="600"/></g></g></g>
+  <g class="vx" id="vx-bc" tabindex="0" role="img" aria-label="Goal-driven and live, but not durable: chat agents"><g clip-path="url(#venn-b)"><g clip-path="url(#venn-c)"><rect class="vx__hit" width="640" height="600"/></g></g></g>
   <g clip-path="url(#venn-a)">
     <g clip-path="url(#venn-b)">
       <circle class="venn__focal" cx="405" cy="369" r="170"/>
     </g>
   </g>
+  <g class="vx" id="vx-f" tabindex="0" role="img" aria-label="Robotelos: all three together in one open platform"><g clip-path="url(#venn-a)"><g clip-path="url(#venn-b)"><g clip-path="url(#venn-c)"><rect class="vx__hit" width="640" height="600"/></g></g></g></g>
 
   <g class="venn__set-label" text-anchor="middle">
     <text x="320" y="24" class="venn__name">Durable execution</text>
@@ -51,4 +56,11 @@ set labels sit outside the circles, every overlap is named, and only the centre 
     <text x="320" y="318" class="venn__focal-name">Robotelos</text>
     <text x="320" y="336" class="venn__region-sub">all three</text>
   </g>
+  <g class="vtip" id="vt-a"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Durable execution: accepted work survives restarts and lost replies</text></g>
+  <g class="vtip" id="vt-b"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Goal orchestration: the model proposes, code checks the plan first</text></g>
+  <g class="vtip" id="vt-c"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Real-time interaction: every client follows one live conversation</text></g>
+  <g class="vtip" id="vt-ab"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Durable and goal-driven, but not live: workflows nobody can talk to</text></g>
+  <g class="vtip" id="vt-ac"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Durable and live, but no goals: a saved session that pursues nothing</text></g>
+  <g class="vtip" id="vt-bc"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Goals and live, but not durable: lose the process, lose the work</text></g>
+  <g class="vtip" id="vt-f"><rect x="30" y="500" width="580" height="32" rx="9"/><text x="320" y="521">Robotelos: all three together, in one open platform</text></g>
 </svg>

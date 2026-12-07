@@ -81,4 +81,3 @@ Every error has a code (`not_authenticated`, `rate_limited`, `cursor_expired` an
 ## Next steps
 
 - [Specification](/docs/specification/)
-- [Go client guide](/docs/build/go-client/)

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/agentauthoring"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/platform"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 )
 
 func readCall(account, user, capability, input string) engine.Call {

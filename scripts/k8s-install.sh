@@ -17,12 +17,20 @@
 # The control plane and the data planes are two Helm releases of two charts (deploy/helm). A fleet agent
 # dials the control plane's NodePort over TLS; nothing dials into a data plane namespace.
 #
-#   scripts/k8s-install.sh up        build the images, create the clusters, install both charts
+#   scripts/k8s-install.sh up        load the snapshot images, create the clusters, install both charts
 #   scripts/k8s-install.sh verify    check the installation (separation, fleets connected, network)
 #   scripts/k8s-install.sh grant     give both fleets to every account (development: accounts are created at sign-in)
 #   scripts/k8s-install.sh status    pods of both clusters
 #   scripts/k8s-install.sh down      delete both clusters and the local credentials
 #
+# The images are the ones of the release, built locally: run `make release-snapshot` first (it builds the six images
+# ghcr.io/robotelos/<name>:<tag>-<arch> for the tag of `make release-env-print`, IMAGE_TAG_1; the tag follows the commit
+# and the dirty state of the tree). `up` tags each as ghcr.io/robotelos/<name>:<tag>, loads it into the clusters and installs
+# both charts with image.tag=<tag>, so the charts name exactly what a published installation names. Only the UI image is
+# built here, because the release publishes none (the chart's ui.enabled is set true for this installation).
+# ROBOTELOS_VERSION (for example 0.0.0-dev.61+ac78b8b): install the PUBLISHED charts and images of that version from
+# ghcr.io/robotelos instead (no build, no load; the kind nodes pull them). The release publishes no UI image yet, so that
+# installation has no UI. Needs only docker, kind, kubectl, helm, openssl and curl.
 # ROBOTELOS_UI_SOURCE: the repository checkout whose ui/ is built into the UI image (default: this one).
 set -euo pipefail
 
@@ -41,6 +49,7 @@ keycloak_port=8081
 api_port="${ROBOTELOS_API_PORT:-8444}"
 web_api_port="${ROBOTELOS_WEB_API_PORT:-8090}"
 mcp_port="${ROBOTELOS_MCP_PORT:-8791}"
+published="${ROBOTELOS_VERSION:-}"
 ui_source="${ROBOTELOS_UI_SOURCE:-${root}}"
 # The agents the playground offers. Unset, `up` chooses after it has probed the model server: the goal agent concierge
 # with the engine, the mock agent without it.
@@ -54,11 +63,33 @@ say() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok:   $*"; }
 
-build_go() { # name, package -> image name:e2e (the operator module's images, as scripts/k8s-e2e.sh builds them)
-  local name="$1" pkg="$2" out="${root}/operator/.e2e-build"
-  mkdir -p "${out}"
-  (cd "${root}/operator" && CGO_ENABLED=0 GOOS=linux GOARCH="$(go env GOARCH)" go build -trimpath -o "${out}/${name}" "${pkg}")
-  docker build -q --provenance=false --sbom=false -f "${root}/operator/Dockerfile.e2e" --build-arg "BIN=.e2e-build/${name}" -t "${name}:e2e" "${root}/operator" >/dev/null
+registry=ghcr.io/robotelos
+# The six images `make release-snapshot` builds (the UI is built here, below).
+release_images=(robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate)
+
+# The tag of the snapshot images: IMAGE_TAG_1 of `make release-env-print`.
+snapshot_tag() {
+  local tag
+  tag="$(make -s -C "${root}" release-env-print | sed -n 's/^IMAGE_TAG_1=//p')"
+  [ -n "${tag}" ] || fail "make release-env-print gave no IMAGE_TAG_1"
+  echo "${tag}"
+}
+# The platform of the kind nodes, which is the Docker host's: the suffix of the snapshot images.
+node_arch() {
+  case "$(docker info --format '{{.Architecture}}')" in
+    x86_64|amd64) echo amd64;;
+    aarch64|arm64) echo arm64;;
+    *) fail "the Docker host's architecture is neither amd64 nor arm64";;
+  esac
+}
+# Gives each snapshot image its suffix-free tag, the one the charts name. Fails clearly when one is missing.
+tag_snapshot_images() { # tag, arch
+  local img
+  for img in "${release_images[@]}"; do
+    docker image inspect "${registry}/${img}:$1-$2" >/dev/null 2>&1 \
+      || fail "the image ${registry}/${img}:$1-$2 is missing: run \`make release-snapshot\` (re-run it after a commit or an edit: the tag follows commit and dirty state)"
+    docker tag "${registry}/${img}:$1-$2" "${registry}/${img}:$1"
+  done
 }
 
 create_cluster() { # name, extra port mappings yaml
@@ -192,16 +223,26 @@ psql_owner() { kubectl --context "${ctx_nonprod}" -n "${control_ns}" exec robote
 
 case "${1:-}" in
 up)
-  need docker; need kind; need kubectl; need helm; need go; need openssl; need curl
+  need docker; need kind; need kubectl; need helm; need openssl; need curl
+  [ -n "${published}" ] || { need go; need make; }
   previous="$(kubectl config current-context 2>/dev/null || true)"
   trap 'if [ -n "${previous}" ]; then kubectl config use-context "${previous}" >/dev/null 2>&1 || true; fi' EXIT
 
   say "images"
-  docker build -q --provenance=false --sbom=false -f "${root}/deploy/runtime/Dockerfile" -t robotelos-runtime:dev "${root}" >/dev/null
-  build_go robotelos-runtime-operator ./cmd/runtime-operator
-  build_go robotelos-fleet-agent ./cmd/fleet-agent
+  if [ -n "${published}" ]; then
+    echo "published version ${published}: the charts and images come from ghcr.io/robotelos (no local build, no UI: the release publishes no UI image yet)"
+    chart_control="oci://${registry}/charts/robotelos-control"; chart_data="oci://${registry}/charts/robotelos-data"
+    chart_version=(--version "${published}"); image_args=(); ui_on=false; ui_deploy=""; owned_images=()
+  else
+    tag="$(snapshot_tag)"; arch="$(node_arch)"
+    echo "snapshot tag ${tag}, nodes ${arch}"
+    tag_snapshot_images "${tag}" "${arch}"
+    chart_control="${root}/deploy/helm/robotelos-control"; chart_data="${root}/deploy/helm/robotelos-data"
+    chart_version=(); image_args=(--set-string "image.tag=${tag}" --set ui.enabled=true); ui_on=true; ui_deploy="deploy/robotelos-ui"
+  fi
   # Keycloak and PostgreSQL are pulled by the cluster itself: kind cannot import a multi-platform image from a
-  # containerd image store, and only the images built here need loading.
+  # containerd image store, and only the images the release builds and the UI image need loading.
+  if [ "${ui_on}" = true ]; then owned_images=(); for img in "${release_images[@]}"; do owned_images+=("${registry}/${img}:${tag}"); done; fi
 
   say "clusters"
   create_cluster "${nonprod}" "      - {containerPort: 30000, hostPort: ${ui_port}, listenAddress: \"127.0.0.1\"}
@@ -227,12 +268,16 @@ up)
     [ -n "${playground_agents}" ] || playground_agents='[{"id":"mock","name":"Mock agent"}]'
   fi
 
+  if [ "${ui_on}" = true ]; then
   say "UI image"
   # The UI is built from what is committed in ui_source, so that no local node_modules or build output enters the image.
   ui_ctx="$(mktemp -d)"; git -C "${ui_source}" archive HEAD | tar -x -C "${ui_ctx}"
-  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t robotelos-ui:dev "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
-  kind load docker-image robotelos-runtime:dev robotelos-ui:dev robotelos-runtime-operator:e2e robotelos-fleet-agent:e2e --name "${nonprod}" >/dev/null
-  kind load docker-image robotelos-runtime:dev robotelos-runtime-operator:e2e robotelos-fleet-agent:e2e --name "${prod}" >/dev/null
+  # Named as the chart names it: the release publishes no UI image, and the chart renders one only with ui.enabled.
+  ui_image="${registry}/robotelos-ui:${tag}"
+  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t "${ui_image}" "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
+  kind load docker-image "${owned_images[@]}" "${ui_image}" --name "${nonprod}" >/dev/null
+  kind load docker-image "${owned_images[@]}" --name "${prod}" >/dev/null
+  fi
   kubectl config use-context "${ctx_nonprod}" >/dev/null
 
   say "Grafana (${ctx_nonprod}, namespace ${obs_ns}; the first run pulls a large image)"
@@ -268,8 +313,9 @@ up)
   # Continuous profiling, of the nonprod installation only: in each profiled pod an alloy sidecar sends the profiles to the
   # Pyroscope in the Grafana pod. The node pulls the sidecar's image, as it does Grafana's.
   profiling=(--set profiling.enabled=true --set "profiling.pyroscopeURL=http://robotelos-pyroscope.${obs_ns}.svc:4040")
-  helm upgrade --install robotelos-control "${root}/deploy/helm/robotelos-control" --kube-context "${ctx_nonprod}" \
+  helm upgrade --install robotelos-control "${chart_control}" ${chart_version[@]+"${chart_version[@]}"} --kube-context "${ctx_nonprod}" \
     --namespace "${control_ns}" --create-namespace --wait --timeout 8m "${telemetry[@]}" "${profiling[@]}" \
+    ${image_args[@]+"${image_args[@]}"} \
     --set "fleetEndpoint.hosts={${endpoint_host}}" \
     --set "mcp.publicURL=https://127.0.0.1:${mcp_port}" \
     --set "ui.protocolURL=http://robotelos-gateway.${data_ns}.svc:8787" \
@@ -316,14 +362,16 @@ up)
         gateway+=(--set gateway.releasedAgents.environment=dev)
       fi
     fi
-    helm upgrade --install robotelos-data "${root}/deploy/helm/robotelos-data" --kube-context "${ctx}" \
-      --namespace "${data_ns}" --wait --timeout 8m \
+    helm upgrade --install robotelos-data "${chart_data}" ${chart_version[@]+"${chart_version[@]}"} --kube-context "${ctx}" \
+      --namespace "${data_ns}" --wait --timeout 8m ${image_args[@]+"${image_args[@]}"} \
       --set "controlPlane.address=${endpoint_host}:30443" --set "fleet=${fleet}" "${release_store[@]}" ${gateway[@]+"${gateway[@]}"}
   done
   # An image can change under the same tag between runs.
-  kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout restart deploy/robotelos-controlplane deploy/robotelos-ui deploy/robotelos-mcp >/dev/null
+  kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout restart deploy/robotelos-controlplane deploy/robotelos-mcp ${ui_deploy} >/dev/null
   kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-controlplane --timeout=180s
-  kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-ui --timeout=120s
+  if [ "${ui_on}" = true ]; then
+    kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-ui --timeout=120s
+  fi
   kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-mcp --timeout=120s
   kubectl --context "${ctx_nonprod}" -n "${data_ns}" rollout restart deploy/robotelos-gateway >/dev/null
   kubectl --context "${ctx_nonprod}" -n "${data_ns}" rollout status deploy/robotelos-gateway --timeout=180s
@@ -337,7 +385,11 @@ up)
     kubectl --context "${ctx}" -n "${data_ns}" rollout status deploy/robotelos-fleet-agent --timeout=180s
   done
   say "ready"
-  echo "UI:       http://127.0.0.1:${ui_port}   (sign in as admin@robotelos.ai, password RobotelosLocal-Admin1!; development users only)"
+  if [ "${ui_on}" = true ]; then
+    echo "UI:       http://127.0.0.1:${ui_port}   (sign in as admin@robotelos.ai, password RobotelosLocal-Admin1!; development users only)"
+  else
+    echo "UI:       none (the release publishes no UI image yet); the Control API is on 127.0.0.1:${api_port}, the MCP server on ${mcp_port}"
+  fi
   echo "Grafana:  http://127.0.0.1:${grafana_port}   (user admin; the password is in ${state}/grafana-admin.credential)"
   if [ "${sso_on}" = true ]; then
     echo "          or the button Keycloak on its login page (admin@robotelos.ai becomes Grafana Admin, any other account Viewer); the secret is lost when Keycloak's pod restarts: run up again"
@@ -379,7 +431,7 @@ verify)
     pass "${ctx}: operator and fleet agent are available"
   done
   kubectl --context "${ctx_nonprod}" -n "${control_ns}" wait --for=condition=Available deploy --all --timeout=60s >/dev/null || fail "a control plane deployment is not available"
-  pass "control plane, UI and Keycloak are available"
+  if kubectl --context "${ctx_nonprod}" -n "${control_ns}" get deploy robotelos-ui >/dev/null 2>&1; then pass "control plane, UI and Keycloak are available"; else pass "control plane and Keycloak are available (no UI is installed)"; fi
 
   say "both fleets publish releases into a data database"
   for ctx in "${ctx_nonprod}" "${ctx_prod}"; do

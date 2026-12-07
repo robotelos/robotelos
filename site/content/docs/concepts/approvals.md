@@ -55,7 +55,7 @@ With the mock agent, send a message that starts with `run `:
 run ls -la
 ```
 
-The agent creates an approval obligation. Answer it from a client. The [Go client guide](/docs/build/go-client/) shows the calls.
+The agent creates an approval obligation. Answer it in the console, or from any client that speaks the [protocol](/docs/reference/protocol/).
 
 ## Next steps
 

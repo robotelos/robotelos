@@ -23,7 +23,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiaccess"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 )
 
 // Services are the Control API services a server offers. A nil service is not

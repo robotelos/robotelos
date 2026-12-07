@@ -17,10 +17,10 @@ import (
 	"github.com/spf13/pflag"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/e2ecli"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
-	"github.com/robotelos/robotelos/runtime/internal/personas"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2ecli"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/personas"
 )
 
 // exitError ends the command with a given exit status. A non-empty Msg is printed after "robotelos: ".
@@ -60,7 +60,7 @@ const (
 	testControlsUsage = "robotelos test controls PATH [--profile live|scripted] [--control NAME ...]"
 )
 
-func addTestCommands(root *cobra.Command, getenv func(string) string) {
+func addTestCommands(root *cobra.Command, getenv func(string) string, explicit *string, d deps) {
 	group := commandPath(root, "test")
 	group.Short = "Run and evaluate scenario tests"
 
@@ -111,7 +111,11 @@ func addTestCommands(root *cobra.Command, getenv func(string) string) {
 				return pflag.NormalizedName(name)
 			})
 		}
-		action := spec.setup(cmd.Flags(), e2ecli.Config{Name: "robotelos " + path, Codes: e2ecli.TestCodes, VerifyTarget: true})
+		cfg := e2ecli.Config{Name: "robotelos " + path, Codes: e2ecli.TestCodes, VerifyTarget: true}
+		if path == "test run" {
+			cfg.AccountPersonas = accountPersonaLister(getenv, explicit, d) // resume plays the snapshot of the job and needs no login
+		}
+		action := spec.setup(cmd.Flags(), cfg)
 		bindTestCommand(cmd, path, getenv, func(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			if code := action(ctx, args, stdout, stderr); code != 0 {
 				return &exitError{Code: code}

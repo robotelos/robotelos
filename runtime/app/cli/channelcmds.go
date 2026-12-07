@@ -110,7 +110,7 @@ func buildChannelCreate(cmd *cobra.Command) argumentBuilder[platformInvocation] 
 	output := commandOutput(cmd, "channel create <account-id> --spec-file channel.json [-o text|json]", 1)
 	{
 		f := cmd.Flags()
-		f.StringVar(&file, "spec-file", "", "JSON object matching ChannelSpec")
+		f.StringVar(&file, "spec-file", "", "JSON ChannelSpec: channelKey, displayName, description, sortOrder, enabled (proto names such as display_name also work; unknown keys are refused; omitted enabled means false)")
 	}
 	return func(pos []string) (platformInvocation, error) {
 		format, err := output()
@@ -121,7 +121,7 @@ func buildChannelCreate(cmd *cobra.Command) argumentBuilder[platformInvocation] 
 			return nil, errors.New("--spec-file is required")
 		}
 		var spec controlplanev1.ChannelSpec
-		if err := readJSONFile(file, &spec); err != nil {
+		if err := readProtoJSONFile(file, &spec); err != nil {
 			return nil, err
 		}
 		return func(ctx context.Context, c platformClients, w io.Writer) error {
@@ -140,7 +140,7 @@ func buildChannelUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] 
 	output := commandOutput(cmd, "channel update <account-id> <channel-id> --spec-file change.json [--expected-version N|--force] [-o text|json]", 2)
 	{
 		f := cmd.Flags()
-		f.StringVar(&file, "spec-file", "", "complete JSON ChannelChange: displayName, description, sortOrder, enabled")
+		f.StringVar(&file, "spec-file", "", "complete JSON ChannelChange: displayName, description, sortOrder, enabled; it replaces the whole spec, so an omitted enabled means false (proto names also work; unknown keys are refused)")
 		lock.register(f)
 	}
 	return func(pos []string) (platformInvocation, error) {
@@ -155,7 +155,7 @@ func buildChannelUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] 
 			return nil, err
 		}
 		var spec controlplanev1.ChannelChange
-		if err := readJSONFile(file, &spec); err != nil {
+		if err := readProtoJSONFile(file, &spec); err != nil {
 			return nil, err
 		}
 		return func(ctx context.Context, c platformClients, w io.Writer) error {

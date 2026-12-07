@@ -19,8 +19,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-const migrationsDir = "../../../../db/migrations" // three levels below runtime/, four below the root
-
 // oidcStub answers the discovery document, which is all the accounts role needs at start.
 func oidcStub(t *testing.T) string {
 	t.Helper()
@@ -73,7 +71,7 @@ func start(t *testing.T, env map[string]string) (stop func() error) {
 
 // The accounts role serves the Control API behind the browser login and removes expired sessions.
 func TestAccountsRoleServesTheControlAPIAndCleansExpiredSessions(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
 	insert(t, admin, "gone", "now() - interval '1 hour'")
 	insert(t, admin, "kept", "now() + interval '1 hour'")
@@ -129,7 +127,7 @@ func sessions(t *testing.T, db *sql.DB) string {
 
 // The executions role with a database serves liveness and the Runtime gRPC API.
 func TestExecutionsRoleServesTheRuntimeAPIOnPostgreSQL(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	httpAddr, grpcAddr := freeAddr(t), freeAddr(t)
 	stop := start(t, map[string]string{
 		"ROBOTELOS_HTTP_ADDR": httpAddr, "ROBOTELOS_RUNTIME_GRPC_ADDR": grpcAddr, "ROBOTELOS_DATABASE_URL": sd.App,
@@ -143,7 +141,7 @@ func TestExecutionsRoleServesTheRuntimeAPIOnPostgreSQL(t *testing.T) {
 
 // Both roles in one process, each with its own address and database role, stop together.
 func TestControlPlaneRunsBothRolesTogether(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	web, exec, grpcAddr := freeAddr(t), freeAddr(t), freeAddr(t)
 	env := webEnv(t, "accounts,executions", web, sd.App)
 	env["ROBOTELOS_HTTP_ADDR"], env["ROBOTELOS_RUNTIME_GRPC_ADDR"], env["ROBOTELOS_DATABASE_URL"] = exec, grpcAddr, sd.App
@@ -217,7 +215,7 @@ func TestAccountsRoleRefusesAnUnmigratedDatabase(t *testing.T) {
 
 // The executions role fails, and says why, when its gRPC address is taken or its database is not there.
 func TestExecutionsRoleReportsWhatItCannotOpen(t *testing.T) {
-	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), migrationsDir)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

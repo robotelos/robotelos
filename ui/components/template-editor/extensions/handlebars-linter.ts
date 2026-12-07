@@ -23,7 +23,7 @@ export function handlebarsLinter(variables: TemplateVariable[]): Extension {
       if (!variableNames.has(variable)) {
         // Find all occurrences of this undefined variable
         const regex = new RegExp(
-          `\\{\\{[#/]?\\s*${variable.replace(/\./g, '\\.')}`,
+          `\\{\\{[#/]?\\s*${variable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
           'g',
         );
         let match;

@@ -71,14 +71,14 @@ PowerShell:
 
 ```powershell
 New-Item -ItemType Directory first-scenario | Out-Null
-Copy-Item runtime/internal/e2e/testdata/specs/chat-greeting.json first-scenario/
+Copy-Item runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json first-scenario/
 ```
 
 bash:
 
 ```bash
 mkdir first-scenario
-cp runtime/internal/e2e/testdata/specs/chat-greeting.json first-scenario/
+cp runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json first-scenario/
 ```
 
 The spec says hello and expects one or two replies, no work started, and no internal id in the reply. [Write a scenario](/docs/test/write-a-scenario/) explains every field.

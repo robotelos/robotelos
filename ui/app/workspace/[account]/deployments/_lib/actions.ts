@@ -11,7 +11,7 @@ import { num, type ApiRollout } from "./types";
 
 export type Permissions = { role: string; permissions: string[] } | null;
 
-export type ActionId = "advance" | "complete" | "pause" | "resume" | "makeStable" | "abort" | "rollback";
+export type ActionId = "advance" | "complete" | "pause" | "resume" | "makeStable" | "abort" | "rollback" | "stop";
 
 export type Action = {
   id: ActionId;
@@ -59,6 +59,13 @@ export function actionsFor(r: ApiRollout, env: Env, perms: Permissions, ctx: { a
   };
   const replaces = (needsApproval: boolean) => (needsApproval && waiting ? ` ${t("It replaces the promotion {id} that is waiting.", { id: waiting })}` : "");
   const out: Action[] = [];
+  // Stopping serving is the last resort in every active state, so it comes last; it ends a candidate with the stable release.
+  const stop = () => make({
+    id: "stop", label: t("Stop serving"), confirm: true, danger: false, approval: false,
+    effect: t("{env} stops serving this agent: new conversations are refused. Nothing is served until a version is applied again. Conversations that already started keep their release.", { env: environment }),
+    request: { method: "POST", path: `${base}/rollout:revoke`, body: { expectedGeneration: generation } },
+    needs: ["deployments.manage"],
+  });
 
   if (plan.kind === "none") {
     if (r.status.previousVersion > 0) {
@@ -69,6 +76,7 @@ export function actionsFor(r: ApiRollout, env: Env, perms: Permissions, ctx: { a
         needs: gated ? ["agents.deploy", "deployments.manage"] : ["agents.deploy"],
       }));
     }
+    out.push(stop());
     return out;
   }
 
@@ -128,6 +136,7 @@ export function actionsFor(r: ApiRollout, env: Env, perms: Permissions, ctx: { a
     effect: t("v{c} stops serving new conversations and v{s} serves all of them. Conversations that already started keep their release.", { c: candidate, s: stable }),
     request: apply({ version: stable, paused: false }),
   }));
+  out.push(stop());
   return out;
 }
 

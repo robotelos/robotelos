@@ -439,7 +439,7 @@ func TestConcurrentDeployRollbackAndRevokeOnOneGenerationLetOneWin(t *testing.T)
 		case "rollback":
 			_, errs[i] = a.deploys.RollbackDeployment(ctx, &controlplanev1.RollbackDeploymentRequest{AccountId: account, AgentId: agent.ID, Environment: "dev", ExpectedGeneration: 2})
 		case "revoke":
-			_, errs[i] = a.deploys.RevokeDeployment(ctx, &controlplanev1.RevokeDeploymentRequest{AccountId: account, AgentId: agent.ID, Environment: "dev", ExpectedGeneration: 2})
+			_, errs[i] = a.rollouts.RevokeAgentRollout(ctx, &controlplanev1.RevokeAgentRolloutRequest{AccountId: account, AgentId: agent.ID, Environment: "dev", ExpectedGeneration: ptr(int64(2))})
 		}
 	}, `SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))`, agent.ID, a.tn.Account.EnvironmentID("dev"))
 

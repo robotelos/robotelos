@@ -36,16 +36,6 @@
           <p><a href="{{ "docs/reference/cli/" | relURL }}">CLI reference →</a></p>
         </article>
         <article class="solution-caps__item">
-          <h3>Go client SDK {{ partial "marketing/maturity.html" "go-sdks" }}</h3>
-          <p>Connect over SSE, WebSocket or gRPC, follow a conversation, answer approvals, and retry safely with the same command id.</p>
-          <p><a href="{{ "docs/build/go-client/" | relURL }}">Go client guide →</a></p>
-        </article>
-        <article class="solution-caps__item">
-          <h3>Go server SDK {{ partial "marketing/maturity.html" "go-sdks" }}</h3>
-          <p>Serve your own agent next to the built-in one, over every transport, with approvals handled by the protocol.</p>
-          <p><a href="{{ "docs/build/write-an-agent/" | relURL }}">Write an agent →</a></p>
-        </article>
-        <article class="solution-caps__item">
           <h3>MCP server {{ partial "marketing/maturity.html" "mcp-server" }}</h3>
           <p>Manage agents from an MCP-capable IDE or assistant through the same authorized Control API.</p>
           <p><a href="{{ "product/mcp/" | relURL }}">MCP →</a></p>
@@ -64,10 +54,15 @@
       <p class="section-kicker">Examples, reference and guides</p>
       <h2>Go deeper when you are ready</h2>
       <div class="pillars">
-        <a class="pillar" href="{{ "docs/build/examples/" | relURL }}">
-          <h3>Examples</h3>
-          <p>Complete programs: a client SDK round trip, a server SDK agent, and every CLI command.</p>
-          <span class="pillar__more">Examples →</span>
+        <a class="pillar" href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">
+          <h3>Create your first agent</h3>
+          <p>In the web console, with the robotelos command, or by asking Claude through the MCP server.</p>
+          <span class="pillar__more">Create an agent →</span>
+        </a>
+        <a class="pillar" href="{{ "tour/#tour-console" | relURL }}">
+          <h3>Console tour</h3>
+          <p>Click through the console from an empty project to a healthy rollout. Nothing to install.</p>
+          <span class="pillar__more">Take the tour →</span>
         </a>
         <a class="pillar" href="{{ "docs/specification/" | relURL }}">
           <h3>API and protocol reference</h3>
@@ -83,8 +78,7 @@
       <h2 id="docs-path">A path through the documentation</h2>
       <ol class="docs-path">
         <li><a href="{{ "docs/getting-started/quickstart/" | relURL }}">Quickstart</a>: run <code>robotelos dev up</code> and chat with the mock agent</li>
-        <li><a href="{{ "docs/build/examples/client-sdk/" | relURL }}">Client SDK example</a>: your first program, including an approval</li>
-        <li><a href="{{ "docs/build/examples/server-sdk/" | relURL }}">Server SDK example</a>: serve your own agent</li>
+        <li><a href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent</a>: in the console, on the command line or through Claude</li>
         <li><a href="{{ "docs/concepts/execution-model/" | relURL }}">Execution model</a>: what survives a restart, and what is not guaranteed</li>
         <li><a href="{{ "docs/operate/ship-an-agent/" | relURL }}">Ship an agent</a>: from a draft to production with declarative files</li>
       </ol>

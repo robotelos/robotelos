@@ -26,32 +26,22 @@ There is a second, quieter failure. A "yes" is a sentence, and a sentence means 
 
 ## A wait is a row
 
-When a step needs approval, the engine writes a row to `robotelos_engine_waits` with its kind (`APPROVAL`, or `INPUT` for a question), its status, an expiry and the step it belongs to. Nothing sleeps. The status moves through `OPEN` to `RESOLVED`, `EXPIRED`, `CANCELLED` or `SUPERSEDED`. A default approval lapses after 30 minutes. A conversation has at most one open approval at a time, which the schema enforces with a unique index:
+When a step needs approval, the engine writes a row to its waits table with its kind (`APPROVAL`, or `INPUT` for a question), its status, an expiry and the step it belongs to. Nothing sleeps. The status moves through `OPEN` to `RESOLVED`, `EXPIRED`, `CANCELLED` or `SUPERSEDED`. An approval lapses after a time the operator sets, 30 minutes by default. Each approval point of a run can have at most one open approval, which the database enforces with a unique index. Read it line by line: it is one index over the run and the approval point in its plan, and it applies only to rows that are open approvals. A second open approval for the same point of the same run cannot be inserted. Two different goals in one conversation are two runs, so each can wait for its own yes at the same time.
 
 ```sql
 CREATE UNIQUE INDEX robotelos_engine_waits_one_open_approval
-    ON robotelos_engine_waits (conversation_id) WHERE status = 'OPEN' AND kind = 'APPROVAL';
+    ON robotelos_engine_waits (run_id, node_key) WHERE status = 'OPEN' AND kind = 'APPROVAL';
 ```
 
 When a worker has nothing left to do, it releases the run and sets `wake_at` to the earliest open expiry. If nothing else arrives, a worker picks the run up when the approval lapses, so expiry is handled as work and not forgotten. The wait id is derived from the run, the node and a counter, so asking again is a new row and the old one stays as history.
 
 ## A yes is bound to a fingerprint
 
-An approval carries a fingerprint: the identity of the step, which is its key, its capability, the capability's version and a hash of its exact input, and nothing of the plan around it. The migration's own comment says it plainly: a yes for another fingerprint is no yes.
-
-```go
-// ApprovalFingerprint names what an approval is for: this step, with this input, against this version
-// of the capability. An approval given for one fingerprint is no approval for another, so a step that
-// changed after the person said yes is asked again, and a step that did not change is not, whatever
-// else in the plan was revised.
-func ApprovalFingerprint(p Plan, s Step) string {
-	return "sha256:" + StepIdentity(p, s)
-}
-```
+An approval carries a fingerprint. It is a hash of the identity of the step: the step's key, its capability, the capability's version and a hash of its exact input, and nothing of the plan around it. The rule is simple: an approval given for one fingerprint is no approval for another. A step that changed after the person said yes is asked again, and a step that did not change is not, whatever else in the plan was revised.
 
 Take the taxi. If the quoted fare is part of the step's input, then when the quote moves from 18 to 22 the step has a new fingerprint, and the old approval no longer speaks for it. The engine closes it and asks again in a new row, so your tap on the old card counts for nothing and the booking stays on hold. If someone only revises a different part of the plan, the step is the same step, and you are not asked a second time. The same identity names the operation in the ledger, so a step that was already sent is not sent again.
 
-At the protocol level, the obligation your client shows carries an id, a version, an expiry and a digest of the capability id, the contract version and the effective arguments. The server checks that the sender may answer, that the obligation is open with the expected version, that it has not expired and that the digest matches. A late or duplicate answer is `STALE`, and an answer after expiry is `REJECTED`. Buttons carry only the obligation id and the choice, never the digest.
+There are two layers, and they check the same idea at different places. Inside the engine, the *fingerprint* above binds the yes to a step. At the conversation protocol, which your app or phone speaks, the question you see is an *obligation*: something a participant must answer, here an approval. It carries an id, a version, an expiry and a *digest* of the capability, its contract version and the exact arguments. The engine's fingerprint decides whether the step may run. The protocol's digest decides whether your tap was about what you were shown. The server checks that the sender may answer, that the obligation is open with the expected version, that it has not expired and that the digest matches. A late or duplicate answer is `STALE`, and an answer after expiry is `REJECTED`. An answer command can carry the digest of what the client showed. A button in a rendered card carries only the obligation id and the choice, so for a button the version check does the protecting.
 
 ## The engine decides what a yes means
 
@@ -59,11 +49,11 @@ Your tap is not an action. The application records it as a command, `APPROVE` or
 
 - A late yes cannot undo a no.
 - A yes for something else sends nothing.
-- When two goals in one conversation each wait for a yes, a bare "yes" approves neither. The caller gets `ErrAmbiguous` and asks which.
+- When two goals in one conversation each wait for a yes, a bare "yes" approves neither. The engine reports the answer as ambiguous, and the application asks which one you mean.
 - A yes that was already used keeps its row in force, because asking again would send the step a second time.
 - Each question is itself an operation under its own key, so it is sent once, even if the worker that asked it is replaced.
 
-The behavior tree puts an `Await` node in front of every step that needs approval. Its outcome is simple: asked and unanswered is running, yes is success, and no, lapse or "no longer fits" is failure, which stops the run with a code such as `approval_declined` or `approval_expired`. Nothing after the wait starts until the engine has seen the yes.
+The behavior tree puts a waiting point in front of every step that needs approval. Its outcome is simple: asked and unanswered is running, yes is success, and no, lapse or "no longer fits" is failure, which stops the run with a code such as `approval_declined` or `approval_expired`. Nothing after the wait starts until the engine has seen the yes.
 
 ## What this does not do
 
