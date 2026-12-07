@@ -7,11 +7,12 @@ package usagestore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
@@ -308,7 +309,9 @@ func TestTheVoiceRoleCanOnlyInsertForTheBoundAccountAndReadsNothing(t *testing.T
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, voice_seconds)
 		VALUES ('x', 'acct_2', now(), 'robotelos', 'voice-call', 'live', 'ok', 60)`)
-	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+	// SQLSTATE 42501 is the refusal of row level security, whatever language the server speaks.
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
 		t.Fatalf("a row for an account the session is not bound to: %v, want a row level security refusal", err)
 	}
 }
