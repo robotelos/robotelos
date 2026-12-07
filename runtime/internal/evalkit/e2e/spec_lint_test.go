@@ -45,20 +45,25 @@ var knownDebt = map[string]bool{
 
 func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 	root := repo.Path(t)
-	dirs := []string{
-		"runtime/internal/evalkit/e2e/testdata/specs",
-		"runtime/internal/evalkit/e2e/testdata/edge",
-		"runtime/internal/evalkit/e2e/testdata/portfolio",
-		"runtime/internal/evalkit/e2e/testdata/authoring",
-		"runtime/internal/evalkit/e2e/testdata/live-invalid-input",
-		"runtime/internal/evalkit/e2e/testdata/model-user",
-		"runtime/internal/scenarios/testdata/specs",
-		"voice/scripts/chain-specs",
-		"voice/scripts/chain-specs-voice",
+	// dirs maps each spec directory to the least number of specs that must decode from it, so a listed
+	// directory that is renamed, emptied or not walked fails the test instead of passing silently.
+	dirs := map[string]int{
+		"runtime/internal/evalkit/e2e/testdata/specs":              1,
+		"runtime/internal/evalkit/e2e/testdata/edge":               1,
+		"runtime/internal/evalkit/e2e/testdata/portfolio":          1,
+		"runtime/internal/evalkit/e2e/testdata/authoring":          1,
+		"runtime/internal/evalkit/e2e/testdata/live-invalid-input": 1,
+		"runtime/internal/evalkit/e2e/testdata/model-user":         1,
+		"runtime/internal/scenarios/testdata/specs":                1,
+		"voice/scripts/chain-specs":                                1,
+		"voice/scripts/chain-specs-voice":                          1,
+		// barge-in specs; verdicts per BARGE_IN are checked by voice/scripts/chain-e2e.sh, not by the lint.
+		"voice/scripts/chain-specs-bargein": 1,
 	}
 	flagged := map[string]bool{}
 	files := 0
-	for _, dir := range dirs {
+	for dir, minimum := range dirs {
+		decoded := 0
 		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return fmt.Errorf("walk %s: %w", p, err)
@@ -84,6 +89,7 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 				return nil
 			}
 			files++
+			decoded++
 			for _, issue := range evals.Lint(s) {
 				flagged[rel+" "+issue.Profile] = true
 			}
@@ -91,6 +97,9 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("walk %s: %v", dir, err)
+		}
+		if decoded < minimum {
+			t.Errorf("%s: %d specs decoded, want at least %d", dir, decoded, minimum)
 		}
 	}
 	if files == 0 {
