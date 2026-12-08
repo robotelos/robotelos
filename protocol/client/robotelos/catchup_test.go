@@ -507,3 +507,16 @@ func TestNextAfterCloseDoesNotHandOutWhatCatchUpTook(t *testing.T) {
 		t.Fatalf("%+v %v", m, err)
 	}
 }
+
+func TestOpenChoicesNamesTheQuestionMessage(t *testing.T) {
+	env := protocoltest.Start(t)
+	conv, err := env.Connect(alice).Start(env.Context(), "mock", "choice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := question(env.Context(), t, conv)
+	got := conv.OpenChoices()
+	if len(got) != 1 || q.EventID == "" || got[0].QuestionEventID != q.EventID {
+		t.Fatalf("%+v, the question is %q", got, q.EventID)
+	}
+}

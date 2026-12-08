@@ -37,6 +37,10 @@ components:
   - name: releasestore
     paths: [releasestore]
     mayImport: [fleet]
+  # The fleet's secret revocation write and the one secret-reference-to-store-key mapping (plan-secrets-3b.md, D1, D5).
+  # It imports no component: the standard library and pgx only (secretrevoke_test.go checks that, transitively).
+  - name: secretrevoke
+    paths: [secretrevoke]
   - name: otelsetup
     paths: [otelsetup]
   - name: faultkit
@@ -80,7 +84,7 @@ components:
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared]
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
   - name: rt-domain
     paths:
       - runtime/internal/domain
@@ -96,7 +100,7 @@ components:
       - runtime/internal/obs
       - runtime/internal/persistence
       - runtime/internal/platform
-    mayImport: [api, protocol]
+    mayImport: [api, protocol, secretrevoke]
   - name: rt-cli
     paths:
       - runtime/app/cli

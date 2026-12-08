@@ -149,10 +149,16 @@ func (s *grpcService) WaitRevision(ctx context.Context, r *fleetv1.WaitRevisionR
 	return &fleetv1.WaitRevisionResponse{Revision: rev}, nil
 }
 
-func (s *grpcService) GetSnapshot(ctx context.Context, _ *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
+// GetSnapshot answers the fleet's snapshot. An agent that did not say it handles secret revocations gets the snapshot
+// with the revocations removed first and the digest computed over what is left, so its Verify, which knows only items
+// and pools, matches; it never receives a list it would drop, nor a digest it cannot recompute.
+func (s *grpcService) GetSnapshot(ctx context.Context, r *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
 	snap, err := s.c.Snapshot(ctx, identityOf(ctx).ID)
 	if err != nil {
 		return nil, s.fail(ctx, "GetSnapshot", err)
+	}
+	if !r.GetSupportsSecretRevocations() {
+		snap = snap.WithoutSecretRevocations()
 	}
 	return SnapshotToProto(snap), nil
 }
@@ -200,6 +206,43 @@ func (s *grpcService) ReportPools(ctx context.Context, r *fleetv1.ReportPoolsReq
 	return &fleetv1.ReportPoolsResponse{}, nil
 }
 
+// ReportSecrets applies the fleet's whole set of secret reports (plan-secrets-3b.md, step 0d). The fleet is the one the
+// credential names (identityOf), never one from the request, and a report is always sequenced: without an epoch or with
+// a sequence below 1 it is InvalidArgument. A state that is not APPLIED or UNRESOLVED becomes an entry that the
+// validation refuses; a refused entry is logged and skipped, it never fails the call.
+//
+// Secret reports use the agent's one channel: the stream's sequence, or nextUnarySeq with the unary epoch, in the same
+// observation session as its release and pool reports. A unary ReportSecrets with another epoch than a live stream
+// supersedes that stream (joinSession, sequenced.go), as ReportStatus and ReportPools do.
+func (s *grpcService) ReportSecrets(ctx context.Context, r *fleetv1.ReportSecretsRequest) (*fleetv1.ReportSecretsResponse, error) {
+	if r.GetEpoch() == "" || r.GetSeq() < 1 {
+		return nil, status.Error(codes.InvalidArgument, "a secret report needs an epoch and a sequence of 1 or more")
+	}
+	entries := make([]SecretReportEntry, 0, len(r.GetReports()))
+	for _, x := range r.GetReports() {
+		entries = append(entries, SecretReportEntry{
+			Environment: x.GetEnvironment(), SecretRef: x.GetSecretRef(), VersionID: x.GetVersionId(), State: secretStateFromProto(x.GetState()),
+		})
+	}
+	acked, err := s.c.ReportSecretsSeq(ctx, identityOf(ctx).ID, r.GetEpoch(), r.GetSeq(), entries)
+	if err != nil {
+		return nil, s.fail(ctx, "ReportSecrets", err)
+	}
+	return &fleetv1.ReportSecretsResponse{AckedSeq: acked}, nil
+}
+
+// secretStateFromProto maps the wire state; anything but APPLIED or UNRESOLVED is no state, which validation refuses.
+func secretStateFromProto(st fleetv1.SecretRevocationState) string {
+	switch st {
+	case fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_APPLIED:
+		return SecretStateApplied
+	case fleetv1.SecretRevocationState_SECRET_REVOCATION_STATE_UNRESOLVED:
+		return SecretStateUnresolved
+	default:
+		return ""
+	}
+}
+
 // SnapshotToProto converts a snapshot to its wire form.
 func SnapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 	out := &fleetv1.Snapshot{FleetId: s.FleetID, Revision: s.Revision, Digest: s.Digest, ControlEpoch: s.ControlEpoch}
@@ -215,6 +258,11 @@ func SnapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 		out.Pools = append(out.Pools, &fleetv1.Pool{
 			Id: p.ID, Name: p.Name, Generation: p.Generation, Digest: p.Digest, State: p.State,
 			ReplicasMin: int32(p.ReplicasMin), ReplicasMax: int32(p.ReplicasMax), ProfileJson: p.Profile, PlacementJson: p.Placement,
+		})
+	}
+	for _, r := range s.SecretRevocations {
+		out.SecretRevocations = append(out.SecretRevocations, &fleetv1.SecretRevocation{
+			AccountId: r.AccountID, Environment: r.Environment, SecretRef: r.SecretRef, VersionId: r.VersionID,
 		})
 	}
 	return out

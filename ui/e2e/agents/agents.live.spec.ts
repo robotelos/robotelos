@@ -39,6 +39,7 @@ test.beforeEach(async ({ request, baseURL }) => {
 
 const saveBar = "[data-test=agent-unsaved-changes-save]";
 const nameInput = "[data-test=agent-edit-name-input]";
+const descriptionInput = "[data-test=agent-description-input]";
 
 async function setup(request: Parameters<typeof seedPins>[0], baseURL: string) {
   const seeded = await seedPins(request, baseURL, accountId, unique());
@@ -103,29 +104,25 @@ test("a save built on a version the agent has moved past offers to force it, and
   // its draft and not with a change of its description alone (platform.proto, UpdateAgent), so the other save changes both.
   await agents.update(accountId, agent.id, agent.version, name, seeded.pins, { description: "saved by someone else", temperature: 1.2 });
 
-  await page.locator(nameInput).fill(`${name}-mine`);
+  await page.locator(descriptionInput).fill("saved by me");
   await page.locator(saveBar).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  expect((await agents.get(accountId, agent.id)).name).toBe(name); // nothing was stored
+  expect((await agents.get(accountId, agent.id)).description).toBe("saved by someone else"); // nothing was stored
 
   await dialog.getByRole("button", { name: "Force Save" }).click();
   await expect(page.getByText(/Changes saved/i).first()).toBeVisible();
-  expect((await agents.get(accountId, agent.id)).name).toBe(`${name}-mine`);
+  expect((await agents.get(accountId, agent.id)).description).toBe("saved by me");
 });
 
-test("a rename to a name that is taken is refused with the reason and stores nothing", async ({ page, request, baseURL }) => {
+test("the name of an agent cannot be edited on its page", async ({ page, request, baseURL }) => {
   const seeded = await setup(request, baseURL!);
-  const taken = `taken-${unique()}`;
-  await agents.create(accountId, taken, seeded.pins);
   const name = `mine-${unique()}`;
   const agent = await agents.create(accountId, name, seeded.pins);
   await gotoHydrated(page, `${agentsPath}/${agent.id}/settings/general`, nameInput);
 
-  await page.locator(nameInput).fill(taken);
-  await page.locator(saveBar).click();
-  await expect(page.getByText(/already exists/i).first()).toBeVisible();
-  expect((await agents.get(accountId, agent.id)).name).toBe(name);
+  await expect(page.locator(nameInput)).toHaveAttribute("readonly", "");
+  await expect(page.locator(nameInput)).toHaveValue(name);
 });
 
 test("the wizard creates an agent that pins the versions picked, and refuses a taken name", async ({ page, request, baseURL }) => {

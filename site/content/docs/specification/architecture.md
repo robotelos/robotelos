@@ -1,6 +1,6 @@
 ---
 title: "Roles and ownership"
-description: "The roles in MCoP: clients, the server, the agent, the store and the principal, and what each one owns."
+description: "The roles in RoboCoP: clients, the server, the agent, the store and the principal, and what each one owns."
 weight: 2
 ---
 
@@ -8,7 +8,7 @@ This page covers the roles inside the protocol. For the whole platform (control 
 
 ## Roles
 
-**Client.** Any program that speaks MCoP: a Go application, a terminal, a browser or an adapter for another chat system. A client holds one or more **connections**, and each connection follows zero or more conversations. A client acts for a **principal**.
+**Client.** Any program that speaks RoboCoP: a Go application, a terminal, a browser or an adapter for another chat system. A client holds one or more **connections**, and each connection follows zero or more conversations. A client acts for a **principal**.
 
 **Server.** The process that accepts connections, authenticates principals, validates commands, appends events to the journal and delivers frames. In this repository the server is `protocol/server` and runs as the gateway on PostgreSQL or in memory.
 
@@ -41,7 +41,7 @@ The protocol does not change between these shapes. A client written for one work
 
 ## Boundaries
 
-MCoP covers how clients and servers talk and what the journal records. It does not define:
+RoboCoP covers how clients and servers talk and what the journal records. It does not define:
 
 - how an agent reasons or which models it uses;
 - how an agent executes tools internally.

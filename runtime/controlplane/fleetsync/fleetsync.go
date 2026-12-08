@@ -30,6 +30,12 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/reconcile"
 )
 
+// RevocationSnapshotRetention is the age, counted from the revocation's requested_at, after which a revocation leaves a
+// fleet's snapshot, and only if that fleet's own state for it is APPLIED (plan-secrets-3b.md D10, owner decision:
+// retention per fleet). The entry is dropped when both hold: this fleet's state is APPLIED AND requested_at is older than
+// the retention. An entry this fleet has not applied is never dropped, whatever its age.
+const RevocationSnapshotRetention = 30 * 24 * time.Hour
+
 // ErrUnauthenticated means the credential is unknown or revoked.
 var ErrUnauthenticated = errors.New("unauthenticated fleet")
 
@@ -282,9 +288,43 @@ func (c *Coordinator) Snapshot(ctx context.Context, fleetID string) (Snapshot, e
 	if err := prow.Err(); err != nil {
 		return snap, err
 	}
+	if snap.SecretRevocations, err = readSecretRevocations(ctx, tx, fleetID); err != nil {
+		return snap, err
+	}
 	sort.Slice(snap.Items, func(i, j int) bool { return snap.Items[i].Key() < snap.Items[j].Key() })
 	snap.Digest = snap.ComputeDigest()
 	return snap, nil
+}
+
+// readSecretRevocations reads the revocations of the versions this fleet holds (its own grant records), in a stable order,
+// in the snapshot's transaction as the fleet role: row level security shows the fleet only its own grant records and the
+// revocations of the accounts granted to it. An entry is left out only when this fleet reported it APPLIED and it was
+// requested more than RevocationSnapshotRetention ago (the snapshot's now()); an entry this fleet has not applied is never
+// left out. Nil when there is none, so the digest of a fleet without revocations stays that of items and pools.
+func readSecretRevocations(ctx context.Context, tx pgx.Tx, fleetID string) ([]fleet.SecretRevocation, error) {
+	rows, err := tx.Query(ctx, `SELECT r.account_id::text, r.environment, r.secret_ref, r.version_id::text
+		FROM secret_revocations r
+		JOIN secret_versions v ON v.account_id = r.account_id AND v.environment = r.environment
+			AND v.secret_ref = r.secret_ref AND v.version_id = r.version_id AND v.fleet_id = $1
+		LEFT JOIN secret_version_states st ON st.account_id = r.account_id AND st.fleet_id = $1
+			AND st.environment = r.environment AND st.version_id = r.version_id
+		WHERE NOT (COALESCE(st.state, '') = 'APPLIED' AND r.requested_at < now() - make_interval(secs => $2))
+		ORDER BY r.account_id, r.environment COLLATE "C", r.secret_ref COLLATE "C", r.version_id`, fleetID, RevocationSnapshotRetention.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("read secret revocations: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (fleet.SecretRevocation, error) {
+		var r fleet.SecretRevocation
+		err := row.Scan(&r.AccountID, &r.Environment, &r.SecretRef, &r.VersionID)
+		return r, err //nolint:wrapcheck // wrapped below with the operation
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan secret revocations: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // ReportStatus stores a fleet's observations. Each report must concern something this fleet

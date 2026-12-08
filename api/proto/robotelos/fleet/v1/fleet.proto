@@ -33,6 +33,11 @@ service FleetSync {
   rpc ReportPools(ReportPoolsRequest) returns (ReportPoolsResponse) {
     option (google.api.http) = {post: "/v1/fleet/pools" body: "*"};
   }
+  // ReportSecrets reports what the fleet did with the secret revocations it received. It is a kind of its own, like
+  // ReportPools: it never carries or changes release reports. The fleet is the one the credential names.
+  rpc ReportSecrets(ReportSecretsRequest) returns (ReportSecretsResponse) {
+    option (google.api.http) = {post: "/v1/fleet/secrets" body: "*"};
+  }
 }
 
 message WaitRevisionRequest {
@@ -42,7 +47,12 @@ message WaitRevisionRequest {
 message WaitRevisionResponse {
   int64 revision = 1;
 }
-message GetSnapshotRequest {}
+message GetSnapshotRequest {
+  // supports_secret_revocations says the agent handles Snapshot.secret_revocations. Without it the control plane
+  // removes the revocations before it computes the digest, so an agent that knows only items and pools verifies the
+  // snapshot. Over HTTP it is the query parameter supports_secret_revocations=true.
+  bool supports_secret_revocations = 1;
+}
 
 // Item is one compiled release a fleet must serve, or stop serving (state REVOKED).
 message Item {
@@ -126,6 +136,19 @@ message Snapshot {
   // control_epoch is the incarnation of the control plane's desired state. Revisions and generations
   // are comparable only within one epoch; a new epoch is accepted whatever its numbers.
   string control_epoch = 6;
+  // secret_revocations are the secret versions the fleet must stop opening, a grow-only set. They are sent only to an
+  // agent that asked with supports_secret_revocations, and the digest covers them when the list is not empty; an empty
+  // list leaves the digest as it was before the field existed.
+  repeated SecretRevocation secret_revocations = 7;
+}
+
+// SecretRevocation names one revoked secret version. It carries no value and no time.
+message SecretRevocation {
+  string account_id = 1;
+  string environment = 2;
+  // secret_ref is the reference a release uses, secret://<kind>/<id>.
+  string secret_ref = 3;
+  string version_id = 4;
 }
 
 message StatusReport {
@@ -170,6 +193,35 @@ message ReportPoolsRequest {
   int64 seq = 3;
 }
 message ReportPoolsResponse {
+  int64 acked_seq = 1;
+}
+
+// SecretRevocationState is what a fleet did with one revocation it received.
+enum SecretRevocationState {
+  SECRET_REVOCATION_STATE_UNSPECIFIED = 0;
+  // APPLIED: the revocation is written where the fleet's engines read it; the version no longer opens.
+  SECRET_REVOCATION_STATE_APPLIED = 1;
+  // UNRESOLVED: the fleet could not write it (no data database, or the write failed); the version is not known to
+  // be closed.
+  SECRET_REVOCATION_STATE_UNRESOLVED = 2;
+}
+
+// SecretStatus is a fleet-level report on one revocation. It names no account: the control plane matches it against
+// what it delivered to this fleet.
+message SecretStatus {
+  string environment = 1;
+  string secret_ref = 2;
+  string version_id = 3;
+  SecretRevocationState state = 4;
+}
+message ReportSecretsRequest {
+  // reports is the whole set of revocations the fleet reports on.
+  repeated SecretStatus reports = 1;
+  // epoch and seq: see ReportStatusRequest.
+  string epoch = 2;
+  int64 seq = 3;
+}
+message ReportSecretsResponse {
   int64 acked_seq = 1;
 }
 

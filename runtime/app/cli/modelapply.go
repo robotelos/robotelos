@@ -33,6 +33,7 @@ func buildApplyModel(label string, raw []byte) (applier, error) {
 		APIVersion string    `yaml:"apiVersion"`
 		Kind       string    `yaml:"kind"`
 		Metadata   modelMeta `yaml:"metadata"`
+		Status     any       `yaml:"status"` // written by get, ignored by apply
 		Spec       struct {
 			Type            string            `yaml:"type"`
 			Provider        string            `yaml:"provider"`

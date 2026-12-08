@@ -24,7 +24,7 @@ const MaxHold = 60
 // RegistryWithTest is the product's catalog and the capabilities that exist for tests. A deployment
 // uses it only when the operator asks for it (ROBOTELOS_ENGINE_TEST_CAPABILITIES).
 func RegistryWithTest() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), testHold(), testRide(), testWalk())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), restaurantCancel(), testHold(), testRide(), testWalk())
 	if err != nil {
 		panic(err)
 	}

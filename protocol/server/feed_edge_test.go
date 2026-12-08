@@ -1167,3 +1167,68 @@ func TestRemoteEphemeralCallbackDoesNotWaitForJournal(t *testing.T) {
 		r.srv.Close()
 	})
 }
+
+func TestRemovalAndRejoinInOneBatchEndsOnlyTheOldSubscription(t *testing.T) {
+	old := unitSub(t, 10, 64*1024)
+	old.queue = events(10, 10)
+	old.queueBytes = eventSize(old.queue[0])
+	renewed := unitSub(t, 14, 64*1024)
+	other := unitSub(t, 10, 64*1024)
+	other.participant = "par_b"
+	feed := &feed{
+		pos: 10, members: map[string]bool{"par_a": true, "par_b": true},
+		live: map[*subscription]struct{}{old: {}, renewed: {}, other: {}},
+	}
+	batch := events(11, 14)
+	batch[0].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"leave"}`),
+	}
+	batch[2].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"invite"}`),
+	}
+	batch[3].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"join"}`),
+	}
+	feed.distribute(batch, true)
+	if !old.removed || old.isLive() || len(queued(old)) != 0 {
+		t.Fatal("removal in the batch must end the old subscription and clear its queue")
+	}
+	if !renewed.isLive() || renewed.removed {
+		t.Fatal("subscription authorized after the rejoin was removed")
+	}
+	if got := queued(other); len(got) != 4 || got[0] != 11 || got[1] != 12 || got[2] != 13 || got[3] != 14 {
+		t.Fatalf("unaffected subscription got %v, want [11 12 13 14]", got)
+	}
+}
+
+func TestRemovedSubscriptionCannotJoinAgainBeforeDraining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 13, 64*1024)
+		clientConn, serverConn := transport.Pipe()
+		t.Cleanup(func() { _ = clientConn.Close(); _ = serverConn.Close() })
+		sub.se.conn = serverConn
+		sub.se.ctx = t.Context()
+		sub.f = &feed{
+			pos: 13, members: map[string]bool{"par_a": true},
+			live: map[*subscription]struct{}{},
+		}
+		sub.remove()
+		if sub.pull(t.Context()) {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+		raw, err := clientConn.Recv(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushResnapshot {
+			t.Fatalf("got %s, want resnapshot: %v", raw, err)
+		}
+		if sub.isLive() {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+	})
+}

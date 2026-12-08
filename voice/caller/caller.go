@@ -71,6 +71,8 @@ type StartRequest struct {
 	Language           string `json:"language,omitempty"`
 	// Voice is the provider voice the person speaks with; empty: the caller's default.
 	Voice string `json:"voice,omitempty"`
+	// Record asks for the call to be recorded at the simulated caller. It needs Caller.RecordingAllowed, else Start returns ErrRecordingNotAllowed.
+	Record bool `json:"record,omitempty"`
 }
 
 // ErrHungUp is returned by Say on a call that has ended.
@@ -119,9 +121,19 @@ type Caller struct {
 	TalkOverTimeout time.Duration
 	// TimelineTimeout bounds the wait of Call.Timeline for the call to settle; zero selects DefaultTimelineTimeout.
 	TimelineTimeout time.Duration
+	// RecordingAllowed is the process switch for recording (CALLER_RECORDING=on, see ParseRecordingSwitch). A call is recorded only when this
+	// is set and its StartRequest has Record.
+	RecordingAllowed bool
+	// Now is the clock of the recording retention; nil: time.Now.
+	Now func() time.Time
 
 	mu    sync.Mutex
 	calls map[string]*Call
+
+	recMu     sync.Mutex // guards the rest, and is held while a recording is written or removed
+	recRoot   string     // the temporary directory of this process; made on the first recording
+	recs      map[string]*savedRecording
+	recClosed bool
 }
 
 // Call is one call: one simulated person in one room.
@@ -142,6 +154,9 @@ type Call struct {
 	ended    chan struct{} // closed on hang-up
 	sounding bool          // a sound of the person is being played; guarded by mu, as sounds is
 	sounds   []ownSound
+
+	rec       *Recorder // nil: the call is not recorded
+	agentSink bool      // the person hands over the agent's audio
 }
 
 func newID() string {
@@ -155,6 +170,9 @@ func newID() string {
 func (c *Caller) Start(ctx context.Context, r StartRequest) (*Call, error) {
 	if r.ConversationID == "" || r.RobotelosToken == "" {
 		return nil, errors.New("caller: conversation_id and robotelos_token are required")
+	}
+	if r.Record && !c.RecordingAllowed {
+		return nil, ErrRecordingNotAllowed
 	}
 	s, err := c.Gateway.Start(ctx, gateway.StartRequest{
 		ConversationID: r.ConversationID, RobotelosToken: r.RobotelosToken, Language: r.Language,
@@ -171,6 +189,13 @@ func (c *Caller) Start(ctx context.Context, r StartRequest) (*Call, error) {
 		return nil, fmt.Errorf("caller: join the room: %w", err)
 	}
 	call := &Call{ID: newID(), c: c, session: s.ID, person: p, req: r, joined: time.Now(), ended: make(chan struct{})}
+	if r.Record {
+		call.rec = NewRecorder(call.joined, MaxRecording)
+		if sink, ok := p.(AgentAudioSink); ok {
+			sink.SetAgentAudioSink(call.rec.AddAgent)
+			call.agentSink = true
+		}
+	}
 	c.mu.Lock()
 	if c.calls == nil {
 		c.calls = map[string]*Call{}
@@ -199,6 +224,7 @@ func (c *Caller) Close(ctx context.Context) {
 	for _, call := range all {
 		_ = call.Hangup(ctx)
 	}
+	c.closeRecordings()
 }
 
 // Say speaks the text into the room. With listen above zero it then waits up to that long for
@@ -345,6 +371,10 @@ func (k *Call) Hangup(ctx context.Context) error {
 		delete(k.c.calls, k.ID)
 		k.c.mu.Unlock()
 		leaveErr := k.person.Leave()
+		if k.rec != nil {
+			// After Leave the sink has stopped, so the recording is complete.
+			k.c.finishRecording(k, k.timeline(0))
+		}
 		stopErr := k.c.Gateway.Stop(ctx, k.session)
 		err = errors.Join(leaveErr, stopErr)
 	})

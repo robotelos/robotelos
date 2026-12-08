@@ -12,12 +12,16 @@
 // Answers. 200 {"has_credential":true,"version_id":"..."} is the only answer that says has_credential. A grant that is
 // invalid, expired, for another fleet, for another fleet class or too long-lived is 401 with one identical body, so the
 // answer does not say which. 503 when the control plane's keys cannot be read, or the key provider or the database fails
-// before the write. 409 when the version already exists. 422 when the secret reference or id is not storable. 413, 415, 400
+// before the write. 409 when the version already exists or is revoked (one body for both). 422 when the secret reference or id is not storable. 413, 415, 400
 // and 405 for the request's shape. 503 with outcome "unknown" and the version id when the commit's result was not learned.
 //
 // Single use is the insert under the granted version id (fleetsecrets.Store.Put): the first submission wins, the second is
 // 409. There is no spent-grant table. A failed write is not retried with the same grant: the person asks for a new grant,
 // which names a new version id.
+//
+// Revoked versions. A version whose revocation is committed (fleet_secret_revocations) is refused at the write with the same 409
+// and body as a version that exists, so the answer is no oracle for a revocation; the log says "version revoked". The check is
+// best effort, and the reads of the store are the guard.
 //
 // UNKNOWN. When the answer to the commit is lost, the version may or may not be stored. The intake says so (503, "unknown",
 // the version id) and logs UNKNOWN with the version id and the kind of the error. A client that retries with the same grant
@@ -27,7 +31,8 @@
 // exactly-once.
 //
 // Secret reference. A grant's reference is "secret://kind/id". The SecretID of the store is the reference without the
-// "secret://" prefix, "kind/id", and it must be 1 to 255 bytes (fleetsecrets). Longer, or without kind and id, is 422.
+// "secret://" prefix, "kind/id", mapped by secretrevoke.StoreKey (the mapping a revocation uses), and it must be 1 to 255
+// bytes in the reference alphabet without empty or relative segments. Anything else is 422.
 //
 // Fleet class. A fleet serves one class: prod serves environment prod, nonprod serves dev and stg. A grant for an
 // environment outside the fleet's class is refused like any invalid grant.
@@ -56,6 +61,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/secretrevoke"
 )
 
 const (
@@ -67,7 +73,6 @@ const (
 	verifyTimeout = 10 * time.Second
 
 	maxTokenBytes = 8 << 10
-	secretScheme  = "secret://"
 	// ClassProd and ClassNonprod are the fleet classes.
 	ClassProd    = "prod"
 	ClassNonprod = "nonprod"
@@ -96,16 +101,13 @@ func ClassOf(environment string) (string, bool) {
 	return "", false
 }
 
-// SecretID maps a grant's secret reference "secret://kind/id" to the store's SecretID "kind/id". A reference without the
-// scheme, without a kind or an id, or whose id is longer than 255 bytes is ErrInvalidBinding.
+// SecretID maps a grant's secret reference "secret://kind/id" to the store's SecretID "kind/id" with secretrevoke.StoreKey,
+// the one mapping a revocation uses too. A reference StoreKey refuses (no scheme, no kind or id, a path trick, a character
+// outside the reference alphabet, a key longer than 255 bytes) is ErrInvalidBinding and secretrevoke.ErrInvalid.
 func SecretID(ref string) (string, error) {
-	id, ok := strings.CutPrefix(ref, secretScheme)
-	kind, name, found := strings.Cut(id, "/")
-	if !ok || !found || kind == "" || name == "" {
-		return "", fmt.Errorf("%w: the secret reference is not secret://kind/id", fleetsecrets.ErrInvalidBinding)
-	}
-	if len(id) > 255 {
-		return "", fmt.Errorf("%w: the secret id is longer than 255 bytes", fleetsecrets.ErrInvalidBinding)
+	id, err := secretrevoke.StoreKey(ref)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", fleetsecrets.ErrInvalidBinding, err)
 	}
 	return id, nil
 }
@@ -279,6 +281,9 @@ func (h *Handler) answerPut(w http.ResponseWriter, b fleetsecrets.Binding, err e
 	case err == nil:
 		h.log.Info("secret version stored", "event", "stored", "status", http.StatusOK)
 		respond(w, http.StatusOK, fmt.Sprintf(`{"has_credential":true,"version_id":%q}`, b.VersionID))
+	case errors.Is(err, fleetsecrets.ErrRevoked):
+		// The same status and body as a version that exists: the answer is no oracle for a revocation. Only the log differs.
+		h.refuse(w, http.StatusConflict, bodyExists, "version revoked")
 	case errors.Is(err, fleetsecrets.ErrVersionExists):
 		h.refuse(w, http.StatusConflict, bodyExists, "version exists")
 	case errors.Is(err, fleetsecrets.ErrInvalidBinding):
