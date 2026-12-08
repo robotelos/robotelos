@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/authoring"
+	"github.com/robotelos/robotelos/runtime/controlplane/authoring"
 )
 
 // Every RPC of the agent lifecycle services is reachable from the CLI, and the CLI has one way to
@@ -36,7 +37,15 @@ func findPlatformCommand(args []string) (platformCommand, []string, bool) {
 }
 
 func buildPlatformForTest(spec platformCommand, args []string) (platformInvocation, error) { //nolint:unparam // integration tests execute the invocation
+	return buildPlatformForTestIn(spec, args, nil)
+}
+
+// buildPlatformForTestIn is buildPlatformForTest with standard input for `apply -f -`.
+func buildPlatformForTestIn(spec platformCommand, args []string, stdin io.Reader) (platformInvocation, error) {
 	root := &cobra.Command{Use: "robotelos"}
+	if stdin != nil {
+		root.SetIn(stdin)
+	}
 	cmd := commandPath(root, spec.path)
 	build := spec.build(cmd)
 	if err := cmd.ParseFlags(args); err != nil {
@@ -131,7 +140,8 @@ func TestGetKnowsEachKindByOneName(t *testing.T) {
 			t.Errorf("get %s: err = %v, want an unknown kind", kind, err)
 		}
 	}
-	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "promotion", "promotions", "release", "releases", "revisions", "rollout", "rollouts", "usage"}
+	// A kind is also its own plural when it lists: prompt and prompts, model and models, skill and skills, mcp-server and mcp-servers.
+	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "skill", "skills", "usage"}
 	if got := getKinds(); !slices.Equal(got, want) {
 		t.Errorf("get knows %v, want %v", got, want)
 	}

@@ -13,8 +13,8 @@ on:
   pull_request:
     paths:
       - "metering/**"
-      - "runtime/internal/controlplane/usage/**"
-      - "runtime/internal/controlplane/billing/**"
+      - "runtime/controlplane/usage/**"
+      - "runtime/controlplane/billing/**"
       - "deploy/dev/openmeter/**"
       - ".github/workflows/openmeter.yml"
   schedule:
@@ -48,8 +48,8 @@ jobs:
         run: |
           go test -tags=openmeter -count=1 -timeout 20m \
             ./metering/... \
-            ./runtime/internal/controlplane/billing \
-            ./runtime/internal/controlplane/usage/...
+            ./runtime/controlplane/billing \
+            ./runtime/controlplane/usage/...
       - name: Show the logs when a test failed
         if: failure()
         run: docker compose -f deploy/dev/openmeter/docker-compose.yaml logs --no-color --tail 200

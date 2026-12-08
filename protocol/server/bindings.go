@@ -147,7 +147,8 @@ func (s *Server) acknowledge(ctx context.Context, spec AgentSpec, t *store.Turn,
 		return
 	}
 	if err := s.store.Update(ctx, t.ConversationID, func(tx store.Tx) error {
-		return s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, cause)
+		_, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, cause)
+		return cerr
 	}); err != nil {
 		s.log.Warn("could not commit the acknowledgement of a bound answer", "agent", spec.ID, "conversation", t.ConversationID, "error", err)
 	}

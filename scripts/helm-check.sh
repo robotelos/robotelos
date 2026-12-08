@@ -166,6 +166,15 @@ for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: R
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
+has "${gw}" 'ROBOCOP_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
+routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
+for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
+  'name: ROBOCOP_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
+  'clusterIP: None' 'podSelector: \{matchLabels: \{app: robotelos-gateway, robotelos-sse-peer: "true"'; do
+  has "${routed_gw}" "${want}" || fail "two gateways lack their SSE owner route: no ${want}"
+done
+printf '%s' "${routed_gw}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the routed gateway does not render valid Kubernetes"
+pass "two gateway replicas have stable SSE owner addresses"
 has "${gw}" '^kind: Secret' && fail "the data plane chart renders a Secret"
 for name in 'name: robotelos-postgres' 'name: robotelos-keycloak' robotelos-database; do
   has "${gw}" "${name}" && fail "the data plane chart renders ${name}"

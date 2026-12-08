@@ -1,6 +1,6 @@
 # OpenMeter pinned for development and the openmeter-tagged tests (ADR 0041, plan U0.10).
 #   docker compose -f deploy/dev/openmeter/docker-compose.yaml up -d --wait
-#   ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter ./runtime/internal/controlplane/usage/...
+#   ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter ./runtime/controlplane/usage/...
 # Every image is pinned by digest; the digests are those of the upstream release line read on 2026-12-04 (revision
 # f1bb3f1a23304851d8f9ef28ec802f8c971e6e3a of openmeterio/openmeter). An upgrade is a pull request that changes the pins and
 # the recorded fixtures. Redis is left out on purpose (dedup runs in memory, see config.yaml): its licence since 7.4 is not

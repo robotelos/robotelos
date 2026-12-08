@@ -24,9 +24,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 

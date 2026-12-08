@@ -16,10 +16,11 @@ import (
 	"github.com/robotelos/robotelos/internal/repo"
 )
 
-// internalPath is the shared runtime/internal; dataplanePath is the data plane (step 4b).
+// internalPath is the shared runtime/internal; dataplanePath is the data plane (step 4b); controlplanePath is the control plane (step 4c).
 const (
-	internalPath  = modulePath + "runtime/internal/"
-	dataplanePath = modulePath + "runtime/dataplane/"
+	internalPath     = modulePath + "runtime/internal/"
+	dataplanePath    = modulePath + "runtime/dataplane/"
+	controlplanePath = modulePath + "runtime/controlplane/"
 )
 
 // importsBelow returns, per Go file below runtime/<dir> (dir is relative to runtime/), its import paths. It
@@ -112,7 +113,7 @@ func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
 	allowed := []string{dataplanePath + "engine", internalPath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
 	allowedInTests := append([]string{
-		internalPath + "mcpclient", internalPath + "mcpmock", internalPath + "obs/obstest",
+		controlplanePath + "mcpclient", internalPath + "mcpmock", internalPath + "obs/obstest",
 	}, allowed...)
 	for file, imports := range importsBelow(t, "internal/mcptools") {
 		list := allowed

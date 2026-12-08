@@ -114,8 +114,8 @@ How the layers map to the repository:
 
 | Layer | Packages today | State |
 |---|---|---|
-| Control Plane | `runtime/internal/controlplane/*`, `api/proto/robotelos/controlplane/v1/*`, `db/control/migrations` | VERIFIED for agents, versions, releases, rollouts, promotions, models, prompts, skills, MCP servers and bindings. No capability resource, no binary artifacts, no per-account execution policy (TARGET, [ADR 0019][adr19]). |
-| Fleet sync | `fleet/`, `fleetlink/`, `runtime/internal/controlplane/fleetsync`, `operator/cmd/fleet-agent` | VERIFIED ([ADR 0015][adr15]). |
+| Control Plane | `runtime/controlplane/...`, `api/proto/robotelos/controlplane/v1/*`, `db/control/migrations` | VERIFIED for agents, versions, releases, rollouts, promotions, models, prompts, skills, MCP servers and bindings. No capability resource, no binary artifacts, no per-account execution policy (TARGET, [ADR 0019][adr19]). |
+| Fleet sync | `fleet/`, `fleetlink/`, `runtime/controlplane/fleetsync`, `operator/cmd/fleet-agent` | VERIFIED ([ADR 0015][adr15]). |
 | Gateway role | `runtime/dataplane/gateway`, `protocol/server` | VERIFIED. It serves one agent chosen by process configuration (section 5.1). |
 | Engine: Goal Manager | `runtime/dataplane/internal/goals`, `runtime/dataplane/engine` | VERIFIED: goal state, criteria, lifecycle; one goal per run. No coordination across goals. |
 | Engine: Task Planner | `runtime/dataplane/planning/taskplanner` | VERIFIED: selection from an index, planning, derivation over typed ports, validation, revision. |
@@ -124,14 +124,14 @@ How the layers map to the repository:
 | Semantic Capability Layer | `taskplanner.CapabilityDef`, `runtime/dataplane/capabilities`, `taskplanner.Policy` | VERIFIED as Go literals compiled into the engine with an allow-all policy. TARGET: release capability list, then the resource ([ADR 0019][adr19]). |
 | Execution providers | `engine.Provider`; `runtime/dataplane/capabilities/{reminders.go,reservation,platform,agentauthoring}` | VERIFIED: native Go and remote HTTP. MCP, Wasm and sandbox providers are TARGET (section 7). |
 | Sandbox host | `runtime/dataplane/internal/execution/hosts` and its `substrate` adapter | VERIFIED as a contract and an adapter; its only production caller is the legacy `dispatch` role. |
-| Security and credentials | `runtime/internal/controlplane/{delegation,secretstore,signingkeys}`, `runtime/internal/mcpclient` (egress policy), row-level security in the three migration chains | VERIFIED in parts (section 9). |
+| Security and credentials | `runtime/internal/domain/delegation`, `runtime/controlplane/internal/{secretstore,signingkeys}`, `runtime/controlplane/mcpclient` (egress policy), row-level security in the three migration chains | VERIFIED in parts (section 9). |
 | Durable state | `db/migrations` (`robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`, `robotelos_engine_plan_revisions`, `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts`) | VERIFIED. |
 
 The picture has four execution columns, not five. "Remote Wasm" (runwasi, SpinKube) is declared out: from the engine's side such a workload is a remote service reached over MCP or HTTP, and runwasi is not a Substrate backend. TARGET, decided ([ADR 0022][adr22]; evidence in [EXECUTION-INFRASTRUCTURE-STUDY.md](EXECUTION-INFRASTRUCTURE-STUDY.md) section 3.3).
 
 ## 3. Two strategies, side by side
 
-An agent has exactly one strategy. It is a scalar enum on the agent specification, `goal_task` or `react`; an omitted value resolves to `goal_task`, and the release pins the resolved value in `settings.strategy`. VERIFIED (`enum AgentStrategy` in `api/proto/robotelos/controlplane/v1/platform.proto`; `runtime/internal/controlplane/agents/agents.go`; `runtime/internal/controlplane/releases/compile.go`; `fleet/types.go`, `ReleaseStrategy`). Strategy parameters are existing specification fields (`max_steps`, named keys of `runtime_behavior`), not a configuration object (decided by default, B-Q2).
+An agent has exactly one strategy. It is a scalar enum on the agent specification, `goal_task` or `react`; an omitted value resolves to `goal_task`, and the release pins the resolved value in `settings.strategy`. VERIFIED (`enum AgentStrategy` in `api/proto/robotelos/controlplane/v1/platform.proto`; `runtime/controlplane/agents/agents.go`; `runtime/controlplane/releases/compile.go`; `fleet/types.go`, `ReleaseStrategy`). Strategy parameters are existing specification fields (`max_steps`, named keys of `runtime_behavior`), not a configuration object (decided by default, B-Q2).
 
 The two strategies are separate and must stay comparable (owner decision O2, [ADR 0020][adr20]). Separate means that neither sees the other's inputs and neither falls through to the other. Comparable means that both run the same task with the same model, the same engine protections and the same measurement. Earlier text that gave both strategies one provider registration and one policy check for binding type `mcp` (study section 10; revision 3 of the ReAct plan) is superseded by ADR 0020. What they do share is the connection layer to an MCP server (owner decision O14, section 3.4).
 
@@ -191,7 +191,7 @@ VERIFIED for every line above (`runtime/dataplane/interaction`, `runtime/datapla
 
 ### 3.4 What both strategies share, and what must not leak
 
-Shared is everything below the strategy: one engine role, the claim with its fence and lease, the Operation ledger and its `UNKNOWN` rule, wait rows and commands, the approval obligation of the protocol, the release store and the conversation's pin, telemetry rules, the model adapter (`runtime/dataplane/models`), and the connection layer to MCP servers: server resource, MCP binding, serving connection, secret resolver, egress policy, the client `runtime/internal/mcpclient` and the runner that invokes a tool (owner decision O14 of the fix round). VERIFIED for the engine mechanics and for the Control Plane half of the connection layer; TARGET for the data-plane half and for everything `react` adds.
+Shared is everything below the strategy: one engine role, the claim with its fence and lease, the Operation ledger and its `UNKNOWN` rule, wait rows and commands, the approval obligation of the protocol, the release store and the conversation's pin, telemetry rules, the model adapter (`runtime/dataplane/models`), and the connection layer to MCP servers: server resource, MCP binding, serving connection, secret resolver, egress policy, the client `runtime/controlplane/mcpclient` and the runner that invokes a tool (owner decision O14 of the fix round). VERIFIED for the engine mechanics and for the Control Plane half of the connection layer; TARGET for the data-plane half and for everything `react` adds.
 
 Separate per strategy (O14, [ADR 0020][adr20] decision 3): the catalog (capabilities against tools), the provider key under which a call is registered, and the policy check that says which tools or capabilities an agent may use. The engine has one provider map and one policy interface today (`engine.Config.Providers`, `engine.Config.Policy`, VERIFIED). They stay one field each, as platform seams used with disjoint keys and separate policy questions (TARGET, [ADR 0020][adr20] decision 10): the `react` keys are a reserved, closed set (`model.step`, `mcp`, `skill.fetch`, `conversation.say`, `conversation.ask_approval`), goal-path keys are capability ids or keys of a goal-path namespace that is never the bare name of an implementation type, the registry refuses a capability whose id is a reserved key, and one policy answer never serves both strategies.
 
@@ -230,7 +230,7 @@ The Control Plane is the declarative management surface. API, CLI, UI and MCP ar
 | MCP binding: address and secret reference per environment | yes | the rollout generation, not the agent | VERIFIED (`mcp_servers.proto`; `fleet.Item.Connections`) |
 | Agent: record and working draft | lock `version`, draft lock `revision` | | VERIFIED (`platform.proto`, service `Agents`) |
 | Agent version | immutable; `published`, `preview`, `retired` | rollout | VERIFIED |
-| Release | immutable, content-addressed, schema 4 | rollout generation; a conversation pins it | VERIFIED (`runtime/internal/controlplane/releases/compile.go`, `SchemaVersion = 4`) |
+| Release | immutable, content-addressed, schema 4 | rollout generation; a conversation pins it | VERIFIED (`runtime/controlplane/releases/compile.go`, `SchemaVersion = 4`) |
 | Environment, AgentRollout, Promotion, Evaluation | generation or lock | | VERIFIED (services `Deployments`, `AgentRollouts`, `Promotions`) |
 | Capability: contract and implementation | yes | agent version | TARGET, [ADR 0019][adr19]. Not built: no proto message, no table, no CLI kind. |
 | Capability list of an agent (ids) | part of the agent version | release, `goal_task` only | TARGET, the first step of ADR 0019 (owner decision O8) |

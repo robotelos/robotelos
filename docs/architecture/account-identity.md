@@ -1,6 +1,6 @@
 # Account, project, and identity
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Accounts` (`api/proto/robotelos/controlplane/v1/accounts.proto`), packages `runtime/internal/controlplane/accounts` and `accountapi`. The body was not re-checked claim by claim; its "next" items are a plan.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Accounts` (`api/proto/robotelos/controlplane/v1/accounts.proto`), packages `runtime/controlplane/accounts` and `accountapi`. The body was not re-checked claim by claim; its "next" items are a plan.
 
 **Current implementation:** The Go Web API provides OIDC, account operations,
 invitation flows, and persisted user-level active-account preference.

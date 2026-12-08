@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/robotelos/robotelos/internal/version"
-	controlplaneapp "github.com/robotelos/robotelos/runtime/app/controlplane"
+	controlplaneapp "github.com/robotelos/robotelos/runtime/controlplane/app"
 )
 
 func main() {

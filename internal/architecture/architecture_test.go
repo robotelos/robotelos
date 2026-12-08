@@ -48,6 +48,9 @@ var forbidden = map[string][]string{
 	// The metering SDK is the contract of tenant usage and billing and the OpenMeter adapter behind it: the standard library only,
 	// so that the control plane, the data plane and an operator module can all use it.
 	"metering": {"api", "agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore", "usagestore", "platform", "voice", "operator"},
+	// The secret revoker is shared by the fleet agent (a separate module) and fleetsecrets. It writes a revocation and holds no
+	// store, KeyProvider or decryption, so it depends on no package of this module (see also secretrevoke_test.go).
+	"secretrevoke": {"api", "agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore", "operator", "internal", "platform", "client"},
 	// The fault-injection toolkit knows nothing of the platform (and see the
 	// standard-library test below).
 	"faultkit": {"api", "agent-sdk", "runtime", "harness", "protocol"},

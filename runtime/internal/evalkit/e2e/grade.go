@@ -322,9 +322,13 @@ const drivingFormat = "d1:"
 // (the success criteria, the expected effects and drafts, the required flag of every branch) and without
 // its version and its parent. A change of a criterion leaves it as it was, so the stored conversations
 // of the spec can be graded again; a change of what the user says changes it.
+// A spec with end on_goal keeps its goal in it: the expected effects and the required state checks.
 func DrivingDigest(spec evals.Spec) string {
 	s := spec
 	s.Success, s.ExpectedEffects, s.ExpectedAgentDrafts = nil, nil, nil
+	if spec.End == evals.EndOnGoal { // the goal decides when the run ends, so what it reads drives the conversation
+		s.Success, s.ExpectedEffects = spec.GoalCriteria(), spec.ExpectedEffects
+	}
 	s.Version, s.DerivedFrom = 0, ""
 	if spec.Branches != nil {
 		s.Branches = slices.Clone(spec.Branches)

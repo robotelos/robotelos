@@ -19,15 +19,15 @@ import (
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/internal/repo"
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
+	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
+	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
+	usageworker "github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/deploy"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleetsync"
-	usageworker "github.com/robotelos/robotelos/runtime/internal/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -141,15 +141,15 @@ func (m *meter) Float64ObservableGauge(n string, o ...metric.Float64ObservableGa
 var instrumented = []string{
 	"fleet",
 	"protocol/telemetry",
+	"runtime/controlplane/deploy",
+	"runtime/controlplane/fleetsync",
+	"runtime/controlplane/usage/worker",
 	"runtime/dataplane/engine",
 	"runtime/dataplane/goalagent",
 	"runtime/dataplane/inspect",
 	"runtime/dataplane/models",
 	"runtime/dataplane/usagegate",
 	"runtime/dataplane/usagerecord",
-	"runtime/internal/controlplane/deploy",
-	"runtime/internal/controlplane/fleetsync",
-	"runtime/internal/controlplane/usage/worker",
 }
 
 // catalog runs every instrument constructor and returns the series Prometheus will know.

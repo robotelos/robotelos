@@ -102,6 +102,10 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	add("db rotate-epoch", rotateEpochCommand(commandPath(root, "db rotate-epoch"), getenv))
 	addTestCommands(root, getenv, explicit, d)
 	describeGroups(root)
+	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt")
+	removedCommands(commandPath(root, "model"), "model", "Model")
+	removedCommands(commandPath(root, "skill"), "skill", "Skill")
+	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer")
 	return root
 }
 

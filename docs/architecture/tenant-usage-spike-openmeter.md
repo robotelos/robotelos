@@ -68,7 +68,7 @@ Usage page / MCP / CLI  ->  Usage service (checks the account)  ->  OpenMeter va
 
 ## 5. Measured on the pinned stack (2026-12-04)
 
-The stack is `deploy/dev/openmeter/docker-compose.yaml`: OpenMeter at revision `f1bb3f1a23304851d8f9ef28ec802f8c971e6e3a` (image digest `sha256:e36621b0…`), Kafka 8.0.3, ClickHouse 25.12.3, PostgreSQL 14.20, every image pinned by digest. It has no Redis: dedup runs in memory (see below). The contract tests (`go test -tags=openmeter ./runtime/internal/controlplane/usage/openmeter`, with `ROBOTELOS_TEST_OPENMETER_URL`) ran against it on one laptop (Docker Desktop, 16 GB).
+The stack is `deploy/dev/openmeter/docker-compose.yaml`: OpenMeter at revision `f1bb3f1a23304851d8f9ef28ec802f8c971e6e3a` (image digest `sha256:e36621b0…`), Kafka 8.0.3, ClickHouse 25.12.3, PostgreSQL 14.20, every image pinned by digest. It has no Redis: dedup runs in memory (see below). The contract tests (`go test -tags=openmeter ./runtime/controlplane/usage/openmeter`, with `ROBOTELOS_TEST_OPENMETER_URL`) ran against it on one laptop (Docker Desktop, 16 GB).
 
 | What | Result |
 |---|---|

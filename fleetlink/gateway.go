@@ -99,8 +99,12 @@ func statusFromBody(resp *http.Response) error {
 	return status.Error(codes.Code(e.Code), e.Message)
 }
 
-func (c *GatewayClient) call(ctx context.Context, method, path string, in, out proto.Message) error {
-	resp, err := c.do(ctx, method, path, nil, in)
+func (c *GatewayClient) post(ctx context.Context, path string, in, out proto.Message) error {
+	return c.callQuery(ctx, http.MethodPost, path, nil, in, out)
+}
+
+func (c *GatewayClient) callQuery(ctx context.Context, method, path string, query url.Values, in, out proto.Message) error {
+	resp, err := c.do(ctx, method, path, query, in)
 	if err != nil {
 		return err
 	}
@@ -118,37 +122,49 @@ func (c *GatewayClient) call(ctx context.Context, method, path string, in, out p
 // WaitRevision implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) WaitRevision(ctx context.Context, in *fleetv1.WaitRevisionRequest, _ ...grpc.CallOption) (*fleetv1.WaitRevisionResponse, error) {
 	out := &fleetv1.WaitRevisionResponse{}
-	return out, c.call(ctx, http.MethodPost, "/v1/fleet/revision:wait", in, out)
+	return out, c.post(ctx, "/v1/fleet/revision:wait", in, out)
 }
 
-// GetSnapshot implements fleetv1.FleetSyncClient.
-func (c *GatewayClient) GetSnapshot(ctx context.Context, _ *fleetv1.GetSnapshotRequest, _ ...grpc.CallOption) (*fleetv1.Snapshot, error) {
+// GetSnapshot implements fleetv1.FleetSyncClient. The capability to handle secret revocations travels as the query
+// parameter supports_secret_revocations=true, which the coordinator's gateway maps to the request field; a request
+// without it sends no parameter, as a client of before the field did.
+func (c *GatewayClient) GetSnapshot(ctx context.Context, in *fleetv1.GetSnapshotRequest, _ ...grpc.CallOption) (*fleetv1.Snapshot, error) {
+	var query url.Values
+	if in.GetSupportsSecretRevocations() {
+		query = url.Values{"supports_secret_revocations": {"true"}}
+	}
 	out := &fleetv1.Snapshot{}
-	return out, c.call(ctx, http.MethodGet, "/v1/fleet/snapshot", nil, out)
+	return out, c.callQuery(ctx, http.MethodGet, "/v1/fleet/snapshot", query, nil, out)
 }
 
 // ReportStatus implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) ReportStatus(ctx context.Context, in *fleetv1.ReportStatusRequest, _ ...grpc.CallOption) (*fleetv1.ReportStatusResponse, error) {
 	out := &fleetv1.ReportStatusResponse{}
-	return out, c.call(ctx, http.MethodPost, "/v1/fleet/status", in, out)
+	return out, c.post(ctx, "/v1/fleet/status", in, out)
 }
 
 // ReportPools implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) ReportPools(ctx context.Context, in *fleetv1.ReportPoolsRequest, _ ...grpc.CallOption) (*fleetv1.ReportPoolsResponse, error) {
 	out := &fleetv1.ReportPoolsResponse{}
-	return out, c.call(ctx, http.MethodPost, "/v1/fleet/pools", in, out)
+	return out, c.post(ctx, "/v1/fleet/pools", in, out)
+}
+
+// ReportSecrets implements fleetv1.FleetSyncClient.
+func (c *GatewayClient) ReportSecrets(ctx context.Context, in *fleetv1.ReportSecretsRequest, _ ...grpc.CallOption) (*fleetv1.ReportSecretsResponse, error) {
+	out := &fleetv1.ReportSecretsResponse{}
+	return out, c.post(ctx, "/v1/fleet/secrets", in, out)
 }
 
 // GetUsageLimits implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) GetUsageLimits(ctx context.Context, _ *fleetv1.GetUsageLimitsRequest, _ ...grpc.CallOption) (*fleetv1.UsageLimits, error) {
 	out := &fleetv1.UsageLimits{}
-	return out, c.call(ctx, http.MethodGet, "/v1/fleet/usage-limits", nil, out)
+	return out, c.callQuery(ctx, http.MethodGet, "/v1/fleet/usage-limits", nil, nil, out)
 }
 
 // ReportUsage implements fleetv1.FleetSyncClient.
 func (c *GatewayClient) ReportUsage(ctx context.Context, in *fleetv1.ReportUsageRequest, _ ...grpc.CallOption) (*fleetv1.ReportUsageResponse, error) {
 	out := &fleetv1.ReportUsageResponse{}
-	return out, c.call(ctx, http.MethodPost, "/v1/fleet/usage", in, out)
+	return out, c.callQuery(ctx, http.MethodPost, "/v1/fleet/usage", nil, in, out)
 }
 
 // Watch implements fleetv1.FleetWatchClient: a long response of JSON lines, each {"result":{...}}.

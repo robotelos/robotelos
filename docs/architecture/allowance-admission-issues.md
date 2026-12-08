@@ -153,12 +153,12 @@ A gateway test with a fake clock and a fake recorder: a 150 s call writes 60, 60
 
 ### Files and packages likely touched
 
-`voice/gateway/gateway.go`, `voice/session.go`, `voice/callusage/`, `runtime/internal/controlplane/usage/` (report), `db/tests/usage-events.test.sql`.
+`voice/gateway/gateway.go`, `voice/session.go`, `voice/callusage/`, `runtime/controlplane/usage/` (report), `db/tests/usage-events.test.sql`.
 
 ### Acceptance
 
 - [ ] `go test -count=1 ./voice/...` passes with the tests above.
-- [ ] Given three segment rows of one call in the inbox, when the usage worker forwards them, then the Usage report shows the call's total minutes (`go test -tags=integration -count=1 ./runtime/internal/controlplane/usage/...`).
+- [ ] Given three segment rows of one call in the inbox, when the usage worker forwards them, then the Usage report shows the call's total minutes (`go test -tags=integration -count=1 ./runtime/controlplane/usage/...`).
 - [ ] The pgTAP suite accepts a segment row from `robotelos_voice` (`go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap`).
 - [ ] *(negative)* A segment row written twice with the same key is stored once; a voice row with tokens is still refused by the policy.
 
@@ -188,11 +188,11 @@ A free plan must be able to say "stop at the end of the allowance", and a paid p
 
 ### Files and packages likely touched
 
-`metering/billing.go`, `metering/openmeter/plans.go`, `metering/meteringtest/catalog.go`, `runtime/internal/controlplane/billing/`, the plan admin surfaces (`plans.proto`, CLI `robotelos plan ...`, MCP plan tools, `ui/app/admin/plans/`).
+`metering/billing.go`, `metering/openmeter/plans.go`, `metering/meteringtest/catalog.go`, `runtime/controlplane/billing/`, the plan admin surfaces (`plans.proto`, CLI `robotelos plan ...`, MCP plan tools, `ui/app/admin/plans/`).
 
 ### Acceptance
 
-- [ ] `go test ./metering/... ./runtime/internal/controlplane/billing/...` passes.
+- [ ] `go test ./metering/... ./runtime/controlplane/billing/...` passes.
 - [ ] Against the pinned meter, a `block` plan is read back as `block` (`ROBOTELOS_TEST_OPENMETER_URL=http://127.0.0.1:48888 go test -tags=openmeter -count=1 ./metering/openmeter/...`).
 - [ ] `make generate && make generate-check && make openapi-check && make sdk-ts-check` is clean if the API changed.
 - [ ] *(negative)* A plan with a buffer below zero, or a behaviour other than the two values, is refused with `InvalidArgument` and nothing is written to the meter.
@@ -208,7 +208,7 @@ Related: issue 2 (open point 1 decides the buffer's form).
 
 ### In plain words
 
-Voice minutes are counted and shown (slice S8), but no plan can include any and no account has a voice allowance: only the credits feature gets an entitlement (`runtime/internal/controlplane/usage/worker/worker.go:265`). ADR 0042 point 1 says voice and text have separate allowances ("Free gets 100 voice minutes"). After this issue a plan can include voice minutes per month, with a price beyond them and the behaviour of issue 4, and every account has a voice entitlement that the Usage page reads.
+Voice minutes are counted and shown (slice S8), but no plan can include any and no account has a voice allowance: only the credits feature gets an entitlement (`runtime/controlplane/usage/worker/worker.go:265`). ADR 0042 point 1 says voice and text have separate allowances ("Free gets 100 voice minutes"). After this issue a plan can include voice minutes per month, with a price beyond them and the behaviour of issue 4, and every account has a voice entitlement that the Usage page reads.
 
 ### Detail
 
@@ -222,11 +222,11 @@ A worker test with the fake meter: an account gets both entitlements; a plan wit
 
 ### Files and packages likely touched
 
-`metering/billing.go`, `metering/openmeter/plans.go`, `runtime/internal/controlplane/usage/worker/worker.go`, `runtime/internal/controlplane/usage/service.go`, the Usage page.
+`metering/billing.go`, `metering/openmeter/plans.go`, `runtime/controlplane/usage/worker/worker.go`, `runtime/controlplane/usage/service.go`, the Usage page.
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 ./runtime/internal/controlplane/usage/...` passes with the new test.
+- [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` passes with the new test.
 - [ ] The `openmeter` contract test creates a plan with voice minutes and reads it back.
 - [ ] `robotelos get usage` shows voice minutes used of granted for an account on such a plan.
 - [ ] *(negative)* An account on a plan without voice minutes shows voice minutes as unlimited, not as zero granted.
@@ -245,7 +245,7 @@ Sometimes one account must behave differently from its plan: a trial that must s
 
 ### Detail
 
-- Only platform administrators (the check of `usage.Service`, `runtime/internal/controlplane/usage/service.go:165`). Tenants cannot change their own behaviour.
+- Only platform administrators (the check of `usage.Service`, `runtime/controlplane/usage/service.go:165`). Tenants cannot change their own behaviour.
 - The override can set the behaviour, the buffer, or both; clearing it returns to the plan's.
 - Out of scope: enforcement; tenant-facing display (issue 16).
 
@@ -255,11 +255,11 @@ Service tests: a non-administrator is refused before any write; the override win
 
 ### Files and packages likely touched
 
-`api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/internal/controlplane/usage/`, a control migration with pgTAP, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/admin/accounts/`.
+`api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/controlplane/usage/`, a control migration with pgTAP, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/admin/accounts/`.
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 ./runtime/internal/controlplane/usage/...` and `go test ./runtime/internal/mcpapi/... ./runtime/app/cli/...` pass.
+- [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` and `go test ./runtime/internal/mcpapi/... ./runtime/app/cli/...` pass.
 - [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes with the new table's policies.
 - [ ] `make generate && make generate-check && make openapi-check && make sdk-ts-check` is clean.
 - [ ] *(negative)* A workspace owner calling the override gets `PermissionDenied` and the stored override is unchanged.
@@ -274,7 +274,7 @@ Related: issue 4.
 
 ### In plain words
 
-The data plane decides fast and never asks the meter (ADR 0041 point 2), so the control plane must tell it what is left. Today it publishes only who is suspended and which members are over budget (`Service.Limits`, `runtime/internal/controlplane/usage/limits.go:44`). After this issue it also publishes, for every account whose behaviour is `block`, per feature: the balance, the buffer and the time the allowance resets, beside the existing state. A balance already accounts for usage the control plane holds but the meter does not show yet, so a burst is not invisible for a few seconds.
+The data plane decides fast and never asks the meter (ADR 0041 point 2), so the control plane must tell it what is left. Today it publishes only who is suspended and which members are over budget (`Service.Limits`, `runtime/controlplane/usage/limits.go:44`). After this issue it also publishes, for every account whose behaviour is `block`, per feature: the balance, the buffer and the time the allowance resets, beside the existing state. A balance already accounts for usage the control plane holds but the meter does not show yet, so a burst is not invisible for a few seconds.
 
 ### Detail
 
@@ -290,11 +290,11 @@ Integration tests with the fake meter: `bill_overage` publishes nothing; `block`
 
 ### Files and packages likely touched
 
-`runtime/internal/controlplane/usage/limits.go`, `runtime/internal/controlplane/usage/worker/worker.go`, a control migration and `db/control/tests/usage-limit-state.test.sql`, `runtime/internal/controlplane/fleetsync/usage.go`.
+`runtime/controlplane/usage/limits.go`, `runtime/controlplane/usage/worker/worker.go`, a control migration and `db/control/tests/usage-limit-state.test.sql`, `runtime/controlplane/fleetsync/usage.go`.
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 ./runtime/internal/controlplane/usage/...` passes with the tests above.
+- [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` passes with the tests above.
 - [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes: a fleet reads allowances of its granted accounts only.
 - [ ] *(negative)* A state computed before the published one never replaces it, allowances included (worker test).
 - [ ] *(review)* A cancelled account whose plan said `block` (no entitlement, S3 finding) is published as the owner decided in O7 (recommended: `block` with balance zero), and its member budgets still block; the test asserts the decision.
@@ -324,13 +324,13 @@ pgTAP: platform roles cannot read the new tables directly; voice reads only its 
 
 ### Files and packages likely touched
 
-`api/proto/robotelos/fleet/v1/fleet.proto` and generated code, `runtime/internal/controlplane/fleetsync/`, `fleetlink/`, `fleet/limits.go`, `operator/app/fleetagent/main.go`, `usagestore/limits.go`, `db/migrations/<ts>_usage_allowances.sql`, `db/tests/usage-limits.test.sql`, `runtime/dataplane/usagegate/`.
+`api/proto/robotelos/fleet/v1/fleet.proto` and generated code, `runtime/controlplane/fleetsync/`, `fleetlink/`, `fleet/limits.go`, `operator/app/fleetagent/main.go`, `usagestore/limits.go`, `db/migrations/<ts>_usage_allowances.sql`, `db/tests/usage-limits.test.sql`, `runtime/dataplane/usagegate/`.
 
 ### Acceptance
 
 - [ ] `make generate && make generate-check` is clean.
 - [ ] `go test ./fleet/... ./fleetlink/... ./operator/... ./runtime/dataplane/usagegate/...` passes.
-- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/internal/controlplane/fleetsync` and `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap` pass.
+- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/controlplane/fleetsync` and `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap` pass.
 - [ ] Given a blocking account on the fake meter, when one pass and one copy run, then its balance, buffer and reset are in the data database (whole-path test).
 - [ ] *(negative)* A fleet not granted the account receives none of its allowance.
 
@@ -469,11 +469,11 @@ A PostgreSQL test: a turn that spent more than its bound counts its spend; spend
 
 ### Files and packages likely touched
 
-The take function and its migration, `usagestore/`, `runtime/internal/controlplane/usage/limits.go`, `runtime/dataplane/usagegate/`, `runtime/internal/dashboards/dashboards.go`, both alert-rule files, `runtime/internal/retention/` (only if deletion was decided).
+The take function and its migration, `usagestore/`, `runtime/controlplane/usage/limits.go`, `runtime/dataplane/usagegate/`, `runtime/internal/dashboards/dashboards.go`, both alert-rule files, `runtime/internal/retention/` (only if deletion was decided).
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/internal/controlplane/usage/...` passes.
+- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/controlplane/usage/...` passes.
 - [ ] `go test ./runtime/internal/dashboards/...` passes with the new metric names; `make helm-check` passes.
 - [ ] Given a closed turn that spent 300 credits on a balance of 1000, when another turn is admitted before the next publish, then it sees 700 available, and after the next publish it still sees 700.
 - [ ] *(negative)* A held lease is never removed by retention.
@@ -603,7 +603,7 @@ Vitest of the usage view model for `block` and `bill_overage`; a component test 
 
 ### Files and packages likely touched
 
-`runtime/internal/controlplane/usage/service.go`, `api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/workspace/[account]/usage/`, `ui/app/workspace/[account]/chat/`, `ui/public/locales/{en,de}/common.json`.
+`runtime/controlplane/usage/service.go`, `api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/workspace/[account]/usage/`, `ui/app/workspace/[account]/chat/`, `ui/public/locales/{en,de}/common.json`.
 
 ### Acceptance
 

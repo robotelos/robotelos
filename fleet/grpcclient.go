@@ -163,6 +163,13 @@ func SnapshotFromProto(r *fleetv1.Snapshot) Snapshot {
 			ReplicasMin: int(p.GetReplicasMin()), ReplicasMax: int(p.GetReplicasMax()), Profile: p.GetProfileJson(), Placement: p.GetPlacementJson(),
 		})
 	}
+	// Revocations are kept exactly as sent, in their order, because the digest covers them; none decodes to nil, which
+	// the digest treats as no revocations.
+	for _, x := range r.GetSecretRevocations() {
+		snap.SecretRevocations = append(snap.SecretRevocations, SecretRevocation{
+			AccountID: x.GetAccountId(), Environment: x.GetEnvironment(), SecretRef: x.GetSecretRef(), VersionID: x.GetVersionId(),
+		})
+	}
 	return snap
 }
 

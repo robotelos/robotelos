@@ -28,6 +28,7 @@ const (
 	FleetSync_ReportPools_FullMethodName    = "/robotelos.fleet.v1.FleetSync/ReportPools"
 	FleetSync_ReportUsage_FullMethodName    = "/robotelos.fleet.v1.FleetSync/ReportUsage"
 	FleetSync_GetUsageLimits_FullMethodName = "/robotelos.fleet.v1.FleetSync/GetUsageLimits"
+	FleetSync_ReportSecrets_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportSecrets"
 )
 
 // FleetSyncClient is the client API for FleetSync service.
@@ -57,6 +58,9 @@ type FleetSyncClient interface {
 	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
 	// who used up their budget (ADR 0041, hard stop). The agent writes it to the data database, where the data plane reads it.
 	GetUsageLimits(ctx context.Context, in *GetUsageLimitsRequest, opts ...grpc.CallOption) (*UsageLimits, error)
+	// ReportSecrets reports what the fleet did with the secret revocations it received. It is a kind of its own, like
+	// ReportPools: it never carries or changes release reports. The fleet is the one the credential names.
+	ReportSecrets(ctx context.Context, in *ReportSecretsRequest, opts ...grpc.CallOption) (*ReportSecretsResponse, error)
 }
 
 type fleetSyncClient struct {
@@ -127,6 +131,16 @@ func (c *fleetSyncClient) GetUsageLimits(ctx context.Context, in *GetUsageLimits
 	return out, nil
 }
 
+func (c *fleetSyncClient) ReportSecrets(ctx context.Context, in *ReportSecretsRequest, opts ...grpc.CallOption) (*ReportSecretsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportSecretsResponse)
+	err := c.cc.Invoke(ctx, FleetSync_ReportSecrets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetSyncServer is the server API for FleetSync service.
 // All implementations must embed UnimplementedFleetSyncServer
 // for forward compatibility.
@@ -154,6 +168,9 @@ type FleetSyncServer interface {
 	// GetUsageLimits returns the limit state of the accounts this fleet serves: the accounts that may not spend and the members
 	// who used up their budget (ADR 0041, hard stop). The agent writes it to the data database, where the data plane reads it.
 	GetUsageLimits(context.Context, *GetUsageLimitsRequest) (*UsageLimits, error)
+	// ReportSecrets reports what the fleet did with the secret revocations it received. It is a kind of its own, like
+	// ReportPools: it never carries or changes release reports. The fleet is the one the credential names.
+	ReportSecrets(context.Context, *ReportSecretsRequest) (*ReportSecretsResponse, error)
 	mustEmbedUnimplementedFleetSyncServer()
 }
 
@@ -181,6 +198,9 @@ func (UnimplementedFleetSyncServer) ReportUsage(context.Context, *ReportUsageReq
 }
 func (UnimplementedFleetSyncServer) GetUsageLimits(context.Context, *GetUsageLimitsRequest) (*UsageLimits, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetUsageLimits not implemented")
+}
+func (UnimplementedFleetSyncServer) ReportSecrets(context.Context, *ReportSecretsRequest) (*ReportSecretsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportSecrets not implemented")
 }
 func (UnimplementedFleetSyncServer) mustEmbedUnimplementedFleetSyncServer() {}
 func (UnimplementedFleetSyncServer) testEmbeddedByValue()                   {}
@@ -311,6 +331,24 @@ func _FleetSync_GetUsageLimits_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetSync_ReportSecrets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportSecretsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetSyncServer).ReportSecrets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetSync_ReportSecrets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetSyncServer).ReportSecrets(ctx, req.(*ReportSecretsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetSync_ServiceDesc is the grpc.ServiceDesc for FleetSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -341,6 +379,10 @@ var FleetSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetUsageLimits",
 			Handler:    _FleetSync_GetUsageLimits_Handler,
+		},
+		{
+			MethodName: "ReportSecrets",
+			Handler:    _FleetSync_ReportSecrets_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
