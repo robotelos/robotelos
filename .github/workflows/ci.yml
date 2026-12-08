@@ -228,16 +228,21 @@ jobs:
       - name: Cross-build the release binaries
         run: bash scripts/release-crossbuild.sh
 
-  coverage:
-    name: coverage floors
+  coverage-tests:
+    name: coverage tests (${{ matrix.shard }}/5)
     needs: changes
     # Skipped only when the changes job found nothing but documentation and similar files.
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
-    # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
-    # the time (about 8 minutes on a laptop). On a hosted runner the job took 27 to 40 minutes in December 2026:
-    # the tests of 169 packages add up to about 65 minutes of CPU time on 4 cores, and the gate adds 3.
-    timeout-minutes: 60
+    # Unit and integration tests with coverage, in five parallel shards (make coverage-tests, scripts/coverage-shard.sh).
+    # In one job they took 27 to 53 minutes in December 2026: the tests of 230 packages add up to more than an hour of
+    # CPU time on 4 cores. Shard 1 runs runtime/internal/scenarios alone (about 16 minutes); the other packages are
+    # dealt over shards 2 to 5. COVERAGE_SHARDS in the Makefile must match the matrix.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -246,8 +251,37 @@ jobs:
         with:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
-      - name: Unit and integration tests with coverage, checked against .testcoverage.yml
-        run: make coverage
+      - name: Unit and integration tests of one shard, with coverage
+        run: make coverage-tests COVERAGE_SHARDS=5 COVERAGE_SHARD=${{ matrix.shard }} COVERAGE_DIR=covdata
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: covdata-${{ matrix.shard }}
+          path: covdata
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: coverage floors
+    needs: [changes, coverage-tests]
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    # Merges the coverage data of the five shards and checks it against .testcoverage.yml (make coverage-gate).
+    # The result is the same as one `make coverage` run.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: covdata-*
+      - name: Check that the shards cover every package once
+        run: make coverage-shard-test
+      - name: Merge the shards and check the floors
+        run: make coverage-gate COVERAGE_DIR=covdata-
       # Visibility only: the floors in .testcoverage.yml remain the gate. Pull requests from
       # forks have no secret, so a failed upload must not fail the job.
       - name: Upload coverage to Codecov
@@ -418,7 +452,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
