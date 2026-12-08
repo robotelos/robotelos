@@ -117,11 +117,16 @@ menu:
       url: "/docs/deploy/"
       pre: "Gateways, fleets and gradual releases"
       weight: 4
+    - name: "Console tour"
+      parent: developers
+      url: "/tour/#tour-console"
+      pre: "Click through it, nothing to install"
+      weight: 5
     - name: "Architecture and requirements"
       parent: developers
       url: "https://arc.robotelos.dev/"
       pre: "Goals, requirements and decisions, linked"
-      weight: 5
+      weight: 6
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
