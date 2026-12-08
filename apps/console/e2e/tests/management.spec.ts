@@ -3,7 +3,7 @@ import {expect, test, type Page} from '@playwright/test'
 // Scenarios of the management view against a real control plane: PostgreSQL, the reconciler, live
 // fleet agents and the Platform API. Start the demo control plane first and pass what it prints:
 //
-//   ROBOTELOS_DEMO=1 go test -tags integration -run TestServeDemoControlPlane -timeout 0 -v ./runtime/internal/controlplane/e2e
+//   ROBOTELOS_DEMO=1 go test -tags integration -run TestServeDemoControlPlane -timeout 0 -v ./runtime/controlplane/internal/e2e
 //   ROBOTELOS_DEMO_ADDR=127.0.0.1:18080 ROBOTELOS_DEMO_ACCOUNT=<account> \
 //   ROBOTELOS_DEMO_OWNER_TOKEN=<owner_token> ROBOTELOS_DEMO_ADMIN_TOKEN=<admin_token> npx playwright test management
 //

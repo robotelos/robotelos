@@ -1,6 +1,6 @@
 # Design: keep what was valid after a refusal, and tell the narrator what was kept
 
-> Status: DRAFT for agreement | 2026-12-03 | Builds on `design-partial-answers.md`. Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
+> Status: PART A BUILT (issue 39), PART B NOT BUILT (issue 41) | 2026-12-07 | Builds on `design-partial-answers.md`. Part A: `restoreKept(refused)` and `refusedFields` in `runtime/dataplane/engine`; tests in `runtime/internal/scenarios/keep_partial_test.go`. Part B (the `kept` list in the narrator facts, the narrator prompt rule and its measurement) is not built. The sections below are the original text of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
 
 ## 1. Why
 

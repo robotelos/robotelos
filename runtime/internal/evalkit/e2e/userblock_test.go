@@ -287,6 +287,7 @@ func TestTheStopReasonIsPartOfTheStoredGrading(t *testing.T) {
 	for reason, want := range map[evals.StopReason]evals.Verdict{
 		evals.StopDone: evals.VerdictPass, evals.StopMaxTurns: evals.VerdictIncomplete, evals.StopMaxSeconds: evals.VerdictIncomplete,
 		evals.StopUnanswered: evals.VerdictIncomplete, evals.StopAgentRepeats: evals.VerdictFail, evals.StopUserRepeats: evals.VerdictTechnicalError,
+		evals.StopGoalReached: evals.VerdictPass,
 	} {
 		in := input()
 		in.Stop = reason
