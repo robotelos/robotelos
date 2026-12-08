@@ -9,6 +9,10 @@
 //	executions  serves the Runtime gRPC command and query API for executions and the liveness endpoint;
 //	            configured by ROBOTELOS_DATABASE_URL, ROBOTELOS_HTTP_ADDR and ROBOTELOS_RUNTIME_GRPC_ADDR (the default)
 //
+// "robotelos-control-plane rotate-epoch --yes" (RotateEpoch) is the one subcommand: after the control database was
+// restored it starts a new epoch, and it reads ROBOTELOS_CONTROL_DATABASE_URL (the robotelos_control login), not
+// ROBOTELOS_DATABASE_URL. Its exit status is 0, 1 for a failure and 2 for usage or configuration.
+//
 // ROBOTELOS_CONTROLPLANE_DIAG_ADDR, a loopback address such as 127.0.0.1:6060, serves the Go profiler (pprof) there;
 // empty switches it off, and another than a loopback address is a configuration problem.
 //

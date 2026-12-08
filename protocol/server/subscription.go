@@ -309,7 +309,7 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		}
 		sent := frames
 		frames, size = nil, 0
-		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if se.sendContext(ctx, protocol.Push{Push: protocol.PushFrames, Body: body}, false) != nil {
 			return false
 		}
 		if len(sent) > 0 {
@@ -351,5 +351,5 @@ func (sub *subscription) resnapshot(ctx context.Context) {
 	body, _ := json.Marshal(struct {
 		ConversationID string `json:"conversation_id"`
 	}{sub.convID})
-	_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+	_ = se.sendContext(ctx, protocol.Push{Push: protocol.PushResnapshot, Body: body}, true)
 }

@@ -9,15 +9,12 @@ import (
 	"testing"
 )
 
-// cliServerPackages are the server packages that the release CLI (built without tags) may still link: what `db rotate-epoch` (fleetsync
-// and the control plane core) and `test` (engine) use. The list only shrinks (R7a PR3 moves them out). A new server package in the CLI
-// fails this test; removing one from the CLI also fails it until the entry is deleted here, so the list cannot go stale.
+// cliServerPackages are the server packages that the release CLI (built without tags) may still link. The release CLI links no
+// control plane code since R7a PR3 (`rotate-epoch` is a command of robotelos-control-plane). The remaining dataplane entries are the
+// `test` command's engine link (evalkit e2e/e2ecli -> dataplane/models -> engine), kept for v0.1.0 by decision, to leave later in its own
+// released binary. The list only shrinks: a new server package in the CLI fails this test; removing one from the CLI also fails it
+// until the entry is deleted here, so the list cannot go stale.
 var cliServerPackages = []string{
-	"controlplane/core",
-	"controlplane/deploy",
-	"controlplane/fleetsync",
-	"controlplane/internal/reconcile",
-	// The `test` command's engine link, in the data plane tree since the engine moved to runtime/dataplane.
 	"dataplane/engine",
 	"dataplane/interaction",
 	"dataplane/internal/goals",

@@ -51,6 +51,9 @@ stress-runs-slowed/
 .cache/
 
 # Local tooling, editor and operating system files
+# Personal mise overrides (mise.toml and mise.lock are shared and tracked)
+mise.local.toml
+mise.local.lock
 .codex/
 .cache-go/
 .worktrees/

@@ -10,6 +10,17 @@ Instructions for coding agents working in this repository. Human-facing setup an
 - `features/durable-substrate-slice.md` describes an earlier scaffold. Verify its claims against the code and do not extend it ahead of the protocol slice.
 - Keep each change to the smallest demonstrable vertical slice. Do not add planner, Goal Manager, Behavior Tree or multi-agent features unless the task asks for them.
 
+## Toolchain
+
+- `mise.toml` pins the development tools (Go, golangci-lint, govulncheck, Buf and the protobuf plugins, Node, pnpm, Hugo, kind, kubectl, Helm) and `mise.lock` locks them. Use these tools. Do not install other versions globally, and do not `go install`, `npm install -g` or download a tool that `mise.toml` already provides.
+- Run commands non-interactively with `mise exec -- <command>`, for example `mise exec -- make test` or `mise exec -- go test ./...`. A shell where `mise activate` already ran, or with mise's shims on `PATH`, needs no prefix. `mise run <task>` runs a task of `mise.toml` (`test`, `lint`, `generate`, `check`).
+- First use in a clone: `mise trust` and `mise install`. Neither changes tracked files or starts services.
+- `GOTOOLCHAIN=local` is set by mise, so Go never downloads another toolchain. If `go.mod` needs a newer one, raise `go` in `mise.toml` together with `go.mod`.
+- To add or change a tool: edit `mise.toml`, run `mise lock` and `mise install`, and commit `mise.toml` and `mise.lock` together. Never write `mise.lock` by hand. Keep the versions in step with the sources listed at the top of `mise.toml`.
+- Where mise cannot be installed or cannot reach its download hosts, say so, install the pinned versions by other means if you can, and do not claim a check ran with tools you could not install. CI is the gate.
+- mise provisions tools; it is not a sandbox. It does not change the permissions or isolation of the agent session.
+- The container engine (Docker or Podman, for Testcontainers, Compose and kind) and GNU Make come from the host.
+
 ## Commands
 
 Run from the repository root.

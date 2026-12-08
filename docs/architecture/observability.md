@@ -192,7 +192,7 @@ A `pgx.QueryTracer` of our own (`runtime/internal/obs`) makes a span per stateme
   has its text withheld; no other literal is rewritten.
 - A span is made **only under a valid parent span**: polls, heartbeats and listeners start no traces of their own.
 - Traced: the pools of the control plane (web, control, fleet), of the gateway, the engine, the conversation and persistence
-  stores and the retention process. (`robotelos db rotate-epoch` is wired too, but it runs with no parent span, so it records none.) A connection made from a copy of a pool's configuration
+  stores and the retention process. (`robotelos-control-plane rotate-epoch` is wired too, but it runs with no parent span, so it records none.) A connection made from a copy of a pool's configuration
   inherits the tracer. Covered are `Query`, `QueryRow` and `Exec` (and what `database/sql` runs through them), not batches or
   `COPY`, which the code does not use.
 - Not traced: the dedicated `LISTEN` connections opened with `pgx.Connect` (`conversations/postgres/listener.go`,
