@@ -1,8 +1,13 @@
 # Robotelos Conversation Protocol v1: final proposal
 
+> **Terminology update (2026-12-07):** This proposal was written when the
+> working name was MCoP. The official protocol name is RoboCoP. References in
+> this living design document have been updated; the wire contract is
+> unchanged.
+
 > Status: TARGET | 2026-11-25 | The specification the `protocol` module is built from (`protocol/wire.go` cites it); `protocol-slices.md` says which parts are built. The decisions marked [D] (section 19) have no recorded confirmation. Open question: whether this file or `site/content/docs/specification/` prevails; until the owner decides, this file does.
 
-Working name: **MCoP** (Robotelos Conversation Protocol; not "MCP", which is the Model Context Protocol).
+Official name: **RoboCoP** (Robotelos Conversation Protocol; not "MCP", which is the Model Context Protocol).
 Status: **proposal for decision**, 2026-11-12. It consolidates earlier review documents (a protocol proposal and overview, longevity principles, research on the domain model, the protocol landscape and a spike on AHP, AG-UI and A2UI, and a sketch of a multi-client conformance suite; none of them is published). **Where they differ from this
 document, this document prevails.** Decisions marked **[D]** are my recommendations and need the owner's confirmation (section 19).
 
@@ -720,7 +725,7 @@ surfaces.
 
 | # | Decision [D] | Alternative | Confirm |
 |---|---|---|---|
-| 1 | Name **MCoP** | another name, never "MCP" | yes |
+| 1 | Name **RoboCoP** | another name, never "MCP" | yes |
 | 2 | Participant id as `sender`, opaque (`par_` + ULID) | readable URI | yes |
 | 3 | Keyed **state events** in v1 | a reducer per event kind | yes |
 | 4 | No `environmentId`; the **home account** is the scope | keep target 26's environment | yes (product) |

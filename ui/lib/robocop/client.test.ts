@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CommandRefused, McopClient } from "./client";
+import { CommandRefused, RoboCoPClient } from "./client";
 import type { Envelope, Event, Frame, Receipt, Snapshot } from "./types";
 
 const cursor = (sequence: number) => ({ projection_id: "p", epoch: "e", sequence });
@@ -18,7 +18,7 @@ const receipt = (disposition = "ACCEPTED", extra: Partial<Receipt> = {}): Receip
 
 type Call = { op: string; body: any; connection: string };
 
-/** FakeServer is the HTTP+SSE binding of an MCoP server, as far as the client uses it. */
+/** FakeServer is the HTTP+SSE binding of a RoboCoP server, as far as the client uses it. */
 class FakeServer {
   calls: Call[] = [];
   streams: { id: string; ctl: ReadableStreamDefaultController<Uint8Array> }[] = [];
@@ -79,11 +79,11 @@ function setup(opts: { capabilities?: any } = {}) {
   server.handlers.set("initialize", () => ({ protocol_version: "1", principal: "par_me", capabilities: {} }));
   server.handlers.set("command", () => receipt());
   server.handlers.set("subscribe", () => ({ snapshot: snapshot(2, [message("m1", "hi", "par_me"), message("m2", "You said: hi")], [choice(1, "open")]), up_to_date: true }));
-  const client = new McopClient({ token: async () => "tok", fetch: server.fetch as typeof fetch, retryMs: 5, maxRetryMs: 10, ...opts });
+  const client = new RoboCoPClient({ token: async () => "tok", fetch: server.fetch as typeof fetch, retryMs: 5, maxRetryMs: 10, ...opts });
   return { server, client };
 }
 
-const clients: McopClient[] = [];
+const clients: RoboCoPClient[] = [];
 afterEach(() => { for (const c of clients.splice(0)) c.close(); });
 const started = async (opts: Parameters<typeof setup>[0] = {}) => {
   const s = setup(opts);
@@ -92,7 +92,7 @@ const started = async (opts: Parameters<typeof setup>[0] = {}) => {
   return s;
 };
 
-describe("McopClient", () => {
+describe("RoboCoPClient", () => {
   it("opens the stream, waits for the connection id and initializes as a web client with its capabilities", async () => {
     const { server, client } = setup({ capabilities: { ui: { surfaces: [{ format: "a2ui", versions: ["1.0"] }] } } });
     clients.push(client);
@@ -116,7 +116,7 @@ describe("McopClient", () => {
   it("a failed start is an error and leaves the client closed", async () => {
     const server = new FakeServer();
     server.handlers.set("initialize", () => new Error("unsupported_version"));
-    const client = new McopClient({ token: async () => "t", fetch: server.fetch as typeof fetch });
+    const client = new RoboCoPClient({ token: async () => "t", fetch: server.fetch as typeof fetch });
     await expect(client.start()).rejects.toThrow("unsupported_version");
     expect(client.connection).toBe("closed");
   });

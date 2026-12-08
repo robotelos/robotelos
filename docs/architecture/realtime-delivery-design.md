@@ -7,7 +7,7 @@ Status when written: **design for agreement**, 2026-11-14. Nothing here is built
 (keep the in-house delivery layer) with a source-level reading of the upstream code, and proposes which patterns and which
 code to adopt so that Robotelos gets the scaling properties of these systems **without** taking on their message models.
 
-The rule for every proposal below: the MCoP wire protocol, the `store.Store` seam, the journal and the command model stay
+The rule for every proposal below: the RoboCoP wire protocol, the `store.Store` seam, the journal and the command model stay
 as they are. What changes is how a server process moves committed events and ephemeral frames to its own connections, and
 how background work is wrapped.
 
@@ -276,7 +276,7 @@ honors it.
 
 | Upstream piece | Why not |
 |---|---|
-| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | MCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
+| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | RoboCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
 | Centrifuge `PubSubSync` and periodic position checks | They repair loss and reordering in at-most-once pub/sub. Robotelos's contiguous sequence and journal make a gap check sufficient. |
 | Channel medium, map broker, delta compression, shared poll | Experimental or solving problems Robotelos does not have yet. |
 | Watermill `Message`, Publisher/Subscriber, topics, CQRS component | They would force Robotelos's commands, receipts and ledger into a broker model. |
