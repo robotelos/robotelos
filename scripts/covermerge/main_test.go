@@ -98,3 +98,17 @@ func TestFilesThatCannotBeReadOrWrittenFailTheMerge(t *testing.T) {
 		t.Fatalf("an unknown flag: exit %d, want 2", code)
 	}
 }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+func TestAWriteThatFailsIsReported(t *testing.T) {
+	var m merged
+	if err := m.add(strings.NewReader("mode: atomic\nm/x/x.go:1.1,2.2 1 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.write(failingWriter{}); err == nil {
+		t.Fatal("a failed write was not reported")
+	}
+}
