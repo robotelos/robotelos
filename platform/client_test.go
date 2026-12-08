@@ -19,7 +19,7 @@ import (
 )
 
 // fake is a Platform API with canned answers. The behaviour against the real control plane and
-// PostgreSQL is covered by the integration tests in runtime/internal/controlplane/e2e.
+// PostgreSQL is covered by the integration tests in runtime/controlplane/internal/e2e.
 type fake struct {
 	controlplanev1.UnimplementedAgentsServer
 	controlplanev1.UnimplementedDeploymentsServer

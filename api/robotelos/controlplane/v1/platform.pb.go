@@ -356,7 +356,10 @@ type Agent struct {
 	// team or personal. A personal agent is seen by its owner only, and is never deployed.
 	Scope string `protobuf:"bytes,9,opt,name=scope,proto3" json:"scope,omitempty"`
 	// The owner of a personal agent.
-	OwnerUserId   string `protobuf:"bytes,10,opt,name=owner_user_id,json=ownerUserId,proto3" json:"owner_user_id,omitempty"`
+	OwnerUserId string `protobuf:"bytes,10,opt,name=owner_user_id,json=ownerUserId,proto3" json:"owner_user_id,omitempty"`
+	// internal (the default) or public. A public agent of the team scope is offered through the A2A front door from the next
+	// release on. Changing it is not a new version of the agent.
+	Visibility    string `protobuf:"bytes,11,opt,name=visibility,proto3" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -457,6 +460,13 @@ func (x *Agent) GetScope() string {
 func (x *Agent) GetOwnerUserId() string {
 	if x != nil {
 		return x.OwnerUserId
+	}
+	return ""
+}
+
+func (x *Agent) GetVisibility() string {
+	if x != nil {
+		return x.Visibility
 	}
 	return ""
 }
@@ -1204,7 +1214,10 @@ type UpdateAgentRequest struct {
 	// The version of the agent the change was built on (Agent.version): 1 or more.
 	ExpectedVersion *int32 `protobuf:"varint,6,opt,name=expected_version,json=expectedVersion,proto3,oneof" json:"expected_version,omitempty"`
 	// Store on top of the agent as it is now although it has moved on.
-	Force         bool `protobuf:"varint,7,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,7,opt,name=force,proto3" json:"force,omitempty"`
+	// internal or public. Empty keeps the stored value. A personal agent cannot be public. The change reaches the A2A card
+	// with the next release that is created and served: a release made before it keeps what it was compiled with.
+	Visibility    string `protobuf:"bytes,8,opt,name=visibility,proto3" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1286,6 +1299,13 @@ func (x *UpdateAgentRequest) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *UpdateAgentRequest) GetVisibility() string {
+	if x != nil {
+		return x.Visibility
+	}
+	return ""
 }
 
 type DuplicateAgentRequest struct {
@@ -6114,7 +6134,7 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\x05tools\x18\x03 \x03(\tB\x14\xbaH\x11\x92\x01\x0e\x10\xc8\x01\x18\x01\"\ar\x05\x10\x01\x18\x80\x01R\x05tools\x12\x1f\n" +
 	"\vserver_name\x18\x04 \x01(\tR\n" +
 	"serverName\x12%\n" +
-	"\x0eserver_version\x18\x05 \x01(\x05R\rserverVersion\"\xe5\x02\n" +
+	"\x0eserver_version\x18\x05 \x01(\x05R\rserverVersion\"\x85\x03\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -6128,7 +6148,10 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\bcategory\x18\b \x01(\tR\bcategory\x12\x14\n" +
 	"\x05scope\x18\t \x01(\tR\x05scope\x12\"\n" +
 	"\rowner_user_id\x18\n" +
-	" \x01(\tR\vownerUserId\"\xb1\x01\n" +
+	" \x01(\tR\vownerUserId\x12\x1e\n" +
+	"\n" +
+	"visibility\x18\v \x01(\tR\n" +
+	"visibility\"\xb1\x01\n" +
 	"\n" +
 	"AgentDraft\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1a\n" +
@@ -6196,7 +6219,7 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aagentId\x124\n" +
 	"\x11expected_revision\x18\x03 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\x10expectedRevision\x12@\n" +
 	"\x04spec\x18\x04 \x01(\v2$.robotelos.controlplane.v1.AgentSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x12\x14\n" +
-	"\x05force\x18\x05 \x01(\bR\x05force\"\xb3\x04\n" +
+	"\x05force\x18\x05 \x01(\bR\x05force\"\xee\x04\n" +
 	"\x12UpdateAgentRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +
@@ -6208,7 +6231,10 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\vdescription\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\vdescription\x12#\n" +
 	"\bcategory\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\bcategory\x127\n" +
 	"\x10expected_version\x18\x06 \x01(\x05B\a\xbaH\x04\x1a\x02(\x01H\x00R\x0fexpectedVersion\x88\x01\x01\x12\x14\n" +
-	"\x05force\x18\a \x01(\bR\x05force:}\xbaHz\x1ax\n" +
+	"\x05force\x18\a \x01(\bR\x05force\x129\n" +
+	"\n" +
+	"visibility\x18\b \x01(\tB\x19\xbaH\x16r\x14R\x00R\binternalR\x06publicR\n" +
+	"visibility:}\xbaHz\x1ax\n" +
 	"\x1aversion.expected_or_forced\x120expected_version is required unless force is set\x1a(this.force || has(this.expected_version)B\x13\n" +
 	"\x11_expected_version\"\x85\x01\n" +
 	"\x15DuplicateAgentRequest\x12)\n" +

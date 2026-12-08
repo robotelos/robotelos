@@ -193,7 +193,7 @@ func (e *Engine) askOpenAgain(ctx context.Context, tx *sql.Tx, st *runState, cmd
 	}
 	_ = rows.Close()
 	for i := range open {
-		if err := e.askAgain(ctx, tx, st, cmdID+"/"+open[i].ID, "ANSWER_CHANGE_REFUSED", &open[i], nil); err != nil {
+		if err := e.askAgain(ctx, tx, st, cmdID+"/"+open[i].ID, "ANSWER_CHANGE_REFUSED", false, &open[i], nil); err != nil {
 			return err
 		}
 	}

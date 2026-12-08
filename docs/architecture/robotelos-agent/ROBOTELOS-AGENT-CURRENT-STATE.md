@@ -47,23 +47,23 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Component | What is built | Where |
 |---|---|---|
 | Control API | Services `Accounts`, `Agents`, `Deployments`, `AgentRollouts`, `Promotions`, `Fleets`, `AccountFleets`, `FleetEvents`, `Models`, `Prompts`, `Skills`, `McpServers`, `Channels`, `Personas`, `MockUsers`, `VoiceCatalog`, `Permissions`, `Audit`, `PlatformAdmin` | `api/proto/robotelos/controlplane/v1/*.proto`, `runtime/internal/controlplane/*` |
-| Agents and versions | Agent record with a working draft, immutable versions, pins of model, prompt, personality, skills, MCP servers with tool names, and sub-agent versions | `runtime/internal/controlplane/agents`; [`agents-slice.md`](../agents-slice.md) |
+| Agents and versions | Agent record with a working draft, immutable versions, pins of model, prompt, personality, skills, MCP servers with tool names, and sub-agent versions | `runtime/controlplane/agents`; [`agents-slice.md`](../agents-slice.md) |
 | Strategy field | `AgentStrategy` (`goal_task`, `react`) in the proto and the service; an omitted value is stored as `goal_task`; a database check | `platform.proto`; `agents.go`; `db/control/migrations/20261121123000_agent_execution_strategy.sql` |
-| Create receipt | `CreateAgent` with an optional command id: atomic receipt, replay after re-authorization, conflict on a changed payload | `runtime/internal/controlplane/agents`; ledger row I01 |
-| Release compiler | Pure and content-addressed, schema 4: `agent`, `model`, `instructions`, `skills`, `tools`, `subAgents`, `settings` with the pinned strategy | `runtime/internal/controlplane/releases/compile.go` |
-| Rollouts and promotions | `AgentRollout` per agent and environment with rollout strategies `immediate`, `canary`, `blueGreen`; promotions on gated environments; evaluations | `runtime/internal/controlplane/{deploy,reconcile}`; [ADR 0018](../../adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md) |
-| MCP servers and bindings | Versioned server contract with tool catalog; versioned binding per environment with address and secret reference; the rollout pins the binding version | `runtime/internal/controlplane/mcpservers`; [`mcp-servers-slice.md`](../mcp-servers-slice.md) |
+| Create receipt | `CreateAgent` with an optional command id: atomic receipt, replay after re-authorization, conflict on a changed payload | `runtime/controlplane/agents`; ledger row I01 |
+| Release compiler | Pure and content-addressed, schema 4: `agent`, `model`, `instructions`, `skills`, `tools`, `subAgents`, `settings` with the pinned strategy | `runtime/controlplane/releases/compile.go` |
+| Rollouts and promotions | `AgentRollout` per agent and environment with rollout strategies `immediate`, `canary`, `blueGreen`; promotions on gated environments; evaluations | `runtime/controlplane/deploy runtime/controlplane/internal/reconcile`; [ADR 0018](../../adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md) |
+| MCP servers and bindings | Versioned server contract with tool catalog; versioned binding per environment with address and secret reference; the rollout pins the binding version | `runtime/controlplane/internal/mcpservers`; [`mcp-servers-slice.md`](../mcp-servers-slice.md) |
 | Skills | Versioned instruction text; a version may allow tools | `api/proto/robotelos/controlplane/v1/skills.proto`; [`skills-slice.md`](../skills-slice.md) |
 | Delegation | Short-lived signed assertion with which the engine acts for a person at the Control API; method allow-list; current membership evaluated by the Control API | `runtime/internal/domain/delegation`; [ADR 0029][adr29] |
 | CLI | `robotelos apply -f` for kinds `Agent`, `AgentRelease`, `AgentRollout`, `Evaluation`, `Environment`; verb commands for the other resources | `runtime/cmd/robotelos` |
 | MCP adapter | An authenticated MCP server over selected Control API services, forwarding the caller's bearer token | `runtime/internal/mcpapi`, `runtime/cmd/mcp`; [`mcp-clients.md`](../mcp-clients.md) |
-| MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane | `runtime/internal/mcpclient` |
+| MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane | `runtime/controlplane/mcpclient` |
 
 ### 2.4 Fleet sync and data plane
 
 | Component | What is built | Where |
 |---|---|---|
-| Fleet sync | Desired state per fleet with items (release, optional candidate with share and match, connections, `AllowedSubject`) and pools; digest verification | `fleet/`, `fleetlink/`, `runtime/internal/controlplane/fleetsync`; [ADR 0015](../../adr/0015-fleet-sync-watch-manifest-and-observation-streams.md) |
+| Fleet sync | Desired state per fleet with items (release, optional candidate with share and match, connections, `AllowedSubject`) and pools; digest verification | `fleet/`, `fleetlink/`, `runtime/controlplane/fleetsync`; [ADR 0015](../../adr/0015-fleet-sync-watch-manifest-and-observation-streams.md) |
 | Fleet agent | Applies a snapshot and writes the release store | `operator/cmd/fleet-agent`, `releasestore/` |
 | Release store | `compiled_releases`, `serving_releases`, `conversation_releases` in the data database | `db/data/migrations` (seven files) |
 | Runtime pools | `AgentRuntimePool` custom resource and the pool in the desired state | `operator/api/v1alpha1/types.go`, `fleet/types.go`; [ADR 0014](../../adr/0014-shared-runtime-pools-no-workload-per-agent.md) |

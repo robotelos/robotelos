@@ -175,9 +175,31 @@ func (o Obligation) wouldTake(ask taskplanner.Ask, raw json.RawMessage, at time.
 	})
 }
 
-// restoreKept drops the kept values of a question, in the decision that refuses an answer, so that the person is asked for them and
-// can give them again. It returns the question as it is asked then. A question that is no longer open in that version is left as it is.
-func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation) (Obligation, error) {
+// restoreKept drops the kept values that a refusal refused, in the decision that refuses an answer, so that the person is asked for them
+// and can give them again. refused are the fields the refusal named (refusedFields). It returns the question as it is asked then.
+//
+//   - No named field belongs to the question: the refusal says nothing about any value, and every kept value is dropped.
+//   - Named fields of the question, none of them kept: nothing is written and the version stays, so the next answer fits the question.
+//   - Named fields that are kept: only those are dropped; the rest stays kept and is not asked, and the question has a new version.
+//
+// A question that is no longer open in that version is left as it is.
+func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string) (Obligation, error) {
+	drop := map[string]keptValue{}
+	named := false
+	for _, ask := range o.asked {
+		if slices.Contains(refused, ask.Field) {
+			named = true
+			if k, ok := o.kept[ask.Field]; ok {
+				drop[ask.Field] = k
+			}
+		}
+	}
+	if !named {
+		drop = o.kept
+	}
+	if len(drop) == 0 {
+		return o, nil
+	}
 	var payload string
 	err := tx.QueryRowContext(ctx, `
 		SELECT payload::text FROM robotelos_engine_waits WHERE wait_id = $1 AND status = 'OPEN' AND version = $2 FOR UPDATE`, o.ID, o.Version).
@@ -188,11 +210,39 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation) (Obligation, err
 	if err != nil {
 		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, err)
 	}
-	if err := writeKept(ctx, tx, o.ID, payload, nil); err != nil {
+	left := map[string]keptValue{}
+	for field, k := range o.kept {
+		if _, dropped := drop[field]; !dropped {
+			left[field] = k
+		}
+	}
+	if err := writeKept(ctx, tx, o.ID, payload, left); err != nil {
 		return o, err
 	}
-	o.Asks, o.kept = o.asked, nil
+	o.Asks = o.Asks[:0:0]
+	for _, ask := range o.asked {
+		if _, ok := left[ask.Field]; !ok {
+			o.Asks = append(o.Asks, ask)
+		}
+	}
+	o.kept = nil
+	if len(left) > 0 {
+		o.kept = left
+	}
+	o.Version++
 	return o, nil
+}
+
+// refusedFields are the fields that the faults of a refusal name, each once; a path below a field names that field.
+func refusedFields(faults []FieldFault) []string {
+	var out []string
+	for _, f := range faults {
+		field, _, _ := strings.Cut(strings.TrimPrefix(f.Path, "/"), "/")
+		if field != "" && !slices.Contains(out, field) {
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // writeKept writes what a question keeps, and raises its version. The rest of the payload, the asks too, stays. The caller holds the

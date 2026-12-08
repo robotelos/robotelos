@@ -1,6 +1,6 @@
 # Canary and blue/green releases: implementation plan
 
-> Status: PLAN | 2026-11-25 | Slices 1 to 5b built by its own status line (2026-11-18); verified by existence: service `AgentRollouts`, `runtime/internal/controlplane/reconcile/reconcile_canary_test.go`. Slices 6 and 7 not started. Decision: ADR 0018.
+> Status: PLAN | 2026-11-25 | Slices 1 to 5b built by its own status line (2026-11-18); verified by existence: service `AgentRollouts`, `runtime/controlplane/internal/reconcile/reconcile_canary_test.go`. Slices 6 and 7 not started. Decision: ADR 0018.
 
 Status: **slices 1 to 5b built** (2026-11-18); slices 6 and 7 not started. Slice 8 (OpenFeature targeting) is dropped from the plan on the architecture review's advice: the selector match covers the stated needs, and it returns only when a customer asks. Design: [ADR 0018](../adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md), decision 16. Slice 1 is built and not visible to anyone: the data database can hold a candidate next to the stable release, and nothing yet asks it to. Everywhere else an environment still serves one release, and applying a new version replaces it at once.
 

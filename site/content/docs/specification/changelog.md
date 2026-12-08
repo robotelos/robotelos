@@ -1,6 +1,6 @@
 ---
 title: "Changelog"
-description: "A summary of what MCoP version 1 includes, and how changes are versioned."
+description: "A summary of what RoboCoP version 1 includes, and how changes are versioned."
 weight: 13
 ---
 
@@ -21,6 +21,10 @@ weight: 13
 ## How changes are versioned
 
 Changes that add optional fields or event types, and that older clients can ignore, stay within version 1. Changes that remove or rename a field, or change the meaning of an existing one, start a new version. The rules are in [Versioning](/docs/specification/versioning/).
+
+## Product name
+
+The protocol's official name is RoboCoP (Robotelos Conversation Protocol). The former working name was MCoP. This branding change does not change the v1 wire contract. The UI's same-origin `/mcop` proxy, TypeScript client identifiers, and protocol-specific environment variables were renamed; see the [upgrade notes](/docs/specification/migration/). The former UI route and configuration names have no compatibility aliases.
 
 ## Additions within version 1
 

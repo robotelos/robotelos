@@ -93,6 +93,8 @@ type Obligation struct {
 	Selected string            `json:"selected,omitempty"`
 	// Source is how the answer came in: command, ui, voice or text.
 	Source string `json:"source,omitempty"`
+	// QuestionEventID is the message in which the agent asked a choice; empty for an approval.
+	QuestionEventID string `json:"questionEventId,omitempty"`
 }
 
 // Conversation is a presentation-ready projection of a protocol.View for one
@@ -140,7 +142,7 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 			if json.Unmarshal(e.Content, &oc) != nil {
 				continue
 			}
-			o := Obligation{ID: k.Key, Status: oc.Status, Version: oc.Version, Kind: oc.Kind, Options: oc.Options}
+			o := Obligation{ID: k.Key, Status: oc.Status, Version: oc.Version, Kind: oc.Kind, Options: oc.Options, QuestionEventID: oc.QuestionEventID}
 			if oc.Target != nil {
 				o.Summary = oc.Target.Summary
 			}
