@@ -1,10 +1,10 @@
 # Robotelos — Product Requirements Document
 
-> Status: TARGET | 2026-12-02 | Section 3 (product invariants) is the authority and is cited by tooling. What is built is listed in `docs/README.md`; this document states the product the platform is built toward, not what is finished today. Decisions that were open when it was first written are settled in the ADRs ([ADR 0002](adr/0002-engine-owned-progression-and-operation-ledger.md), [ADR 0012](adr/0012-react-web-and-go-backend.md)) and in `db/README.md`.
+> Status: TARGET | 2026-12-08 | Section 3 (product invariants) is the authority and is cited by tooling. What is built is listed in `docs/README.md`; this document states the product the platform is built toward, not what is finished today. Decisions that were open when it was first written are settled in the ADRs ([ADR 0002](adr/0002-engine-owned-progression-and-operation-ledger.md), [ADR 0012](adr/0012-react-web-and-go-backend.md)) and in `db/README.md`.
 
 ## 1. Purpose
 
-Robotelos is an open source platform (Apache-2.0) for agents that people talk to. It is a durable engine that executes versioned agent definitions: it infers goals from conversations, plans the tasks, carries them out through authorized capabilities, and keeps the work and its external effects recoverable. A Go control plane manages accounts, agents, releases and deployments; a Go data plane handles execution and conversations; both share PostgreSQL.
+Robotelos is an open source platform (Apache-2.0) for agents that people talk to. It is a durable engine that executes versioned agent definitions: it infers goals from conversations, plans the tasks, carries them out through authorized capabilities, and keeps the work and its external effects recoverable. A Go control plane manages accounts, agents, releases and deployments; a Go data plane handles execution and conversations; each has its own PostgreSQL database ([ADR 0013](adr/0013-separate-control-plane-and-data-plane-databases.md)).
 
 An organization can run the whole platform itself, including on premises, with its own PostgreSQL, identity provider and Kubernetes cluster. No vendor-operated service is required in the path. A hosted offering is one way to run the same software, never a different product.
 
