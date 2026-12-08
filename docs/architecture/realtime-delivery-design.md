@@ -656,3 +656,17 @@ or tenant-wide budget across separate connections, and the response write
 deadline is only effective for HTTP servers whose ResponseWriter exposes
 deadline control. Those aggregate budgets and runtime-specific behavior remain
 part of the wider R5 acceptance work.
+
+### 10.13 WebSocket command lifecycle across input overflow (issue #151, R3)
+
+The WebSocket input pump dispatches requests serially. A command already
+dispatched to the protocol handler runs with the server lifetime context and
+can finish its journal transaction after the socket closes; the client recovers
+its receipt after reconnect using the same command ID. Requests still in the
+bounded input queue when the pump detects overflow are not dispatched, so they
+have no receipt. Clients retry those commands with the same IDs to determine
+whether execution began. The deterministic transport test gates the first
+command's transaction, fills the queue with a second create command and other
+requests, observes the overflow close, then verifies that the admitted command
+committed and its receipt is recoverable while the queued command has no
+receipt.
