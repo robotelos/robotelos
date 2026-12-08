@@ -30,25 +30,26 @@ jobs:
         run: |
           set -o pipefail
           note() { out="$(cat "$1")"; out="${out//'%'/'%25'}"; out="${out//$'\n'/'%0A'}"; out="${out//$'\r'/}"; echo "::notice title=$2 ${{ matrix.os }}::${out}"; }
-          git status --porcelain > status-before.txt
-          mise exec -- go version > v.log 2>&1; mise exec -- go env GOTOOLCHAIN >> v.log 2>&1
-          mise exec -- buf --version >> v.log 2>&1; mise exec -- node --version >> v.log 2>&1; mise exec -- pnpm --version >> v.log 2>&1
-          mise exec -- golangci-lint version >> v.log 2>&1; mise exec -- hugo version >> v.log 2>&1; mise exec -- kind version >> v.log 2>&1
-          note v.log versions
-          mise tasks > t.log 2>&1 || true; note t.log tasks
-          git status --porcelain > status-after.txt
-          diff status-before.txt status-after.txt && echo "::notice title=clean ${{ matrix.os }}::install changed no tracked file"
+          cd "$GITHUB_WORKSPACE"; git status --porcelain > "$RUNNER_TEMP/before.txt"
+          mise exec -- go version > "$RUNNER_TEMP/v.log" 2>&1; mise exec -- go env GOTOOLCHAIN >> "$RUNNER_TEMP/v.log" 2>&1
+          mise exec -- buf --version >> "$RUNNER_TEMP/v.log" 2>&1; mise exec -- node --version >> "$RUNNER_TEMP/v.log" 2>&1; mise exec -- pnpm --version >> "$RUNNER_TEMP/v.log" 2>&1
+          mise exec -- golangci-lint version >> "$RUNNER_TEMP/v.log" 2>&1; mise exec -- hugo version >> "$RUNNER_TEMP/v.log" 2>&1; mise exec -- kind version >> "$RUNNER_TEMP/v.log" 2>&1
+          note "$RUNNER_TEMP/v.log" versions
+          mise tasks > "$RUNNER_TEMP/t.log" 2>&1 || true; note "$RUNNER_TEMP/t.log" tasks
+          git status --porcelain > "$RUNNER_TEMP/after.txt"
+          cat "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt" > "$RUNNER_TEMP/changed.txt"
+          if [ -s "$RUNNER_TEMP/changed.txt" ]; then note "$RUNNER_TEMP/changed.txt" "changed files"; else echo "::notice title=clean ${{ matrix.os }}::mise install and exec changed no file in the checkout"; fi
       - name: Build (Linux and macOS through make, Windows through go)
         shell: bash
         run: |
           set -o pipefail
           if [ "${RUNNER_OS}" = Windows ]; then cmd="mise exec -- go build ./..."; else cmd="mise exec -- make build"; fi
-          if $cmd > b.log 2>&1; then echo "::notice title=build ${{ matrix.os }}::ok: $cmd"; else out="$(tail -c 4000 b.log)"; out="${out//$'\n'/'%0A'}"; echo "::error title=build ${{ matrix.os }}::${out}"; exit 1; fi
+          if $cmd > "$RUNNER_TEMP/b.log" 2>&1; then echo "::notice title=build ${{ matrix.os }}::ok: $cmd"; else out="$(tail -c 4000 "$RUNNER_TEMP/b.log")"; out="${out//$'\n'/'%0A'}"; echo "::error title=build ${{ matrix.os }}::${out}"; exit 1; fi
       - name: Unit tests and generate-check (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -o pipefail
           for cmd in "mise run test" "mise exec -- make generate-check" "mise run lint"; do
-            if $cmd > r.log 2>&1; then echo "::notice title=${cmd}::ok"; else out="$(tail -c 4000 r.log)"; out="${out//$'\n'/'%0A'}"; echo "::error title=${cmd}::${out}"; fi
+            if $cmd > "$RUNNER_TEMP/r.log" 2>&1; then echo "::notice title=${cmd}::ok"; else out="$(tail -c 4000 "$RUNNER_TEMP/r.log")"; out="${out//$'\n'/'%0A'}"; echo "::error title=${cmd}::${out}"; fi
           done
