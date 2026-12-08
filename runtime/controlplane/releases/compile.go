@@ -33,6 +33,12 @@ var (
 	ErrDigestMismatch = errors.New("release digest mismatch")
 )
 
+// The visibilities of an agent.
+const (
+	VisibilityPublic   = "public"
+	VisibilityInternal = "internal"
+)
+
 // SecretRefPrefix starts every reference to a secret in the secret store.
 const SecretRefPrefix = "secret://"
 
@@ -54,7 +60,11 @@ type Source struct {
 }
 
 // AgentInfo names the agent.
-type AgentInfo struct{ ID, Name string }
+//
+// Visibility is "public" or "internal"; empty means internal. Only a public agent writes its visibility and
+// description into the release, because the data plane serves a public agent's card (ADR 0043) and has no
+// control plane database to ask. An internal agent compiles exactly as before, so no existing digest changes.
+type AgentInfo struct{ ID, Name, Visibility, Description string }
 
 // Spec holds the behaviour settings of the version.
 type Spec struct {
@@ -174,7 +184,7 @@ func Compile(src Source) (Artifact, error) {
 		"apiVersion":    "robotelos.io/v1",
 		"kind":          "AgentRelease",
 		"schemaVersion": SchemaVersion,
-		"agent":         map[string]any{"id": src.Agent.ID, "name": src.Agent.Name},
+		"agent":         agentDoc(src.Agent),
 		"model":         modelDoc(src.Model),
 		"instructions": map[string]any{
 			"prompt":      promptDoc(src.Prompt),
@@ -215,6 +225,11 @@ func validate(src Source) error {
 	}
 	if src.Agent.ID == "" || src.Agent.Name == "" {
 		return bad("the agent needs an id and a name")
+	}
+	switch src.Agent.Visibility {
+	case "", VisibilityInternal, VisibilityPublic:
+	default:
+		return bad("unknown agent visibility %q", src.Agent.Visibility)
 	}
 	if src.Model.VersionID == "" || src.Model.Provider == "" || src.Model.Model == "" {
 		return bad("the model version, provider and model are required")
@@ -387,6 +402,35 @@ func modelDoc(m ModelRef) map[string]any {
 		doc["secretRef"] = m.SecretRef
 	}
 	return doc
+}
+
+func agentDoc(a AgentInfo) map[string]any {
+	doc := map[string]any{"id": a.ID, "name": a.Name}
+	if a.Visibility == VisibilityPublic {
+		doc["visibility"] = VisibilityPublic
+		if a.Description != "" {
+			doc["description"] = a.Description
+		}
+	}
+	return doc
+}
+
+// AgentDocMatches reports whether the agent document of a stored release is the one the agent would write now. A release
+// is reused when nothing changed since it was made; the draft revision does not move when the agent's name, visibility or
+// description changes, so this says it for them. An artifact that cannot be read never matches.
+func AgentDocMatches(artifact []byte, now AgentInfo) bool {
+	var doc struct {
+		Agent map[string]any `json:"agent"`
+	}
+	if err := json.Unmarshal(artifact, &doc); err != nil || doc.Agent == nil {
+		return false
+	}
+	want, err := json.Marshal(agentDoc(now))
+	if err != nil {
+		return false
+	}
+	have, err := json.Marshal(doc.Agent)
+	return err == nil && bytes.Equal(have, want)
 }
 
 func promptDoc(p *PromptRef) any {

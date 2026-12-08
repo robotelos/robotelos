@@ -602,6 +602,40 @@ change at 1, 10 and 100 subscribers. This replaces stale membership with a
 constant read cost per frame. The memstore test does not measure PostgreSQL
 latency or durable wake-up latency under a flood.
 
+### 10.10 WebSocket disconnect observation during a blocked handler (issue #151, R3)
+
+The WebSocket binding opts into `transport.SessionInputPump`: one reader keeps
+observing the socket while the session dispatches requests serially. The
+session input queue preserves received order and is bounded by both 64
+messages and `MaxMessageBytes` of queued payload, in addition to the one
+request currently handled. A peer close cancels the session context, which
+stops session-scoped journal reads. gRPC, SSE and lane retain the inline read
+path because their current receive/close behavior does not satisfy this pump
+contract.
+
+If the WebSocket input queue exceeds either limit, the session closes the
+socket immediately and may discard requests still waiting in the bounded
+queue. Those requests have not been dispatched by the protocol handler. A
+request already being handled may have committed before the disconnect; for
+durable commands, clients must use their command ID and receipt recovery to
+resolve a lost response. Two near-maximum-size frames pipelined behind a
+blocked handler can exceed the queued-byte limit, so clients can see a close
+in that case. The queue's drop/overflow metrics and process/tenant-level
+aggregation remain part of the broader R5 work.
+
+### 10.11 SSE subscription request admission (issue #151, R3)
+
+SSE RPC replies stay on the POST that issued them. For the connection-scoped
+`subscribe` and `unsubscribe` operations, the server checks the POST request
+context at the state-change admission point. A `subscribe` admits only after
+its snapshot read and immediately before replying and replacing the current
+subscription generation; `unsubscribe` admits immediately before cancellation.
+If the POST was canceled before that point, the server discards the operation
+without changing subscription state. Cancellation after admission only drops
+the reply; the admitted state change completes. Durable commands retain their
+separate rule: once received by the protocol session, a lost response does not
+cancel the command.
+
 ### Snapshot admission and membership changes (issue #151, R2)
 
 A subscribe or resume is authorized at the membership view taken by its journal
