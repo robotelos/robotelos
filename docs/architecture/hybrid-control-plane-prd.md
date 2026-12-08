@@ -348,7 +348,7 @@ Promotion changes the **target environment's desired release reference** after v
 21. A revoked pointer stops new runs within the documented delay; existing runs follow the stated policy.
 22. A poison outbox event is backed off and parked without blocking others; a deployment that cannot be settled does not block the rest.
 23. A degraded canary step never advances.
-24. A restored control database (lower revisions and generations) converges after the epoch is rotated (`robotelos db rotate-epoch`).
+24. A restored control database (lower revisions and generations) converges after the epoch is rotated (`robotelos-control-plane rotate-epoch --yes`, reading `ROBOTELOS_CONTROL_DATABASE_URL`).
 25. `Ready` is never reported unless the pointer holds the exact desired release.
 26. A preview is refused outside dev by the database.
 
