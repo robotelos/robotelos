@@ -7,7 +7,7 @@ Status when written: **design for agreement**, 2026-11-14. Nothing here is built
 (keep the in-house delivery layer) with a source-level reading of the upstream code, and proposes which patterns and which
 code to adopt so that Robotelos gets the scaling properties of these systems **without** taking on their message models.
 
-The rule for every proposal below: the MCoP wire protocol, the `store.Store` seam, the journal and the command model stay
+The rule for every proposal below: the RoboCoP wire protocol, the `store.Store` seam, the journal and the command model stay
 as they are. What changes is how a server process moves committed events and ephemeral frames to its own connections, and
 how background work is wrapped.
 
@@ -276,7 +276,7 @@ honors it.
 
 | Upstream piece | Why not |
 |---|---|
-| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | MCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
+| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | RoboCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
 | Centrifuge `PubSubSync` and periodic position checks | They repair loss and reordering in at-most-once pub/sub. Robotelos's contiguous sequence and journal make a gap check sufficient. |
 | Channel medium, map broker, delta compression, shared poll | Experimental or solving problems Robotelos does not have yet. |
 | Watermill `Message`, Publisher/Subscriber, topics, CQRS component | They would force Robotelos's commands, receipts and ledger into a broker model. |
@@ -558,6 +558,26 @@ that already reached the protocol engine can still commit, including after
 the relay times out while waiting for a receipt. A retry of the
 same command ID and payload recovers the original receipt from the journal.
 
+### PostgreSQL ephemeral producer limits (issue #151, R5)
+
+A PostgreSQL ephemeral bus admits up to 1,024 frames and 4 MiB of payload
+and channel bytes per producer process. The charge includes the active SQL
+batch. The sender writes at most 128 notifications per statement in
+admission order. When the budget fills, the arriving frame is dropped.
+Overflow increments a counter without producing a warning per frame.
+A failed SQL batch is dropped because ephemeral delivery is best effort.
+Shutdown closes admission and gives remaining queued frames one shared
+two-second drain deadline.
+
+Use `robotelos.ephemeral.bus.frames` and `robotelos.ephemeral.bus.bytes` to
+observe retained work, including the active batch. The counter
+`robotelos.ephemeral.bus.dropped` reports overflow, payload limits, SQL
+failure, and attempted or outstanding delivery during shutdown. The byte
+limit covers admitted payload and channel strings. Field sizes are checked
+before JSON serialization, and each bounded SQL batch has additional
+array encoding and driver allocation overhead. The shared process budget
+does not divide capacity among producers.
+
 
 ### Live delivery after a feed observes removal (issue #151, R2)
 
@@ -635,6 +655,41 @@ without changing subscription state. Cancellation after admission only drops
 the reply; the admitted state change completes. Durable commands retain their
 separate rule: once received by the protocol session, a lost response does not
 cancel the command.
+
+### 10.12 SSE RPC read and response bounds (issue #151, R5)
+
+Each SSE connection admits at most 64 RPCs across request-body reads and
+pending protocol replies. A handler reserves one of those slots before reading
+the body, so overload returns HTTP 429 without consuming caller-controlled
+body bytes. The reservation transfers to the pending-reply entry after parsing;
+malformed, pre-enqueue canceled, oversized, duplicate-ID, or otherwise rejected
+requests release it. Request bodies remain capped by `MaxMessageBytes`,
+including after trace-header propagation. A canceled POST that was already
+enqueued retains its request-ID tombstone and slot until the late response
+arrives. For an active POST, its slot stays occupied through the HTTP response
+write, which uses the configured per-write timeout when the ResponseWriter
+supports deadlines. The same deadline applies to HTTP error responses.
+
+This bounds SSE RPC work per connection, including up to 64 bounded body reads,
+pending replies, or response writes at once. It does not impose a process-wide
+or tenant-wide budget across separate connections, and the response write
+deadline is only effective for HTTP servers whose ResponseWriter exposes
+deadline control. Those aggregate budgets and runtime-specific behavior remain
+part of the wider R5 acceptance work.
+
+### 10.13 WebSocket command lifecycle across input overflow (issue #151, R3)
+
+The WebSocket input pump dispatches requests serially. A command already
+dispatched to the protocol handler runs with the server lifetime context and
+can finish its journal transaction after the socket closes; the client recovers
+its receipt after reconnect using the same command ID. Requests still in the
+bounded input queue when the pump detects overflow are not dispatched, so they
+have no receipt. Clients retry those commands with the same IDs to determine
+whether execution began. The deterministic transport test gates the first
+command's transaction, fills the queue with a second create command and other
+requests, observes the overflow close, then verifies that the admitted command
+committed and its receipt is recoverable while the queued command has no
+receipt.
 
 ### Snapshot admission and membership changes (issue #151, R2)
 

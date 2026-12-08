@@ -6,8 +6,8 @@
 import { Button } from '~/components/ui/button';
 import { cn } from '~/lib/utils';
 
-import { buildTree, commandOf, type A2Node, type SurfaceCommand } from '~/lib/mcop/a2ui';
-import type { SurfaceView } from '~/lib/mcop/projection';
+import { buildTree, commandOf, type A2Node, type SurfaceCommand } from '~/lib/robocop/a2ui';
+import type { SurfaceView } from '~/lib/robocop/projection';
 
 // Draws a surface the server sent: the widget of a question (a Card, Column and Row of Text and Button), or, when the
 // surface is only its fallback text, that text. A button does what its action says only if the action is an answer to an

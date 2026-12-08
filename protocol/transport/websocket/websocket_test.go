@@ -124,6 +124,42 @@ type pumpGateStore struct {
 	once    sync.Once
 }
 
+type admittedCommandStore struct {
+	store.Store
+	entered   chan struct{}
+	release   chan struct{}
+	completed chan struct{}
+	enterOnce sync.Once
+	doneOnce  sync.Once
+}
+
+func (s *admittedCommandStore) Create(ctx context.Context, key store.ReceiptKey, conversationID string, fn func(store.Tx) error) (*store.ReceiptRecord, error) {
+	if key.CommandID == "cmd_admitted" {
+		s.enterOnce.Do(func() { close(s.entered) })
+		select {
+		case <-ctx.Done():
+			s.doneOnce.Do(func() { close(s.completed) })
+			return nil, ctx.Err()
+		case <-s.release:
+		}
+	}
+	result, err := s.Store.Create(ctx, key, conversationID, fn)
+	if key.CommandID == "cmd_admitted" {
+		s.doneOnce.Do(func() { close(s.completed) })
+	}
+	return result, err
+}
+
+type pumpTestAgent struct{}
+
+func (pumpTestAgent) Reply(context.Context, []protocol.Event) (protocol.AgentTurn, error) {
+	return protocol.AgentTurn{}, nil
+}
+
+func (pumpTestAgent) Resume(context.Context, []protocol.Event, protocol.ApprovalRequest, bool) (protocol.AgentTurn, error) {
+	return protocol.AgentTurn{}, nil
+}
+
 func (s *pumpGateStore) View(ctx context.Context, id string, fn func(store.Reader) error) error {
 	s.once.Do(func() { close(s.entered) })
 	select {
@@ -284,6 +320,135 @@ func TestWebSocketPumpClosesOnInputByteOverflow(t *testing.T) {
 	case <-r.done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("session did not close after input byte overflow")
+	}
+}
+
+func TestWebSocketDisconnectCommitsAdmittedCommandAndDiscardsQueuedCommand(t *testing.T) {
+	base := memstore.New()
+	st := &admittedCommandStore{
+		Store: base, entered: make(chan struct{}), release: make(chan struct{}), completed: make(chan struct{}),
+	}
+	principal := server.Principal{ID: "par_ws", Account: "acct_ws", Display: "WebSocket"}
+	srv, err := server.New(server.Config{
+		Store: st, Workers: -1,
+		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: pumpTestAgent{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	h := Handler(srv, func(*http.Request) (server.Principal, bool) { return principal, true }, WithKeepAlive(0, 0))
+	serveDone := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		close(serveDone)
+	}))
+	t.Cleanup(ts.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	send := func(id, op string, body any) {
+		t.Helper()
+		bodyJSON, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := json.Marshal(protocol.Request{ID: id, Op: op, Body: bodyJSON})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Send(ctx, msg); err != nil {
+			t.Fatalf("send %s: %v", id, err)
+		}
+	}
+	responseID := func() string {
+		t.Helper()
+		readCtx, readCancel := context.WithTimeout(ctx, time.Second)
+		defer readCancel()
+		raw, err := conn.Recv(readCtx)
+		if err != nil {
+			t.Fatalf("receive response: %v", err)
+		}
+		var env protocol.Envelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatal(err)
+		}
+		return env.ID
+	}
+	send("init", protocol.OpInitialize, protocol.InitializeRequest{ProtocolVersions: []string{"1"}})
+	if got := responseID(); got != "init" {
+		t.Fatalf("initialize response id = %q, want init", got)
+	}
+	admitted := protocol.Command{
+		CommandID: "cmd_admitted", Type: protocol.CmdCreateConversation,
+		Content: json.RawMessage(`{"kind":"direct","participants":[{"agent_id":"mock"}]}`),
+	}
+	queued := protocol.Command{
+		CommandID: "cmd_discarded", Type: protocol.CmdCreateConversation,
+		Content: json.RawMessage(`{"kind":"direct","participants":[{"agent_id":"mock"}]}`),
+	}
+	send("admitted", protocol.OpCommand, admitted)
+	select {
+	case <-st.entered:
+	case <-time.After(time.Second):
+		t.Fatal("durable command did not reach its gated transaction")
+	}
+	send("queued", protocol.OpCommand, queued)
+	for i := range 64 {
+		bodyJSON, err := json.Marshal(protocol.GetReceiptRequest{Command: protocol.Command{CommandID: fmt.Sprintf("unused-%d", i)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := json.Marshal(protocol.Request{ID: fmt.Sprintf("filler-%d", i), Op: protocol.OpGetReceipt, Body: bodyJSON})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Send(ctx, msg); err != nil {
+			break
+		}
+	}
+	// The read pump closes on the 65th queued frame while the admitted command
+	// is still blocked in its transaction. The first queued create must remain
+	// undispatched when the main request loop resumes.
+	if _, err := conn.Recv(ctx); err == nil {
+		t.Fatal("expected the input overflow to close the WebSocket")
+	}
+	close(st.release)
+	select {
+	case <-st.completed:
+	case <-time.After(time.Second):
+		t.Fatal("admitted command did not finish after the client disconnected")
+	}
+	select {
+	case <-serveDone:
+	case <-time.After(time.Second):
+		t.Fatal("WebSocket session did not finish after the command completed")
+	}
+	if _, ok, err := base.Receipt(store.WithAccount(ctx, principal.Account), store.ReceiptKey{Sender: principal.ID, CommandID: "cmd_discarded"}); err != nil {
+		t.Fatalf("look up discarded command receipt: %v", err)
+	} else if ok {
+		t.Fatal("command that remained in the closed session queue created a receipt")
+	}
+
+	reconnected, err := Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := robotelosclient.New(reconnected)
+	t.Cleanup(func() { _ = client.Close() })
+	if _, err := client.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+		t.Fatalf("initialize after reconnect: %v", err)
+	}
+	receipt, err := client.GetReceipt(ctx, admitted)
+	if err != nil {
+		t.Fatalf("recover admitted command receipt after reconnect: %v", err)
+	}
+	if receipt.Disposition != protocol.Accepted || receipt.ConversationID == "" {
+		t.Fatalf("recovered receipt = %+v, want accepted create receipt", receipt)
 	}
 }
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Command protocol-schema writes the JSON Schema of the MCoP version 1 wire
+// Command protocol-schema writes the JSON Schema of the RoboCoP version 1 wire
 // types, generated from the Go types in package protocol.
 package main
 

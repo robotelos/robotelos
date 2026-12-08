@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package protocol defines the wire types of the Robotelos Conversation Protocol
-// (MCoP) and the reducer every client uses to build a view. It has no I/O and
+// (RoboCoP) and the reducer every client uses to build a view. It has no I/O and
 // no dependency outside the standard library. See
 // docs/architecture/protocol-v1-proposal.md for the specification.
 package protocol
