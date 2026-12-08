@@ -74,3 +74,27 @@ func TestProfilesThatCannotBeMergedAreRefused(t *testing.T) {
 		t.Fatalf("without -o: exit %d, want 2", code)
 	}
 }
+
+func TestFilesThatCannotBeReadOrWrittenFailTheMerge(t *testing.T) {
+	dir := t.TempDir()
+	good := write(t, dir, "good.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 1\n")
+	for name, args := range map[string][]string{
+		"a missing profile":     {"-o", filepath.Join(dir, "cover.out"), filepath.Join(dir, "missing.out")},
+		"an unwritable output":  {"-o", filepath.Join(dir, "no-such-dir", "cover.out"), good},
+		"a line without counts": {"-o", filepath.Join(dir, "cover.out"), write(t, dir, "nocount.out", "mode: atomic\nm/x/x.go:1.1,2.2\n")},
+		"a negative count":      {"-o", filepath.Join(dir, "cover.out"), write(t, dir, "negative.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 -1\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if code := run(args, &stderr); code != 1 {
+				t.Fatalf("exit %d, want 1", code)
+			}
+			if stderr.Len() == 0 {
+				t.Fatal("no reason on stderr")
+			}
+		})
+	}
+	if code := run([]string{"-unknown"}, &bytes.Buffer{}); code != 2 {
+		t.Fatalf("an unknown flag: exit %d, want 2", code)
+	}
+}
