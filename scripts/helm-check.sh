@@ -145,7 +145,7 @@ done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.robocopURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
   'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"

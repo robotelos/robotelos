@@ -24,7 +24,7 @@ These are not separately released npm packages.
 
 ## Update deployment configuration
 
-In the Helm chart, replace `ui.protocolURL` with `ui.robocopURL`. The old chart
+In the Helm chart, replace `ui.protocolURL` with `ui.gatewayURL`. The old chart
 key is ignored; there is no alias. Environment variables keep their names
 (`ROBOTELOS_PROTOCOL_URL`, `ROBOTELOS_GATEWAY_*`, `ROBOTELOS_WEB_PROTOCOL_JWT_*`,
 `ROBOTELOS_E2E_PROTOCOL_*`), because they configure Robotelos components.

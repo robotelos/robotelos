@@ -17,7 +17,7 @@ configure Robotelos components, not the protocol.
 | UI same-origin route `/mcop/v1/stream` and `/mcop/v1/rpc` | `/robocop/v1/stream` and `/robocop/v1/rpc` | Update browser clients, reverse-proxy rules and external monitoring probes. The old route is removed; there is no alias. |
 | TypeScript SDK directory `ui/lib/mcop` and `McopClient` | `ui/lib/robocop` and `RoboCoPClient` | Update internal imports and class references. This is a monorepo UI SDK, not a released package. |
 | Proxy function `proxyMcopRequest` | `proxyRoboCoPRequest` | Update custom Next.js route handlers to import the renamed function. |
-| `ui.protocolURL` Helm value | `ui.robocopURL` | Update Helm values and `--set` arguments. The old chart key no longer configures gateway routing. |
+| `ui.protocolURL` Helm value | `ui.gatewayURL` | Update Helm values and `--set` arguments. The old chart key no longer configures gateway routing. |
 
 The upstream RoboCoP HTTP binding remains `GET /v1/stream` and `POST /v1/rpc`.
 Only the UI's same-origin prefix changed. WebSocket and gRPC addresses, the
