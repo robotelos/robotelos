@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Robotelos development toolchain: the one place that pins the tools developers, coding agents and CI use
+# (https://mise.jdx.dev). `mise install` installs them, `mise exec -- <command>` runs one command with them, and
+# `mise run <task>` runs a task below. mise.lock records the exact resolved versions, download URLs and checksums.
+#
+# Where a version comes from; keep them in step:
+#   go                          go.mod `toolchain`
+#   buf, protoc-gen-*           generated code under api/ records the generator versions (make generate-check)
+#   protoc-gen-grpc-gateway,    github.com/grpc-ecosystem/grpc-gateway/v2 in go.mod
+#   protoc-gen-openapiv2
+#   golangci-lint, govulncheck  the versions CI builds (.github/workflows/ci.yml)
+#   node                        ui/package.json `engines` (>=20.19) and the site's production build (Node 22)
+#   pnpm                        major version of the `packageManager` fields; pnpm switches itself to the exact one
+#   hugo, dart-sass             module.hugoVersion.min in site/hugo.yaml, scripts/install-dart-sass.sh
+#   kind                        the version Substrate pins (features/local-development.md)
+#
+# Language dependencies stay in go.mod, go.sum and the npm and pnpm lockfiles. Docker is not managed here: the
+# Compose stack (deploy/dev), Testcontainers and kind need a container engine on the host.
+min_version = "2026.1.0"
+
+[settings]
+lockfile = true
+
+[tools]
+go = "1.27.4"
+"go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "2.15.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.9.0"
+
+# Protobuf code generation (make generate, make generate-check)
+buf = "1.75.0"
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:google.golang.org/grpc/cmd/protoc-gen-go-grpc" = "1.5.1"
+"go:github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway" = "2.34.0"
+"go:github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2" = "2.34.0"
+
+# UI, TypeScript SDK and website
+node = "22"
+pnpm = "10"
+hugo = "0.170.0"
+"aqua:sass/dart-sass" = "1.108.2"
+
+# Kubernetes and local clusters (scripts/k8s-*.sh, make test-k8s-*). No version is pinned elsewhere; mise.lock holds
+# the resolved one.
+kind = "0.33.0"
+kubectl = "latest"
+helm = "latest"
+
+[env]
+# Use the Go of this file, never a toolchain that go.mod would make the go command download. A go.mod that needs a
+# newer toolchain then fails with a clear message, and the fix is to raise `go` above.
+GOTOOLCHAIN = "local"
+
+# Tasks for the commands that work the same on Linux, macOS and Windows. The full gate and the other targets stay in
+# the Makefile (`mise exec -- make check`); on Windows without make, scripts/check.ps1.
+[tasks.test]
+description = "Go unit tests of the platform module"
+run = "go test ./..."
+
+[tasks.lint]
+description = "golangci-lint with .golangci.yml"
+run = "golangci-lint run ./..."
+
+[tasks.generate]
+description = "Regenerate the Go code and the Swagger file from the protos"
+dir = "api/proto"
+run = ["buf generate", "buf generate --template buf.gen.openapi.yaml"]
+
+[tasks.check]
+description = "The full gate: make check (scripts/check.ps1 on Windows)"
+run = "make check"
+run_windows = "pwsh -NoProfile -File scripts/check.ps1"

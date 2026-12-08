@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# TEMPORARY (issue 280): generates mise.lock with mise on a runner, because the authoring environment cannot run
+# mise. Removed before the pull request is merged.
+name: mise lock bootstrap
+on:
+  push:
+    branches: [ci/280-mise-dev-environment]
+    paths: [mise.toml, .github/workflows/mise-lock-bootstrap.yml]
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install: false
+          cache: false
+      - name: Install and lock
+        run: |
+          set -o pipefail
+          report() {
+            out="$(tail -c 6000 "$1")"
+            out="${out//'%'/'%25'}"; out="${out//$'\n'/'%0A'}"
+            echo "::error title=$2::${out}"
+          }
+          mise --version
+          mise install > install.log 2>&1 || { report install.log "mise install"; exit 1; }
+          mise lock --platform linux-x64,linux-arm64,macos-x64,macos-arm64,windows-x64 > lock.log 2>&1 || { report lock.log "mise lock"; exit 1; }
+          mise exec -- sh -c 'go version; buf --version; protoc-gen-go --version; protoc-gen-go-grpc --version; golangci-lint version; node --version; pnpm --version; hugo version; sass --version; kind version; kubectl version --client; helm version' > versions.log 2>&1 || true
+          out="$(cat versions.log)"; out="${out//$'\n'/'%0A'}"; echo "::notice title=versions::${out}"
+      - name: Commit the lockfile
+        run: |
+          git status --short
+          test -f mise.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mise.lock
+          git diff --cached --quiet && exit 0
+          git commit -s -m "ci: generate mise.lock with $(mise --version | cut -d' ' -f1) (#280)"
+          git push
