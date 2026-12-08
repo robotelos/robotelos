@@ -137,6 +137,11 @@ menu:
       url: "/docs/test/"
       pre: "Scenario specs, personas and verdicts"
       weight: 8
+    - name: "Architecture and requirements"
+      parent: developers
+      url: "https://arc.robotelos.dev/"
+      pre: "Goals, requirements and decisions, linked"
+      weight: 9
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
