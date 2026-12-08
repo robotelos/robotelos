@@ -1,9 +1,9 @@
-# ADR 0038: a2a-go as the A2A protocol library, behind one package
+# ADR 0043: a2a-go as the A2A protocol library, behind one package
 
 - **Status:** Proposed, 2026-12-05. Decision D4 of [a2a-migration-plan.md](../architecture/a2a-migration-plan.md). Needs the owner's answer.
 - **Implemented:** no.
 - **Date:** 2026-12-05
-- **Scope:** Whether and how Robotelos uses `github.com/a2aproject/a2a-go/v2` to serve and call A2A 1.0. Not the mapping of A2A to goals and runs (the plan, section 4), and not where a call's conversation comes from ([ADR 0039](0039-a2a-task-calls-use-a-direct-conversation.md)).
+- **Scope:** Whether and how Robotelos uses `github.com/a2aproject/a2a-go/v2` to serve and call A2A 1.0. Not the mapping of A2A to goals and runs (the plan, section 4), and not where a call's conversation comes from ([ADR 0044](0044-a2a-task-calls-use-a-direct-conversation.md)).
 - **Depends on:** [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md), [ADR 0006](0006-opentelemetry-api-in-core-packages.md), [ADR 0008](0008-license-strategy.md), [ADR 0009](0009-genkit-for-model-access-tools-and-skills.md).
 - **Evidence:** Centrifugo documentation read on 2026-12-05 through a subagent (two long pages only partly); spike tests in a scratch module (see Open questions); a2a-go v2.9.0 (2026-11-17): `go.mod`, `STABILITY.md`, `CHANGELOG.md`, `LICENSE`, GitHub tags and releases, read on 2026-12-05. A scratch module outside the repository built the packages `a2a`, `a2aclient`, `a2asrv` and `a2agrpc/v1` with Go 1.27.4. This repository's `go.mod` (Go 1.27.0, gRPC v1.85.0, protobuf v1.36.12, otel v1.47.0, x/sync v0.25.0, x/net v0.62.0) and `scripts/dependency-licenses.ps1` (allowed list) were read. Not run: `go mod tidy` and the license tool in this repository, `make check`. Genkit Go has no A2A support that I found by search; ADK Go's A2A launcher is tied to its agent loader and session service (quickstart read, its source not).
 

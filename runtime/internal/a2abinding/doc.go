@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package a2abinding serves A2A 1.0 for task-based agents (ADR 0038, ADR 0039, docs/architecture/a2a-migration-plan.md).
+// Package a2abinding serves A2A 1.0 for task-based agents (ADR 0043, ADR 0044, docs/architecture/a2a-migration-plan.md).
 //
 // It is the only package that imports github.com/a2aproject/a2a-go; internal/architecture fails
 // the build if another package does. The binding translates; it owns no task state. The engine's

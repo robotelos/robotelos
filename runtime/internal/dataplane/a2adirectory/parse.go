@@ -3,7 +3,7 @@
 
 // Package a2adirectory answers the question of the A2A binding, which agents of an account are
 // public, from the data plane's own release store. It reads only the data database: the compiled
-// release carries everything a card shows (ADR 0038), and no control plane database is asked.
+// release carries everything a card shows (ADR 0043), and no control plane database is asked.
 package a2adirectory
 
 import (

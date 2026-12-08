@@ -42,7 +42,7 @@ A2A is a second way in, for agents that are **task-based**, not conversational: 
 | `CANCELED` | goal `ABANDONED` after `robotelos.request_cancellation` (slice 6) |
 | `INPUT_REQUIRED`, `AUTH_REQUIRED` | an open obligation of the run (wait) |
 | Unknown external outcome | stays `UNKNOWN` in task metadata. No A2A state for it; never reported as `COMPLETED` or `FAILED` |
-| `contextId` | the conversation of the call: a `direct` conversation with the agent (ADR 0039) |
+| `contextId` | the conversation of the call: a `direct` conversation with the agent (ADR 0044) |
 | Result artifact (`data` part) | the typed output of the run, validated against the output schema before `COMPLETED` |
 | `tenant` | not used for isolation. The account comes from the caller's token (ADR 0023). Decision D7 |
 | Agent addressing | ADR 0023 directory. An agent that is `internal` or of another account is unknown, answered identically |
@@ -54,8 +54,8 @@ A2A is a second way in, for agents that are **task-based**, not conversational: 
 | D1 | Spec version | A2A 1.0. Serve 0.3 only if a client needs it (a2a-go has `a2acompat/a2av0`, unverified) |
 | D2 | DT gateway integration (StarGate, Iris, `X-Auth-Identity`) in this repository | Out of scope; revisit as M5 |
 | D3 | Served by the data plane only | Yes, with the card and directory read from the release store (ADR 0011, 0023) |
-| D4 | `a2a-go` as dependency | Yes, with conditions. Section 5.1 and [ADR 0038](../adr/0038-a2a-go-as-the-a2a-protocol-library.md) (Proposed) |
-| D5 | A task call has no conversation | A `direct` conversation with the addressed agent, created per call; its id is the `contextId`. [ADR 0039](../adr/0039-a2a-task-calls-use-a-direct-conversation.md) (Proposed). No new kind, no nullable column |
+| D4 | `a2a-go` as dependency | Yes, with conditions. Section 5.1 and [ADR 0043](../adr/0043-a2a-go-as-the-a2a-protocol-library.md) (Proposed) |
+| D5 | A task call has no conversation | A `direct` conversation with the addressed agent, created per call; its id is the `contextId`. [ADR 0044](../adr/0044-a2a-task-calls-use-a-direct-conversation.md) (Proposed). No new kind, no nullable column |
 | D6 | Where an A2A call's input arguments and output schema come from | The agent's pinned prompt version, as in the earlier SaaS product. Answer in section 5.2 |
 | D7 | Meaning of `tenant` | Accept and ignore if it equals the caller's account; refuse with `TaskNotFoundError`-style opacity otherwise |
 

@@ -118,8 +118,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
 | [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
-| [0038](adr/0038-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
-| [0039](adr/0039-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
+| [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
+| [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

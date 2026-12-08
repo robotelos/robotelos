@@ -105,7 +105,7 @@ type Config struct {
 	// a synthetic account that an end-to-end suite checks.
 	Inspect bool
 	// A2A serves the public agents of the account behind the bearer token on /a2a/v1/agents/... (A2A 1.0,
-	// ADR 0038): their cards, and the operations as they are built. It reads the released agents from the data
+	// ADR 0043): their cards, and the operations as they are built. It reads the released agents from the data
 	// database, so it needs DataDatabaseURL, PublicURL (cards carry the address) and a released Environment.
 	// Off unless the operator asks for it.
 	A2A bool

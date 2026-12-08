@@ -62,7 +62,7 @@ type Source struct {
 // AgentInfo names the agent.
 //
 // Visibility is "public" or "internal"; empty means internal. Only a public agent writes its visibility and
-// description into the release, because the data plane serves a public agent's card (ADR 0038) and has no
+// description into the release, because the data plane serves a public agent's card (ADR 0043) and has no
 // control plane database to ask. An internal agent compiles exactly as before, so no existing digest changes.
 type AgentInfo struct{ ID, Name, Visibility, Description string }
 

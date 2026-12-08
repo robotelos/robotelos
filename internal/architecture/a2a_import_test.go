@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/internal/repo"
 )
 
-// a2aLibrary is the A2A protocol library of ADR 0038. One package imports it, so that a change
+// a2aLibrary is the A2A protocol library of ADR 0043. One package imports it, so that a change
 // of the library, or of A2A itself, touches one place.
 const a2aLibrary = "github.com/a2aproject/a2a-go"
 
@@ -79,7 +79,7 @@ func TestOnlyTheA2ABindingImportsTheA2ALibrary(t *testing.T) {
 		t.Fatalf("only %d Go files were checked; the test is not looking at the repository", checked)
 	}
 	for _, v := range violations {
-		t.Errorf("%s: only %s may import the A2A library (ADR 0038)", v, a2aBindingDir)
+		t.Errorf("%s: only %s may import the A2A library (ADR 0043)", v, a2aBindingDir)
 	}
 }
 
