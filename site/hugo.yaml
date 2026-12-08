@@ -170,21 +170,11 @@ menu:
       url: "/community/#governance"
       pre: "Maintainers, decisions and conduct"
       weight: 2
-    - name: "Roadmap"
-      parent: community
-      url: "/docs/project/roadmap/"
-      pre: "What is planned next"
-      weight: 3
     - name: "Engineering blog"
       parent: community
       url: "/blog/"
       pre: "Why Robotelos exists, and how it works"
-      weight: 4
-    - name: "Releases"
-      parent: community
-      url: "https://github.com/robotelos/robotelos/releases"
-      pre: "Versions and notes, on GitHub"
-      weight: 5
+      weight: 3
     - identifier: enterprise
       name: "Enterprise"
       url: "/enterprise/"
