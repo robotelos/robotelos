@@ -14,7 +14,7 @@ Instructions for coding agents working in this repository. Human-facing setup an
 
 Run from the repository root.
 
-- Full gate: `make check` (runs `fmt-check`, `generate-check`, `build`, `coverage`, `vet`, `lint`). CI runs `make coverage` on every pull request and on pushes to `main`, so the local run is required only for changes to shared code, generated code, the Makefile or the gate itself. For any other change, run `go vet` and the tests of the packages you touched, report those commands and their results, and cite the CI result for the full gate.
+- Full gate: `make check` (runs `fmt-check`, `generate-check`, `build`, `coverage`, `vet`, `lint`). CI runs the same tests and floors on every pull request and on pushes to `main` (in parallel shards: `make coverage-tests` per shard, then `make coverage-gate`), so the local run is required only for changes to shared code, generated code, the Makefile or the gate itself. For any other change, run `go vet` and the tests of the packages you touched, report those commands and their results, and cite the CI result for the full gate.
 - A local `make check` that fails in packages the change does not touch, while those packages pass when run alone, is machine load, not a result of the change. Say so in the report and do not claim the full gate passed.
 - Shared git hooks (`.githooks/`: gofmt, SPDX headers and a secret scan before a commit; build, vet and lint before a push): `make hooks` once per clone. They do not replace `make check`.
 - Windows without make: `./scripts/check.ps1` (fmt, build, binaries into `dist/`, test, vet, lint)

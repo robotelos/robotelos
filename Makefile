@@ -135,7 +135,7 @@ ifeq ($(OS),Windows_NT)
 export DOCKER_HOST ?= npipe:////./pipe/docker_engine
 endif
 
-.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-substrate-e2e vet lint coverage coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
+.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-substrate-e2e vet lint coverage coverage-tests coverage-gate coverage-shard-test coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
 
 # The root module includes headless console and voice tests. Native media and
 # the desktop entry point have their own build tags.
@@ -404,6 +404,31 @@ coverage:
 	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
 	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
+
+# CI runs the same tests as `coverage` in COVERAGE_SHARDS parallel jobs (ci.yml, coverage-tests) and checks the
+# floors once on the merged result (coverage-gate). coverage-tests runs the packages of shard COVERAGE_SHARD
+# (scripts/coverage-shard.sh; the packages of COVERAGE_ALONE get a shard each) and writes binary coverage data to
+# $(COVERAGE_DIR). The binaries are built with -coverpkg=./..., so each one carries the metadata of every package
+# and a package without tests still shows as uncovered after the merge, as in `coverage`.
+COVERAGE_SHARDS ?= 5
+COVERAGE_SHARD ?= 1
+COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/scenarios
+COVERAGE_DIR ?= covdata
+coverage-tests:
+	rm -rf $(COVERAGE_DIR) && mkdir -p $(COVERAGE_DIR)
+	pkgs="$$($(GO) list -tags=integration,devtools ./... | bash scripts/coverage-shard.sh $(COVERAGE_SHARD) $(COVERAGE_SHARDS) $(COVERAGE_ALONE))"; \
+	test -n "$$pkgs" || { echo "coverage shard $(COVERAGE_SHARD) of $(COVERAGE_SHARDS) has no packages"; exit 1; }; \
+	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -cover -covermode=atomic -coverpkg=./... $$pkgs -args -test.gocoverdir="$(abspath $(COVERAGE_DIR))"
+
+# Merges the coverage data of every directory matching $(COVERAGE_DIR)* into cover.out, runs the tests that
+# `coverage` runs without the integration tag, and checks the floors.
+coverage-gate:
+	$(GO) tool covdata textfmt -i="$$(ls -d $(COVERAGE_DIR)* | paste -sd, -)" -o cover.out
+	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
+
+coverage-shard-test:
+	bash scripts/coverage-shard_test.sh
 
 # The least-covered functions, for choosing what to test next. Generated code and command
 # entry points are left out, as in the gate. Run `make coverage` first (or set GAPS=n).
