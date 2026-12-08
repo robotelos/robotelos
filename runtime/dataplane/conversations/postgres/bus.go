@@ -16,6 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/telemetry"
 )
 
 // DefaultBusChannel is the prefix of the notification channels ephemeral frames travel on.
@@ -31,6 +32,15 @@ const maxNotifyPayload = 7900
 // busFlushEvery is how long frames are collected before they are sent in one statement.
 const busFlushEvery = 10 * time.Millisecond
 
+const (
+	busMaxFrames = 1024
+	busMaxBytes  = 4 << 20
+	busBatchSize = 128
+	busIOTimeout = 2 * time.Second
+)
+
+var errBusClosed = errors.New("bus: closed")
+
 // Bus is the PostgreSQL store.InterestBus. Frames travel as notifications and are never
 // stored; a subscriber that is not connected misses them, which is the delivery an
 // ephemeral frame has.
@@ -38,8 +48,7 @@ const busFlushEvery = 10 * time.Millisecond
 // Two measures keep it cheap, both taken from what DBOS and Centrifuge learned:
 //
 //   - Sending is coalesced. A notification takes a global lock at commit, so Publish does
-//     not send at once; it queues the frame and one statement sends everything queued
-//     every few milliseconds, in order.
+//     not send at once. The worker sends bounded batches in admission order.
 //   - Listening is by interest. The conversations are spread over a fixed number of
 //     channels, and a process listens to a channel only while it watches a conversation
 //     on it. A process with no listener for a conversation is not woken for its frames.
@@ -49,13 +58,18 @@ type Bus struct {
 	prefix    string
 	shards    int
 
-	// sending
-	outMu    sync.Mutex
-	out      []outFrame
-	sendCtx  context.Context
-	stopSend context.CancelFunc
-	started  sync.Once
-	sendWG   sync.WaitGroup
+	// outMu protects the queue and admission to the send goroutine. The
+	// outstanding totals include the batch held by an in-flight SQL call.
+	outMu     sync.Mutex
+	out       []outFrame
+	outFrames int
+	outBytes  int
+	started   bool
+	closed    bool
+	sendCtx   context.Context
+	stopSend  context.CancelFunc
+	sendWG    sync.WaitGroup
+	metrics   *telemetry.Metrics
 
 	// listening
 	lis       *Listener
@@ -66,6 +80,8 @@ type Bus struct {
 }
 
 type outFrame struct{ channel, payload string }
+
+func (f outFrame) bytes() int { return len(f.channel) + len(f.payload) }
 
 var _ store.InterestBus = (*Bus)(nil)
 
@@ -94,6 +110,7 @@ func NewBus(db *sql.DB, listenURL string, opts ...BusOption) *Bus {
 		b.lis, b.ownLis = NewListener(listenURL), true
 	}
 	b.sendCtx, b.stopSend = context.WithCancel(context.Background())
+	b.metrics, _ = telemetry.New(nil)
 	return b
 }
 
@@ -110,24 +127,56 @@ type busPayload struct {
 	Frame  protocol.EphemeralFrame `json:"f"`
 }
 
-// Publish implements store.EphemeralBus. It queues the frame; the flush loop sends it
-// within a few milliseconds. A frame that cannot be sent is dropped.
-func (b *Bus) Publish(_ context.Context, origin string, f protocol.EphemeralFrame) error {
+// Publish implements store.EphemeralBus. Overload drops the arriving frame,
+// preserving the order of already admitted frames. Overflow and SQL losses
+// are counted because a publisher cannot recover a best-effort frame.
+func (b *Bus) Publish(ctx context.Context, origin string, f protocol.EphemeralFrame) error {
+	if len(origin)+len(f.ConversationID)+len(f.Kind)+len(f.Key)+len(f.Data) > maxNotifyPayload {
+		b.recordDrop(ctx, 1, "payload_limit")
+		return errors.New("bus: frame fields exceed the notification payload limit")
+	}
 	raw, err := json.Marshal(busPayload{Origin: origin, Frame: f})
 	if err != nil {
 		return fmt.Errorf("bus: encode: %w", err)
 	}
 	if len(raw) > maxNotifyPayload {
+		b.recordDrop(ctx, 1, "payload_limit")
 		return fmt.Errorf("bus: a frame of %d bytes does not fit in a notification", len(raw))
 	}
-	b.started.Do(func() {
+	channel := b.channel(b.shardOf(f.ConversationID))
+	bytes := len(channel) + len(raw)
+	b.outMu.Lock()
+	switch {
+	case b.closed:
+		b.outMu.Unlock()
+		b.recordDrop(ctx, 1, "closed")
+		return errBusClosed
+	case b.outFrames == busMaxFrames || b.outBytes+bytes > busMaxBytes:
+		b.outMu.Unlock()
+		b.recordDrop(ctx, 1, "overflow")
+		return nil
+	}
+	b.out = append(b.out, outFrame{channel: channel, payload: string(raw)})
+	b.updateOutstanding(ctx, 1, bytes)
+	if !b.started {
+		b.started = true
 		b.sendWG.Add(1)
 		go b.flushLoop()
-	})
-	b.outMu.Lock()
-	b.out = append(b.out, outFrame{channel: b.channel(b.shardOf(f.ConversationID)), payload: string(raw)})
+	}
 	b.outMu.Unlock()
 	return nil
+}
+
+// updateOutstanding is called under outMu.
+func (b *Bus) updateOutstanding(ctx context.Context, frames, bytes int) {
+	b.outFrames += frames
+	b.outBytes += bytes
+	b.metrics.Gauge(ctx, b.metrics.EphemeralBusFrames, int64(frames))
+	b.metrics.Gauge(ctx, b.metrics.EphemeralBusBytes, int64(bytes))
+}
+
+func (b *Bus) recordDrop(ctx context.Context, n int, reason string) {
+	b.metrics.Count(ctx, b.metrics.EphemeralBusDropped, int64(n), telemetry.KeyReason.String(reason))
 }
 
 func (b *Bus) flushLoop() {
@@ -137,39 +186,79 @@ func (b *Bus) flushLoop() {
 	for {
 		select {
 		case <-b.sendCtx.Done():
-			b.flush(context.Background())
+			b.drain()
 			return
 		case <-t.C:
-			b.flush(b.sendCtx)
+			if b.sendCtx.Err() == nil {
+				b.flush(b.sendCtx)
+			}
 		}
 	}
 }
 
-// flush sends everything queued in one statement, in order. A failed batch is dropped.
-func (b *Bus) flush(ctx context.Context) {
+// flush sends one bounded batch in admission order. It retains the charges
+// while SQL is in flight so a blocked database cannot enlarge the queue.
+func (b *Bus) flush(ctx context.Context) bool {
 	b.outMu.Lock()
-	batch := b.out
-	b.out = nil
-	b.outMu.Unlock()
-	if len(batch) == 0 {
-		return
+	n := min(len(b.out), busBatchSize)
+	batch := b.out[:n:n]
+	if n == len(b.out) {
+		b.out = nil
+	} else {
+		b.out = b.out[n:]
 	}
-	channels := make([]string, len(batch))
-	payloads := make([]string, len(batch))
+	b.outMu.Unlock()
+	if n == 0 {
+		return false
+	}
+	channels := make([]string, n)
+	payloads := make([]string, n)
+	bytes := 0
 	for i, f := range batch {
 		channels[i], payloads[i] = f.channel, f.payload
+		bytes += f.bytes()
 	}
-	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	_, _ = b.db.ExecContext(cctx,
+	clear(batch)
+
+	cctx, cancel := context.WithTimeout(ctx, busIOTimeout)
+	_, err := b.db.ExecContext(cctx,
 		`SELECT pg_notify(t.c, t.p) FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(c, p, o) ORDER BY t.o`,
 		pgArray(channels), pgArray(payloads))
+	cancel()
+	b.outMu.Lock()
+	b.updateOutstanding(ctx, -n, -bytes)
+	b.outMu.Unlock()
+	if err != nil {
+		b.recordDrop(ctx, n, "sql_failure")
+	}
+	return true
 }
 
-// Close sends what is queued and stops the sending. Listening ends with the context given
-// to Subscribe.
+func (b *Bus) drain() {
+	ctx, cancel := context.WithTimeout(context.Background(), busIOTimeout)
+	defer cancel()
+	for ctx.Err() == nil {
+		if !b.flush(ctx) {
+			break
+		}
+	}
+	b.outMu.Lock()
+	remaining := len(b.out)
+	b.out = nil
+	b.updateOutstanding(ctx, -remaining, -b.outBytes)
+	b.outMu.Unlock()
+	if remaining != 0 {
+		b.recordDrop(ctx, remaining, "shutdown")
+	}
+}
+
+// Close stops admission and attempts to flush queued frames within one SQL
+// timeout. Listening ends with the context given to Subscribe.
 func (b *Bus) Close() error {
+	b.outMu.Lock()
+	b.closed = true
 	b.stopSend()
+	b.outMu.Unlock()
 	b.sendWG.Wait()
 	if b.ownLis {
 		b.lis.Close()

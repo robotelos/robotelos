@@ -333,10 +333,16 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 func catalogAndProviders(cfg EngineConfig, reminders engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
 	closer := func() {}
-	for _, remote := range []struct{ capability, url, what string }{
+	remotes := []struct{ capability, url, what string }{
 		{capabilities.RestaurantReserve, cfg.RestaurantURL, "restaurant reservation"},
 		{capabilities.TaxiBook, cfg.TaxiURL, "taxi"},
-	} {
+	}
+	if cfg.TestCapabilities {
+		// The cancel is served by the same restaurant as the booking it supersedes, and exists for tests only: the product catalog does not
+		// offer it until a design with the person's approval exists.
+		remotes = append(remotes, struct{ capability, url, what string }{capabilities.RestaurantCancel, cfg.RestaurantURL, "restaurant cancel"})
+	}
+	for _, remote := range remotes {
 		if remote.url == "" {
 			continue
 		}

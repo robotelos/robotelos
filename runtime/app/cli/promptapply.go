@@ -136,8 +136,14 @@ func findPrompt(ctx context.Context, c platformClients, acct string, meta prompt
 // findPromptHinted is findPrompt, with the name of what the person sets to choose a scope, for the message about a
 // name that is in both: "metadata.scope" in a file, "--scope" on the command line.
 func findPromptHinted(ctx context.Context, c platformClients, acct string, meta promptMeta, scopeSetting string) (*controlplanev1.Prompt, error) {
+	return findPromptTyped(ctx, c, acct, meta, "", "set "+scopeSetting+" to choose one")
+}
+
+// findPromptTyped is findPrompt restricted to one prompt type when promptType is set (the match is made here too: the
+// server's filter is not relied on), with the whole hint of the message about a name that is in more than one scope.
+func findPromptTyped(ctx context.Context, c platformClients, acct string, meta promptMeta, promptType, hint string) (*controlplanev1.Prompt, error) {
 	rows, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Prompt], error) {
-		page, err := c.Prompts.ListPrompts(ctx, &controlplanev1.ListPromptsRequest{AccountId: acct, Query: meta.Name, Scope: meta.Scope, PageSize: 100, PageToken: token})
+		page, err := c.Prompts.ListPrompts(ctx, &controlplanev1.ListPromptsRequest{AccountId: acct, Query: meta.Name, Scope: meta.Scope, PromptType: promptType, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Prompt]{page.GetPrompts(), page.GetNextPageToken(), page.GetTotalSize()}, err
 	})
 	if err != nil {
@@ -145,7 +151,7 @@ func findPromptHinted(ctx context.Context, c platformClients, acct string, meta 
 	}
 	var found []*controlplanev1.Prompt
 	for _, p := range rows {
-		if p.GetName() == meta.Name && (meta.Scope == "" || p.GetScope() == meta.Scope) {
+		if p.GetName() == meta.Name && (meta.Scope == "" || p.GetScope() == meta.Scope) && (promptType == "" || p.GetPromptType() == promptType) {
 			found = append(found, p)
 		}
 	}
@@ -159,7 +165,7 @@ func findPromptHinted(ctx context.Context, c platformClients, acct string, meta 
 	for i, p := range found {
 		scopes[i] = p.GetScope()
 	}
-	return nil, fmt.Errorf("a prompt named %q exists in more than one scope (%s); set %s to choose one", meta.Name, strings.Join(scopes, " and "), scopeSetting)
+	return nil, fmt.Errorf("a prompt named %q exists in more than one scope (%s); %s", meta.Name, strings.Join(scopes, " and "), hint)
 }
 
 // promptResult prints the line, then the warnings of the contract check.

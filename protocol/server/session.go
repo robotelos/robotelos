@@ -333,16 +333,19 @@ func (se *session) handle(raw []byte) error {
 	// a disconnect never cancels a command that is being committed.
 	merged := MergeTrace(env.Trace, se.connTrace)
 	spanAttrs := []attribute.KeyValue{telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)}
+	var runID string // validated; "" if the request carried none
 	if merged != nil {
-		// The load run id goes on the request span only: not into attrs, which feeds the
-		// metrics, and not into a log field.
+		// The load run id goes on the request span and, through a private context key, on the
+		// turns the command queues: not into attrs, which feeds the metrics, and not into a log field.
 		if id, ok := runIDOf(merged.Baggage); ok {
+			runID = id
 			spanAttrs = append(spanAttrs, attribute.String(protocol.RunIDBaggageKey, id))
 		}
 	}
 	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, merged), "robotelos.request "+env.Op,
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(spanAttrs...))
+	rctx = withRunID(rctx, runID)
 	started := time.Now()
 	se.reqErr = ""
 	attrs := []attribute.KeyValue{attr(telemetry.KeyOp, env.Op)}
