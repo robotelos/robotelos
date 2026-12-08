@@ -45,7 +45,7 @@ One package, `control-api` (npm name to be decided, section 6), in this reposito
    - `ControlApiError`: HTTP status, gRPC code, and the `google.rpc.Status` details (the web app's `ControlApiError` does this today).
 4. **The web app uses it.** `controlApi()` becomes the transport adapter (session cookie, `Origin` header); the five page modules shrink to calls on the package or disappear. The live Playwright tests are the acceptance tests for each step.
 
-Not proposed now: a Connect or gRPC-web client (the gateway speaks REST/JSON, so OpenAPI is the natural route), a Python client (the same OpenAPI file would serve it later), and extracting the conversation protocol client in `ui/lib/mcop` (a separate task; a conformance suite already tests it).
+Not proposed now: a Connect or gRPC-web client (the gateway speaks REST/JSON, so OpenAPI is the natural route), a Python client (the same OpenAPI file would serve it later), and extracting the conversation protocol client in `ui/lib/robocop` (a separate task; a conformance suite already tests it).
 
 ## 3. Facts to build on, and facts still unknown
 

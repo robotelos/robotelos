@@ -363,3 +363,29 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 		}
 	}
 }
+
+// The cancel of a table is wired from the same address as the booking, and only for tests: the product catalog never offers it, with or
+// without a restaurant, and the catalog for tests offers it only together with the booking it supersedes.
+func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testing.T) {
+	const restaurant = "http://127.0.0.1:1"
+	for name, tc := range map[string]struct {
+		cfg   EngineConfig
+		offer bool
+	}{
+		"product, a restaurant":    {EngineConfig{Zone: "UTC", RestaurantURL: restaurant}, false},
+		"tests, no restaurant":     {EngineConfig{Zone: "UTC", TestCapabilities: true}, false},
+		"tests, a restaurant":      {EngineConfig{Zone: "UTC", TestCapabilities: true, RestaurantURL: restaurant}, true},
+		"tests, a taxi only":       {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
+		"product, nothing offered": {EngineConfig{Zone: "UTC"}, false},
+	} {
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, offered := reg.Lookup(capabilities.RestaurantCancel)
+		_, hasProvider := providers[capabilities.RestaurantCancel]
+		if offered != tc.offer || (tc.offer && !hasProvider) {
+			t.Errorf("%s: cancel offered %v (provider %v), want %v", name, offered, hasProvider, tc.offer)
+		}
+	}
+}

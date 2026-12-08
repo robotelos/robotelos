@@ -33,9 +33,11 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/channels"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetstatus"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/prompts"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/secrets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
@@ -65,6 +67,10 @@ type Services struct {
 	PlatformAdmin   *platformadmin.Service
 	VoiceCatalog    *voicecatalog.Service
 	CredentialLinks CredentialLinks
+	// Secrets revokes secret versions and reports their state; IntakeGrants issues the signed intake grants. Either one
+	// registers the Secrets API; the RPCs of the missing one are refused.
+	Secrets      *secrets.Service
+	IntakeGrants *intakegrants.Service
 	// Pages seals the page tokens of the lists. A server that runs more than one replica states it, with keys every replica
 	// has; without it each Register makes a key of its own, good for the tokens of this process only.
 	Pages  *page.Codec
@@ -127,6 +133,9 @@ func (s Services) Register(server *grpc.Server) {
 	if s.VoiceCatalog != nil {
 		controlplanev1.RegisterVoiceCatalogServer(server, &voiceCatalogServer{svc: s.VoiceCatalog, log: s.Logger})
 	}
+	if s.Secrets != nil || s.IntakeGrants != nil {
+		controlplanev1.RegisterSecretsServer(server, &secretsServer{svc: s.Secrets, grants: s.IntakeGrants, log: s.Logger})
+	}
 }
 
 // RegisterGateway adds the REST handlers of the registered services to a grpc-gateway mux that
@@ -174,6 +183,9 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	}
 	if s.VoiceCatalog != nil {
 		registers = append(registers, controlplanev1.RegisterVoiceCatalogHandler)
+	}
+	if s.Secrets != nil || s.IntakeGrants != nil {
+		registers = append(registers, controlplanev1.RegisterSecretsHandler)
 	}
 	for _, register := range registers {
 		if err := register(ctx, mux, conn); err != nil {

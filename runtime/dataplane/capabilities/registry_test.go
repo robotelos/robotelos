@@ -10,6 +10,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 func TestTheCatalogHoldsTheDomainCapabilitiesAndTheyAreWellFormed(t *testing.T) {
@@ -146,5 +147,32 @@ func TestTheTableAndTheTaxiHaveOneDefinitionWithTheValuesTheScenariosAreAbout(t 
 		if got := len(inputschema.Validate(taxi.InputSchema, json.RawMessage(tc.in))) == 0; got != tc.ok {
 			t.Errorf("%s valid = %v, want %v", tc.in, got, tc.ok)
 		}
+	}
+}
+
+// A cancel of a table exists for tests only: the product catalog the planner plans with does not offer it, because a cancel needs its own design
+// with the person's approval. It declares that it supersedes the booking, on the reservation id.
+func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing.T) {
+	if _, ok := capabilities.Registry().Lookup(capabilities.RestaurantCancel); ok {
+		t.Fatal("restaurant.cancel is in the product catalog")
+	}
+	if slices.Contains(capabilities.IDs(), capabilities.RestaurantCancel) {
+		t.Error("the ids the planner is oriented by name restaurant.cancel")
+	}
+	def, ok := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
+	if !ok {
+		t.Fatal("restaurant.cancel must be in the catalog for tests")
+	}
+	if !slices.Equal(def.Supersedes, []taskplanner.Supersede{{Capability: capabilities.RestaurantReserve, Field: "reservation_id"}}) {
+		t.Errorf("supersedes = %v", def.Supersedes)
+	}
+	if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
+		t.Errorf("a cancel is an effect that is safe to repeat under its key, with an outcome: %+v", def)
+	}
+	if issues := inputschema.Validate(def.InputSchema, inputschema.Example(def.InputSchema)); len(issues) != 0 {
+		t.Errorf("the example of the input schema must pass it: %v", issues)
+	}
+	if !slices.Contains(capabilities.IDsWithTest(), capabilities.RestaurantCancel) {
+		t.Error("the inspection counts operations of the cancel too")
 	}
 }

@@ -13,7 +13,7 @@ export type Event = {
 type Envelope<T> = { id: string; ok: boolean; result?: T; error?: { code: string; message?: string } };
 type StreamHello = { connection_id: string };
 
-export class McopClient {
+export class RoboCoPClient {
   private connectionID = "";
   private controller?: AbortController;
 
@@ -26,11 +26,11 @@ export class McopClient {
   async connect() {
     this.controller = new AbortController();
     const token = await this.token();
-    const response = await fetch("/mcop/v1/stream", {
+    const response = await fetch("/robocop/v1/stream", {
       headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
       signal: this.controller.signal,
     });
-    if (!response.ok || !response.body) throw new Error(`MCoP stream: ${response.status} ${response.statusText}`);
+    if (!response.ok || !response.body) throw new Error(`RoboCoP stream: ${response.status} ${response.statusText}`);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -55,19 +55,19 @@ export class McopClient {
         if (envelope.push === "frames" && envelope.body?.frames) this.onEvents(envelope.body.frames.map((frame) => frame.event));
       }
     }
-    if (!this.controller.signal.aborted) throw new Error("MCoP stream ended");
+    if (!this.controller.signal.aborted) throw new Error("RoboCoP stream ended");
   }
 
   async ready() {
     for (let attempt = 0; attempt < 100 && !this.connectionID; attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
-    if (!this.connectionID) throw new Error("MCoP stream did not provide a connection ID");
+    if (!this.connectionID) throw new Error("RoboCoP stream did not provide a connection ID");
   }
 
   async request<T>(op: string, body: unknown): Promise<T> {
     await this.ready();
     const token = await this.token();
     const id = crypto.randomUUID();
-    const response = await fetch("/mcop/v1/rpc", {
+    const response = await fetch("/robocop/v1/rpc", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -76,10 +76,10 @@ export class McopClient {
       },
       body: JSON.stringify({ id, op, body }),
     });
-    if (!response.ok) throw new Error(`MCoP request: ${response.status} ${await response.text()}`);
+    if (!response.ok) throw new Error(`RoboCoP request: ${response.status} ${await response.text()}`);
     const envelope = await response.json() as Envelope<T>;
-    if (!envelope.ok) throw new Error(envelope.error?.message ?? envelope.error?.code ?? "MCoP request failed");
-    if (envelope.result === undefined) throw new Error("MCoP returned an empty result");
+    if (!envelope.ok) throw new Error(envelope.error?.message ?? envelope.error?.code ?? "RoboCoP request failed");
+    if (envelope.result === undefined) throw new Error("RoboCoP returned an empty result");
     return envelope.result;
   }
 

@@ -93,7 +93,7 @@ This part is still experimental: the model proposes plans of up to three steps t
 
 ## One conversation, many clients
 
-A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (MCoP) keeps every one of those clients on the same conversation, in the same order.
+A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (RoboCoP) keeps every one of those clients on the same conversation, in the same order.
 
 <p align="center">
   <img src="design/robotelos/robotelos-sync.svg" alt="A phone sends a command to the gateway, which appends events to the journal. Every client follows the same ordered stream. The phone and laptop render an approval as a generative UI surface, and the terminal shows its text fallback." width="780">

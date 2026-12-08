@@ -6,7 +6,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { ACCOUNT, fleetBoard, stub } from "../deployments/support/stub";
 import { gatewayAvailable, gatewayMissing, mint } from "./support/protocol-server";
 
-// The agent playground in a browser: the page, the /mcop proxy of the Next.js server and the real gateway with its mock agent
+// The agent playground in a browser: the page, the /robocop proxy of the Next.js server and the real gateway with its mock agent
 // are real; only the Control API the page reads (the agents, their rollouts, the conversation token) is a stand-in. The gateway
 // is the one scripts/ui-e2e.ps1 starts (it needs PostgreSQL), so without that stack these tests skip and say why. The same page
 // against the real control plane is e2e/playground/playground.live.spec.ts.
