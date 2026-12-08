@@ -34,7 +34,7 @@ Robotelos ships two servers, each one binary with roles (ADR 0011), plus the har
 
 | Unit | Binary | Roles / content | Database |
 |---|---|---|---|
-| Control plane server | `runtime/cmd/controlplane` | `accounts` (Control API, OIDC, conversation tokens), `executions` (legacy Runtime API); **new roles proposed here:** `releases` (publish, compile, outbox), `fleets` (the fleet coordinator: gRPC `FleetSync`, `FleetWatch` and `FleetObserve`, and the WebSocket and HTTP+SSE fallbacks; fleets pull their releases from it, ADR 0013 decision 5, ADR 0015), `reconciler` (outbox to per-fleet revisions and settled status) | control database |
+| Control plane server | `runtime/controlplane/cmd/controlplane` | `accounts` (Control API, OIDC, conversation tokens), `executions` (legacy Runtime API); **new roles proposed here:** `releases` (publish, compile, outbox), `fleets` (the fleet coordinator: gRPC `FleetSync`, `FleetWatch` and `FleetObserve`, and the WebSocket and HTTP+SSE fallbacks; fleets pull their releases from it, ADR 0013 decision 5, ADR 0015), `reconciler` (outbox to per-fleet revisions and settled status) | control database |
 | Data plane server | `runtime/dataplane/cmd/dataplane` | `gateway` (conversation protocol), `engine` (ADR 0002) | data database |
 | Harness | `harness/cmd/harness` | one bounded step per run | none |
 | Jobs | `migrate`, `retention` | schema owner; periodic purge | both |

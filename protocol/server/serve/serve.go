@@ -71,6 +71,8 @@ type Config struct {
 	// host of the endpoint itself. Start refuses a pattern that is empty, malformed or allows every
 	// origin; a caller of Handler checks them with websocket.ValidateOriginPatterns.
 	AllowedOrigins []string
+	// SSERouting optionally routes split HTTP requests to their stream owner.
+	SSERouting *httpsse.ReplicaRouting
 	// Middleware, if set, wraps every route (logging, metrics, CORS, rate
 	// limits). It runs before authentication.
 	Middleware func(http.Handler) http.Handler
@@ -164,7 +166,7 @@ func counted(m *telemetry.Metrics, transport string, f func(*http.Request) (serv
 
 func newHandler(srv *server.Server, cfg Config, grpcPort func() string) http.Handler {
 	m, _ := telemetry.New(cfg.MeterProvider)
-	sse := httpsse.NewHandler(srv, counted(m, "sse", tagged(channelSSE, cfg.httpAuth())))
+	sse := httpsse.NewRoutedHandler(srv, counted(m, "sse", tagged(channelSSE, cfg.httpAuth())), cfg.SSERouting)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
@@ -192,6 +194,9 @@ func newHandler(srv *server.Server, cfg Config, grpcPort func() string) http.Han
 	work := http.NewServeMux()
 	work.Handle("/v1/stream", sse)
 	work.Handle("/v1/rpc", sse)
+	if cfg.SSERouting != nil {
+		work.Handle(httpsse.OwnerRPCPath, sse)
+	}
 	work.Handle("/v1/ws", websocket.Handler(srv, counted(m, "ws", tagged(channelWebSocket, cfg.httpAuth())), websocket.WithOriginPatterns(cfg.AllowedOrigins...)))
 	// New work is refused while draining; clients retry elsewhere.
 	mux.Handle("/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

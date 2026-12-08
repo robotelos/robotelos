@@ -1,6 +1,6 @@
 # Design: an open question is never lost
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The three paths were found by reading; only L1 has a recorded live observation.
+> Status: L3 built (robotelos/robotelos#244) and L2 built (this change, 2026-12-07); L1 is not built. Known limits of L2: the idempotence test covers the Accept-time path only, and two PENDING answers to one wait can make the person get the question twice (`restoreKept` raises the version). Original status: DRAFT for agreement | 2026-12-03 | Nothing was built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The three paths were found by reading; only L1 has a recorded live observation.
 
 ## 1. Why
 

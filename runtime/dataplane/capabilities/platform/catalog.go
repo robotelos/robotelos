@@ -175,7 +175,7 @@ var operations = []Operation{
 	// running a tool are not here.
 	{
 		ID: "platform.agents.update", Service: "Agents", Method: "UpdateAgent", Scope: "agents:metadata:write", Type: "agent.version", About: "agentId", Hosted: "update-agent", Write: true, Fence: "expectedVersion",
-		Description: "Changes the name, description or category of one agent. Needs the version of the agent that was read, and the yes of the person.",
+		Description: "Changes the description, category or visibility of one agent (its name never changes). Needs the version of the agent that was read, and the yes of the person.",
 		Required:    []string{"agentId"}, Outputs: []string{"id", "name", "description", "category", "version"},
 	},
 	{

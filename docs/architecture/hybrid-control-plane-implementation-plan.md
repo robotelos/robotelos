@@ -83,7 +83,7 @@ For every useful pattern, include **repository path, relevant symbol, link or pi
 Adapt to actual repo layout. Suggested packages (these are logical boundaries, not necessarily microservices):
 
 ```text
-runtime/cmd/controlplane/          # existing; new roles: releases, fleet-coordinator
+runtime/controlplane/cmd/controlplane/          # existing; new roles: releases, fleet-coordinator
 runtime/dataplane/cmd/dataplane/             # existing; roles gateway, engine
 cmd/fleet-agent/                   # new deployable (outbound fleet sync, local projection)
 cmd/runtime-operator/              # new deployable (controller-runtime); own top-level package

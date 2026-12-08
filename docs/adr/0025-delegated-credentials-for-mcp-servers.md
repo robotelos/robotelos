@@ -5,7 +5,7 @@
 - **Date:** 2026-11-25
 - **Scope:** How a tool call of a durable run reaches an MCP server that expects the **user's** identity (`forwardUserToken`), when the user's session may be over. Not servers with their own credential (ADR 0024), not the engine's calls to the Robotelos Control API (ADR 0029).
 - **Depends on:** ADR 0002 (the engine is the Broker), ADR 0007 (Robotelos stores no credentials), ADR 0024, ADR 0029.
-- **Evidence:** `runtime/internal/controlplane/releases/compile.go` (the release carries `forwardUserToken` per server; read 2026-11-25); `REACT-STRATEGY-PLAN.md` Q7 and section 3.10; `ROBOTELOS-AGENT-ADRS.md`, ADR-MA-009 decision constraint, earlier version evidence and proposal point 2. The statements about the earlier version are from that evidence section (pinned commit `60cbe6829`), not re-read here.
+- **Evidence:** `runtime/controlplane/releases/compile.go` (the release carries `forwardUserToken` per server; read 2026-11-25); `REACT-STRATEGY-PLAN.md` Q7 and section 3.10; `ROBOTELOS-AGENT-ADRS.md`, ADR-MA-009 decision constraint, earlier version evidence and proposal point 2. The statements about the earlier version are from that evidence section (pinned commit `60cbe6829`), not re-read here.
 
 ## Context
 

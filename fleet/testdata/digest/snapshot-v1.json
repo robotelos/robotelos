@@ -1,0 +1,51 @@
+{
+  "comment": "A snapshot as the control plane sent it before secret revocations existed, and the digest an agent of that time computed over it. The digest must never change: an old agent verifies a snapshot with exactly this computation.",
+  "digest": "sha256:6be37c6a733229b55680ff40d308c98c67f2a69c484b90efdb114f678beb94b5",
+  "snapshot": {
+    "fleetId": "fleet-golden",
+    "revision": 42,
+    "controlEpoch": "epoch-golden",
+    "items": [
+      {
+        "accountId": "acc-1",
+        "agentId": "agent-1",
+        "environment": "dev",
+        "generation": 3,
+        "state": "ACTIVE",
+        "releaseId": "rel-1",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "schemaVersion": 4,
+        "artifact": "{\"schemaVersion\":4,\"settings\":{\"strategy\":\"react\"}}",
+        "candidate": {
+          "releaseId": "rel-2",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "schemaVersion": 4,
+          "artifact": "{\"schemaVersion\":4,\"settings\":{\"strategy\":\"react\"}}",
+          "percent": 25,
+          "match": "tier=beta",
+          "connections": [
+            {"serverId": "srv-2", "serverName": "search", "serverVersionId": "sv-2", "bindingVersionId": "bv-2", "transportType": "streamable_http", "authType": "none", "url": "https://search.example.test/mcp", "secretRef": "", "slot": "candidate"}
+          ]
+        },
+        "connections": [
+          {"serverId": "srv-1", "serverName": "docs", "serverVersionId": "sv-1", "bindingVersionId": "bv-1", "transportType": "streamable_http", "authType": "api_key", "url": "https://docs.example.test/mcp", "secretRef": "secret://mcp-bindings/b-1", "slot": "stable"}
+        ],
+        "allowedSubject": "par_owner"
+      },
+      {
+        "accountId": "acc-2",
+        "agentId": "agent-9",
+        "environment": "prod",
+        "generation": 1,
+        "state": "REVOKED",
+        "releaseId": "rel-9",
+        "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+        "schemaVersion": 3,
+        "artifact": "{}"
+      }
+    ],
+    "pools": [
+      {"id": "pool-1", "name": "default", "generation": 2, "digest": "sha256:p", "state": "ACTIVE", "replicasMin": 1, "replicasMax": 3, "profile": {"cpu": "500m"}, "placement": {"zone": "a"}}
+    ]
+  }
+}

@@ -1,11 +1,11 @@
 # ADR 0017: Control plane background work stays on PostgreSQL rows: no River, no DBOS
 
 - **Status:** Accepted, 2026-11-18. Drafted by an architecture review (not published) that compared River, DBOS, the Kubernetes work queue and the existing reconciler. Built so far: per-event isolation with backoff and parking, a progress deadline, outbox retention (`reconcile`) and the NOTIFY wake-up of the reconciler (`outbox_events` notifies per statement; `Worker.Run` listens and keeps its tick as the backstop; a deployment reached the fleet revision in 22 ms against an hour-long tick).
-- **Implemented:** partly (2026-11-25), as the status line above lists. Verified by existence: `runtime/internal/controlplane/reconcile`. "The PRD (§13, §18)" below means `docs/architecture/hybrid-control-plane-prd.md`.
+- **Implemented:** partly (2026-11-25), as the status line above lists. Verified by existence: `runtime/controlplane/internal/reconcile`. "The PRD (§13, §18)" below means `docs/architecture/hybrid-control-plane-prd.md`.
 - **Date:** 2026-11-18
 - **Scope:** How the control plane runs reconciliation, background jobs and long-lived workflows (promotion with approval, canary steps, rollback). Not the engine's execution model (ADR 0002). Not the Kubernetes operator, which keeps controller-runtime.
 - **Depends on:** ADR 0002, 0013, 0015, 0018. `docs/architecture/queues-and-schedulers.md`.
-- **Evidence:** shallow-clone source reads of riverqueue/river `1f19003` (v0.51.2) and dbos-inc/dbos-transact-golang `de9ba0c` (v1.9.0), client-go `71f6edb` and controller-runtime `aa5ca99`, with file and line references in the review document. Repository code: `runtime/internal/controlplane/reconcile/reconcile.go`, `deploy/advance.go`, `deploy/deploy.go`, `deploy/promotion.go`.
+- **Evidence:** shallow-clone source reads of riverqueue/river `1f19003` (v0.51.2) and dbos-inc/dbos-transact-golang `de9ba0c` (v1.9.0), client-go `71f6edb` and controller-runtime `aa5ca99`, with file and line references in the review document. Repository code: `runtime/controlplane/internal/reconcile/reconcile.go`, `deploy/advance.go`, `deploy/deploy.go`, `deploy/promotion.go`.
 
 ## Context
 
