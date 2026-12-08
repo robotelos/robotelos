@@ -62,7 +62,7 @@ func checkRole(ctx context.Context, q rowQuerier, what string, allowUnsafe bool)
 	}
 	if (super || bypass) && !allowUnsafe {
 		return fmt.Errorf("the database role %q bypasses row level security (superuser: %v, bypassrls: %v), so tenants are not separated; "+
-			"connect as a member of robotelos_app instead (see db/README.md), or set ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE=true for a local experiment", user, super, bypass)
+			"connect as a member of robotelos_app instead (see db/README.md), or set ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE=true for a local experiment", user, super, bypass)
 	}
 	return nil
 }

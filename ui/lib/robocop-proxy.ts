@@ -26,7 +26,7 @@ export async function proxyRoboCoPRequest(
   const body = request.method === "GET" ? undefined : await request.arrayBuffer();
   let upstream: Response;
   try {
-    upstream = await fetchImpl(new URL(path, env.ROBOCOP_PROTOCOL_URL ?? "http://127.0.0.1:8787"), {
+    upstream = await fetchImpl(new URL(path, env.ROBOTELOS_PROTOCOL_URL ?? "http://127.0.0.1:8787"), {
       method: request.method, headers, body, cache: "no-store", redirect: "manual", signal: request.signal,
     });
   } catch {

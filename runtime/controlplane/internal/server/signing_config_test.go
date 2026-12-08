@@ -43,8 +43,8 @@ func TestTheSigningKeyIsOptionalAndTheSharedSecretStillWorksWithoutIt(t *testing
 func TestTheSigningKeyFileAndItsRetiredKeysAreLoadedAndPublished(t *testing.T) {
 	current, retired := pemFile(t), pemFile(t)
 	ring, err := loadTokenSigner(env(map[string]string{
-		"ROBOCOP_WEB_JWT_KEY_FILE":          current,
-		"ROBOCOP_WEB_JWT_RETIRED_KEY_FILES": retired + " ," + pemFile(t),
+		"ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE":          current,
+		"ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES": retired + " ," + pemFile(t),
 	}))
 	if err != nil || ring == nil {
 		t.Fatalf("loadTokenSigner = %v, %v", ring, err)
@@ -59,12 +59,12 @@ func TestABadSigningKeySettingIsRefusedAtStartupAndNamed(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "bad.pem")
 	_ = os.WriteFile(bad, []byte("nope"), 0o600)
 	for name, settings := range map[string]map[string]string{
-		"an unreadable key file":     {"ROBOCOP_WEB_JWT_KEY_FILE": filepath.Join(t.TempDir(), "missing.pem")},
-		"a key file that is not PEM": {"ROBOCOP_WEB_JWT_KEY_FILE": bad},
-		"retired keys without a key": {"ROBOCOP_WEB_JWT_RETIRED_KEY_FILES": pemFile(t)},
-		"a bad retired key":          {"ROBOCOP_WEB_JWT_KEY_FILE": pemFile(t), "ROBOCOP_WEB_JWT_RETIRED_KEY_FILES": bad},
+		"an unreadable key file":     {"ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE": filepath.Join(t.TempDir(), "missing.pem")},
+		"a key file that is not PEM": {"ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE": bad},
+		"retired keys without a key": {"ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES": pemFile(t)},
+		"a bad retired key":          {"ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE": pemFile(t), "ROBOTELOS_WEB_PROTOCOL_JWT_RETIRED_KEY_FILES": bad},
 	} {
-		if _, err := loadTokenSigner(env(settings)); err == nil || !strings.Contains(err.Error(), "ROBOCOP_WEB_JWT") {
+		if _, err := loadTokenSigner(env(settings)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_WEB_PROTOCOL_JWT") {
 			t.Errorf("%s: err = %v, want the setting named", name, err)
 		}
 	}
@@ -100,8 +100,8 @@ func TestTheSigningKeyCanLiveInOpenBaoAndOnlyOneBackendIsChosen(t *testing.T) {
 	tokenPath := filepath.Join(t.TempDir(), "bao-token")
 	_ = os.WriteFile(tokenPath, []byte("s.ok\n"), 0o600)
 	good := map[string]string{
-		"ROBOCOP_WEB_JWT_OPENBAO_ADDR": srv.URL, "ROBOCOP_WEB_JWT_OPENBAO_TOKEN_FILE": tokenPath,
-		"ROBOCOP_WEB_JWT_OPENBAO_KEY": "robotelos-tokens",
+		"ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_ADDR": srv.URL, "ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_TOKEN_FILE": tokenPath,
+		"ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_KEY": "robotelos-tokens",
 	}
 	provider, err := loadTokenSigner(env(good))
 	if err != nil || provider == nil {
@@ -112,19 +112,19 @@ func TestTheSigningKeyCanLiveInOpenBaoAndOnlyOneBackendIsChosen(t *testing.T) {
 		t.Fatalf("published keys = %v, %v", set.Keys, err)
 	}
 
-	both := map[string]string{"ROBOCOP_WEB_JWT_KEY_FILE": pemFile(t)}
+	both := map[string]string{"ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE": pemFile(t)}
 	maps.Copy(both, good)
-	partial := map[string]string{"ROBOCOP_WEB_JWT_OPENBAO_ADDR": srv.URL}
+	partial := map[string]string{"ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_ADDR": srv.URL}
 	wrongToken := map[string]string{
-		"ROBOCOP_WEB_JWT_OPENBAO_ADDR": srv.URL, "ROBOCOP_WEB_JWT_OPENBAO_KEY": "robotelos-tokens",
-		"ROBOCOP_WEB_JWT_OPENBAO_TOKEN_FILE": func() string {
+		"ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_ADDR": srv.URL, "ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_KEY": "robotelos-tokens",
+		"ROBOTELOS_WEB_PROTOCOL_JWT_OPENBAO_TOKEN_FILE": func() string {
 			p := filepath.Join(t.TempDir(), "t")
 			_ = os.WriteFile(p, []byte("nope"), 0o600)
 			return p
 		}(),
 	}
 	for name, settings := range map[string]map[string]string{"a file key and OpenBao together": both, "only part of the OpenBao settings": partial, "a token OpenBao refuses": wrongToken} {
-		if _, err := loadTokenSigner(env(settings)); err == nil || !strings.Contains(err.Error(), "ROBOCOP_WEB_JWT") {
+		if _, err := loadTokenSigner(env(settings)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_WEB_PROTOCOL_JWT") {
 			t.Errorf("%s: err = %v, want the settings named", name, err)
 		}
 	}

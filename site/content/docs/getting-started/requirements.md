@@ -23,7 +23,7 @@ The local instance and a gateway use these ports by default:
 | Port | Used for |
 |---|---|
 | `8787` | HTTP: Server-Sent Events, WebSocket, `/healthz` and `/readyz` |
-| `8788` | gRPC (set `ROBOCOP_GATEWAY_GRPC_ADDR=off` to disable it) |
+| `8788` | gRPC (set `ROBOTELOS_GATEWAY_GRPC_ADDR=off` to disable it) |
 
 ## What is tested
 

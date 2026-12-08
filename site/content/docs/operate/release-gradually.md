@@ -83,7 +83,7 @@ Only what the server knows, never what a client claims. A client cannot set any 
 |---|---|
 | `robotelos.io/channel` | the transport the conversation was started over: `ws` (WebSocket), `sse` or `grpc` |
 | `robotelos.io/caller-class` | `gateway` when the user's own token came in `X-Auth-Identity` next to the gateway's credential, otherwise `direct` |
-| the claims you configure | the string claims of that verified token, named in `ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS` (for example `tier` or `team`). Claims that are not valid label values are ignored |
+| the claims you configure | the string claims of that verified token, named in `ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS` (for example `tier` or `team`). Claims that are not valid label values are ignored |
 
 The token is verified before anything is read from it, and it must belong to the same account as the credential. The values are written once, when the conversation starts, so the choice does not change during it. The syntax is the one of [label selectors](/docs/reference/cli/) (`key=value`, `key in (a,b)`, `!key`, joined by commas).
 

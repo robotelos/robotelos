@@ -164,13 +164,13 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 	addr := freeAddr(t)
 	env := map[string]string{
 		"ROBOTELOS_DATAPLANE_ROLES":           "gateway,engine",
-		"ROBOCOP_GATEWAY_DATABASE_URL":        sd.App,
-		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
-		"ROBOCOP_GATEWAY_TOKENS_FILE":         tokens,
-		"ROBOCOP_GATEWAY_HTTP_ADDR":           addr,
-		"ROBOCOP_GATEWAY_GRPC_ADDR":           "off",
-		"ROBOCOP_GATEWAY_MAX_CONNS":           "10",
-		"ROBOCOP_GATEWAY_INSPECT":             "true", // the end-to-end suite counts what the conversation set in motion
+		"ROBOTELOS_GATEWAY_DATABASE_URL":        sd.App,
+		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
+		"ROBOTELOS_GATEWAY_TOKENS_FILE":         tokens,
+		"ROBOTELOS_GATEWAY_HTTP_ADDR":           addr,
+		"ROBOTELOS_GATEWAY_GRPC_ADDR":           "off",
+		"ROBOTELOS_GATEWAY_MAX_CONNS":           "10",
+		"ROBOTELOS_GATEWAY_INSPECT":             "true", // the end-to-end suite counts what the conversation set in motion
 		"ROBOTELOS_ENGINE_DATABASE_URL":       sd.Engine,
 		"ROBOTELOS_ENGINE_APP_DATABASE_URL":   sd.App,
 		"ROBOTELOS_ENGINE_ZONE":               "Europe/Berlin",

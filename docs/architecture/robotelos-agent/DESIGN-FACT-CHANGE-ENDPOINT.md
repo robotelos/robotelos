@@ -24,7 +24,7 @@ Nobody outside a Go test can call it. There is no HTTP route, no e2e hook, and n
 
 ### 3.1 The route
 
-`POST /v1/facts/changed` on the data-plane gateway, mounted only when a switch is on (`ROBOCOP_GATEWAY_FACTS`, as `ROBOCOP_GATEWAY_INSPECT` does for the inspection), on in `robotelos dev up`.
+`POST /v1/facts/changed` on the data-plane gateway, mounted only when a switch is on (`ROBOTELOS_GATEWAY_FACTS`, as `ROBOTELOS_GATEWAY_INSPECT` does for the inspection), on in `robotelos dev up`.
 
 Request, JSON:
 

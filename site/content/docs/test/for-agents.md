@@ -106,7 +106,7 @@ This run uses the specs' own scripted users. The `live` profile grades what does
 
 ## Run a live run with a model user
 
-A live run uses a model to play the user. It needs a `devtools` build, a stack started with `ROBOCOP_GATEWAY_AGENT=goal`, and Ollama.
+A live run uses a model to play the user. It needs a `devtools` build, a stack started with `ROBOTELOS_GATEWAY_AGENT=goal`, and Ollama.
 
 ```powershell
 .\robotelos.exe test run runtime/internal/evalkit/e2e/testdata/model-user `

@@ -435,7 +435,7 @@ on a real PostgreSQL.
 Start the gateway with the exporter and, if profiles are wanted, the diagnostics listener:
 
 ```bash
-ROBOTELOS_DATAPLANE_ROLES=gateway OTEL_METRICS_EXPORTER=prometheus ROBOCOP_GATEWAY_DIAG_ADDR=127.0.0.1:6060 ./dataplane
+ROBOTELOS_DATAPLANE_ROLES=gateway OTEL_METRICS_EXPORTER=prometheus ROBOTELOS_GATEWAY_DIAG_ADDR=127.0.0.1:6060 ./dataplane
 ```
 
 The Prometheus exporter listens on `localhost:9464` unless `OTEL_EXPORTER_PROMETHEUS_HOST` and `_PORT` say otherwise (the

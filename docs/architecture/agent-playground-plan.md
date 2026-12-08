@@ -86,7 +86,7 @@ render from the journal; A2UI surfaces render with the existing generative-UI re
 the page reports it cannot render. Thread list from the conversation list. *Done when:* a person picks an agent, sends
 a message, taps a choice, reloads the page and sees the same conversation. Test: Playwright against the real stack
 (`scripts/ui-e2e.ps1`, which starts the gateway with the mock agent; `e2e/playground/playground.live.spec.ts` passes there), plus a protocol
-conformance test of the TypeScript client against the gateway (`ROBOCOP_E2E_CONFORMANCE=1` with the same script).
+conformance test of the TypeScript client against the gateway (`ROBOTELOS_E2E_CONFORMANCE=1` with the same script).
 
 **P2 Config bar and inside view.** Agent and version from the Agents API, channel (sets the channel and caller class
 the conversation records), the protocol log as the internals drawer first, then the Operation ledger and run state

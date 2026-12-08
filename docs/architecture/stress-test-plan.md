@@ -526,7 +526,7 @@ Read on `feat/goal-agent-unified` at `a69cbf64`. Paths are on that branch unless
 
 | Piece | Where | Status |
 |---|---|---|
-| The target states what it is: `environment` (`local`, `dev`, `stg`, `prod`) and `effects_mode` (`sandbox`, `real`) in `/.well-known/robotelos` | `protocol/discovery.go`; gateway settings `ROBOCOP_GATEWAY_ENVIRONMENT` and `ROBOCOP_GATEWAY_EFFECTS` (`runtime/dataplane/gateway/config.go:278-286`); `robotelos dev up` states `local` and `sandbox` (`runtime/internal/devstack/devstack.go:422-423`) | Built there. On `main` the document has protocol versions and transports only |
+| The target states what it is: `environment` (`local`, `dev`, `stg`, `prod`) and `effects_mode` (`sandbox`, `real`) in `/.well-known/robotelos` | `protocol/discovery.go`; gateway settings `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_GATEWAY_EFFECTS` (`runtime/dataplane/gateway/config.go:278-286`); `robotelos dev up` states `local` and `sandbox` (`runtime/internal/devstack/devstack.go:422-423`) | Built there. On `main` the document has protocol versions and transports only |
 | The guard before any run (`verifyTarget`): it refuses a target that states nothing (treated as production), one that states `prod`, an `--environment` that differs from the statement, a `--discovery-url` document that does not list the target's own address, and real or unstated effects with more than one run per spec | `runtime/internal/evalkit/e2ecli/verify.go` | Built there. `robotelos-e2e` on `main` trusts its `--environment` flag and refuses `prod` (`runtime/cmd/robotelos-e2e/main.go:118-123`) |
 | A target is described by flags: `--url`, `--transport`, `--token-env` (the name of a variable, never a value), `--agent`, `--environment`, `--discovery-url`, `--inspect-url`, `--effects-url`, `--parallel` | `runtime/internal/evalkit/e2ecli/e2ecli.go:80-120` | Built there |
 | Exit codes 0 to 5 and the verdict `INCOMPLETE` | `e2ecli.TestCodes` (`e2ecli.go:43`), `e2ecli/codes.go` | Built there |
@@ -1162,7 +1162,7 @@ The smallest slice that makes one existing tool run locally and remotely on the 
   (a fake gateway counts what reaches it: nothing). `TestTheFileAndTheTargetMustAgreeOnTheEnvironment`.
   `TestTheRateNeverPassesTheCapWhateverTheFlagsSay` (virtual clock). `TestARevokedTokenStopsTheRunAndIsNotRetried`.
 - **Accepted when.** One command runs the `smoke` suite against `robotelos dev up` through the target path. The same command against
-  a second local gateway started with `ROBOCOP_GATEWAY_ENVIRONMENT=stg` runs with the non-production caps applied and written in
+  a second local gateway started with `ROBOTELOS_GATEWAY_ENVIRONMENT=stg` runs with the non-production caps applied and written in
   the record. Against one that states `prod`, or nothing, only `readonly` runs (and `canary` if decision 7 allows it); every other
   suite exits 2 with the rule. No real dev or stg is needed to accept the slice.
 - **Verify.** `go test ./protocol/... -count=1`; the three commands above; `make check`.

@@ -235,7 +235,7 @@ func TestATokenThatIsNotYetValidIsRefused(t *testing.T) {
 	}
 }
 
-// The control plane's issuer is configured (ROBOCOP_WEB_JWT_ISSUER). The API token carries it and the verifier checks
+// The control plane's issuer is configured (ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER). The API token carries it and the verifier checks
 // it, the same string as the conversation token's, or the claimed path would be off without a sign.
 func TestTheConfiguredIssuerIsUsedOnBothSides(t *testing.T) {
 	r := ring(t)

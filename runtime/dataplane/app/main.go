@@ -8,7 +8,7 @@
 //	         configured by ROBOTELOS_ENGINE_*
 //	dispatch polls the execution dispatch outbox and runs assignments (the default)
 //	gateway  serves the conversation protocol over HTTP with SSE, WebSocket and gRPC on PostgreSQL;
-//	         configured by ROBOCOP_GATEWAY_*, see deploy/gateway/README.md
+//	         configured by ROBOTELOS_GATEWAY_*, see deploy/gateway/README.md
 //
 // The engine role has two optional listeners, both off when their variable is empty. ROBOTELOS_ENGINE_DIAG_ADDR, a loopback
 // address such as 127.0.0.1:6060, serves the Go profiler (pprof) there. ROBOTELOS_ENGINE_HTTP_ADDR serves GET /healthz (503 when

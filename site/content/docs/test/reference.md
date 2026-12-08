@@ -160,7 +160,7 @@ Never read 0 as success unless you also read the printed summary. A run with a b
 | `ROBOTELOS_E2E_USER_MODEL`, `ROBOTELOS_E2E_USER_MODEL_URL` | Stand in for `--user-model` and `--user-model-url`. |
 | `ROBOTELOS_E2E_USER_PROMPT_FILE` | Stands in for `--user-prompt-file`. |
 | `ROBOTELOS_E2E_JUDGE_MODEL`, `ROBOTELOS_E2E_JUDGE_MODEL_URL` | Stand in for `--judge-model` and `--judge-model-url`. |
-| `ROBOCOP_GATEWAY_AGENT` | Read when you start the stack: `goal` serves the goal agent, `mock` the mock agent. A release build refuses `goal`. Not read by `test run`. |
+| `ROBOTELOS_GATEWAY_AGENT` | Read when you start the stack: `goal` serves the goal agent, `mock` the mock agent. A release build refuses `goal`. Not read by `test run`. |
 | `ROBOTELOS_ENGINE_TEST_CAPABILITIES` | Read when you start the stack: `true` makes the engine offer the test-only capabilities that four specs in `runtime/internal/evalkit/e2e/testdata/specs` need. |
 
 ## The classification kit: `robotelos-eval`

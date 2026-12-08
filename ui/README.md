@@ -97,8 +97,8 @@ Settings of the script, all optional:
 | `ROBOTELOS_E2E_PROJECT` | `robotelos-e2e` | the Compose project. Two runs at the same time need two names and two sets of ports: the script removes its project's containers at the end |
 | `ROBOTELOS_E2E_POSTGRES_PORT`, `ROBOTELOS_E2E_KEYCLOAK_PORT` | `54339`, `8081` | the containers |
 | `ROBOTELOS_E2E_UI_PORT` | `3000` | the Next.js server; one of 3000, 3100 ... 3600 (the redirect addresses of the realm) |
-| `ROBOTELOS_E2E_API_PORT`, `ROBOCOP_E2E_PROTOCOL_PORT`, `ROBOTELOS_E2E_MCP_PORT` | `8090`, `8787`, `3030` | the control plane, the gateway, the mock MCP server (the tests read its port from `E2E_MCP_SERVER_PORT`, which the script sets) |
-| `ROBOCOP_E2E_CONFORMANCE` | unset | set to run `lib/robocop/conformance.test.ts` against the gateway before the browser tests |
+| `ROBOTELOS_E2E_API_PORT`, `ROBOTELOS_E2E_PROTOCOL_PORT`, `ROBOTELOS_E2E_MCP_PORT` | `8090`, `8787`, `3030` | the control plane, the gateway, the mock MCP server (the tests read its port from `E2E_MCP_SERVER_PORT`, which the script sets) |
+| `ROBOTELOS_E2E_CONFORMANCE` | unset | set to run `lib/robocop/conformance.test.ts` against the gateway before the browser tests |
 | `ROBOTELOS_E2E_NO_CONFIGURED_AGENTS` | unset | set for a run of `--project=gateway` alone, so that its test of a page with no agent runs |
 
 ## The workspace frame
@@ -129,7 +129,7 @@ stub specs go away.
 does. The page asks the Control API for a short-lived conversation token
 (`POST /api/v1/accounts/{account}/conversation-token`, with the session cookie), then speaks RoboCoP to the gateway through
 the UI's own origin: `/robocop/v1/stream` (server sent events) and `/robocop/v1/rpc`. The proxy (`lib/robocop-proxy.ts`) passes only
-those two routes, with the bearer token and without the cookie, to `ROBOCOP_PROTOCOL_URL` (default `http://127.0.0.1:8787`).
+those two routes, with the bearer token and without the cookie, to `ROBOTELOS_PROTOCOL_URL` (default `http://127.0.0.1:8787`).
 
 - The client is `lib/robocop` (`RoboCoPClient`): it keeps one view per conversation from snapshots and frames, resumes from the cursor
   after the stream drops, rebuilds after a gap, and answers a choice against the version it saw. A widget (`a2ui`) is drawn
@@ -145,7 +145,7 @@ the stack of `scripts/ui-e2e.ps1` and skip, saying so, without it. The in-memory
 (`protocol/cmd/robotelos-protocol-server`) was removed with ADR 0011.
 
 ```powershell
-$env:ROBOCOP_E2E_CONFORMANCE = '1'; scripts/ui-e2e.ps1 --project=gateway   # the contract test, then the gateway project
+$env:ROBOTELOS_E2E_CONFORMANCE = '1'; scripts/ui-e2e.ps1 --project=gateway   # the contract test, then the gateway project
 ```
 
 `e2e/playground/playground.live.spec.ts` runs the page against the real stack: the control plane issues the conversation token and the

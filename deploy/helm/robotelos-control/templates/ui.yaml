@@ -26,7 +26,7 @@ spec:
             - {name: HOSTNAME, value: "0.0.0.0"}
             {{- with .Values.ui.robocopURL }}
             # The conversation gateway behind /robocop.
-            - {name: ROBOCOP_PROTOCOL_URL, value: {{ . | quote }}}
+            - {name: ROBOTELOS_PROTOCOL_URL, value: {{ . | quote }}}
             {{- end }}
           ports:
             - {name: http, containerPort: 3000}

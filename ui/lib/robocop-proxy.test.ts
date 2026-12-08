@@ -15,7 +15,7 @@ function upstream(respond: (seen: Seen) => Response | Promise<Response>) {
   return { seen, fetchImpl };
 }
 const req = (path: string, init: RequestInit = {}) => new Request(`http://ui.test/robocop${path}`, init);
-const env = { ROBOCOP_PROTOCOL_URL: "http://proto.internal:8787" };
+const env = { ROBOTELOS_PROTOCOL_URL: "http://proto.internal:8787" };
 
 describe("proxyRoboCoPRequest", () => {
   it("sends the stream request to the protocol server without the prefix and passes the token, not the cookie", async () => {

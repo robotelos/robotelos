@@ -1,10 +1,5 @@
 # ADR 0011: Two servers, the control plane and the data plane
 
-> Historical naming note (2026-12-07): this ADR records the original
-> `ROBOTELOS_GATEWAY_*` and `ROBOTELOS_WEB_*` configuration decision. The
-> gateway settings were later renamed to `ROBOCOP_GATEWAY_*` in the RoboCoP
-> naming migration; see [the migration guide](../architecture/robocop-naming-migration.md).
-
 - **Status:** Accepted (decided with the product owner on 2026-11-16)
 - **Implemented:** yes (2026-11-25). `runtime/controlplane/cmd/controlplane` and `runtime/dataplane/cmd/dataplane` with roles. The default role of decision 2 is `dispatch` (`runtime/dataplane/roles.go`), the renamed earlier worker; the role `engine` is the engine of ADR 0002.
 - **Date:** 2026-11-16

@@ -225,9 +225,6 @@ case "${1:-}" in
 up)
   need docker; need kind; need kubectl; need helm; need openssl; need curl
   [ -n "${published}" ] || { need go; need make; }
-  if [ -z "${published}" ] && ! git -C "${ui_source}" grep -q 'ROBOCOP_PROTOCOL_URL' HEAD -- ui; then
-    fail "ROBOTELOS_UI_SOURCE must use ROBOCOP_PROTOCOL_URL; update the checkout before building the UI image"
-  fi
   previous="$(kubectl config current-context 2>/dev/null || true)"
   trap 'if [ -n "${previous}" ]; then kubectl config use-context "${previous}" >/dev/null 2>&1 || true; fi' EXIT
 

@@ -70,7 +70,7 @@ A gate is ticked by recording the owner's answer and its date on the line, in th
 - [x] **D4** ANSWERED 2026-11-25, changed (D4-fix): one trace per run with attempt links (ADR 0024 decision 10). Tasks 34a, 34b, 34.
 - [ ] **ADR24-OP4** OPEN (ADR 0024 open point 4): where the run-level trace context is kept between claims. Recommendation: one additive, nullable column on `robotelos_engine_runs`, written at submit. Blocks 34b.
 - [x] **OI3** ANSWERED 2026-11-25 with D2: waiting runs count toward the limit of five open runs. (Whether a run stopped as `uncertain` should stop counting later is not decided; `ABANDON` clears it.)
-- [x] **OI5** ANSWERED 2026-11-25: the release tables are in the database the gateway and engine application roles connect to; variables `ROBOCOP_GATEWAY_ENVIRONMENT`, `ROBOTELOS_ENGINE_ENVIRONMENT`. Unblocks 15.
+- [x] **OI5** ANSWERED 2026-11-25: the release tables are in the database the gateway and engine application roles connect to; variables `ROBOTELOS_GATEWAY_ENVIRONMENT`, `ROBOTELOS_ENGINE_ENVIRONMENT`. Unblocks 15.
 - [ ] **OI7** OPEN. Recommendation: accept and document the `robotelos.approvals.open` drift in round one. Blocks 21.
 - [ ] **OI8** OPEN, only if SP3 fails for keys. Recommendation: a process-wide key per provider. Blocks 25.
 - [x] **OI9** ANSWERED 2026-11-25: slice 19 is required (ADR 0023 decision 3).

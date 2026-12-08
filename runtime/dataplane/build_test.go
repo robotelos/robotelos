@@ -42,7 +42,7 @@ func TestBuildDefaultsToTheDispatchWorker(t *testing.T) {
 func TestBuildChecksTheGatewayConfigurationAtStartup(t *testing.T) {
 	_, err := build(env(map[string]string{"ROBOTELOS_DATAPLANE_ROLES": "gateway"}), quiet())
 	var ce *ConfigError
-	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_DATABASE_URL") {
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_DATABASE_URL") {
 		t.Fatalf("got %v, want a ConfigError that names the missing gateway setting", err)
 	}
 	_, err = build(env(map[string]string{"ROBOTELOS_DATAPLANE_ROLES": "bogus"}), quiet())
@@ -55,16 +55,16 @@ func TestBuildLoadsTheGatewayFileBeforeStartingRoles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
 	e := map[string]string{
 		"ROBOTELOS_DATAPLANE_ROLES":           "dispatch,gateway",
-		"ROBOCOP_GATEWAY_CONFIG_FILE":         path,
-		"ROBOCOP_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
-		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
+		"ROBOTELOS_GATEWAY_CONFIG_FILE":         path,
+		"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
+		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
 	}
 	rs, err := build(env(e), quiet())
 	var ce *ConfigError
 	if len(rs) != 0 || !errors.As(err, &ce) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: roles=%v, err=%v", names(rs), err)
 	}
-	raw := "ROBOCOP_GATEWAY_AGENT: mock\nROBOCOP_GATEWAY_TOKENS_FILE: tokens.json\n"
+	raw := "ROBOTELOS_GATEWAY_AGENT: mock\nROBOTELOS_GATEWAY_TOKENS_FILE: tokens.json\n"
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +77,9 @@ func TestBuildLoadsTheGatewayFileBeforeStartingRoles(t *testing.T) {
 func TestBuildMakesTheRolesThatWereAskedFor(t *testing.T) {
 	e := map[string]string{
 		"ROBOTELOS_DATAPLANE_ROLES":           "gateway,dispatch",
-		"ROBOCOP_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
-		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
-		"ROBOCOP_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
+		"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
+		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
+		"ROBOTELOS_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
 		"ROBOTELOS_MODELS_OLLAMA_URL":         "http://127.0.0.1:11434",
 		"ROBOTELOS_MODELS_INTERPRETER":        "qwen3:8b",
 		"ROBOTELOS_MODELS_NARRATOR":           "qwen3:8b",

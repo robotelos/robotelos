@@ -90,7 +90,7 @@ Role selectors are environment settings so each deployment declares which proces
 |---|---|
 | CLI | Koanf loads the context file at `ROBOTELOS_CONFIG` or `~/.robotelos/config`. `--context` takes precedence over `ROBOTELOS_CONTEXT` and the saved current context. |
 | Control Plane | `ROBOTELOS_CONTROLPLANE_ROLES`, with optional `ROBOTELOS_CONTROLPLANE_CONFIG_FILE` for settings of the selected roles |
-| Data Plane gateway | `ROBOTELOS_DATAPLANE_ROLES=gateway`, `ROBOCOP_GATEWAY_*`, optional `ROBOCOP_GATEWAY_CONFIG_FILE` |
+| Data Plane gateway | `ROBOTELOS_DATAPLANE_ROLES=gateway`, `ROBOTELOS_GATEWAY_*`, optional `ROBOTELOS_GATEWAY_CONFIG_FILE` |
 | Data Plane engine | `ROBOTELOS_DATAPLANE_ROLES=engine`, `ROBOTELOS_ENGINE_*`, optional `ROBOTELOS_ENGINE_CONFIG_FILE` |
 | Data Plane dispatch | `ROBOTELOS_DATAPLANE_ROLES=dispatch`, `ROBOTELOS_DATABASE_URL`, `ROBOTELOS_HTTP_ADDR`, and `ROBOTELOS_SUBSTRATE_*` |
 | Fleet Agent | `ROBOTELOS_FLEET_*`, optional `ROBOTELOS_FLEET_CONFIG_FILE`. Set `ROBOTELOS_FLEET_PROJECT_POOLS=false` to run without Kubernetes. |

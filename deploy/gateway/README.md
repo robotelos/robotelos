@@ -1,7 +1,7 @@
 # Gateway deployment example
 
 The gateway is a role of the data plane server: this image runs `/dataplane` with
-`ROBOTELOS_DATAPLANE_ROLES=gateway` (docs/adr/0011). The `ROBOCOP_GATEWAY_*` variables
+`ROBOTELOS_DATAPLANE_ROLES=gateway` (docs/adr/0011). The `ROBOTELOS_GATEWAY_*` variables
 below are unchanged.
 
 The gateway serves the conversation protocol (HTTP with SSE, WebSocket and gRPC)
@@ -35,16 +35,16 @@ read-only.
 ## 3. Configuration
 
 Set the variables below in the environment for Kubernetes or local runs. For a local
-run with a YAML file, set `ROBOCOP_GATEWAY_CONFIG_FILE` to its path. The file uses
-the same `ROBOCOP_GATEWAY_*` names in a single YAML document and accepts string,
+run with a YAML file, set `ROBOTELOS_GATEWAY_CONFIG_FILE` to its path. The file uses
+the same `ROBOTELOS_GATEWAY_*` names in a single YAML document and accepts string,
 number, and boolean values.
 Use comma-separated strings for list settings.
 
 ```yaml
-ROBOCOP_GATEWAY_HTTP_ADDR: "127.0.0.1:8787"
-ROBOCOP_GATEWAY_GRPC_ADDR: "off"
-ROBOCOP_GATEWAY_WORKERS: 4
-ROBOCOP_GATEWAY_TURN_LEASE: "45s"
+ROBOTELOS_GATEWAY_HTTP_ADDR: "127.0.0.1:8787"
+ROBOTELOS_GATEWAY_GRPC_ADDR: "off"
+ROBOTELOS_GATEWAY_WORKERS: 4
+ROBOTELOS_GATEWAY_TURN_LEASE: "45s"
 ```
 
 The gateway reads the file once at startup. Nonempty environment values override
@@ -55,28 +55,28 @@ material. Model settings continue to come from the environment.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ROBOCOP_GATEWAY_CONFIG_FILE` | unset | optional path to a local YAML file |
-| `ROBOCOP_GATEWAY_DATABASE_URL` | required | connects as `robotelos_app` |
-| `ROBOCOP_GATEWAY_WORKER_DATABASE_URL` | required | connects as `robotelos_worker` |
-| `ROBOCOP_GATEWAY_TOKENS_FILE` | one of these | development tokens (above) |
-| `ROBOCOP_GATEWAY_JWT_SECRET_FILE` or `ROBOCOP_GATEWAY_JWT_JWKS_URL` | authentication | JWT from your identity provider: a shared secret file (HS256, 32 bytes or more) or its JWKS endpoint (RS256, ES256) |
-| `ROBOCOP_GATEWAY_JWT_ISSUER`, `ROBOCOP_GATEWAY_JWT_AUDIENCE` | required with JWT | the token must carry these. Claims: `sub` becomes the participant id (prefixed `par_`), `account` is the home account (required), `name` the display name |
-| `ROBOCOP_GATEWAY_AGENT` | `goal` | `goal` interprets every turn with a model and hands work to the engine role; `mock` is the development agent. A gateway without the models below does not start; it never falls back to the mock |
+| `ROBOTELOS_GATEWAY_CONFIG_FILE` | unset | optional path to a local YAML file |
+| `ROBOTELOS_GATEWAY_DATABASE_URL` | required | connects as `robotelos_app` |
+| `ROBOTELOS_GATEWAY_WORKER_DATABASE_URL` | required | connects as `robotelos_worker` |
+| `ROBOTELOS_GATEWAY_TOKENS_FILE` | one of these | development tokens (above) |
+| `ROBOTELOS_GATEWAY_JWT_SECRET_FILE` or `ROBOTELOS_GATEWAY_JWT_JWKS_URL` | authentication | JWT from your identity provider: a shared secret file (HS256, 32 bytes or more) or its JWKS endpoint (RS256, ES256) |
+| `ROBOTELOS_GATEWAY_JWT_ISSUER`, `ROBOTELOS_GATEWAY_JWT_AUDIENCE` | required with JWT | the token must carry these. Claims: `sub` becomes the participant id (prefixed `par_`), `account` is the home account (required), `name` the display name |
+| `ROBOTELOS_GATEWAY_AGENT` | `goal` | `goal` interprets every turn with a model and hands work to the engine role; `mock` is the development agent. A gateway without the models below does not start; it never falls back to the mock |
 | `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_INTERPRETER`, `ROBOTELOS_MODELS_NARRATOR` | required with `goal` | the model server and the models of the interpreter and the narrator |
-| `ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS` | off | comma-separated claims of the verified JWT (for example `tier,team`) that a rollout's `match` may read. When set, a request may carry the end user's own token in `X-Auth-Identity` (gRPC metadata `x-auth-identity`) next to the gateway's credential in `Authorization`. The token must verify and belong to the same account, or the request is refused. Needs JWT authentication |
-| `ROBOCOP_GATEWAY_HTTP_ADDR` | `:8787` | SSE and WebSocket; `/healthz`, `/readyz` |
-| `ROBOCOP_GATEWAY_GRPC_ADDR` | `:8788` | `off` disables gRPC |
-| `ROBOCOP_GATEWAY_WORKERS` | `8` | concurrent agent turns |
-| `ROBOCOP_GATEWAY_TURN_LEASE` | `30s` | a turn not finished by then is claimed again |
-| `ROBOCOP_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | then the turn ends as failed |
-| `ROBOCOP_GATEWAY_MAX_CONNS` | `20` | pool size per role |
-| `ROBOCOP_GATEWAY_SHUTDOWN_TIMEOUT` | `30s` | on SIGTERM or Ctrl-C the gateway drains: `/readyz` turns 503, new connections are refused, open streams end (clients reconnect and resume on another replica); it waits this long for requests in flight |
-| `ROBOCOP_GATEWAY_PUBLIC_URL` | from the request | how clients reach the HTTP listener (for `/.well-known/robotelos`), e.g. `https://gateway.example.com` |
-| `ROBOCOP_GATEWAY_PUBLIC_GRPC_ADDR` | request host + gRPC port | `host:port` of gRPC as clients see it |
-| `ROBOCOP_GATEWAY_ENVIRONMENT` | unset | `local`, `dev`, `stg` or `prod`: the environment the gateway states in `/.well-known/robotelos`. Unset says nothing. `robotelos test run` treats a gateway that says nothing as production and does not run against it (since B5b). Any other value stops the start |
-| `ROBOCOP_GATEWAY_EFFECTS` | unset | `sandbox` (the effects of the agents are simulated) or `real`, stated in `/.well-known/robotelos`. Unset says nothing. Any other value stops the start |
-| `ROBOCOP_GATEWAY_MOCK_AGENT_DELAY` | `0` | artificial reply delay |
-| `ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | only for local experiments |
+| `ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS` | off | comma-separated claims of the verified JWT (for example `tier,team`) that a rollout's `match` may read. When set, a request may carry the end user's own token in `X-Auth-Identity` (gRPC metadata `x-auth-identity`) next to the gateway's credential in `Authorization`. The token must verify and belong to the same account, or the request is refused. Needs JWT authentication |
+| `ROBOTELOS_GATEWAY_HTTP_ADDR` | `:8787` | SSE and WebSocket; `/healthz`, `/readyz` |
+| `ROBOTELOS_GATEWAY_GRPC_ADDR` | `:8788` | `off` disables gRPC |
+| `ROBOTELOS_GATEWAY_WORKERS` | `8` | concurrent agent turns |
+| `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | a turn not finished by then is claimed again |
+| `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | then the turn ends as failed |
+| `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | pool size per role |
+| `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` | `30s` | on SIGTERM or Ctrl-C the gateway drains: `/readyz` turns 503, new connections are refused, open streams end (clients reconnect and resume on another replica); it waits this long for requests in flight |
+| `ROBOTELOS_GATEWAY_PUBLIC_URL` | from the request | how clients reach the HTTP listener (for `/.well-known/robotelos`), e.g. `https://gateway.example.com` |
+| `ROBOTELOS_GATEWAY_PUBLIC_GRPC_ADDR` | request host + gRPC port | `host:port` of gRPC as clients see it |
+| `ROBOTELOS_GATEWAY_ENVIRONMENT` | unset | `local`, `dev`, `stg` or `prod`: the environment the gateway states in `/.well-known/robotelos`. Unset says nothing. `robotelos test run` treats a gateway that says nothing as production and does not run against it (since B5b). Any other value stops the start |
+| `ROBOTELOS_GATEWAY_EFFECTS` | unset | `sandbox` (the effects of the agents are simulated) or `real`, stated in `/.well-known/robotelos`. Unset says nothing. Any other value stops the start |
+| `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | artificial reply delay |
+| `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | only for local experiments |
 
 ## Telemetry
 

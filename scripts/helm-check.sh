@@ -146,11 +146,11 @@ pass "the development realm has Keycloak's scopes, the MCP scopes and the regist
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
 web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.robocopURL=http://robotelos-gateway.robotelos-data.svc:8787)"
-for want in 'name: ROBOCOP_WEB_JWT_KEY_FILE' 'name: robotelos-token-signing' \
-  'name: ROBOCOP_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
+for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
+  'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
 done
-has "${web}" 'name: ROBOCOP_WEB_JWT_SECRET_FILE' && fail "conversation tokens are still signed with a shared secret"
+has "${web}" 'name: ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE' && fail "conversation tokens are still signed with a shared secret"
 pass "the control plane signs conversation tokens with a key, and the UI knows the gateway"
 signing="$(helm template robotelos-control "${control}" "${control_args[@]}" -s templates/secrets.yaml | awk '/name: robotelos-token-signing/{f=1} f && /signing-key:/{print $2; exit}')"
 printf '%s' "${signing}" | base64 -d | openssl ec -noout -text 2>/dev/null | grep -q 'prime256v1' \
@@ -160,8 +160,8 @@ pass "the generated signing key is an ECDSA P-256 key"
 gw_args=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://robotelos-controlplane.robotelos-control.svc:8090/.well-known/jwks.json)
 gw="$(helm template robotelos-data "${data}" "${gw_args[@]}")"
 for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: ROBOTELOS_DATAPLANE_ROLES, value: gateway' \
-  'name: ROBOCOP_GATEWAY_AGENT, value: "mock"' 'name: ROBOCOP_GATEWAY_JWT_JWKS_URL' 'name: ROBOCOP_GATEWAY_JWT_ISSUER, value: robotelos-control' \
-  'name: ROBOCOP_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
+  'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' 'name: ROBOTELOS_GATEWAY_JWT_JWKS_URL' 'name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: robotelos-control' \
+  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
   'kubernetes.io/metadata.name: robotelos-control' 'app: robotelos-ui'; do
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
@@ -181,7 +181,7 @@ for name in 'name: robotelos-postgres' 'name: robotelos-keycloak' robotelos-data
 done
 helm template robotelos-data "${data}" "${gw_args[@]}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the gateway does not render valid Kubernetes"
 pass "the gateway holds no secret and no control plane part"
-for not in robotelos-gateway robotelos-conversation-db ROBOCOP_GATEWAY_; do
+for not in robotelos-gateway robotelos-conversation-db ROBOTELOS_GATEWAY_; do
   has "${d}" "${not}" && fail "gateway.enabled=false still renders ${not}"
 done
 pass "without gateway.enabled the data plane has no gateway"
@@ -210,7 +210,7 @@ for want in 'name: robotelos-conversation-db' \
 done
 has "${rs}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the release writer login is a superuser or bypasses row level security"
 has "${rs}" '^kind: Secret' && fail "the data plane chart renders a Secret"
-for not in robotelos-postgres robotelos-gateway ROBOCOP_GATEWAY_; do
+for not in robotelos-postgres robotelos-gateway ROBOTELOS_GATEWAY_; do
   has "${rs}" "${not}" && fail "a release store without a gateway renders ${not}"
 done
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rs}" || fail "the release store does not render valid Kubernetes"
@@ -329,7 +329,7 @@ fi
 external="$(helm template robotelos-data "${data}" "${data_args[@]}" --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true \
   --set image.dataPlane.tag=test --set 'gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings')"
 for want in '^  name: robotelos-gateway$' '^  name: robotelos-engine$' 'value: gateway' 'value: "engine"' \
-  'image: "?ghcr.io/robotelos/robotelos-data-plane:test"?' 'name: gateway-settings' 'name: engine-settings' 'name: ROBOCOP_GATEWAY_GRPC_ADDR, value: "off"'; do
+  'image: "?ghcr.io/robotelos/robotelos-data-plane:test"?' 'name: gateway-settings' 'name: engine-settings' 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: "off"'; do
   has "${external}" "${want}" || fail "the standalone gateway and engine lack ${want}"
 done
 has "${external}" 'name: robotelos-conversation-db|targetPort: grpc|name: robotelos-gateway-logins' && fail "the external gateway still includes development configuration"
@@ -341,7 +341,7 @@ release_external="$(helm template robotelos-data "${data}" "${data_args[@]}" \
   --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -s templates/conversation-db.yaml)"
 has "${release_external}" 'secretKeyRef: \{name: robotelos-release-db, key: owner-password\}' || fail "the external gateway leaves the development release database without its owner secret"
 gateway_grpc="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.grpcEnabled=true)"
-for want in 'name: ROBOCOP_GATEWAY_GRPC_ADDR, value: ":8788"' 'containerPort: 8788' 'targetPort: grpc'; do
+for want in 'name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: ":8788"' 'containerPort: 8788' 'targetPort: grpc'; do
   has "${gateway_grpc}" "${want}" || fail "the gRPC gateway lacks ${want}"
 done
 pass "the gateway and engine render as independent workloads with configurable images and listeners"
@@ -359,7 +359,7 @@ profiled_external="$(helm template robotelos-data "${data}" "${data_args[@]}" \
   --set gateway.enabled=true,gateway.externalConfig=true,engine.enabled=true,profiling.enabled=true,profiling.pyroscopeURL=http://p:4040 \
   --set 'gateway.envFrom[0].configMapRef.name=gateway-settings,engine.envFrom[0].secretRef.name=engine-settings' \
   --set 'gateway.volumes[0].name=settings,gateway.volumes[0].emptyDir.medium=Memory,gateway.volumeMounts[0].name=settings,gateway.volumeMounts[0].mountPath=/etc/robotelos')"
-for want in '^  name: robotelos-engine$' '^        - name: alloy$' 'checksum/alloy: [0-9a-f]{64}' 'name: ROBOCOP_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' \
+for want in '^  name: robotelos-engine$' '^        - name: alloy$' 'checksum/alloy: [0-9a-f]{64}' 'name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' \
   '^  name: robotelos-gateway-alloy$' 'name: alloy-config, configMap: ' 'name: alloy-data, emptyDir: ' 'name: gateway-settings' 'mountPath: /etc/robotelos' 'medium: Memory'; do
   has "${profiled_external}" "${want}" || fail "the profiled external gateway lacks ${want}"
 done
@@ -367,21 +367,21 @@ has "${profiled_external}" 'checksum/logins|name: robotelos-gateway-logins' && f
 printf '%s\n' "${profiled_external}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "profiling with external settings does not render valid Kubernetes"
 pass "the gateway's profiler goes with external settings, its own volumes and the engine workload"
 # Continuous profiling of the gateway, for development: off by default, and then nothing of it is rendered.
-for not in alloy ROBOCOP_GATEWAY_DIAG pyroscope profiling 6060 12345; do
+for not in alloy ROBOTELOS_GATEWAY_DIAG pyroscope profiling 6060 12345; do
   has "${gw}" "${not}" && fail "without profiling.enabled the data plane renders ${not}"
 done
 has "$(helm template robotelos-data "${data}" "${gw_args[@]}" -s templates/gateway.yaml)" 'emptyDir' && fail "without profiling.enabled the gateway has a scratch volume"
 pass "without profiling.enabled the gateway has no profiler, sidecar or volume of it"
 prof_args=("${gw_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://robotelos-pyroscope.robotelos-observability.svc:4040)
 prof="$(helm template robotelos-data "${data}" "${prof_args[@]}")"
-for want in 'name: ROBOCOP_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' '^        - name: alloy$' \
+for want in 'name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' '^        - name: alloy$' \
   'image: grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' 'storage\.path=/var/lib/alloy/data' \
   'server\.http\.listen-addr=127\.0\.0\.1:12345' 'disable-reporting' '"__address__" = "127\.0\.0\.1:6060"' \
   '"service_name" = "robotelos-gateway"' 'url = "http://robotelos-pyroscope\.robotelos-observability\.svc:4040"' \
   'automountServiceAccountToken: false'; do
   has "${prof}" "${want}" || fail "the gateway's profiling is incomplete: no ${want}"
 done
-has "${prof}" 'ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE' && fail "profiling opens the gateway's diagnostics beyond loopback"
+has "${prof}" 'ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE' && fail "profiling opens the gateway's diagnostics beyond loopback"
 gwdeploy="$(helm template robotelos-data "${data}" "${prof_args[@]}" -s templates/gateway.yaml)"
 [ "$(grep -c 'readOnlyRootFilesystem: true' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar's file system is not read-only"
 [ "$(grep -c 'allowPrivilegeEscalation: false' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar may escalate privileges"
@@ -389,7 +389,7 @@ has "${gwdeploy}" 'name: alloy-data, emptyDir: ' || fail "the alloy sidecar has 
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${prof}" || fail "profiling does not render valid Kubernetes"
 helm lint "${data}" "${prof_args[@]}" >/dev/null || fail "robotelos-data does not lint with profiling"
 helm template x "${data}" "${gw_args[@]}" --set profiling.enabled=true >/dev/null 2>&1 && fail "profiling renders without an address of Pyroscope"
-has "$(helm template robotelos-data "${data}" "${data_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://p:4040)" 'robotelos-gateway-alloy|ROBOCOP_GATEWAY_DIAG' && fail "a data plane without a gateway renders the gateway's profiler"
+has "$(helm template robotelos-data "${data}" "${data_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://p:4040)" 'robotelos-gateway-alloy|ROBOTELOS_GATEWAY_DIAG' && fail "a data plane without a gateway renders the gateway's profiler"
 pass "with profiling.enabled the gateway serves pprof on loopback only, and a pinned, hardened sidecar sends it to Pyroscope"
 # The control plane and the fleet agent, the same way.
 for rendered in "${c}" "${d}"; do
@@ -452,7 +452,7 @@ pass "Pyroscope is on a ClusterIP service only, admitted from the four profiled 
 # gateway keeps the mock agent.
 for rendered in "${gw}" "${prof}"; do
   has "${rendered}" 'robotelos-engine|ROBOTELOS_ENGINE|ROBOTELOS_MODELS|svc_engine_role|engine-url|engine-password|ENGINE_' && fail "without engine.enabled the data plane renders a part of the engine"
-  has "${rendered}" 'name: ROBOCOP_GATEWAY_AGENT, value: "mock"' || fail "without engine.enabled the gateway does not serve the mock agent"
+  has "${rendered}" 'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' || fail "without engine.enabled the gateway does not serve the mock agent"
 done
 pass "without engine.enabled nothing of the engine is rendered and the gateway serves the mock agent"
 eng_args=("${gw_args[@]}" --set engine.enabled=true --set engine.models.ollamaURL=http://ollama.example:11434)
@@ -472,7 +472,7 @@ has "${engdeploy}" 'containerPort: 8790' || fail "the engine's probes have no po
 has "${engdeploy}" '^  strategy: \{type: Recreate\}' || fail "the engine is not replaced by Recreate: a rollout would run two engines at once"
 has "${engdeploy}" 'DIAG_ADDR|name: alloy' && fail "without profiling.enabled the engine renders a profiler"
 for want in "VALUES \('svc_engine_role'\)" 'ALTER ROLE svc_engine_role LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' \
-  'GRANT robotelos_engine TO svc_engine_role' 'key: engine-password' 'name: ROBOCOP_GATEWAY_AGENT, value: "goal"' \
+  'GRANT robotelos_engine TO svc_engine_role' 'key: engine-password' 'name: ROBOTELOS_GATEWAY_AGENT, value: "goal"' \
   'name: ROBOTELOS_MODELS_INTERPRETER, value: "qwen3:8b"'; do
   has "${eng}" "${want}" || fail "the installation with the engine is incomplete: no ${want}"
 done
@@ -495,7 +495,7 @@ pass "with profiling.enabled the engine serves pprof on loopback only, to the sa
 # Released agents in the gateway (docs/architecture/design-released-agents-answer-chat.md): off by default. With an
 # environment, the gateway reads the data database as svc_gateway, whose URL comes from the secret, never from the chart.
 for rendered in "${gw}" "${eng}" "${rs}"; do
-  has "${rendered}" 'ROBOCOP_GATEWAY_DATA_URL|ROBOCOP_GATEWAY_ENVIRONMENT|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
+  has "${rendered}" 'ROBOTELOS_GATEWAY_DATA_URL|ROBOTELOS_GATEWAY_ENVIRONMENT|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
 done
 ra_args=("${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev)
 refuses() { # message, helm template arguments...
@@ -509,8 +509,8 @@ refuses 'gateway.releasedAgents.environment cannot be used with engine.envFrom' 
 refuses 'gateway.releasedAgents.environment cannot be used with gateway.externalConfig' "${ra_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings'
 ra="$(helm template robotelos-data "${data}" "${ra_args[@]}")"
 ra_gw="$(helm template robotelos-data "${data}" "${ra_args[@]}" -s templates/gateway.yaml)"
-has "${ra_gw}" 'name: ROBOCOP_GATEWAY_ENVIRONMENT, value: "dev"' || fail "gateway.releasedAgents.environment does not reach the gateway"
-grep -A1 -E 'name: ROBOCOP_GATEWAY_DATA_URL$' <<<"${ra_gw}" | grep -q 'valueFrom: {secretKeyRef: {name: robotelos-conversation-db, key: data-url}}' || fail "the data database URL is not a secretKeyRef to data-url"
+has "${ra_gw}" 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' || fail "gateway.releasedAgents.environment does not reach the gateway"
+grep -A1 -E 'name: ROBOTELOS_GATEWAY_DATA_URL$' <<<"${ra_gw}" | grep -q 'valueFrom: {secretKeyRef: {name: robotelos-conversation-db, key: data-url}}' || fail "the data database URL is not a secretKeyRef to data-url"
 has "${ra_gw}" 'postgres://' && fail "the chart holds a database URL as a literal"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${ra_gw}" | tr '\n' ' ')"
 [ "${inits}" = "wait-for-database migrate logins wait-for-data-database " ] || fail "the gateway's init containers are '${inits}', not wait-for-database, migrate, logins, wait-for-data-database"

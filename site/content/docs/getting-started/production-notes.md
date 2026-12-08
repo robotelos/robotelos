@@ -13,19 +13,19 @@ The Quickstart gets an instance running on your machine. Before other people dep
 - **Use PostgreSQL 17**, the version the integration tests run against. The `robotelos dev` container uses 16 and is meant for development.
 - **Migrate as the database owner**, not as the gateway's roles. See [Database migrations](/docs/deploy/database-migrations/).
 - **Give the two roles real passwords.** The migrations create `robotelos_app` and `robotelos_worker` without one.
-- **Leave `ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` at `false`.** The gateway refuses to start if its application role can bypass row level security, and that check is what keeps accounts apart.
+- **Leave `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` at `false`.** The gateway refuses to start if its application role can bypass row level security, and that check is what keeps accounts apart.
 - **Never edit an applied migration.** The tool reports it as changed and refuses to continue.
 
 ## Access
 
 - **Put TLS in front of every binding.** The protocol does not encrypt, and the bearer token is otherwise visible on the wire. Use `https://` and `wss://` in discovery documents. See [Security](/docs/operate/security/).
 - **Use long random tokens**, mounted read-only, outside version control. The static token file suits development and small installations.
-- **Set `ROBOCOP_GATEWAY_ALLOWED_ORIGINS`** to the origins of your web apps. Left empty, browsers' WebSocket connections from other origins are not allowed.
+- **Set `ROBOTELOS_GATEWAY_ALLOWED_ORIGINS`** to the origins of your web apps. Left empty, browsers' WebSocket connections from other origins are not allowed.
 - **Keep the limits on.** Connections, subscriptions and commands per principal have defaults. Change them with the [gateway configuration](/docs/reference/gateway-configuration/) rather than removing them.
 
 ## Running it
 
-- **Run more than one replica.** Replicas share the database and claim agent turns under a lease (`ROBOCOP_GATEWAY_TURN_LEASE`, 30 seconds by default). A turn that fails three times ends as failed.
+- **Run more than one replica.** Replicas share the database and claim agent turns under a lease (`ROBOTELOS_GATEWAY_TURN_LEASE`, 30 seconds by default). A turn that fails three times ends as failed.
 - **Check `/healthz` and `/readyz`** from your load balancer or orchestrator.
 - **Send telemetry to a collector** with the standard `OTEL_*` variables. Nothing is sent unless you set them. See [Observability](/docs/operate/observability/).
 

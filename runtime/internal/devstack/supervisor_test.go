@@ -157,7 +157,7 @@ func TestTheDataPlaneGetsOnlyTheLoginURLsNeverTheOwnerURL(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	t.Setenv("ROBOTELOS_DATABASE_URL", "postgres://postgres:"+ownerPassword+"@elsewhere/robotelos")
-	t.Setenv("ROBOCOP_GATEWAY_DATABASE_URL", "postgres://postgres:"+ownerPassword+"@elsewhere/robotelos")
+	t.Setenv("ROBOTELOS_GATEWAY_DATABASE_URL", "postgres://postgres:"+ownerPassword+"@elsewhere/robotelos")
 	r := startUp(t, o)
 	killStrays(t, waitForLine(t, record))
 
@@ -173,7 +173,7 @@ func TestTheDataPlaneGetsOnlyTheLoginURLsNeverTheOwnerURL(t *testing.T) {
 		if strings.Contains(body, ownerPassword) || strings.Contains(body, "postgres:") && strings.Contains(body, "@127.0.0.1:5999") && strings.Contains(body, "postgres://postgres") {
 			t.Errorf("the owner URL reached the data plane in its %s", name)
 		}
-		if !strings.Contains(body, "ROBOCOP_GATEWAY_DATABASE_URL=postgres://robotelos_dev_app:") || !strings.Contains(body, "ROBOCOP_GATEWAY_WORKER_DATABASE_URL=postgres://robotelos_dev_worker:") {
+		if !strings.Contains(body, "ROBOTELOS_GATEWAY_DATABASE_URL=postgres://robotelos_dev_app:") || !strings.Contains(body, "ROBOTELOS_GATEWAY_WORKER_DATABASE_URL=postgres://robotelos_dev_worker:") {
 			t.Errorf("the %s lacks the login URLs of the gateway:\n%s", name, body)
 		}
 		if strings.Contains(body, "ROBOTELOS_DATABASE_URL=") {

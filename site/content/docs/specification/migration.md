@@ -24,16 +24,10 @@ These are not separately released npm packages.
 
 ## Update deployment configuration
 
-Set `ROBOCOP_PROTOCOL_URL` for the UI's gateway address. In the Helm chart,
-replace `ui.protocolURL` with `ui.robocopURL`. The old environment variable and
-chart key are ignored; there are no aliases. The protocol-specific browser
-test variables use the `ROBOCOP_E2E_PROTOCOL_*` and `ROBOCOP_E2E_CONFORMANCE`
-names, including protocol port and JWT secret, issuer and audience settings.
-The Control Plane's former `ROBOTELOS_WEB_PROTOCOL_JWT_*` signing variables
-are now `ROBOCOP_WEB_JWT_*`. All former `ROBOTELOS_GATEWAY_*` runtime variables
-are now `ROBOCOP_GATEWAY_*`, including gateway authentication, listener,
-database, resource-limit and worker settings. The old variable names are ignored;
-update all configuration before upgrading.
+In the Helm chart, replace `ui.protocolURL` with `ui.robocopURL`. The old chart
+key is ignored; there is no alias. Environment variables keep their names
+(`ROBOTELOS_PROTOCOL_URL`, `ROBOTELOS_GATEWAY_*`, `ROBOTELOS_WEB_PROTOCOL_JWT_*`,
+`ROBOTELOS_E2E_PROTOCOL_*`), because they configure Robotelos components.
 
 ## Wire contract
 

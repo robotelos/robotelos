@@ -125,7 +125,7 @@ its pod only:
 
 | Process | Variable | Another than a loopback address |
 |---|---|---|
-| gateway | `ROBOCOP_GATEWAY_DIAG_ADDR` | refused unless `ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE` is `true`, which the chart never sets |
+| gateway | `ROBOTELOS_GATEWAY_DIAG_ADDR` | refused unless `ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE` is `true`, which the chart never sets |
 | control plane | `ROBOTELOS_CONTROLPLANE_DIAG_ADDR` | refused; there is no switch to allow it |
 | fleet agent | `ROBOTELOS_FLEET_DIAG_ADDR` | refused; there is no switch to allow it |
 | engine | `ROBOTELOS_ENGINE_DIAG_ADDR` | refused; there is no switch to allow it |
@@ -212,7 +212,7 @@ Without the engine the playground offers the **mock agent**, which echoes what y
 default; `scripts/k8s-install.sh` sets `dev` with the engine). It needs `releaseStore.dev` and `engine.enabled`, and the chart
 refuses it with `engine.envFrom` or `gateway.externalConfig`. The gateway then reads the data database `robotelos_data` as
 `svc_gateway` (already a member of `robotelos_app`; no new login) through the key `data-url` of the Secret
-`robotelos-conversation-db` (`ROBOCOP_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
+`robotelos-conversation-db` (`ROBOTELOS_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
 for the newest data migration before the gateway starts.
 `ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
 database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in

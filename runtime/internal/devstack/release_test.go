@@ -17,14 +17,14 @@ import (
 // before anything is checked or started (no state, no secrets, no container).
 func TestAReleaseBuildRefusesTheGoalAgentBeforeAnythingStarts(t *testing.T) {
 	t.Cleanup(func() { lookupEnv = os.Getenv })
-	lookupEnv = func(k string) string { return map[string]string{"ROBOCOP_GATEWAY_AGENT": "goal"}[k] }
+	lookupEnv = func(k string) string { return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal"}[k] }
 	dir := t.TempDir()
 	t.Setenv("PATH", "") // a docker CLI is not found, so an attempt to start anything would fail with another message
 	err := Up(t.Context(), Options{StateDir: dir, ConfigPath: dir + "/config.json"}, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard)
 	if err == nil {
 		t.Fatal("the goal agent was accepted in a release build")
 	}
-	for _, want := range []string{"ROBOCOP_GATEWAY_AGENT", "-tags devtools", "./runtime/cmd/robotelos"} {
+	for _, want := range []string{"ROBOTELOS_GATEWAY_AGENT", "-tags devtools", "./runtime/cmd/robotelos"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal lacks %q: %v", want, err)
 		}

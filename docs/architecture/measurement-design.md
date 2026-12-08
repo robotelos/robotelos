@@ -595,7 +595,7 @@ own metrics and the process cost in the result when the server runs in the same 
 Not built: the scenarios `slow-consumer-mix` and `token-churn`; the interleaved A/B runner (M4) is not wanted for now.
 
 Preparation for M5 (section 9) is built and tested: the diagnostics listener `protocol/server/diag` (wired into the gateway as
-`ROBOCOP_GATEWAY_DIAG_ADDR`, the control plane as `ROBOTELOS_CONTROLPLANE_DIAG_ADDR`, the fleet agent as
+`ROBOTELOS_GATEWAY_DIAG_ADDR`, the control plane as `ROBOTELOS_CONTROLPLANE_DIAG_ADDR`, the fleet agent as
 `ROBOTELOS_FLEET_DIAG_ADDR` and the engine role as `ROBOTELOS_ENGINE_DIAG_ADDR`; all but the gateway are loopback only), reading the metrics of a server in another
 process (`-metrics-url`), fetching its profiles (`-pprof-url`), and the suite (`-suite baseline`). What is left is the run on a
 dedicated Linux host and recording its numbers in `benchmarks.md`. Section 3.5 says how the tool is tested; each of its
@@ -681,7 +681,7 @@ here is everything the run needs, so that on that host it is one command. Four p
 
 1. **A diagnostics listener** (`protocol/server/diag`). pprof (CPU, heap, mutex, goroutines) on its own listener, off by
    default. Profiles contain memory and stack contents, so the listener is never on the public port, and an address that is not
-   a loopback address is refused unless the operator says so explicitly. Wired into the gateway (`ROBOCOP_GATEWAY_DIAG_ADDR`),
+   a loopback address is refused unless the operator says so explicitly. Wired into the gateway (`ROBOTELOS_GATEWAY_DIAG_ADDR`),
    the control plane (`ROBOTELOS_CONTROLPLANE_DIAG_ADDR`), the fleet agent (`ROBOTELOS_FLEET_DIAG_ADDR`) and the engine role
    (`ROBOTELOS_ENGINE_DIAG_ADDR`); all but the gateway are loopback only. While it runs, mutex sampling is on.
 2. **Metrics of a server in another process** (`robotelos-load -metrics-url`). The server already exports Prometheus text when

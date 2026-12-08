@@ -20,9 +20,9 @@ func env(m map[string]string) func(string) string { return func(k string) string
 
 func valid() map[string]string {
 	return map[string]string{
-		"ROBOCOP_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
-		"ROBOCOP_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
-		"ROBOCOP_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
+		"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
+		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
+		"ROBOTELOS_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
 		"ROBOTELOS_MODELS_OLLAMA_URL":         "http://127.0.0.1:11434",
 		"ROBOTELOS_MODELS_INTERPRETER":        "qwen3:8b",
 		"ROBOTELOS_MODELS_NARRATOR":           "qwen3:8b",
@@ -41,20 +41,20 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigLayersFileAndEnvironment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
-	raw := `ROBOCOP_GATEWAY_WORKERS: 4
-ROBOCOP_GATEWAY_GRPC_ADDR: "off"
-ROBOCOP_GATEWAY_TURN_LEASE: 45s
-ROBOCOP_GATEWAY_INSPECT: true
-ROBOCOP_GATEWAY_ALLOWED_ORIGINS: example.test,*.partner.test
+	raw := `ROBOTELOS_GATEWAY_WORKERS: 4
+ROBOTELOS_GATEWAY_GRPC_ADDR: "off"
+ROBOTELOS_GATEWAY_TURN_LEASE: 45s
+ROBOTELOS_GATEWAY_INSPECT: true
+ROBOTELOS_GATEWAY_ALLOWED_ORIGINS: example.test,*.partner.test
 `
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e := valid()
-	e["ROBOCOP_GATEWAY_CONFIG_FILE"] = path
-	e["ROBOCOP_GATEWAY_WORKERS"] = "12"
-	e["ROBOCOP_GATEWAY_TURN_LEASE"] = ""
-	e["ROBOCOP_GATEWAY_INSPECT"] = "false"
+	e["ROBOTELOS_GATEWAY_CONFIG_FILE"] = path
+	e["ROBOTELOS_GATEWAY_WORKERS"] = "12"
+	e["ROBOTELOS_GATEWAY_TURN_LEASE"] = ""
+	e["ROBOTELOS_GATEWAY_INSPECT"] = "false"
 	cfg, err := LoadConfig(env(e))
 	if err != nil {
 		t.Fatal(err)
@@ -68,15 +68,15 @@ ROBOCOP_GATEWAY_ALLOWED_ORIGINS: example.test,*.partner.test
 
 func TestLoadConfigRejectsInvalidFile(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, want string }{
-		{"malformed YAML", "ROBOCOP_GATEWAY_WORKERS: [", "ROBOCOP_GATEWAY_CONFIG_FILE"},
-		{"duplicate key", "ROBOCOP_GATEWAY_WORKERS: 3\nROBOCOP_GATEWAY_WORKERS: 4", "already defined"},
-		{"second document", "ROBOCOP_GATEWAY_WORKERS: 3\n---\nROBOCOP_GATEWAY_GRPC_ADDR: off", "single YAML document"},
-		{"broken trailing document", "ROBOCOP_GATEWAY_WORKERS: 3\n---\n[", "decode trailing YAML"},
-		{"unknown key", "ROBOCOP_GATEWAY_WORKRES: 3", "ROBOCOP_GATEWAY_WORKRES"},
+		{"malformed YAML", "ROBOTELOS_GATEWAY_WORKERS: [", "ROBOTELOS_GATEWAY_CONFIG_FILE"},
+		{"duplicate key", "ROBOTELOS_GATEWAY_WORKERS: 3\nROBOTELOS_GATEWAY_WORKERS: 4", "already defined"},
+		{"second document", "ROBOTELOS_GATEWAY_WORKERS: 3\n---\nROBOTELOS_GATEWAY_GRPC_ADDR: off", "single YAML document"},
+		{"broken trailing document", "ROBOTELOS_GATEWAY_WORKERS: 3\n---\n[", "decode trailing YAML"},
+		{"unknown key", "ROBOTELOS_GATEWAY_WORKRES: 3", "ROBOTELOS_GATEWAY_WORKRES"},
 		{"non-gateway key", "ROBOTELOS_MODELS_INTERPRETER: model", "ROBOTELOS_MODELS_INTERPRETER"},
-		{"collection", "ROBOCOP_GATEWAY_WORKERS: [4]", "scalar"},
-		{"null", "ROBOCOP_GATEWAY_WORKERS: null", "scalar"},
-		{"invalid setting", "ROBOCOP_GATEWAY_WORKERS: 0", "must be a positive whole number"},
+		{"collection", "ROBOTELOS_GATEWAY_WORKERS: [4]", "scalar"},
+		{"null", "ROBOTELOS_GATEWAY_WORKERS: null", "scalar"},
+		{"invalid setting", "ROBOTELOS_GATEWAY_WORKERS: 0", "must be a positive whole number"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "gateway.yaml")
@@ -84,7 +84,7 @@ func TestLoadConfigRejectsInvalidFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := valid()
-			e["ROBOCOP_GATEWAY_CONFIG_FILE"] = path
+			e["ROBOTELOS_GATEWAY_CONFIG_FILE"] = path
 			_, err := LoadConfig(env(e))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected error containing %q, got %v", tc.want, err)
@@ -95,13 +95,13 @@ func TestLoadConfigRejectsInvalidFile(t *testing.T) {
 
 func TestLoadConfigReportsEveryProblemAtOnce(t *testing.T) {
 	_, err := LoadConfig(env(map[string]string{
-		"ROBOCOP_GATEWAY_WORKERS":    "many",
-		"ROBOCOP_GATEWAY_TURN_LEASE": "soon",
+		"ROBOTELOS_GATEWAY_WORKERS":    "many",
+		"ROBOTELOS_GATEWAY_TURN_LEASE": "soon",
 	}))
 	if err == nil {
 		t.Fatal("an invalid configuration must be refused")
 	}
-	for _, want := range []string{"ROBOCOP_GATEWAY_WORKERS", "ROBOCOP_GATEWAY_TURN_LEASE", "ROBOCOP_GATEWAY_DATABASE_URL", "ROBOCOP_GATEWAY_WORKER_DATABASE_URL", "ROBOCOP_GATEWAY_TOKENS_FILE"} {
+	for _, want := range []string{"ROBOTELOS_GATEWAY_WORKERS", "ROBOTELOS_GATEWAY_TURN_LEASE", "ROBOTELOS_GATEWAY_DATABASE_URL", "ROBOTELOS_GATEWAY_WORKER_DATABASE_URL", "ROBOTELOS_GATEWAY_TOKENS_FILE"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error should name %s: %v", want, err)
 		}
@@ -110,7 +110,7 @@ func TestLoadConfigReportsEveryProblemAtOnce(t *testing.T) {
 
 func TestGRPCCanBeSwitchedOff(t *testing.T) {
 	m := valid()
-	m["ROBOCOP_GATEWAY_GRPC_ADDR"] = "off"
+	m["ROBOTELOS_GATEWAY_GRPC_ADDR"] = "off"
 	cfg, err := LoadConfig(env(m))
 	if err != nil || cfg.GRPCAddr != "" {
 		t.Fatalf("grpc off: %q %v", cfg.GRPCAddr, err)
@@ -171,19 +171,19 @@ func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
 
 func TestJWTConfigurationIsValidated(t *testing.T) {
 	m := valid()
-	delete(m, "ROBOCOP_GATEWAY_TOKENS_FILE")
+	delete(m, "ROBOTELOS_GATEWAY_TOKENS_FILE")
 	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "authentication is required") {
 		t.Fatalf("no authentication at all must be refused: %v", err)
 	}
-	m["ROBOCOP_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
+	m["ROBOTELOS_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
 	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ISSUER") {
 		t.Fatalf("JWT needs an issuer and an audience: %v", err)
 	}
-	m["ROBOCOP_GATEWAY_JWT_ISSUER"], m["ROBOCOP_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
 	if _, err := LoadConfig(env(m)); err != nil {
 		t.Fatalf("a complete JWT configuration is valid: %v", err)
 	}
-	m["ROBOCOP_GATEWAY_JWT_SECRET_FILE"] = "/run/secret"
+	m["ROBOTELOS_GATEWAY_JWT_SECRET_FILE"] = "/run/secret"
 	if _, err := LoadConfig(env(m)); err == nil {
 		t.Fatal("a secret and a JWKS URL together must be refused")
 	}
@@ -217,14 +217,14 @@ func TestAuthenticatorAcceptsBothKindsOfToken(t *testing.T) {
 // A malformed value is reported by name, not silently replaced by its default.
 func TestMalformedValuesAreRefusedByName(t *testing.T) {
 	m := valid()
-	m["ROBOCOP_GATEWAY_MAX_CONNS"] = "0"
-	m["ROBOCOP_GATEWAY_SHUTDOWN_TIMEOUT"] = "-5s"
-	m["ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"] = "maybe"
+	m["ROBOTELOS_GATEWAY_MAX_CONNS"] = "0"
+	m["ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"] = "-5s"
+	m["ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"] = "maybe"
 	_, err := LoadConfig(env(m))
 	if err == nil {
 		t.Fatal("malformed values must be refused")
 	}
-	for _, want := range []string{"ROBOCOP_GATEWAY_MAX_CONNS", "ROBOCOP_GATEWAY_SHUTDOWN_TIMEOUT", "ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"} {
+	for _, want := range []string{"ROBOTELOS_GATEWAY_MAX_CONNS", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error should name %s: %v", want, err)
 		}
@@ -237,7 +237,7 @@ func TestUnsafeDatabaseRoleIsOffUnlessAsked(t *testing.T) {
 		t.Fatalf("default: %v %v", cfg.AllowUnsafeDatabaseRole, err)
 	}
 	m := valid()
-	m["ROBOCOP_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"] = "true"
+	m["ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"] = "true"
 	if cfg, err = LoadConfig(env(m)); err != nil || !cfg.AllowUnsafeDatabaseRole {
 		t.Fatalf("asked: %v %v", cfg.AllowUnsafeDatabaseRole, err)
 	}
@@ -257,19 +257,19 @@ func TestDiagnosticsAddressIsValidated(t *testing.T) {
 	if err != nil || cfg.DiagAddr != "" {
 		t.Fatalf("default: %q, %v: want the listener off", cfg.DiagAddr, err)
 	}
-	cfg, err = LoadConfig(env(with("ROBOCOP_GATEWAY_DIAG_ADDR", "127.0.0.1:6060")))
+	cfg, err = LoadConfig(env(with("ROBOTELOS_GATEWAY_DIAG_ADDR", "127.0.0.1:6060")))
 	if err != nil || cfg.DiagAddr != "127.0.0.1:6060" || cfg.DiagAllowRemote {
 		t.Fatalf("loopback: %+v, %v", cfg, err)
 	}
-	_, err = LoadConfig(env(with("ROBOCOP_GATEWAY_DIAG_ADDR", ":6060")))
-	if err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_DIAG_ADDR") || !strings.Contains(err.Error(), "loopback") {
+	_, err = LoadConfig(env(with("ROBOTELOS_GATEWAY_DIAG_ADDR", ":6060")))
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_DIAG_ADDR") || !strings.Contains(err.Error(), "loopback") {
 		t.Fatalf("a public address must be refused by name: %v", err)
 	}
-	cfg, err = LoadConfig(env(with("ROBOCOP_GATEWAY_DIAG_ADDR", ":6060", "ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE", "true")))
+	cfg, err = LoadConfig(env(with("ROBOTELOS_GATEWAY_DIAG_ADDR", ":6060", "ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE", "true")))
 	if err != nil || !cfg.DiagAllowRemote || cfg.DiagAddr != ":6060" {
 		t.Fatalf("explicitly allowed: %+v, %v", cfg, err)
 	}
-	if _, err = LoadConfig(env(with("ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE", "maybe"))); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_DIAG_ALLOW_REMOTE") {
+	if _, err = LoadConfig(env(with("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE", "maybe"))); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE") {
 		t.Fatalf("a malformed flag must be refused by name: %v", err)
 	}
 }
@@ -279,7 +279,7 @@ func TestDiagnosticsAddressIsValidated(t *testing.T) {
 func TestAllowedOriginsAreValidated(t *testing.T) {
 	with := func(v string) map[string]string {
 		m := valid()
-		m["ROBOCOP_GATEWAY_ALLOWED_ORIGINS"] = v
+		m["ROBOTELOS_GATEWAY_ALLOWED_ORIGINS"] = v
 		return m
 	}
 	cfg, err := LoadConfig(env(valid()))
@@ -292,8 +292,8 @@ func TestAllowedOriginsAreValidated(t *testing.T) {
 	}
 	for _, bad := range []string{"*", "app.example.com,*", "a,,b", "[x", "https://*"} {
 		_, err := LoadConfig(env(with(bad)))
-		if err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_ALLOWED_ORIGINS") {
-			t.Errorf("%q: got %v, want an error naming ROBOCOP_GATEWAY_ALLOWED_ORIGINS", bad, err)
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_ALLOWED_ORIGINS") {
+			t.Errorf("%q: got %v, want an error naming ROBOTELOS_GATEWAY_ALLOWED_ORIGINS", bad, err)
 		}
 	}
 }
@@ -313,19 +313,19 @@ func TestPrincipalLimitsAreConfigurable(t *testing.T) {
 		t.Fatalf("default: %+v, %v: want zeros, which select the server defaults", cfg, err)
 	}
 	cfg, err = LoadConfig(env(with(
-		"ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "5", "ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION", "7",
-		"ROBOCOP_GATEWAY_COMMAND_RATE", "2.5", "ROBOCOP_GATEWAY_COMMAND_BURST", "9")))
+		"ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "5", "ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION", "7",
+		"ROBOTELOS_GATEWAY_COMMAND_RATE", "2.5", "ROBOTELOS_GATEWAY_COMMAND_BURST", "9")))
 	if err != nil || cfg.MaxConnectionsPerPrincipal != 5 || cfg.MaxSubscriptionsPerConnection != 7 || cfg.CommandRate != 2.5 || cfg.CommandBurst != 9 {
 		t.Fatalf("%+v, %v", cfg, err)
 	}
 	cfg, err = LoadConfig(env(with(
-		"ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "off", "ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION", "OFF", "ROBOCOP_GATEWAY_COMMAND_RATE", "off")))
+		"ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "off", "ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION", "OFF", "ROBOTELOS_GATEWAY_COMMAND_RATE", "off")))
 	if err != nil || cfg.MaxConnectionsPerPrincipal != -1 || cfg.MaxSubscriptionsPerConnection != -1 || cfg.CommandRate != -1 {
 		t.Fatalf("off: %+v, %v: want -1, which switches the limit off", cfg, err)
 	}
 	for _, name := range []string{
-		"ROBOCOP_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "ROBOCOP_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION",
-		"ROBOCOP_GATEWAY_COMMAND_RATE", "ROBOCOP_GATEWAY_COMMAND_BURST",
+		"ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL", "ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION",
+		"ROBOTELOS_GATEWAY_COMMAND_RATE", "ROBOTELOS_GATEWAY_COMMAND_BURST",
 	} {
 		for _, bad := range []string{"many", "0", "-3", "1e999"} {
 			if _, err := LoadConfig(env(with(name, bad))); err == nil || !strings.Contains(err.Error(), name) {
@@ -333,19 +333,19 @@ func TestPrincipalLimitsAreConfigurable(t *testing.T) {
 			}
 		}
 	}
-	if _, err := LoadConfig(env(with("ROBOCOP_GATEWAY_COMMAND_BURST", "off"))); err == nil {
+	if _, err := LoadConfig(env(with("ROBOTELOS_GATEWAY_COMMAND_BURST", "off"))); err == nil {
 		t.Error("a burst cannot be switched off: switch the rate off")
 	}
 }
 
 func TestTheEndUserIdentityNeedsJWTAuthenticationAndNamedClaims(t *testing.T) {
 	m := valid()
-	m["ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS"] = "tier, region"
+	m["ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS"] = "tier, region"
 	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "LABEL_CLAIMS") {
 		t.Fatalf("label claims without JWT authentication must be refused: %v", err)
 	}
-	m["ROBOCOP_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
-	m["ROBOCOP_GATEWAY_JWT_ISSUER"], m["ROBOCOP_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
+	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
 	cfg, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestTheEndUserIdentityNeedsJWTAuthenticationAndNamedClaims(t *testing.T) {
 	if got := strings.Join(cfg.JWTLabelClaims, ","); got != "tier,region" {
 		t.Fatalf("claims = %q, want tier,region", got)
 	}
-	m["ROBOCOP_GATEWAY_JWT_LABEL_CLAIMS"] = "tier,,region"
+	m["ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS"] = "tier,,region"
 	if _, err := LoadConfig(env(m)); err == nil {
 		t.Fatal("an empty claim name must be refused")
 	}
@@ -400,13 +400,13 @@ func TestTheMockAgentIsKeptForDevelopmentAndNeedsNoModels(t *testing.T) {
 	delete(m, "ROBOTELOS_MODELS_OLLAMA_URL")
 	delete(m, "ROBOTELOS_MODELS_INTERPRETER")
 	delete(m, "ROBOTELOS_MODELS_NARRATOR")
-	m["ROBOCOP_GATEWAY_AGENT"] = "mock"
+	m["ROBOTELOS_GATEWAY_AGENT"] = "mock"
 	cfg, err := LoadConfig(env(m))
 	if err != nil || cfg.Agent != AgentMock {
 		t.Fatalf("%+v %v", cfg, err)
 	}
-	m["ROBOCOP_GATEWAY_AGENT"] = "concierge"
-	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_AGENT") {
+	m["ROBOTELOS_GATEWAY_AGENT"] = "concierge"
+	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_AGENT") {
 		t.Errorf("an unknown agent must be refused by name: %v", err)
 	}
 }
@@ -417,12 +417,12 @@ func TestTheInspectionOfConversationsIsOffUnlessAskedAndMustBeABoolean(t *testin
 		t.Fatalf("it is off by default: %+v %v", cfg, err)
 	}
 	m := valid()
-	m["ROBOCOP_GATEWAY_INSPECT"] = "true"
+	m["ROBOTELOS_GATEWAY_INSPECT"] = "true"
 	if cfg, err = LoadConfig(env(m)); err != nil || !cfg.Inspect {
 		t.Errorf("%+v %v", cfg, err)
 	}
-	m["ROBOCOP_GATEWAY_INSPECT"] = "maybe"
-	if _, err = LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_INSPECT") {
+	m["ROBOTELOS_GATEWAY_INSPECT"] = "maybe"
+	if _, err = LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_INSPECT") {
 		t.Errorf("a malformed value is named: %v", err)
 	}
 }
@@ -439,7 +439,7 @@ func TestTheGatewayKnowsTheAuthoringCapabilityOnlyWhenTheDeploymentOffersIt(t *t
 		t.Fatal("agent.create_draft is shown without the setting")
 	}
 	on := valid()
-	on["ROBOCOP_GATEWAY_AUTHORING_CAPABILITY"] = "true"
+	on["ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY"] = "true"
 	cfg, err = LoadConfig(env(on))
 	if err != nil || !cfg.AuthoringCapability {
 		t.Fatalf("on = %+v, %v", cfg, err)
@@ -450,8 +450,8 @@ func TestTheGatewayKnowsTheAuthoringCapabilityOnlyWhenTheDeploymentOffersIt(t *t
 	if !slices.Contains(capabilityIDs(cfg), "reminder.create") {
 		t.Fatal("the product capabilities must stay")
 	}
-	on["ROBOCOP_GATEWAY_AUTHORING_CAPABILITY"] = "maybe"
-	if _, err := LoadConfig(env(on)); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_AUTHORING_CAPABILITY") {
+	on["ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY"] = "maybe"
+	if _, err := LoadConfig(env(on)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY") {
 		t.Fatalf("a malformed value = %v, want it named", err)
 	}
 }
@@ -470,11 +470,11 @@ func TestTargetStatementIsOptionalAndValidated(t *testing.T) {
 	if err != nil || cfg.Environment != "" || cfg.EffectsMode != "" {
 		t.Fatalf("default: %+v, %v: want nothing stated", cfg, err)
 	}
-	cfg, err = LoadConfig(env(with("ROBOCOP_GATEWAY_ENVIRONMENT", "stg", "ROBOCOP_GATEWAY_EFFECTS", "sandbox")))
+	cfg, err = LoadConfig(env(with("ROBOTELOS_GATEWAY_ENVIRONMENT", "stg", "ROBOTELOS_GATEWAY_EFFECTS", "sandbox")))
 	if err != nil || cfg.Environment != "stg" || cfg.EffectsMode != "sandbox" {
 		t.Fatalf("set: %+v, %v", cfg, err)
 	}
-	for _, c := range [][2]string{{"ROBOCOP_GATEWAY_ENVIRONMENT", "production"}, {"ROBOCOP_GATEWAY_EFFECTS", "fake"}} {
+	for _, c := range [][2]string{{"ROBOTELOS_GATEWAY_ENVIRONMENT", "production"}, {"ROBOTELOS_GATEWAY_EFFECTS", "fake"}} {
 		_, err := LoadConfig(env(with(c[0], c[1])))
 		if err == nil || !strings.Contains(err.Error(), c[0]) {
 			t.Errorf("%s=%q: got %v, want an error naming %s", c[0], c[1], err, c[0])
@@ -493,19 +493,19 @@ func TestDataURLIsOptionalAndOffByDefault(t *testing.T) {
 
 func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 	e := valid()
-	e["ROBOCOP_GATEWAY_DATA_URL"] = dataURL
+	e["ROBOTELOS_GATEWAY_DATA_URL"] = dataURL
 	_, err := LoadConfig(env(e))
-	if err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_ENVIRONMENT") {
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_ENVIRONMENT") {
 		t.Fatalf("a data URL without an environment must be refused: %v", err)
 	}
-	e["ROBOCOP_GATEWAY_ENVIRONMENT"] = "dev"
+	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
 	cfg, err := LoadConfig(env(e))
 	if err != nil || cfg.DataDatabaseURL != dataURL || cfg.Environment != "dev" {
 		t.Fatalf("valid: %+v %v", cfg, err)
 	}
-	e["ROBOCOP_GATEWAY_AGENT"] = "mock"
+	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
 	_, err = LoadConfig(env(e))
-	if err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_DATA_URL") || !strings.Contains(err.Error(), "goal") {
+	if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_DATA_URL") || !strings.Contains(err.Error(), "goal") {
 		t.Fatalf("a data URL with the mock agent must be refused: %v", err)
 	}
 	if strings.Contains(err.Error(), "s3cr3t-pw") {

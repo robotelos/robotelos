@@ -10,7 +10,7 @@ The mock agent only echoes. To test the goal agent, the one that interprets each
 
 - You finished [Run your first scenario](/docs/test/first-scenario/), so Docker and the build work on your machine.
 - [Ollama](https://ollama.com/) is running on `http://127.0.0.1:11434`.
-- A `devtools` build. The goal agent needs the sandbox of the table and the taxi, which a release build does not carry. With a release build, `ROBOCOP_GATEWAY_AGENT=goal` is refused with a message that names `-tags devtools`.
+- A `devtools` build. The goal agent needs the sandbox of the table and the taxi, which a release build does not carry. With a release build, `ROBOTELOS_GATEWAY_AGENT=goal` is refused with a message that names `-tags devtools`.
 
 ## Step 1: Build with devtools and pull the model
 
@@ -30,12 +30,12 @@ ollama pull qwen3:8b
 
 ## Step 2: Start the stack with the goal agent
 
-In the first terminal. Without `ROBOCOP_GATEWAY_AGENT`, `dev up` serves the mock agent, whatever else you set.
+In the first terminal. Without `ROBOTELOS_GATEWAY_AGENT`, `dev up` serves the mock agent, whatever else you set.
 
 PowerShell:
 
 ```powershell
-$env:ROBOCOP_GATEWAY_AGENT      = "goal"
+$env:ROBOTELOS_GATEWAY_AGENT      = "goal"
 $env:ROBOTELOS_MODELS_OLLAMA_URL  = "http://127.0.0.1:11434"
 $env:ROBOTELOS_MODELS_INTERPRETER = "qwen3:8b"
 $env:ROBOTELOS_MODELS_NARRATOR    = "qwen3:8b"
@@ -46,7 +46,7 @@ $env:ROBOTELOS_MODELS_PLANNER     = "qwen3:8b"
 bash:
 
 ```bash
-export ROBOCOP_GATEWAY_AGENT=goal
+export ROBOTELOS_GATEWAY_AGENT=goal
 export ROBOTELOS_MODELS_OLLAMA_URL=http://127.0.0.1:11434
 export ROBOTELOS_MODELS_INTERPRETER=qwen3:8b
 export ROBOTELOS_MODELS_NARRATOR=qwen3:8b
@@ -54,7 +54,7 @@ export ROBOTELOS_MODELS_PLANNER=qwen3:8b
 ./robotelos-dev dev up
 ```
 
-The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. If you set `ROBOCOP_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
+The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. If you set `ROBOTELOS_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
 
 Four shipped specs need capabilities that exist for tests only. Set this variable in the same terminal before `dev up` if you want to run them (see step 5):
 

@@ -110,7 +110,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | Package | Owns |
 |---|---|
 | `dataplane` | The data plane server and its roles (`roles.go`, `engine_role.go`, `dispatch.go`, `run.go`). |
-| `gateway` | The gateway role: serves the conversation protocol, keeps conversations in PostgreSQL, runs agent turns. `ROBOCOP_GATEWAY_AGENT` is `goal` (default) or `mock` (`gateway/config.go`). |
+| `gateway` | The gateway role: serves the conversation protocol, keeps conversations in PostgreSQL, runs agent turns. `ROBOTELOS_GATEWAY_AGENT` is `goal` (default) or `mock` (`gateway/config.go`). |
 | `conversations/postgres` | The protocol's `store.Store` on PostgreSQL. |
 | `dataplane/configprovider` | How the runtime obtains the agent a conversation runs, from the data database only. Admits `goal_task`; refuses `react` until its runtime is wired (`TestAdmissionRefusesReActUntilItsRuntimeIsWired`). |
 | `dataplane/split` | Chooses stable or candidate release for a new conversation and keeps the choice. |
