@@ -558,6 +558,26 @@ that already reached the protocol engine can still commit, including after
 the relay times out while waiting for a receipt. A retry of the
 same command ID and payload recovers the original receipt from the journal.
 
+### PostgreSQL ephemeral producer limits (issue #151, R5)
+
+A PostgreSQL ephemeral bus admits up to 1,024 frames and 4 MiB of payload
+and channel bytes per producer process. The charge includes the active SQL
+batch. The sender writes at most 128 notifications per statement in
+admission order. When the budget fills, the arriving frame is dropped.
+Overflow increments a counter without producing a warning per frame.
+A failed SQL batch is dropped because ephemeral delivery is best effort.
+Shutdown closes admission and gives remaining queued frames one shared
+two-second drain deadline.
+
+Use `robotelos.ephemeral.bus.frames` and `robotelos.ephemeral.bus.bytes` to
+observe retained work, including the active batch. The counter
+`robotelos.ephemeral.bus.dropped` reports overflow, payload limits, SQL
+failure, and attempted or outstanding delivery during shutdown. The byte
+limit covers admitted payload and channel strings. Field sizes are checked
+before JSON serialization, and each bounded SQL batch has additional
+array encoding and driver allocation overhead. The shared process budget
+does not divide capacity among producers.
+
 
 ### Live delivery after a feed observes removal (issue #151, R2)
 
@@ -670,6 +690,38 @@ command's transaction, fills the queue with a second create command and other
 requests, observes the overflow close, then verifies that the admitted command
 committed and its receipt is recoverable while the queued command has no
 receipt.
+
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
+
+
+### Subscription generation lifetime (issue #151, R3)
+
+A successful replacement invalidates the previous generation before the server
+admits the subscribe reply. The replacement pump starts after reply admission.
+SSE replies and pushes take different paths and can reach the client in a
+different order. Unsubscribe invalidates the generation before replying.
+An ended pump retires only its own registry entry, so late cleanup cannot
+remove a replacement.
+
+Subscription pushes check generation cancellation before server admission.
+SSE also drops canceled pushes still in its stream queue and waits for the
+terminal resnapshot write before normal pump cleanup. gRPC checks the
+generation again after taking its write lock. WebSocket and other bindings
+without scoped admission keep admitted writes on the connection context so
+retiring one subscription cannot close the connection.
+
+A write that passed its final binding check can still finish. Presence
+renewal ownership and feed reacquisition after failure remain separate work.
 
 
 ### Feed recovery and startup cancellation (issue #151, R3)

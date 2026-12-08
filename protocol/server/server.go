@@ -493,6 +493,7 @@ func eventFor(st store.StoredEvent, reader string) protocol.Event {
 // takes it.
 func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender, triggerEventID string, mentions []string) {
 	traceparent := traceparentOf(ctx)
+	runID := runIDFrom(ctx)
 	head := tx.Head()
 	kind := conversationKind(tx)
 	for id, m := range tx.Members() {
@@ -507,6 +508,7 @@ func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender
 			ParticipantID: id, AgentID: m.AgentID, TriggerEventID: triggerEventID, HistoryUpTo: head,
 			Subject:     sender,
 			Traceparent: traceparent,
+			RunID:       runID,
 		})
 	}
 }
@@ -572,11 +574,19 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 
 	// The turn is its own trace, linked to the command that caused it: a slow
 	// command must not make the turn look slow.
+	turnAttrs := []attribute.KeyValue{
+		telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
+		telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
+		attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind)),
+	}
+	// The load run id of the request that queued the turn goes on the turn span only: not on a metric,
+	// not in a log field. The stored value is checked again; an invalid one is dropped.
+	if protocol.ValidRunID(t.RunID) {
+		turnAttrs = append(turnAttrs, attribute.String(protocol.RunIDBaggageKey, t.RunID))
+	}
 	ctx, span := s.tracer.Start(ctx, "robotelos.turn", trace.WithSpanKind(trace.SpanKindConsumer),
 		trace.WithLinks(linkFrom(t.Traceparent)...),
-		trace.WithAttributes(telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
-			telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
-			attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind))))
+		trace.WithAttributes(turnAttrs...))
 	// Whatever calls a model with this context, or one derived from it, is counted for this turn.
 	ctx, usage := telemetry.WithModelUsage(ctx)
 	called := false // the agent was asked

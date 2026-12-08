@@ -23,6 +23,15 @@ type Conn interface {
 	Close() error
 }
 
+// GenerationSender is an optional binding contract for subscription pushes.
+// Cancellation can suppress pending work but must not close the connection.
+// A binding may still finish a write that started while the generation was active.
+// A terminal push asks the binding to wait for the write instead of returning
+// on queue admission, so normal pump cleanup cannot cancel the notice.
+type GenerationSender interface {
+	SendGeneration(ctx context.Context, msg []byte, terminal bool) error
+}
+
 // SessionInputPump is an opt-in capability for transports whose Recv can run
 // concurrently with a blocked session handler and returns promptly on context
 // cancellation or Close. It also requires immediate close support for bounded

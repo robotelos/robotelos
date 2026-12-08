@@ -113,9 +113,6 @@ type grpcService struct {
 	fleetv1.UnimplementedFleetSyncServer
 	c   *Coordinator
 	log *slog.Logger
-	// snapshot, when set, builds the fleet's snapshot instead of c.Snapshot: the seam the transport tests use to serve
-	// a snapshot the database cannot yet hold.
-	snapshot func(ctx context.Context, fleetID string) (fleet.Snapshot, error)
 }
 
 func identityOf(ctx context.Context) Identity {
@@ -156,11 +153,7 @@ func (s *grpcService) WaitRevision(ctx context.Context, r *fleetv1.WaitRevisionR
 // with the revocations removed first and the digest computed over what is left, so its Verify, which knows only items
 // and pools, matches; it never receives a list it would drop, nor a digest it cannot recompute.
 func (s *grpcService) GetSnapshot(ctx context.Context, r *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
-	build := s.snapshot
-	if build == nil {
-		build = s.c.Snapshot
-	}
-	snap, err := build(ctx, identityOf(ctx).ID)
+	snap, err := s.c.Snapshot(ctx, identityOf(ctx).ID)
 	if err != nil {
 		return nil, s.fail(ctx, "GetSnapshot", err)
 	}

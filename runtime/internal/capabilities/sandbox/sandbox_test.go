@@ -115,3 +115,31 @@ func TestTheSandboxRefusesWhatTheCatalogDoesNotAllowAndKeepsNothing(t *testing.T
 		t.Errorf("a capability that is not served was accepted: %d", code)
 	}
 }
+
+// The sandbox also cancels a table it booked, by the reservation id it returned, and refuses an id it never issued.
+func TestTheSandboxCancelsATableItBookedAndRefusesAnUnknownOne(t *testing.T) {
+	srv := httptest.NewServer(sandbox.NewServer())
+	defer srv.Close()
+	code, body := post(t, srv, capabilities.RestaurantReserve, "k1", `{"date":"2030-06-15","party_size":4,"time":"19:00"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("a table: %d %s", code, body)
+	}
+	var effect struct {
+		Result struct {
+			ReservationID string `json:"reservation_id"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(body, &effect); err != nil || effect.Result.ReservationID == "" {
+		t.Fatalf("no reservation id in %s: %v", body, err)
+	}
+	if code, body := post(t, srv, capabilities.RestaurantCancel, "c1", `{"reservation_id":"`+effect.Result.ReservationID+`"}`); code != http.StatusCreated {
+		t.Errorf("the cancel: %d %s", code, body)
+	}
+	before := len(effects(t, srv))
+	if code, _ := post(t, srv, capabilities.RestaurantCancel, "c2", `{"reservation_id":"res_never_issued"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown reservation = %d, want 422", code)
+	}
+	if got := len(effects(t, srv)); got != before {
+		t.Errorf("a refused cancel left an effect: %d, want %d", got, before)
+	}
+}

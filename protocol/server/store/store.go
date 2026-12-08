@@ -86,6 +86,9 @@ type Turn struct {
 	// Traceparent is the W3C trace context of the command that caused the turn, so
 	// the worker can link its trace to it. Empty if there was none.
 	Traceparent string
+	// RunID is the validated load run id of the request that queued the turn, so the turn span can
+	// carry it. Empty if the request carried none. It is never a metric attribute or a log field.
+	RunID string
 
 	// Set by ClaimTurn.
 	Owner    string
