@@ -111,7 +111,14 @@ type serverConn struct {
 	once      sync.Once
 
 	mu      sync.Mutex
-	pending map[string]chan []byte
+	pending map[string]*pendingRPC
+}
+
+var _ transport.RequestAdmission = (*serverConn)(nil)
+
+type pendingRPC struct {
+	waiter chan []byte
+	ctx    context.Context
 }
 
 func newServerConn(p server.Principal) *serverConn {
@@ -120,7 +127,7 @@ func newServerConn(p server.Principal) *serverConn {
 		in:        make(chan []byte, 64),
 		out:       make(chan []byte, 256),
 		done:      make(chan struct{}),
-		pending:   map[string]chan []byte{},
+		pending:   map[string]*pendingRPC{},
 	}
 }
 
@@ -129,11 +136,11 @@ func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	var env protocol.Envelope
 	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" {
 		c.mu.Lock()
-		ch := c.pending[env.ID]
+		request := c.pending[env.ID]
 		delete(c.pending, env.ID)
 		c.mu.Unlock()
-		if env.ID != "" && ch != nil {
-			ch <- append([]byte(nil), msg...)
+		if env.ID != "" && request != nil && request.waiter != nil {
+			request.waiter <- append([]byte(nil), msg...)
 		}
 		// A response has exactly one route: the POST waiting for its id. If that
 		// POST was canceled, dropping its now-unobserved response must not leak
@@ -148,6 +155,17 @@ func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// AdmitRequest is the linearization point for connection-scoped request side
+// effects. It observes context cancellation directly, even if the HTTP handler
+// has not yet run its cancellation cleanup.
+func (c *serverConn) AdmitRequest(id string) bool {
+	c.mu.Lock()
+	request := c.pending[id]
+	active := request != nil && request.waiter != nil && (request.ctx == nil || request.ctx.Err() == nil)
+	c.mu.Unlock()
+	return active
 }
 
 func (c *serverConn) Recv(ctx context.Context) ([]byte, error) {
@@ -326,11 +344,12 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many requests in flight", http.StatusTooManyRequests)
 		return
 	}
-	conn.pending[env.ID] = ch
+	request := &pendingRPC{waiter: ch, ctx: r.Context()}
+	conn.pending[env.ID] = request
 	conn.mu.Unlock()
 	dropBeforeEnqueue := func() {
 		conn.mu.Lock()
-		if conn.pending[env.ID] == ch {
+		if conn.pending[env.ID] == request {
 			delete(conn.pending, env.ID)
 		}
 		conn.mu.Unlock()
@@ -355,8 +374,8 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		// Keep the ID reserved until its response arrives. Otherwise a retry
 		// reusing the ID could receive the abandoned request's late response.
 		conn.mu.Lock()
-		if conn.pending[env.ID] == ch {
-			conn.pending[env.ID] = nil
+		if conn.pending[env.ID] == request {
+			request.waiter = nil
 		}
 		conn.mu.Unlock()
 	}

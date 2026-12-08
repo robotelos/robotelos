@@ -546,6 +546,9 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
 	}
+	if !se.admitRequest(env.ID) {
+		return nil
+	}
 	// The response goes out before the subscription starts pushing, so a
 	// client sees the snapshot before the frames after it. Frames after the
 	// snapshot cannot be missed: they are read from the journal by position.
@@ -554,6 +557,13 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	}
 	se.startSub(in.ConversationID, start, res.UpToDate)
 	return nil
+}
+
+// admitRequest uses the binding's cancellation-aware admission point when
+// available. Other transports preserve their existing inline request lifetime.
+func (se *session) admitRequest(id string) bool {
+	admitter, ok := se.conn.(transport.RequestAdmission)
+	return !ok || admitter.AdmitRequest(id)
 }
 
 func (se *session) startSub(convID string, next uint64, upToDate bool) {
@@ -640,6 +650,9 @@ func (se *session) unsubscribe(env protocol.Envelope) error {
 	var in protocol.UnsubscribeRequest
 	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed unsubscribe"})
+	}
+	if !se.admitRequest(env.ID) {
+		return nil
 	}
 	se.mu.Lock()
 	if cancel, ok := se.subs[in.ConversationID]; ok {
