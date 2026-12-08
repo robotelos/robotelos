@@ -19,9 +19,14 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/server/serve"
+	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport/httpsse"
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // Gateway is a running gateway.
@@ -33,16 +38,18 @@ type Gateway struct {
 	// DiagAddr is where the profiler listens, empty when it is off.
 	DiagAddr string
 
-	logger   *slog.Logger
-	appDB    *sql.DB
-	workerDB *sql.DB
-	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
-	store    *postgres.Store
-	server   *server.Server
-	bus      *postgres.Bus
-	notifier *postgres.Listener
-	listener *serve.Listener
-	diag     *diag.Listener
+	logger    *slog.Logger
+	appDB     *sql.DB
+	workerDB  *sql.DB
+	dataPool  *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
+	stopGate  func()        // stops the loader that keeps the hard stop current
+	usagePool *pgxpool.Pool // the application database, as robotelos_app: where the usage of model calls is written
+	store     *postgres.Store
+	server    *server.Server
+	bus       *postgres.Bus
+	notifier  *postgres.Listener
+	listener  *serve.Listener
+	diag      *diag.Listener
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -82,6 +89,28 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		g.closePools()
 		return nil, err
 	}
+	// The usage of every model call of a turn is written to the application database (ADR 0041). A gateway that
+	// cannot reach it does not start, like the other pools.
+	if g.usagePool, err = openDataPool(ctx, cfg.DatabaseURL, 4); err != nil {
+		g.closePools()
+		return nil, fmt.Errorf("usage database: %w", err)
+	}
+	usageWriter, err := usagestore.NewWriter(g.usagePool)
+	if err != nil {
+		g.closePools()
+		return nil, err
+	}
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0041, S6): the gate refuses a model call of an account or member the control plane named, from a state
+	// the fleet agent keeps in this database. It fails open when the state is missing or old.
+	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
+	if err != nil {
+		g.closePools()
+		return nil, err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	g.stopGate = stopGate
+	cfg.Models.Gate = gate
 
 	g.notifier = postgres.NewListener(cfg.DatabaseURL)
 	g.store = postgres.New(appDB, cfg.devStore.storeOptions(logger,
@@ -119,6 +148,9 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		Agents: specs, Resolve: resolve,
+		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
+		// origin map of the plan (U0.11) is done; until then the class is the production one.
+		TrafficClass: func(*store.Turn) string { return usage.ClassLive },
 	})
 	if err != nil {
 		_ = g.bus.Close()
@@ -226,10 +258,16 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 }
 
 func (g *Gateway) closePools() {
+	if g.stopGate != nil {
+		g.stopGate()
+	}
 	_ = g.appDB.Close()
 	_ = g.workerDB.Close()
 	if g.dataPool != nil {
 		g.dataPool.Close()
+	}
+	if g.usagePool != nil {
+		g.usagePool.Close()
 	}
 }
 

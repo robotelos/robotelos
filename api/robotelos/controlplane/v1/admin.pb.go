@@ -624,7 +624,9 @@ type CreatePlatformTeamAccountRequest struct {
 	// slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account.
 	Slug string `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
 	// owner_email is the email of an existing user, who becomes the primary owner.
-	OwnerEmail    string `protobuf:"bytes,3,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
+	OwnerEmail string `protobuf:"bytes,3,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
+	// kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8).
+	Kind          string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -676,6 +678,13 @@ func (x *CreatePlatformTeamAccountRequest) GetSlug() string {
 func (x *CreatePlatformTeamAccountRequest) GetOwnerEmail() string {
 	if x != nil {
 		return x.OwnerEmail
+	}
+	return ""
+}
+
+func (x *CreatePlatformTeamAccountRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
 	}
 	return ""
 }
@@ -1208,14 +1217,15 @@ const file_robotelos_controlplane_v1_admin_proto_rawDesc = "" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\"C\n" +
 	"\x19GetPlatformAccountRequest\x12&\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xa5\x01\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xd6\x01\n" +
 	" CreatePlatformTeamAccountRequest\x12\x1e\n" +
 	"\x04name\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x04name\x124\n" +
 	"\x04slug\x18\x02 \x01(\tB \xbaH\x1dr\x1b2\x19^[a-z0-9][a-z0-9-]{1,62}$R\x04slug\x12+\n" +
 	"\vowner_email\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x03\x18\xc0\x02R\n" +
-	"ownerEmail\"\xbf\x01\n" +
+	"ownerEmail\x12/\n" +
+	"\x04kind\x18\x04 \x01(\tB\x1b\xbaH\x18r\x16R\x00R\amembersR\tcustomersR\x04kind\"\xbf\x01\n" +
 	"&CreatePlatformAccountInvitationRequest\x12&\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12 \n" +

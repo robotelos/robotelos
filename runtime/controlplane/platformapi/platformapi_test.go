@@ -19,9 +19,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/metering/meteringtest"
+	"github.com/robotelos/robotelos/runtime/controlplane/billing"
+	"github.com/robotelos/robotelos/runtime/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -62,6 +69,10 @@ type api struct {
 	skills        controlplanev1.SkillsClient
 	mcpServers    controlplanev1.McpServersClient
 	voices        controlplanev1.VoiceCatalogClient
+	plans         controlplanev1.PlanAdminClient
+	billing       controlplanev1.BillingClient
+	subs          *meteringtest.Subscriptions
+	catalog       *meteringtest.Catalog
 	server        *grpc.Server
 	gateway       http.Handler
 	tn            stack.Tenant
@@ -120,7 +131,32 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 	if err != nil {
 		t.Fatal(err)
 	}
-	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, AccountFleets: accountFleets, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
+	usageSvc, err := usage.NewService(s.Env.App, s.Env.Control, meteringtest.NewMeter(), func(id string) bool { return id == platformAdmin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := meteringtest.NewCatalog()
+	plansSvc, err := billing.NewService(catalog, func(id string) bool { return id == platformAdmin })
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs := meteringtest.NewSubscriptions()
+	invoices := meteringtest.NewInvoices(
+		billing.Invoice{ID: "g", Number: "GATHER-1", Status: "gathering", Currency: "EUR", Total: "49", Lines: []billing.InvoiceLine{{Name: "Base", Quantity: "1", Total: "49"}}},
+		billing.Invoice{ID: "i1", Number: "INV-1", Status: "paid", Currency: "EUR", Total: "49", PeriodFrom: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), PeriodTo: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			Lines: []billing.InvoiceLine{{Kind: "fee", Name: "Base", Quantity: "1", Total: "49"}}},
+	)
+	billingSvc, err := billing.NewSubscriptions(billing.SubscriptionsConfig{
+		Plans: catalog, Store: subs, Invoices: invoices,
+		Authorize: func(ctx context.Context, actor core.Actor, perm core.Permission) error {
+			return core.InTx(ctx, s.Env.App, actor, perm, func(context.Context, pgx.Tx) error { return nil })
+		},
+		EnsureCustomer: func(context.Context, string) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	platformapi.Services{Billing: billingSvc, Plans: plansSvc, Usage: usageSvc, Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, AccountFleets: accountFleets, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +171,7 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 
 	mux := runtime.NewServeMux(apiserver.GatewayOptions()...)
 	for _, register := range []func(context.Context, *runtime.ServeMux, *grpc.ClientConn) error{
-		controlplanev1.RegisterAgentsHandler, controlplanev1.RegisterDeploymentsHandler, controlplanev1.RegisterAuditHandler, controlplanev1.RegisterPermissionsHandler, controlplanev1.RegisterAgentRolloutsHandler, controlplanev1.RegisterPromotionsHandler, controlplanev1.RegisterFleetsHandler, controlplanev1.RegisterAccountFleetsHandler, controlplanev1.RegisterModelsHandler, controlplanev1.RegisterPromptsHandler, controlplanev1.RegisterSkillsHandler, controlplanev1.RegisterMcpServersHandler, controlplanev1.RegisterPersonasHandler, controlplanev1.RegisterMockUsersHandler, controlplanev1.RegisterChannelsHandler, controlplanev1.RegisterVoiceCatalogHandler,
+		controlplanev1.RegisterAgentsHandler, controlplanev1.RegisterDeploymentsHandler, controlplanev1.RegisterAuditHandler, controlplanev1.RegisterPermissionsHandler, controlplanev1.RegisterAgentRolloutsHandler, controlplanev1.RegisterPromotionsHandler, controlplanev1.RegisterFleetsHandler, controlplanev1.RegisterAccountFleetsHandler, controlplanev1.RegisterModelsHandler, controlplanev1.RegisterPromptsHandler, controlplanev1.RegisterSkillsHandler, controlplanev1.RegisterMcpServersHandler, controlplanev1.RegisterPersonasHandler, controlplanev1.RegisterMockUsersHandler, controlplanev1.RegisterChannelsHandler, controlplanev1.RegisterVoiceCatalogHandler, controlplanev1.RegisterPlanAdminHandler, controlplanev1.RegisterBillingHandler,
 	} {
 		if err := register(context.Background(), mux, conn); err != nil {
 			t.Fatal(err)
@@ -144,7 +180,7 @@ func serveAPI(t *testing.T, s *stack.Stack, delegated *delegation.Verifier, hook
 	return &api{
 		s: s, conn: conn, addr: listener.Addr().String(), tn: tenant,
 		agents: controlplanev1.NewAgentsClient(conn), deploys: controlplanev1.NewDeploymentsClient(conn), rollouts: controlplanev1.NewAgentRolloutsClient(conn),
-		promos: controlplanev1.NewPromotionsClient(conn), fleets: controlplanev1.NewFleetsClient(conn), accountFleets: controlplanev1.NewAccountFleetsClient(conn), models: controlplanev1.NewModelsClient(conn), prompts: controlplanev1.NewPromptsClient(conn), skills: controlplanev1.NewSkillsClient(conn), mcpServers: controlplanev1.NewMcpServersClient(conn), voices: controlplanev1.NewVoiceCatalogClient(conn), server: server, gateway: mux,
+		promos: controlplanev1.NewPromotionsClient(conn), fleets: controlplanev1.NewFleetsClient(conn), accountFleets: controlplanev1.NewAccountFleetsClient(conn), models: controlplanev1.NewModelsClient(conn), prompts: controlplanev1.NewPromptsClient(conn), skills: controlplanev1.NewSkillsClient(conn), mcpServers: controlplanev1.NewMcpServersClient(conn), voices: controlplanev1.NewVoiceCatalogClient(conn), plans: controlplanev1.NewPlanAdminClient(conn), billing: controlplanev1.NewBillingClient(conn), subs: subs, catalog: catalog, server: server, gateway: mux,
 	}
 }
 

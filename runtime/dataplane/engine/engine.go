@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -263,6 +264,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 // process took the run over.
 func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 	var seen int64
+	originSet := false
 	for range 256 {
 		st, err := e.load(ctx, runID)
 		if err != nil {
@@ -271,6 +273,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 		}
 		if st.Epoch != epoch {
 			return nil // taken over
+		}
+		if !originSet { // one origin for the claim, so that its calls are numbered once
+			ctx, originSet = withRunUsageOrigin(ctx, &st), true
 		}
 		seen = st.FactSeq
 		progressed, err := e.step(ctx, &st)
@@ -906,7 +911,8 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
 			defer cancelModel()
 			result, err := e.cfg.Model.Complete(modelCtx, mr)
-			return result, false, e.modelError(ctx, callCtx, modelCtx, err)
+			// A limit of the account or the member is an answer, not a fault to try again: asking again is refused again.
+			return result, errors.Is(err, usage.ErrLimitReached), e.modelError(ctx, callCtx, modelCtx, err)
 		}, e.recordModelCall)
 	}
 	p, ok := e.cfg.Providers[o.Capability]

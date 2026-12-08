@@ -105,6 +105,9 @@ type harness struct {
 	mockUsers *controlplanev1.UnimplementedMockUsersServer
 	voices    *fakeVoices
 	rollouts  *fakeRollouts
+	usage     *fakeUsage
+	plans     *fakePlans
+	billing   *fakeBilling
 }
 
 func newHarness(t *testing.T) *harness {
@@ -143,6 +146,13 @@ func newHarness(t *testing.T) *harness {
 	controlplanev1.RegisterVoiceCatalogServer(grpcServer, voices)
 	rollouts := &fakeRollouts{}
 	controlplanev1.RegisterAgentRolloutsServer(grpcServer, rollouts)
+	usage := &fakeUsage{}
+	controlplanev1.RegisterUsageServer(grpcServer, usage)
+	controlplanev1.RegisterUsageAdminServer(grpcServer, usage)
+	plans := &fakePlans{}
+	controlplanev1.RegisterPlanAdminServer(grpcServer, plans)
+	billing := &fakeBilling{}
+	controlplanev1.RegisterBillingServer(grpcServer, billing)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
@@ -158,14 +168,14 @@ func newHarness(t *testing.T) *harness {
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := NewHandler(Config{
-		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Verifier: authenticator,
+		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Verifier: authenticator,
 		PublicURL: web.URL, AuthorizationServer: idpServer.URL, Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux.Handle("/", handler)
-	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, rollouts: rollouts}
+	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, rollouts: rollouts, usage: usage, plans: plans, billing: billing}
 }
 
 func (h *harness) token(overrides map[string]string) string {
@@ -441,7 +451,11 @@ func (f *fakeAccounts) SetActiveAccount(ctx context.Context, request *controlpla
 }
 
 func (f *fakeAccounts) CreateAccount(ctx context.Context, request *controlplanev1.CreateAccountRequest) (*controlplanev1.Account, error) {
-	f.called(ctx, "CreateAccount:"+request.GetName())
+	call := "CreateAccount:" + request.GetName()
+	if request.GetKind() != "" {
+		call += "/" + request.GetKind()
+	}
+	f.called(ctx, call)
 	return &controlplanev1.Account{Id: "new"}, nil
 }
 
@@ -557,6 +571,22 @@ func TestAWriteScopeIncludesReading(t *testing.T) {
 	}
 	if result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_account", Arguments: map[string]any{"name": "Acme"}}); err != nil || result.IsError {
 		t.Fatalf("create_account with mcp:write = %+v, %v", result, err)
+	}
+}
+
+func TestCreateAccountPassesTheKind(t *testing.T) {
+	h := newHarness(t)
+	session := h.connect(t, h.token(map[string]string{"scope": `"mcp:write"`}))
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_account", Arguments: map[string]any{"name": "Shop", "kind": "customers"}})
+	if err != nil || result.IsError {
+		t.Fatalf("create_account with a kind = %+v, %v", result, err)
+	}
+	found := false
+	for _, call := range calledTools(h) {
+		found = found || call == "CreateAccount:Shop/customers"
+	}
+	if !found {
+		t.Fatalf("the kind did not reach the Control API: %v", calledTools(h))
 	}
 }
 

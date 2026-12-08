@@ -4,9 +4,12 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -170,5 +173,46 @@ func TestConfigErrorKeepsTheCause(t *testing.T) {
 	err := error(&ConfigError{cause})
 	if !errors.Is(err, cause) || err.Error() != "cause" {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestTheUsageRoleNeedsTheControlDatabaseAndTheMeter(t *testing.T) {
+	if got, err := ParseRoles("usage"); err != nil || !slices.Equal(got, []string{"usage"}) {
+		t.Fatalf("ParseRoles(usage) = %v, %v", got, err)
+	}
+	if _, err := loadUsageConfig(env(nil)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_CONTROL_DATABASE_URL") || !strings.Contains(err.Error(), "ROBOTELOS_OPENMETER_URL") {
+		t.Fatalf("an empty configuration gave %v, want both settings named", err)
+	}
+	cfg, err := loadUsageConfig(env(map[string]string{"ROBOTELOS_CONTROL_DATABASE_URL": "postgres://c@h/db", "ROBOTELOS_OPENMETER_URL": "http://om:8888"}))
+	if err != nil || cfg.interval.String() != "1s" {
+		t.Fatalf("config = %+v, %v; want the default interval of 1s", cfg, err)
+	}
+	if _, err := loadUsageConfig(env(map[string]string{"ROBOTELOS_CONTROL_DATABASE_URL": "x", "ROBOTELOS_OPENMETER_URL": "y", "ROBOTELOS_USAGE_INTERVAL": "1ms"})); err == nil {
+		t.Fatal("an interval of 1ms was accepted")
+	}
+}
+
+func TestTheMeterClientSendsItsTokenFromAFile(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("sekret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := newMeterClient(usageConfig{meterURL: srv.URL, tokenFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Ingest(context.Background(), nil)
+	_, _ = c.Value(context.Background(), "acct:x", "ai_credits")
+	if got != "Bearer sekret" {
+		t.Fatalf("Authorization = %q, want the token from the file", got)
+	}
+	if _, err := newMeterClient(usageConfig{meterURL: srv.URL, tokenFile: filepath.Join(t.TempDir(), "missing")}); err == nil {
+		t.Fatal("a missing token file was accepted")
 	}
 }

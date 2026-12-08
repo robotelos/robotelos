@@ -22,6 +22,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
@@ -47,6 +48,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -68,7 +70,10 @@ type accountsConfig struct {
 	// that registered themselves; without them the administration page says it is not configured.
 	mcpAdminClientID, mcpAdminSecret string
 	controlDatabaseURL               string
-	voiceProviderBaseURL             string
+	// meterURL and meterTokenFile name the metering service (ROBOTELOS_OPENMETER_URL, ROBOTELOS_OPENMETER_TOKEN_FILE). Without a
+	// meterURL the Usage API is not served.
+	meterURL, meterTokenFile string
+	voiceProviderBaseURL     string
 	// secrets is where credential values live, nil until a store is configured; without it the credential intake is off
 	// and no model reports a credential. publicURL is the address people reach this server at, which the one-time
 	// credential links are built on.
@@ -271,6 +276,7 @@ func loadAccountsConfig(getenv func(string) string) (accountsConfig, error) {
 		return accountsConfig{}, err
 	}
 	cfg.controlDatabaseURL = value("ROBOTELOS_CONTROL_DATABASE_URL")
+	cfg.meterURL, cfg.meterTokenFile = value("ROBOTELOS_OPENMETER_URL"), value("ROBOTELOS_OPENMETER_TOKEN_FILE")
 	cfg.voiceProviderBaseURL = value("ROBOTELOS_ELEVENLABS_API_BASE_URL")
 	for id := range strings.SplitSeq(value("ROBOTELOS_PLATFORM_ADMINS"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -416,6 +422,25 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 		}
 		services.VoiceCatalog = voiceCatalogService
 		services.PlatformAdmin = platformadmin.New(controlPool, func(id string) bool { return admins[id] })
+		if cfg.meterURL != "" {
+			meter, err := newMeterClient(usageConfig{meterURL: cfg.meterURL, tokenFile: cfg.meterTokenFile})
+			if err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, fmt.Errorf("configure the metering client: %w", err)
+			}
+			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+			if services.Plans, err = billing.NewService(meter, func(id string) bool { return admins[id] }); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+			if services.Billing, err = newBillingService(pool, meter, services.Usage); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+		}
 		if cfg.mcpAdminClientID != "" {
 			directory, err := keycloakadmin.New(keycloakadmin.Config{Issuer: cfg.issuer, ClientID: cfg.mcpAdminClientID, ClientSecret: cfg.mcpAdminSecret})
 			if err != nil {

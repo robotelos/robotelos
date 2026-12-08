@@ -93,7 +93,11 @@ func formatTime(t *timestamppb.Timestamp) string {
 }
 
 func accountLine(w io.Writer, a *controlplanev1.Account) error {
-	_, err := fmt.Fprintf(w, "%s  %s  (%s, %s)\n", a.GetId(), a.GetName(), a.GetSlug(), a.GetAccountRole())
+	detail := a.GetSlug() + ", " + a.GetAccountRole()
+	if a.GetKind() == "customers" { // members is the usual case and stays unsaid
+		detail += ", customers"
+	}
+	_, err := fmt.Fprintf(w, "%s  %s  (%s)\n", a.GetId(), a.GetName(), detail)
 	return err
 }
 
@@ -194,15 +198,20 @@ func buildAccountProfileDelete(cmd *cobra.Command) argumentBuilder[invocation] {
 }
 
 func buildAccountCreate(cmd *cobra.Command) argumentBuilder[invocation] {
-	output := commandOutput(cmd, "account create <name> [-o text|json]", 1)
+	var kind string
+	output := commandOutput(cmd, "account create <name> [--kind members|customers] [-o text|json]", 1)
+	cmd.Flags().StringVar(&kind, "kind", "", "who uses the workspace's agents: members (the default) or customers; it cannot change later")
 	return func(positional []string) (invocation, error) {
 		format, err := output()
 		if err != nil {
 			return nil, err
 		}
+		if kind != "" && kind != "members" && kind != "customers" {
+			return nil, errors.New("usage: --kind is members or customers")
+		}
 		return func(ctx context.Context, rt apiRuntime, stdout io.Writer) error {
 			c := rt.Accounts
-			account, err := c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: positional[0]})
+			account, err := c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: positional[0], Kind: kind})
 			if err != nil {
 				return err
 			}

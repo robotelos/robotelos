@@ -74,7 +74,11 @@ func (f *fakeAPI) ListAccounts(ctx context.Context, _ *controlplanev1.ListAccoun
 }
 
 func (f *fakeAPI) CreateAccount(ctx context.Context, r *controlplanev1.CreateAccountRequest) (*controlplanev1.Account, error) {
-	return &controlplanev1.Account{Id: "account-9", Name: r.GetName(), Slug: "acme", AccountRole: "owner"}, f.record(ctx, "CreateAccount:"+r.GetName())
+	call := "CreateAccount:" + r.GetName()
+	if r.GetKind() != "" {
+		call += "/" + r.GetKind()
+	}
+	return &controlplanev1.Account{Id: "account-9", Name: r.GetName(), Slug: "acme", AccountRole: "owner", Kind: r.GetKind()}, f.record(ctx, call)
 }
 
 func (f *fakeAPI) GetAccountMembers(ctx context.Context, r *controlplanev1.GetAccountMembersRequest) (*controlplanev1.AccountMembers, error) {
@@ -287,6 +291,34 @@ func TestEveryCommandCallsItsOwnRPC(t *testing.T) {
 		if rpc != "GetInvitation" && e.api.principal.UserID != "user-1" {
 			t.Errorf("%s: the server did not receive the bearer token", rpc)
 		}
+	}
+}
+
+func TestAccountCreateTakesTheKind(t *testing.T) {
+	e := newCLIEnv(t)
+	for _, args := range [][]string{
+		{"account", "create", "Shop", "--kind", "customers"},
+		{"account", "create", "Shop", "--kind", "members"},
+	} {
+		e.api.reset()
+		if _, stderr, err := e.run(args...); err != nil {
+			t.Fatalf("%v: %v (%s)", args, err, stderr)
+		}
+		if got, want := e.api.lastCalls(), []string{"CreateAccount:Shop/" + args[4]}; len(got) != 1 || got[0] != want[0] {
+			t.Errorf("%v reached %v, want %v", args, got, want)
+		}
+	}
+	out, _, err := e.run("account", "create", "Shop", "--kind", "customers")
+	if err != nil || !strings.Contains(out, "customers") {
+		t.Errorf("the line must name the kind: %q, %v", out, err)
+	}
+	// A kind the server would refuse is refused before any call.
+	e.api.reset()
+	if _, _, err := e.run("account", "create", "Shop", "--kind", "everyone"); err == nil {
+		t.Error("an unknown kind must be refused")
+	}
+	if got := e.api.lastCalls(); len(got) != 0 {
+		t.Errorf("a refused kind reached the API: %v", got)
 	}
 }
 

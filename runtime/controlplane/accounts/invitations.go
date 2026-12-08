@@ -209,6 +209,9 @@ func loadAcceptedAccount(ctx context.Context, tx pgx.Tx, accountID, role string)
 		return Account{}, fmt.Errorf("load joined account: %w", err)
 	}
 	account.AccountRole = role
+	if account.Permissions, err = permissionsOfRole(ctx, tx, role); err != nil {
+		return Account{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Account{}, fmt.Errorf("commit invitation acceptance: %w", err)
 	}

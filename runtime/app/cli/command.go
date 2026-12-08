@@ -129,6 +129,10 @@ func describeGroups(root *cobra.Command) {
 		"prompt":             "Manage prompts",
 		"skill":              "Manage skills",
 		"test":               "Run and evaluate scenario tests",
+		"billing":            "Subscribe, change and cancel the plan of an account",
+		"usage":              "Read usage and set allowances",
+		"usage budget":       "List, set and clear what a member may use per period (owners set, owners and maintainers read)",
+		"usage allowance":    "Show, set and suspend the allowance of an account (platform administrators)",
 	}
 	for path, description := range descriptions {
 		cmd := commandPath(root, path)

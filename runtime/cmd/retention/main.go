@@ -56,6 +56,9 @@ func run(ctx context.Context, logger *slog.Logger, getenv func(string) string) e
 	if cfg.TurnTTL, err = duration(getenv, "ROBOTELOS_RETENTION_TURN_TTL"); err != nil {
 		return err
 	}
+	if cfg.UsageRetention, err = duration(getenv, "ROBOTELOS_RETENTION_USAGE_RETENTION"); err != nil {
+		return err
+	}
 	if v := getenv("ROBOTELOS_RETENTION_BATCH_SIZE"); v != "" {
 		if cfg.BatchSize, err = strconv.Atoi(v); err != nil || cfg.BatchSize <= 0 {
 			return fmt.Errorf("ROBOTELOS_RETENTION_BATCH_SIZE must be a positive number, got %q", v)

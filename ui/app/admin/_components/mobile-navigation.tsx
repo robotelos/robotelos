@@ -15,6 +15,7 @@ import {
 const DESTINATIONS = [
   { href: "/admin", label: "Home" },
   { href: "/admin/accounts", label: "Accounts" },
+  { href: "/admin/plans", label: "Plans" },
   { href: "/admin/voice-catalog", label: "Voice catalog" },
   { href: "/admin/mcp-oauth-clients", label: "MCP OAuth clients" },
 ];

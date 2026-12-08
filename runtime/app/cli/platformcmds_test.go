@@ -141,7 +141,7 @@ func TestGetKnowsEachKindByOneName(t *testing.T) {
 		}
 	}
 	// A kind is also its own plural when it lists: prompt and prompts, model and models, skill and skills, mcp-server and mcp-servers.
-	want := []string{"agent", "agents", "audit", "draft", "environments", "fleet-events", "fleets", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "skill", "skills"}
+	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "skill", "skills", "usage"}
 	if got := getKinds(); !slices.Equal(got, want) {
 		t.Errorf("get knows %v, want %v", got, want)
 	}

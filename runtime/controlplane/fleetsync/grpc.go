@@ -213,6 +213,43 @@ func (s *grpcService) ReportPools(ctx context.Context, r *fleetv1.ReportPoolsReq
 	return &fleetv1.ReportPoolsResponse{}, nil
 }
 
+func (s *grpcService) GetUsageLimits(ctx context.Context, _ *fleetv1.GetUsageLimitsRequest) (*fleetv1.UsageLimits, error) {
+	state, err := s.c.GetUsageLimits(ctx, identityOf(ctx).ID)
+	if err != nil {
+		return nil, s.fail(ctx, "GetUsageLimits", err)
+	}
+	out := &fleetv1.UsageLimits{}
+	if !state.ComputedAt.IsZero() {
+		out.ComputedAt = state.ComputedAt.UTC().Format(time.RFC3339Nano)
+	}
+	for _, l := range state.Limits {
+		out.Limits = append(out.Limits, &fleetv1.AccountUsageLimit{AccountId: l.AccountID, Reason: l.Reason, BlockedMembers: l.BlockedMembers})
+	}
+	return out, nil
+}
+
+func (s *grpcService) ReportUsage(ctx context.Context, r *fleetv1.ReportUsageRequest) (*fleetv1.ReportUsageResponse, error) {
+	rows := make([]fleet.UsageRow, 0, len(r.GetRows()))
+	for _, x := range r.GetRows() {
+		at, err := time.Parse(time.RFC3339Nano, x.GetOccurredAt())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "occurred_at must be RFC 3339")
+		}
+		rows = append(rows, fleet.UsageRow{
+			SourceKey: x.GetSourceKey(), AccountID: x.GetAccountId(), OccurredAt: at, ConversationID: x.GetConversationId(), TurnID: x.GetTurnId(),
+			Attempt: int(x.GetAttempt()), AgentID: x.GetAgentId(), MemberID: x.GetMemberId(), Provider: x.GetProvider(), Model: x.GetModel(),
+			InputTokens: x.GetInputTokens(), OutputTokens: x.GetOutputTokens(), CachedInputTokens: x.GetCachedInputTokens(),
+			ReasoningTokens: x.GetReasoningTokens(), TrafficClass: x.GetTrafficClass(), Status: x.GetStatus(), Environment: x.GetEnvironment(),
+			VoiceSeconds: x.GetVoiceSeconds(),
+		})
+	}
+	committed, refused, err := s.c.ReportUsage(ctx, identityOf(ctx).ID, r.GetEpoch(), r.GetSeq(), rows)
+	if err != nil {
+		return nil, s.fail(ctx, "ReportUsage", err)
+	}
+	return &fleetv1.ReportUsageResponse{Committed: committed, Refused: refused}, nil
+}
+
 // ReportSecrets applies the fleet's whole set of secret reports (plan-secrets-3b.md, step 0d). The fleet is the one the
 // credential names (identityOf), never one from the request, and a report is always sequenced: without an epoch or with
 // a sequence below 1 it is InvalidArgument. A state that is not APPLIED or UNRESOLVED becomes an entry that the

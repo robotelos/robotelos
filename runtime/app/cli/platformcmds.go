@@ -45,6 +45,13 @@ type platformClients struct {
 	MockUsers     controlplanev1.MockUsersClient
 	Channels      controlplanev1.ChannelsClient
 	Voices        controlplanev1.VoiceCatalogClient
+	// Usage is what an account has used of its allowance; UsageAdmin sets the allowance and is for platform administrators.
+	Usage      controlplanev1.UsageClient
+	UsageAdmin controlplanev1.UsageAdminClient
+	// Plans is the plan catalog, for platform administrators.
+	Plans controlplanev1.PlanAdminClient
+	// Billing is the plan page and the moves between plans of an account.
+	Billing controlplanev1.BillingClient
 	// Intake writes credential values to the accounts server's intake over HTTP; the Control API never takes one.
 	Intake *intakeClient
 	Getenv func(string) string
@@ -88,6 +95,26 @@ var platformCommandForMethod = map[string]string{
 	"AgentRollouts/GetAgentRollout":           "get rollout",
 	"AgentRollouts/ListAgentRolloutRevisions": "get revisions",
 	"Audit/ListAuditEvents":                   "get audit",
+	"Usage/GetUsage":                          "get usage",
+	"Usage/ListMemberBudgets":                 "usage budget list",
+	"Usage/SetMemberBudget":                   "usage budget set",
+	"Usage/ClearMemberBudget":                 "usage budget clear",
+	"UsageAdmin/GetUsageAllowance":            "usage allowance show",
+	"UsageAdmin/SetUsageAllowance":            "usage allowance set",
+	"UsageAdmin/SuspendUsageAllowance":        "usage allowance suspend",
+	"PlanAdmin/ListPlans":                     "plan list",
+	"PlanAdmin/GetPlan":                       "plan show",
+	"PlanAdmin/CreatePlan":                    "plan create",
+	"PlanAdmin/UpdatePlan":                    "plan update",
+	"PlanAdmin/PublishPlan":                   "plan publish",
+	"PlanAdmin/ArchivePlan":                   "plan archive",
+	"PlanAdmin/CreatePlanVersion":             "plan new-version",
+	"Billing/GetPlanPage":                     "get billing",
+	"Billing/ListInvoices":                    "get invoices",
+	"Billing/ExportFocus":                     "billing focus",
+	"Billing/Subscribe":                       "billing subscribe",
+	"Billing/ChangePlan":                      "billing change",
+	"Billing/CancelSubscription":              "billing cancel",
 	"Permissions/ListPermissions":             "can-i",
 	"Promotions/RequestPromotion":             "apply AgentRollout",
 	"Promotions/GetPromotion":                 "get promotion",
@@ -189,6 +216,23 @@ var platformCommands = []platformCommand{
 	{"fleet rotate-credential", buildFleetRotate},
 	{"fleet grant", buildFleetAccount(true)},
 	{"fleet revoke", buildFleetAccount(false)},
+	{"usage budget list", buildUsageBudgetList},
+	{"usage budget set", buildUsageBudgetSet},
+	{"usage budget clear", buildUsageBudgetClear},
+	{"usage allowance show", buildUsageAllowanceShow},
+	{"usage allowance set", buildUsageAllowanceSet},
+	{"usage allowance suspend", buildUsageAllowanceSuspend},
+	{"plan list", buildPlanList},
+	{"plan show", buildPlanShow},
+	{"plan create", buildPlanCreate},
+	{"plan update", buildPlanUpdate},
+	{"plan publish", buildPlanPublish},
+	{"plan archive", buildPlanArchive},
+	{"plan new-version", buildPlanNewVersion},
+	{"billing focus", buildBillingFocus},
+	{"billing subscribe", buildBillingSubscribe},
+	{"billing change", buildBillingChange},
+	{"billing cancel", buildBillingCancel},
 	{"pool put", buildPoolPut},
 	{"pool get", buildPoolGet},
 	{"pool list", buildPoolList},
@@ -269,7 +313,7 @@ func runPlatformCommand(ctx context.Context, invoke platformInvocation, stdout i
 		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
 		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn),
 		Fleets: controlplanev1.NewFleetsClient(conn), FleetEvents: controlplanev1.NewFleetEventsClient(conn), AccountFleets: controlplanev1.NewAccountFleetsClient(conn),
-		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
 	}
 	if err := invoke(ctx, clients, stdout); err != nil {
 		return apiError(err)

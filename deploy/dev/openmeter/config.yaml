@@ -1,0 +1,47 @@
+# OpenMeter for development and the openmeter-tagged tests (ADR 0041, plan U0.10). Not a production configuration:
+# the operator of an installation chooses its own (ADR 0041 point 10).
+address: 0.0.0.0:8888
+
+telemetry:
+  address: 0.0.0.0:10000
+  log:
+    level: info
+
+ingest:
+  kafka:
+    broker: kafka:9092
+
+aggregation:
+  clickhouse:
+    address: clickhouse:9000
+    retry:
+      enabled: true
+
+# The sink commits in batches; the quickstart's minCommitCount of 1 does not hold under load (spike, ADR 0041 context).
+# Dedup is in memory here, so the dedup window is lost with the sink worker's restart; a production installation
+# decides its own dedup driver and window (plan U0.13).
+sink:
+  minCommitCount: 500
+  maxCommitWait: 500ms
+  namespaceRefetch: 1s
+  namespaceRefetchTimeout: 1s
+  dedupe:
+    enabled: true
+    driver: memory
+    config:
+      # The memory driver keeps the newest N event ids, not the ids of a period: the window is a count. The default is far too
+      # small for a load test (measured 2026-12-04: a replay of 500 events after 5000 others counted twice).
+      size: 1000000
+  kafka:
+    brokers: kafka:9092
+    brokerAddressFamily: v4
+
+postgres:
+  host: postgres
+  port: 5432
+  database: postgres
+  user: postgres
+  password: postgres
+  options:
+    sslVerify: disable
+  autoMigrate: migration

@@ -87,6 +87,14 @@ type Config struct {
 	// connection, which is opened when they first speak on it. Nil serves no lane.
 	DialUpstream func(ctx context.Context, req StartRequest) (transport.Conn, error)
 
+	// CallRecorder, when set, is handed every finished call of an account (see FinishedCall). Nil records nothing.
+	CallRecorder CallRecorder
+	// Environment is the environment (dev, stg or prod) of this process; it is named on every recorded call.
+	Environment string
+	// SegmentEvery is how often a running call is recorded, as a segment of the seconds since the last one, so that a gateway that
+	// dies loses at most the last segment. Zero is one minute.
+	SegmentEvery time.Duration
+
 	// APIToken is the shared secret callers of the control API present as a bearer token.
 	// Without it the API is open, which is for tests and a closed local setup only.
 	APIToken string
@@ -150,6 +158,29 @@ type StartRequest struct {
 	RobotelosTransport string `json:"robotelos_transport,omitempty"`
 	UserIdentity       string `json:"user_identity,omitempty"`
 	UserName           string `json:"user_name,omitempty"`
+	// AccountID, MemberID and AgentID say whose call this is, for the usage of voice minutes. Only a caller that holds the API token can
+	// say it, so it is as trusted as the caller. Without an account the call is not recorded.
+	AccountID string `json:"account_id,omitempty"`
+	MemberID  string `json:"member_id,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"`
+}
+
+// FinishedCall is a segment of a call, the last one when the call ended, as the usage of voice minutes needs it.
+type FinishedCall struct {
+	// SourceKey identifies the call: the same call recorded twice is one row.
+	SourceKey                    string
+	AccountID, MemberID, AgentID string
+	Environment                  string
+	OccurredAt                   time.Time
+	// OccurredAt is when the segment was recorded: the period it counts in.
+	// Seconds is the time a person was in the call since the previous segment of it, whole seconds; never zero. The cut is made on the
+	// total of the call rounded up once, so the segments add up to the call's seconds and no segment rounds up on its own.
+	Seconds int64
+}
+
+// CallRecorder records a finished call. A failure is logged by the gateway and does not change the call.
+type CallRecorder interface {
+	RecordCall(ctx context.Context, c FinishedCall) error
 }
 
 // StartResponse is what the person needs to join.
@@ -162,6 +193,13 @@ type StartResponse struct {
 
 // ErrForbiddenURL is returned for a robotelos_url the gateway was not configured to accept.
 var ErrForbiddenURL = errors.New("gateway: this robotelos_url is not allowed")
+
+// newUsageKey is the identity of a call in the usage outbox, platform wide and for ever: 128 random bits, never the short session id.
+func newUsageKey() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return "voice/" + hex.EncodeToString(b[:])
+}
 
 func newID() string {
 	var b [6]byte
@@ -179,6 +217,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		return StartResponse{}, ErrForbiddenURL
 	}
 	id := newID()
+	usageKey := newUsageKey()
 	room := "robotelos-" + id
 	identity := req.UserIdentity
 	if identity == "" {
@@ -222,10 +261,20 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 	go func() {
 		defer close(r.done)
 		defer func() { _ = closer.Close() }()
+		seg := &segments{g: g, key: usageKey, req: req}
+		stopTicks := make(chan struct{})
+		ticked := make(chan struct{})
+		go func() {
+			defer close(ticked)
+			seg.tick(sess, stopTicks)
+		}()
 		r.err = sess.Run(sctx)
+		close(stopTicks)
+		<-ticked
 		if r.err != nil {
 			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
 		}
+		seg.flush(sess.Length())
 		g.mu.Lock()
 		delete(g.sessions, id)
 		g.mu.Unlock()
@@ -406,4 +455,73 @@ func UpstreamTransport(url, named string) (string, error) {
 		return "ws", nil
 	}
 	return "", fmt.Errorf("gateway: name the transport (ws, grpc or sse) of %q: the customer's lane cannot discover one", url)
+}
+
+// segments records a call as it runs. Segment n is the seconds from the end of segment n-1 to the call's length so far rounded up.
+// A segment that could not be written stays pending exactly as it was, key, seconds and time: the retry sends the same row, so a write
+// that landed but was reported as failed is stored once and nothing is lost or counted twice. The next segment is cut after it.
+type segments struct {
+	g        *Gateway
+	key      string
+	req      StartRequest
+	n        int
+	recorded int64
+	pending  *FinishedCall
+}
+
+func (s *segments) tick(sess *voice.Session, stop <-chan struct{}) {
+	if s.g.cfg.CallRecorder == nil || s.req.AccountID == "" {
+		return
+	}
+	every := s.g.cfg.SegmentEvery
+	if every <= 0 {
+		every = time.Minute
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.flush(sess.Length())
+		}
+	}
+}
+
+// flush records the seconds of the call that are not recorded yet. A call nobody joined, a request without an account and a gateway
+// without a recorder record nothing. The write must outlive the session's context, so it has its own.
+func (s *segments) flush(length time.Duration) {
+	g := s.g
+	if g.cfg.CallRecorder == nil || s.req.AccountID == "" {
+		return
+	}
+	if s.pending != nil && !s.write(*s.pending) {
+		return
+	}
+	total := int64((length + time.Second - 1) / time.Second)
+	seconds := total - s.recorded
+	if length <= 0 || seconds <= 0 {
+		return
+	}
+	c := FinishedCall{
+		SourceKey: fmt.Sprintf("%s/%d", s.key, s.n), AccountID: s.req.AccountID, MemberID: s.req.MemberID, AgentID: s.req.AgentID,
+		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
+	}
+	s.pending = &c
+	s.write(c)
+}
+
+// write sends one segment and, when it is stored, moves on to the next.
+func (s *segments) write(c FinishedCall) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.g.cfg.CallRecorder.RecordCall(ctx, c); err != nil {
+		s.g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", c.SourceKey, "account", c.AccountID, "seconds", c.Seconds, "error", err)
+		return false
+	}
+	s.recorded += c.Seconds
+	s.n++
+	s.pending = nil
+	return true
 }

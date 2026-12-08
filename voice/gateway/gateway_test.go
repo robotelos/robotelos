@@ -428,3 +428,210 @@ func TestStoppingASessionThatDoesNotEndReturnsAfterTheStopTimeout(t *testing.T) 
 		t.Errorf("Stop took %v, want about the stop timeout of 300 ms", took)
 	}
 }
+
+type callRecord struct {
+	mu    sync.Mutex
+	calls []gateway.FinishedCall
+	fail  bool
+	// failFirst refuses this many first writes and takes the later ones.
+	failFirst, attempts int
+}
+
+func (r *callRecord) RecordCall(_ context.Context, c gateway.FinishedCall) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attempts++
+	if r.fail || (r.failFirst > 0 && r.attempts <= r.failFirst) {
+		return errors.New("the database is down")
+	}
+	r.calls = append(r.calls, c)
+	return nil
+}
+
+func (r *callRecord) got() []gateway.FinishedCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]gateway.FinishedCall(nil), r.calls...)
+}
+
+func startRecordedCall(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay time.Duration) {
+	t.Helper()
+	startRecordedCallEvery(t, rec, req, stay, 0)
+}
+
+func startRecordedCallEvery(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay, every time.Duration) {
+	t.Helper()
+	env := protocoltest.Start(t)
+	person := protocoltest.NewPrincipal("par_alice", "acct_1")
+	conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := inferencetest.New(t, "secret")
+	inf := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	theCall := &peopleCall{call: &call{done: make(chan struct{})}, people: make(chan int, 4)}
+	g := gateway.New(gateway.Config{
+		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: inf, TTS: inf,
+		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod", SegmentEvery: every,
+		NewTransport: func(string) voice.Transport { return theCall },
+		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
+			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
+			return c, nopCloser{}, err
+		},
+	})
+	t.Cleanup(g.Close)
+	req.ConversationID, req.RobotelosToken = conv.ID(), "tok"
+	if _, err := g.Start(env.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if stay > 0 {
+		theCall.people <- 1
+		time.Sleep(stay)
+		theCall.people <- 0
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for g.Active() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not end")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A finished call of an account is recorded once, with its whole seconds rounded up, the account, the agent and the environment of the
+// process; the source key is the session, so a retry of the write is the same row.
+func TestAFinishedCallIsRecordedWithItsSecondsAndItsAccount(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCall(t, rec, gateway.StartRequest{AccountID: "acct-1", MemberID: "u1", AgentID: "agent-1"}, 1100*time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(rec.got()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := rec.got()
+	if len(got) != 1 {
+		t.Fatalf("%d calls recorded, want 1", len(got))
+	}
+	c := got[0]
+	if c.AccountID != "acct-1" || c.MemberID != "u1" || c.AgentID != "agent-1" || c.Environment != "prod" || c.SourceKey == "" || c.OccurredAt.IsZero() {
+		t.Fatalf("call %+v", c)
+	}
+	if c.Seconds != 2 {
+		t.Fatalf("seconds %d, want 1.1 s rounded up to 2", c.Seconds)
+	}
+	if len(c.SourceKey) != len("voice/")+32+len("/0") || !strings.HasPrefix(c.SourceKey, "voice/") || !strings.HasSuffix(c.SourceKey, "/0") {
+		t.Fatalf("source key %q, want voice/, 128 random bits and the number of the segment", c.SourceKey)
+	}
+}
+
+// Nothing is recorded for a call nobody joined, for a request without an account, or without a recorder; a recorder that fails does
+// not hurt the call.
+func TestACallThatCostsNothingOrHasNoAccountIsNotRecorded(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCall(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 0) // nobody joins; the join timeout ends it
+	startRecordedCall(t, rec, gateway.StartRequest{}, 300*time.Millisecond) // no account
+	time.Sleep(200 * time.Millisecond)
+	if got := rec.got(); len(got) != 0 {
+		t.Fatalf("recorded %+v, want nothing", got)
+	}
+	startRecordedCall(t, nil, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond) // no recorder: must not panic
+	failing := &callRecord{fail: true}
+	startRecordedCall(t, failing, gateway.StartRequest{AccountID: "acct-1"}, 200*time.Millisecond)
+}
+
+// A running call is recorded in segments, so that a gateway that dies loses at most the last one. The segments add up to the whole
+// seconds of the call rounded up once, and each has a key of its own that a retry repeats.
+func TestARunningCallIsRecordedInSegmentsThatAddUpToItsLength(t *testing.T) {
+	rec := &callRecord{}
+	startRecordedCallEvery(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 2500*time.Millisecond, 400*time.Millisecond)
+	got := rec.got()
+	if len(got) < 3 {
+		t.Fatalf("%d rows for a call of 2.5 s cut every 0.4 s, want several: %+v", len(got), got)
+	}
+	var sum int64
+	keys := map[string]bool{}
+	var prefix string
+	for i, c := range got {
+		sum += c.Seconds
+		if c.Seconds < 1 {
+			t.Errorf("segment %d has %d seconds, a row has at least one", i, c.Seconds)
+		}
+		if keys[c.SourceKey] {
+			t.Errorf("segment key %q repeated", c.SourceKey)
+		}
+		keys[c.SourceKey] = true
+		base, _, _ := strings.Cut(strings.TrimPrefix(c.SourceKey, "voice/"), "/")
+		if prefix != "" && base != prefix {
+			t.Errorf("segments of one call have different calls in their keys: %q and %q", prefix, base)
+		}
+		prefix = base
+	}
+	if sum != 3 {
+		t.Fatalf("segments add up to %d seconds, want 2.5 s rounded up once to 3", sum)
+	}
+}
+
+// A write that fails is not lost: the next one carries what it missed, under the key of the segment that failed.
+func TestASegmentThatFailedIsCarriedByTheNext(t *testing.T) {
+	rec := &callRecord{failFirst: 1}
+	startRecordedCallEvery(t, rec, gateway.StartRequest{AccountID: "acct-1"}, 2200*time.Millisecond, 700*time.Millisecond)
+	got := rec.got()
+	var sum int64
+	for _, c := range got {
+		sum += c.Seconds
+	}
+	if sum != 3 {
+		t.Fatalf("recorded %d seconds after one failed write, want all 3 of a 2.2 s call: %+v", sum, got)
+	}
+	if len(got) == 0 || !strings.HasSuffix(got[0].SourceKey, "/0") {
+		t.Fatalf("the first row that got through is %+v, want the key of segment 0, repeated", got)
+	}
+	// The retry is the row that failed, not a bigger one: a write that landed and was reported as failed must not lose seconds.
+	if got[0].Seconds != 1 {
+		t.Fatalf("the retried segment has %d seconds, want the 1 it had when it failed", got[0].Seconds)
+	}
+}
+
+// A session that does not end after it was told to must not keep a call running on the account's bill: the call is over when the
+// session decided to end, not when its last goroutine returns.
+func TestASessionThatDoesNotEndStopsCountingWhenItWasToldToEnd(t *testing.T) {
+	env := protocoltest.Start(t)
+	person := protocoltest.NewPrincipal("par_alice", "acct_1")
+	conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := inferencetest.New(t, "secret")
+	inf := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	rec := &callRecord{}
+	g := gateway.New(gateway.Config{
+		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: stuckSTT{}, TTS: inf, StopTimeout: 100 * time.Millisecond,
+		CallRecorder: rec, SegmentEvery: 200 * time.Millisecond,
+		NewTransport: func(string) voice.Transport { return &call{done: make(chan struct{})} },
+		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
+			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
+			return c, nopCloser{}, err
+		},
+	})
+	started, err := g.Start(t.Context(), gateway.StartRequest{ConversationID: conv.ID(), RobotelosToken: "tok", AccountID: "acct-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	g.Stop(started.ID)
+	time.Sleep(200 * time.Millisecond)
+	before := sum(rec.got())
+	time.Sleep(2500 * time.Millisecond)
+	if after := sum(rec.got()); after != before {
+		t.Fatalf("the seconds grew from %d to %d after the session was told to end", before, after)
+	}
+	if before > 2 {
+		t.Fatalf("%d seconds for a call that lasted about half a second", before)
+	}
+}
+
+func sum(calls []gateway.FinishedCall) (n int64) {
+	for _, c := range calls {
+		n += c.Seconds
+	}
+	return n
+}

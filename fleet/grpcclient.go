@@ -230,6 +230,47 @@ func (g *GRPCControl) ReportPoolsSeq(ctx context.Context, epoch string, seq int6
 	return err
 }
 
+// GetUsageLimits implements LimitsControl.
+func (g *GRPCControl) GetUsageLimits(ctx context.Context) (UsageLimits, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := g.client.GetUsageLimits(ctx, &fleetv1.GetUsageLimitsRequest{})
+	if err != nil {
+		return UsageLimits{}, fmt.Errorf("get usage limits: %w", err)
+	}
+	var out UsageLimits
+	if s := resp.GetComputedAt(); s != "" {
+		if out.ComputedAt, err = time.Parse(time.RFC3339Nano, s); err != nil {
+			return UsageLimits{}, fmt.Errorf("get usage limits: computed_at is not RFC 3339: %w", err)
+		}
+	}
+	for _, l := range resp.GetLimits() {
+		out.Limits = append(out.Limits, UsageLimit{AccountID: l.GetAccountId(), Reason: l.GetReason(), BlockedMembers: l.GetBlockedMembers()})
+	}
+	return out, nil
+}
+
+// ReportUsage implements UsageReporter.
+func (g *GRPCControl) ReportUsage(ctx context.Context, epoch string, seq int64, rows []UsageRow) (committed, refused []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req := &fleetv1.ReportUsageRequest{Epoch: epoch, Seq: seq, Rows: make([]*fleetv1.UsageRow, 0, len(rows))}
+	for _, r := range rows {
+		req.Rows = append(req.Rows, &fleetv1.UsageRow{
+			SourceKey: r.SourceKey, AccountId: r.AccountID, OccurredAt: r.OccurredAt.UTC().Format(time.RFC3339Nano),
+			ConversationId: r.ConversationID, TurnId: r.TurnID, Attempt: int32(r.Attempt), AgentId: r.AgentID, MemberId: r.MemberID,
+			Provider: r.Provider, Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+			CachedInputTokens: r.CachedInputTokens, ReasoningTokens: r.ReasoningTokens, TrafficClass: r.TrafficClass, Status: r.Status, Environment: r.Environment,
+			VoiceSeconds: r.VoiceSeconds,
+		})
+	}
+	resp, err := g.client.ReportUsage(ctx, req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("report usage: %w", err)
+	}
+	return resp.GetCommitted(), resp.GetRefused(), nil
+}
+
 func candidateFromProto(c *fleetv1.Candidate) *Candidate {
 	if c == nil {
 		return nil

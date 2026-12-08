@@ -34,11 +34,11 @@ import (
 
 // wantHTTPRules is the number of HTTP rules of package robotelos.controlplane.v1 (the 5 of fleet.v1 belong to the
 // fleetsync gateway).
-const wantHTTPRules = 129
+const wantHTTPRules = 149
 
 // wantServices is the number of services the fixture registers. A service added without a stub and a handler
 // registration below fails TestTheRESTRouteTableHasEveryHTTPRule.
-const wantServices = 19
+const wantServices = 23
 
 // maxFuzzBody is the largest body the fuzz sends. The behaviour of a large body is a separate matter: the REST
 // path has no http.MaxBytesReader.
@@ -118,6 +118,10 @@ func registerStubServices(s grpc.ServiceRegistrar) {
 	controlplanev1.RegisterPersonasServer(s, controlplanev1.UnimplementedPersonasServer{})
 	controlplanev1.RegisterMockUsersServer(s, controlplanev1.UnimplementedMockUsersServer{})
 	controlplanev1.RegisterVoiceCatalogServer(s, controlplanev1.UnimplementedVoiceCatalogServer{})
+	controlplanev1.RegisterUsageServer(s, controlplanev1.UnimplementedUsageServer{})
+	controlplanev1.RegisterUsageAdminServer(s, controlplanev1.UnimplementedUsageAdminServer{})
+	controlplanev1.RegisterPlanAdminServer(s, controlplanev1.UnimplementedPlanAdminServer{})
+	controlplanev1.RegisterBillingServer(s, controlplanev1.UnimplementedBillingServer{})
 }
 
 func registerGatewayHandlers(tb testing.TB, mux *runtime.ServeMux, conn *grpc.ClientConn) {
@@ -143,6 +147,10 @@ func registerGatewayHandlers(tb testing.TB, mux *runtime.ServeMux, conn *grpc.Cl
 		"Personas":      controlplanev1.RegisterPersonasHandler,
 		"MockUsers":     controlplanev1.RegisterMockUsersHandler,
 		"VoiceCatalog":  controlplanev1.RegisterVoiceCatalogHandler,
+		"Usage":         controlplanev1.RegisterUsageHandler,
+		"UsageAdmin":    controlplanev1.RegisterUsageAdminHandler,
+		"PlanAdmin":     controlplanev1.RegisterPlanAdminHandler,
+		"Billing":       controlplanev1.RegisterBillingHandler,
 	} {
 		if err := register(ctx, mux, conn); err != nil {
 			tb.Fatalf("register the %s gateway handler: %v", name, err)

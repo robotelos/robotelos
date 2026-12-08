@@ -345,6 +345,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/billing/focus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice
+         *     whose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the
+         *     header only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app
+         *     is configured in the metering service.
+         */
+        get: operations["Billing_ExportFocus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ListInvoices returns the bill preview (the invoice that collects the current period, status "gathering", preview true) first and
+         *     then the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.
+         *     FAILED_PRECONDITION when no billing app is configured in the metering service.
+         */
+        get: operations["Billing_ListInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account
+         *     could be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any
+         *     plan while a change is scheduled are listed as not selectable, with the reason.
+         */
+        get: operations["Billing_GetPlanPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe puts an account without a plan on an active plan version. The allowance an administrator set outside a plan is
+         *     replaced by the plan's credits. FAILED_PRECONDITION when the account already has a plan or the version is not active.
+         */
+        post: operations["Billing_Subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled. */
+        post: operations["Billing_CancelSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/billing/subscription/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ChangePlan moves the account to another active plan version of the same currency, now or at the end of the period. The
+         *     request names the subscription the caller saw (based_on_subscription_id); ABORTED when it moved.
+         */
+        post: operations["Billing_ChangePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/channels": {
         parameters: {
             query?: never;
@@ -1215,6 +1336,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{accountId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the
+         *     allowance is suspended. An account with no allowance set has Unlimited true. While the account is being set up in the
+         *     metering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call
+         *     fails with UNAVAILABLE; it never returns a stale figure.
+         */
+        get: operations["Usage_GetUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/usage/member-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period
+         *     in every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.
+         */
+        get: operations["Usage_ListMemberBudgets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{accountId}/usage/member-budgets/{member}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later
+         *     calls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A
+         *     workspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).
+         */
+        put: operations["Usage_SetMemberBudget"];
+        post?: never;
+        /** ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners). */
+        delete: operations["Usage_ClearMemberBudget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
         parameters: {
             query?: never;
@@ -1310,6 +1495,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/accounts/{accountId}/usage-allowance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetUsageAllowance returns the allowance of an account, or NOT_FOUND when none is set. */
+        get: operations["UsageAdmin_GetUsageAllowance"];
+        /**
+         * SetUsageAllowance sets the credits per month. The first call (based_on_version 0) creates the allowance; later calls name
+         *     the version they read and fail with ABORTED when it moved. An increase grants the difference; a decrease voids the grants and
+         *     grants the new amount, so the balance is the new amount less what the period has used. Repeating a call whose outcome was unknown
+         *     issues no second grant. Zero credits is an allowance of zero, not the absence of one.
+         */
+        put: operations["UsageAdmin_SetUsageAllowance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{accountId}/usage-allowance/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * SuspendUsageAllowance suspends the allowance with a reason, or lifts the suspension. A suspension is a state of its own and
+         *     is not exhaustion.
+         */
+        put: operations["UsageAdmin_SuspendUsageAllowance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dashboard": {
         parameters: {
             query?: never;
@@ -1378,6 +1606,96 @@ export interface paths {
         /** SetMcpOAuthClientStatus makes a registered MCP client pending, trusted or blocked. */
         put: operations["PlatformAdmin_SetMcpOAuthClientStatus"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListPlans returns every version of every plan, archived ones included. */
+        get: operations["PlanAdmin_ListPlans"];
+        put?: never;
+        /** CreatePlan creates version 1 of a new plan as a draft. There is no default currency. */
+        post: operations["PlanAdmin_CreatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetPlan returns one version, or the latest when version is 0 or left out. */
+        get: operations["PlanAdmin_GetPlan"];
+        /**
+         * UpdatePlan changes the draft of a plan. based_on_version is the version last read; a moved version fails with ABORTED
+         *     and a published version with FAILED_PRECONDITION. The currency cannot change.
+         */
+        put: operations["PlanAdmin_UpdatePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ArchivePlan stops new subscriptions to a published version. Existing subscriptions are not changed. */
+        post: operations["PlanAdmin_ArchivePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** PublishPlan makes a draft the version accounts subscribe to; the version it follows is archived. */
+        post: operations["PlanAdmin_PublishPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/plans/{key}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CreatePlanVersion creates the next draft from the latest version. It fails with FAILED_PRECONDITION while a draft is open. */
+        post: operations["PlanAdmin_CreatePlanVersion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1724,6 +2042,22 @@ export interface components {
             /** @description force stores the content on top of the draft as it is now, whatever revision it was built on. */
             force?: boolean;
         };
+        BillingCancelSubscriptionBody: {
+            timing?: components["schemas"]["v1ChangeTiming"];
+            basedOnSubscriptionId?: string;
+        };
+        BillingChangePlanBody: {
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+            timing?: components["schemas"]["v1ChangeTiming"];
+            basedOnSubscriptionId?: string;
+        };
+        BillingSubscribeBody: {
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+        };
         ChannelsCreateChannelBody: {
             spec?: components["schemas"]["v1ChannelSpec"];
         };
@@ -1860,6 +2194,23 @@ export interface components {
             expectedVersion?: number;
             force?: boolean;
         };
+        PlanAdminArchivePlanBody: {
+            /** Format: int32 */
+            version?: number;
+        };
+        PlanAdminCreatePlanVersionBody: Record<string, never>;
+        PlanAdminPublishPlanBody: {
+            /** Format: int32 */
+            version?: number;
+        };
+        PlanAdminUpdatePlanBody: {
+            plan?: components["schemas"]["v1Plan"];
+            /**
+             * Format: int32
+             * @description based_on_version is the version of the draft last read.
+             */
+            basedOnVersion?: number;
+        };
         PlatformAdminCreatePlatformAccountInvitationBody: {
             email?: string;
             role?: string;
@@ -1912,6 +2263,29 @@ export interface components {
             /** @description Store on top of the current version although the skill has moved on. */
             force?: boolean;
         };
+        UsageAdminSetUsageAllowanceBody: {
+            /** Format: int64 */
+            credits?: string;
+            /**
+             * Format: int64
+             * @description based_on_version is 0 to create and otherwise the version last read.
+             */
+            basedOnVersion?: string;
+        };
+        UsageAdminSuspendUsageAllowanceBody: {
+            suspended?: boolean;
+            /** @description reason is required to suspend and ignored when lifting. */
+            reason?: string;
+        };
+        UsageSetMemberBudgetBody: {
+            /** Format: int64 */
+            credits?: string;
+            /**
+             * Format: int64
+             * @description based_on_version is 0 to create and otherwise the version last read.
+             */
+            basedOnVersion?: string;
+        };
         protobufAny: {
             "@type"?: string;
         } & {
@@ -1946,6 +2320,13 @@ export interface components {
             isPersonalAccount?: boolean;
             accountRole?: string;
             pictureUrl?: string;
+            /**
+             * @description permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
+             *     cannot use; the server still checks every call.
+             */
+            permissions?: string[];
+            /** @description kind is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it. */
+            kind?: string;
         };
         v1AccountInvitation: {
             id?: string;
@@ -2212,6 +2593,15 @@ export interface components {
             /** @description match is an optional label selector restricting the step to some conversations. */
             match?: string;
         };
+        /**
+         * @description ChangeTiming says when a plan change or a cancellation takes effect.
+         *
+         *      - CHANGE_TIMING_NOW: CHANGE_TIMING_NOW applies it at once.
+         *      - CHANGE_TIMING_PERIOD_END: CHANGE_TIMING_PERIOD_END applies it when the current billing period ends.
+         * @default CHANGE_TIMING_UNSPECIFIED
+         * @enum {string}
+         */
+        v1ChangeTiming: "CHANGE_TIMING_UNSPECIFIED" | "CHANGE_TIMING_NOW" | "CHANGE_TIMING_PERIOD_END";
         v1Channel: {
             id?: string;
             /** @description channel_key is lowercase letters, digits and underscores, starts with a letter, and is unique in the account. */
@@ -2265,6 +2655,11 @@ export interface components {
         };
         v1CreateAccountRequest: {
             name?: string;
+            /**
+             * @description kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0041, point 8). It is
+             *     set here and cannot change afterwards.
+             */
+            kind?: string;
         };
         v1CreateAgentReceipt: {
             commandId?: string;
@@ -2285,6 +2680,9 @@ export interface components {
             /** @description credential is the fleet agent's enrollment credential. It is returned once and never stored. */
             credential?: string;
         };
+        v1CreatePlanRequest: {
+            plan?: components["schemas"]["v1Plan"];
+        };
         v1CreatePlatformAccountInvitationResponse: {
             invitation?: components["schemas"]["v1AccountInvitation"];
         };
@@ -2294,6 +2692,8 @@ export interface components {
             slug?: string;
             /** @description owner_email is the email of an existing user, who becomes the primary owner. */
             ownerEmail?: string;
+            /** @description kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8). */
+            kind?: string;
         };
         v1CurrentUser: {
             userId?: string;
@@ -2369,6 +2769,17 @@ export interface components {
         };
         v1Evaluation: {
             id?: string;
+        };
+        v1ExportFocusResponse: {
+            /** @description filename is the suggested name of the file, robotelos-focus-YYYY-MM.csv. */
+            filename?: string;
+            /** @description content is the CSV, with a header row. */
+            content?: string;
+            /**
+             * Format: int32
+             * @description rows is the number of charges in the file, not counting the header.
+             */
+            rows?: number;
         };
         v1Fleet: {
             id?: string;
@@ -2449,6 +2860,32 @@ export interface components {
             /** Format: int32 */
             readyReplicas?: number;
         };
+        v1Invoice: {
+            id?: string;
+            number?: string;
+            /** @description status is the metering service's: gathering, issued, paid, overdue, void and others. */
+            status?: string;
+            currency?: string;
+            /** Format: date-time */
+            periodFrom?: string;
+            /** Format: date-time */
+            periodTo?: string;
+            /** @description total is a decimal string in the invoice's currency. */
+            total?: string;
+            /** @description preview is true for the invoice that is still collecting the current period: its figures are not final. */
+            preview?: boolean;
+            lines?: components["schemas"]["v1InvoiceLine"][];
+        };
+        v1InvoiceLine: {
+            name?: string;
+            /** @description quantity is a decimal string, for example the credits beyond the allowance. */
+            quantity?: string;
+            total?: string;
+            /** Format: date-time */
+            periodFrom?: string;
+            /** Format: date-time */
+            periodTo?: string;
+        };
         v1ListAccountFleetsResponse: {
             fleets?: components["schemas"]["v1Fleet"][];
         };
@@ -2501,6 +2938,9 @@ export interface components {
         v1ListFleetsResponse: {
             fleets?: components["schemas"]["v1Fleet"][];
         };
+        v1ListInvoicesResponse: {
+            invoices?: components["schemas"]["v1Invoice"][];
+        };
         v1ListMcpBindingsResponse: {
             bindings?: components["schemas"]["v1McpBinding"][];
             /** @description For each environment, the binding that applies to it: its own, otherwise the default one, otherwise none. */
@@ -2529,6 +2969,9 @@ export interface components {
              */
             totalSize?: number;
         };
+        v1ListMemberBudgetsResponse: {
+            budgets?: components["schemas"]["v1MemberBudget"][];
+        };
         v1ListMockUsersResponse: {
             mockUsers?: components["schemas"]["v1MockUser"][];
             nextPageToken?: string;
@@ -2556,6 +2999,9 @@ export interface components {
             nextPageToken?: string;
             /** Format: int32 */
             totalSize?: number;
+        };
+        v1ListPlansResponse: {
+            plans?: components["schemas"]["v1Plan"][];
         };
         v1ListPlatformAccountsResponse: {
             accounts?: components["schemas"]["v1PlatformAccount"][];
@@ -2837,6 +3283,24 @@ export interface components {
             /** Format: date-time */
             finishedAt?: string;
         };
+        v1MemberBudget: {
+            accountId?: string;
+            /** @description member is the user id of the member. */
+            member?: string;
+            /** Format: int64 */
+            credits?: string;
+            /** Format: int64 */
+            version?: string;
+            /**
+             * Format: double
+             * @description used_credits is what the member used this period, in every traffic class.
+             */
+            usedCredits?: number;
+            /** @description exhausted is true when used_credits has reached credits; a budget of zero is exhausted at once. */
+            exhausted?: boolean;
+            /** Format: date-time */
+            updateTime?: string;
+        };
         v1MockUser: {
             id?: string;
             name?: string;
@@ -2991,6 +3455,50 @@ export interface components {
             pauseMs?: number;
             /** Format: double */
             rate?: number;
+        };
+        v1Plan: {
+            /** @description key names the plan in every version; lower case letters, digits, - and _. */
+            key?: string;
+            name?: string;
+            description?: string;
+            /** @description currency is an ISO 4217 code in capitals. It is chosen by the administrator and cannot change. */
+            currency?: string;
+            /** Format: int32 */
+            version?: number;
+            /** @description status is draft, active, scheduled or archived. It is set by the service. */
+            status?: string;
+            /** @description base_fee is the price per month as a decimal string; empty or "0" is a plan with no fee. */
+            baseFee?: string;
+            /**
+             * Format: int64
+             * @description included_credits is the allowance each month the plan grants.
+             */
+            includedCredits?: string;
+            /** @description credit_price is the price of one credit beyond the included ones; empty means usage beyond them is not priced. */
+            creditPrice?: string;
+            /** Format: date-time */
+            updateTime?: string;
+        };
+        v1PlanOption: {
+            plan?: components["schemas"]["v1Plan"];
+            /** @description current marks the plan version the account is on. */
+            current?: boolean;
+            selectable?: boolean;
+            /** @description reason says why the plan is not selectable. */
+            reason?: string;
+            /** @description fee_delta is the plan's monthly fee minus the current one, a decimal string such as -49.9. */
+            feeDelta?: string;
+            /** Format: int64 */
+            creditsDelta?: string;
+        };
+        v1PlanPage: {
+            accountId?: string;
+            subscription?: components["schemas"]["v1Subscription"];
+            currentPlan?: components["schemas"]["v1Plan"];
+            pending?: components["schemas"]["v1Subscription"];
+            options?: components["schemas"]["v1PlanOption"][];
+            /** @description can_manage is true when the caller may subscribe, change and cancel. */
+            canManage?: boolean;
         };
         v1PlatformAccount: {
             id?: string;
@@ -3302,6 +3810,21 @@ export interface components {
             percent?: number;
             match?: string;
         };
+        v1Subscription: {
+            id?: string;
+            planKey?: string;
+            /** Format: int32 */
+            planVersion?: number;
+            /** @description status is active or scheduled. */
+            status?: string;
+            /** Format: date-time */
+            activeFrom?: string;
+            /**
+             * Format: date-time
+             * @description active_to is set when the subscription ends at a known time, for example at the end of the period.
+             */
+            activeTo?: string;
+        };
         v1SyncVoiceCatalogRequest: Record<string, never>;
         v1SyncVoiceCatalogResponse: {
             provider?: string;
@@ -3316,6 +3839,71 @@ export interface components {
         v1UpdatePersonalAccountRequest: {
             name?: string;
             pictureUrl?: string;
+        };
+        v1UsageAllowance: {
+            accountId?: string;
+            /** Format: int64 */
+            credits?: string;
+            /** Format: int64 */
+            version?: string;
+            suspended?: boolean;
+            suspendedReason?: string;
+            /** Format: date-time */
+            updateTime?: string;
+        };
+        v1UsageBreakdownRow: {
+            trafficClass?: string;
+            /** @description member is the user whose call it was; empty when the call was not made on behalf of a member. */
+            member?: string;
+            /** Format: double */
+            credits?: number;
+        };
+        v1UsageReport: {
+            accountId?: string;
+            /** @description unlimited is true when no allowance is set: usage is shown and nothing is limited. */
+            unlimited?: boolean;
+            /**
+             * Format: int64
+             * @description allowance_credits is the credits per month that were set; 0 when unlimited.
+             */
+            allowanceCredits?: string;
+            /**
+             * Format: double
+             * @description used_credits, balance_credits and overage_credits are the metering service's figures for the current period.
+             */
+            usedCredits?: number;
+            /** Format: double */
+            balanceCredits?: number;
+            /** Format: double */
+            overageCredits?: number;
+            suspended?: boolean;
+            suspendedReason?: string;
+            /** @description provisioning is true while the account's customer is not yet set up in the metering service. */
+            provisioning?: boolean;
+            /** @description period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say. */
+            periodEnd?: string;
+            /** @description breakdown is the credits used this period by traffic class and member, largest first. */
+            breakdown?: components["schemas"]["v1UsageBreakdownRow"][];
+            /** @description member_budgets are the budgets of the workspace's members with what each has used; empty without budgets. */
+            memberBudgets?: components["schemas"]["v1MemberBudget"][];
+            /** @description can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members. */
+            canManageBudgets?: boolean;
+            /**
+             * @description by_environment and by_fleet are the credits used this period by the environment (dev, stg, prod or unknown) and by the
+             *     fleet the calls ran in, largest first.
+             */
+            byEnvironment?: components["schemas"]["v1UsageSplitRow"][];
+            byFleet?: components["schemas"]["v1UsageSplitRow"][];
+            /**
+             * Format: double
+             * @description voice_minutes is the length of the voice calls finished this period. A voice call is not credits.
+             */
+            voiceMinutes?: number;
+        };
+        v1UsageSplitRow: {
+            name?: string;
+            /** Format: double */
+            credits?: number;
         };
         v1VoiceCatalogEntry: {
             id?: string;
@@ -4256,6 +4844,207 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["v1ListAuditEventsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ExportFocus: {
+        parameters: {
+            query?: {
+                /** @description period is the billing month, written YYYY-MM. */
+                period?: string;
+            };
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ExportFocusResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ListInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListInvoicesResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_GetPlanPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1PlanPage"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_Subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingSubscribeBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Subscription"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_CancelSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCancelSubscriptionBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Billing_ChangePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingChangePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Subscription"];
                 };
             };
             /** @description An unexpected error response. */
@@ -6845,6 +7634,136 @@ export interface operations {
             };
         };
     };
+    Usage_GetUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageReport"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_ListMemberBudgets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListMemberBudgetsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_SetMemberBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                member: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageSetMemberBudgetBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1MemberBudget"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    Usage_ClearMemberBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+                member: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
     VoiceCatalog_ListSelectableVoices: {
         parameters: {
             query?: {
@@ -7085,6 +8004,107 @@ export interface operations {
             };
         };
     };
+    UsageAdmin_GetUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    UsageAdmin_SetUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageAdminSetUsageAllowanceBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    UsageAdmin_SuspendUsageAllowance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsageAdminSuspendUsageAllowanceBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1UsageAllowance"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
     PlatformAdmin_GetAdminDashboard: {
         parameters: {
             query?: never;
@@ -7196,6 +8216,241 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_ListPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1ListPlansResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_CreatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["v1CreatePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_GetPlan: {
+        parameters: {
+            query?: {
+                version?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_UpdatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminUpdatePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_ArchivePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminArchivePlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_PublishPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminPublishPlanBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["rpcStatus"];
+                };
+            };
+        };
+    };
+    PlanAdmin_CreatePlanVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanAdminCreatePlanVersionBody"];
+            };
+        };
+        responses: {
+            /** @description A successful response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["v1Plan"];
                 };
             };
             /** @description An unexpected error response. */

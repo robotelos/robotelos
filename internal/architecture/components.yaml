@@ -37,6 +37,10 @@ components:
   - name: releasestore
     paths: [releasestore]
     mayImport: [fleet]
+  - name: usagestore
+    paths: [usagestore]
+  - name: metering
+    paths: [metering]
   # The fleet's secret revocation write and the one secret-reference-to-store-key mapping (plan-secrets-3b.md, D1, D5).
   # It imports no component: the standard library and pgx only (secretrevoke_test.go checks that, transitively).
   - name: secretrevoke
@@ -56,10 +60,10 @@ components:
     mayImport: [api]
   - name: voice
     paths: [voice]
-    mayImport: [protocol]
+    mayImport: [protocol, usagestore]
   - name: operator
     paths: [operator]
-    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore]
+    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, usagestore]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
@@ -79,12 +83,12 @@ components:
     paths:
       - runtime/controlplane
       - cmd/robotelos-control-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
+    mayImport: [api, fleet, internal, metering, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke, usagestore]
   - name: rt-domain
     paths:
       - runtime/internal/domain
@@ -152,7 +156,7 @@ components:
       - runtime/internal/obs/obstest
       - runtime/internal/models/modelstest
       - runtime/internal/evalkit/reportstore/reportstoretest
-    mayImport: [api, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
+    mayImport: [api, internal, metering, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
   # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
   # and release_test.go checks it. It needs only the address helper of the shared platform package.

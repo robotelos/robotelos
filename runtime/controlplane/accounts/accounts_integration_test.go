@@ -7,6 +7,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -58,11 +59,11 @@ func TestCreateTeamAccountCreatesOwnerMembershipAndScopesAccountList(t *testing.
 		t.Fatalf("first-login active account = %q, want personal account %q", provisionedProfile.ActiveAccountID, provisionedUser.ID)
 	}
 
-	firstTeamAccount, err := service.CreateTeamAccount(ctx, firstUser, "Design Team")
+	firstTeamAccount, err := service.CreateTeamAccount(ctx, firstUser, "Design Team", "")
 	if err != nil {
 		t.Fatalf("create first team account: %v", err)
 	}
-	secondTeamAccount, err := service.CreateTeamAccount(ctx, secondUser, "Design Team")
+	secondTeamAccount, err := service.CreateTeamAccount(ctx, secondUser, "Design Team", "")
 	if err != nil {
 		t.Fatalf("create second team account: %v", err)
 	}
@@ -152,7 +153,7 @@ func TestMembersByAccountIDResolvesOnlyStableIDsForMembers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create account service: %v", err)
 	}
-	team, err := service.CreateTeamAccount(ctx, owner, "Northwind")
+	team, err := service.CreateTeamAccount(ctx, owner, "Northwind", "")
 	if err != nil {
 		t.Fatalf("create team account: %v", err)
 	}
@@ -539,5 +540,111 @@ func TestDeletePersonalAccountSkipsNonMatchingExternalIssuer(t *testing.T) {
 	}
 	if len(recorder.calls) != 1 || recorder.calls[0].issuer != primaryIssuer || recorder.calls[0].subject != primarySubject {
 		t.Fatalf("identity deleter calls = %+v", recorder.calls)
+	}
+}
+
+// A page hides what a caller cannot use, so an account carries the permissions of the caller's role in it.
+func TestAccountsCarryThePermissionsOfTheCallersRole(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	admin := pgtest.OpenDB(t, schema.Admin, 2)
+	owner, developer := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{owner, developer} {
+		if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_users (user_id, email) VALUES ($1, $2)`, id, id+"@example.test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := pgxpool.New(ctx, schema.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	service, err := New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := service.CreateTeamAccount(ctx, owner, "Acme", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(list []string, p string) bool {
+		for _, x := range list {
+			if x == p {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(team.Permissions, "usage.read") {
+		t.Fatalf("the creating owner has %v, want usage.read", team.Permissions)
+	}
+	if _, err := admin.ExecContext(ctx, `INSERT INTO accounts_memberships (user_id, account_id, account_role) VALUES ($1, $2, 'developer')`, developer, team.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := service.List(ctx, developer)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("list = %v, %v", listed, err)
+	}
+	if has(listed[0].Permissions, "usage.read") || !has(listed[0].Permissions, "invites.manage") {
+		t.Fatalf("a developer has %v, want invites.manage and not usage.read", listed[0].Permissions)
+	}
+	ownerList, _ := service.List(ctx, owner)
+	if len(ownerList) != 1 || !has(ownerList[0].Permissions, "usage.read") {
+		t.Fatalf("the owner has %v", ownerList)
+	}
+}
+
+func TestAnAccountHasAKindChosenAtCreation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	schema := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	admin := pgtest.OpenDB(t, schema.Admin, 2)
+	owner := uuid.NewString()
+	if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_users (user_id, email) VALUES ($1, $2)`, owner, owner+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, schema.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	service, err := New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byDefault, err := service.CreateTeamAccount(ctx, owner, "Colleagues", "")
+	if err != nil || byDefault.Kind != KindMembers {
+		t.Fatalf("default kind: %+v, %v", byDefault, err)
+	}
+	shop, err := service.CreateTeamAccount(ctx, owner, "Shop", KindCustomers)
+	if err != nil || shop.Kind != KindCustomers {
+		t.Fatalf("customers kind: %+v, %v", shop, err)
+	}
+	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "everyone"); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("an unknown kind must be refused, got %v", err)
+	}
+	if _, err := service.CreateTeamAccount(ctx, owner, "Odd", "Members"); !errors.Is(err, ErrInvalidKind) {
+		t.Fatalf("the kind is case sensitive, got %v", err)
+	}
+
+	listed, err := service.List(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, a := range listed {
+		got[a.Name] = a.Kind
+	}
+	if got["Shop"] != KindCustomers || got["Colleagues"] != KindMembers {
+		t.Fatalf("the list must carry the kind, got %v", got)
+	}
+	selected, err := service.SelectableAccount(ctx, owner, shop.ID)
+	if err != nil || selected.Kind != KindCustomers {
+		t.Fatalf("selected account: %+v, %v", selected, err)
+	}
+	if _, err := admin.ExecContext(ctx, `UPDATE accounts SET kind = 'members' WHERE id = $1`, shop.ID); err == nil {
+		t.Fatal("the kind of an account must not change")
 	}
 }

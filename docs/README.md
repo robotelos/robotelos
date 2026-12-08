@@ -44,7 +44,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Control API and its surfaces (web, CLI, MCP server) | [ADR 0012](adr/0012-react-web-and-go-backend.md), [architecture/multi-surface-operations.md](architecture/multi-surface-operations.md) | The contract is the protos under `api/proto/robotelos/controlplane/v1`. Per resource: the slice documents in section 3.5 |
 | Agent visibility, addressing, tenant isolation | [ADR 0023](adr/0023-agent-visibility-addressing-and-tenant-isolation.md) | Row level security as built: [architecture/rls-multitenancy.md](architecture/rls-multitenancy.md), `db/AGENTS.md` |
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
-| Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
+| Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-customer-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
 | Secrets for cloud and edge (envelope store in the fleet, key providers, intake grants, rollout of credentials) | [architecture/design-secrets.md](architecture/design-secrets.md) (draft for the owner's decision; slice 1 is the envelope store in `runtime/internal/fleetsecrets`) | Migration: `db/data/migrations/20261204100000_fleet_secret_versions.sql` |
 | Conversation protocol (MCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
 | Conversation model: listener, workers, narrator | [architecture/conversation-model.md](architecture/conversation-model.md) | |
@@ -117,11 +117,13 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0033](adr/0033-robotelos-assistant-starts-as-a-react-agent.md) | The Robotelos Assistant starts as a `react` agent; a `goal_task` version later | Accepted | no |
 | [0034](adr/0034-provided-agents.md) | Provided agents: one account's agent offered to every account (deferred, design open) | Accepted as direction | no |
 | [0035](adr/0035-fine-grained-authorization.md) | Fine-grained authorization: extend the native model, task grants, no relationship store now | Proposed | no |
-| [0036](adr/0036-party-access-to-agents.md) | Party access to agents: token exchange, audiences, tool classes, party connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
+| [0036](adr/0036-customer-access-to-agents.md) | Customer access to agents: token exchange, audiences, tool classes, customer connections (amends 0029 for them), limits, erasure | Accepted as direction | no |
 | [0037](adr/0037-release-versioning-and-publishing.md) | Release versioning and publishing: version from the git tag, GoReleaser, GHCR images and OCI charts, snapshots, signing (all decisions agreed by the owner on 2026-12-03) | Accepted | partly (R1 to R3 built; R4 to R8 not) |
 | [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; accepted by the owner 2026-12-06 and 2026-12-07) and turn detection (V3c, Proposed) | V3b Accepted, V3c Proposed | no |
 | [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
+| [0041](adr/0041-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
+| [0042](adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md) | An allowance is per feature, exhaustion is a behaviour of the plan, and a turn is admitted against a lease with a buffer | Proposed | no |
 | [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 
@@ -182,6 +184,13 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [mcp-clients.md](architecture/mcp-clients.md) | IMPLEMENTED | Using the Robotelos MCP server from Claude or Codex |
 | [account-identity.md](architecture/account-identity.md) | IMPLEMENTED | Login, accounts, memberships, invitations |
 | [ui-independence.md](architecture/ui-independence.md) | IMPLEMENTED | Record of how the web UI became independent of its starter kit; known visual differences |
+| [tenant-usage-and-billing.md](architecture/tenant-usage-and-billing.md) | PLAN | Tenant usage and billing on the OpenMeter data model: usage outbox, report, forwarder, allowances, then plans, subscriptions and invoices (design, slices, tasks) |
+| [tenant-usage-and-billing-plan.md](architecture/tenant-usage-and-billing-plan.md) | PLAN | Implementation plan for tenant usage and billing: corrections to the design, slices S1 to S9, the S1 task list, test architecture, tracks, pull requests, risks, open questions, responsibilities and actors |
+| [allowance-admission-plan.md](architecture/allowance-admission-plan.md) | PLAN | Implementation plan for slice S9 (ADR 0042): exhaustion behaviour per plan and feature, the allowance state, the bound, leases for turns, engine runs and voice calls, milestones M0 to M9 with tasks, edge cases, rollout, open points; nothing built |
+| [allowance-admission-issues.md](architecture/allowance-admission-issues.md) | PLAN | Sixteen issue drafts for slice S9 in implementation order, with a dependency graph; none filed |
+| [usage-and-billing-product-review.md](architecture/usage-and-billing-product-review.md) | PLAN | Product review of the usage and billing plans (S1 to S9) and their issue drafts: main gaps, capabilities checked against the pinned OpenMeter, and the edits it caused |
+| [tenant-usage-spike-m0.md](architecture/tenant-usage-spike-m0.md) | PLAN | Spike M0 of the tenant usage design: does every model call reach the telemetry seam; findings |
+| [tenant-usage-spike-openmeter.md](architecture/tenant-usage-spike-openmeter.md) | PLAN | OpenMeter spike results: dedup, tenant and user balances, latency, drain rate, open questions |
 | [web-ui-status.md](architecture/web-ui-status.md) | PLAN | Where the web UI stands, and its open tasks |
 | [web-slices-on-control-plane.md](architecture/web-slices-on-control-plane.md) | PLAN | The web slices on the control plane; steps 2 to 6a done |
 | [admin-ui-plan.md](architecture/admin-ui-plan.md) | PLAN | Platform administration pages; backlog of the eight routes not yet in `ui/app/admin` |
@@ -225,7 +234,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [authorization/MODEL.md](architecture/authorization/MODEL.md) | PROPOSED | The initial relationship model, explained |
 | [authorization/model.fga](architecture/authorization/model.fga) | PROPOSED | The initial OpenFGA model (no code uses it) |
 | [authorization/model.fga.yaml](architecture/authorization/model.fga.yaml) | PROPOSED | Test cases of the model |
-| [authorization/party-access.md](architecture/authorization/party-access.md) | PROPOSED | Party access: concepts, flows, enforcement, parity, threats, slices and test scenarios |
+| [authorization/party-access.md](architecture/authorization/party-access.md) | PROPOSED | Customer access: concepts, flows, enforcement, parity, threats, slices and test scenarios |
 
 ### 3.8 Agent platform (`architecture/robotelos-agent/`)
 

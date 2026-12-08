@@ -37,6 +37,10 @@ const (
 	PermTestsManage        Permission = "tests.manage"        // create, change, duplicate and delete test fixtures
 	PermChannelsRead       Permission = "channels.read"       // read the account's workspace channels
 	PermChannelsManage     Permission = "channels.manage"     // create, change and delete workspace channels
+	PermUsageRead          Permission = "usage.read"          // read what the account has used of its allowance
+	PermUsageManage        Permission = "usage.manage"        // set and clear a member's budget
+	PermBillingRead        Permission = "billing.read"        // read the account's plan and the plans it can move to
+	PermBillingManage      Permission = "billing.manage"      // subscribe the account to a plan, change the plan, cancel it
 )
 
 // Permissions lists every permission the control plane asks for, in a stable order.
@@ -46,6 +50,7 @@ func Permissions() []Permission {
 		PermDeploymentsRead, PermDeploymentsManage, PermEnvironmentsManage, PermEvaluationsRecord,
 		PermPromotionsRead, PermPromotionsRequest, PermPromotionsReview, PermAuditRead,
 		PermModelsRead, PermModelsManage, PermPromptsRead, PermPromptsManage, PermSkillsRead, PermSkillsManage, PermMcpRead, PermMcpManage,
-		PermPersonasRead, PermPersonasManage, PermTestsRead, PermTestsManage, PermChannelsRead, PermChannelsManage,
+		PermPersonasRead, PermPersonasManage, PermTestsRead, PermTestsManage, PermChannelsRead, PermChannelsManage, PermUsageRead, PermUsageManage,
+		PermBillingRead, PermBillingManage,
 	}
 }

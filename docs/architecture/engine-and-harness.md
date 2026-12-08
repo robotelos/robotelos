@@ -84,6 +84,7 @@ development mode without a model, as ADR 0011 describes). The goal agent is buil
 | `ROBOTELOS_ENGINE_APP_DATABASE_URL` | a pool as `robotelos_app`, for the report into the conversation (the same store the gateway uses) |
 | `ROBOTELOS_MODELS_PLANNER`, `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_NARRATOR` | the models of planning and of the report |
 | `ROBOTELOS_ENGINE_ZONE` | the IANA zone in which times are asked and answered (until the account has one) |
+| `ROBOTELOS_ENGINE_ENVIRONMENT` | `local`, `dev`, `stg` or `prod`; stamped on the usage rows (ADR 0041). Empty or `local` states none |
 | `ROBOTELOS_ENGINE_OWNER` | names the process in the run row; default host name and process id |
 
 Both roles **validate their configuration before they start** and refuse to start with a missing model or database, instead of

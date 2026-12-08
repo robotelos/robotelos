@@ -815,9 +815,9 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 		SET status = 'CLAIMED', owner = $1, lease_until = now() + make_interval(secs => $2),
 		    attempts = t.attempts + 1, updated_at = now()
 		FROM cand WHERE t.conversation_id = cand.conversation_id AND t.turn_id = cand.turn_id
-		RETURNING t.turn_id, t.conversation_id, t.kind, t.participant_id, t.agent_id, t.trigger_event_id,
+		RETURNING t.turn_id, t.account_id, t.conversation_id, t.kind, t.participant_id, t.agent_id, t.trigger_event_id,
 		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.created_at`,
-		owner, lease.Seconds()).Scan(&t.ID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.QueuedAt)
+		owner, lease.Seconds()).Scan(&t.ID, &t.AccountID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.QueuedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

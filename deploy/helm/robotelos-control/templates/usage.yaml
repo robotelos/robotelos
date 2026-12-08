@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.usage.enabled }}
+# The usage role of the control plane (ADR 0041): it creates the customer of each account in OpenMeter and forwards the usage rows that
+# the fleets reported. It is a unit of its own so that a slow or unavailable OpenMeter never holds the Control API, and so that it
+# can be scaled and stopped alone. Replicas share the work (the rows are claimed with SKIP LOCKED) and the meter drops a row sent twice.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-usage
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-usage}
+  template:
+    metadata:
+      labels: {app: robotelos-usage}
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, "until pg_isready -h robotelos-postgres -p 5432; do sleep 1; done"]
+      containers:
+        - name: usage
+          image: {{ default .Values.images.runtime .Values.images.controlPlane | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if not .Values.images.controlPlane }}
+          command: [/controlplane]
+          {{- end }}
+          env:
+            - {name: ROBOTELOS_CONTROLPLANE_ROLES, value: "usage"}
+            - name: ROBOTELOS_CONTROL_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-url}}
+            - {name: ROBOTELOS_OPENMETER_URL, value: {{ required "usage.openmeterURL is required with usage.enabled" .Values.usage.openmeterURL | quote }}}
+            {{- if .Values.usage.tokenSecret }}
+            - {name: ROBOTELOS_OPENMETER_TOKEN_FILE, value: /etc/robotelos/openmeter/token}
+            {{- end }}
+            - {name: ROBOTELOS_USAGE_INTERVAL, value: {{ .Values.usage.interval | quote }}}
+            {{- with .Values.telemetry.endpoint }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.telemetry.metricExportInterval }}
+            - {name: OTEL_METRIC_EXPORT_INTERVAL, value: {{ . | quote }}}
+            {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          {{- if .Values.usage.tokenSecret }}
+          volumeMounts:
+            - {name: openmeter-token, mountPath: /etc/robotelos/openmeter, readOnly: true}
+          {{- end }}
+      {{- if .Values.usage.tokenSecret }}
+      volumes:
+        - {name: openmeter-token, secret: {secretName: {{ .Values.usage.tokenSecret | quote }}}}
+      {{- end }}
+{{- end }}

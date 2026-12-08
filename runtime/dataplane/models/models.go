@@ -30,6 +30,7 @@ import (
 	gollama "github.com/firebase/genkit/go/plugins/ollama"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
@@ -64,6 +65,12 @@ type Config struct {
 	Telemetry obs.Providers
 	// DigestKey keys the digest of each request on its span; without one there is no digest.
 	DigestKey DigestKey
+	// Usage records one row per call for the tenant's usage (ADR 0041). Nil records nothing; a platform
+	// role that serves a tenant passes one, and a call with no origin is counted as unattributed.
+	Usage UsageRecorder
+	// Gate refuses a call before it reaches the provider when the origin's account or member has reached a limit (ADR 0041, slice
+	// S6). Nil admits everything. A call with no origin is not gated, and a gate that cannot decide lets the call run.
+	Gate usage.Gate
 }
 
 // Models are the language models of the path.
@@ -104,7 +111,7 @@ func Open(ctx context.Context, cfg Config) (*Models, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Models{g: g, cfg: cfg, tel: newCallTelemetry(cfg.Telemetry)}, nil
+		return &Models{g: g, cfg: cfg, tel: newCallTelemetry(cfg.Telemetry, cfg.Usage, cfg.Gate)}, nil
 	}
 	plugin := &gollama.Ollama{
 		ServerAddress: cfg.OllamaURL, Timeout: int(timeout.Seconds()),
@@ -114,7 +121,7 @@ func Open(ctx context.Context, cfg Config) (*Models, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Models{g: g, cfg: cfg, tel: newCallTelemetry(cfg.Telemetry)}, nil
+	return &Models{g: g, cfg: cfg, tel: newCallTelemetry(cfg.Telemetry, cfg.Usage, cfg.Gate)}, nil
 }
 
 // settingName matches the name of an environment variable: genkit's panics may carry one, and an error of

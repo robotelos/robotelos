@@ -2,9 +2,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 BEGIN;
-SELECT plan(17);
+SELECT plan(20);
 
 SELECT has_function('robotelos_platform_create_team_account', ARRAY['uuid', 'text', 'text', 'text']);
+SELECT has_function('robotelos_platform_create_team_account', ARRAY['uuid', 'text', 'text', 'text', 'text']);
+SELECT is(has_function_privilege('robotelos_control', 'robotelos_platform_create_team_account(uuid,text,text,text,text)', 'EXECUTE'), true, 'the control login may create a team account with a kind');
+SELECT is(has_function_privilege('robotelos_app', 'robotelos_platform_create_team_account(uuid,text,text,text,text)', 'EXECUTE'), false, 'a tenant login may not');
 SELECT has_function('robotelos_platform_invite', ARRAY['uuid', 'uuid', 'text', 'text', 'bytea']);
 SELECT is(has_function_privilege('robotelos_control', 'robotelos_platform_create_team_account(uuid,text,text,text)', 'EXECUTE'), true, 'the control login may create a team account');
 SELECT is(has_function_privilege('robotelos_app', 'robotelos_platform_create_team_account(uuid,text,text,text)', 'EXECUTE'), false, 'a tenant login may not');

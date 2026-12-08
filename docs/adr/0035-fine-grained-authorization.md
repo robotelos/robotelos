@@ -14,9 +14,9 @@ The owner decided:
 1. OpenFGA is not introduced for now.
 2. Robotelos needs a separate invoke right (proposed name `agents.invoke`, following the permission names in `runtime/controlplane/core/core.go`).
 
-Product requirement: a tenant (owners, maintainers, developers) defines and deploys agents which are then used by parties (persons and organizations that are not members; first called end users).
+Product requirement: a tenant (owners, maintainers, developers) defines and deploys agents which are then used by customers (persons and organizations that are not members; first called end users).
 
-Nothing else in this ADR is agreed, including the default holders of the invoke right. The direction for parties was decided later that day in [ADR 0036](0036-party-access-to-agents.md): `agents.invoke` is the permission for members; parties are admitted by an audience per deployed agent.
+Nothing else in this ADR is agreed, including the default holders of the invoke right. The direction for customers was decided later that day in [ADR 0036](0036-party-access-to-agents.md): `agents.invoke` is the permission for members; customers are admitted by an audience per deployed agent.
 
 ## Context
 
@@ -35,7 +35,7 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
 5. **Effective right** = the release capability list (frozen with the planning Operation, ADR 0019 decision 2; an upper bound only) ∩ account execution policy ∩ the invoking user's current invoke right on that agent and their other permissions ∩ the task grant. Policy, grant and user permission are checked again at every dispatch, including resume and retry.
 6. **Across the two planes.** The grant is checked in the engine's dispatch transaction. The data plane has no membership tables, so the user's permission is checked live by the Control API through the signed delegation (ADR 0029) for platform effects. For effects local to the data plane, recommended first: the same live check for consequential effects, fail closed. The alternative is a replicated snapshot with a stated staleness bound (ADR 0013 decision 6, open). A refusal before anything was sent is "not applied"; a refusal on any attempt after the first is `UNKNOWN` (ADR 0029 decision 4).
 7. **The two strategies stay separate.** `goal_task` asks with capability ids; `react` asks with the key `mcp` (ADR 0020 decision 10), and one answer never serves the other.
-8. **Triggers to revisit OpenFGA:** per-resource sharing between users; groups or teams; a resource hierarchy (projects, folders); cross-account sharing beyond what provided agents need (ADR 0034, on another branch); reverse queries that SQL cannot serve. Then it answers relationship questions only, never tenant isolation, fencing, approvals or task grants, under these conditions: server at least 1.23.0 (re-verify the advisories of 2026-11-23); private network; authentication on (the default is none); pinned model id; outbox sync with `ReadChanges` reconciliation; `HIGHER_CONSISTENCY` for revocation-sensitive checks; fail closed; `ListObjects` never treated as complete. Party audiences store no row per party and agent ([ADR 0036](0036-party-access-to-agents.md) decision 3). If sharing or per-resource roles arrive, "no OpenFGA" is re-opened (ADR 0036 decision 11).
+8. **Triggers to revisit OpenFGA:** per-resource sharing between users; groups or teams; a resource hierarchy (projects, folders); cross-account sharing beyond what provided agents need (ADR 0034, on another branch); reverse queries that SQL cannot serve. Then it answers relationship questions only, never tenant isolation, fencing, approvals or task grants, under these conditions: server at least 1.23.0 (re-verify the advisories of 2026-11-23); private network; authentication on (the default is none); pinned model id; outbox sync with `ReadChanges` reconciliation; `HIGHER_CONSISTENCY` for revocation-sensitive checks; fail closed; `ListObjects` never treated as complete. Customer audiences store no row per customer and agent ([ADR 0036](0036-party-access-to-agents.md) decision 3). If sharing or per-resource roles arrive, "no OpenFGA" is re-opened (ADR 0036 decision 11).
 9. **No OPA** for application decisions (it stays a choice for infrastructure and admission control) and **no Cedar** now. Cedar (`cedar-go`) is the candidate if customers must write their own policies.
 
 ## Conflicts with accepted decisions
@@ -67,7 +67,7 @@ These need an amendment before the slice that depends on them; this ADR does not
 
 ## Open
 
-The questions of [section 12 of the analysis](../architecture/authorization/README.md#12-open-questions-for-the-owner); several party questions are answered by [ADR 0036](0036-party-access-to-agents.md). The effective right of decision 5 is written for members; how it reads for a party is open.
+The questions of [section 12 of the analysis](../architecture/authorization/README.md#12-open-questions-for-the-owner); several customer questions are answered by [ADR 0036](0036-party-access-to-agents.md). The effective right of decision 5 is written for members; how it reads for a customer is open.
 
 ## Verification
 

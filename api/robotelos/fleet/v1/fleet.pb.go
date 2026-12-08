@@ -1253,6 +1253,462 @@ func (x *ReportPoolsResponse) GetAckedSeq() int64 {
 	return 0
 }
 
+// UsageRow is one model call: identifiers and counts, never content. It mirrors usagestore.Row.
+type UsageRow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source_key is the identity of the call (turn, attempt, ordinal) and the event id sent to the meter.
+	SourceKey string `protobuf:"bytes,1,opt,name=source_key,json=sourceKey,proto3" json:"source_key,omitempty"`
+	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// occurred_at is RFC 3339 in UTC.
+	OccurredAt        string `protobuf:"bytes,3,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	ConversationId    string `protobuf:"bytes,4,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	TurnId            string `protobuf:"bytes,5,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Attempt           int32  `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	AgentId           string `protobuf:"bytes,7,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	MemberId          string `protobuf:"bytes,8,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
+	Provider          string `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model             string `protobuf:"bytes,10,opt,name=model,proto3" json:"model,omitempty"`
+	InputTokens       int64  `protobuf:"varint,11,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens      int64  `protobuf:"varint,12,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CachedInputTokens int64  `protobuf:"varint,13,opt,name=cached_input_tokens,json=cachedInputTokens,proto3" json:"cached_input_tokens,omitempty"`
+	ReasoningTokens   int64  `protobuf:"varint,14,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
+	TrafficClass      string `protobuf:"bytes,15,opt,name=traffic_class,json=trafficClass,proto3" json:"traffic_class,omitempty"`
+	Status            string `protobuf:"bytes,16,opt,name=status,proto3" json:"status,omitempty"`
+	// environment is the environment (dev, stg or prod) of the process that made the call; empty when it is not known.
+	Environment string `protobuf:"bytes,17,opt,name=environment,proto3" json:"environment,omitempty"`
+	// voice_seconds is the length of a finished voice call. A row with seconds is a voice call and carries no tokens.
+	VoiceSeconds  int64 `protobuf:"varint,18,opt,name=voice_seconds,json=voiceSeconds,proto3" json:"voice_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageRow) Reset() {
+	*x = UsageRow{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageRow) ProtoMessage() {}
+
+func (x *UsageRow) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageRow.ProtoReflect.Descriptor instead.
+func (*UsageRow) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *UsageRow) GetSourceKey() string {
+	if x != nil {
+		return x.SourceKey
+	}
+	return ""
+}
+
+func (x *UsageRow) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *UsageRow) GetOccurredAt() string {
+	if x != nil {
+		return x.OccurredAt
+	}
+	return ""
+}
+
+func (x *UsageRow) GetConversationId() string {
+	if x != nil {
+		return x.ConversationId
+	}
+	return ""
+}
+
+func (x *UsageRow) GetTurnId() string {
+	if x != nil {
+		return x.TurnId
+	}
+	return ""
+}
+
+func (x *UsageRow) GetAttempt() int32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *UsageRow) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *UsageRow) GetMemberId() string {
+	if x != nil {
+		return x.MemberId
+	}
+	return ""
+}
+
+func (x *UsageRow) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *UsageRow) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *UsageRow) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *UsageRow) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *UsageRow) GetCachedInputTokens() int64 {
+	if x != nil {
+		return x.CachedInputTokens
+	}
+	return 0
+}
+
+func (x *UsageRow) GetReasoningTokens() int64 {
+	if x != nil {
+		return x.ReasoningTokens
+	}
+	return 0
+}
+
+func (x *UsageRow) GetTrafficClass() string {
+	if x != nil {
+		return x.TrafficClass
+	}
+	return ""
+}
+
+func (x *UsageRow) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UsageRow) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *UsageRow) GetVoiceSeconds() int64 {
+	if x != nil {
+		return x.VoiceSeconds
+	}
+	return 0
+}
+
+type ReportUsageRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Rows  []*UsageRow            `protobuf:"bytes,1,rep,name=rows,proto3" json:"rows,omitempty"`
+	// epoch is one run of the agent and seq the number of this batch in it, counted from 1. They let the control plane see a
+	// gap; they do not decide what is stored.
+	Epoch         string `protobuf:"bytes,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Seq           int64  `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportUsageRequest) Reset() {
+	*x = ReportUsageRequest{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportUsageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportUsageRequest) ProtoMessage() {}
+
+func (x *ReportUsageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportUsageRequest.ProtoReflect.Descriptor instead.
+func (*ReportUsageRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ReportUsageRequest) GetRows() []*UsageRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *ReportUsageRequest) GetEpoch() string {
+	if x != nil {
+		return x.Epoch
+	}
+	return ""
+}
+
+func (x *ReportUsageRequest) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+type ReportUsageResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// committed lists the source keys the control plane now holds, including rows it already held. A row of an account this
+	// fleet does not serve is refused and is not listed.
+	Committed []string `protobuf:"bytes,1,rep,name=committed,proto3" json:"committed,omitempty"`
+	// refused lists the source keys of the rows the control plane refused (an account the fleet does not serve, or a row
+	// that is not valid). The agent keeps them as unreported and gives up on one after repeated refusals, so that refused
+	// rows cannot hold back the rows behind them.
+	Refused       []string `protobuf:"bytes,2,rep,name=refused,proto3" json:"refused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportUsageResponse) Reset() {
+	*x = ReportUsageResponse{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportUsageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportUsageResponse) ProtoMessage() {}
+
+func (x *ReportUsageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportUsageResponse.ProtoReflect.Descriptor instead.
+func (*ReportUsageResponse) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ReportUsageResponse) GetCommitted() []string {
+	if x != nil {
+		return x.Committed
+	}
+	return nil
+}
+
+func (x *ReportUsageResponse) GetRefused() []string {
+	if x != nil {
+		return x.Refused
+	}
+	return nil
+}
+
+type GetUsageLimitsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUsageLimitsRequest) Reset() {
+	*x = GetUsageLimitsRequest{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUsageLimitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUsageLimitsRequest) ProtoMessage() {}
+
+func (x *GetUsageLimitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUsageLimitsRequest.ProtoReflect.Descriptor instead.
+func (*GetUsageLimitsRequest) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+}
+
+type UsageLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// computed_at is when the control plane computed this state, as RFC 3339; empty when it has not computed one yet. The agent
+	// writes nothing then, so the data plane keeps failing open instead of trusting an empty state.
+	ComputedAt    string               `protobuf:"bytes,1,opt,name=computed_at,json=computedAt,proto3" json:"computed_at,omitempty"`
+	Limits        []*AccountUsageLimit `protobuf:"bytes,2,rep,name=limits,proto3" json:"limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageLimits) Reset() {
+	*x = UsageLimits{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageLimits) ProtoMessage() {}
+
+func (x *UsageLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageLimits.ProtoReflect.Descriptor instead.
+func (*UsageLimits) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *UsageLimits) GetComputedAt() string {
+	if x != nil {
+		return x.ComputedAt
+	}
+	return ""
+}
+
+func (x *UsageLimits) GetLimits() []*AccountUsageLimit {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+type AccountUsageLimit struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// reason is "suspended" when the account may not spend at all; empty when only members are blocked.
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// blocked_members are the user ids who used up their budget.
+	BlockedMembers []string `protobuf:"bytes,3,rep,name=blocked_members,json=blockedMembers,proto3" json:"blocked_members,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AccountUsageLimit) Reset() {
+	*x = AccountUsageLimit{}
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountUsageLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountUsageLimit) ProtoMessage() {}
+
+func (x *AccountUsageLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountUsageLimit.ProtoReflect.Descriptor instead.
+func (*AccountUsageLimit) Descriptor() ([]byte, []int) {
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AccountUsageLimit) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *AccountUsageLimit) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AccountUsageLimit) GetBlockedMembers() []string {
+	if x != nil {
+		return x.BlockedMembers
+	}
+	return nil
+}
+
 // SecretStatus is a fleet-level report on one revocation. It names no account: the control plane matches it against
 // what it delivered to this fleet.
 type SecretStatus struct {
@@ -1267,7 +1723,7 @@ type SecretStatus struct {
 
 func (x *SecretStatus) Reset() {
 	*x = SecretStatus{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1279,7 +1735,7 @@ func (x *SecretStatus) String() string {
 func (*SecretStatus) ProtoMessage() {}
 
 func (x *SecretStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1292,7 +1748,7 @@ func (x *SecretStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretStatus.ProtoReflect.Descriptor instead.
 func (*SecretStatus) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SecretStatus) GetEnvironment() string {
@@ -1336,7 +1792,7 @@ type ReportSecretsRequest struct {
 
 func (x *ReportSecretsRequest) Reset() {
 	*x = ReportSecretsRequest{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +1804,7 @@ func (x *ReportSecretsRequest) String() string {
 func (*ReportSecretsRequest) ProtoMessage() {}
 
 func (x *ReportSecretsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +1817,7 @@ func (x *ReportSecretsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSecretsRequest.ProtoReflect.Descriptor instead.
 func (*ReportSecretsRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ReportSecretsRequest) GetReports() []*SecretStatus {
@@ -1394,7 +1850,7 @@ type ReportSecretsResponse struct {
 
 func (x *ReportSecretsResponse) Reset() {
 	*x = ReportSecretsResponse{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1862,7 @@ func (x *ReportSecretsResponse) String() string {
 func (*ReportSecretsResponse) ProtoMessage() {}
 
 func (x *ReportSecretsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1875,7 @@ func (x *ReportSecretsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSecretsResponse.ProtoReflect.Descriptor instead.
 func (*ReportSecretsResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ReportSecretsResponse) GetAckedSeq() int64 {
@@ -1439,7 +1895,7 @@ type WatchRequest struct {
 
 func (x *WatchRequest) Reset() {
 	*x = WatchRequest{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1451,7 +1907,7 @@ func (x *WatchRequest) String() string {
 func (*WatchRequest) ProtoMessage() {}
 
 func (x *WatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1464,7 +1920,7 @@ func (x *WatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
 func (*WatchRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WatchRequest) GetAfter() int64 {
@@ -1485,7 +1941,7 @@ type WatchEvent struct {
 
 func (x *WatchEvent) Reset() {
 	*x = WatchEvent{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1497,7 +1953,7 @@ func (x *WatchEvent) String() string {
 func (*WatchEvent) ProtoMessage() {}
 
 func (x *WatchEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1510,7 +1966,7 @@ func (x *WatchEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEvent.ProtoReflect.Descriptor instead.
 func (*WatchEvent) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchEvent) GetRevision() int64 {
@@ -1543,7 +1999,7 @@ type ObserveRequest struct {
 
 func (x *ObserveRequest) Reset() {
 	*x = ObserveRequest{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1555,7 +2011,7 @@ func (x *ObserveRequest) String() string {
 func (*ObserveRequest) ProtoMessage() {}
 
 func (x *ObserveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1568,7 +2024,7 @@ func (x *ObserveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveRequest.ProtoReflect.Descriptor instead.
 func (*ObserveRequest) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ObserveRequest) GetMessage() isObserveRequest_Message {
@@ -1669,7 +2125,7 @@ type ObserveHello struct {
 
 func (x *ObserveHello) Reset() {
 	*x = ObserveHello{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[21]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1681,7 +2137,7 @@ func (x *ObserveHello) String() string {
 func (*ObserveHello) ProtoMessage() {}
 
 func (x *ObserveHello) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[21]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1694,7 +2150,7 @@ func (x *ObserveHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveHello.ProtoReflect.Descriptor instead.
 func (*ObserveHello) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ObserveHello) GetEpoch() string {
@@ -1722,7 +2178,7 @@ type ObserveState struct {
 
 func (x *ObserveState) Reset() {
 	*x = ObserveState{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[22]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +2190,7 @@ func (x *ObserveState) String() string {
 func (*ObserveState) ProtoMessage() {}
 
 func (x *ObserveState) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[22]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +2203,7 @@ func (x *ObserveState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveState.ProtoReflect.Descriptor instead.
 func (*ObserveState) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ObserveState) GetSeq() int64 {
@@ -1774,7 +2230,7 @@ type ObserveUpsert struct {
 
 func (x *ObserveUpsert) Reset() {
 	*x = ObserveUpsert{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[23]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +2242,7 @@ func (x *ObserveUpsert) String() string {
 func (*ObserveUpsert) ProtoMessage() {}
 
 func (x *ObserveUpsert) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[23]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +2255,7 @@ func (x *ObserveUpsert) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveUpsert.ProtoReflect.Descriptor instead.
 func (*ObserveUpsert) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ObserveUpsert) GetSeq() int64 {
@@ -1827,7 +2283,7 @@ type ObserveDelete struct {
 
 func (x *ObserveDelete) Reset() {
 	*x = ObserveDelete{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[24]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1839,7 +2295,7 @@ func (x *ObserveDelete) String() string {
 func (*ObserveDelete) ProtoMessage() {}
 
 func (x *ObserveDelete) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[24]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1852,7 +2308,7 @@ func (x *ObserveDelete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveDelete.ProtoReflect.Descriptor instead.
 func (*ObserveDelete) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ObserveDelete) GetSeq() int64 {
@@ -1884,7 +2340,7 @@ type ObserveHeartbeat struct {
 
 func (x *ObserveHeartbeat) Reset() {
 	*x = ObserveHeartbeat{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[25]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1896,7 +2352,7 @@ func (x *ObserveHeartbeat) String() string {
 func (*ObserveHeartbeat) ProtoMessage() {}
 
 func (x *ObserveHeartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[25]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1909,7 +2365,7 @@ func (x *ObserveHeartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveHeartbeat.ProtoReflect.Descriptor instead.
 func (*ObserveHeartbeat) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{25}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{31}
 }
 
 // ObservedObject is the observed state of one thing. Kind "release": name is
@@ -1935,7 +2391,7 @@ type ObservedObject struct {
 
 func (x *ObservedObject) Reset() {
 	*x = ObservedObject{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[26]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1947,7 +2403,7 @@ func (x *ObservedObject) String() string {
 func (*ObservedObject) ProtoMessage() {}
 
 func (x *ObservedObject) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[26]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1960,7 +2416,7 @@ func (x *ObservedObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedObject.ProtoReflect.Descriptor instead.
 func (*ObservedObject) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{26}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ObservedObject) GetKind() string {
@@ -2043,7 +2499,7 @@ type ObserveResponse struct {
 
 func (x *ObserveResponse) Reset() {
 	*x = ObserveResponse{}
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[27]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2055,7 +2511,7 @@ func (x *ObserveResponse) String() string {
 func (*ObserveResponse) ProtoMessage() {}
 
 func (x *ObserveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[27]
+	mi := &file_robotelos_fleet_v1_fleet_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2068,7 +2524,7 @@ func (x *ObserveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveResponse.ProtoReflect.Descriptor instead.
 func (*ObserveResponse) Descriptor() ([]byte, []int) {
-	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{27}
+	return file_robotelos_fleet_v1_fleet_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ObserveResponse) GetAckedSeq() int64 {
@@ -2189,7 +2645,47 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x03R\x03seq\"2\n" +
 	"\x13ReportPoolsResponse\x12\x1b\n" +
-	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\xaf\x01\n" +
+	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq\"\xd6\x04\n" +
+	"\bUsageRow\x12\x1d\n" +
+	"\n" +
+	"source_key\x18\x01 \x01(\tR\tsourceKey\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1f\n" +
+	"\voccurred_at\x18\x03 \x01(\tR\n" +
+	"occurredAt\x12'\n" +
+	"\x0fconversation_id\x18\x04 \x01(\tR\x0econversationId\x12\x17\n" +
+	"\aturn_id\x18\x05 \x01(\tR\x06turnId\x12\x18\n" +
+	"\aattempt\x18\x06 \x01(\x05R\aattempt\x12\x19\n" +
+	"\bagent_id\x18\a \x01(\tR\aagentId\x12\x1b\n" +
+	"\tmember_id\x18\b \x01(\tR\bmemberId\x12\x1a\n" +
+	"\bprovider\x18\t \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\n" +
+	" \x01(\tR\x05model\x12!\n" +
+	"\finput_tokens\x18\v \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\f \x01(\x03R\foutputTokens\x12.\n" +
+	"\x13cached_input_tokens\x18\r \x01(\x03R\x11cachedInputTokens\x12)\n" +
+	"\x10reasoning_tokens\x18\x0e \x01(\x03R\x0freasoningTokens\x12#\n" +
+	"\rtraffic_class\x18\x0f \x01(\tR\ftrafficClass\x12\x16\n" +
+	"\x06status\x18\x10 \x01(\tR\x06status\x12 \n" +
+	"\venvironment\x18\x11 \x01(\tR\venvironment\x12#\n" +
+	"\rvoice_seconds\x18\x12 \x01(\x03R\fvoiceSeconds\"n\n" +
+	"\x12ReportUsageRequest\x120\n" +
+	"\x04rows\x18\x01 \x03(\v2\x1c.robotelos.fleet.v1.UsageRowR\x04rows\x12\x14\n" +
+	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +
+	"\x03seq\x18\x03 \x01(\x03R\x03seq\"M\n" +
+	"\x13ReportUsageResponse\x12\x1c\n" +
+	"\tcommitted\x18\x01 \x03(\tR\tcommitted\x12\x18\n" +
+	"\arefused\x18\x02 \x03(\tR\arefused\"\x17\n" +
+	"\x15GetUsageLimitsRequest\"m\n" +
+	"\vUsageLimits\x12\x1f\n" +
+	"\vcomputed_at\x18\x01 \x01(\tR\n" +
+	"computedAt\x12=\n" +
+	"\x06limits\x18\x02 \x03(\v2%.robotelos.fleet.v1.AccountUsageLimitR\x06limits\"s\n" +
+	"\x11AccountUsageLimit\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12'\n" +
+	"\x0fblocked_members\x18\x03 \x03(\tR\x0eblockedMembers\"\xaf\x01\n" +
 	"\fSecretStatus\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x1d\n" +
 	"\n" +
@@ -2249,12 +2745,14 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x15SecretRevocationState\x12'\n" +
 	"#SECRET_REVOCATION_STATE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fSECRET_REVOCATION_STATE_APPLIED\x10\x01\x12&\n" +
-	"\"SECRET_REVOCATION_STATE_UNRESOLVED\x10\x022\x85\x05\n" +
+	"\"SECRET_REVOCATION_STATE_UNRESOLVED\x10\x022\xff\x06\n" +
 	"\tFleetSync\x12\x85\x01\n" +
 	"\fWaitRevision\x12'.robotelos.fleet.v1.WaitRevisionRequest\x1a(.robotelos.fleet.v1.WaitRevisionResponse\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/fleet/revision:wait\x12o\n" +
 	"\vGetSnapshot\x12&.robotelos.fleet.v1.GetSnapshotRequest\x1a\x1c.robotelos.fleet.v1.Snapshot\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/fleet/snapshot\x12~\n" +
 	"\fReportStatus\x12'.robotelos.fleet.v1.ReportStatusRequest\x1a(.robotelos.fleet.v1.ReportStatusResponse\"\x1b\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/fleet/status\x12z\n" +
-	"\vReportPools\x12&.robotelos.fleet.v1.ReportPoolsRequest\x1a'.robotelos.fleet.v1.ReportPoolsResponse\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/fleet/pools\x12\x82\x01\n" +
+	"\vReportPools\x12&.robotelos.fleet.v1.ReportPoolsRequest\x1a'.robotelos.fleet.v1.ReportPoolsResponse\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/fleet/pools\x12z\n" +
+	"\vReportUsage\x12&.robotelos.fleet.v1.ReportUsageRequest\x1a'.robotelos.fleet.v1.ReportUsageResponse\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/fleet/usage\x12|\n" +
+	"\x0eGetUsageLimits\x12).robotelos.fleet.v1.GetUsageLimitsRequest\x1a\x1f.robotelos.fleet.v1.UsageLimits\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/fleet/usage-limits\x12\x82\x01\n" +
 	"\rReportSecrets\x12(.robotelos.fleet.v1.ReportSecretsRequest\x1a).robotelos.fleet.v1.ReportSecretsResponse\"\x1c\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/fleet/secrets2r\n" +
 	"\n" +
 	"FleetWatch\x12d\n" +
@@ -2275,7 +2773,7 @@ func file_robotelos_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 }
 
 var file_robotelos_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_robotelos_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_robotelos_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_robotelos_fleet_v1_fleet_proto_goTypes = []any{
 	(SecretRevocationState)(0),    // 0: robotelos.fleet.v1.SecretRevocationState
 	(*WaitRevisionRequest)(nil),   // 1: robotelos.fleet.v1.WaitRevisionRequest
@@ -2293,19 +2791,25 @@ var file_robotelos_fleet_v1_fleet_proto_goTypes = []any{
 	(*PoolStatus)(nil),            // 13: robotelos.fleet.v1.PoolStatus
 	(*ReportPoolsRequest)(nil),    // 14: robotelos.fleet.v1.ReportPoolsRequest
 	(*ReportPoolsResponse)(nil),   // 15: robotelos.fleet.v1.ReportPoolsResponse
-	(*SecretStatus)(nil),          // 16: robotelos.fleet.v1.SecretStatus
-	(*ReportSecretsRequest)(nil),  // 17: robotelos.fleet.v1.ReportSecretsRequest
-	(*ReportSecretsResponse)(nil), // 18: robotelos.fleet.v1.ReportSecretsResponse
-	(*WatchRequest)(nil),          // 19: robotelos.fleet.v1.WatchRequest
-	(*WatchEvent)(nil),            // 20: robotelos.fleet.v1.WatchEvent
-	(*ObserveRequest)(nil),        // 21: robotelos.fleet.v1.ObserveRequest
-	(*ObserveHello)(nil),          // 22: robotelos.fleet.v1.ObserveHello
-	(*ObserveState)(nil),          // 23: robotelos.fleet.v1.ObserveState
-	(*ObserveUpsert)(nil),         // 24: robotelos.fleet.v1.ObserveUpsert
-	(*ObserveDelete)(nil),         // 25: robotelos.fleet.v1.ObserveDelete
-	(*ObserveHeartbeat)(nil),      // 26: robotelos.fleet.v1.ObserveHeartbeat
-	(*ObservedObject)(nil),        // 27: robotelos.fleet.v1.ObservedObject
-	(*ObserveResponse)(nil),       // 28: robotelos.fleet.v1.ObserveResponse
+	(*UsageRow)(nil),              // 16: robotelos.fleet.v1.UsageRow
+	(*ReportUsageRequest)(nil),    // 17: robotelos.fleet.v1.ReportUsageRequest
+	(*ReportUsageResponse)(nil),   // 18: robotelos.fleet.v1.ReportUsageResponse
+	(*GetUsageLimitsRequest)(nil), // 19: robotelos.fleet.v1.GetUsageLimitsRequest
+	(*UsageLimits)(nil),           // 20: robotelos.fleet.v1.UsageLimits
+	(*AccountUsageLimit)(nil),     // 21: robotelos.fleet.v1.AccountUsageLimit
+	(*SecretStatus)(nil),          // 22: robotelos.fleet.v1.SecretStatus
+	(*ReportSecretsRequest)(nil),  // 23: robotelos.fleet.v1.ReportSecretsRequest
+	(*ReportSecretsResponse)(nil), // 24: robotelos.fleet.v1.ReportSecretsResponse
+	(*WatchRequest)(nil),          // 25: robotelos.fleet.v1.WatchRequest
+	(*WatchEvent)(nil),            // 26: robotelos.fleet.v1.WatchEvent
+	(*ObserveRequest)(nil),        // 27: robotelos.fleet.v1.ObserveRequest
+	(*ObserveHello)(nil),          // 28: robotelos.fleet.v1.ObserveHello
+	(*ObserveState)(nil),          // 29: robotelos.fleet.v1.ObserveState
+	(*ObserveUpsert)(nil),         // 30: robotelos.fleet.v1.ObserveUpsert
+	(*ObserveDelete)(nil),         // 31: robotelos.fleet.v1.ObserveDelete
+	(*ObserveHeartbeat)(nil),      // 32: robotelos.fleet.v1.ObserveHeartbeat
+	(*ObservedObject)(nil),        // 33: robotelos.fleet.v1.ObservedObject
+	(*ObserveResponse)(nil),       // 34: robotelos.fleet.v1.ObserveResponse
 }
 var file_robotelos_fleet_v1_fleet_proto_depIdxs = []int32{
 	6,  // 0: robotelos.fleet.v1.Item.candidate:type_name -> robotelos.fleet.v1.Candidate
@@ -2316,34 +2820,40 @@ var file_robotelos_fleet_v1_fleet_proto_depIdxs = []int32{
 	9,  // 5: robotelos.fleet.v1.Snapshot.secret_revocations:type_name -> robotelos.fleet.v1.SecretRevocation
 	10, // 6: robotelos.fleet.v1.ReportStatusRequest.reports:type_name -> robotelos.fleet.v1.StatusReport
 	13, // 7: robotelos.fleet.v1.ReportPoolsRequest.reports:type_name -> robotelos.fleet.v1.PoolStatus
-	0,  // 8: robotelos.fleet.v1.SecretStatus.state:type_name -> robotelos.fleet.v1.SecretRevocationState
-	16, // 9: robotelos.fleet.v1.ReportSecretsRequest.reports:type_name -> robotelos.fleet.v1.SecretStatus
-	22, // 10: robotelos.fleet.v1.ObserveRequest.hello:type_name -> robotelos.fleet.v1.ObserveHello
-	23, // 11: robotelos.fleet.v1.ObserveRequest.state_of_world:type_name -> robotelos.fleet.v1.ObserveState
-	24, // 12: robotelos.fleet.v1.ObserveRequest.upsert:type_name -> robotelos.fleet.v1.ObserveUpsert
-	25, // 13: robotelos.fleet.v1.ObserveRequest.delete:type_name -> robotelos.fleet.v1.ObserveDelete
-	26, // 14: robotelos.fleet.v1.ObserveRequest.heartbeat:type_name -> robotelos.fleet.v1.ObserveHeartbeat
-	27, // 15: robotelos.fleet.v1.ObserveState.objects:type_name -> robotelos.fleet.v1.ObservedObject
-	27, // 16: robotelos.fleet.v1.ObserveUpsert.object:type_name -> robotelos.fleet.v1.ObservedObject
-	1,  // 17: robotelos.fleet.v1.FleetSync.WaitRevision:input_type -> robotelos.fleet.v1.WaitRevisionRequest
-	3,  // 18: robotelos.fleet.v1.FleetSync.GetSnapshot:input_type -> robotelos.fleet.v1.GetSnapshotRequest
-	11, // 19: robotelos.fleet.v1.FleetSync.ReportStatus:input_type -> robotelos.fleet.v1.ReportStatusRequest
-	14, // 20: robotelos.fleet.v1.FleetSync.ReportPools:input_type -> robotelos.fleet.v1.ReportPoolsRequest
-	17, // 21: robotelos.fleet.v1.FleetSync.ReportSecrets:input_type -> robotelos.fleet.v1.ReportSecretsRequest
-	19, // 22: robotelos.fleet.v1.FleetWatch.Watch:input_type -> robotelos.fleet.v1.WatchRequest
-	21, // 23: robotelos.fleet.v1.FleetObserve.Observe:input_type -> robotelos.fleet.v1.ObserveRequest
-	2,  // 24: robotelos.fleet.v1.FleetSync.WaitRevision:output_type -> robotelos.fleet.v1.WaitRevisionResponse
-	8,  // 25: robotelos.fleet.v1.FleetSync.GetSnapshot:output_type -> robotelos.fleet.v1.Snapshot
-	12, // 26: robotelos.fleet.v1.FleetSync.ReportStatus:output_type -> robotelos.fleet.v1.ReportStatusResponse
-	15, // 27: robotelos.fleet.v1.FleetSync.ReportPools:output_type -> robotelos.fleet.v1.ReportPoolsResponse
-	18, // 28: robotelos.fleet.v1.FleetSync.ReportSecrets:output_type -> robotelos.fleet.v1.ReportSecretsResponse
-	20, // 29: robotelos.fleet.v1.FleetWatch.Watch:output_type -> robotelos.fleet.v1.WatchEvent
-	28, // 30: robotelos.fleet.v1.FleetObserve.Observe:output_type -> robotelos.fleet.v1.ObserveResponse
-	24, // [24:31] is the sub-list for method output_type
-	17, // [17:24] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	16, // 8: robotelos.fleet.v1.ReportUsageRequest.rows:type_name -> robotelos.fleet.v1.UsageRow
+	21, // 9: robotelos.fleet.v1.UsageLimits.limits:type_name -> robotelos.fleet.v1.AccountUsageLimit
+	0,  // 10: robotelos.fleet.v1.SecretStatus.state:type_name -> robotelos.fleet.v1.SecretRevocationState
+	22, // 11: robotelos.fleet.v1.ReportSecretsRequest.reports:type_name -> robotelos.fleet.v1.SecretStatus
+	28, // 12: robotelos.fleet.v1.ObserveRequest.hello:type_name -> robotelos.fleet.v1.ObserveHello
+	29, // 13: robotelos.fleet.v1.ObserveRequest.state_of_world:type_name -> robotelos.fleet.v1.ObserveState
+	30, // 14: robotelos.fleet.v1.ObserveRequest.upsert:type_name -> robotelos.fleet.v1.ObserveUpsert
+	31, // 15: robotelos.fleet.v1.ObserveRequest.delete:type_name -> robotelos.fleet.v1.ObserveDelete
+	32, // 16: robotelos.fleet.v1.ObserveRequest.heartbeat:type_name -> robotelos.fleet.v1.ObserveHeartbeat
+	33, // 17: robotelos.fleet.v1.ObserveState.objects:type_name -> robotelos.fleet.v1.ObservedObject
+	33, // 18: robotelos.fleet.v1.ObserveUpsert.object:type_name -> robotelos.fleet.v1.ObservedObject
+	1,  // 19: robotelos.fleet.v1.FleetSync.WaitRevision:input_type -> robotelos.fleet.v1.WaitRevisionRequest
+	3,  // 20: robotelos.fleet.v1.FleetSync.GetSnapshot:input_type -> robotelos.fleet.v1.GetSnapshotRequest
+	11, // 21: robotelos.fleet.v1.FleetSync.ReportStatus:input_type -> robotelos.fleet.v1.ReportStatusRequest
+	14, // 22: robotelos.fleet.v1.FleetSync.ReportPools:input_type -> robotelos.fleet.v1.ReportPoolsRequest
+	17, // 23: robotelos.fleet.v1.FleetSync.ReportUsage:input_type -> robotelos.fleet.v1.ReportUsageRequest
+	19, // 24: robotelos.fleet.v1.FleetSync.GetUsageLimits:input_type -> robotelos.fleet.v1.GetUsageLimitsRequest
+	23, // 25: robotelos.fleet.v1.FleetSync.ReportSecrets:input_type -> robotelos.fleet.v1.ReportSecretsRequest
+	25, // 26: robotelos.fleet.v1.FleetWatch.Watch:input_type -> robotelos.fleet.v1.WatchRequest
+	27, // 27: robotelos.fleet.v1.FleetObserve.Observe:input_type -> robotelos.fleet.v1.ObserveRequest
+	2,  // 28: robotelos.fleet.v1.FleetSync.WaitRevision:output_type -> robotelos.fleet.v1.WaitRevisionResponse
+	8,  // 29: robotelos.fleet.v1.FleetSync.GetSnapshot:output_type -> robotelos.fleet.v1.Snapshot
+	12, // 30: robotelos.fleet.v1.FleetSync.ReportStatus:output_type -> robotelos.fleet.v1.ReportStatusResponse
+	15, // 31: robotelos.fleet.v1.FleetSync.ReportPools:output_type -> robotelos.fleet.v1.ReportPoolsResponse
+	18, // 32: robotelos.fleet.v1.FleetSync.ReportUsage:output_type -> robotelos.fleet.v1.ReportUsageResponse
+	20, // 33: robotelos.fleet.v1.FleetSync.GetUsageLimits:output_type -> robotelos.fleet.v1.UsageLimits
+	24, // 34: robotelos.fleet.v1.FleetSync.ReportSecrets:output_type -> robotelos.fleet.v1.ReportSecretsResponse
+	26, // 35: robotelos.fleet.v1.FleetWatch.Watch:output_type -> robotelos.fleet.v1.WatchEvent
+	34, // 36: robotelos.fleet.v1.FleetObserve.Observe:output_type -> robotelos.fleet.v1.ObserveResponse
+	28, // [28:37] is the sub-list for method output_type
+	19, // [19:28] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_robotelos_fleet_v1_fleet_proto_init() }
@@ -2351,7 +2861,7 @@ func file_robotelos_fleet_v1_fleet_proto_init() {
 	if File_robotelos_fleet_v1_fleet_proto != nil {
 		return
 	}
-	file_robotelos_fleet_v1_fleet_proto_msgTypes[20].OneofWrappers = []any{
+	file_robotelos_fleet_v1_fleet_proto_msgTypes[26].OneofWrappers = []any{
 		(*ObserveRequest_Hello)(nil),
 		(*ObserveRequest_StateOfWorld)(nil),
 		(*ObserveRequest_Upsert)(nil),
@@ -2364,7 +2874,7 @@ func file_robotelos_fleet_v1_fleet_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_robotelos_fleet_v1_fleet_proto_rawDesc), len(file_robotelos_fleet_v1_fleet_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   28,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

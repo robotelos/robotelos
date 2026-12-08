@@ -3,7 +3,7 @@
 
 // Package authoring is the list of the Control API services through which people author the resources an agent is
 // built from: models, prompts, skills, MCP servers and the agents themselves (their draft, versions and record), and the
-// platform voice catalog they pick voices from. A
+// platform voice catalog they pick voices from, and the usage of an account and its allowance. A
 // service on this list must be reachable from every surface, so the MCP adapter and the CLI each carry a table with one
 // entry per RPC of every service here, and a test of each fails when an RPC has no tool or no command. A service that
 // is added to the server without being added here fails the test of the platform API.
@@ -27,6 +27,10 @@ func Services() []protoreflect.ServiceDescriptor {
 		controlplanev1.File_robotelos_controlplane_v1_test_fixtures_proto.Services().ByName("MockUsers"),
 		controlplanev1.File_robotelos_controlplane_v1_channels_proto.Services().ByName("Channels"),
 		controlplanev1.File_robotelos_controlplane_v1_voice_catalog_proto.Services().ByName("VoiceCatalog"),
+		controlplanev1.File_robotelos_controlplane_v1_usage_proto.Services().ByName("Usage"),
+		controlplanev1.File_robotelos_controlplane_v1_usage_proto.Services().ByName("UsageAdmin"),
+		controlplanev1.File_robotelos_controlplane_v1_plans_proto.Services().ByName("PlanAdmin"),
+		controlplanev1.File_robotelos_controlplane_v1_billing_proto.Services().ByName("Billing"),
 	}
 }
 

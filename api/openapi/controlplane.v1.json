@@ -14,6 +14,14 @@
       "description": "PlatformAdmin answers what the platform administration area needs to know about the caller. The admin APIs refuse\na caller who is not a platform administrator themselves; this call only lets the UI hide what the caller cannot use."
     },
     {
+      "name": "PlanAdmin",
+      "description": "PlanAdmin manages the plan catalog (ADR 0041, slice S2). Only a platform administrator may call it; everyone else is\nrefused. A plan is versioned: a draft is edited, a published version is never edited, and a change to a published plan\nis a new draft version. The catalog lives in the metering service; when it cannot be reached a call fails with UNAVAILABLE."
+    },
+    {
+      "name": "Billing",
+      "description": "Billing lets an account see its plan and move between plans (ADR 0041). Reading needs billing.read (owners and maintainers);\nsubscribing, changing and cancelling need billing.manage (owners). The plans come from the platform's catalog and the\nsubscription from the metering service. When the metering service cannot be reached a call fails with UNAVAILABLE."
+    },
+    {
       "name": "Channels",
       "description": "Channels keeps the workspace channels of an account: the modality and connector keys (app, web,\nphone, ivr, ...) that skills and conversations name. The list is a catalog; skill and prompt\nversions keep their own channels and are not checked against it."
     },
@@ -76,6 +84,14 @@
     {
       "name": "MockUsers",
       "description": "MockUsers stores account-owned synthetic identities for test runs."
+    },
+    {
+      "name": "Usage",
+      "description": "Usage tells an account what it has used of its allowance (ADR 0041). It needs the usage.read permission, which owners and\nmaintainers have. The figures come from the metering service and reflect the calls it has processed, not the last seconds."
+    },
+    {
+      "name": "UsageAdmin",
+      "description": "UsageAdmin sets the allowance of an account. Only a platform administrator may call it; everyone else is refused."
     },
     {
       "name": "VoiceCatalog",
@@ -1652,6 +1668,292 @@
         ],
         "tags": [
           "Audit"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/focus": {
+      "get": {
+        "summary": "ExportFocus returns the cost file of one billing month in the FOCUS 1.4 format (CSV): one row per line of every billed invoice\nwhose period starts in the month. The preview, drafts and void invoices are not in it. A month without invoices gives the\nheader only. It needs billing.read. INVALID_ARGUMENT for a period that is not YYYY-MM; FAILED_PRECONDITION when no billing app\nis configured in the metering service.",
+        "operationId": "Billing_ExportFocus",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ExportFocusResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "description": "period is the billing month, written YYYY-MM.",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/invoices": {
+      "get": {
+        "summary": "ListInvoices returns the bill preview (the invoice that collects the current period, status \"gathering\", preview true) first and\nthen the past invoices, newest first, at most 24 in all. It needs billing.read. An account with no invoice gets an empty list.\nFAILED_PRECONDITION when no billing app is configured in the metering service.",
+        "operationId": "Billing_ListInvoices",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ListInvoicesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/plan": {
+      "get": {
+        "summary": "GetPlanPage returns the account's subscription, a change scheduled for the end of the period, and every plan the account\ncould be on, each with what moving to it changes in fee and credits. A plan in another currency, the current plan and any\nplan while a change is scheduled are listed as not selectable, with the reason.",
+        "operationId": "Billing_GetPlanPage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1PlanPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription": {
+      "post": {
+        "summary": "Subscribe puts an account without a plan on an active plan version. The allowance an administrator set outside a plan is\nreplaced by the plan's credits. FAILED_PRECONDITION when the account already has a plan or the version is not active.",
+        "operationId": "Billing_Subscribe",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingSubscribeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription/cancel": {
+      "post": {
+        "summary": "CancelSubscription ends the plan now or at the end of the period. FAILED_PRECONDITION while a change is scheduled.",
+        "operationId": "Billing_CancelSubscription",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCancelSubscriptionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/billing/subscription/change": {
+      "post": {
+        "summary": "ChangePlan moves the account to another active plan version of the same currency, now or at the end of the period. The\nrequest names the subscription the caller saw (based_on_subscription_id); ABORTED when it moved.",
+        "operationId": "Billing_ChangePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Subscription"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingChangePlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Billing"
         ]
       }
     },
@@ -5920,6 +6222,195 @@
         ]
       }
     },
+    "/api/v1/accounts/{accountId}/usage": {
+      "get": {
+        "summary": "GetUsage returns the credits the account has used in the current period, what is left of the allowance and whether the\nallowance is suspended. An account with no allowance set has Unlimited true. While the account is being set up in the\nmetering service, Provisioning is true and the figures are zero. When the metering service cannot be reached the call\nfails with UNAVAILABLE; it never returns a stale figure.",
+        "operationId": "Usage_GetUsage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1UsageReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/usage/member-budgets": {
+      "get": {
+        "summary": "ListMemberBudgets returns the budgets of the members of a workspace for members, with what each member has used this period\nin every traffic class. A workspace for customers has none: the list is empty. Needs usage.read.",
+        "operationId": "Usage_ListMemberBudgets",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ListMemberBudgetsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/api/v1/accounts/{accountId}/usage/member-budgets/{member}": {
+      "delete": {
+        "summary": "ClearMemberBudget removes a member's budget; clearing one that is not there succeeds. Needs usage.manage (owners).",
+        "operationId": "Usage_ClearMemberBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "Usage"
+        ]
+      },
+      "put": {
+        "summary": "SetMemberBudget sets the credits a member may use per period. The first call (based_on_version 0) creates the budget; later\ncalls name the version they read and fail with ABORTED when it moved. Zero is a budget of zero, not the absence of one. A\nworkspace for customers refuses it (FAILED_PRECONDITION). Needs usage.manage (owners).",
+        "operationId": "Usage_SetMemberBudget",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1MemberBudget"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageSetMemberBudgetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
     "/api/v1/accounts/{accountId}/voice-catalog/selectable": {
       "get": {
         "operationId": "VoiceCatalog_ListSelectableVoices",
@@ -6279,6 +6770,147 @@
         ]
       }
     },
+    "/api/v1/admin/accounts/{accountId}/usage-allowance": {
+      "get": {
+        "summary": "GetUsageAllowance returns the allowance of an account, or NOT_FOUND when none is set.",
+        "operationId": "UsageAdmin_GetUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1UsageAllowance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "tags": [
+          "UsageAdmin"
+        ]
+      },
+      "put": {
+        "summary": "SetUsageAllowance sets the credits per month. The first call (based_on_version 0) creates the allowance; later calls name\nthe version they read and fail with ABORTED when it moved. An increase grants the difference; a decrease voids the grants and\ngrants the new amount, so the balance is the new amount less what the period has used. Repeating a call whose outcome was unknown\nissues no second grant. Zero credits is an allowance of zero, not the absence of one.",
+        "operationId": "UsageAdmin_SetUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1UsageAllowance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageAdminSetUsageAllowanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "UsageAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{accountId}/usage-allowance/suspension": {
+      "put": {
+        "summary": "SuspendUsageAllowance suspends the allowance with a reason, or lifts the suspension. A suspension is a state of its own and\nis not exhaustion.",
+        "operationId": "UsageAdmin_SuspendUsageAllowance",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1UsageAllowance"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageAdminSuspendUsageAllowanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "UsageAdmin"
+        ]
+      }
+    },
     "/api/v1/admin/dashboard": {
       "get": {
         "summary": "GetAdminDashboard returns the account counts of the administration home to a platform administrator, and refuses\neveryone else.",
@@ -6432,6 +7064,328 @@
         },
         "tags": [
           "PlatformAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans": {
+      "get": {
+        "summary": "ListPlans returns every version of every plan, archived ones included.",
+        "operationId": "PlanAdmin_ListPlans",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1ListPlansResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      },
+      "post": {
+        "summary": "CreatePlan creates version 1 of a new plan as a draft. There is no default currency.",
+        "operationId": "PlanAdmin_CreatePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/v1CreatePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}": {
+      "get": {
+        "summary": "GetPlan returns one version, or the latest when version is 0 or left out.",
+        "operationId": "PlanAdmin_GetPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "tags": [
+          "PlanAdmin"
+        ]
+      },
+      "put": {
+        "summary": "UpdatePlan changes the draft of a plan. based_on_version is the version last read; a moved version fails with ABORTED\nand a published version with FAILED_PRECONDITION. The currency cannot change.",
+        "operationId": "PlanAdmin_UpdatePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAdminUpdatePlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/archive": {
+      "post": {
+        "summary": "ArchivePlan stops new subscriptions to a published version. Existing subscriptions are not changed.",
+        "operationId": "PlanAdmin_ArchivePlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAdminArchivePlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/publish": {
+      "post": {
+        "summary": "PublishPlan makes a draft the version accounts subscribe to; the version it follows is archived.",
+        "operationId": "PlanAdmin_PublishPlan",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAdminPublishPlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "PlanAdmin"
+        ]
+      }
+    },
+    "/api/v1/admin/plans/{key}/versions": {
+      "post": {
+        "summary": "CreatePlanVersion creates the next draft from the latest version. It fails with FAILED_PRECONDITION while a draft is open.",
+        "operationId": "PlanAdmin_CreatePlanVersion",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/v1Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/rpcStatus"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAdminCreatePlanVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "tags": [
+          "PlanAdmin"
         ]
       }
     },
@@ -7418,6 +8372,47 @@
           }
         }
       },
+      "BillingCancelSubscriptionBody": {
+        "type": "object",
+        "properties": {
+          "timing": {
+            "$ref": "#/components/schemas/v1ChangeTiming"
+          },
+          "basedOnSubscriptionId": {
+            "type": "string"
+          }
+        }
+      },
+      "BillingChangePlanBody": {
+        "type": "object",
+        "properties": {
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/v1ChangeTiming"
+          },
+          "basedOnSubscriptionId": {
+            "type": "string"
+          }
+        }
+      },
+      "BillingSubscribeBody": {
+        "type": "object",
+        "properties": {
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChannelsCreateChannelBody": {
         "type": "object",
         "properties": {
@@ -7685,6 +8680,40 @@
           }
         }
       },
+      "PlanAdminArchivePlanBody": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PlanAdminCreatePlanVersionBody": {
+        "type": "object"
+      },
+      "PlanAdminPublishPlanBody": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PlanAdminUpdatePlanBody": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/v1Plan"
+          },
+          "basedOnVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "based_on_version is the version of the draft last read."
+          }
+        }
+      },
       "PlatformAdminCreatePlatformAccountInvitationBody": {
         "type": "object",
         "properties": {
@@ -7803,6 +8832,46 @@
           }
         }
       },
+      "UsageAdminSetUsageAllowanceBody": {
+        "type": "object",
+        "properties": {
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "basedOnVersion": {
+            "type": "string",
+            "format": "int64",
+            "description": "based_on_version is 0 to create and otherwise the version last read."
+          }
+        }
+      },
+      "UsageAdminSuspendUsageAllowanceBody": {
+        "type": "object",
+        "properties": {
+          "suspended": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "reason is required to suspend and ignored when lifting."
+          }
+        }
+      },
+      "UsageSetMemberBudgetBody": {
+        "type": "object",
+        "properties": {
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "basedOnVersion": {
+            "type": "string",
+            "format": "int64",
+            "description": "based_on_version is 0 to create and otherwise the version last read."
+          }
+        }
+      },
       "protobufAny": {
         "type": "object",
         "properties": {
@@ -7858,6 +8927,17 @@
           },
           "pictureUrl": {
             "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller\ncannot use; the server still checks every call."
+          },
+          "kind": {
+            "type": "string",
+            "description": "kind is \"members\" or \"customers\" (see CreateAccountRequest). Empty on an answer that does not carry it."
           }
         }
       },
@@ -8340,6 +9420,16 @@
           }
         }
       },
+      "v1ChangeTiming": {
+        "type": "string",
+        "enum": [
+          "CHANGE_TIMING_UNSPECIFIED",
+          "CHANGE_TIMING_NOW",
+          "CHANGE_TIMING_PERIOD_END"
+        ],
+        "default": "CHANGE_TIMING_UNSPECIFIED",
+        "description": "ChangeTiming says when a plan change or a cancellation takes effect.\n\n - CHANGE_TIMING_NOW: CHANGE_TIMING_NOW applies it at once.\n - CHANGE_TIMING_PERIOD_END: CHANGE_TIMING_PERIOD_END applies it when the current billing period ends."
+      },
       "v1Channel": {
         "type": "object",
         "properties": {
@@ -8463,6 +9553,10 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "kind says who uses the workspace's agents: \"members\" (the default when empty) or \"customers\" (ADR 0041, point 8). It is\nset here and cannot change afterwards."
           }
         }
       },
@@ -8517,6 +9611,14 @@
           }
         }
       },
+      "v1CreatePlanRequest": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/v1Plan"
+          }
+        }
+      },
       "v1CreatePlatformAccountInvitationResponse": {
         "type": "object",
         "properties": {
@@ -8538,6 +9640,10 @@
           "ownerEmail": {
             "type": "string",
             "description": "owner_email is the email of an existing user, who becomes the primary owner."
+          },
+          "kind": {
+            "type": "string",
+            "description": "kind is \"members\" (the default) or \"customers\"; it cannot change after creation (ADR 0041 point 8)."
           }
         }
       },
@@ -8705,6 +9811,24 @@
           }
         }
       },
+      "v1ExportFocusResponse": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "filename is the suggested name of the file, robotelos-focus-YYYY-MM.csv."
+          },
+          "content": {
+            "type": "string",
+            "description": "content is the CSV, with a header row."
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "description": "rows is the number of charges in the file, not counting the header."
+          }
+        }
+      },
       "v1Fleet": {
         "type": "object",
         "properties": {
@@ -8847,6 +9971,69 @@
           }
         },
         "description": "FleetStatus is what the control plane knows about the connection of a fleet and what the fleet reports."
+      },
+      "v1Invoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "status is the metering service's: gathering, issued, paid, overdue, void and others."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "string",
+            "description": "total is a decimal string in the invoice's currency."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "preview is true for the invoice that is still collecting the current period: its figures are not final."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1InvoiceLine"
+            }
+          }
+        }
+      },
+      "v1InvoiceLine": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "quantity is a decimal string, for example the credits beyond the allowance."
+          },
+          "total": {
+            "type": "string"
+          },
+          "periodFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodTo": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "v1ListAccountFleetsResponse": {
         "type": "object",
@@ -9000,6 +10187,17 @@
           }
         }
       },
+      "v1ListInvoicesResponse": {
+        "type": "object",
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1Invoice"
+            }
+          }
+        }
+      },
       "v1ListMcpBindingsResponse": {
         "type": "object",
         "properties": {
@@ -9066,6 +10264,17 @@
             "type": "integer",
             "format": "int32",
             "description": "How many tools the filters match, over all pages."
+          }
+        }
+      },
+      "v1ListMemberBudgetsResponse": {
+        "type": "object",
+        "properties": {
+          "budgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1MemberBudget"
+            }
           }
         }
       },
@@ -9138,6 +10347,17 @@
           "totalSize": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "v1ListPlansResponse": {
+        "type": "object",
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1Plan"
+            }
           }
         }
       },
@@ -9662,6 +10882,39 @@
         },
         "description": "McpToolCallAttempt is one test call of a tool. A status of UNKNOWN means the outcome is not known."
       },
+      "v1MemberBudget": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string",
+            "description": "member is the user id of the member."
+          },
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string",
+            "format": "int64"
+          },
+          "usedCredits": {
+            "type": "number",
+            "format": "double",
+            "description": "used_credits is what the member used this period, in every traffic class."
+          },
+          "exhausted": {
+            "type": "boolean",
+            "description": "exhausted is true when used_credits has reached credits; a budget of zero is exhausted at once."
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "v1MockUser": {
         "type": "object",
         "properties": {
@@ -10013,6 +11266,104 @@
           }
         },
         "description": "PersonaSpeech says how a persona speaks. Every field is optional; zero means unset."
+      },
+      "v1Plan": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "key names the plan in every version; lower case letters, digits, - and _."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "description": "currency is an ISO 4217 code in capitals. It is chosen by the administrator and cannot change."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "status is draft, active, scheduled or archived. It is set by the service."
+          },
+          "baseFee": {
+            "type": "string",
+            "description": "base_fee is the price per month as a decimal string; empty or \"0\" is a plan with no fee."
+          },
+          "includedCredits": {
+            "type": "string",
+            "format": "int64",
+            "description": "included_credits is the allowance each month the plan grants."
+          },
+          "creditPrice": {
+            "type": "string",
+            "description": "credit_price is the price of one credit beyond the included ones; empty means usage beyond them is not priced."
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "v1PlanOption": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/v1Plan"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "current marks the plan version the account is on."
+          },
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "reason says why the plan is not selectable."
+          },
+          "feeDelta": {
+            "type": "string",
+            "description": "fee_delta is the plan's monthly fee minus the current one, a decimal string such as -49.9."
+          },
+          "creditsDelta": {
+            "type": "string",
+            "format": "int64"
+          }
+        }
+      },
+      "v1PlanPage": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/v1Subscription"
+          },
+          "currentPlan": {
+            "$ref": "#/components/schemas/v1Plan"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/v1Subscription"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1PlanOption"
+            }
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "can_manage is true when the caller may subscribe, change and cancel."
+          }
+        }
       },
       "v1PlatformAccount": {
         "type": "object",
@@ -10721,6 +12072,34 @@
         },
         "description": "Split is the share of conversations the candidate should serve now, and which of them."
       },
+      "v1Subscription": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planKey": {
+            "type": "string"
+          },
+          "planVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "status is active or scheduled."
+          },
+          "activeFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activeTo": {
+            "type": "string",
+            "format": "date-time",
+            "description": "active_to is set when the subscription ends at a known time, for example at the end of the period."
+          }
+        }
+      },
       "v1SyncVoiceCatalogRequest": {
         "type": "object"
       },
@@ -10755,6 +12134,140 @@
           },
           "pictureUrl": {
             "type": "string"
+          }
+        }
+      },
+      "v1UsageAllowance": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "string",
+            "format": "int64"
+          },
+          "version": {
+            "type": "string",
+            "format": "int64"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "suspendedReason": {
+            "type": "string"
+          },
+          "updateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "v1UsageBreakdownRow": {
+        "type": "object",
+        "properties": {
+          "trafficClass": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string",
+            "description": "member is the user whose call it was; empty when the call was not made on behalf of a member."
+          },
+          "credits": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "v1UsageReport": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "unlimited": {
+            "type": "boolean",
+            "description": "unlimited is true when no allowance is set: usage is shown and nothing is limited."
+          },
+          "allowanceCredits": {
+            "type": "string",
+            "format": "int64",
+            "description": "allowance_credits is the credits per month that were set; 0 when unlimited."
+          },
+          "usedCredits": {
+            "type": "number",
+            "format": "double",
+            "description": "used_credits, balance_credits and overage_credits are the metering service's figures for the current period."
+          },
+          "balanceCredits": {
+            "type": "number",
+            "format": "double"
+          },
+          "overageCredits": {
+            "type": "number",
+            "format": "double"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "suspendedReason": {
+            "type": "string"
+          },
+          "provisioning": {
+            "type": "boolean",
+            "description": "provisioning is true while the account's customer is not yet set up in the metering service."
+          },
+          "periodEnd": {
+            "type": "string",
+            "description": "period_end is when the allowance renews, as RFC 3339; empty when the metering service did not say."
+          },
+          "breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1UsageBreakdownRow"
+            },
+            "description": "breakdown is the credits used this period by traffic class and member, largest first."
+          },
+          "memberBudgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1MemberBudget"
+            },
+            "description": "member_budgets are the budgets of the workspace's members with what each has used; empty without budgets."
+          },
+          "canManageBudgets": {
+            "type": "boolean",
+            "description": "can_manage_budgets is true when the caller may set and clear member budgets (usage.manage) and the workspace is for members."
+          },
+          "byEnvironment": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1UsageSplitRow"
+            },
+            "description": "by_environment and by_fleet are the credits used this period by the environment (dev, stg, prod or unknown) and by the\nfleet the calls ran in, largest first."
+          },
+          "byFleet": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/v1UsageSplitRow"
+            }
+          },
+          "voiceMinutes": {
+            "type": "number",
+            "format": "double",
+            "description": "voice_minutes is the length of the voice calls finished this period. A voice call is not credits."
+          }
+        }
+      },
+      "v1UsageSplitRow": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

@@ -88,6 +88,14 @@ type Config struct {
 	Channels   controlplanev1.ChannelsClient
 	// Voices is optional. Without it no voice catalog tools are offered.
 	Voices controlplanev1.VoiceCatalogClient
+	// Usage is optional. Without it the get_usage tool is not offered.
+	Usage controlplanev1.UsageClient
+	// UsageAdmin is optional. Without it the allowance tools for platform administrators are not offered.
+	UsageAdmin controlplanev1.UsageAdminClient
+	// Plans is optional. Without it the plan catalog tools for platform administrators are not offered.
+	Plans controlplanev1.PlanAdminClient
+	// Billing is optional. Without it the plan page and plan change tools are not offered.
+	Billing controlplanev1.BillingClient
 	// Agents is the agents service of the Control API: the same one the pages and the CLI use.
 	Agents controlplanev1.AgentsClient
 	// Rollouts is optional. Without it no rollout tool (revoke_agent_rollout) is offered.
@@ -124,7 +132,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	publicURL := strings.TrimRight(base.String(), "/")
 
-	server := newServer(cfg.Client, cfg.Models, cfg.Prompts, cfg.Skills, cfg.McpServers, cfg.Agents, cfg.Personas, cfg.MockUsers, cfg.Channels, cfg.Voices, cfg.Rollouts, logger)
+	server := newServer(cfg.Client, cfg.Models, cfg.Prompts, cfg.Skills, cfg.McpServers, cfg.Agents, cfg.Personas, cfg.MockUsers, cfg.Channels, cfg.Voices, cfg.Rollouts, cfg.Usage, cfg.UsageAdmin, cfg.Plans, cfg.Billing, logger)
 	// Stateless: every request carries its own token, so no session can be
 	// replayed by someone else and no per-session state has to be stored.
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, Logger: logger})
@@ -169,6 +177,7 @@ type accountInput struct {
 
 type createAccountInput struct {
 	Name string `json:"name" jsonschema:"the name of the new team account"`
+	Kind string `json:"kind,omitempty" jsonschema:"who uses the workspace's agents: members (the default) or customers; it cannot change later"`
 }
 
 type updatePersonalAccountInput struct {
@@ -195,7 +204,7 @@ type tokenInput struct {
 	Token string `json:"token" jsonschema:"the invitation token from the invitation link"`
 }
 
-func newServer(client controlplanev1.AccountsClient, models controlplanev1.ModelsClient, prompts controlplanev1.PromptsClient, skills controlplanev1.SkillsClient, mcpServers controlplanev1.McpServersClient, agents controlplanev1.AgentsClient, personas controlplanev1.PersonasClient, mockUsers controlplanev1.MockUsersClient, channels controlplanev1.ChannelsClient, voices controlplanev1.VoiceCatalogClient, rollouts controlplanev1.AgentRolloutsClient, logger *slog.Logger) *mcp.Server {
+func newServer(client controlplanev1.AccountsClient, models controlplanev1.ModelsClient, prompts controlplanev1.PromptsClient, skills controlplanev1.SkillsClient, mcpServers controlplanev1.McpServersClient, agents controlplanev1.AgentsClient, personas controlplanev1.PersonasClient, mockUsers controlplanev1.MockUsersClient, channels controlplanev1.ChannelsClient, voices controlplanev1.VoiceCatalogClient, rollouts controlplanev1.AgentRolloutsClient, usage controlplanev1.UsageClient, usageAdmin controlplanev1.UsageAdminClient, plans controlplanev1.PlanAdminClient, billing controlplanev1.BillingClient, logger *slog.Logger) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "robotelos", Version: version.Get().Version}, &mcp.ServerOptions{
 		Instructions: "Robotelos account and project management. Every tool acts as the signed-in user.",
 	})
@@ -214,7 +223,7 @@ func newServer(client controlplanev1.AccountsClient, models controlplanev1.Model
 		})
 	add(server, client, logger, "create_account", "Create a team account owned by the signed-in user.", nil,
 		func(ctx context.Context, c controlplanev1.AccountsClient, in createAccountInput) (*controlplanev1.Account, error) {
-			return c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: in.Name})
+			return c.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: in.Name, Kind: in.Kind})
 		})
 	add(server, client, logger, "update_personal_account", "Update the signed-in user's personal account name and/or avatar URL.", nil,
 		func(ctx context.Context, c controlplanev1.AccountsClient, in updatePersonalAccountInput) (*controlplanev1.Account, error) {
@@ -292,6 +301,18 @@ func newServer(client controlplanev1.AccountsClient, models controlplanev1.Model
 	}
 	if rollouts != nil {
 		addRolloutTools(server, rollouts, logger)
+	}
+	if usage != nil {
+		addUsageTools(server, usage, logger)
+	}
+	if usageAdmin != nil {
+		addUsageAdminTools(server, usageAdmin, logger)
+	}
+	if plans != nil {
+		addPlanAdminTools(server, plans, logger)
+	}
+	if billing != nil {
+		addBillingTools(server, billing, logger)
 	}
 	return server
 }

@@ -397,8 +397,11 @@ func (x *ListAccountsResponse) GetAccounts() []*Account {
 }
 
 type CreateAccountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// kind says who uses the workspace's agents: "members" (the default when empty) or "customers" (ADR 0041, point 8). It is
+	// set here and cannot change afterwards.
+	Kind          string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -440,6 +443,13 @@ func (x *CreateAccountRequest) GetName() string {
 	return ""
 }
 
+func (x *CreateAccountRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
 type Account struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -448,8 +458,13 @@ type Account struct {
 	IsPersonalAccount bool                   `protobuf:"varint,4,opt,name=is_personal_account,json=isPersonalAccount,proto3" json:"is_personal_account,omitempty"`
 	AccountRole       string                 `protobuf:"bytes,5,opt,name=account_role,json=accountRole,proto3" json:"account_role,omitempty"`
 	PictureUrl        string                 `protobuf:"bytes,6,opt,name=picture_url,json=pictureUrl,proto3" json:"picture_url,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// permissions are what the caller's role may do in the account, sorted (for example usage.read). A page hides what the caller
+	// cannot use; the server still checks every call.
+	Permissions []string `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// kind is "members" or "customers" (see CreateAccountRequest). Empty on an answer that does not carry it.
+	Kind          string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Account) Reset() {
@@ -520,6 +535,20 @@ func (x *Account) GetAccountRole() string {
 func (x *Account) GetPictureUrl() string {
 	if x != nil {
 		return x.PictureUrl
+	}
+	return ""
+}
+
+func (x *Account) GetPermissions() []string {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
+}
+
+func (x *Account) GetKind() string {
+	if x != nil {
+		return x.Kind
 	}
 	return ""
 }
@@ -1404,10 +1433,11 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\x17confirm_email.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x03\x18\xc0\x02R\fconfirmEmail\"\x15\n" +
 	"\x13ListAccountsRequest\"V\n" +
 	"\x14ListAccountsResponse\x12>\n" +
-	"\baccounts\x18\x01 \x03(\v2\".robotelos.controlplane.v1.AccountR\baccounts\"o\n" +
+	"\baccounts\x18\x01 \x03(\v2\".robotelos.controlplane.v1.AccountR\baccounts\"\xa0\x01\n" +
 	"\x14CreateAccountRequest\x12W\n" +
 	"\x04name\x18\x01 \x01(\tBC\xbaH@\xba\x016\n" +
-	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\"\xb5\x01\n" +
+	"\x0ename.not_blank\x12\x11must not be blank\x1a\x11this.trim() != ''r\x05\x10\x01\x18\xff\x01R\x04name\x12/\n" +
+	"\x04kind\x18\x02 \x01(\tB\x1b\xbaH\x18r\x16R\x00R\amembersR\tcustomersR\x04kind\"\xeb\x01\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1415,7 +1445,9 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\x13is_personal_account\x18\x04 \x01(\bR\x11isPersonalAccount\x12!\n" +
 	"\faccount_role\x18\x05 \x01(\tR\vaccountRole\x12\x1f\n" +
 	"\vpicture_url\x18\x06 \x01(\tR\n" +
-	"pictureUrl\"E\n" +
+	"pictureUrl\x12 \n" +
+	"\vpermissions\x18\a \x03(\tR\vpermissions\x12\x12\n" +
+	"\x04kind\x18\b \x01(\tR\x04kind\"E\n" +
 	"\x18GetAccountMembersRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +

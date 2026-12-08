@@ -28,6 +28,7 @@ var (
 	ErrDeleteBlockedByOwnedResource  = errors.New("remove or transfer resources you still own before deleting your account")
 	ErrIdentityDeletionNotConfigured = errors.New("identity provider deletion is not configured on this server")
 	ErrInvalidPictureURL             = errors.New("picture_url must be empty or an https URL")
+	ErrInvalidKind                   = errors.New("kind must be members or customers")
 )
 
 // IdentityDeleter removes a person in the OIDC provider (for example Keycloak).
@@ -51,6 +52,36 @@ type Account struct {
 	IsPersonalAccount bool   `json:"is_personal_account"`
 	AccountRole       string `json:"account_role"`
 	PictureURL        string `json:"picture_url,omitempty"`
+	// Kind is who uses the workspace's agents: KindMembers or KindCustomers (ADR 0041, point 8). It is set when the
+	// account is created and cannot change.
+	Kind string `json:"kind,omitempty"`
+	// Permissions are what the caller's role may do in the account (role_permissions), sorted, so a page can hide what it
+	// would refuse. The server still checks every call.
+	Permissions []string `json:"permissions,omitempty"`
+}
+
+// rolePermissionsSQL selects the permissions of the role in column m.account_role as an array, empty when there are none.
+const rolePermissionsSQL = `COALESCE((SELECT array_agg(rp.permission ORDER BY rp.permission) FROM role_permissions rp WHERE rp.role = m.account_role), '{}')`
+
+// permissionsOfRole returns the permissions of a role, sorted.
+func permissionsOfRole(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, role string,
+) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT permission FROM role_permissions WHERE role = $1 ORDER BY permission`, role)
+	if err != nil {
+		return nil, fmt.Errorf("read the permissions of the role: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // Service owns account persistence and authorization-aware account queries.
@@ -161,7 +192,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	if _, err := tx.Exec(ctx, `SELECT set_config('robotelos.user_id', $1, true)`, userID); err != nil {
 		return nil, fmt.Errorf("set account query identity: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, '') FROM accounts a JOIN accounts_memberships m ON m.account_id = a.id WHERE m.user_id = $1 ORDER BY a.is_personal_account DESC, a.name, a.id`, userID)
+	rows, err := tx.Query(ctx, `SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL+` FROM accounts a JOIN accounts_memberships m ON m.account_id = a.id WHERE m.user_id = $1 ORDER BY a.is_personal_account DESC, a.name, a.id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("query account memberships: %w", err)
 	}
@@ -169,7 +200,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	var result []Account
 	for rows.Next() {
 		var account Account
-		if err := rows.Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL); err != nil {
+		if err := rows.Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions); err != nil {
 			return nil, fmt.Errorf("scan account membership: %w", err)
 		}
 		result = append(result, account)
@@ -237,8 +268,8 @@ func (s *Service) SetActiveAccount(ctx context.Context, userID, accountID string
 		FROM accounts a
 		JOIN accounts_memberships m ON m.account_id = a.id AND m.user_id = $1
 		WHERE u.user_id = $1 AND a.id = $2
-		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, '')`, userID, accountID).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL)
+		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL, userID, accountID).
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
@@ -269,11 +300,11 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	}
 	var account Account
 	err = tx.QueryRow(ctx, `
-		SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, '')
+		SELECT a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL+`
 		FROM accounts a
 		JOIN accounts_memberships m ON m.account_id = a.id AND m.user_id = $1
 		WHERE a.id = $2`, userID, accountID).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL)
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}
@@ -286,13 +317,27 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	return account, nil
 }
 
+// The two kinds of workspace (ADR 0041, point 8): its members use the agents, or its customers do.
+const (
+	KindMembers   = "members"
+	KindCustomers = "customers"
+)
+
 // CreateTeamAccount creates a team account and its owner membership in one
 // transaction. Callers pass the authenticated user from the server session.
-func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName string) (Account, error) {
+// The kind is KindMembers or KindCustomers; empty means members. It cannot change afterwards.
+func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName, kind string) (Account, error) {
 	userID = strings.TrimSpace(userID)
 	displayName = strings.TrimSpace(displayName)
 	if userID == "" {
 		return Account{}, errors.New("user id is required")
+	}
+	switch kind {
+	case "":
+		kind = KindMembers
+	case KindMembers, KindCustomers:
+	default:
+		return Account{}, ErrInvalidKind
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -303,7 +348,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 		return Account{}, fmt.Errorf("set account owner context: %w", err)
 	}
 	accountID := uuid.NewString()
-	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner"}
+	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner", Kind: kind}
 	baseSlug := accountSlugBase(displayName)
 	created := false
 	for suffix := range 10000 {
@@ -311,7 +356,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 		if suffix > 0 {
 			account.Slug = fmt.Sprintf("%s-%d", baseSlug, suffix)
 		}
-		err := tx.QueryRow(ctx, `INSERT INTO accounts (id, primary_owner_user_id, name, slug, is_personal_account, created_by, updated_by) VALUES ($1, $2, $3, $4, false, $2, $2) ON CONFLICT (slug) DO NOTHING RETURNING id`, account.ID, userID, account.Name, account.Slug).Scan(&account.ID)
+		err := tx.QueryRow(ctx, `INSERT INTO accounts (id, primary_owner_user_id, name, slug, is_personal_account, kind, created_by, updated_by) VALUES ($1, $2, $3, $4, false, $5, $2, $2) ON CONFLICT (slug) DO NOTHING RETURNING id`, account.ID, userID, account.Name, account.Slug, kind).Scan(&account.ID)
 		if err == nil {
 			created = true
 			break
@@ -325,6 +370,9 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO accounts_memberships (user_id, account_id, account_role, created_by, updated_by) VALUES ($1, $2, 'owner', $1, $1)`, userID, account.ID); err != nil {
 		return Account{}, fmt.Errorf("add account owner membership: %w", err)
+	}
+	if account.Permissions, err = permissionsOfRole(ctx, tx, "owner"); err != nil {
+		return Account{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Account{}, fmt.Errorf("commit account creation: %w", err)
@@ -379,11 +427,11 @@ func (s *Service) UpdatePersonalAccount(ctx context.Context, userID string, name
 		FROM accounts_memberships m
 		WHERE a.primary_owner_user_id = $1 AND a.is_personal_account = true
 		  AND m.user_id = $1 AND m.account_id = a.id
-		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, '')`,
+		RETURNING a.id, a.name, COALESCE(a.slug, ''), a.is_personal_account, m.account_role, COALESCE(a.picture_url, ''), a.kind, `+rolePermissionsSQL,
 		strings.Join(setClauses, ", "))
 	var account Account
 	err = tx.QueryRow(ctx, query, args...).
-		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL)
+		Scan(&account.ID, &account.Name, &account.Slug, &account.IsPersonalAccount, &account.AccountRole, &account.PictureURL, &account.Kind, &account.Permissions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Account{}, ErrAccountNotFound
 	}

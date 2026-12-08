@@ -110,6 +110,13 @@ spec:
             {{- with .Values.telemetry.metricExportInterval }}
             - {name: OTEL_METRIC_EXPORT_INTERVAL, value: {{ . | quote }}}
             {{- end }}
+            {{- if .Values.usage.enabled }}
+            # The Usage API reads the figures from OpenMeter.
+            - {name: ROBOTELOS_OPENMETER_URL, value: {{ required "usage.openmeterURL is required with usage.enabled" .Values.usage.openmeterURL | quote }}}
+            {{- if .Values.usage.tokenSecret }}
+            - {name: ROBOTELOS_OPENMETER_TOKEN_FILE, value: /etc/robotelos/openmeter/token}
+            {{- end }}
+            {{- end }}
             {{- if .Values.controlAPI.enabled }}
             # The Control API for the CLI and the MCP server: bearer tokens, so always TLS.
             - {name: ROBOTELOS_API_GRPC_ADDR, value: ":8444"}
@@ -137,6 +144,9 @@ spec:
             - {name: api-tls, mountPath: /etc/robotelos/api-tls, readOnly: true}
             {{- end }}
             - {name: token-signing, mountPath: /etc/robotelos/token-signing, readOnly: true}
+            {{- if and .Values.usage.enabled .Values.usage.tokenSecret }}
+            - {name: openmeter-token, mountPath: /etc/robotelos/openmeter, readOnly: true}
+            {{- end }}
             {{- if .Values.secretStore.dev }}
             - {name: credential-key, mountPath: /etc/robotelos/credential-key, readOnly: true}
             - {name: secret-store, mountPath: /var/lib/robotelos/secrets}
@@ -169,6 +179,9 @@ spec:
         - {name: api-tls, secret: {secretName: {{ default "robotelos-api-tls" .Values.controlAPI.existingTLSSecret }}}}
         {{- end }}
         - {name: token-signing, secret: {secretName: robotelos-token-signing}}
+        {{- if and .Values.usage.enabled .Values.usage.tokenSecret }}
+        - {name: openmeter-token, secret: {secretName: {{ .Values.usage.tokenSecret | quote }}}}
+        {{- end }}
         {{- if .Values.secretStore.dev }}
         - {name: credential-key, secret: {secretName: {{ default "robotelos-credential-key" .Values.existingCredentialKeySecret }}}}
         - {name: secret-store, persistentVolumeClaim: {claimName: robotelos-secret-store}}

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const patch = vi.fn();
 const get = vi.fn();
 const del = vi.fn();
+const post = vi.fn();
 
 vi.mock('@robotelos/control-api', () => ({
   ControlApiError: class ControlApiError extends Error {
@@ -20,7 +21,7 @@ vi.mock('@robotelos/control-api', () => ({
   createClient: () => ({
     GET: get,
     PATCH: patch,
-    POST: vi.fn(),
+    POST: post,
     DELETE: del,
   }),
   unwrap: <T>(result: { data?: T; response: { ok: boolean } }): T => {
@@ -35,6 +36,25 @@ describe('accounts-client', () => {
     patch.mockReset();
     get.mockReset();
     del.mockReset();
+    post.mockReset();
+  });
+
+  it('creates an account with the kind and returns the one the server set', async () => {
+    post.mockResolvedValue({
+      data: { id: 'team-1', name: 'Shop', accountRole: 'owner', kind: 'customers' },
+      response: { ok: true },
+    });
+    const { createAccount } = await import('./accounts-client');
+    const account = await createAccount('Shop', 'customers');
+    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Shop', kind: 'customers' } });
+    expect(account.kind).toBe('customers');
+  });
+
+  it('leaves the kind out when none is chosen, so the server default applies', async () => {
+    post.mockResolvedValue({ data: { id: 'team-2', name: 'Docs' }, response: { ok: true } });
+    const { createAccount } = await import('./accounts-client');
+    await createAccount('Docs');
+    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Docs' } });
   });
 
   it('updates the personal account through the generated client path', async () => {

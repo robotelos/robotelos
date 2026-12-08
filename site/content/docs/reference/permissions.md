@@ -23,6 +23,10 @@ Everything you do in an account is checked against your **role** in it. A role h
 | `deployments.manage` | stop an environment serving an agent | yes | yes | | | |
 | `environments.manage` | turn staging on or off; change who approves promotions into an environment | yes | yes | | | |
 | `audit.read` | read the audit trail | yes | yes | | | |
+| `usage.read` | read what the workspace has used of its allowance and the member budgets | yes | yes | | | |
+| `usage.manage` | set and clear what a member may use per period | yes | | | | |
+| `billing.read` | see the plan, the change scheduled for the end of the period, and the invoices | yes | yes | | | |
+| `billing.manage` | subscribe, change plan and cancel | yes | | | | |
 
 Three rules sit on top of the table:
 

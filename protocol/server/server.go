@@ -24,6 +24,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
+	usageorigin "github.com/robotelos/robotelos/protocol/usage"
 )
 
 // Agent is the port behind which an agent runs. The server calls Reply after a
@@ -131,6 +132,10 @@ type Config struct {
 	// read the history of one. Nil selects ExponentialBackoff from TurnPoll up to 30 seconds with
 	// 20 percent jitter; the wait is forgotten at the first success.
 	Backoff Backoff
+	// TrafficClass names the class of the model calls a turn makes ("live", ...: protocol/usage). The server puts the
+	// origin of each attempt, with this class, into the context of the agent, and the models record usage under it.
+	// Nil, or an empty answer, sets no origin: the calls are then counted as unattributed, never as live.
+	TrafficClass func(t *store.Turn) string
 	// MaxTurnAttempts is how many times a turn may be claimed before it ends as a
 	// failed outcome. Zero selects 3.
 	MaxTurnAttempts int
@@ -196,6 +201,7 @@ type Server struct {
 	connectionQueue int
 	feedLinger      time.Duration
 	maxAttempts     int
+	trafficClass    func(t *store.Turn) string
 	maxReleases     int
 	turnTimeout     time.Duration
 
@@ -242,6 +248,7 @@ func New(cfg Config) (*Server, error) {
 	s.tracer = telemetry.Tracer(cfg.TracerProvider)
 	s.workerID = protocol.NewID("srv")
 	s.turnLease, s.turnPoll, s.maxAttempts = cfg.TurnLease, cfg.TurnPoll, cfg.MaxTurnAttempts
+	s.trafficClass = cfg.TrafficClass
 	if s.turnLease <= 0 {
 		s.turnLease = 30 * time.Second
 	}
@@ -579,6 +586,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind))))
 	// Whatever calls a model with this context, or one derived from it, is counted for this turn.
 	ctx, usage := telemetry.WithModelUsage(ctx)
+	ctx = s.withUsageOrigin(ctx, t)
 	called := false // the agent was asked
 	started := time.Now()
 	outcome := "abandoned" // until a result is committed
@@ -834,4 +842,19 @@ func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, particip
 		return "", fmt.Errorf("commit turn: the store returned %d events for one", len(stored))
 	}
 	return stored[0].Event.EventID, nil
+}
+
+// withUsageOrigin says where the model calls of this attempt come from, when the server knows the class of the turn.
+func (s *Server) withUsageOrigin(ctx context.Context, t *store.Turn) context.Context {
+	if s.trafficClass == nil || t.AccountID == "" {
+		return ctx
+	}
+	class := s.trafficClass(t)
+	if class == "" {
+		return ctx
+	}
+	return usageorigin.WithOrigin(ctx, &usageorigin.Origin{
+		AccountID: t.AccountID, ConversationID: t.ConversationID, TurnID: t.ID, Attempt: t.Attempts,
+		AgentID: t.AgentID, MemberID: t.Subject, TrafficClass: class,
+	})
 }
