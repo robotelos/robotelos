@@ -390,7 +390,7 @@ shown in a small vertical slice with evidence, not assumed.
 The platform meets this PRD when it can demonstrate, with evidence:
 
 1. Two separately launched Go processes have clear control/data-plane ownership
-   and share direct PostgreSQL without binding the domain to a transport or
+   and each use their own PostgreSQL database directly, without binding the domain to a transport or
    runtime.
 2. Two tenants cannot read, mutate, replay, link, or subscribe to each other's
    rows/events, including after pooled-connection reuse and in background jobs.
