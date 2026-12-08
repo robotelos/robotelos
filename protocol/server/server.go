@@ -397,6 +397,7 @@ func (s *Server) Close() {
 	s.feedMu.Lock()
 	s.feedsClosed = true // no feed is added after this, so that wg.Wait does not race an Add
 	s.feedMu.Unlock()
+	s.snaps.close()
 	s.wg.Wait()
 	for _, u := range s.unregister {
 		_ = u()

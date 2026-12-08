@@ -48,7 +48,7 @@ func Execute() int {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("telemetry cannot start", "error", err)
 		return 2
 	}
-	defer func() { _ = tel.Shutdown(context.Background()) }()
+	defer shutdownTelemetry(tel.Shutdown, shutdownBound)
 	if err := run(ctx, tel.Logger); err != nil && ctx.Err() == nil {
 		tel.Logger.Error("fleet-agent stopped", "error", err)
 		return 1
@@ -114,12 +114,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("prepare the connection to the coordinator: %w", err)
 	}
-	defer func() { _ = control.Close() }()
+	defer closeWithin(logger, "coordinator connection", func() { _ = control.Close() }, shutdownBound)
 	runtimeAdapter, closeRuntime, err := newRuntime(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer closeRuntime()
+	defer closeWithin(logger, "data database pool", closeRuntime, shutdownBound)
 	cache, err := fleet.NewFileCache(cfg.cacheDir)
 	if err != nil {
 		return err
