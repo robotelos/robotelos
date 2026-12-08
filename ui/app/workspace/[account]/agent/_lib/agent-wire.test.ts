@@ -93,6 +93,7 @@ describe('the agent as the pages know it', () => {
       description: 'Greets',
       category: 'support',
       agent_scope: 'personal',
+      agent_visibility: 'internal',
       owner_user_id: 'user-1',
       agent_record_version: 7,
       draft_revision: 4,
@@ -110,6 +111,15 @@ describe('the agent as the pages know it', () => {
       version: 3,
       updated_at: '2026-11-18T10:00:00Z',
     });
+  });
+
+  it('reads the visibility of the record: public only when the API says so, internal otherwise', () => {
+    const draft = { agentId: 'a', spec: { modelVersionId: 'mv-1' } };
+
+    expect(toAgent({ id: 'a', name: 'a', version: 1, visibility: 'public' }, draft, 'acc-1').agent_visibility).toBe('public');
+    expect(toAgent({ id: 'a', name: 'a', version: 1, visibility: 'internal' }, draft, 'acc-1').agent_visibility).toBe('internal');
+    expect(toAgent({ id: 'a', name: 'a', version: 1 }, draft, 'acc-1').agent_visibility).toBe('internal');
+    expect(toAgent({ id: 'a', name: 'a', version: 1, visibility: 'something' }, draft, 'acc-1').agent_visibility).toBe('internal');
   });
 
   it('leaves out what the API leaves out: a new draft is at revision 0, and the defaults are those of the API', () => {
@@ -250,6 +260,12 @@ describe('what a save sends', () => {
 
   it('sends the record as UpdateAgent takes it: the name, the description and the category, trimmed', () => {
     expect(toAgentRecord(input)).toEqual({ name: 'greeter', description: '', category: 'support' });
+  });
+
+  it('sends the visibility only when the input names one, so a save that did not change it keeps what is stored', () => {
+    expect(toAgentRecord({ ...input, visibility: 'public' })).toEqual({ name: 'greeter', description: '', category: 'support', visibility: 'public' });
+    expect(toAgentRecord({ ...input, visibility: 'internal' })).toEqual({ name: 'greeter', description: '', category: 'support', visibility: 'internal' });
+    expect(toAgentRecord({ ...input, visibility: null })).toEqual({ name: 'greeter', description: '', category: 'support' });
   });
 
   it('sends the draft as UpdateAgentDraft takes it, and keeps what the pages do not edit', () => {

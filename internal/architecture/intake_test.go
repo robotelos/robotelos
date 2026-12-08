@@ -14,11 +14,12 @@ import (
 func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
 	const pkg = modulePath + "runtime/dataplane/internal/intake"
 	forbidden := []string{
+		modulePath + "runtime/controlplane",
 		modulePath + "runtime/internal/controlplane",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/internal/migrate",
-		modulePath + "runtime/internal/web",
-		modulePath + "runtime/internal/gateway",
+		modulePath + "runtime/controlplane/internal/web",
+		modulePath + "runtime/dataplane/gateway",
 	}
 	for _, tag := range []string{"", "integration"} {
 		deps := goList(t, repoRoot(t), tag, "-mod=readonly", "-deps", pkg)

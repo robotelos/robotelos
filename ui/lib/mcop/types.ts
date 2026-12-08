@@ -66,6 +66,7 @@ export type ObligationContent = {
   prompt?: Part[];
   expires_at?: string;
   answer?: { kind: string; option_id?: string; source?: string; via_event?: string };
+  question_event_id?: string; // a choice: the message in which the agent asked it
 };
 
 export type SurfaceContent = {

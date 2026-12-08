@@ -923,6 +923,9 @@
             "array"
           ]
         },
+        "question_event_id": {
+          "type": "string"
+        },
         "raised_by": {
           "type": "string"
         },

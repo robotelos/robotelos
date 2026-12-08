@@ -361,13 +361,22 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 			}
 			again := asked
 			if asked != nil && mendable(outcome) && len(asked.kept) > 0 {
-				restored, err := restoreKept(ctx, tx, *asked)
+				restored, err := restoreKept(ctx, tx, *asked, refusedFields(faults))
 				if err != nil {
 					return err
 				}
 				again = &restored
 			}
-			return e.askAgain(ctx, tx, st, cmd.ID, outcome, again, faults)
+			report := false
+			if outcome == "ANSWER_STALE" {
+				// The question moved on under the answer. If it is still open, the person is asked what is open now.
+				fresh, err := e.openQuestion(ctx, tx, st, cmd.Subject)
+				if err != nil {
+					return err
+				}
+				again, report = fresh, fresh != nil
+			}
+			return e.askAgain(ctx, tx, st, cmd.ID, outcome, report, again, faults)
 		})
 		if err == nil {
 			e.tel.command(ctx, "answer", "rejected")
@@ -465,6 +474,13 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 			lost = "ANSWER_CLOSED"
 			if status == waitOpen {
 				lost = "ANSWER_STALE"
+				fresh, err := e.openQuestion(ctx, tx, st, o.ID)
+				if err != nil {
+					return err
+				}
+				if err := e.askAgain(ctx, tx, st, cmd.ID, lost, fresh != nil, fresh, nil); err != nil {
+					return err
+				}
 			}
 			return e.finishCommand(ctx, tx, cmd.ID, "REJECTED", lost)
 		}
@@ -692,8 +708,11 @@ func mendable(outcome string) bool {
 // an Operation like any other report, named after the command, so that a decision taken twice tells them once. Only an answer the
 // person could mend is reported: an old question that was answered meanwhile, or one that lapsed, is not (the lapse has its own report), and
 // neither is an answer from someone who may not give it.
-func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, outcome string, o *Obligation, faults []FieldFault) error {
-	if !mendable(outcome) || o == nil {
+//
+// report says that the outcome is reported although it is not mendable: a stale answer to a question that is still open (openQuestion).
+// It does not make the outcome mendable, so the kept values are not restored for it.
+func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, outcome string, report bool, o *Obligation, faults []FieldFault) error {
+	if (!mendable(outcome) && !report) || o == nil {
 		return nil
 	}
 	key := "r/ask/again/" + strings.TrimPrefix(cmdID, "cmd_")
@@ -702,6 +721,21 @@ func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, 
 		return err
 	}
 	return e.insertOp(ctx, tx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
+}
+
+// openQuestion reads the question as it stands now, in the decision's transaction, or nil when it is not open any more or has lapsed.
+func (e *Engine) openQuestion(ctx context.Context, tx *sql.Tx, st *runState, waitID string) (*Obligation, error) {
+	o, err := scanObligation(tx.QueryRowContext(ctx, `
+		SELECT wait_id, task_key, version, payload::text, array_to_string(responders, ','), expires_at, status
+		  FROM robotelos_engine_waits
+		 WHERE wait_id = $1 AND run_id = $2 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND expires_at > now()`, waitID, st.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the open question %s: %w", waitID, err)
+	}
+	return &o, nil
 }
 
 // reaskEntries are the asks as they are put again. The entry of a field whose value was refused says so (INVALID) and says what the

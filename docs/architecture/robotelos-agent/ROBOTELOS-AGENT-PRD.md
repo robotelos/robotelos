@@ -66,7 +66,7 @@ The two are separate and are developed side by side so that they can be compared
 
 | Requirement | State |
 |---|---|
-| Define a versioned agent whose published version is immutable and compiles to a content-addressed release. | Implemented (`runtime/internal/controlplane/agents`, `runtime/internal/controlplane/releases`; release schema 4). |
+| Define a versioned agent whose published version is immutable and compiles to a content-addressed release. | Implemented (`runtime/controlplane/agents`, `runtime/controlplane/releases`; release schema 4). |
 | Choose one strategy, `goal_task` or `react`, as a typed field. The two stay distinct choices and are never mixed in one loop. | Implemented in the Control API and the release. Target in the CLI manifest and the MCP authoring tool, which have no strategy key. |
 | A release pins the agent's content: model, prompt, personality, skills, MCP tools with their server contract, sub-agents, settings and the strategy. It is the same artifact in every environment. | Implemented. |
 | The environment-specific parts, the address and the secret reference of each MCP server, are pinned by the rollout, not by the release. | Implemented up to the fleet item (`fleet.Item.Connections`). Target in the data plane. |

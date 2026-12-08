@@ -143,16 +143,31 @@ Known limits (design 3.8 and 3.9):
 - A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
 - The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
 
-## Recording test calls (planned, not built)
+## Recording test calls (caller side built; runner and CI not built)
 
-The simulated caller will be able to record a test call so a failed run can be listened to
+The simulated caller can record a test call so a failed run can be listened to
 ([design](../docs/architecture/design-e2e-audio-recording.md), [ADR 0040](../docs/adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)).
-Nothing here exists yet:
+Built (issue 209, part B2a): the switches and the two routes below, in `voice/caller`. Not built: `robotelos test run --record-audio`
+and `--record-dir`, the CI upload, and audio from the LiveKit person (B2b).
 
-- `CALLER_RECORDING=on` in the environment of `voice-caller` allows recording; the start request of a call must also ask for it.
-- `robotelos test run --record-audio` and `--record-dir` keep `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`. The flag is
-  refused with the text channel and unless `--environment local`.
-- Limits: 120 s per call, 7 days for CI artifacts, 50 MB per CI run. The gateway and the product never store audio.
+- Two switches, both needed. `CALLER_RECORDING=on` in the environment of `voice-caller` allows recording (`on`, `off` or empty; any
+  other value stops the start-up). The start request `POST /v1/calls` must also carry `"record": true`. With the request switch but
+  not the process switch the answer is 403 and no session is started at the gateway. Without `record` there is no recording and the
+  recording routes answer 404.
+- Recording happens only at the simulated caller. The gateway, PostgreSQL and the report store never see audio.
+- Routes, with the same bearer token as the others, after the call has ended (DELETE): `GET /v1/calls/{id}/recording` gives
+  `{"tracks":[{"name":...}],"truncated":bool,"duration_ms":int,"agent":bool,"error":string}`; `GET /v1/calls/{id}/recording/{name}`
+  gives `person.wav` (24 kHz mono), `agent.wav` (16 kHz mono), `mix.wav` (16 kHz stereo, person left) or `timeline.json`. Any other name,
+  an unknown or running call and an expired recording are 404.
+- Where the files are: one temporary directory per `voice-caller` process (no setting, no shared volume), mode 0700, made on the first
+  recording and removed when the process closes. The path is never taken from a request.
+- Retention: 7 days is the number ADR 0040 gives for CI artifacts; for the caller's own local files it is this package's own choice.
+  Expired files are removed on the next access, with no background task.
+- Limit: 120 s per call and side. The call goes on after the cap and `truncated` is true. A person speech is recorded only after it was
+  played successfully.
+- A recording that cannot be written does not fail the hang-up: the list shows `error` and has no tracks.
+- The LiveKit person has no agent audio sink yet (B2b), so with it `agent` is false and only `person.wav` and `timeline.json` exist.
+- The runner and CI (`--record-audio`, `--record-dir`, 50 MB per CI run) are not built. The gateway and the product never store audio.
 
 ## Limits of this first version
 

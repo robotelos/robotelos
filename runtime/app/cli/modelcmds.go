@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,8 +15,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/pflag"
-
-	"google.golang.org/protobuf/types/known/structpb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 
@@ -100,132 +97,6 @@ func (l *lockFlags) version(ctx context.Context, c platformClients, account, mod
 	return &v, nil
 }
 
-// modelFlags are the flags that state a model. Create requires the core ones;
-// update overlays whatever was given on the stored model. There is no flag for the credential: its value goes to the
-// credential intake with `model set-credential`, and never through the Control API.
-type modelFlags struct {
-	name, modelType, provider, providerModelID, authStrategy, authConfig stringFlag
-	contextWindow, maxOutputTokens                                       stringFlag
-	labels, capabilities                                                 listFlag
-	clearLabels, clearCapabilities                                       bool
-}
-
-func (m *modelFlags) register(flags *pflag.FlagSet) {
-	flags.Var(&m.name, "name", "the model name, unique within the account")
-	flags.Var(&m.modelType, "type", "chat, embedding or image")
-	flags.Var(&m.provider, "provider", "openai, azure, anthropic, google, aws, huggingface, cohere or ollama (ollama goes with --auth-strategy none)")
-	flags.Var(&m.providerModelID, "provider-model-id", "the provider's own model identifier")
-	flags.Var(&m.authStrategy, "auth-strategy", "api_key, iam, service_account, oauth or none (none goes with --provider ollama and takes no credential)")
-	flags.Var(&m.authConfig, "auth-config", "non-secret settings as a JSON object")
-	flags.Var(&m.contextWindow, "context-window", "the context window in tokens; 0 clears the limit")
-	flags.Var(&m.maxOutputTokens, "max-output-tokens", "the largest output in tokens; 0 clears the limit")
-	flags.BoolVar(&m.clearLabels, "clear-labels", false, "remove all labels")
-	flags.BoolVar(&m.clearCapabilities, "clear-capabilities", false, "remove all capabilities")
-	flags.Var(&m.labels, "label", "key=value, repeatable; replaces the stored labels when given")
-	flags.Var(&m.capabilities, "capability", "repeatable; replaces the stored capabilities when given")
-}
-
-// validate checks everything that needs no I/O, so a usage error never opens a connection.
-func (m *modelFlags) validate() error {
-	for _, v := range []stringFlag{m.contextWindow, m.maxOutputTokens} {
-		if v.set {
-			if n, err := strconv.ParseInt(v.value, 10, 32); err != nil || n < 0 {
-				return fmt.Errorf("%q is not a whole number of 0 or more (0 clears the limit)", v.value)
-			}
-		}
-	}
-	if m.authConfig.set {
-		var object map[string]any
-		if err := json.Unmarshal([]byte(m.authConfig.value), &object); err != nil || object == nil {
-			return errors.New("--auth-config must be a JSON object")
-		}
-	}
-	if m.clearLabels && m.labels.set {
-		return errors.New("--clear-labels and --label cannot be used together")
-	}
-	if m.clearCapabilities && m.capabilities.set {
-		return errors.New("--clear-capabilities and --capability cannot be used together")
-	}
-	for _, l := range m.labels.values {
-		if k, _, ok := strings.Cut(l, "="); !ok || k == "" {
-			return fmt.Errorf("label %q must be key=value", l)
-		}
-	}
-	return nil
-}
-
-// overlay writes the flags that were given onto spec.
-func (m *modelFlags) overlay(spec *controlplanev1.ModelSpec) error {
-	if m.name.set {
-		spec.Name = m.name.value
-	}
-	if m.modelType.set {
-		spec.ModelType = m.modelType.value
-	}
-	if m.provider.set {
-		spec.Provider = m.provider.value
-	}
-	if m.providerModelID.set {
-		spec.ProviderModelId = m.providerModelID.value
-	}
-	if m.authStrategy.set {
-		spec.AuthStrategy = m.authStrategy.value
-	}
-	if m.authConfig.set {
-		var object map[string]any
-		if err := json.Unmarshal([]byte(m.authConfig.value), &object); err != nil {
-			return fmt.Errorf("--auth-config: %w", err)
-		}
-		cfg, err := structpb.NewStruct(object)
-		if err != nil {
-			return fmt.Errorf("--auth-config: %w", err)
-		}
-		spec.AuthConfig = cfg
-	}
-	// A limit of 0 is no limit.
-	for _, limit := range []struct {
-		flag stringFlag
-		into **int32
-	}{{m.contextWindow, &spec.ContextWindow}, {m.maxOutputTokens, &spec.MaxOutputTokens}} {
-		if !limit.flag.set {
-			continue
-		}
-		n, _ := strconv.ParseInt(limit.flag.value, 10, 32)
-		if n == 0 {
-			*limit.into = nil
-			continue
-		}
-		v := int32(n)
-		*limit.into = &v
-	}
-	if m.clearLabels {
-		spec.Labels = map[string]string{}
-	}
-	if m.clearCapabilities {
-		spec.Capabilities = nil
-	}
-	if m.labels.set {
-		spec.Labels = map[string]string{}
-		for _, l := range m.labels.values {
-			k, v, _ := strings.Cut(l, "=")
-			spec.Labels[k] = v
-		}
-	}
-	if m.capabilities.set {
-		spec.Capabilities = m.capabilities.values
-	}
-	return nil
-}
-
-// specOf copies a stored model into the spec that would store it again.
-func specOf(m *controlplanev1.Model) *controlplanev1.ModelSpec {
-	return &controlplanev1.ModelSpec{
-		Name: m.GetName(), ModelType: m.GetModelType(), Provider: m.GetProvider(), ProviderModelId: m.GetProviderModelId(),
-		AuthStrategy: m.GetAuthStrategy(), AuthConfig: m.GetAuthConfig(), Labels: m.GetLabels(),
-		ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens, Capabilities: m.GetCapabilities(),
-	}
-}
-
 func modelDetail(w io.Writer, m *controlplanev1.Model) error {
 	credential := "none"
 	if m.GetHasCredential() {
@@ -295,86 +166,6 @@ func buildModelShow(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		}
 		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
 			m, err := c.Models.GetModel(ctx, &controlplanev1.GetModelRequest{AccountId: positional[0], ModelId: positional[1]})
-			if err != nil {
-				return err
-			}
-			return emit(stdout, format, m, func(w io.Writer) error { return modelDetail(w, m) })
-		}, nil
-	}
-}
-
-func buildModelCreate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var flags modelFlags
-	output := commandOutput(cmd, "model create <account-id> --name N --provider P --provider-model-id ID --auth-strategy S [-o text|json]   (then: model set-credential)", 1)
-	flags.register(cmd.Flags())
-	return func(positional []string) (platformInvocation, error) {
-		format, err := output()
-		if err != nil {
-			return nil, err
-		}
-		for name, v := range map[string]stringFlag{"--name": flags.name, "--provider": flags.provider, "--provider-model-id": flags.providerModelID, "--auth-strategy": flags.authStrategy} {
-			if !v.set || strings.TrimSpace(v.value) == "" {
-				return nil, fmt.Errorf("%s is required", name)
-			}
-		}
-		if err := flags.validate(); err != nil {
-			return nil, err
-		}
-		if (flags.authStrategy.value == "none") != (flags.provider.value == "ollama") {
-			return nil, errors.New("--auth-strategy none goes with --provider ollama and no other: an Ollama server takes no credential")
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			spec := &controlplanev1.ModelSpec{}
-			if err := flags.overlay(spec); err != nil {
-				return err
-			}
-			m, err := c.Models.CreateModel(ctx, &controlplanev1.CreateModelRequest{AccountId: positional[0], Spec: spec})
-			if err != nil {
-				return err
-			}
-			return emit(stdout, format, m, func(w io.Writer) error { return modelDetail(w, m) })
-		}, nil
-	}
-}
-
-func buildModelUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var flags modelFlags
-	var lock lockFlags
-	output := commandOutput(cmd, "model update <account-id> <model-id> [model flags] [--expected-version N | --force] [-o text|json]", 2)
-	{
-		f := cmd.Flags()
-		flags.register(f)
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		format, err := output()
-		if err != nil {
-			return nil, err
-		}
-		if err := flags.validate(); err != nil {
-			return nil, err
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			stored, err := c.Models.GetModel(ctx, &controlplanev1.GetModelRequest{AccountId: positional[0], ModelId: positional[1]})
-			if err != nil {
-				return err
-			}
-			spec := specOf(stored)
-			if err := flags.overlay(spec); err != nil {
-				return err
-			}
-			// The change was built on the model just read, unless the caller says on which version it was decided.
-			expected := new(stored.GetVersion())
-			if lock.expected.set {
-				n, _ := strconv.ParseInt(lock.expected.value, 10, 32)
-				expected = new(int32(n))
-			} else if lock.force {
-				expected = nil
-			}
-			m, err := c.Models.UpdateModel(ctx, &controlplanev1.UpdateModelRequest{AccountId: positional[0], ModelId: positional[1], Spec: spec, ExpectedVersion: expected, Force: lock.force})
 			if err != nil {
 				return err
 			}
