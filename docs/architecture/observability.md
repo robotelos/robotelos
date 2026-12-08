@@ -87,7 +87,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 | `robotelos.approvals.raised` | Counter `{approval}` | `agent.id` | How often do agents need a human? |
 | `robotelos.approvals.answered` | Counter `{approval}` | `answer` (approve, reject, expired, stale) | Outcomes; `stale` means two devices raced or a digest changed. |
 | `robotelos.approvals.open` | ObservableGauge `{approval}` | none | Waiting humans. |
-| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the TTL is 15 minutes. |
+| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the default TTL is 30 minutes (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
 
 ### Groups
 
