@@ -29,7 +29,7 @@ func TestTheUsageRoleAndTheServiceAgainstTheRealMeter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := stack.New(t, platformtest.WithMigrationsDir("../../../../../db/migrations"))
+	s := stack.New(t, platformtest.WithMigrationsDir("../../../../db/migrations"))
 	tn := s.NewTenant()
 	fl := s.Env.NewFleet("nonprod", tn.Account)
 	admin := s.Env.NewAccount().Owner.ID

@@ -35,7 +35,7 @@ type fixture struct {
 
 func newFixture(t *testing.T, opts ...worker.Option) *fixture {
 	t.Helper()
-	s := stack.New(t, platformtest.WithMigrationsDir("../../../../../db/migrations"))
+	s := stack.New(t, platformtest.WithMigrationsDir("../../../../db/migrations"))
 	tn := s.NewTenant()
 	fl := s.Env.NewFleet("nonprod", tn.Account)
 	f := &fixture{s: s, tn: tn, meter: meteringtest.NewMeter(), fleetID: fl.ID, now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
