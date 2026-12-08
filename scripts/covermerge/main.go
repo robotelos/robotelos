@@ -99,12 +99,11 @@ func (m *merged) add(r io.Reader) error {
 			m.mode = mode
 			continue
 		}
-		i := strings.LastIndexByte(line, ' ')
-		if i < 0 {
+		key, count, ok := strings.CutLast(line, " ")
+		if !ok {
 			return fmt.Errorf("malformed line %q", line)
 		}
-		key := line[:i]
-		n, err := strconv.ParseInt(line[i+1:], 10, 64)
+		n, err := strconv.ParseInt(count, 10, 64)
 		if err != nil || n < 0 || strings.Count(key, " ") != 1 || !strings.Contains(key, ":") {
 			return fmt.Errorf("malformed line %q", line)
 		}
