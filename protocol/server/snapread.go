@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 
 	"github.com/robotelos/robotelos/protocol/server/store"
 )
@@ -42,64 +41,110 @@ func snapReadOf(r store.Reader, pageSize int) *snapRead {
 	return d
 }
 
-// snapFlight lets the subscribes that arrive while a read of a conversation is under way use its
-// result instead of reading the conversation again. After a restart every client resubscribes at
-// once, and a conversation with many followers is read once for all of them, not once for each.
-//
-// A result is only as new as the start of the read it came from. A subscribe that arrives later can
-// use it to be given a snapshot, which is true as of its cursor and followed by the frames after it.
-// What it cannot use is a refusal: a person who joined after the read began would be told that they
-// are not a member. The caller therefore reads again when a shared result says no.
+// snapFlight groups subscribes that arrive during the same conversation read.
+// The first caller uses its own snapshot. The waiting callers share a fresh read
+// started after their cohort closes, so its membership view cannot predate any
+// of their requests. A read that was already running may predate a revocation.
 type snapFlight struct {
-	mu    sync.Mutex
-	calls map[string]*snapCall
+	mu     sync.Mutex
+	calls  map[string]*snapQueue
+	closed bool
+	wg     sync.WaitGroup
+}
+
+type snapQueue struct {
+	pending *snapCall
 }
 
 type snapCall struct {
 	done    chan struct{}
+	waiters int // protected by snapFlight.mu
 	res     *snapRead
 	err     error
-	waiters atomic.Int64
 }
 
-// do returns the result of a read of the conversation. The first caller runs fn; callers that arrive
-// before it ends wait for its result, and shared is true for them.
-func (f *snapFlight) do(ctx context.Context, convID string, fn func() (*snapRead, error)) (res *snapRead, shared bool, err error) {
+func (f *snapFlight) do(ctx context.Context, convID string, fn func() (*snapRead, error)) (*snapRead, error) {
 	f.mu.Lock()
-	if f.calls == nil {
-		f.calls = map[string]*snapCall{}
-	}
-	if c, ok := f.calls[convID]; ok {
-		c.waiters.Add(1)
+	if err := ctx.Err(); err != nil {
 		f.mu.Unlock()
-		defer c.waiters.Add(-1)
-		select {
-		case <-c.done:
-			return c.res, true, c.err
-		case <-ctx.Done():
-			return nil, true, ctx.Err()
-		}
+		return nil, err
 	}
-	c := &snapCall{done: make(chan struct{})}
-	f.calls[convID] = c
+	if f.closed {
+		f.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if f.calls == nil {
+		f.calls = map[string]*snapQueue{}
+	}
+	queue := f.calls[convID]
+	var call *snapCall
+	if queue == nil {
+		queue = &snapQueue{}
+		call = &snapCall{done: make(chan struct{})}
+		f.calls[convID] = queue
+		f.wg.Add(1)
+		go f.run(convID, queue, call, fn)
+	} else {
+		if queue.pending == nil {
+			queue.pending = &snapCall{done: make(chan struct{})}
+		}
+		call = queue.pending
+	}
+	call.waiters++
 	f.mu.Unlock()
 
 	defer func() {
 		f.mu.Lock()
-		delete(f.calls, convID)
+		call.waiters--
 		f.mu.Unlock()
-		close(c.done)
 	}()
-	c.res, c.err = fn()
-	return c.res, false, c.err
+	select {
+	case <-call.done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return call.res, call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
-// waiting is how many callers wait for the read of the conversation that is under way.
+// run seals each cohort before starting its read and keeps one worker registered
+// for the conversation. Requests arriving during a read accumulate in the next cohort.
+func (f *snapFlight) run(convID string, queue *snapQueue, call *snapCall, fn func() (*snapRead, error)) {
+	defer f.wg.Done()
+	for {
+		call.res, call.err = fn()
+		close(call.done)
+
+		f.mu.Lock()
+		call, queue.pending = queue.pending, nil
+		if f.closed || call == nil || call.waiters == 0 {
+			delete(f.calls, convID)
+			if f.closed && call != nil {
+				call.err = context.Canceled
+				close(call.done)
+			}
+			f.mu.Unlock()
+			return
+		}
+		f.mu.Unlock()
+	}
+}
+
+// close waits for workers after their server-owned read context is canceled.
+func (f *snapFlight) close() {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	f.wg.Wait()
+}
+
 func (f *snapFlight) waiting(convID string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if c, ok := f.calls[convID]; ok {
-		return int(c.waiters.Load())
+	if q := f.calls[convID]; q != nil && q.pending != nil {
+		return q.pending.waiters
 	}
 	return 0
 }

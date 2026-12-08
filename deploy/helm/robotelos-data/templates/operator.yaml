@@ -15,6 +15,7 @@ spec:
     spec:
       serviceAccountName: robotelos-runtime-operator
       {{- include "robotelos.pullSecrets" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: operator
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.operator) }}

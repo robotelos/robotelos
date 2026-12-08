@@ -723,6 +723,23 @@ retiring one subscription cannot close the connection.
 A write that passed its final binding check can still finish. Presence
 renewal ownership and feed reacquisition after failure remain separate work.
 
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
+
 ### Journal waiter lifetime (issue #151, R3)
 
 Waiters share a wake-up per conversation while waiting for the journal head.
