@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# TEMPORARY (issue 280): generates .flox/env/manifest.lock with Flox on a runner, because the authoring
+# environment cannot reach the Flox catalog. Removed before the pull request is merged.
+name: flox lock bootstrap
+on:
+  push:
+    branches: [ci/280-flox-dev-environment]
+    paths: [.flox/env/manifest.toml, .github/workflows/flox-lock-bootstrap.yml]
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: flox/install-flox-action@5bb9eaaffbeaa699a8251a1ae21ecf4c8e0e37d4 # v2.7.0
+        with:
+          disable-metrics: "true"
+      - run: flox --version
+      - name: Lock
+        run: flox activate -- true
+      - name: Commit the lockfile
+        run: |
+          git status --short
+          test -f .flox/env/manifest.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .flox/env/manifest.lock
+          git diff --cached --quiet && exit 0
+          git commit -s -m "ci: generate the Flox lockfile with flox $(flox --version) (#280)"
+          git push
