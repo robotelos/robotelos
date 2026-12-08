@@ -57,12 +57,12 @@ ADR 0026 (accepted) ──► its task T4 now; T1 only after the owner's agreeme
 Shared edits with other tracks, to agree before the slice starts:
 
 - `runtime/internal/obs/obs.go` (`Allowed`): PI-0 adds `gen_ai.token.type`; the ReAct track adds `robotelos.tool.kind`.
-- `runtime/internal/dataplane/configprovider/{config,engine}.go`: planning tasks 15, 15d and S2-3, ReAct tasks 11 and 12a.
+- `runtime/dataplane/internal/configprovider/{config,engine}.go`: planning tasks 15, 15d and S2-3, ReAct tasks 11 and 12a.
 - `robotelos_engine_operations`: three additive columns from two tracks (`usage`, planning task 2; `evidence_ref`, ADR 0026 T4; `span_context`, ReAct task 34a). Agree the migration order.
 - `protocol/server/approvals.go`: planning task 29 and ReAct task 21.
 - Telemetry of the trace shape (one trace per run with attempt links, ADR 0024 decision 10) is built by ReAct tasks 34a and 34b for both strategies; this roadmap builds nothing of it.
-- `runtime/internal/goalagent/agent.go` has uncommitted edits of another session (seen 2026-11-25); PI-6 and PI-9 touch it.
-- `runtime/internal/prompts/files/interpreter.md` (PI-9) and `selector.md` (PI-10) are prompts that another session also tunes.
+- `runtime/dataplane/goalagent/agent.go` has uncommitted edits of another session (seen 2026-11-25); PI-6 and PI-9 touch it.
+- `runtime/dataplane/prompts/files/interpreter.md` (PI-9) and `selector.md` (PI-10) are prompts that another session also tunes.
 - New scenario tests go into new files `runtime/internal/scenarios/consolidation_*_test.go`; `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry foreign edits, and the ReAct plan reserves `react_*_test.go`.
 
 ## 4. Decision gates: what moves a prototype to ADOPT

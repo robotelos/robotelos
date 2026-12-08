@@ -4,7 +4,7 @@
 - **Implemented:** partly (2026-11-25). Built: the journal is partitioned (migration `20261113120700_retention_classes_and_event_partitions.sql`). Not built: read replicas and Citus; the spikes were not run.
 - **Date:** 2026-11-13
 - **Scope:** Data layout and access rules for the conversation journal, the turn queue and the engine (ADR 0002). Not the engine's logic.
-- **Evidence:** `db/migrations/*` as of 2026-11-13, `runtime/internal/conversations/postgres/store.go`, `docs/architecture/rls-multitenancy.md`, `queues-and-schedulers.md`, `learnings-restate-temporal.md`. Citus behaviour below is from general knowledge and is **not verified against a running Citus cluster**; items marked *verify* are spike questions.
+- **Evidence:** `db/migrations/*` as of 2026-11-13, `runtime/dataplane/conversations/postgres/store.go`, `docs/architecture/rls-multitenancy.md`, `queues-and-schedulers.md`, `learnings-restate-temporal.md`. Citus behaviour below is from general knowledge and is **not verified against a running Citus cluster**; items marked *verify* are spike questions.
 
 ## Context
 

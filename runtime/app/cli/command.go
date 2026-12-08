@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -40,7 +41,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	root := &cobra.Command{
 		Use: "robotelos", Short: "Manage Robotelos resources and services",
-		Example:      "  robotelos db migrate up",
+		Example:      "  robotelos dev up",
 		SilenceUsage: true, SilenceErrors: true,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -98,14 +99,13 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 		cmd := commandPath(root, path)
 		add(path, devCommand(cmd, sub, getenv))
 	}
-	for _, sub := range []string{"new", "up", "status", "repair"} {
-		path := "db migrate " + sub
-		cmd := commandPath(root, path)
-		add(path, migrateCommand(cmd, sub, getenv))
-	}
 	add("db rotate-epoch", rotateEpochCommand(commandPath(root, "db rotate-epoch"), getenv))
 	addTestCommands(root, getenv, explicit, d)
 	describeGroups(root)
+	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt")
+	removedCommands(commandPath(root, "model"), "model", "Model")
+	removedCommands(commandPath(root, "skill"), "skill", "Skill")
+	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer")
 	return root
 }
 
@@ -115,8 +115,7 @@ func describeGroups(root *cobra.Command) {
 		"agent":              "Manage agent records",
 		"channel":            "Manage conversation channels",
 		"context":            "Manage connection contexts",
-		"db":                 "Manage the database schema and control epoch",
-		"db migrate":         "Manage database migrations",
+		"db":                 "Manage the control epoch of the database",
 		"dev":                "Run a local Robotelos stack",
 		"fleet":              "Manage fleets and account access",
 		"invitation":         "Preview or accept an invitation",
@@ -215,3 +214,17 @@ func addContextCommands(root *cobra.Command, getenv func(string) string, explici
 		})
 	}
 }
+
+const environmentUsage = `Environment:
+  ROBOTELOS_CONTEXT          context to use when --context is not given
+  ROBOTELOS_CONFIG           config file (default ~/.robotelos/config)
+  ROBOTELOS_DATABASE_URL     PostgreSQL connection string (db rotate-epoch). Read from the
+                          environment only, so that it stays out of the command line.
+  TRACEPARENT             a W3C trace context to continue: the command's span and its calls to the API
+                          join that trace. OTEL_* variables choose where spans are sent.
+
+Database migrations are not a command of this CLI: use robotelos-migrate (up, status, repair, new, roles).
+`
+
+// migrationTimeout bounds one whole database command.
+const migrationTimeout = 2 * time.Minute

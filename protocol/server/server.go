@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package server is the MCoP server core. It is written against
+// Package server is the RoboCoP server core. It is written against
 // transport.Conn and has no dependency on HTTP, and against store.Store, so it
 // has no idea whether conversations live in memory or in a database. By
 // default it uses memstore.
@@ -100,10 +100,16 @@ type Config struct {
 	// TurnPoll is how often an idle worker looks for work when nothing wakes it
 	// (a commit in another process). Zero selects 500 milliseconds.
 	TurnPoll time.Duration
-	// FeedQueueBytes bounds what one subscription may have waiting in the feed of its conversation, in
-	// bytes of event content. A subscription over the bound leaves the feed and reads the journal itself
-	// until it has caught up; it is never disconnected. Zero selects four times the message limit.
+	// FeedQueueBytes bounds estimated bytes waiting in the feed queue for one subscription. The event
+	// charge is content length plus 256 bytes for metadata and framing. A subscription over the bound
+	// leaves the feed and reads the journal itself until it catches up; it is never disconnected. Zero
+	// selects four times the message limit. One event may exceed this per-subscription limit so the
+	// subscription can make progress.
 	FeedQueueBytes int
+	// ConnectionQueueBytes bounds queued plus in-flight live-feed event bytes shared by all
+	// subscriptions on one connection. A subscription that cannot reserve space leaves the feed and
+	// pulls from the journal. Zero selects four times the message limit.
+	ConnectionQueueBytes int
 	// FeedLinger is how long a feed is kept after its last subscription left, so that a client that
 	// reconnects does not make it come and go. Zero selects one second.
 	FeedLinger time.Duration
@@ -165,7 +171,7 @@ type Config struct {
 	AuthGrace time.Duration
 }
 
-// Server is an MCoP server.
+// Server is a RoboCoP server.
 type Server struct {
 	agents  map[string]AgentSpec
 	resolve func(agentID string) (AgentSpec, bool)
@@ -177,20 +183,21 @@ type Server struct {
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
-	workerID    string
-	turnLease   time.Duration
-	turnPoll    time.Duration
-	backoff     Backoff
-	principals  *principalLimits
-	snaps       snapFlight // reads of a conversation that concurrent subscribes share
-	feedMu      sync.Mutex
-	feeds       map[string]*feed
-	feedsClosed bool
-	feedQueue   int
-	feedLinger  time.Duration
-	maxAttempts int
-	maxReleases int
-	turnTimeout time.Duration
+	workerID        string
+	turnLease       time.Duration
+	turnPoll        time.Duration
+	backoff         Backoff
+	principals      *principalLimits
+	snaps           snapFlight // reads of a conversation that concurrent subscribes share
+	feedMu          sync.Mutex
+	feeds           map[string]*feed
+	feedsClosed     bool
+	feedQueue       int
+	connectionQueue int
+	feedLinger      time.Duration
+	maxAttempts     int
+	maxReleases     int
+	turnTimeout     time.Duration
 
 	metrics    *telemetry.Metrics
 	tracer     trace.Tracer
@@ -276,6 +283,10 @@ func New(cfg Config) (*Server, error) {
 	s.feedQueue, s.feedLinger = cfg.FeedQueueBytes, cfg.FeedLinger
 	if s.feedQueue <= 0 {
 		s.feedQueue = 4 * s.limits.MaxMessageBytes
+	}
+	s.connectionQueue = cfg.ConnectionQueueBytes
+	if s.connectionQueue <= 0 {
+		s.connectionQueue = 4 * s.limits.MaxMessageBytes
 	}
 	if s.feedLinger <= 0 {
 		s.feedLinger = time.Second
@@ -668,7 +679,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			notApplied, applied = false, false
 			if err != nil {
 				s.log.Warn("agent turn failed", "agent", spec.ID, "conversation", t.ConversationID, "turn", t.ID, "error", err)
-				if cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{
+				if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{
 					Parts: []protocol.Part{protocol.TextPart("The agent could not answer.")}, Outcome: "failed",
 				}, cause); cerr != nil {
 					return cerr
@@ -691,7 +702,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 				if rerr := s.raiseChoice(tx, t, spec, turn); rerr != nil {
 					return rerr
 				}
-			} else if cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, turn, cause); cerr != nil {
+			} else if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, turn, cause); cerr != nil {
 				return cerr
 			}
 			return tx.CompleteTurn(t.ID, owner)
@@ -795,10 +806,11 @@ func (s *Server) heartbeat(ctx context.Context, cancel context.CancelFunc, owner
 }
 
 // commitTurn commits an agent turn without approval as a message or, when the
-// turn reports an outcome, as a robotelos.outcome related to its cause.
-func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, participantID string, turn protocol.AgentTurn, causeEventID string) error {
+// turn reports an outcome, as a robotelos.outcome related to its cause. It returns the id of
+// the event it wrote; that is empty when a silent turn wrote nothing.
+func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, participantID string, turn protocol.AgentTurn, causeEventID string) (string, error) {
 	if turn.Silent && turn.Outcome == "" {
-		return nil // a silent turn writes nothing; the caller still completes the turn
+		return "", nil // a silent turn writes nothing; the caller still completes the turn
 	}
 	d := draft{
 		typ:       protocol.TypeMessage,
@@ -814,6 +826,12 @@ func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, particip
 			relations: []protocol.Relation{{EventID: causeEventID, RelType: protocol.RelCause}},
 		}
 	}
-	_, err := s.appendDrafts(tx, convID, "", "", []draft{d})
-	return err
+	stored, err := s.appendDrafts(tx, convID, "", "", []draft{d})
+	if err != nil {
+		return "", err
+	}
+	if len(stored) != 1 {
+		return "", fmt.Errorf("commit turn: the store returned %d events for one", len(stored))
+	}
+	return stored[0].Event.EventID, nil
 }

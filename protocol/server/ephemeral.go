@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/telemetry"
 )
 
 // listener is one live subscription of one session to one conversation. It exists while
@@ -144,40 +146,90 @@ func (s *Server) deliverLocal(ctx context.Context, f protocol.EphemeralFrame) in
 	if len(cands) == 0 {
 		return 0
 	}
-	// Membership comes from the conversation's feed, which follows the participant events: no read
-	// at all per frame. It is as of the feed's position, a read of one batch behind the head. Without
-	// a feed (a subscription that has not got one yet) one read per frame, not one per client.
-	member := make([]bool, len(cands))
-	if isMember, ok := s.liveMembership(f.ConversationID); ok {
-		for i, li := range cands {
-			member[i] = isMember(li.se.p.ID)
-		}
-	} else if err := s.store.View(ctx, f.ConversationID, func(r store.Reader) error {
-		for i, li := range cands {
-			member[i] = li.se.requireMember(r) == nil
-		}
+	// The journal view is the admission point for this frame. A live feed
+	// can trail a committed membership change, even if it was at head.
+	// Share the fresh view across all local recipients.
+	readCtx, cancel := context.WithTimeout(ctx, ephemeralAuthorizationTimeout)
+	defer cancel()
+	var members map[string]store.Member
+	if err := s.store.View(readCtx, f.ConversationID, func(r store.Reader) error {
+		members = r.Members()
 		return nil
-	}); err != nil {
+	}); err != nil || readCtx.Err() != nil {
+		s.metrics.Count(ctx, s.metrics.EphemeralDrops, 1, attr(telemetry.KeyReason, "membership_unavailable"))
 		return 0
 	}
 	delivered := 0
-	for i, li := range cands {
-		if member[i] && li.enqueue(body) {
+	for _, li := range cands {
+		if members[li.se.p.ID].Membership == "join" && li.ctx.Err() == nil && li.enqueue(body) {
 			delivered++
 		}
 	}
 	return delivered
 }
 
-// runBus delivers the frames other processes publish to the clients of this one. It
-// ignores the frames this process published itself: they were delivered directly.
+const (
+	remoteEphemeralQueue          = 32
+	remoteEphemeralFrameBytes     = 8 * 1024
+	ephemeralAuthorizationTimeout = time.Second
+)
+
+// runBus hands remote frames to one bounded worker. The bus callback may run on
+// the PostgreSQL listener that also wakes durable journal readers.
 func (s *Server) runBus() {
 	defer s.wg.Done()
-	_ = s.bus.Subscribe(s.ctx, func(origin string, f protocol.EphemeralFrame) {
-		if origin == s.workerID || f.Validate() != nil {
+	ctx, cancel := context.WithCancel(s.ctx)
+	queue := make(chan protocol.EphemeralFrame, remoteEphemeralQueue)
+	// Some buses keep the callback registered on a shared listener after
+	// Subscribe returns. Give it a detachable reference to the queue.
+	var handoffMu sync.Mutex
+	handoff := queue
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case frame := <-queue:
+				if frame.Validate() == nil {
+					s.deliverLocal(ctx, frame)
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		handoffMu.Lock()
+		handoff = nil
+		handoffMu.Unlock()
+		<-done
+	}()
+	workerID, metrics := s.workerID, s.metrics
+	_ = s.bus.Subscribe(ctx, func(origin string, f protocol.EphemeralFrame) {
+		if origin == workerID || ctx.Err() != nil {
 			return
 		}
-		s.deliverLocal(s.ctx, f)
+		if len(f.ConversationID)+len(f.Kind)+len(f.Key)+len(f.Data) > remoteEphemeralFrameBytes {
+			metrics.Count(ctx, metrics.EphemeralDrops, 1, attr(telemetry.KeyReason, "remote_frame_size"))
+			return
+		}
+		f.Data = bytes.Clone(f.Data)
+		handoffMu.Lock()
+		if handoff == nil {
+			handoffMu.Unlock()
+			return
+		}
+		dropped := false
+		select {
+		case handoff <- f:
+		default:
+			dropped = true
+		}
+		handoffMu.Unlock()
+		if dropped {
+			metrics.Count(ctx, metrics.EphemeralDrops, 1, attr(telemetry.KeyReason, "remote_queue_full"))
+		}
 	})
 }
 

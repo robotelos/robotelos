@@ -14,7 +14,7 @@ It supersedes [DESIGN-HTP-METHODS.md](DESIGN-HTP-METHODS.md) (now HISTORICAL; it
 
 **Sources of this document.** Three working papers of the consolidation of 2026-11-25 are cited as "report C" (the research review: 40 primary sources), "report D" (the planning study: a read-only reading of the code and the ledger) and "report E" (the measurement study, whose content is carried by `docs/architecture/measurement-design.md`). They are kept as historical records in [`consolidation-2026-11-25/`](consolidation-2026-11-25/README.md); what this design needs from them is carried here (section 3 from report D, section 6 from report C), and a code statement taken from report D is marked VERIFIED only where its path and line were read again for this document; the ledger numbers it quotes were not re-read.
 
-**Notation.** `ri/` = `runtime/internal/`; `tp/` = `runtime/internal/planning/taskplanner/`. Ledger rows are cited as "ledger E19".
+**Notation.** `ri/` = `runtime/internal/`; `tp/` = `runtime/dataplane/planning/taskplanner/`. Ledger rows are cited as "ledger E19".
 
 ---
 

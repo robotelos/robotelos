@@ -14,9 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // matrixJudgeArgs is a job of one spec with a judge criterion over the personas as-written, Polite one and Rude.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package store defines the seam between the MCoP server core and wherever its
+// Package store defines the seam between the RoboCoP server core and wherever its
 // conversations are kept: the journal, the membership projection, command
 // receipts and pending agent approvals. memstore implements it in memory; a
 // Postgres implementation follows. storetest holds the conformance suite that

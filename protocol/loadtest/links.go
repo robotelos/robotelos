@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/robotelos/robotelos/protocol"
 )
 
 // TraceSearch says in a query file which spans belong to a series: Span is a span name that may
@@ -59,7 +61,10 @@ func (s TraceSearch) span(labels map[string]string) (string, bool) {
 // Links are the addresses at which a finding can be looked at.
 type Links struct {
 	Explore string `json:"explore,omitempty"` // the query over the window of the run
-	Traces  string `json:"traces,omitempty"`  // a search for the spans of the series
+	Traces  string `json:"traces,omitempty"`  // a search for the spans of the series, in the window of the run
+	// RunTraces is a search for the spans of the series below the request spans of this run, by the
+	// run id they carry. Set only with a valid run id and a trace source.
+	RunTraces string `json:"run_traces,omitempty"`
 }
 
 // Sources are the data sources of a Grafana by their uids, from one list of them.
@@ -98,10 +103,16 @@ func AddLinks(r RunRecord, set QuerySet, grafanaURL string, src Sources) RunReco
 		}
 		if traceql, ok := traceQuery(q, *res); ok {
 			if len(src.Tempo) == 1 {
-				links.Traces = exploreURL(base, src.Tempo[0], from, to, map[string]any{
-					"refId": "A", "datasource": datasource("tempo", src.Tempo[0]), "queryType": "traceql", "query": traceql,
-					"limit": 20, "tableType": "spans", "filters": []any{},
-				})
+				tempoPane := func(query string) string {
+					return exploreURL(base, src.Tempo[0], from, to, map[string]any{
+						"refId": "A", "datasource": datasource("tempo", src.Tempo[0]), "queryType": "traceql", "query": query,
+						"limit": 20, "tableType": "spans", "filters": []any{},
+					})
+				}
+				links.Traces = tempoPane(traceql)
+				if protocol.ValidRunID(r.RunID) {
+					links.RunTraces = tempoPane(runTraceQuery(r.RunID, traceql))
+				}
 			} else {
 				tempoMissing = true
 			}
@@ -174,4 +185,11 @@ func exploreURL(base, uid, from, to string, query map[string]any) string {
 	}
 	// Spaces as %20: not every reader of a query string takes + for a space. A + of the text is %2B.
 	return base + "/explore?schemaVersion=1&orgId=1&panes=" + strings.ReplaceAll(url.QueryEscape(string(panes)), "+", "%20")
+}
+
+// runTraceQuery restricts a search to the traces whose spans carry the run id: the request spans
+// of that run, and below them the spans of the finding. The id is valid (protocol.ValidRunID), so
+// it needs no escaping inside the quotes.
+func runTraceQuery(runID, search string) string {
+	return `{ span.` + protocol.RunIDBaggageKey + ` = "` + runID + `" } >> ` + search
 }

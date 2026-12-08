@@ -42,7 +42,7 @@ jobs:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Postgres resilience tests
-        run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 80m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" -run 'Chaos|Crash|Concurrent|Notify|Listener|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/internal/conversations/postgres
+        run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 80m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" -run 'Chaos|Crash|Concurrent|Notify|Listener|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
         env:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       - name: Engine fault tests

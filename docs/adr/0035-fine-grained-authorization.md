@@ -12,7 +12,7 @@
 The owner decided:
 
 1. OpenFGA is not introduced for now.
-2. Robotelos needs a separate invoke right (proposed name `agents.invoke`, following the permission names in `runtime/internal/controlplane/core/core.go`).
+2. Robotelos needs a separate invoke right (proposed name `agents.invoke`, following the permission names in `runtime/controlplane/core/core.go`).
 
 Product requirement: a tenant (owners, maintainers, developers) defines and deploys agents which are then used by parties (persons and organizations that are not members; first called end users).
 

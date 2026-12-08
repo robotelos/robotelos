@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: a released agent answers chat
 
-> Status: BUILT on branch `feat/released-agents-chat` (2026-12-03). Verified by integration tests (`runtime/internal/gateway/release_agent_integration_test.go`); Verified once on a live local kind install on 2026-12-03: `TestInstallReleasedAgentAnswersChatThroughTheGateway` passed (model `qwen3:8b` on a local Ollama, agent released and rolled out to `dev`, the conversation pinned to that release). One run on one machine; Linux, repeated runs and the full `make check` are not verified. Original proposal: 2026-12-02, checked against `main` at 5bc2b81b, where the gateway served two fixed agents and nothing that ran read a serving release.
+> Status: BUILT on branch `feat/released-agents-chat` (2026-12-03). Verified by integration tests (`runtime/dataplane/gateway/release_agent_integration_test.go`); Verified once on a live local kind install on 2026-12-03: `TestInstallReleasedAgentAnswersChatThroughTheGateway` passed (model `qwen3:8b` on a local Ollama, agent released and rolled out to `dev`, the conversation pinned to that release). One run on one machine; Linux, repeated runs and the full `make check` are not verified. Original proposal: 2026-12-02, checked against `main` at 5bc2b81b, where the gateway served two fixed agents and nothing that ran read a serving release.
 >
 > Update 2026-12-02: the Helm chart and the kind install now wire the data database access (`gateway.releasedAgents.environment`, secret key `data-url`, wait init container; checked by `scripts/helm-check.sh`, not yet by a live install). Section 3 point 4 says "a login that is a member of `robotelos_app` (new Helm secret key)": the login is the existing `svc_gateway`, reused with the same password as `app-url`, not a new login; only the key `data-url` is new.
 
@@ -20,7 +20,7 @@ The goal of this slice: **a conversation with a released agent in `dev` answers 
 | Piece | State | Where |
 |---|---|---|
 | UI lists control-plane agents with a rollout and sends their id as the participant | built | `ui/app/workspace/[account]/chat/_lib/agents.ts:30-38`, `use-playground.ts:123` |
-| Gateway looks the id up in a fixed map | built, the reason for the failure | `runtime/internal/gateway/agents.go:21-40`, `protocol/server/commands.go:223-228` |
+| Gateway looks the id up in a fixed map | built, the reason for the failure | `runtime/dataplane/gateway/agents.go:21-40`, `protocol/server/commands.go:223-228` |
 | Fleet agent writes the release into `serving_releases` / `compiled_releases` of `robotelos_data` | built and wired | `operator/app/fleetagent/main.go`, `releasestore/releasestore.go` (`Writer.Activate`) |
 | Reader and split router (stable/candidate, canary, claims) | built, tested, **no caller in any binary** | `releasestore.Reader.Admit`, `dataplane/split/router.go` |
 | `configprovider.Provider`: release to `Config` (model, instructions, personality, tools) and a pin per conversation | built, tested, **no caller in any binary** | `dataplane/configprovider/` (`Admit`, `RunTurn`) |
@@ -47,7 +47,7 @@ Not in this slice: tools and skills of a release, the `react` strategy, the engi
 
 ## 4. Parity of surfaces
 
-Chat goes through the conversation protocol (MCoP) for every client, so the UI playground, the CLI and any MCP client get the behaviour from the server. Nothing is added per surface. The playground's agent list already offers released agents.
+Chat goes through the conversation protocol (RoboCoP) for every client, so the UI playground, the CLI and any MCP client get the behaviour from the server. Nothing is added per surface. The playground's agent list already offers released agents.
 
 ## 5. Failure modes and tests
 

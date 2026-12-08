@@ -24,7 +24,7 @@ German, for completeness: new sentences 33/60 to 48/60, committed 18/24 to 24/24
 
 ## 2. What the engine does with the answers that matter
 
-Read from the code (`runtime/internal/engine/answers.go`, `dateanswer.go`, `taskplanner/dayspec.go`); not exercised live.
+Read from the code (`runtime/dataplane/engine/answers.go`, `dateanswer.go`, `taskplanner/dayspec.go`); not exercised live.
 
 | Interpreter answer | Engine | Consequence |
 |---|---|---|
@@ -39,7 +39,7 @@ The interpreter does not retry because a date is wrong. It runs at temperature 0
 
 ## 3. Change
 
-1. Replace the `<date_fields>` part of `runtime/internal/prompts/files/interpreter.md` with the measured text (appendix) and raise `version: 17` to `18`. Since the fix (3.1) the `@17` text is also kept, as `<date_fields_mixed>`.
+1. Replace the `<date_fields>` part of `runtime/dataplane/prompts/files/interpreter.md` with the measured text (appendix) and raise `version: 17` to `18`. Since the fix (3.1) the `@17` text is also kept, as `<date_fields_mixed>`.
 2. Add the 20 English sentences of the new set to `runtime/internal/evalkit/testdata/interpreter.json`, set `held`. They have been seen, so they guard against regressions and are not new evidence. The "14th of December" one is included although the new text fails it.
 3. Record the two baselines (`interpreter-qwen3-8b-dev.json`, `-held.json`) again. The committed ones are separate runs, not the runs of section 8: `interaction-interpreter@18#5f1dc7070a65`, k=3, attempts 1 (dev 92 cases, 252 of 276 runs exact; held 99 cases, 267 of 297).
 
@@ -49,9 +49,9 @@ No change to the answer schema, engine, API or storage. Go code changes only for
 
 ### 3.1 Fix: a time invented on a table question
 
-**Fault.** A live check on 2026-11-30, with the new text sent for every date question: on a table booking the reply "on Friday" stored `"time":"00:00"`. The table's `time` is a value without a format in the interpreter's `OpenField`, and a `time` written on such a field is passed to the engine as its value (`runtime/internal/goalagent/obligations.go`). The live transcripts and stored commands are not in the repository.
+**Fault.** A live check on 2026-11-30, with the new text sent for every date question: on a table booking the reply "on Friday" stored `"time":"00:00"`. The table's `time` is a value without a format in the interpreter's `OpenField`, and a `time` written on such a field is passed to the engine as its value (`runtime/dataplane/goalagent/obligations.go`). The live transcripts and stored commands are not in the repository.
 
-**Rule.** `promptFor` (`runtime/internal/interaction/interpreter.go`) chooses per call:
+**Rule.** `promptFor` (`runtime/dataplane/interaction/interpreter.go`) chooses per call:
 
 | Open values | System prompt |
 |---|---|
@@ -59,7 +59,7 @@ No change to the answer schema, engine, API or storage. Go code changes only for
 | a date beside a value without a format | byte-identical to `34c1f6d2`: the `@17` text, kept as `<date_fields_mixed>` |
 | no date | the date part is cut, as before |
 
-`runtime/internal/interaction/dateprompt_test.go` fixes these system prompts by SHA-256. The one for "all are dates" is that of `@18#573ed7e004ad`, the prompt of section 8.
+`runtime/dataplane/interaction/dateprompt_test.go` fixes these system prompts by SHA-256. The one for "all are dates" is that of `@18#573ed7e004ad`, the prompt of section 8.
 
 **Cases.** Evalkit has a new case field, `noValueFor`: any value, day or time for a named field is wrong. Four held cases use it (`table-held-day-1` to `-4`). The dataset has 191 cases (dev 92, held 99).
 
@@ -70,7 +70,7 @@ No change to the answer schema, engine, API or storage. Go code changes only for
 | 1 | a mixed question sends exactly the base request | met: unit test on the system prompt; the diff changes no other part of the request |
 | 2 | no dataset case worse | met. Each re-recorded baseline against the baseline at `34c1f6d2`: no case in both got worse; `when-dev-de-4`, `when-dev-en-3`, `when-held-de-4` and `when-held-en-2` went from 0/3 to 3/3. The base baselines do not hold the cases added here (for those, see mark 2 in section 8). Against the baselines of `@18` before the fix (not committed) no earlier case changed its pass count |
 | 3 | table replies as with the base build, no invented time; the 4 new cases pass | met. 48 table replies (k=1) scored identical between the fixed and the base build, 0 invented times. The 4 new cases: 0/12 without the fix, 12/12 with it. Neither comparison is in the repository |
-| 4 | `make check` passes | passed on 2026-12-01, exit 0, total coverage 91.3%, lint 0 issues, **with `GOFLAGS=-p=2`**. Two earlier normal runs failed on time limits in packages this change does not touch: `runtime/internal/controlplane/e2e` and `runtime/internal/conversations/postgres` in one, a database connect in `runtime/internal/gateway` in the other. The logs are not in the repository |
+| 4 | `make check` passes | passed on 2026-12-01, exit 0, total coverage 91.3%, lint 0 issues, **with `GOFLAGS=-p=2`**. Two earlier normal runs failed on time limits in packages this change does not touch: `runtime/controlplane/internal/e2e` and `runtime/dataplane/conversations/postgres` in one, a database connect in `runtime/dataplane/gateway` in the other. The logs are not in the repository |
 | 5 | live, table booking: "on Friday" adds no time | met on 2026-12-01: the next question asked only for the time. The transcript is not in the repository |
 
 **Known weaknesses, kept.** Table questions get the base instructions. Of the 48 table replies, day only was right in 19/24, time only in 6/12 (a day was added in the other 6), day and time in 3/12.

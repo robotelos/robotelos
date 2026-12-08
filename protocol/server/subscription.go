@@ -51,7 +51,8 @@ func newSubscription(se *session, convID string, next uint64, upToDate bool) *su
 	}
 }
 
-// eventSize is what an event counts for in the queue and in the size of a push.
+// eventSize estimates queue accounting as content bytes plus 256 bytes for
+// event metadata, identifiers and framing. It is not a heap or wire-byte size.
 func eventSize(st store.StoredEvent) int { return len(st.Event.Content) + 256 }
 
 func (sub *subscription) wake() {
@@ -89,6 +90,10 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 			sub.leaveLocked("overflow")
 			return false
 		}
+		if !sub.se.reserveDeliveryQueueBytes(n) {
+			sub.leaveLocked("connection_budget")
+			return false
+		}
 		sub.queue = append(sub.queue, st)
 		sub.queueBytes += n
 		sub.qtail = st.Seq
@@ -101,9 +106,22 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 // remove ends the subscription because its participant is no longer a member.
 func (sub *subscription) remove() {
 	sub.mu.Lock()
+	queued := sub.queueBytes
 	sub.removed, sub.live, sub.queue, sub.queueBytes = true, false, nil, 0
 	sub.mu.Unlock()
+	sub.se.releaseDeliveryQueueBytes(queued)
 	sub.wake()
+}
+
+// discardQueued releases the portion of the shared connection budget still
+// owned by a subscription that is ending. A batch already taken by drain stays
+// charged there until its send returns.
+func (sub *subscription) discardQueued() {
+	sub.mu.Lock()
+	queued := sub.queueBytes
+	sub.live, sub.queue, sub.queueBytes = false, nil, 0
+	sub.mu.Unlock()
+	sub.se.releaseDeliveryQueueBytes(queued)
 }
 
 // leaveLive sends a live subscription back to pulling.
@@ -116,7 +134,9 @@ func (sub *subscription) leaveLive(reason string) {
 }
 
 func (sub *subscription) leaveLocked(reason string) {
+	queued := sub.queueBytes
 	sub.live, sub.queue, sub.queueBytes = false, nil, 0
+	sub.se.releaseDeliveryQueueBytes(queued)
 	sub.se.s.metrics.Count(context.Background(), sub.se.s.metrics.FeedFallbacks, 1, attr(telemetry.KeyReason, reason))
 	sub.wake()
 }
@@ -128,6 +148,7 @@ func (sub *subscription) run(ctx context.Context) {
 		sub.f = f
 		defer func() {
 			f.leave(sub)
+			sub.discardQueued()
 			s.releaseFeed(f)
 		}()
 	} // otherwise the subscription pulls for as long as it lives, as it did before the feed
@@ -228,10 +249,12 @@ func (sub *subscription) drain(ctx context.Context) bool {
 			}
 			continue
 		}
-		batch, atHead := sub.queue, sub.atHead
+		batch, atHead, batchBytes := sub.queue, sub.atHead, sub.queueBytes
 		sub.queue, sub.queueBytes = nil, 0
 		sub.mu.Unlock()
-		if !sub.sendBatch(ctx, batch, atHead) {
+		sent := sub.sendBatch(ctx, batch, atHead)
+		sub.se.releaseDeliveryQueueBytes(batchBytes)
+		if !sent {
 			return false
 		}
 		sub.sentUpToDate = atHead
@@ -253,6 +276,18 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		}
 		body, err := json.Marshal(protocol.FramesPush{ConversationID: sub.convID, Frames: frames, UpToDate: marker})
 		if err != nil {
+			return false
+		}
+		// Revocation and admission of each transport push are ordered by sub.mu.
+		// A previously admitted push may reach the transport after removal.
+		sub.mu.Lock()
+		removed, canceled := sub.removed, ctx.Err() != nil
+		sub.mu.Unlock()
+		if canceled {
+			return false
+		}
+		if removed {
+			sub.resnapshot(ctx)
 			return false
 		}
 		sent := frames

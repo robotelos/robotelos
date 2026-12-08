@@ -145,7 +145,7 @@ done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
   'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
@@ -166,6 +166,15 @@ for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: R
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
+has "${gw}" 'ROBOCOP_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
+routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
+for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
+  'name: ROBOCOP_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
+  'clusterIP: None' 'podSelector: \{matchLabels: \{app: robotelos-gateway, robotelos-sse-peer: "true"'; do
+  has "${routed_gw}" "${want}" || fail "two gateways lack their SSE owner route: no ${want}"
+done
+printf '%s' "${routed_gw}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the routed gateway does not render valid Kubernetes"
+pass "two gateway replicas have stable SSE owner addresses"
 has "${gw}" '^kind: Secret' && fail "the data plane chart renders a Secret"
 for name in 'name: robotelos-postgres' 'name: robotelos-keycloak' robotelos-database; do
   has "${gw}" "${name}" && fail "the data plane chart renders ${name}"

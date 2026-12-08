@@ -3,7 +3,7 @@
 
 // Package cli is the operator's command line tool for the Robotelos platform.
 // Commands are grouped by the resource they act on, as in the Supabase and
-// Temporal CLIs: "robotelos db migrate ..." today, more groups as the platform grows.
+// Temporal CLIs: "robotelos dev ..." today, more groups as the platform grows.
 package cli
 
 import (

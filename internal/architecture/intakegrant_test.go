@@ -15,8 +15,8 @@ func TestTheIntakeGrantPackageIsNeutral(t *testing.T) {
 	const pkg = modulePath + "runtime/internal/intakegrant"
 	forbidden := []string{
 		modulePath + "runtime/internal/controlplane",
-		modulePath + "runtime/internal/dataplane",
-		modulePath + "runtime/internal/gateway",
+		modulePath + "runtime/controlplane",
+		modulePath + "runtime/dataplane",
 		modulePath + "runtime/internal/persistence",
 		"github.com/jackc/pgx",
 	}

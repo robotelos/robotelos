@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,10 +27,10 @@ const dataMigrations = "../../../db/data/migrations"
 func TestMain(m *testing.M) { os.Exit(pgtest.Run(m)) }
 
 type fixture struct {
-	admin, intake, engine *pgxpool.Pool
-	put, read             *Store
-	kp                    *FileKeyProvider
-	engineURL             string
+	admin, intake, engine, revoker *pgxpool.Pool
+	put, read, rev                 *Store
+	kp                             *FileKeyProvider
+	engineURL                      string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -59,11 +60,14 @@ func newFixture(t *testing.T) *fixture {
 		t.Cleanup(p.Close)
 		return p
 	}
-	f := &fixture{admin: open(""), intake: open("robotelos_secret_intake"), engine: open("robotelos_engine"), kp: testProvider(t), engineURL: roleURL("robotelos_engine")}
+	f := &fixture{admin: open(""), intake: open("robotelos_secret_intake"), engine: open("robotelos_engine"), revoker: open("robotelos_secret_revoker"), kp: testProvider(t), engineURL: roleURL("robotelos_engine")}
 	if f.put, err = NewStore(f.intake, f.kp); err != nil {
 		t.Fatal(err)
 	}
 	if f.read, err = NewStore(f.engine, f.kp); err != nil {
+		t.Fatal(err)
+	}
+	if f.rev, err = NewStore(f.revoker, f.kp); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -211,13 +215,8 @@ func TestIntakeCannotInsertForAnotherAccount(t *testing.T) {
 
 func revoke(t *testing.T, f *fixture, b Binding) {
 	t.Helper()
-	tag, err := f.admin.Exec(context.Background(), `UPDATE fleet_secret_versions SET state = 'REVOKED' WHERE account_id = $1 AND environment = $2 AND secret_id = $3 AND version_id = $4`,
-		b.AccountID, b.Environment, b.SecretID, b.VersionID)
-	if err != nil {
+	if err := f.rev.Revoke(context.Background(), b.AccountID, b.Environment, b.SecretID, b.VersionID); err != nil {
 		t.Fatal(err)
-	}
-	if tag.RowsAffected() != 1 {
-		t.Fatalf("revoke changed %d rows, want 1", tag.RowsAffected())
 	}
 }
 
@@ -324,5 +323,45 @@ func TestStorePersistsTheKEKPerAccount(t *testing.T) {
 		if got, err := f.read.Open(ctx, b); err != nil || !bytes.Equal(got, testValue) {
 			t.Fatalf("open %s: %v", b.AccountID, err)
 		}
+	}
+}
+
+// cancelAfterInsert cancels a context when the INSERT of a version has run, so that the commit that follows cannot be answered.
+type cancelAfterInsert struct{ cancel context.CancelFunc }
+
+func (cancelAfterInsert) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (c cancelAfterInsert) TraceQueryEnd(_ context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
+	if d.Err == nil && strings.Contains(d.CommandTag.String(), "INSERT") {
+		c.cancel()
+	}
+}
+
+// A context that is cancelled before the commit is ErrOutcomeUnknown through Put, not a plain failure. pgx may return before
+// it writes the commit, so this test shows the mapping and not a commit that was sent and not answered; the unknown answer is
+// the safe one in both cases: the version may or may not be stored, and a caller must not call it either.
+func TestStorePutSaysUnknownWhenTheCommitIsNotAnswered(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := f.intake.Config()
+	cfg.ConnConfig.Tracer = cancelAfterInsert{cancel}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s, err := NewStore(pool, f.kp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Put(ctx, testBinding(), testValue)
+	if !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("want ErrOutcomeUnknown, got %v", err)
+	}
+	if errors.Is(err, ErrVersionExists) || strings.Contains(err.Error(), string(testValue)) {
+		t.Fatalf("the error is misclassified or holds the value: %v", err)
 	}
 }

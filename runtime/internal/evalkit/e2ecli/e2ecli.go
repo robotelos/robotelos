@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/robotelos/robotelos/protocol/client/dial"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/catalog"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
@@ -29,7 +30,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/reportstore"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/simuser"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // ExitCodes are the process exit codes a program that offers Run reports.

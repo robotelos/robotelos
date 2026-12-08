@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 )
 
 // The flags of the model judge and the variables that stand in for them on a new run.

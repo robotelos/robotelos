@@ -10,8 +10,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/models"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // The report of a stop that the person asked for is written by the narrator from the facts the engine gives it. A real model must be able to

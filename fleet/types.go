@@ -147,14 +147,46 @@ type Snapshot struct {
 	// with an accepted one only within the same epoch: after a restore of the control database the
 	// epoch changes and the snapshot is taken whatever its revision. Empty before epochs existed.
 	ControlEpoch string `json:"controlEpoch,omitempty"`
+	// SecretRevocations are the secret versions the fleet must stop opening: a grow-only set. The control plane sends
+	// them only to an agent that said it handles them (GetSnapshotRequest.supports_secret_revocations). They are
+	// covered by the digest when there are any; empty is omitted, so a snapshot without them keeps the digest it had.
+	SecretRevocations []SecretRevocation `json:"secretRevocations,omitempty"`
 }
 
-// ComputeDigest returns the content digest of the snapshot's items and pools.
+// SecretRevocation names one revoked secret version. It carries no value and no time: the same set has the same
+// digest whenever it is sent.
+type SecretRevocation struct {
+	AccountID   string `json:"accountId"`
+	Environment string `json:"environment"`
+	SecretRef   string `json:"secretRef"`
+	VersionID   string `json:"versionId"`
+}
+
+// WithoutSecretRevocations returns the snapshot as an agent that does not handle revocations must receive it: the
+// revocations removed first, then the digest computed over what is left, so that agent's Verify, which knows only
+// items and pools, matches. The snapshot it is called on is not changed.
+func (s Snapshot) WithoutSecretRevocations() Snapshot {
+	s.SecretRevocations = nil
+	s.Digest = s.ComputeDigest()
+	return s
+}
+
+// ComputeDigest returns the content digest of the snapshot's items and pools, and of its secret revocations when
+// there are any. Without revocations the digest is exactly what it was before they existed.
 func (s Snapshot) ComputeDigest() string {
-	body, _ := json.Marshal(struct {
-		Items []Item `json:"items"`
-		Pools []Pool `json:"pools"`
-	}{s.Items, s.Pools})
+	var body []byte
+	if len(s.SecretRevocations) == 0 {
+		body, _ = json.Marshal(struct {
+			Items []Item `json:"items"`
+			Pools []Pool `json:"pools"`
+		}{s.Items, s.Pools})
+	} else {
+		body, _ = json.Marshal(struct {
+			Items             []Item             `json:"items"`
+			Pools             []Pool             `json:"pools"`
+			SecretRevocations []SecretRevocation `json:"secretRevocations"`
+		}{s.Items, s.Pools, s.SecretRevocations})
+	}
 	sum := sha256.Sum256(body)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }

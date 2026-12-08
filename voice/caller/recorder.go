@@ -164,3 +164,21 @@ func resampleLinear(in []int16, from, to int) []int16 {
 	}
 	return out
 }
+
+// SavePersonTo writes person.wav only, for a call whose agent side was not recorded: no empty agent.wav and no mix.wav. It creates
+// dir if needed.
+func (r *Recorder) SavePersonTo(dir string) (Result, error) {
+	r.mu.Lock()
+	person := append([]int16(nil), r.person...)
+	res := Result{Truncated: r.truncated}
+	r.mu.Unlock()
+
+	res.Duration = samplesDuration(len(person), voice.TTSRate)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return res, fmt.Errorf("caller: create recording directory: %w", err)
+	}
+	if err := writeWAV(filepath.Join(dir, "person.wav"), person, voice.TTSRate, 1); err != nil {
+		return res, err
+	}
+	return res, nil
+}

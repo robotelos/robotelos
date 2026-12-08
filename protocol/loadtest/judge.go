@@ -447,8 +447,11 @@ func findings(results []QueryResult) []string {
 			if q.Links.Explore != "" {
 				links = append(links, "[Explore]("+q.Links.Explore+")")
 			}
+			if q.Links.RunTraces != "" {
+				links = append(links, "[Traces, this run]("+q.Links.RunTraces+")")
+			}
 			if q.Links.Traces != "" {
-				links = append(links, "[Traces]("+q.Links.Traces+")")
+				links = append(links, "[Traces, time window]("+q.Links.Traces+")")
 			}
 			line += " (" + strings.Join(links, ", ") + ")"
 		}

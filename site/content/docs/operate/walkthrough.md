@@ -7,7 +7,7 @@ aliases:
   - /docs/guides/walkthrough/
 ---
 
-This page follows one scenario from start to finish. The commands and their output come from an automated end-to-end test (`TestTheCommandLineTakesAnAgentFromDraftToProductionAndTheDataPlanesFollow` in `runtime/internal/controlplane/e2e`). It runs the real `robotelos` program against a real server and database, with two fleets whose agents write releases into data databases of their own, one for dev and staging and one for production. After every step it checks those data databases, which is where a running conversation finds its release, and not only what the CLI prints. IDs and digests are shortened. The YAML files are the ones in [Ship an agent](/docs/operate/ship-an-agent/); this page shows only the commands and what they print.
+This page follows one scenario from start to finish. The commands and their output come from an automated end-to-end test (`TestTheCommandLineTakesAnAgentFromDraftToProductionAndTheDataPlanesFollow` in `runtime/controlplane/internal/e2e`). It runs the real `robotelos` program against a real server and database, with two fleets whose agents write releases into data databases of their own, one for dev and staging and one for production. After every step it checks those data databases, which is where a running conversation finds its release, and not only what the CLI prints. IDs and digests are shortened. The YAML files are the ones in [Ship an agent](/docs/operate/ship-an-agent/); this page shows only the commands and what they print.
 
 Two people take part. A **developer** writes and requests. A **maintainer** approves production. Add `--account ID` to each command, or select your account once with `robotelos account use`.
 

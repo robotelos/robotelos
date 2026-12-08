@@ -81,7 +81,7 @@ try {
   Write-Host '== applying the migrations'
   $env:ROBOTELOS_DATABASE_URL = "postgres://robotelos:local-only@127.0.0.1:$postgresPort/robotelos?sslmode=disable"
   Push-Location $root
-  go run ./cmd/robotelos db migrate up
+  go run ./runtime/cmd/migrate up
   if ($LASTEXITCODE -ne 0) { throw 'migrations failed' }
   Get-Content -Raw deploy/dev/web-role.sql | docker @compose exec -T postgres psql -U robotelos -d robotelos -v ON_ERROR_STOP=1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'web roles failed' }
@@ -159,7 +159,7 @@ try {
   Write-Host '== starting the gateway'
   # The data plane in its gateway role (deploy/gateway/README.md) on the same database, with the mock agent. It accepts the
   # conversation tokens the control plane issues (the same secret file, issuer and audience): the playground talks to it
-  # through the UI's /mcop proxy. HTTP and server sent events only; gRPC is off. Its login roles are those of
+  # through the UI's /robocop proxy. HTTP and server sent events only; gRPC is off. Its login roles are those of
   # deploy/dev/web-role.sql.
   $protoExe = Join-Path $work $(if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'dataplane.exe' } else { 'dataplane' })
   go build -o $protoExe ./cmd/robotelos-data-plane
@@ -205,10 +205,10 @@ try {
   $env:ROBOTELOS_WEB_API_URL = "http://127.0.0.1:$webPort"
   $env:ROBOTELOS_WEB_ORIGIN = "http://127.0.0.1:$uiPort"
   $env:ROBOTELOS_UI_PORT = $uiPort
-  # The UI proxies /mcop to the gateway; the playground lists the mock agent because this control plane serves no agents yet.
+  # The UI proxies /robocop to the gateway; the playground lists the mock agent because this control plane serves no agents yet.
   $env:ROBOTELOS_PROTOCOL_URL = "http://127.0.0.1:$protocolPort"
   $env:ROBOTELOS_E2E_PROTOCOL_PORT = $protocolPort # playwright.config.ts gives the Next.js server its protocol address from this
-  # The tests that sign their own conversation tokens (e2e/playground, lib/mcop/conformance.test.ts) sign as the control plane does.
+  # The tests that sign their own conversation tokens (e2e/playground, lib/robocop/conformance.test.ts) sign as the control plane does.
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE = $jwtKey
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER = $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE = $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE
@@ -223,7 +223,7 @@ try {
   if ($env:ROBOTELOS_E2E_CONFORMANCE) {
     # The contract test of the TypeScript client needs this gateway and no browser; it runs only when asked for.
     Write-Host '== running the contract test of the protocol client'
-    pnpm exec vitest run lib/mcop/conformance.test.ts
+    pnpm exec vitest run lib/robocop/conformance.test.ts
     $conformanceCode = $LASTEXITCODE
   }
   pnpm exec playwright test @PlaywrightArgs

@@ -20,9 +20,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
-	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
 
 // The labels an interpretation can carry. They are the intents of package evals, so a
