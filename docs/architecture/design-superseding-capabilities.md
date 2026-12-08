@@ -1,6 +1,6 @@
 # Design: a capability that supersedes another, and the idempotency key
 
-> Status: DRAFT for agreement | 2026-12-07 | Nothing is built. Code read at `5081f57` on main; every file:line below was read, nothing was run. Follow-up of issue 56 (double booking, first slice built in PR 85).
+> Status: AGREED (owner decision 2026-12-07: a release by a declared superseding capability) - 2026-12-07 - Built for issue 258. The file:line references below were read at `5081f57` on main. Follow-up of issue 56 (double booking, first slice built in PR 85).
 
 ## 1. Why
 
@@ -37,7 +37,7 @@ A superseding step with an unknown outcome (`UNKNOWN`) does not release the key.
 
 ### 3.3 How the new key is built
 
-The new key adds the number of releases to the old one: `conversation/op_key/<12 hex>/<n>` with `n` as the count of superseding steps seen for that resource. A repeat of the same step after the release gets the same new key, so a retry of the second booking is still one booking. The old key shape for `n = 0` stays as it is, so stored keys do not change.
+The new key adds the number of releases to the old one: `conversation/op_key/<12 hex>/<n>` with `n` as the number of distinct resources that were released: a repeated cancel of the same resource does not raise it. A repeat of the same step after the release gets the same new key, so a retry of the second booking is still one booking. The old key shape for `n = 0` stays as it is, so stored keys do not change.
 
 ### 3.4 What this does not do
 
@@ -69,6 +69,24 @@ Each is written first and seen red.
 - Whether the step that cancels always has the provider's booking identifier as an input in the plans the agent makes today.
 - How a real provider answers a repeated key after a cancel. The stub dedupes by key; a real one may differ.
 
-## 7. Open question for the owner
+## 7. Decision (owner, 2026-12-07)
 
-Is a release by a declared superseding capability the rule you want, or should the agent state in the step that a new booking is meant (an explicit "new" marker on the step)? The first needs no change in the plans; the second makes the intent visible in the ledger but asks the agent to remember it.
+A release by a declared superseding capability is the rule. The agent does not state a new booking in the step; the plans do not change. The declaration is `Supersedes` on the capability definition (the superseding capability, the input field that carries the resource id, no change of the protos). A superseding step whose outcome is not known neither releases the key nor lets the later step go out under the old key: the run stops as for any outcome that is not known.
+
+`restaurant.cancel` exists for tests only (the catalog for tests, offered when the operator asks for test capabilities). It is not offered in the product catalog until a separate design with the person's approval exists.
+
+### 7.1 States of a superseding step
+
+Only a step that SUCCEEDED releases the key. A step that is AUTHORIZED, DISPATCHING or UNKNOWN blocks the later identical step. A FAILED step also blocks, as the conservative choice: the engine writes FAILED both when the provider refused and when a result was lost or settled without evidence, and a FAILED row keeps no result that tells them apart. A refused cancel therefore holds a rebooking back until a person looks. A CANCELLED step blocks when it was ever sent (attempt above zero) and neither blocks nor releases when it never was (attempt zero). A state the rule does not know is an error, not a default.
+
+The later step is held back by stopping its run (`unknown_outcome`, reported to the person as uncertain), not by sending it under the old key.
+
+### 7.2 Admission and locking
+
+Up to five goals of one conversation are open at once (`MaxOpenGoals`), so runs of one conversation can overlap. The decision that creates a superseding step or a superseded step takes a transaction lock of the conversation (account and conversation id; the lock id is a hash with its own prefix, in the same id space as the goal-admission lock, so only the prefix keeps them apart), so a rebooking decided at the same time as a cancel either sees the committed cancel or is keyed before the cancel exists.
+
+## 8. Not covered
+
+- Two runs of one conversation that overlap: a cancel dispatched after a rebooking was sent can leave the rebooking on the old key. It needs a re-check at dispatch time (`markDispatching`, `engine.go:864`). Not built.
+- A rebooking that was already sent before the cancel was decided still returns the old booking, which the cancel then cancels, and the person is told "booked". A re-check at `markDispatching` covers only a cancel that commits between the rebooking's insert and its dispatch. A full fix needs the re-check under the same lock (re-key only `AUTHORIZED` steps with attempt 0, otherwise stop) and either open goals that touch a supersede pair running one after another, or a check after a successful cancel that marks a sibling rebooking on the old key `UNKNOWN`. This gates any `Supersedes` declaration in the product catalog. Today `restaurant.cancel` is offered only in the test registry.
+- A refused (`FAILED`) cancel holds back every identical rebooking, and resuming meets the same block. No tool lets a person clear it. A cancel that is only `AUTHORIZED` in an overlapping run also pauses the rebooking as uncertain.

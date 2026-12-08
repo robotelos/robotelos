@@ -169,6 +169,9 @@ func RestaurantCatalog() Catalog {
 		def, _ := reg.Lookup(id)
 		out[id] = def
 	}
+	// The cancel exists for tests only, so it comes from the catalog for tests.
+	cancel, _ := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
+	out[capabilities.RestaurantCancel] = cancel
 	return out
 }
 

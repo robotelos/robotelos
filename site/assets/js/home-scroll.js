@@ -38,9 +38,69 @@
     }
   }
 
-  // 2. Platform activities: a tab widget (role=tablist) over the steps rail.
-  //    Click or arrow keys choose a step. A progress bar walks through the four once while the section
-  //    is in view; any interaction ends the walk and leaves control to the reader.
+  // Shared playback bar for the three guided sections (same markup and look as the story player in section 3):
+  // a label and the current item, previous / play-pause / next, "n / N" and a progress line.
+  // All of them start by themselves once in view, walk through once, and stop for good when the reader takes over.
+  var mkPlayer = function (o) {
+    var el = document.createElement("div");
+    el.className = "story__player story__player--shared";
+    el.innerHTML = '<p class="story__state" aria-live="polite"><span class="story__state-label"></span> <b class="story__state-chip" data-p-chip></b></p>' +
+      '<div class="story__controls" role="group"><button type="button" class="story__btn" data-p-prev aria-label="Previous">\u2039</button>' +
+      '<button type="button" class="story__btn story__btn--play" data-p-play aria-label="Play">\u25B6</button>' +
+      '<button type="button" class="story__btn" data-p-next aria-label="Next">\u203A</button>' +
+      '<span class="story__count"><span data-p-n>1</span> / ' + o.count + '</span></div>' +
+      '<div class="story__progress" aria-hidden="true"><i data-p-bar></i></div>';
+    el.setAttribute("aria-label", o.label + " playback");
+    el.querySelector(".story__state-label").textContent = o.label;
+    var q = function (a) { return el.querySelector(a); };
+    var chip = q("[data-p-chip]"), nEl = q("[data-p-n]"), bar = q("[data-p-bar]");
+    var bPrev = q("[data-p-prev]"), bNext = q("[data-p-next]"), bPlay = q("[data-p-play]");
+    var cur = 0, playing = false, timer = null, api = {};
+    var render = function (focus) {
+      chip.textContent = o.title(cur);
+      nEl.textContent = cur + 1;
+      bar.style.width = ((cur + 1) / o.count * 100) + "%";
+      bPrev.disabled = cur === 0;
+      bNext.disabled = cur === o.count - 1;
+      o.show(cur, focus);
+    };
+    var setPlay = function (on) {
+      playing = on; clearTimeout(timer);
+      var end = cur === o.count - 1;
+      bPlay.textContent = on ? "\u275A\u275A" : (end ? "\u21BA" : "\u25B6");
+      bPlay.setAttribute("aria-label", on ? "Pause" : (end ? "Replay" : "Play"));
+      if (on) timer = setTimeout(tick, o.ms);
+    };
+    var tick = function () {
+      if (cur < o.count - 1) { cur++; render(); }
+      setPlay(cur < o.count - 1);
+    };
+    var go = function (i, focus) { cur = Math.max(0, Math.min(o.count - 1, i)); render(focus); };
+    bPrev.addEventListener("click", function () { go(cur - 1); setPlay(false); });
+    bNext.addEventListener("click", function () { go(cur + 1); setPlay(false); });
+    bPlay.addEventListener("click", function () {
+      if (playing) { setPlay(false); return; }
+      if (cur === o.count - 1) go(0);
+      setPlay(true);
+    });
+    el.addEventListener("mouseenter", function () { if (playing) clearTimeout(timer); });
+    el.addEventListener("mouseleave", function () { if (playing) timer = setTimeout(tick, o.ms); });
+    api.el = el;
+    api.take = function (i, focus) { go(i, focus); setPlay(false); };   // the reader chose an item directly
+    api.start = function () { setPlay(true); };
+    api.init = function () { render(); setPlay(false); };
+    api.cur = function () { return cur; };
+    return api;
+  };
+  var whenSeen = function (target, margin, fn) {   // run once, when the target crosses the middle of the screen
+    if (reduce || !("IntersectionObserver" in window)) return;
+    var io = new IntersectionObserver(function (es) {
+      if (es[0].isIntersecting) { io.disconnect(); fn(); }
+    }, { rootMargin: margin, threshold: 0 });
+    io.observe(target);
+  };
+
+  // 2. Platform activities: a tab widget (role=tablist) over the steps rail, driven by the shared player.
   var section = document.getElementById("platform");
   var wrap = section && section.querySelector("[data-activity-detail]");
   var list = section && section.querySelector(".steps");
@@ -50,32 +110,22 @@
     section.classList.add("is-tabbed");
     wrap.classList.add("is-tabbed");
     list.setAttribute("role", "tablist");
-    var bar = document.createElement("div");
-    bar.className = "activity-progress";
-    bar.setAttribute("aria-hidden", "true");
-    bar.innerHTML = "<i></i>";
-    wrap.insertBefore(bar, wrap.firstChild);
-    var fill = bar.firstChild;
-    var current = 0;
-    var manual = reduce;   // reduced motion: never auto-advance
-    var show = function (i, focus) {
-      current = i;
-      steps.forEach(function (s, k) {
-        var on = k === i;
-        s.classList.toggle("steps__step--focal", on);
-        s.classList.toggle("is-selected", on);
-        s.setAttribute("aria-selected", on ? "true" : "false");
-        s.tabIndex = on ? 0 : -1;
-      });
-      panels.forEach(function (p, k) { p.classList.toggle("is-active", k === i); p.setAttribute("aria-hidden", k === i ? "false" : "true"); });
-      if (focus) steps[i].focus();
-      restart();
-    };
-    var restart = function () {   // retrigger the CSS fill animation from zero
-      fill.style.animation = "none";
-      void fill.offsetWidth;
-      fill.style.animation = "";
-    };
+    var pPlayer = mkPlayer({
+      label: "Platform", count: steps.length, ms: 6000,
+      title: function (i) { var t = steps[i].querySelector(".steps__title"); return t ? t.textContent.trim() : "Step " + (i + 1); },
+      show: function (i, focus) {
+        steps.forEach(function (s, k) {
+          var on = k === i;
+          s.classList.toggle("steps__step--focal", on);
+          s.classList.toggle("is-selected", on);
+          s.setAttribute("aria-selected", on ? "true" : "false");
+          s.tabIndex = on ? 0 : -1;
+        });
+        panels.forEach(function (p, k) { p.classList.toggle("is-active", k === i); p.setAttribute("aria-hidden", k === i ? "false" : "true"); });
+        if (focus) steps[i].focus();
+      }
+    });
+    list.parentNode.insertBefore(pPlayer.el, list);
     steps.forEach(function (s, i) {
       s.id = s.id || "activity-tab-" + i;
       s.setAttribute("role", "tab");
@@ -84,7 +134,7 @@
       panels[i].setAttribute("aria-labelledby", s.id);
       s.addEventListener("click", function (e) {
         if (e.target.closest("a")) return;
-        stop(); show(i);
+        pPlayer.take(i);
       });
       s.addEventListener("keydown", function (e) {
         var n = steps.length, t = null;
@@ -94,29 +144,11 @@
         else if (e.key === "End") t = n - 1;
         else if (e.key === "Enter" || e.key === " ") t = i;
         if (t === null) return;
-        e.preventDefault(); stop(); show(t, true);
+        e.preventDefault(); pPlayer.take(t, true);
       });
     });
-    var stop = function () { manual = true; wrap.classList.add("is-manual"); wrap.classList.remove("is-playing"); };
-    // advance when the fill animation ends
-    fill.addEventListener("animationend", function () {
-      if (manual) return;
-      if (current < steps.length - 1) show(current + 1);
-      else stop();                       // one pass only
-    });
-    // pause while the pointer or focus is inside the widget
-    var pause = function (v) { wrap.classList.toggle("is-paused", v); section.classList.toggle("is-paused", v); };
-    [wrap, list].forEach(function (el) {
-      el.addEventListener("mouseenter", function () { pause(true); });
-      el.addEventListener("mouseleave", function () { pause(false); });
-    });
-    show(0);
-    if (manual) { wrap.classList.add("is-manual"); }
-    else if ("IntersectionObserver" in window) {
-      new IntersectionObserver(function (es) {
-        wrap.classList.toggle("is-playing", es[0].isIntersecting && !manual);
-      }, { threshold: 0.6 }).observe(wrap);
-    } else { stop(); }
+    pPlayer.init();
+    whenSeen(pPlayer.el, "-25% 0px -25% 0px", pPlayer.start);
   }
 
   // 3. "Start anywhere" story: step through the evening one moment at a time.
@@ -248,7 +280,7 @@
     }
   }
   // 4. "Agents that pursue goals": the three layers as tabs, each drawn with the dinner goal.
-  //    One automatic pass while in view; any interaction ends it. Without JS all three panels show.
+  //    Driven by the shared player. Without JS all three panels show.
   var lay = document.querySelector("[data-layers]");
   var lvWrap = document.querySelector("[data-layers-viz]");
   var lTabs = lay ? Array.prototype.slice.call(lay.querySelectorAll(".layer")) : [];
@@ -256,28 +288,26 @@
   if (lay && lvWrap && lTabs.length && lTabs.length === lPanels.length) {
     lay.classList.add("is-tabbed"); lvWrap.classList.add("is-tabbed");
     lay.setAttribute("role", "tablist"); lay.setAttribute("aria-label", "The three layers");
-    var lCur = 0, lManual = reduce, lTimer = null, lStarted = false, LMS = 5200;
-    var lShow = function (i, focus) {
-      lCur = i;
-      lTabs.forEach(function (t, k) {
-        t.classList.toggle("is-selected", k === i);
-        t.setAttribute("aria-selected", k === i ? "true" : "false");
-        t.tabIndex = k === i ? 0 : -1;
-      });
-      lPanels.forEach(function (p, k) { p.classList.toggle("is-active", k === i); p.setAttribute("aria-hidden", k === i ? "false" : "true"); });
-      if (focus) lTabs[i].focus();
-    };
-    var lStop = function () { lManual = true; clearTimeout(lTimer); };
-    var lTick = function () {
-      if (lManual) return;
-      if (lCur < lTabs.length - 1) { lShow(lCur + 1); lTimer = setTimeout(lTick, LMS); }
-    };
+    var lPlayer = mkPlayer({
+      label: "The three layers", count: lTabs.length, ms: 5200,
+      title: function (i) { var n = lTabs[i].querySelector(".layer__name"); return n ? n.textContent.trim() : "Layer " + (i + 1); },
+      show: function (i, focus) {
+        lTabs.forEach(function (t, k) {
+          t.classList.toggle("is-selected", k === i);
+          t.setAttribute("aria-selected", k === i ? "true" : "false");
+          t.tabIndex = k === i ? 0 : -1;
+        });
+        lPanels.forEach(function (p, k) { p.classList.toggle("is-active", k === i); p.setAttribute("aria-hidden", k === i ? "false" : "true"); });
+        if (focus) lTabs[i].focus();
+      }
+    });
+    lay.parentNode.insertBefore(lPlayer.el, lay);
     lTabs.forEach(function (t, i) {
       t.setAttribute("role", "tab");
       t.setAttribute("aria-controls", lPanels[i].id);
       lPanels[i].setAttribute("role", "tabpanel");
       lPanels[i].setAttribute("aria-labelledby", t.id);
-      t.addEventListener("click", function () { lStop(); lShow(i); });
+      t.addEventListener("click", function () { lPlayer.take(i); });
       t.addEventListener("keydown", function (e) {
         var n = lTabs.length, x = null;
         if (e.key === "ArrowRight" || e.key === "ArrowDown") x = (i + 1) % n;
@@ -286,15 +316,10 @@
         else if (e.key === "End") x = n - 1;
         else if (e.key === "Enter" || e.key === " ") x = i;
         if (x === null) return;
-        e.preventDefault(); lStop(); lShow(x, true);
+        e.preventDefault(); lPlayer.take(x, true);
       });
     });
-    lShow(0);
-    if (!lManual && "IntersectionObserver" in window) {
-      var lio = new IntersectionObserver(function (es) {
-        if (es[0].isIntersecting && !lStarted) { lStarted = true; lio.disconnect(); lTimer = setTimeout(lTick, LMS); }
-      }, { rootMargin: "-25% 0px -25% 0px", threshold: 0 });
-      lio.observe(lvWrap);
-    }
+    lPlayer.init();
+    whenSeen(lPlayer.el, "-25% 0px -25% 0px", lPlayer.start);
   }
 })();
