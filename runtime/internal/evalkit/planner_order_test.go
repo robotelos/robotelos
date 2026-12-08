@@ -19,7 +19,8 @@ func dinnerAndTaxi(dep string) string {
 }
 
 func orderCase(want evalkit.PlannerWant) evalkit.PlannerCase {
-	return planCase("dinner-taxi", "Book a table for two tomorrow at 19:30 and a taxi there", want)
+	// The request names the taxi time "at 19:00": the check asks back a time nobody said.
+	return planCase("dinner-taxi", "Book a table for two tomorrow at 19:30 and a taxi there at 19:00", want)
 }
 
 func runOrder(t *testing.T, answer string, c evalkit.PlannerCase) evalkit.PlannerRun {

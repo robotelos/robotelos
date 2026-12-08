@@ -55,7 +55,7 @@ func TestEveryRegisteredMethodExistsAndEveryScopeIsWellFormed(t *testing.T) {
 // with the identity provider's token and the database lookup, where a human is asked.
 func TestWhatIsDangerousIsNeverInAScope(t *testing.T) {
 	forbidden := []string{
-		"Credential", "CallMcpTool", "/DeployAgentRelease", "/RollbackDeployment", "/RevokeDeployment", "Promotion", "Rollout", "Fleet", "RuntimePool",
+		"Credential", "CallMcpTool", "/DeployAgentRelease", "/RollbackDeployment", "/RevokeAgentRollout", "Promotion", "Rollout", "Fleet", "RuntimePool",
 		"RecordEvaluation", "SetEnvironmentEnabled", "SetPromotionPolicy", "/robotelos.controlplane.v1.Accounts/",
 	}
 	for _, s := range scopes.All() {
@@ -90,7 +90,7 @@ func TestNothingIsOpenUnlessAScopeNamesIt(t *testing.T) {
 }
 
 // Delegation, the engine acting for a person, is the narrowest use of the registry: the two scopes the authoring capability needs and the
-// read scopes of the platform capabilities (runtime/internal/capabilities/platform), and exactly the methods they name. Nothing that writes,
+// read scopes of the platform capabilities (runtime/dataplane/capabilities/platform), and exactly the methods they name. Nothing that writes,
 // deletes, deploys or moves credentials, except creating an agent draft.
 func TestOnlyTheAuthoringScopesAndTheReadScopesCanBeDelegated(t *testing.T) {
 	var delegable []string

@@ -4,7 +4,7 @@
 
 Derived from [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md) (the specification: mechanism ids `PI-0` to `PI-14`) and [PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md) (the order and the decision gates `G-7` to `G-14`). Scenario ids `DET-…` are in [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md), part 2. **The design is the specification; this file is the checklist. If they disagree, stop and ask.**
 
-Notation: `ri/` = `runtime/internal/`; `tp/` = `runtime/internal/planning/taskplanner/`.
+Notation: `ri/` = `runtime/internal/`; `tp/` = `runtime/dataplane/planning/taskplanner/`.
 
 ## How to use this list (read once)
 
@@ -40,7 +40,7 @@ At the end of each phase: `make check` (needs `$env:DOCKER_HOST='npipe:////./pip
 
 Commands (PowerShell, repository root; once per shell `$env:DOCKER_HOST='npipe:////./pipe/docker_engine'`):
 
-- unit: `go test ./runtime/internal/planning/taskplanner/ -run '<Test>' -count=1`
+- unit: `go test ./runtime/dataplane/planning/taskplanner/ -run '<Test>' -count=1`
 - integration: `go test -tags=integration ./runtime/internal/scenarios/ -run '<Test>' -count=1`
 - coverage: `go test -tags=integration -covermode=atomic -coverprofile="$env:TEMP\cover.out" ./<pkg>/; go tool cover -func "$env:TEMP\cover.out"`
 - database tests (pgTAP runs inside the integration target): `make test-integration`
@@ -172,7 +172,7 @@ Question numbers refer to the design, section 9.
 - [ ] **15a. The agent spec carries the list** (ADR 0019 stage 1, authoring): `api/proto/robotelos/controlplane/v1/platform.proto` (a field on the agent spec; `make generate`), `ri/controlplane/agents/agents.go`, `ri/controlplane/platformapi/agents.go`. Needs: **A19**. A list that changes makes a new agent version; a save without a change makes none.
   - [ ] red (first failing test) `TestAReactSpecThatNamesCapabilitiesIsRefused` (`ri/controlplane/agents/rules_test.go`); then `TestTheCapabilityListSurvivesTheControlApiRoundTrip` (integration, `platformapi`), `TestSavingTheSameCapabilityListCreatesNoVersion`
   - [ ] telemetry: none
-  - [ ] green; `go test -tags=integration ./runtime/internal/controlplane/agents/ ./runtime/internal/controlplane/platformapi/ -count=1`; gate, headers, review, commit
+  - [ ] green; `go test -tags=integration ./runtime/controlplane/agents/ ./runtime/controlplane/platformapi/ -count=1`; gate, headers, review, commit
   - Acceptance: the list is stored per agent version; `react` plus a list is a validation error that names the field.
 - [ ] **15b. Manifest key and MCP tool input**: `runtime/cmd/robotelos/platformcmds.go`, `ri/mcpapi/agents.go`. Needs: 15a. The same files get the `strategy` key from story MA-PARITY-01 of [ROBOTELOS-AGENT-TASKS.md](ROBOTELOS-AGENT-TASKS.md): agree the order.
   - [ ] red (first failing test) `TestTheManifestCarriesTheCapabilityList` (`runtime/cmd/robotelos/platformcmds_test.go`); then `TestTheMCPAgentToolCarriesTheCapabilityList` (`ri/mcpapi/mcpapi_agents_test.go`); extend the existing parity maps
@@ -180,12 +180,12 @@ Question numbers refer to the design, section 9.
   - Acceptance: CLI, MCP tool and Control API accept the same list.
 - [ ] **15c. The compiled release holds the list**: `ri/controlplane/releases/compile.go` (and `SchemaVersion` if A19 says a top-level key), `fleet/types.go` (the schema version it knows), `ri/controlplane/releases/compile_test.go`. Needs: 15a, 15. Readers first: every reader of a release must accept the new schema before the compiler writes it.
   - [ ] red (first failing test) `TestCompileCarriesTheCapabilityListOfAGoalTaskAgent`; then `TestAReactReleaseHasNoCapabilityList`, `TestTheCapabilityListIsPartOfTheDigest`
-  - [ ] telemetry: none; `go test ./runtime/internal/controlplane/releases/ ./fleet/ ./runtime/internal/dataplane/configprovider/ -count=1`; gate, headers, review, commit
+  - [ ] telemetry: none; `go test ./runtime/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; gate, headers, review, commit
   - Acceptance: old releases keep their digest and their behaviour.
 - [ ] **15d. An unknown capability id is `Blocked`** (ADR 0019 decision 2): `fleet/agent.go`, `fleet/agent_test.go`, `operator/cmd/fleet-agent/main.go`, `ri/dataplane/configprovider/engine.go`. Needs: 15c, **A19-B**.
   - [ ] red (first failing test) `TestAReleaseThatNamesAnUnknownCapabilityIsBlocked` (`fleet`); then `TestTheEngineAdmitterRefusesAnUnknownCapabilityId` (`ri/dataplane/configprovider`)
   - [ ] telemetry: none new; the refusal names the id as a status message, never as a metric label
-  - [ ] green; `go test ./fleet/ ./runtime/internal/dataplane/configprovider/ -count=1`; gate, headers, review, commit
+  - [ ] green; `go test ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; gate, headers, review, commit
   - Acceptance: the rollout reports `Blocked` with a named reason; the previous release stays active.
 - [ ] **16. A revision plans with the frozen selection (PI-5, first half)**: `ri/engine/replan.go` (`replanning`), `ri/engine/planning.go` (`planningCall` takes the catalog), new `ri/scenarios/consolidation_revision_test.go`. Needs: 14.
   - Rule: when the run has an Operation `s1` in state `SUCCEEDED`, the catalog of the revision's planning call is `taskplanner.NarrowCatalog(ids, frozen)` where `frozen` is the catalog recorded in `s1`'s input and `ids` = the choice decoded from `s1`'s result ∪ the capabilities of the kept steps. Without `s1`: unchanged.
@@ -253,13 +253,13 @@ Owner decision of the fix round. None of these replaces a word list or a sentenc
   - Rule: code still binds without a model when the message equals exactly one option's label or id (case and punctuation ignored; no word is removed) or is a bare digit that is an option's position. Otherwise, while a choice is open, one structured inference gets the message and the numbered options and answers with an index or `none` (schema-enforced, the pattern of `interaction.Chooser`). `none`, an index out of range, an unavailable model, or matches in two choices bind nothing.
   - [ ] red (first failing test) `TestAnOrdinalAnswerIsBoundByTheModelsIndexNotByAWordList` (a scripted model returns index 2 for a message in a language the code knows nothing about); then `TestNoIndexBindsNothing`, `TestAnExactLabelBindsWithoutAModelCall`
   - [ ] red telemetry `robotelos.model.calls` counts the call under its role; no message text in a span
-  - [ ] green; `go test ./runtime/internal/goalagent/ ./runtime/internal/interaction/ -count=1`; the call budget of task 4 gets a row; gate, headers, review, commit
+  - [ ] green; `go test ./runtime/dataplane/goalagent/ ./runtime/dataplane/interaction/ -count=1`; the call budget of task 4 gets a row; gate, headers, review, commit
   - Acceptance: `ri/goalagent` holds no word of any language used for matching; `TestBindChoiceNeverGuesses` still passes.
 - [ ] **28. When the narrator model cannot write, the server delivers a fact code**: `ri/narrator/narrator.go` (delete `Fallback` and `StoppedFallback`; a function from facts to a code), `ri/goalagent/reporter.go`, `protocol/wire.go` (`MessageContent`), `protocol/schema/robotelos-protocol-v1.schema.json`, `protocol/README.md`, `ui/lib/mcop/types.ts`, `ui/lib/mcop/view.ts`, `ui/public/locales/en/common.json`, `ui/public/locales/de/common.json`, `apps/web/src/components/conversation-workbench.tsx` (renders message parts), tests in `ri/narrator`, `ri/goalagent`, `ui/lib/mcop/view.test.ts`. Needs: none.
   - Rule: the message carries a closed code and no sentence (for example `refused`, `uncertain`, `not_allowed`, `declined`, `expired`, `internal`, `work_revised`, `work_paused`, `work_resumed`, `work_limit`, `which_work`, `work_cancelled`), plus a flag that effects already happened; `which_work` carries the work titles as data. The client localises the code. Facts that were not covered by a fallback still wait for the model. The member on the wire is a public protocol change: write its name and schema in the slice's design note and **stop for the owner's yes before code**.
   - [ ] red (first failing test) `TestAStopReportWithoutAModelIsAFactCodeAndNoText` (`ri/goalagent`); then `TestEveryStopReasonHasACode`; client test: each code has an entry in both locale files
   - [ ] telemetry: `Leaks` empty; no new metric label
-  - [ ] green; `go test ./runtime/internal/narrator/ ./runtime/internal/goalagent/ ./protocol/... -count=1; pnpm --dir ui test`; gate, headers, review, commit
+  - [ ] green; `go test ./runtime/dataplane/narrator/ ./runtime/dataplane/goalagent/ ./protocol/... -count=1; pnpm --dir ui test`; gate, headers, review, commit
   - Acceptance: no sentence for a person is left in `ri/narrator`; a client that does not know the member still shows the message as having no text, not an error. `apps/web` (the reference client) shows the code in the same slice.
 - [ ] **29. Approval surface: codes, localised by the client**: `protocol/server/approvals.go` (`approvalSurface`), `protocol/server/choices.go` (check for fixed text too), `protocol/schema/robotelos-protocol-v1.schema.json`, `ui/lib/mcop/a2ui.ts`, `ui/app/workspace/[account]/chat/_components/a2ui-surface.tsx`, `ui/public/locales/en/common.json`, `ui/public/locales/de/common.json`, tests in `protocol/server`, `ui/lib/mcop/a2ui.test.ts`. Needs: none; agree the order with ReAct task 21, which edits the same Go file.
   - Rule: the labels "Approval required", "Approve", "Reject", "Approved", "Rejected", "Approval" and the two fallback sentences become label codes the client localises; the tool's or capability's own summary stays as data. How a code travels inside the A2UI component is a public protocol change: write it down and **stop for the owner's yes before code**.
@@ -279,7 +279,7 @@ Next after stage 1 (tasks 14, 15, 15a to 15d) and before any Wasm work and befor
 - [ ] **S2-2. The release holds contract and implementation**: `ri/controlplane/releases/compile.go`, `compile_test.go`, `fleet/types.go`, `ri/dataplane/configprovider/config.go`. Needs: S2-1, S2-4.
   - [ ] red (first failing test) `TestCompileWritesTheCapabilitiesWithContractAndImplementation`; then `TestACompilerRefusesARetrySafeCapabilityOnAToolThatIsNotReadOnly`
   - [ ] telemetry: none (compile)
-  - [ ] verify: `go test ./runtime/internal/controlplane/releases/ ./fleet/ ./runtime/internal/dataplane/configprovider/ -count=1`; acceptance: schema bump, readers first; no secret in the artifact.
+  - [ ] verify: `go test ./runtime/controlplane/releases/ ./fleet/ ./runtime/dataplane/internal/configprovider/ -count=1`; acceptance: schema bump, readers first; no secret in the artifact.
 - [ ] **S2-3. The engine builds a run's catalog from the pinned release**: `ri/engine/types.go`, `ri/engine/planning.go`, `ri/dataplane/configprovider/engine.go`, `ri/dataplane/engine_role.go`. Needs: S2-2.
   - [ ] red (first failing test) `TestARunPlansWithACapabilityThatExistsOnlyInItsRelease`; then `TestAnUnknownImplementationTypeIsBlocked`, `TestTheRegistryRefusesACapabilityIdThatIsAReactKey` (ADR 0020 decision 10)
   - [ ] telemetry: none new
@@ -287,11 +287,11 @@ Next after stage 1 (tasks 14, 15, 15a to 15d) and before any Wasm work and befor
 - [ ] **S2-4. MCP tool definition to capability contract**: new `ri/capabilities/mcpcap/{contract.go,contract_test.go}`. Needs: **S2-OP4**, S2-1.
   - [ ] red (first failing test) `TestAReadOnlyToolBecomesARetrySafeQueryAndOtherToolsNeedApproval` (adjust the name to the recorded answer); then `TestACapabilityWithoutADeclaredOutcomeIsRefused`
   - [ ] telemetry: none (pure mapping)
-  - [ ] verify: `go test ./runtime/internal/capabilities/... -count=1`; acceptance: outcome and outputs are declared by the capability's owner, never guessed from the tool.
+  - [ ] verify: `go test ./runtime/dataplane/capabilities/... -count=1`; acceptance: outcome and outputs are declared by the capability's owner, never guessed from the tool.
 - [ ] **S2-5. Goal-path provider for the implementation type `mcp`**: new `ri/capabilities/mcpcap/{provider.go,provider_test.go}`, `ri/dataplane/engine_role.go`. Needs: S2-3, S2-4; ReAct tasks 2, 10, 13, 14.
   - [ ] red (first failing test) `TestAnMcpImplementedCapabilityCallsItsToolOnceUnderItsOwnProviderKey`; then `TestRefusingTheReactPolicyKeyDoesNotRefuseTheCapability` and the reverse
   - [ ] telemetry: `robotelos.engine.operations{robotelos.capability=<the capability id>}`; no server or tool name on a metric; `Leaks` empty
-  - [ ] verify: `go test ./runtime/internal/capabilities/... -count=1`; acceptance: the provider uses `ri/mcpconn`, imports neither `ri/react` nor `ri/mcptools` (rule in `internal/architecture`), and its key is neither `mcp` nor another reserved `react` key; an unknown outcome of a writing tool is never re-dispatched.
+  - [ ] verify: `go test ./runtime/dataplane/capabilities/... -count=1`; acceptance: the provider uses `ri/mcpconn`, imports neither `ri/react` nor `ri/mcptools` (rule in `internal/architecture`), and its key is neither `mcp` nor another reserved `react` key; an unknown outcome of a writing tool is never re-dispatched.
 - [ ] **S2-6. One mock for both (DET-MCP-1)**: new `ri/scenarios/consolidation_mcp_test.go`. Needs: S2-5; ReAct tasks 5 and 13.
   - [ ] red (first failing test) `TestAGoalCapabilityAndAReactToolReachTheSameMockThroughOneConnection` (one connection row, one secret reference, two Operation capability values, two policy questions); then `TestACrashAfterDispatchOfAWritingCapabilityDoesNotCallTheMockAgain` (tool `slow`, which is not read-only; `echo` is read-only and is used for the read case)
   - [ ] telemetry: the first test also asserts no key outside `obs.Allowed` and `Leaks` empty

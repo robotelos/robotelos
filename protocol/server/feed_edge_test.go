@@ -408,9 +408,8 @@ func TestFollowersSurviveAnOutageOfTheStore(t *testing.T) {
 	})
 }
 
-// Ephemeral frames go to the members of the conversation only, and the membership comes from the
-// feed: a participant who was removed gets none, and a frame costs no read.
-func TestEphemeralFramesFollowTheFeedsMembership(t *testing.T) {
+// Ephemeral frames go only to current members, using one shared journal view.
+func TestEphemeralFramesFollowJournalMembership(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := t.Context()
 	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
@@ -454,17 +453,14 @@ func TestEphemeralFramesFollowTheFeedsMembership(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the frame did not arrive")
 	}
-	if reads := r.cs.views.Load() - base; reads != 0 {
-		t.Fatalf("a frame cost %d reads; the feed's membership needs none", reads)
+	if reads := r.cs.views.Load() - base; reads != 1 {
+		t.Fatalf("a frame cost %d reads, want one shared journal view", reads)
 	}
 
 	if _, err := alice.UpdateParticipant(ctx, conv, "rm", "par_b", protocol.UpdateParticipantContent{Membership: "leave"}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "the feed to apply the removal", func() bool {
-		isMember, ok := r.srv.liveMembership(conv)
-		return ok && !isMember("par_b")
-	})
+
 	if n, _ := r.srv.PublishEphemeral(ctx, frame("k2")); n != 0 {
 		t.Fatalf("a removed participant got a frame: %d", n)
 	}
@@ -935,5 +931,239 @@ func TestSubscriptionsEndWithTheirConnection(t *testing.T) {
 		if r.srv.feedOf(conv) != nil {
 			t.Fatal("the feed outlived the only connection that followed it")
 		}
+	})
+}
+
+type gatedFrameSender struct {
+	transport.Conn
+	pushes chan string
+	gate   chan struct{}
+}
+
+func (c *gatedFrameSender) Send(ctx context.Context, data []byte) error {
+	var push protocol.Push
+	if err := json.Unmarshal(data, &push); err != nil {
+		return fmt.Errorf("decode test push: %w", err)
+	}
+	c.pushes <- push.Push
+	select {
+	case <-c.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestRemovalFencesRemainingChunksOfDequeuedBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		// Force one stored event per transport push.
+		r.srv.limits.MaxMessageBytes = 1
+		conn := &gatedFrameSender{pushes: make(chan string, 3), gate: make(chan struct{})}
+		se := &session{s: r.srv, ctx: t.Context(), conn: conn}
+		sub := newSubscription(se, "conversation", 0, true)
+		batch := events(1, 2)
+		sent := make(chan bool, 1)
+		go func() { sent <- sub.sendBatch(t.Context(), batch, true) }()
+		if got := <-conn.pushes; got != protocol.PushFrames {
+			t.Fatalf("first push = %q", got)
+		}
+		sub.remove()
+		close(conn.gate)
+		if got := <-conn.pushes; got != protocol.PushResnapshot {
+			t.Fatalf("first push after revocation = %q, want resnapshot", got)
+		}
+		if <-sent {
+			t.Fatal("sendBatch reported the revoked batch as fully delivered")
+		}
+		if sub.sent != 1 {
+			t.Fatalf("sent position = %d, want only the first chunk", sub.sent)
+		}
+	})
+}
+
+type membershipQueryCounter struct {
+	store.Store
+	bulk   int
+	single int
+}
+
+func (s *membershipQueryCounter) View(ctx context.Context, id string, fn func(store.Reader) error) error {
+	return s.Store.View(ctx, id, func(r store.Reader) error {
+		return fn(countedMembershipReader{Reader: r, counts: s})
+	})
+}
+
+type countedMembershipReader struct {
+	store.Reader
+	counts *membershipQueryCounter
+}
+
+func (r countedMembershipReader) Members() map[string]store.Member {
+	r.counts.bulk++
+	return r.Reader.Members()
+}
+
+func (r countedMembershipReader) Member(id string) (store.Member, bool) {
+	r.counts.single++
+	return r.Reader.Member(id)
+}
+
+type unavailableMembershipView struct{ store.Store }
+
+func (unavailableMembershipView) View(context.Context, string, func(store.Reader) error) error {
+	return errors.New("journal unavailable")
+}
+
+func TestEphemeralAdmissionIgnoresStaleFeedMembershipAcrossServers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		peer, err := New(limitCfg(func(c *Config) { c.Store = r.cs.Store }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(peer.Close)
+		ctx := t.Context()
+		alice := Principal{ID: "par_a", Account: "acct"}
+		bob := Principal{ID: "par_b", Account: "acct"}
+		owner, err := dial(t, peer, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		member, err := dial(t, peer, bob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc, err := owner.CreateGroup(ctx, "g", "group", "mock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := rc.ConversationID
+		if _, err := owner.UpdateParticipant(ctx, conv, "i", bob.ID, protocol.UpdateParticipantContent{Membership: "invite"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := member.UpdateParticipant(ctx, conv, "j", "", protocol.UpdateParticipantContent{Membership: "join"}); err != nil {
+			t.Fatal(err)
+		}
+		// Freeze the receiving server's feed at the previous membership view.
+		ready := make(chan struct{})
+		close(ready)
+		r.srv.feeds = map[string]*feed{conv: {ready: ready, members: map[string]bool{alice.ID: true, bob.ID: true}}}
+		follow := func(p Principal) transport.Conn {
+			recv, send := transport.Pipe()
+			t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+			se := &session{ctx: ctx, s: r.srv, p: p, conn: send}
+			se.ephemeral.Store(true)
+			r.srv.listeners.add(conv, &listener{se: se, ctx: ctx})
+			return recv
+		}
+		aliceConn := follow(alice)
+		follow(bob)
+
+		if _, err := owner.UpdateParticipant(ctx, conv, "rm", bob.ID, protocol.UpdateParticipantContent{Membership: "leave"}); err != nil {
+			t.Fatal(err)
+		}
+		queries := &membershipQueryCounter{Store: r.cs.Store}
+		r.cs.Store = queries
+		base := r.cs.views.Load()
+		n, err := r.srv.PublishEphemeral(ctx, protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "k",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		})
+		if err != nil || n != 1 {
+			t.Fatalf("delivery count = %d, error = %v, want only the remaining member", n, err)
+		}
+		if got := r.cs.views.Load() - base; got != 1 {
+			t.Fatalf("authorization used %d journal reads, want one shared read", got)
+		}
+		if queries.bulk != 1 || queries.single != 0 {
+			t.Fatalf("membership queries = %d bulk and %d individual, want 1 bulk", queries.bulk, queries.single)
+		}
+		raw, err := aliceConn.Recv(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushEphemeral {
+			t.Fatalf("remaining member received %s, error = %v", raw, err)
+		}
+
+		r.cs.Store = unavailableMembershipView{Store: r.cs.Store}
+		if n, err := r.srv.PublishEphemeral(ctx, protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "outage",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		}); err != nil || n != 0 {
+			t.Fatalf("delivery during journal outage = %d, error = %v, want a best-effort drop", n, err)
+		}
+	})
+}
+
+type callbackEphemeralBus struct {
+	store.EphemeralBus
+	callback chan func(string, protocol.EphemeralFrame)
+}
+
+func (b callbackEphemeralBus) Subscribe(ctx context.Context, fn func(string, protocol.EphemeralFrame)) error {
+	b.callback <- fn
+	<-ctx.Done()
+	return nil
+}
+
+type blockedEphemeralMembershipStore struct {
+	store.Store
+	reads atomic.Int64
+}
+
+func (s *blockedEphemeralMembershipStore) View(ctx context.Context, _ string, _ func(store.Reader) error) error {
+	s.reads.Add(1)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRemoteEphemeralCallbackDoesNotWaitForJournal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bus := callbackEphemeralBus{callback: make(chan func(string, protocol.EphemeralFrame), 1)}
+		journal := &blockedEphemeralMembershipStore{Store: memstore.New()}
+		metrics := sdkmetric.NewManualReader()
+		r := newFeedRig(t, func(cfg *Config) {
+			cfg.Bus, cfg.Store = bus, journal
+			cfg.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(metrics))
+		})
+		se := &session{ctx: t.Context(), s: r.srv}
+		se.ephemeral.Store(true)
+		conv := "conversation"
+		r.srv.listeners.add(conv, &listener{se: se, ctx: t.Context()})
+		deliver := <-bus.callback
+
+		frame := protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "k",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		}
+		returned := make(chan struct{})
+		go func() {
+			deliver("remote", frame)
+			close(returned)
+		}()
+		synctest.Wait()
+		if got := journal.reads.Load(); got != 1 {
+			t.Fatalf("journal reads = %d, want one blocked read", got)
+		}
+		select {
+		case <-returned:
+		default:
+			t.Fatal("notification callback is blocked by the journal read")
+		}
+		for range remoteEphemeralQueue + 3 {
+			deliver("remote", frame)
+		}
+		if got := counter(t, metrics, "robotelos.ephemeral.drops", "remote_queue_full"); got != 3 {
+			t.Fatalf("overflow drops = %d, want 3", got)
+		}
+		time.Sleep(ephemeralAuthorizationTimeout)
+		synctest.Wait()
+		if got := journal.reads.Load(); got != 2 {
+			t.Fatalf("journal reads after the deadline = %d, want the next queued read to start", got)
+		}
+		r.srv.Close()
 	})
 }

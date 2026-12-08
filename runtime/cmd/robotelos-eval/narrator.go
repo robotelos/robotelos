@@ -11,9 +11,9 @@ import (
 	"os"
 	"sort"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
-	"github.com/robotelos/robotelos/runtime/internal/evals"
-	"github.com/robotelos/robotelos/runtime/internal/models"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // runNarrator measures what the model writes for the narrator, with the checks that guard the

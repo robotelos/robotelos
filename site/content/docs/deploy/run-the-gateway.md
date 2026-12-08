@@ -20,7 +20,7 @@ Migrations run as a database owner, not as the gateway's roles. Read the owner U
 
 ```bash
 export ROBOTELOS_DATABASE_URL='postgres://owner@localhost:5432/robotelos?sslmode=disable'
-go run ./runtime/cmd/robotelos db migrate up
+go run ./runtime/cmd/migrate up
 ```
 
 The migrations create two roles: `robotelos_app`, which is bound by row level security, and `robotelos_worker`, which claims queued turns across accounts. Roles are cluster-wide, so the migration creates them only if they are missing and never with a password. Give each role a login, or let a login role `SET ROLE` to it. See [Database migrations](/docs/deploy/database-migrations/).
@@ -48,7 +48,7 @@ The full list of variables and their defaults is in the [gateway configuration r
 ## 4. Start it
 
 ```bash
-ROBOTELOS_DATAPLANE_ROLES=gateway go run ./runtime/cmd/dataplane
+ROBOTELOS_DATAPLANE_ROLES=gateway go run ./runtime/dataplane/cmd/dataplane
 ```
 
 The gateway is a role of the data plane server: one binary, `dataplane`, runs the roles in `ROBOTELOS_DATAPLANE_ROLES` (`gateway`, `engine`). It serves the conversation protocol with the `gateway` role. The gateway checks at startup that the application role cannot bypass row level security and that the schema is at least the version it needs. If it cannot start, it logs every configuration problem at once and exits with code 2.

@@ -81,3 +81,9 @@ test("a rollout in progress, waiting for approval, catching up or impaired is mo
   expect(needsPollingRollout(rollout({ phase: "Degraded" }), NOW)).toBe(true);
   expect(needsPollingRollout(rollout({ phase: "Progressing" }), NOW)).toBe(true);
 });
+
+test("a revoked rollout that keeps its version does not keep a screen moving", () => {
+  const r = rollout({ state: "REVOKED" });
+  r.spec = { version: 2, paused: false, revoked: true };
+  expect(needsPollingRollout(r, NOW)).toBe(false);
+});

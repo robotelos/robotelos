@@ -129,3 +129,8 @@ test("a fleet's own words are kept, and the control plane's template about gener
   expect(timelineOf([], [e("fleet us-dev: generation 3 Degraded")]).map((i) => i.text)).toEqual(["us-dev reported Degraded"]);
   expect(timelineOf([], [e("no replica is ready")]).map((i) => i.text)).toEqual(["us-dev: no replica is ready"]);
 });
+
+test("a revoked rollout with its version in the spec reads as stopped, with no recommended action", () => {
+  const h = headlineOf(rollout({ state: "REVOKED" }, { version: 2, revoked: true }), NOW);
+  expect([h.tone, h.title, h.next]).toEqual(["muted", "Stopped: nothing runs here", null]);
+});

@@ -1,0 +1,154 @@
+# Design: secrets for all of Robotelos (cloud and edge)
+
+> Status: TARGET | 2026-12-04 | Decided by the owner in chat on 2026-12-04 (decisions in section 2); Built: slice 1 only (`runtime/internal/fleetsecrets`, one data-database migration); read against the code and ADRs 0005, 0013, 0016, 0032, 0036; no live OpenBao, KMS or provider check.
+
+- **Version:** v2 of 2026-12-04, decided by the owner in chat the same day. Slice 1 (the additive envelope store, section 6) is built in `runtime/internal/fleetsecrets` and `db/data/migrations/20261204100000_fleet_secret_versions.sql`, with unit and PostgreSQL integration tests and a pgTAP test; it is wired into nothing. Everything else is design only. v2 answers the first design review (the ciphertext lives in the fleet's data database; the control plane never holds a value).
+- **Scope:** Tenant credentials (model provider keys, MCP server credentials), platform bootstrap secrets, federation, and what edge sites need.
+- **Authority:** ADR 0013 decisions 1, 4, 5 (two databases, release carries references, pull distribution) and ADR 0016 decisions 11, 13, 14 (values never reconciled; entered only through the fleet's engine-side intake; rotation is local, revocation is an explicit state) stay in force. This design implements them; it amends ADR 0005 (storage), 0007 (stored credentials), 0032 (see section 4) and 0036 decision 9 (see section 9).
+- **Evidence:** inventory of code and ADRs 0005, 0013, 0016, 0025, 0029, 0032, 0036 read 2026-12-04; web research of the same day; a design review by a second model. OpenBao, AWS KMS and edge tooling behaviour is from documentation, not from a running system.
+
+## 1. Where we are
+
+| Kind | Today | Gap |
+|---|---|---|
+| Tenant credentials | Sealed file per reference (`secretstore.File`, AES-GCM), development or test only; written by the intake and read by the control plane (MCP test call, `bindings.go:388`). | No production store, no KMS, no versions, no shred; the control plane holds the sealer, which ADR 0016 decision 13 excludes. |
+| Model keys | `secret://models/<id>`; released agents refuse any provider but ollama. The process-wide Azure key runs without a `SecretRef` (`releaseagent/agent.go:131`). | A stored key never reaches an engine. |
+| MCP credentials | `secret://mcp-bindings/<id>`; no engine path for auth headers. | See above. |
+| Platform bootstrap | Env vars naming files, Helm-generated Kubernetes Secrets, `local-only-*` literals in dev defaults. | No secret manager, no rotation, dev defaults can reach production. |
+| Edge | none | no enrollment, no revocation, no federation identity. |
+
+## 2. Decisions (owner, 2026-12-04, following the recommendation)
+
+1. **Values live in the fleet, and only the engine decrypts.** The ciphertext sits in the fleet's own data database. The intake runs in the engine's trust zone. Gateway, harnesses, control plane and fleet agent never hold a value or a key. The control plane keeps references and a `has_credential` status that the fleet reports.
+2. **Deletion is immediate** in the default backend (Transit key delete). A cloud KMS with a waiting period is a documented exception (key disabled at once, destroyed after the period).
+3. **An edge site is a fleet.** It holds its own ciphertext and its own KEK provider. A software key pair with one-time enrollment identifies it to the control plane; a TPM is a later option behind the same interface.
+4. **Workload identity federation is supported** as a second credential kind (section 6a).
+5. **Offline time follows least privilege and fail closed.** A site's cache of unwrapped material lasts 1 hour by default, 24 hours at most, set per site by an owner-role change with an audit record. There is no "unlimited" or "ignore expiry when offline" mode. At expiry the engine stops using the secret.
+6. **Bring-your-own KMS key is supported by design, built later.** Default stays a platform-managed key per account in the fleet's key backend. A customer key is a further `KeyProvider` kind; revoking it makes versions unreadable once the cache expires. Before it ships: key-policy template, fail-closed alert when the key is unreachable, and a rule that the customer cannot block a delete. One slice after the ones below.
+
+## 3. Model
+
+A **Secret** is an account-owned object per fleet and environment (ADR 0016 decision 13: credentials are entered per environment). Configuration refers to it by `secret://<kind>/<id>`. A value is never part of a resource, release, log, audit record or API response.
+
+```
+account KEK  (one per account: the file provider derives it from one master key with HKDF; OpenBao Transit or KMS holds a key per account and fleet)
+  └─ wraps DEK (random, one per secret version)
+        └─ encrypts value (AES-256-GCM, AAD = label | format | account | environment | secret | version)
+data database: fleet_secret_versions(account, environment, secret, version, state, format_version, wrapped_dek, kek_id, kek_version, nonce, ciphertext, created_at)
+```
+
+- **Envelope format.** `format_version` (smallint, default 1, `CHECK = 1`) names the layout of the row and of the AAD. The AAD is a fixed label, the format byte, then each of account, environment, secret and version behind a four byte length, so a change of layout fails a pinned test vector. `Open` refuses any other format, including 0, with `ErrUnsupportedFormat` before it calls the key provider.
+- **Per-account KEK, and what it does not give.** `Wrap(ctx, account, dek)` returns the wrapped key with the `kek_id` and `kek_version` of the key it used, and the store records those values per row. `Unwrap(ctx, account, kek_id, kek_version, wrapped)` refuses a key id that is not the account's. The file provider derives each account's KEK from one master key with HKDF-SHA256 (info `fleetsecrets-kek|<account>`), so a data key wrapped for account A does not unwrap for account B. Because every account key comes from the same master key, this cannot shred a single account: destroying one account's KEK needs a key per account in a key service (an OpenBao Transit key or a KMS key per account), which is the production path.
+- **Provider errors.** A provider reports an authentication failure (the wrapped key does not open, a key id that is not the account's, a KMS invalid-ciphertext) as `ErrOpen`, and an outage or an unreadable key as `ErrProvider`. `Open` keeps the two apart, so a caller can retry an outage and never treats it as a bad secret. A cancelled context wins over both.
+- **Primary key.** The key is (account, environment, secret, version); it would allow one version id under two secrets. The control plane allocates version ids globally unique (section 4), so this is accepted and not constrained again in the table.
+
+```text
+```
+
+- **Isolation:** the existing engine policy `engine_read` is `USING (true)` (`db/data/migrations/20261118090000_release_store.sql`), which gives no tenant isolation. This table gets its own policy: the engine role sees rows only for the account set on its transaction, and the engine sets it from the authenticated run. A pgTAP test proves a foreign account reads nothing. The intake role (`robotelos_secret_intake`) may insert and the engine role may read; nobody else has a grant. Slice 1 grants no UPDATE; the rewrap comes with slice 4 and its own grant. Revocation is not a state change of a version row (slice 3a): it is its own insert-only table, see "Revocation" below.
+- **Rotation of a value** adds a version inside the fleet and changes no release (ADR 0016 decision 14). **Rotation of a KEK** rewraps DEKs only.
+- **Revocation** (slice 3a) is a grow-only set, not a state on the version row: the table `fleet_secret_revocations` (account, environment, secret, version, `revoked_at`; primary key on all four key columns) is insert-only, with no foreign key to the versions, so a revocation can land before its version. Nobody updates or deletes a row; a repeat is `ON CONFLICT DO NOTHING` and succeeds. The role `robotelos_secret_revoker` (NOLOGIN) has INSERT on it and no access to the versions; the engine and the intake roles may SELECT the rows of the account set on their transaction. `Store.Open` returns `ErrRevoked` and `Has` does not count a version that a revocation names, and both check it in the same query as their read, matching account, environment, secret and version, so a revocation in another account or environment never counts. `Put` refuses a version whose revocation is already committed (the intake answers 409, the same body as a version that exists); that check is best effort and the reads are the real guard. The revocation reaches a fleet by pull through fleetsync (slice 3b builds the delivery, the control plane route and the CLI), and the engine resolver (slice 2) checks the set on every resolve. Reporting `SecretUnresolved` or `Revoked` on the observation stream, per release and environment, and the measured propagation limit are also 3b.
+- **`KeyProvider`** is the one seam. Slice 1 has `Wrap` and `Unwrap` only; `Rewrap`, `Rotate` and `Destroy` come with later slices. Implementations: file (development, built), OpenBao Transit and AWS KMS (not built, not verified).
+- **Provider notes (both not built, not verified; no live OpenBao or KMS check has been made).**
+  - *OpenBao Transit* through its HTTP API with `net/http`, not the Go client. The OpenBao repository's `LICENSE` file (read on 2026-12-04 at `github.com/openbao/openbao`, branch main) is the Mozilla Public License 2.0, and its `api` directory carries no licence file of its own, so the `github.com/openbao/openbao/api` module falls under that MPL-2.0 text. The same is to be verified for the HashiCorp Vault client, whose licence was not read. `scripts/dependency-licenses.ps1` allows only permissive licences and refuses MPL, so the OpenBao client cannot be added without a recorded decision, and the Vault client would need the same decision once its licence is read. The adapter would send `encrypt`, `decrypt` and `rewrap` requests with the account's key name and map a Transit authentication failure to `ErrOpen`, everything else to `ErrProvider`; it must pass `keyprovidertest.Run` against a running OpenBao before it counts as built.
+  - *AWS KMS* through `github.com/aws/aws-sdk-go-v2/service/kms` (Apache-2.0, stated from the SDK's published licence, to be re-checked by `scripts/dependency-licenses.ps1` when the module is added). `InvalidCiphertextException` and an encryption-context mismatch map to `ErrOpen`; throttling, an unreachable endpoint and a disabled key map to `ErrProvider`. It must pass `keyprovidertest.Run` against a real or emulated KMS first.
+
+## 4. Flows
+
+**Write.** Authority is checked where the user's session lives, in the control plane, and the fleet's intake only checks a signed grant. The person or agent asks the control plane for an intake grant (session, account role and permission are checked there, and the audit record of who asked is written there). The control plane signs a **single-use, short-lived grant** that names account, environment, secret reference and the **version id it allocates** (so the same id means the same version in every fleet), and returns an intake link. The fleet's intake verifies the grant with the control plane's public key (JWKS), spends it (the spent grant id is stored in the data database), wraps a fresh DEK, encrypts, stores one row under that version id and answers `has_credential`. The intake imports nothing from the control database (`.golangci.yml:86-88`). The fleet reports the stored version on the observation stream. Nothing is returned or logged except the fact and the version id.
+
+**Use.** A release carries the reference only (ADR 0013 decision 4). At call time the engine reads the current non-revoked version, unwraps the DEK, decrypts, makes the call and drops the plaintext. A cache of unwrapped DEKs lasts at most the site's expiry (decision 5) and is dropped on revoke.
+
+**Progressive credential rollout (ADR 0032, owner 2026-12-04).** A credential version can be rolled out in steps like a release: canary by share of runs, blue/green by switching a pointer, and fallback when the new version does not work.
+- **Where the pin lives.** The release stays reference-only and its digest does not change (ADR 0013 decision 4). The rollout generation of an environment carries a **credential pin**: for each reference, a stable version and, during a rollout, a candidate version with its share. A version number is not a secret, so the pin travels in the snapshot by pull like any rollout field; the value stays in the fleet (ADR 0016 decision 13). This amends ADR 0016 decision 14: rotation inside a backend stays local, but a customer-supplied new value is a version that a rollout pins.
+- **Version ids are global.** The control plane allocates the version id when it signs an intake grant, so a pin names the same version in every fleet. A fleet that does not hold the pinned id reports `SecretUnresolved` and blocks the rollout step for that fleet.
+- **Canary.** The engine picks the candidate for the configured share of **new** runs and stores the choice with the run (or conversation) when it starts. Raising the share never moves a run that already has a choice; a hash alone is not enough because the share changes between generations. Steps and pauses reuse the rollout strategy of ADR 0018.
+- **Blue/green.** Both versions stay readable; promotion switches the stable pointer in one generation; the previous version stays until the owner retires it.
+- **Fallback.** The engine counts authentication failures of the candidate (HTTP 401 and 403, provider auth errors, MCP unauthorized) against the stable one. Above a threshold set in the rollout it stops using the candidate and reports `CredentialFallback`; the rollout reverts to the stable version, and nothing is retried as a new effect (an ambiguous result stays `UNKNOWN`). A manual revert is the same operation.
+- **Retention rule.** A version that any generation still pins cannot be deleted or revoked-and-purged; revoking it is allowed and is the emergency stop (runs fail closed). Retiring the previous version is an explicit later step.
+- **Honest limit.** Only authentication outcomes are measured. A credential that authenticates but has the wrong permissions is not detected by the fallback; the rollout needs a health probe per kind for that (MCP: a tool-list call).
+
+**Delete.** Deleting a secret removes its rows after a persisted intent record (so a crash between steps resumes). Deleting an account destroys its KEK in the fleet backend after the same intent. Both are named exceptions to `db/AGENTS.md` lines 19-22.
+
+**Shredding is bounded, not absolute.** Destroying a KEK makes every version unreadable once the backend and its backups no longer hold it. Backups of the key backend therefore get a short, documented retention, and a database backup restores only ciphertext. Until the key backend's backups expire, a restored key could still decrypt an old restored database; this window is stated in the runbook and the test restores a backup to measure it. Deleting one secret is revocation plus row removal, not cryptographic: older database backups stay readable until they expire.
+
+**Availability.** If the key backend is unreachable, a cached DEK serves until the expiry, then the engine fails closed and reports `SecretUnresolved`; it never falls back to a stored plaintext. A benchmark of the delivery path measures the per-call unwrap cost with and without the DEK cache (`make bench-save`), and the cache size and lifetime are bounded.
+
+**Bootstrap secrets** are not tenant secrets. A secret operator (External Secrets Operator or Kubernetes KMS v2) provides them as files re-read per use. Dev literals exist only in a dev values file; the production chart refuses a `local-only` value at start.
+
+## 5. Parity (CLI, MCP, UI)
+
+| Capability | CLI | MCP | UI | API |
+|---|---|---|---|---|
+| Set or rotate a value | `put secret`, value from stdin or `--credential-file`; the existing `--credential-env` (`modelcmds.go:484`) is removed because env vars leak | not offered: a value must not pass through a model; the tool returns a one-time intake link | form or link flow | intake `PUT` (exists) |
+| Exists, version, state, has_credential | `get secret` | `get_secret` (metadata) | secret page | `GET` |
+| List | `get secrets` | `list_secrets` | list | `GET` |
+| Revoke a version | `revoke secret` | `revoke_secret` | button with confirmation | `POST …:revoke` |
+| Delete | `delete secret` | `delete_secret` | button with confirmation | `DELETE` |
+| Federation config on a model or binding | `apply` / `set` on the resource | resource tools | resource form | resource API |
+| Site: enroll, set cache expiry, revoke | `enroll site`, `set site`, `revoke site` | `enroll_site`, `set_site`, `revoke_site` | sites page | site API |
+| Read a value | never | never | never | never |
+
+The MCP row on value entry is a deliberate difference; the single-use link is the parity route.
+
+## 6. Slices (each test first)
+
+1. **Additive envelope store (nothing removed, nothing wired).** A neutral package `runtime/internal/fleetsecrets` (not under `controlplane` or `dataplane`, so both may import it): `KeyProvider` (`Wrap`, `Unwrap` per account, file provider only; `Store.Open` also reads a version and fails closed on a revoked one), `Put`, `Has`, AAD binding. A migration in `db/data/migrations` for `fleet_secret_versions` with its own account policy and a NOLOGIN role for the intake (insert only; spent-grant ids come with slice 1b) and the existing engine role (select only). No HTTP, no grant verification, no change to the control plane, the file store or any existing flow. Tests: round trip; AAD binding (account, environment, secret, version); tampered ciphertext fails; a second Put of one version id is refused; no value in errors or logs; pgTAP: a foreign account reads nothing and `robotelos_app` reads nothing. Destroy, rewrap, OpenBao and delete are not in slice 1.
+1b. **Signed intake grants and the fleet intake**, in two pull requests (owner 2026-12-06: values go straight to the fleet's own intake, ADR 0016 decision 13; the sealed relay stays "Not chosen").
+   - *1b-1, grant (PR 138, open).* The control plane signs single-use grants and allocates version ids; `intakegrant.Verify` and the key fetcher exist. Each grant allocates a **new** version id, so a failed write is not retried with the same grant: the person asks again and gets a new version.
+   - *1b-2, fleet intake.* A role of the data plane in the engine's trust zone verifies the grant with the control plane's keys, writes through `fleetsecrets` under the role `robotelos_secret_intake`, and reports the version on the observation stream. **Single use:** the insert under the granted version id is the spend, so a second submission of one grant fails with `ErrVersionExists`; the first valid submitter wins, so a grant is a bearer token for at most its lifetime (10 minutes) and travels only over TLS. The intake checks the grant's expiry and audience itself. Open before this part: how a person reaches a fleet's intake (ingress, TLS and CORS for the UI origin, NetworkPolicy), and which JWKS URL a data plane uses. Tests: expired, wrong-fleet, wrong-account and wrong-environment grants fail; a second submission of one grant is refused; no value in errors or logs; the intake imports nothing from the control database (architecture test).
+   The control plane's file store stays for fleets that have no intake until slice 2b.
+2. **Engine resolver.** The engine resolves a reference at call time; MCP auth headers reach the engine path; the MCP test call becomes an engine operation with a route from the control plane. **Open owner decision before this slice:** released agents call models in the gateway data pool (`gateway/datapool.go:219`), which would hold the key. Options: (a) an egress component in the engine trust zone adds the credential to the model call (recommended; ADR 0016 mentions an egress proxy); (b) treat the gateway data pool as engine trust zone for model keys only, which changes ADR 0005 and the invariant that the gateway never holds credentials. The slice starts with this decision. Tests: architecture test for the chosen boundary; revoked version fails closed; no value in ledger, trace or conversation; benchmark of the unwrap cost.
+2b. **Cutover.** `SyncTools`, `CheckHealth`, the test call, `Has` and `Delete` (`mcpservers.go:615,799,860`, `models.go:139,479`) move to the fleet path; the control plane drops the file store and its sealer. Only then is `Get` removed.
+3. **Revoke and status.** 3a (built): the insert-only revocation set, the revoker role and `Store.Revoke` in the fleet, `Has`, `Open` and `Put` checks, the intake role check, tests; it does not need the engine resolver. 3b: delivery by pull through fleetsync (a grow-only set), the control plane route, CLI, MCP and UI parity rows, `SecretUnresolved` and `Revoked` on the observation stream, the measured propagation limit. The engine resolver (slice 2) checks the revocation set on every resolve.
+3c. **Progressive credential rollout.** Credential pin in the rollout generation (stable and candidate version, share), canary by run hash, blue/green switch, fallback on authentication failures, retention rule, parity rows (`rollout` with a credential step in CLI, MCP and UI). Tests: a run keeps one version; share is honoured; fallback fires at the threshold and reverts the pin; nothing is retried as a new effect; a pinned version cannot be purged; revoke of the candidate fails closed. Needs 2 and 3b and the rollout work of #62.
+4. **Delete and shred.** Delete with intent record, account KEK destroy, restore-from-backup shred test, documented backup retention.
+5. **Edge enrollment and revocation.** Site key pair, one-time token, per-site expiry setting with audit, revoke ends pulls and sessions. Tests: expiry fails closed; revoke window measured; replay of an old enrollment token refused.
+6. **Bootstrap.** Secret operator wiring, startup refusal of `local-only` values outside development, rotation runbook, OIDC client secret from a file.
+7. **Federation** (section 6a). Needs 2.
+
+Slice 1 is first. 1b follows; 2 needs 1b and the owner decision; 2b needs 2; 3a needs 1b and not the engine; 3b needs 3a; 4 needs 1b; 5 and 7 need 2; 3c needs 2 and 3b; 6 is independent. A rewrap needs an update grant that slice 1 does not give; the rewrap job and its role arrive with slice 4.
+
+## 6a. Workload identity federation
+
+A model or MCP connection may use **federation** instead of a stored key: no value exists. The resource holds a federation config (issuer, audience, provider-side rule, scopes), and the engine exchanges a short-lived identity token for a short-lived provider access token at call time.
+
+- **Identity token:** a pod's service account token cannot name an account when the engine pool is shared by tenants, so it is not used for a tenant call. The fleet runs an OIDC issuer with a published JWKS, and the engine mints a **short-lived token per run** from the authenticated run: subject account, environment and agent, built from the release and never from a tenant-controlled string. The provider trusts the fleet issuer and its mapping or condition requires the account claim of that customer's provider-side setup (one provider-side identity per tenant), so one tenant cannot exchange for another's access. A pod-level token is allowed only for a pool dedicated to one account.
+- **Exchange:** the engine calls the provider's token endpoint, caches the access token until shortly before expiry (about an hour by default for Anthropic) and never persists it.
+- **Resource:** `credential: { kind: federation | secret }` on Model and MCP binding, never both. The compile guard in `releases/compile.go` accepts a federation config and still refuses secret-looking values.
+- **Support (documentation read 2026-12-04, no live check):**
+  - **Anthropic:** OIDC token exchange; Kubernetes and SPIFFE are listed.
+  - **OpenAI:** OIDC JWT, SPIFFE JWT-SVID or X.509 client certificate is exchanged for a short-lived access token of a mapped service account (Kubernetes, AWS, Azure, Google Cloud, SPIFFE and others listed). The provider is set up in the organization with an issuer URL, an audience and a claim mapping (CEL); one enabled mapping must match. Verification keys are cached 600 seconds, so rotation publishes old and new keys together. The page names no exchange endpoint, token lifetime or limit and defers to the API reference; the API path is not labelled beta, the Codex path is.
+  - **Google Cloud (Vertex AI, Gemini):** RFC 8693 exchange at `sts.googleapis.com` against a workload identity pool and OIDC provider (RS256 or ES256 token, audience set on the provider, attribute mapping and condition in CEL). The supported-services page lists Gemini with no known limitations; it does not confirm that Vertex AI model endpoints accept the federated token for inference, so that needs a live check. The federated token's lifetime is not stated on the pages read.
+  - **Common shape:** every provider needs the issuer's JWKS to be reachable or uploaded, an audience, and a claim mapping that names the tenant. The `FederationProvider` interface therefore takes issuer, audience, claim template and scopes, and each provider adapter owns its exchange call. Adapters are added one per provider after a live check; the first is the one the owner names for the first customer.
+  - MCP servers need an endpoint of their own, so most stay on stored credentials.
+- **Edge:** a site signs in with its own identity, so no secret is delivered; the access-token lifetime bounds its offline time, and the provider must trust the site's issuer.
+- **Risks:** the issuer and JWKS become a trust anchor and need rotation; clock skew on edge sites breaks the exchange.
+
+## 7. Edge
+
+Because values live in the fleet (decision 1), nothing secret travels from the control plane to a site. A site receives releases with references only, over the existing pull by its fleet agent. The control plane learns `has_credential` and `SecretUnresolved` from the observation stream.
+
+- A site's identity to the control plane is its key pair, made at enrollment with a one-time token. Revoking it ends its pulls and its sessions. Values and keys already in the site's memory live until the site's expiry (decision 5); the UI and CLI show this window when a site is revoked.
+- Values at a site are entered through that site's own intake, or the site uses federation. A site behind NAT that a person cannot reach is the open question 6 of ADR 0016: the sealed relay under its "Not chosen" returns only for that case. A review on 2026-12-06 found what such a design must settle first: a fleet-held intake key with rotation and an enrollment key to pin (slice 5), single use of a grant in the queue, a queue lifetime that matches the grant, and an honest statement that a browser only protects against passive exposure.
+- A site may use its own OpenBao; the `KeyProvider` seam allows it.
+- There is no sealed delivery and no site-key sealing in this version. If an owner later wants the control plane to hold values for sites, that is a new decision, a change to ADR 0016 decision 13, and needs signed releases with a rollback guard.
+
+## 8. Risks and what is not verified
+
+- OpenBao namespaces with per-tenant sealing need manual unseal today; this design uses a Transit key per account and does not depend on them.
+- One KMS key per tenant costs per key; the figure found is a third-party estimate. Check it against the real tenant count before choosing AWS KMS as the default.
+- Transit behaviour equals Vault Transit only as far as the documentation says; slice 1 does not use OpenBao: it has only the file provider, so no OpenBao or KMS behaviour is verified. The first Transit adapter needs an integration test against a running OpenBao.
+- AAD appears in plaintext in KMS audit logs: no secret material goes into it.
+- Environment variables leak through logs and dumps: secrets are files or memory only.
+- Windows and Linux are judged the same; the file `KeyProvider` is development-only and refuses a production environment.
+
+## 9. Documentation to change when accepted
+
+New ADR for decisions 1-6 and the envelope model; note in `db/AGENTS.md` for the delete exception; amend ADR 0005 (storage, delivery), 0007 (stored credentials), 0036 decision 9 (a control-plane broker must not hold stored credentials; party refresh tokens need their own key service in the control database), 0032 and 0016 decision 14 (credential pin in the rollout); update `models-slice.md` and `mcp-servers-slice.md` where they say rotation makes no version or hard-delete credentials.
+
+ADR 0016 decision 14 and ADR 0032 decision 1 are amended by the credential pin in section 4 (owner, 2026-12-04: progressive rollout of credentials).
+
+## 10. Sources
+
+OpenBao namespaces and sealable namespaces; HashiCorp Transit API; AWS KMS key deletion and encryption context; External Secrets Operator security best practices; Sealed Secrets README; Kubernetes KMS provider; Vault Agent caching; Akeyless gateway caching; Doppler fallbacks; Teleport bound keypair; SPIRE server docs; Anthropic workload identity federation; LiteLLM encryption FAQ; Portkey virtual keys. URLs are in the research report of 2026-12-04 (session scratchpad).

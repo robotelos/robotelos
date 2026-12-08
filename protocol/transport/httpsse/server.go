@@ -46,6 +46,8 @@ type Handler struct {
 	auth Authenticator
 	mux  *http.ServeMux
 
+	routing *ReplicaRouting
+
 	mu    sync.Mutex
 	conns map[string]*serverConn
 
@@ -79,12 +81,20 @@ func (h *Handler) SetStreamMaxAge(d time.Duration) { h.streamMaxAge = d }
 
 // NewHandler returns the binding's http.Handler.
 func NewHandler(srv *server.Server, auth Authenticator) *Handler {
+	return NewRoutedHandler(srv, auth, nil)
+}
+
+// NewRoutedHandler serves an SSE binding with optional gateway owner routing.
+func NewRoutedHandler(srv *server.Server, auth Authenticator, routing *ReplicaRouting) *Handler {
 	h := &Handler{
-		srv: srv, auth: auth, mux: http.NewServeMux(), conns: map[string]*serverConn{},
+		srv: srv, auth: auth, routing: routing, mux: http.NewServeMux(), conns: map[string]*serverConn{},
 		pingEvery: DefaultPingInterval, writeTimeout: DefaultWriteTimeout,
 	}
 	h.mux.HandleFunc("GET /v1/stream", h.stream)
 	h.mux.HandleFunc("POST /v1/rpc", h.rpc)
+	if routing != nil {
+		h.mux.HandleFunc("POST "+OwnerRPCPath, h.rpc)
+	}
 	return h
 }
 
@@ -165,6 +175,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	conn := newServerConn(p)
 	id := protocol.NewID("cn")
+	if h.routing != nil {
+		id = h.routing.owner + "." + id
+	}
 	h.mu.Lock()
 	h.conns[id] = conn
 	h.mu.Unlock()
@@ -237,17 +250,47 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.mu.Lock()
-	conn := h.conns[r.Header.Get(ConnectionHeader)]
-	h.mu.Unlock()
-	if conn == nil || conn.principal.ID != p.ID {
-		http.Error(w, "unknown connection", http.StatusNotFound)
-		return
+	id := r.Header.Get(ConnectionHeader)
+	var owner string
+	if h.routing != nil {
+		var valid bool
+		owner, valid = h.routing.destination(id)
+		if !valid || (r.URL.Path == OwnerRPCPath && owner != h.routing.owner) {
+			http.Error(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+	}
+	var conn *serverConn
+	remote := h.routing != nil && owner != h.routing.owner
+	if !remote {
+		h.mu.Lock()
+		conn = h.conns[id]
+		h.mu.Unlock()
+		if conn == nil || !conn.principal.SameIdentity(p) {
+			http.Error(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+	}
+	if remote {
+		select {
+		case h.routing.inFlight <- struct{}{}:
+			defer func() { <-h.routing.inFlight }()
+		default:
+			http.Error(w, "gateway route busy", http.StatusServiceUnavailable)
+			return
+		}
+		writer := http.NewResponseController(w)
+		_ = writer.SetReadDeadline(time.Now().Add(DefaultWriteTimeout))
+		defer func() { _ = writer.SetReadDeadline(time.Time{}) }()
 	}
 	maxBytes := h.srv.Limits().MaxMessageBytes
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(maxBytes)))
 	if err != nil {
 		http.Error(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if remote {
+		h.routing.relay(w, r, owner, body)
 		return
 	}
 	var env protocol.Envelope

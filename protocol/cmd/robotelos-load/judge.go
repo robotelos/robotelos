@@ -193,7 +193,7 @@ func (j *judging) repeat(ctx context.Context, tg *target, conn connection, r loa
 		loadStart = j.clock.now()
 		defer func() { loadTook = j.clock.now().Sub(loadStart) }()
 		for n := 1; n <= c.runs; n++ {
-			res, err := measure(ctx, tg, build(tg.dial))
+			res, err := measure(ctx, tg, build(tg.dial), r.RunID, stderr)
 			if err != nil {
 				return fmt.Errorf("run %d: %w", n, err)
 			}

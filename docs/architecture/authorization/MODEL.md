@@ -19,7 +19,7 @@ No server or database is needed. The command is not part of `make check`.
 
 | Rule | Source |
 |---|---|
-| Roles and permissions | `role_permissions` inserts in `db/control/migrations/`; `runtime/internal/controlplane/core/core.go`. `agents.delete` was removed (`20261119130000`). `invites.manage` exists in SQL only. |
+| Roles and permissions | `role_permissions` inserts in `db/control/migrations/`; `runtime/controlplane/core/core.go`. `agents.delete` was removed (`20261119130000`). `invites.manage` exists in SQL only. |
 | Invoke right `agents.invoke` | PROPOSED name and relation; no counterpart in the code. Decided on 2026-11-30 that a separate invoke right is needed ([ADR 0035](../../adr/0035-fine-grained-authorization.md)); who holds it by default is **not agreed**. |
 | Personal agents | `20261118370000_agents.sql` (row level security). Visibility `public`/`internal`: ADR 0023, not enforced in code. |
 | Conversations | `protocol/server`: `participants.go` (roles), `session.go` and `commands.go` (only joined participants), `commands.go` (observers may not speak), `approvals.go` (responders). |

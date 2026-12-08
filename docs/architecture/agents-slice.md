@@ -1,6 +1,6 @@
 # Agents slice (on the control plane), step 6a: authoring
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Agents` (`platform.proto`), package `runtime/internal/controlplane/agents`. The deployment half (6b) is not built, by its own text. The body was not re-checked claim by claim.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Agents` (`platform.proto`), package `runtime/controlplane/agents`. The deployment half (6b) is not built, by its own text. The body was not re-checked claim by claim.
 
 Sixth step of the web slices on the control plane ([web-slices-on-control-plane.md](web-slices-on-control-plane.md)), after [Models](models-slice.md),
 [Prompts](prompts-slice.md), [Skills](skills-slice.md) and [MCP servers](mcp-servers-slice.md). It is the **authoring** half (6a): the agent record, its

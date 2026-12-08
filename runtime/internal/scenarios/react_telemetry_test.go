@@ -19,12 +19,12 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/robotelos/robotelos/runtime/internal/compose"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
-	"github.com/robotelos/robotelos/runtime/internal/steps"
 )
 
 // recordedLogs keeps every record an engine logs.
@@ -236,7 +236,7 @@ func TestAbandoningAGoalRunRecordsNoReactSteps(t *testing.T) {
 	w.telemetry = o.Providers
 	a := w.start(w.engine("engine-A", crashAt("c/", false)))
 	c := w.converse()
-	c.say("Book a table for two", "On it")
+	c.say("Book a table for two at 19:00", "On it")
 	w.crashed(a)
 	c.send("Forget it")
 	w.eventually("the wish to stop to be recorded", func() bool {

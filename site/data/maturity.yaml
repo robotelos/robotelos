@@ -50,7 +50,7 @@ items:
     name: "Durable conversations in PostgreSQL across gateway replicas"
     level: available
     note: "Replicas share one database; agent turns continue after a restart."
-    evidence: "site/content/docs/overview/status.md, runtime/internal/gateway"
+    evidence: "site/content/docs/overview/status.md, runtime/dataplane/gateway"
   go-sdks:
     name: "Go client and server SDKs"
     level: available
@@ -64,8 +64,8 @@ items:
   declarative-resources:
     name: "Declarative agents, versions, rollouts and promotions"
     level: available
-    note: "robotelos apply -f for Agent, AgentRelease, AgentRollout, Evaluation, Environment; immediate, canary and blue/green rollouts."
-    evidence: "runtime/cmd/robotelos, runtime/internal/controlplane/{agents,deploy,reconcile}"
+    note: "robotelos apply -f for Agent, AgentRelease, AgentRollout, Evaluation, Environment; immediate, canary and blue/green rollouts. Stopping an environment is the explicit field spec.revoked with a revoke verb, an MCP tool (revoke_agent_rollout) and a UI Stop button (issue #62). Deleting a revoked rollout is not built (issue #63)."
+    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
   mcp-server:
     name: "Control API as an MCP server"
     level: available
@@ -95,17 +95,17 @@ items:
     name: "Durable execution engine with an operation ledger"
     level: experimental
     note: "Fenced claims; operations recorded before dispatch; a lost reply becomes UNKNOWN and is settled by provider evidence. Runs the built-in goal agent with built-in capabilities."
-    evidence: "runtime/internal/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+    evidence: "runtime/dataplane/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
   goal-orchestration:
     name: "Goal Manager, Task Planner and Behavior Tree (goal_task strategy)"
     level: experimental
     note: "Model proposes a plan; code validates and compiles it. Plans of up to three steps today."
-    evidence: "runtime/internal/goals, runtime/internal/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+    evidence: "runtime/dataplane/internal/goals, runtime/dataplane/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
   model-access:
     name: "Model access through Genkit (Ollama, Azure)"
     level: experimental
     note: "One provider and one key per process."
-    evidence: "runtime/internal/models"
+    evidence: "runtime/dataplane/models"
   fleet-sync:
     name: "Fleet Agents and desired-state fleet sync"
     level: experimental
@@ -120,7 +120,7 @@ items:
     name: "Agent Substrate execution host adapter"
     level: experimental
     note: "Host agents on Kubernetes through Agent Substrate. Not yet tested on a live cluster."
-    evidence: "runtime/internal/execution/hosts/substrate, ADR 0022"
+    evidence: "runtime/dataplane/internal/execution/hosts/substrate, ADR 0022"
   voice:
     name: "Voice through a LiveKit voice gateway"
     level: experimental

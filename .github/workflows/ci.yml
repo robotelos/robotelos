@@ -69,7 +69,7 @@ jobs:
               .github/workflows/site.yaml) ;;
               docs/* | site/* | design/*) ;;
               # Any other path, including nested Markdown: Go embeds and reads some of it
-              # (runtime/internal/prompts embeds files/*.md).
+              # (runtime/dataplane/prompts embeds files/*.md).
               */*) code=true ;;
               *.md) ;;
               *) code=true ;;
@@ -272,7 +272,7 @@ jobs:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
-        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/internal/gateway ./runtime/internal/dataplane ./runtime/internal/controlplane/server ./runtime/internal/persistence/postgres ./runtime/internal/conversations/postgres ./runtime/internal/controlplane/accounts ./runtime/internal/controlplane/models ./runtime/internal/controlplane/prompts ./runtime/internal/controlplane/skills ./runtime/internal/controlplane/mcpservers ./runtime/internal/controlplane/secretintake ./runtime/internal/pgtap
+        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap
 
   # The LiveKit media packages need native libraries (libopus, libsoxr).
   voice:

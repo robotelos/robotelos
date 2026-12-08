@@ -26,7 +26,7 @@ Robotelos wants A2A for task-based agents ([plan](../architecture/a2a-migration-
 
 - `pwsh scripts/dependency-licenses.ps1`: all dependency licenses are on the allowed list.
 - `go mod tidy`: adds `github.com/a2aproject/a2a-go/v2 v2.9.0` and `golang.org/x/mod v0.42.0` (indirect); no existing module is downgraded.
-- `go test -race` of `runtime/internal/a2abinding` and `internal/architecture`, and `golangci-lint` on both: pass. `make check` was not run.
+- `go test -race` of `runtime/dataplane/internal/a2abinding` and `internal/architecture`, and `golangci-lint` on both: pass. `make check` was not run.
 - The import guard of decision 2 exists: `internal/architecture/a2a_import_test.go`.
 - This ADR is still Proposed; the branch must not merge before the owner accepts it.
 

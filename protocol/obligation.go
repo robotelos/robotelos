@@ -162,6 +162,8 @@ type ObligationContent struct {
 	Target     *ObligationTarget `json:"target,omitempty"`
 	ExpiresAt  string            `json:"expires_at,omitempty"`
 	Answer     *Answer           `json:"answer,omitempty"`
+	// QuestionEventID is the message in which the agent asked a choice. A choice has it, an approval does not.
+	QuestionEventID string `json:"question_event_id,omitempty"`
 }
 
 // AnswerObligationTarget is the target of robotelos.answer_obligation.

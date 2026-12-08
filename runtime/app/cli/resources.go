@@ -41,6 +41,8 @@ import (
 type applyResult struct {
 	line    string
 	message proto.Message
+	// more are further messages of the same resource, printed after message by -o json.
+	more []proto.Message
 }
 
 type applier func(ctx context.Context, c platformClients, account string) (applyResult, error)
@@ -51,7 +53,11 @@ var applyBuilders = map[string]func(path string, raw []byte) (applier, error){
 	"AgentRelease": buildApplyAgentRelease,
 	"AgentRollout": buildApplyAgentRollout,
 	"Evaluation":   buildApplyEvaluation,
+	"McpServer":    buildApplyMcpServer,
 	"Environment":  buildApplyEnvironment,
+	"Model":        buildApplyModel,
+	"Prompt":       buildApplyPrompt,
+	"Skill":        buildApplySkill,
 }
 
 // applyKinds lists the kinds `robotelos apply` knows.
@@ -70,7 +76,7 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	{
 		f := cmd.Flags()
 		f.StringVar(&account, "account", "", accountUsage)
-		f.StringVarP(&file, "f", "f", "", "a file of one or more resources (apiVersion robotelos.io/v1), separated by ---")
+		f.StringVarP(&file, "f", "f", "", "a file of one or more resources (apiVersion robotelos.io/v1), separated by ---; - reads standard input")
 	}
 	return func(_ []string) (platformInvocation, error) {
 		format, err := output()
@@ -80,11 +86,11 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if file == "" {
 			return nil, errors.New("usage: robotelos apply -f FILE [--account ID] [-o text|json]")
 		}
-		raw, err := os.ReadFile(file)
+		name, raw, err := readApplyInput(cmd, file)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", file, err)
+			return nil, err
 		}
-		docs, err := splitDocuments(file, raw)
+		docs, err := splitDocuments(name, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -118,6 +124,7 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 					return fmt.Errorf("%s (%s %d of %d): %w", docs[i].label, docs[i].kind, i+1, len(appliers), err)
 				}
 				messages = append(messages, r.message)
+				messages = append(messages, r.more...)
 				if format != "json" {
 					if _, err := fmt.Fprintln(stdout, r.line); err != nil {
 						return err
@@ -130,6 +137,23 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			return nil
 		}, nil
 	}
+}
+
+// readApplyInput reads the file of `apply -f`. A dash reads standard input of the command, so that
+// `robotelos get KIND NAME -o yaml | robotelos apply -f -` works. It returns the name to show in messages.
+func readApplyInput(cmd *cobra.Command, file string) (string, []byte, error) {
+	if file == "-" {
+		raw, err := io.ReadAll(cmd.InOrStdin())
+		if err != nil {
+			return "", nil, fmt.Errorf("read standard input: %w", err)
+		}
+		return "standard input", raw, nil
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", nil, fmt.Errorf("read %s: %w", file, err)
+	}
+	return file, raw, nil
 }
 
 type document struct {
@@ -369,6 +393,7 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 		Spec       struct {
 			Version  *int `yaml:"version"`
 			Paused   bool `yaml:"paused"`
+			Revoked  bool `yaml:"revoked"`
 			Strategy *struct {
 				Type        string `yaml:"type"`
 				Match       string `yaml:"match"`
@@ -390,20 +415,22 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 	if doc.Metadata.Environment == "" {
 		return nil, fmt.Errorf("%s: metadata.environment is required", label)
 	}
-	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused}
+	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused, Revoked: doc.Spec.Revoked}
 	if st := doc.Spec.Strategy; st != nil {
 		spec.Strategy = &controlplanev1.RolloutStrategy{Type: st.Type, Match: st.Match, AutoPromote: st.AutoPromote}
 		for _, step := range st.Steps {
 			spec.Strategy.Steps = append(spec.Strategy.Steps, &controlplanev1.CanaryStep{Percent: int32(step.Percent), Pause: step.Pause, Match: step.Match})
 		}
 	}
-	if doc.Spec.Version != nil {
-		if err := positive(label, "spec.version", *doc.Spec.Version); err != nil {
-			return nil, err
-		}
-		v := int32(*doc.Spec.Version)
-		spec.Version = &v
+	// A rollout names a version always: to stop one, set revoked: true on the version it serves.
+	if doc.Spec.Version == nil {
+		return nil, fmt.Errorf("%s: spec.version is required", label)
 	}
+	if err := positive(label, "spec.version", *doc.Spec.Version); err != nil {
+		return nil, err
+	}
+	v := int32(*doc.Spec.Version)
+	spec.Version = &v
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		id, err := agentOf(ctx, c, acct, doc.Metadata.Agent)
 		if err != nil {
@@ -582,6 +609,9 @@ type getter struct {
 	// paged is set for the kinds that take --page-size, --page-token and --all, and replaces build; every other kind
 	// refuses those flags instead of ignoring them.
 	paged func(name string, page *listFlags) (reader, error)
+	// resource is set for Prompt, Model, Skill and McpServer: the name is optional, --scope is taken by the scoped kinds, and
+	// -o yaml and -o name are accepted.
+	resource *resourceKind
 }
 
 var getters = map[string]getter{
@@ -599,6 +629,14 @@ var getters = map[string]getter{
 	"revisions":    {needs: "agent/environment", build: getRevisions},
 	"promotion":    {needs: "id", build: getPromotion},
 	"promotions":   {needs: "agent", build: getPromotions},
+	"prompt":       {needs: "?name", resource: promptKind},
+	"prompts":      {needs: "?name", resource: promptKind},
+	"model":        {needs: "?name", resource: modelKind},
+	"models":       {needs: "?name", resource: modelKind},
+	"skill":        {needs: "?name", resource: skillKind},
+	"skills":       {needs: "?name", resource: skillKind},
+	"mcp-server":   {needs: "?name", resource: mcpServerKind},
+	"mcp-servers":  {needs: "?name", resource: mcpServerKind},
 }
 
 // getKinds lists every kind name `robotelos get` accepts.
@@ -608,6 +646,17 @@ func getKinds() []string {
 		kinds = append(kinds, k)
 	}
 	sort.Strings(kinds)
+	return kinds
+}
+
+// scopedGetKinds lists the kinds that take --scope, for the usage error of the others.
+func scopedGetKinds() []string {
+	var kinds []string
+	for _, k := range getKinds() {
+		if r := getters[k].resource; r != nil && r.scoped && !strings.HasSuffix(k, "s") {
+			kinds = append(kinds, "get "+k)
+		}
+	}
 	return kinds
 }
 
@@ -635,20 +684,43 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		flags.Lookup(name).Usage += " (" + strings.Join(pagedKinds(), " and ") + " only)"
 	}
 	account := flags.String("account", "", accountUsage)
+	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill only); needed when a name is in both")
+	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get prompt, model, skill and mcp-server"
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
-			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--page-size N] [--page-token T] [--all] [-o text|json]")
+			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]")
 		}
-		if err := validateOutput(*output); err != nil {
-			return nil, err
+		resourceFormat := *output == "yaml" || *output == "name"
+		if !resourceFormat {
+			if err := validateOutput(*output); err != nil {
+				return nil, err
+			}
 		}
 		g, ok := getters[positional[0]]
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q; get knows %s", positional[0], strings.Join(getKinds(), ", "))
 		}
+		if resourceFormat && g.resource == nil {
+			// yaml and name are for the four kinds apply writes back; every other kind refuses them as before.
+			return nil, fmt.Errorf("unknown output format %q; use text or json", *output)
+		}
+		if flags.Changed("scope") {
+			if g.resource == nil || !g.resource.scoped {
+				return nil, fmt.Errorf("get %s does not take --scope: it is for %s", positional[0], strings.Join(scopedGetKinds(), " and "))
+			}
+			if *scope != "team" && *scope != "personal" {
+				return nil, fmt.Errorf("--scope must be team or personal, got %q", *scope)
+			}
+		}
 		name := ""
 		if len(positional) == 2 {
 			name = positional[1]
+		}
+		if g.needs == "?name" { // the name is optional: without one the kind is listed
+			g.needs = ""
+			if name != "" {
+				g.needs = "name"
+			}
 		}
 		if g.needs == "?agent" { // the name is optional: an agent to narrow the trail to
 			g.needs = ""
@@ -675,7 +747,11 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 					return nil, fmt.Errorf("get %s does not page: --%s is for get %s", positional[0], f, strings.Join(pagedKinds(), " and get "))
 				}
 			}
-			run, err = g.build(name)
+			if g.resource != nil {
+				run = getResource(g.resource, name, *scope)
+			} else {
+				run, err = g.build(name)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -832,7 +908,11 @@ func versionOrDash(r *controlplanev1.AgentRollout) string {
 	if r.GetSpec().Version == nil {
 		return "-"
 	}
-	return strconv.Itoa(int(r.GetSpec().GetVersion()))
+	version := strconv.Itoa(int(r.GetSpec().GetVersion()))
+	if r.GetSpec().GetRevoked() {
+		version += " (revoked)"
+	}
+	return version
 }
 
 func getRollout(name string) (reader, error) {
@@ -854,6 +934,9 @@ func getRollout(name string) (reader, error) {
 			serving := versionOrDash(r)
 			if st.GetCandidateVersion() != 0 {
 				serving = strconv.Itoa(int(st.GetCurrentVersion())) // the stable version; the candidate is shown below
+				if r.GetSpec().GetRevoked() {
+					serving += " (revoked)"
+				}
 			}
 			_, _ = fmt.Fprintf(w, "agentrollout/%s/%s\ngeneration: %d\nversion: %s\nstate: %s\ndigest: %s\nprevious version: %s\nphase: %s (observed generation %d)\n",
 				agent, env, r.GetGeneration(), serving, st.GetState(), orDash(short(st.GetDigest())), orDash(zeroDash(st.GetPreviousVersion())), st.GetPhase(), st.GetObservedGeneration())
@@ -1262,4 +1345,57 @@ func environmentVersion(ctx context.Context, c platformClients, acct, name strin
 		}
 	}
 	return 0, fmt.Errorf("environment %q does not exist (dev, stg or prod)", name)
+}
+
+// buildRevoke stops an environment serving an agent. It is a verb over spec.revoked, as advance is over a step: the
+// rollout keeps its version and its history, and serving again is an apply with a version.
+func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
+	var account string
+	var generation int64
+	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]"
+	cmd.Short = "Stop an environment serving an agent (serving again is an apply with a version)"
+	flags := cmd.Flags()
+	output := outputFlag(flags)
+	flags.StringVar(&account, "account", "", accountUsage)
+	flags.Int64Var(&generation, "generation", -1, "the generation the stop is based on; refused if the rollout has moved")
+	return func(positional []string) (platformInvocation, error) {
+		if err := validateOutput(*output); err != nil {
+			return nil, err
+		}
+		if len(positional) < 2 || len(positional) > 3 || positional[0] != "rollout" {
+			return nil, fmt.Errorf("usage: robotelos %s", usage)
+		}
+		// AGENT/ENVIRONMENT, like the other rollout verbs, or AGENT ENVIRONMENT as two words.
+		ref := positional[1]
+		if len(positional) == 3 {
+			ref += "/" + positional[2]
+		}
+		agent, env, err := splitName(ref, "agent/environment, for example support/dev")
+		if err != nil {
+			return nil, err
+		}
+		var expected *int64
+		if generation >= 0 {
+			expected = &generation
+		}
+		format := *output
+		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
+			acct, err := accountOf(ctx, c, account)
+			if err != nil {
+				return err
+			}
+			id, err := agentOf(ctx, c, acct, agent)
+			if err != nil {
+				return err
+			}
+			r, err := c.Rollouts.RevokeAgentRollout(ctx, &controlplanev1.RevokeAgentRolloutRequest{AccountId: acct, AgentId: id, Environment: env, ExpectedGeneration: expected})
+			if err != nil {
+				return err
+			}
+			return emit(stdout, format, r, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "agentrollout/%s/%s generation %d revoked\n", agent, env, r.GetGeneration())
+				return err
+			})
+		}, nil
+	}
 }

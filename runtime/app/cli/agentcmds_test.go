@@ -409,6 +409,10 @@ func TestApplyRefusesAnUnknownApiVersion(t *testing.T) {
 		"AgentRollout": "kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 1\n",
 		"Evaluation":   "kind: Evaluation\nspec:\n  agent: support\n  version: 1\n  environment: dev\n  name: smoke\n  passed: true\n",
 		"Environment":  "kind: Environment\nmetadata:\n  name: stg\nspec:\n  enabled: true\n",
+		"McpServer":    "kind: McpServer\nmetadata:\n  name: weather\nspec:\n  bindings:\n    - {environment: dev, url: \"https://x.test/mcp\"}\n",
+		"Prompt":       "kind: Prompt\nmetadata:\n  name: greeter\nspec:\n  content: Hi\n",
+		"Model":        "kind: Model\nmetadata:\n  name: gpt\nspec:\n  type: chat\n",
+		"Skill":        "kind: Skill\nmetadata:\n  name: refunds\nspec:\n  instructions: Help\n",
 	}
 	if len(bodies) != len(applyKinds()) {
 		t.Fatalf("the test covers %d kinds, apply knows %v", len(bodies), applyKinds())

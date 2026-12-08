@@ -103,11 +103,11 @@ Each milestone is one thin vertical slice and is done when its tests pass and `m
 - Card from a release for a `public` agent: arguments and output contract as an extension in `capabilities.extensions` (D6), `defaultInputModes` and `defaultOutputModes` from them, skills from capabilities, `defaultOutputModes` including `application/json` when the output mode is object or array, `supportedInterfaces` for the bindings served. Card signing through a2a-go if it provides it, else a small Go package for JWS and JCS.
 - Status (branch `feat/a2a-binding`, not merged), decision of 2026-12-06: the `public` flag travels in the compiled release, because the data plane has no control plane database.
   - Built:
-    - `runtime/internal/a2abinding`: card, the extension, a JSON-RPC route that refuses every operation, the `Directory` interface and `Binding.Middleware`.
+    - `runtime/dataplane/internal/a2abinding`: card, the extension, a JSON-RPC route that refuses every operation, the `Directory` interface and `Binding.Middleware`.
     - The import guard.
     - `releases.AgentInfo.Visibility` and `.Description`, written into the release only for a public agent, so every existing digest is unchanged.
     - `agents.resolveSource` reads both from the `agents` table.
-    - `runtime/internal/dataplane/a2adirectory`: the `Directory` over `serving_releases`. Unknown, foreign, internal, personal (`allowed_subject`), revoked and other-environment agents are all not found.
+    - `runtime/dataplane/internal/a2adirectory`: the `Directory` over `serving_releases`. Unknown, foreign, internal, personal (`allowed_subject`), revoked and other-environment agents are all not found.
     - The gateway option `ROBOTELOS_GATEWAY_A2A` (needs the data database, `ROBOTELOS_GATEWAY_AGENT=goal`, the public URL and a dev, stg or prod environment).
     - A gateway integration test of the whole chain.
     - Visibility authoring: the control plane API, CLI and MCP server write it (`UpdateAgent`, `visibility`: `internal` or `public`; empty keeps the stored value; a personal agent cannot be public; the change is audited and does not move the agent's version).

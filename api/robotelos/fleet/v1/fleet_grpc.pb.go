@@ -22,10 +22,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	FleetSync_WaitRevision_FullMethodName = "/robotelos.fleet.v1.FleetSync/WaitRevision"
-	FleetSync_GetSnapshot_FullMethodName  = "/robotelos.fleet.v1.FleetSync/GetSnapshot"
-	FleetSync_ReportStatus_FullMethodName = "/robotelos.fleet.v1.FleetSync/ReportStatus"
-	FleetSync_ReportPools_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportPools"
+	FleetSync_WaitRevision_FullMethodName  = "/robotelos.fleet.v1.FleetSync/WaitRevision"
+	FleetSync_GetSnapshot_FullMethodName   = "/robotelos.fleet.v1.FleetSync/GetSnapshot"
+	FleetSync_ReportStatus_FullMethodName  = "/robotelos.fleet.v1.FleetSync/ReportStatus"
+	FleetSync_ReportPools_FullMethodName   = "/robotelos.fleet.v1.FleetSync/ReportPools"
+	FleetSync_ReportSecrets_FullMethodName = "/robotelos.fleet.v1.FleetSync/ReportSecrets"
 )
 
 // FleetSyncClient is the client API for FleetSync service.
@@ -48,6 +49,9 @@ type FleetSyncClient interface {
 	GetSnapshot(ctx context.Context, in *GetSnapshotRequest, opts ...grpc.CallOption) (*Snapshot, error)
 	ReportStatus(ctx context.Context, in *ReportStatusRequest, opts ...grpc.CallOption) (*ReportStatusResponse, error)
 	ReportPools(ctx context.Context, in *ReportPoolsRequest, opts ...grpc.CallOption) (*ReportPoolsResponse, error)
+	// ReportSecrets reports what the fleet did with the secret revocations it received. It is a kind of its own, like
+	// ReportPools: it never carries or changes release reports. The fleet is the one the credential names.
+	ReportSecrets(ctx context.Context, in *ReportSecretsRequest, opts ...grpc.CallOption) (*ReportSecretsResponse, error)
 }
 
 type fleetSyncClient struct {
@@ -98,6 +102,16 @@ func (c *fleetSyncClient) ReportPools(ctx context.Context, in *ReportPoolsReques
 	return out, nil
 }
 
+func (c *fleetSyncClient) ReportSecrets(ctx context.Context, in *ReportSecretsRequest, opts ...grpc.CallOption) (*ReportSecretsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportSecretsResponse)
+	err := c.cc.Invoke(ctx, FleetSync_ReportSecrets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetSyncServer is the server API for FleetSync service.
 // All implementations must embed UnimplementedFleetSyncServer
 // for forward compatibility.
@@ -118,6 +132,9 @@ type FleetSyncServer interface {
 	GetSnapshot(context.Context, *GetSnapshotRequest) (*Snapshot, error)
 	ReportStatus(context.Context, *ReportStatusRequest) (*ReportStatusResponse, error)
 	ReportPools(context.Context, *ReportPoolsRequest) (*ReportPoolsResponse, error)
+	// ReportSecrets reports what the fleet did with the secret revocations it received. It is a kind of its own, like
+	// ReportPools: it never carries or changes release reports. The fleet is the one the credential names.
+	ReportSecrets(context.Context, *ReportSecretsRequest) (*ReportSecretsResponse, error)
 	mustEmbedUnimplementedFleetSyncServer()
 }
 
@@ -139,6 +156,9 @@ func (UnimplementedFleetSyncServer) ReportStatus(context.Context, *ReportStatusR
 }
 func (UnimplementedFleetSyncServer) ReportPools(context.Context, *ReportPoolsRequest) (*ReportPoolsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReportPools not implemented")
+}
+func (UnimplementedFleetSyncServer) ReportSecrets(context.Context, *ReportSecretsRequest) (*ReportSecretsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportSecrets not implemented")
 }
 func (UnimplementedFleetSyncServer) mustEmbedUnimplementedFleetSyncServer() {}
 func (UnimplementedFleetSyncServer) testEmbeddedByValue()                   {}
@@ -233,6 +253,24 @@ func _FleetSync_ReportPools_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetSync_ReportSecrets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportSecretsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetSyncServer).ReportSecrets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetSync_ReportSecrets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetSyncServer).ReportSecrets(ctx, req.(*ReportSecretsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetSync_ServiceDesc is the grpc.ServiceDesc for FleetSync service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -255,6 +293,10 @@ var FleetSync_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportPools",
 			Handler:    _FleetSync_ReportPools_Handler,
+		},
+		{
+			MethodName: "ReportSecrets",
+			Handler:    _FleetSync_ReportSecrets_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

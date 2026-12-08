@@ -4,15 +4,23 @@
 package httpsse
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/memstore"
 )
 
 // stalledWriter is a response whose peer stops reading after okWrites writes: a later write
@@ -111,5 +119,162 @@ func TestSetKeepAliveDefaults(t *testing.T) {
 	h := NewHandler(srv, func(*http.Request) (server.Principal, bool) { return server.Principal{}, false })
 	if h.pingEvery != DefaultPingInterval || h.writeTimeout != DefaultWriteTimeout {
 		t.Fatalf("defaults: %v %v", h.pingEvery, h.writeTimeout)
+	}
+}
+
+func TestRPCBindsStreamToAuthenticatedAccountAndSubject(t *testing.T) {
+	h := newTestHandler(t)
+	owner := server.Principal{ID: "subject", Account: "acct_a"}
+	h.conns["test-stream"] = newServerConn(owner)
+	h.auth = BearerTokens(map[string]server.Principal{
+		"renewed":       {ID: owner.ID, Account: owner.Account, Display: "Updated", ExpiresAt: time.Now().Add(time.Hour)},
+		"other-account": {ID: owner.ID, Account: "acct_b"},
+		"other-subject": {ID: "other", Account: owner.Account},
+	})
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{
+		{"renewed", http.StatusBadRequest},
+		{"other-account", http.StatusNotFound},
+		{"other-subject", http.StatusNotFound},
+		{"invalid", http.StatusUnauthorized},
+	} {
+		t.Run(tc.token, func(t *testing.T) {
+			// A malformed body reaches validation only after authentication and stream ownership.
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", http.NoBody)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			req.Header.Set(ConnectionHeader, "test-stream")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+		})
+	}
+}
+
+func TestRPCReachesStreamOwnerThroughAnotherGateway(t *testing.T) {
+	st := memstore.New()
+	auth := BearerTokens(map[string]server.Principal{
+		"token":         {ID: "par_s", Account: "acct_s"},
+		"other-account": {ID: "par_s", Account: "acct_other"},
+		"other-subject": {ID: "par_other", Account: "acct_s"},
+	})
+	newReplica := func(name string) *Handler {
+		t.Helper()
+		srv, err := server.New(server.Config{Store: st})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(srv.Close)
+		routing, err := NewReplicaRouting(name, "gateway-peers.data.svc.cluster.local", 8787)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewRoutedHandler(srv, auth, routing)
+	}
+	owner, other := newReplica("gateway-0"), newReplica("gateway-1")
+	ownerHTTP := httptest.NewServer(owner)
+	defer ownerHTTP.Close()
+	peer := other.routing.transport.(*http.Transport)
+	peer.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != "gateway-0.gateway-peers.data.svc.cluster.local.:8787" {
+			t.Errorf("unexpected owner address %q", addr)
+			return nil, errors.New("unknown test peer")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, ownerHTTP.Listener.Addr().String())
+	}
+	defer peer.CloseIdleConnections()
+
+	var switched, dropReceipt atomic.Bool
+	lost := make(chan protocol.Receipt, 1)
+	lb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && !switched.Load() {
+			owner.ServeHTTP(w, r) // the stable Service may select a separate pod for each request
+			return
+		}
+		if dropReceipt.CompareAndSwap(true, false) {
+			recorded := httptest.NewRecorder()
+			other.ServeHTTP(recorded, r)
+			var env struct {
+				Result protocol.Receipt
+			}
+			if recorded.Code != http.StatusOK || json.Unmarshal(recorded.Body.Bytes(), &env) != nil {
+				t.Errorf("owner did not produce the receipt: %d %s", recorded.Code, recorded.Body)
+			}
+			lost <- env.Result
+			http.Error(w, "lost response", http.StatusBadGateway)
+			return
+		}
+		other.ServeHTTP(w, r)
+	}))
+	defer lb.Close()
+
+	dial := func() (*client.Client, string) {
+		t.Helper()
+		conn, err := Dial(t.Context(), lb.URL, "token", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := client.New(conn)
+		t.Cleanup(func() { _ = c.Close() })
+		if _, err := c.Initialize(t.Context(), protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+			_ = c.Close()
+			t.Fatalf("initialize through load balancer: %v", err)
+		}
+		return c, conn.(*clientConn).connID
+	}
+
+	first, oldID := dial()
+	defer func() { _ = first.Close() }()
+	checkRPC := func(methodPath, id, token string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, lb.URL+methodPath, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set(ConnectionHeader, id)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != want {
+			t.Fatalf("RPC status = %d, want %d", resp.StatusCode, want)
+		}
+	}
+	checkRPC("/v1/rpc", oldID, "invalid", http.StatusUnauthorized)
+	checkRPC("/v1/rpc", oldID, "other-account", http.StatusNotFound)
+	checkRPC("/v1/rpc", oldID, "other-subject", http.StatusNotFound)
+	checkRPC("/v1/rpc", oldID, "token", http.StatusBadRequest)
+	checkRPC(OwnerRPCPath, oldID, "token", http.StatusNotFound) // a peer hop cannot itself relay
+
+	dropReceipt.Store(true)
+	if _, err := first.CreateGroup(t.Context(), "create-once", "group"); err == nil {
+		t.Fatal("client received the response scheduled to be dropped")
+	}
+	before := <-lost
+	if before.ConversationID == "" {
+		t.Fatal("owner did not commit the conversation")
+	}
+	switched.Store(true)
+	_ = first.Close()
+	owner.srv.Close()
+	ownerHTTP.Close()
+	checkRPC("/v1/rpc", oldID, "token", http.StatusServiceUnavailable)
+
+	second, newID := dial()
+	defer func() { _ = second.Close() }()
+	if oldID == newID {
+		t.Fatal("reconnect reused the expired connection ID")
+	}
+	after, err := second.CreateGroup(t.Context(), "create-once", "group")
+	if err != nil || after.ConversationID != before.ConversationID {
+		t.Fatalf("retry returned conversation %q, want %q (error: %v)", after.ConversationID, before.ConversationID, err)
+	}
+	if _, err := second.Subscribe(t.Context(), after.ConversationID, nil); err != nil {
+		t.Fatalf("subscribe after changing owners: %v", err)
 	}
 }

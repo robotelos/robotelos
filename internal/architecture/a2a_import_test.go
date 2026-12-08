@@ -22,7 +22,7 @@ import (
 const a2aLibrary = "github.com/a2aproject/a2a-go"
 
 // a2aBindingDir is the only directory that may import it.
-const a2aBindingDir = "runtime/internal/a2abinding"
+const a2aBindingDir = "runtime/dataplane/internal/a2abinding"
 
 // a2aImportViolations returns the Go files under root, as slash paths relative to root, that
 // import the A2A library and are not inside allowed (tests of the binding included).
@@ -93,7 +93,7 @@ func TestA2AImportCheckReportsAnImportOutsideTheBinding(t *testing.T) {
 	write(a2aBindingDir+"/ok_test.go", "package x\nimport _ \"github.com/a2aproject/a2a-go/v2/a2asrv\"\n")
 	write("runtime/internal/gateway/bad.go", "package g\nimport _ \"github.com/a2aproject/a2a-go/v2/a2aclient\"\n")
 	write("protocol/bad_test.go", "package p\nimport _ \"github.com/a2aproject/a2a-go/v2/a2a\"\n")
-	write("runtime/internal/a2abindingx/near.go", "package n\nimport _ \"github.com/a2aproject/a2a-go/v2/a2a\"\n")
+	write("runtime/dataplane/internal/a2abindingx/near.go", "package n\nimport _ \"github.com/a2aproject/a2a-go/v2/a2a\"\n")
 	write("other/fine.go", "package o\nimport _ \"github.com/a2aproject/other\"\n")
 
 	got, checked, err := a2aImportViolations(root, a2aBindingDir)
@@ -104,9 +104,9 @@ func TestA2AImportCheckReportsAnImportOutsideTheBinding(t *testing.T) {
 		t.Errorf("checked %d files, want 6", checked)
 	}
 	want := map[string]bool{
-		"runtime/internal/gateway/bad.go imports github.com/a2aproject/a2a-go/v2/a2aclient": true,
-		"protocol/bad_test.go imports github.com/a2aproject/a2a-go/v2/a2a":                  true,
-		"runtime/internal/a2abindingx/near.go imports github.com/a2aproject/a2a-go/v2/a2a":  true,
+		"runtime/internal/gateway/bad.go imports github.com/a2aproject/a2a-go/v2/a2aclient":          true,
+		"protocol/bad_test.go imports github.com/a2aproject/a2a-go/v2/a2a":                           true,
+		"runtime/dataplane/internal/a2abindingx/near.go imports github.com/a2aproject/a2a-go/v2/a2a": true,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("violations %v", got)

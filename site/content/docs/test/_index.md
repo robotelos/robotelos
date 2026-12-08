@@ -10,7 +10,7 @@ The EvalKit is the set of tools that check an agent from the outside. You write 
 
 Two tools carry the word, and they answer different questions.
 
-- **`robotelos test ...`** is the scenario runner. It plays whole conversations against an instance and judges them. Its code is in `runtime/internal/e2e`, `runtime/internal/evals` and `runtime/internal/e2ecli`. This guide is about this tool.
+- **`robotelos test ...`** is the scenario runner. It plays whole conversations against an instance and judges them. Its code is in `runtime/internal/evalkit/e2e`, `runtime/internal/evalkit/evals` and `runtime/internal/evalkit/e2ecli`. This guide is about this tool.
 - **`robotelos-eval`** is the classification kit. It measures one part of the conversation path (`interpreter`, `narrator`, `planner` or `chooser`) against labelled cases on a live model, and compares the result with a baseline. Its code is in `runtime/internal/evalkit`, and its usage is in the header of `runtime/cmd/robotelos-eval/main.go`. It is a tool for tuning a prompt or choosing a model, and this guide does not cover it further.
 
 The `Evaluation` resource of the Control API is a third thing and unrelated to both: it is the evidence that lets a version be promoted. See [Ship an agent](/docs/operate/ship-an-agent/).

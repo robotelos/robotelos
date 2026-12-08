@@ -380,7 +380,7 @@ export function toCreateAgent(input: AgentCreateInput): { name: string; descript
 
 // ---- A release, for the comparison ----
 
-/** The parts of a release artifact (schema 3, runtime/internal/controlplane/releases) the comparison reads. */
+/** The parts of a release artifact (schema 3, runtime/controlplane/releases) the comparison reads. */
 interface ReleaseArtifact {
   model?: { versionId?: string; provider?: string; model?: string };
   instructions?: { prompt?: { versionId?: string; content?: string } | null; personality?: { versionId?: string; content?: string } | null };

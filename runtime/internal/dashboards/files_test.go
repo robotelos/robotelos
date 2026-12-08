@@ -196,7 +196,7 @@ func TestTheTelemetryTestCoversEveryMetricADashboardOrRuleAsksFor(t *testing.T) 
 			}
 		}
 	}
-	e2e, err := os.ReadFile(repo.Path(t, "runtime", "internal", "gateway", "telemetry_e2e_test.go"))
+	e2e, err := os.ReadFile(repo.Path(t, "runtime", "dataplane", "gateway", "telemetry_e2e_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestTheGrafanaStackIsOnePinnedImage(t *testing.T) {
 	if image != dashboards.Image {
 		t.Errorf("compose runs %q, dashboards.Image is %q", image, dashboards.Image)
 	}
-	e2e, err := os.ReadFile(repo.Path(t, "runtime", "internal", "gateway", "telemetry_e2e_test.go"))
+	e2e, err := os.ReadFile(repo.Path(t, "runtime", "dataplane", "gateway", "telemetry_e2e_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
