@@ -75,6 +75,72 @@ func TestSubscriptionsShareOneConnectionQueueBudget(t *testing.T) {
 	}
 }
 
+func TestSessionsShareOneProcessQueueBudget(t *testing.T) {
+	event := store.StoredEvent{Seq: 1, Event: protocol.Event{Type: protocol.TypeMessage, Content: json.RawMessage(`{"text":"x"}`)}}
+	budget := eventSize(event)
+	srv, err := New(limitCfg(func(c *Config) {
+		c.ConnectionQueueBytes = budget
+		c.ProcessQueueBytes = budget
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	firstSession := &session{s: srv, p: Principal{ID: "par_first", Account: "acct"}}
+	secondSession := &session{s: srv, p: Principal{ID: "par_second", Account: "acct"}}
+	first := newSubscription(firstSession, "conv_one", 0, true)
+	second := newSubscription(secondSession, "conv_two", 0, true)
+	first.live, second.live = true, true
+	if !first.offer([]store.StoredEvent{event}, true) {
+		t.Fatal("first connection could not reserve its individual budget")
+	}
+	if second.offer([]store.StoredEvent{event}, true) {
+		t.Fatal("individually valid subscriptions exceeded the shared process budget")
+	}
+	if got := srv.processQueue.Used(); got != int64(budget) {
+		t.Fatalf("process queue usage = %d, want %d", got, budget)
+	}
+	if second.isLive() {
+		t.Fatal("process-budget overflow must make subscription fall back to journal pulling")
+	}
+	first.remove()
+	third := newSubscription(&session{s: srv, p: Principal{ID: "par_third", Account: "acct"}}, "conv_three", 0, true)
+	third.live = true
+	if !third.offer([]store.StoredEvent{event}, true) {
+		t.Fatal("process budget was not available after the first subscription released its charge")
+	}
+	third.remove()
+	if got := srv.processQueue.Used(); got != 0 {
+		t.Fatalf("process queue usage after release = %d, want 0", got)
+	}
+}
+
+func TestDefaultProcessQueueBudgetSaturatesLargeLimits(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+	for _, tc := range []struct {
+		name string
+		set  func(*Config)
+	}{
+		{name: "connection limit product", set: func(c *Config) { c.ConnectionQueueBytes = maxInt }},
+		{name: "message limit product", set: func(c *Config) { c.Limits = protocol.Limits{MaxMessageBytes: maxInt} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, err := New(limitCfg(tc.set))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(srv.Close)
+			se := &session{s: srv, p: Principal{ID: "par_large", Account: "acct"}}
+			if !se.deliveryQueue().Reserve(maxInt) {
+				t.Fatal("default process budget overflowed below the positive per-connection cap")
+			}
+			if got := srv.processQueue.Used(); got != int64(maxInt) {
+				t.Fatalf("saturated default process budget usage = %d, want %d", got, maxInt)
+			}
+		})
+	}
+}
+
 func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	event := store.StoredEvent{Seq: 1, Event: protocol.Event{Type: protocol.TypeMessage, Content: json.RawMessage(`{"text":"x"}`)}}
 	queuedEvent := event

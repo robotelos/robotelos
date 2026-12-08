@@ -151,6 +151,22 @@ spec:
             - {name: ROBOCOP_SSE_PEER_DOMAIN, value: {{ printf "robotelos-gateway-peers.%s.svc.%s" .Release.Namespace .Values.gateway.clusterDomain | quote }}}
             {{- end }}
             - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
+            {{- $processQueueBytesRaw := .Values.gateway.processQueueBytes }}
+            {{- $processQueueBytes := "" }}
+            {{- if not (kindIs "invalid" $processQueueBytesRaw) }}
+              {{- if kindIs "bool" $processQueueBytesRaw }}
+                {{- if $processQueueBytesRaw }}{{ fail "gateway.processQueueBytes must be an integer byte count or off" }}{{ else }}{{ $processQueueBytes = "off" }}{{ end }}
+              {{- else if kindIs "float64" $processQueueBytesRaw }}
+                {{- $processQueueBytesInteger := int64 $processQueueBytesRaw }}
+                {{- if ne $processQueueBytesRaw (float64 $processQueueBytesInteger) }}{{ fail "gateway.processQueueBytes must be a whole number; quote large exact byte counts" }}{{ end }}
+                {{- $processQueueBytes = printf "%d" $processQueueBytesInteger }}
+              {{- else }}
+                {{- $processQueueBytes = printf "%v" $processQueueBytesRaw }}
+              {{- end }}
+            {{- end }}
+            {{- if ne $processQueueBytes "" }}
+            - {name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: {{ $processQueueBytes | quote }}}
+            {{- end }}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
             - {name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127.0.0.1:6060"}

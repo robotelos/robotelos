@@ -252,15 +252,15 @@ func (se *session) send(v any) error {
 	return nil
 }
 
-func (se *session) reserveDeliveryQueueBytes(n int) bool {
+func (se *session) reserveDeliveryQueueBytes(n int) (bool, string) {
 	if n <= 0 {
-		return true
+		return true, ""
 	}
-	if !se.deliveryQueue().Reserve(n) {
-		return false
+	if ok, reason := se.deliveryQueue().ReserveWithReason(n); !ok {
+		return false, reason
 	}
 	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
-	return true
+	return true, ""
 }
 
 func (se *session) releaseDeliveryQueueBytes(n int) {
@@ -276,7 +276,7 @@ func (se *session) releaseDeliveryQueueBytes(n int) {
 
 func (se *session) deliveryQueue() *budget.ConnectionQueue {
 	se.queueBudgetOnce.Do(func() {
-		se.queueBudget = budget.NewConnectionQueue(se.s.connectionQueue)
+		se.queueBudget = budget.NewChildConnectionQueue(se.s.connectionQueue, se.s.processQueue)
 	})
 	return se.queueBudget
 }
