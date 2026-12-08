@@ -19,8 +19,22 @@ jobs:
         with:
           disable-metrics: "true"
       - run: flox --version
+      - name: Show catalog versions
+        run: |
+          for p in go golangci-lint buf protoc-gen-go protoc-gen-go-grpc grpc-gateway hugo dart-sass kind nodejs_22 pnpm_10 govulncheck; do
+            out="$(flox show "$p" 2>&1 | head -c 3000 || true)"
+            out="${out//'%'/'%25'}"; out="${out//$'\n'/'%0A'}"
+            echo "::notice title=flox show $p::${out}"
+          done
       - name: Lock
-        run: flox activate -- true
+        run: |
+          set -o pipefail
+          if ! flox activate -- true > lock.log 2>&1; then
+            out="$(tail -c 6000 lock.log)"
+            out="${out//'%'/'%25'}"; out="${out//$'\n'/'%0A'}"
+            echo "::error title=flox lock::${out}"
+            exit 1
+          fi
       - name: Commit the lockfile
         run: |
           git status --short
