@@ -16,7 +16,7 @@ same paths and in the same format (versions with a `number`), because the rollou
 | Every agent is the team's | `scope` team or personal, with an `owner_user_id`; a personal agent is seen by its owner only, in row level security |
 | `agent_version_tools`: a pinned **tool version** | `agent_version_servers`: one pinned **server version** per MCP server, and `agent_version_tools`: the **tools used, by their place in the catalog of that server version** |
 | `account_isolation`: any member writes anything | One policy per command; `agents.create`, `agents.update`, `versions.publish` and the new `agents.delete` are checked in the database too |
-| Create, get, list, draft, update draft, create version, list versions, get release | And `UpdateAgent` (name, description, category), `DuplicateAgent`, `DeleteAgent`; list filters (`query`, `scope`, `category`) |
+| Create, get, list, draft, update draft, create version, list versions, get release | And `UpdateAgent` (description, category, visibility: `internal` or `public`, empty keeps it; a personal agent cannot be public), `DuplicateAgent`, `DeleteAgent`; list filters (`query`, `scope`, `category`) |
 | `Agent.revision` (the record counter) | `Agent.version`, the number a change of the agent is built on, locked like every resource: `expected_version` from 1 on, or `force` |
 
 ## Data model
@@ -56,11 +56,11 @@ how many it dropped (`RAISE NOTICE`).
 - **An archived server is pinned no more** (a pin that already exists stays, a new one is refused). A tool, a server or a version of another account is refused as one that does not exist.
 - **Saving what the draft holds changes nothing** (not a revision, not an audit event, not an outbox event); the resolved pins are what is compared, so the retry of a draft read back is safe.
 - **The two locks.** The **draft** is locked by its **revision** (`expected_revision`, as before; a new draft is at revision 0, so 0 is a value there). The **agent** is locked by its
-  **version** (`Agent.version`): it moves with every change of what the draft holds and with every version created, and **not with a rename**. `UpdateAgent` and `DeleteAgent` name it
-  (`expected_version` from 1 on) or set `force` (`core.VersionCheck`, one row each in the parity table of the locking tests). Two members who rename an agent at the same moment do not conflict:
-  the later name stands, as for models, prompts, skills and MCP servers. A rename built on a version the draft has moved past is refused. The row is locked in a statement of its own, then read.
-- **A rename is no version.** `UpdateAgent` replaces the name, the description and the category as a whole and, when they are what is stored, writes nothing.
-- **TARGET (owner, 2026-11-26), not built.** The rename described above and the keeping of a held pin on an archived server both go: names become immutable and a reference to an archived resource fails on every agent write. See [the authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md) and MA-DECL-21, 22 and 25.
+  **version** (`Agent.version`): it moves with every change of what the draft holds and with every version created, and **not with a change of the description, the category or the visibility**. `UpdateAgent` and `DeleteAgent` name it
+  (`expected_version` from 1 on) or set `force` (`core.VersionCheck`, one row each in the parity table of the locking tests). Two members who change the description at the same moment do not conflict:
+  the later one stands, as for models, prompts, skills and MCP servers. A change built on a version the draft has moved past is refused. The row is locked in a statement of its own, then read.
+- **The name of an agent never changes (owner, 2026-11-26; built for agents).** It is the address of the agent in A2A, as the id is. `UpdateAgent` still takes the name, because the request is a whole, but it must be the stored one: another name is `FAILED_PRECONDITION` and nothing is written. To use another name, make a new agent. `UpdateAgent` replaces the description, the category and the visibility as a whole and, when they are what is stored, writes nothing. The CLI (`agent update`) and the MCP tool have no name option; the web page shows the name read-only.
+- **TARGET (owner, 2026-11-26), not built for the rest.** The name of an agent is immutable now (above). The keeping of a held pin on an archived server still goes, and the other resources follow: a reference to an archived resource fails on every agent write. See [the authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md) and MA-DECL-21, 22 and 25.
 - **Duplicate.** Copies the **working draft** (what the author sees), with its pins, under the next free name (`name-2`); the copy has a draft and **no version**. It is a **team** agent, or a **personal agent
   of the caller** when `personal` is set: that is how a personal agent is shared (a team copy of it, refused naming the pin when it pins the owner's personal items) and how a team agent becomes the caller's own.
   Copies made at the same moment take their names one after the other (an advisory lock); a name taken by a personal agent of another member, whom the caller cannot see, is retried with that name added.
@@ -109,14 +109,14 @@ each with a unit test of the request it sends; the mapping to what the pages hol
 
 - **An agent is read with three calls**: its record (`GET agents/{id}`), its working draft (`GET agents/{id}/draft`) and its releases (`GET agents/{id}/releases`). The editor edits the
   draft. The list shows the record and asks the version list of each row for the latest number and the count (`pageSize=1`, `orderBy=number desc`, `totalSize`).
-- **A save writes what was edited.** The name, the description and the category go to `UpdateAgent` with `expectedVersion` (`Agent.version`); everything else goes to `UpdateAgentDraft`
+- **A save writes what was edited.** The description, the category and the visibility go to `UpdateAgent` with `expectedVersion` (`Agent.version`); everything else goes to `UpdateAgentDraft`
   with `expectedRevision` (the revision of the draft). The edit session keeps both locks. A save that edits only one of the two does not send the other, so it does not put back what
   someone else changed there. What the pages do not edit (the execution type, the strategy, the guardrails, the sub-agents) is sent back as the draft holds it. `robotelos apply -f` of an existing
   Agent likewise carries the strategy and the guardrails of the draft forward (the file has no key for them); a `state_machine` agent is sent without a strategy. A REST or gRPC caller of
   `UpdateAgentDraft` that omits the strategy still gets `goal_task`.
 - **Conflict.** Before it writes, the save reads the record and the draft: if the part it is about to write has moved past what the page showed, nothing is written and the page offers
   to force the save (`force` on both calls); the locks of the API stand behind that check.
-- **A rename is no unreleased change.** Only a change of the draft sets `changed_since_version`, so only then does Release > Versions offer "Create version".
+- **A change of the metadata is no unreleased change.** Only a change of the draft sets `changed_since_version`, so only then does Release > Versions offer "Create version".
 - **Create version** sends the revision the page showed (`POST agents/{id}/releases`). The API answers a draft with nothing new with the latest version; the page reads the draft first
   and says "There is nothing new to release" when another member released it meanwhile, and does not announce that version as new.
 - **The wizard** creates the agent (`CreateAgent`: a draft, no version) and then version 1 from that draft, so a new agent can be deployed. They are two calls: if the second fails the
