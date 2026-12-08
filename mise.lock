@@ -2,53 +2,6 @@
 
 lockfile_version = 5
 
-[[tools."aqua:sass/dart-sass"]]
-version = "1.108.2"
-backend = "aqua:sass/dart-sass"
-specifiers = ["1.108.2"]
-
-[tools."aqua:sass/dart-sass"."platforms.linux-arm64"]
-checksum = "sha256:4931bc8b31dcbf0dbf28ad5e390c275625b430ac8d8c006bbcd6fe58c8a3248b"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-linux-arm64-musl.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743010"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.linux-arm64-musl"]
-checksum = "sha256:4931bc8b31dcbf0dbf28ad5e390c275625b430ac8d8c006bbcd6fe58c8a3248b"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-linux-arm64-musl.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743010"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.linux-x64"]
-checksum = "sha256:a5519557dac62fbe468428d0025043e0cf4344bda2f7f6e3c3cb2fccc1f37b62"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-linux-x64-musl.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743054"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.linux-x64-musl"]
-checksum = "sha256:a5519557dac62fbe468428d0025043e0cf4344bda2f7f6e3c3cb2fccc1f37b62"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-linux-x64-musl.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743054"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.macos-arm64"]
-checksum = "sha256:95b1bbb13f0b38ba8aacefae45ef23f11271231d24fb57b1593c9e2adf65481c"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743056"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.macos-x64"]
-checksum = "sha256:8822d1f3715d84126a6adfe7053559a64e69687bb6e1b5da0d7f854b0c6ba2fa"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743078"
-provenance = "github-attestations"
-
-[tools."aqua:sass/dart-sass"."platforms.windows-x64"]
-checksum = "sha256:8c9f35ac5a82090b36df59d3f411fe4403ce04332dff5abbfc633c91b5e3fe13"
-url = "https://github.com/sass/dart-sass/releases/download/1.108.2/dart-sass-1.108.2-windows-x64.zip"
-url_api = "https://api.github.com/repos/sass/dart-sass/releases/assets/733743082"
-provenance = "github-attestations"
-
 [[tools.buf]]
 version = "1.75.0"
 backend = "aqua:bufbuild/buf"
@@ -162,7 +115,7 @@ specifiers = ["1.36.12"]
 [[tools.helm]]
 version = "4.3.3"
 backend = "aqua:helm/helm"
-specifiers = ["latest"]
+specifiers = ["4"]
 
 [tools.helm."platforms.linux-arm64"]
 checksum = "sha256:4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"
@@ -287,7 +240,7 @@ url_api = "https://api.github.com/repos/kubernetes-sigs/kind/releases/assets/531
 [[tools.kubectl]]
 version = "1.37.3"
 backend = "aqua:kubernetes/kubernetes/kubectl"
-specifiers = ["latest"]
+specifiers = ["1.37"]
 
 [tools.kubectl."platforms.linux-arm64"]
 checksum = "sha256:da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"
