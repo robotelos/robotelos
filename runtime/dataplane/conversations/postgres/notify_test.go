@@ -13,6 +13,7 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/robotelos/robotelos/faultkit/wait"
 )
 
@@ -22,7 +23,7 @@ type failingNotifyConnector struct {
 }
 
 func (c failingNotifyConnector) Connect(context.Context) (driver.Conn, error) {
-	return failingNotifyConn{entered: c.entered, release: c.release}, nil
+	return failingNotifyConn(c), nil
 }
 
 func (failingNotifyConnector) Driver() driver.Driver { return failingNotifyDriver{} }
