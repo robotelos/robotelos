@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
+	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 )
 
 const syncLockKey = `hashtextextended('robotelos.voice-catalog.' || $1, 0)`
