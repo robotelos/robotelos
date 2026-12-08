@@ -72,6 +72,8 @@ how many it dropped (`RAISE NOTICE`).
 
 ## API
 
+Names in an agent file (CLI only, issue #225): `robotelos apply -f` of an Agent resolves `spec.model`, `spec.prompt`, `spec.personality`, `spec.skills[]` and `spec.subAgents[]` before any write for that document. A string shaped like an id is an id and goes unchanged; any other string is a name resolved to the current version id (for a sub-agent: the current release id of the agent of that name). Unknown names, an ambiguous prompt, personality or skill name (use the version id), an archived model and a sub-agent without a release are refused. The server API is unchanged: it still takes ids, and it checks neither `is_active` of the model nor the type of the personality.
+
 REST paths (grpc-gateway over the same RPCs): `GET/POST /api/v1/accounts/{account}/agents`, `GET/PUT/DELETE …/agents/{agent}` (`PUT` is `UpdateAgent`; `DELETE` takes `expectedVersion` in the query), `POST …/agents/{agent}:duplicate`,
 and the draft, version and release paths as before. Rules are declared on the messages (protovalidate): the name (`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, 1 to 64, no `--`), lengths, the scope, the limits of a spec
 (temperature 0 to 2, steps 1 to 50, at most 100 skills, 50 server pins, 200 tools per pin). The list pages like every list of authored resources (page size 0 is 50, more than 100 is 100, an opaque position token, `total_size`, `order_by` over name, updated_at, created_at, category and scope; see multi-surface-operations.md), and, for `UpdateAgentRequest` and `DeleteAgentRequest`, `expected_version` of 1 or more unless `force`.

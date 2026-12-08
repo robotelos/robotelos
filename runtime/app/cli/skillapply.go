@@ -152,6 +152,11 @@ func findSkill(ctx context.Context, c platformClients, acct string, meta promptM
 
 // findSkillHinted is findSkill, with the name of what the person sets to choose a scope (see findPromptHinted).
 func findSkillHinted(ctx context.Context, c platformClients, acct string, meta promptMeta, scopeSetting string) (*controlplanev1.Skill, error) {
+	return findSkillWithHint(ctx, c, acct, meta, "set "+scopeSetting+" to choose one")
+}
+
+// findSkillWithHint is findSkill with the whole hint of the message about a name that is in more than one scope.
+func findSkillWithHint(ctx context.Context, c platformClients, acct string, meta promptMeta, hint string) (*controlplanev1.Skill, error) {
 	rows, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Skill], error) {
 		page, err := c.Skills.ListSkills(ctx, &controlplanev1.ListSkillsRequest{AccountId: acct, Query: meta.Name, Scope: meta.Scope, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Skill]{page.GetSkills(), page.GetNextPageToken(), page.GetTotalSize()}, err
@@ -175,7 +180,7 @@ func findSkillHinted(ctx context.Context, c platformClients, acct string, meta p
 	for i, s := range found {
 		scopes[i] = s.GetScope()
 	}
-	return nil, fmt.Errorf("a skill named %q exists in more than one scope (%s); set %s to choose one", meta.Name, strings.Join(scopes, " and "), scopeSetting)
+	return nil, fmt.Errorf("a skill named %q exists in more than one scope (%s); %s", meta.Name, strings.Join(scopes, " and "), hint)
 }
 
 // resolveSkillTools turns the entries of the file into tool ids, in file order, before anything is written. An entry
