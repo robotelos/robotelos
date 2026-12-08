@@ -182,8 +182,8 @@ menu:
       weight: 4
     - name: "Releases"
       parent: community
-      url: "/community/#releases"
-      pre: "Versions and change history"
+      url: "https://github.com/robotelos/robotelos/releases"
+      pre: "Versions and notes, on GitHub"
       weight: 5
     - identifier: enterprise
       name: "Enterprise"
