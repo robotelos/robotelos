@@ -325,7 +325,7 @@ settings. HTTP listens on 8787. Set `gateway.grpcEnabled=true` to enable gRPC on
 |---|---|---|
 | `make helm-check` | lint, kubeconform on what the charts render, the separation of the two charts, the CRD and realm copies | no |
 | `scripts/k8s-install.sh verify` | the installation: namespaces, availability, both fleets connected, the network policy | yes |
-| `make test-k8s-install` | the above, then Go tests (`runtime/internal/controlplane/e2e/k8s_install_test.go`) that sign in through Keycloak and the UI, create a model, an agent and a version, apply a rollout and wait until the fleet reports it, then Playwright tests (`ui/e2e/install`) that go the way a person goes: sign in at the start page, land on the Deployments board, open the Members page, create a Project from the project selector | yes |
+| `make test-k8s-install` | the above, then Go tests (`runtime/controlplane/internal/e2e/k8s_install_test.go`) that sign in through Keycloak and the UI, create a model, an agent and a version, apply a rollout and wait until the fleet reports it, then Playwright tests (`ui/e2e/install`) that go the way a person goes: sign in at the start page, land on the Deployments board, open the Members page, create a Project from the project selector | yes |
 
 If the Playwright browser of your machine is not the build this version asks for, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed Chromium instead of downloading one.
 
@@ -376,3 +376,31 @@ TLS through.
 - Both charts set `terminationGracePeriodSeconds` (control plane 45 s, data plane 60 s) above the bounded shutdown of
   their roles; the budget per role is in [lock-and-shutdown-audit.md](../../docs/architecture/lock-and-shutdown-audit.md).
   It was checked by rendering the charts, not by terminating pods on a cluster.
+
+## Gateway replicas and SSE
+
+The UI and external clients can use the regular gateway Service or an
+ingress that forwards its stream and RPC paths. With multiple gateway
+replicas, the chart uses a StatefulSet and a headless peer Service. The
+gateway routes an RPC that lands on another pod to the pod that owns the
+stream. This uses cluster-local HTTP with the same gateway authentication on
+both hops. Keep the peer Service on a trusted network and configure
+`gateway.clusterDomain` if the cluster uses a different DNS suffix.
+
+For an existing single-replica Deployment, schedule a short connection
+interruption when switching workload types.
+
+1. In the data namespace, scale the old workload to zero with
+   `kubectl scale deployment/robotelos-gateway --replicas=0`. Wait for its
+   pods to terminate and leave the gateway Service.
+2. Upgrade the Helm release with the new replica count. Wait for
+   `kubectl rollout status statefulset/robotelos-gateway` before checking
+   an SSE session through the regular Service.
+3. For rollback to a Deployment, drain the StatefulSet by scaling it to
+   zero before applying the previous release. Keep
+   `gateway.ssePeerRouting=true` when scaling a routed StatefulSet to one
+   replica without changing workload type.
+
+After a pod is replaced, clients open a new stream and resume from their
+applied cursor. Commands retried with the same ID and payload recover
+their original receipts.

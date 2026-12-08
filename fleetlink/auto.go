@@ -204,3 +204,9 @@ func (a *Auto) ReportPools(ctx context.Context, in *fleetv1.ReportPoolsRequest, 
 	err = a.do(ctx, func(c fleetv1.FleetSyncClient) (e error) { out, e = c.ReportPools(ctx, in, opts...); return e })
 	return out, err
 }
+
+// ReportSecrets implements fleetv1.FleetSyncClient.
+func (a *Auto) ReportSecrets(ctx context.Context, in *fleetv1.ReportSecretsRequest, opts ...grpc.CallOption) (out *fleetv1.ReportSecretsResponse, err error) {
+	err = a.do(ctx, func(c fleetv1.FleetSyncClient) (e error) { out, e = c.ReportSecrets(ctx, in, opts...); return e })
+	return out, err
+}

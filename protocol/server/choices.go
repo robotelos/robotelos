@@ -39,17 +39,22 @@ func (s *Server) raiseChoice(tx store.Tx, t *store.Turn, spec AgentSpec, turn pr
 		ExpiresAt: s.now().Add(s.ttl).UTC().Format(time.RFC3339),
 	}
 	sc, err := choiceSurface(oblID, oc, 1, t.TriggerEventID)
-	if err == nil {
-		s.metrics.Gauge(context.Background(), s.metrics.ApprovalsOpen, 1)
-	}
 	if err != nil {
 		return err
 	}
 	// The agent's question is a normal message, so every client and the voice gateway
-	// read it; the obligation and its surface follow in the same commit.
-	if err := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, t.TriggerEventID); err != nil {
+	// read it; the obligation and its surface follow in the same commit. The obligation
+	// names the question by the id the journal gives it.
+	questionID, err := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, t.TriggerEventID)
+	if err != nil {
 		return err
 	}
+	// A backstop: the turn passed to commitTurn is never silent and has parts, so an empty
+	// id cannot happen today. It stops an obligation that names nothing if that changes.
+	if questionID == "" {
+		return errors.New("choice: the question was not written, so the choice has no question to name")
+	}
+	oc.QuestionEventID = questionID
 	_, err = s.appendDrafts(tx, t.ConversationID, "", "", []draft{
 		{
 			typ: protocol.TypeObligation, sender: t.ParticipantID, stateKey: new(oblID), content: oc,
@@ -57,7 +62,12 @@ func (s *Server) raiseChoice(tx store.Tx, t *store.Turn, spec AgentSpec, turn pr
 		},
 		{typ: protocol.TypeSurface, sender: t.ParticipantID, stateKey: new("srf_" + oblID), content: sc},
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	// Counted once the writes are in, so a failed turn does not leave the gauge too high.
+	s.metrics.Gauge(context.Background(), s.metrics.ApprovalsOpen, 1)
+	return nil
 }
 
 // choiceSurface builds the A2UI surface of a choice from its options only. A button

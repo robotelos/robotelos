@@ -15,6 +15,7 @@ const snapshot: AgentEditSnapshot = {
     name: 'greeter',
     description: '',
     agent_scope: 'personal',
+    agent_visibility: 'internal',
     category: '  support ',
     ai_model_id: 'model-1',
     temperature: 0.2,
@@ -126,6 +127,36 @@ describe('the save request from an agent’s edited state', () => {
       record: true,
       draft: false,
     });
+  });
+
+  describe('the visibility of a team agent', () => {
+    const team = { ...snapshot, config: { ...snapshot.config, agent_scope: 'team' } };
+    const pub = { ...team, config: { ...team.config, agent_visibility: 'public' } };
+
+    it('is sent only when the person changed it', () => {
+      expect(buildUpdateAgentInput(pub, team).visibility).toBe('public');
+      expect(buildUpdateAgentInput(team, pub).visibility).toBe('internal');
+      expect(buildUpdateAgentInput(team, team).visibility).toBeNull();
+      // A rename of a public agent does not put back a stale visibility over what someone else set meanwhile.
+      expect(buildUpdateAgentInput({ ...pub, config: { ...pub.config, name: 'welcomer' } }, pub).visibility).toBeNull();
+    });
+
+    it('is what the page holds when there is no saved state to compare with', () => {
+      expect(buildUpdateAgentInput(pub).visibility).toBe('public');
+      expect(buildUpdateAgentInput(team).visibility).toBe('internal');
+    });
+
+    it('is a change of the record, and not of the draft', () => {
+      expect(agentChanges(team, pub)).toEqual({ record: true, draft: false });
+    });
+  });
+
+  it('never makes a personal agent public', () => {
+    const personalPublic = { ...snapshot, config: { ...snapshot.config, agent_scope: 'personal', agent_visibility: 'public' } };
+
+    // Against a saved internal agent, nothing changes; without one, internal is what is sent.
+    expect(buildUpdateAgentInput(personalPublic, snapshot).visibility).toBeNull();
+    expect(buildUpdateAgentInput(personalPublic).visibility).toBe('internal');
   });
 
   it('writes only the draft for a change of a setting or of what the agent pins', () => {

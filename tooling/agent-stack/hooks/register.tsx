@@ -29,8 +29,8 @@ const RULE = `Division of labour (agent-stack). You plan and deliver; reading, s
 Flow:
 1. For work on an issue, first agent-stack:issue-checker (premises and dependencies). If the issue is blocked, say so instead of building.
 2. Reading and searching: agent-stack:explorer, independent questions in parallel. Web: agent-stack:researcher. Small checks: agent-stack:scout.
-3. BEFORE any change: agent-stack:advisor in mode "Plan check" with the task and the plan. A worker's writes, shell included, are refused unless a plan check finished after the last finished worker and before this one started.
-4. Implementation: agent-stack:worker (Sonnet, medium), only with a clearly bounded task.
+3. BEFORE any change: agent-stack:advisor in mode "Plan check" with the task and the plan, and pass model "fable" on that call (the plan check is where a wrong decision costs most; the advisor's own default model stays Opus for Acceptance). A worker's writes, shell included, are refused unless a plan check finished after the last finished worker and before this one started.
+4. Implementation: agent-stack:worker (Sonnet, medium), only with a clearly bounded task. For a risky task (fencing, retries, ambiguous outcomes, migrations, row-level security) pass model "opus" on that call.
 5. Acceptance BEFORE "done": agent-stack:advisor in mode "Acceptance" (it checks the change against the nearest AGENTS.md and the invariants in docs/PRD.md). For changes under apps/console/frontend also agent-stack:react-reviewer. Fix Critical and Major; Minor does not block.
 You do not write issues yourself and do not relay their text through yourself: give agent-stack:issue-writer a self-contained brief (finding, evidence, context). It returns a draft by default; have it file an issue only when the person allowed filing, and say so explicitly in the brief.
 Report nothing as done that a reviewer has not confirmed.`

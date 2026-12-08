@@ -5,6 +5,7 @@ package websocket
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,274 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/robotelos/robotelos/protocol"
+	robotelosclient "github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/memstore"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/transport"
 )
+
+type disconnectBlockingStore struct {
+	store.Store
+	entered   chan struct{}
+	cancelled chan struct{}
+	once      sync.Once
+}
+
+func (s *disconnectBlockingStore) View(ctx context.Context, _ string, _ func(store.Reader) error) error {
+	s.once.Do(func() { close(s.entered) })
+	<-ctx.Done()
+	close(s.cancelled)
+	return ctx.Err()
+}
+
+func TestPeerDisconnectCancelsBlockedReadAfter(t *testing.T) {
+	st := &disconnectBlockingStore{
+		Store: memstore.New(), entered: make(chan struct{}), cancelled: make(chan struct{}),
+	}
+	srv, err := server.New(server.Config{Store: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	h := Handler(srv, func(*http.Request) (server.Principal, bool) {
+		return server.Principal{ID: "par_a", Account: "acct"}, true
+	}, WithKeepAlive(0, 0))
+	serveDone := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		close(serveDone)
+	}))
+	t.Cleanup(ts.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := robotelosclient.New(conn)
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+		t.Fatal(err)
+	}
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := c.ReadAfter(ctx, "conv_test", protocol.Cursor{}, 1)
+		readDone <- err
+	}()
+	select {
+	case <-st.entered:
+	case <-time.After(time.Second):
+		t.Fatal("read_after did not reach the blocked journal read")
+	}
+	_ = c.Close()
+	select {
+	case <-st.cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("peer disconnect did not cancel the in-flight journal read")
+	}
+	select {
+	case err := <-readDone:
+		if err == nil {
+			t.Fatal("client read_after succeeded after the peer disconnected")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client read_after did not finish after the peer disconnected")
+	}
+	select {
+	case <-serveDone:
+	case <-time.After(time.Second):
+		t.Fatal("WebSocket handler did not return after the peer disconnected")
+	}
+}
+
+func TestWebSocketImmediateCloseReturnsNil(t *testing.T) {
+	url, _ := keepAliveRig(t, WithKeepAlive(0, 0))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := Dial(ctx, url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	immediate, ok := conn.(transport.ImmediateCloser)
+	if !ok {
+		t.Fatal("WebSocket connection does not implement ImmediateCloser")
+	}
+	if err := immediate.CloseNow(); err != nil {
+		t.Fatalf("CloseNow on a live WebSocket: %v", err)
+	}
+}
+
+type pumpGateStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *pumpGateStore) View(ctx context.Context, id string, fn func(store.Reader) error) error {
+	s.once.Do(func() { close(s.entered) })
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.release:
+		return s.Store.View(ctx, id, fn)
+	}
+}
+
+type websocketPumpRig struct {
+	conn            transport.Conn
+	gate            *pumpGateStore
+	done            chan struct{}
+	maxMessageBytes int
+}
+
+func newWebSocketPumpRig(t *testing.T) *websocketPumpRig {
+	t.Helper()
+	gate := &pumpGateStore{Store: memstore.New(), entered: make(chan struct{}), release: make(chan struct{})}
+	srv, err := server.New(server.Config{Store: gate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	h := Handler(srv, func(*http.Request) (server.Principal, bool) {
+		return server.Principal{ID: "par_a", Account: "acct"}, true
+	}, WithKeepAlive(0, 0))
+	done := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		close(done)
+	}))
+	t.Cleanup(ts.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	conn, err := Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return &websocketPumpRig{conn: conn, gate: gate, done: done, maxMessageBytes: srv.Limits().MaxMessageBytes}
+}
+
+func (r *websocketPumpRig) send(t *testing.T, id, op string, body any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := json.Marshal(protocol.Request{ID: id, Op: op, Body: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.conn.Send(t.Context(), msg); err != nil {
+		t.Fatalf("send %s: %v", id, err)
+	}
+}
+
+func (r *websocketPumpRig) responseID(t *testing.T) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	raw, err := r.conn.Recv(ctx)
+	if err != nil {
+		t.Fatalf("receive response: %v", err)
+	}
+	var response struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return response.ID
+}
+
+func (r *websocketPumpRig) blockFirstRead(t *testing.T) {
+	t.Helper()
+	r.send(t, "init", protocol.OpInitialize, protocol.InitializeRequest{ProtocolVersions: []string{"1"}})
+	if got := r.responseID(t); got != "init" {
+		t.Fatalf("initialize response id = %q, want init", got)
+	}
+	r.send(t, "blocked", protocol.OpReadAfter, protocol.ReadAfterRequest{ConversationID: "conv_test"})
+	select {
+	case <-r.gate.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first request did not reach the gated store read")
+	}
+}
+
+func TestWebSocketPumpPreservesPipelinedRequestOrder(t *testing.T) {
+	r := newWebSocketPumpRig(t)
+	r.blockFirstRead(t)
+	r.send(t, "second", protocol.OpGetReceipt, protocol.GetReceiptRequest{Command: protocol.Command{CommandID: "second"}})
+	r.send(t, "third", protocol.OpGetReceipt, protocol.GetReceiptRequest{Command: protocol.Command{CommandID: "third"}})
+	close(r.gate.release)
+	for _, want := range []string{"blocked", "second", "third"} {
+		if got := r.responseID(t); got != want {
+			t.Fatalf("response id = %q, want %q", got, want)
+		}
+	}
+	_ = r.conn.Close()
+	select {
+	case <-r.done:
+	case <-time.After(time.Second):
+		t.Fatal("WebSocket session did not finish after close")
+	}
+}
+
+func TestWebSocketPumpClosesOnInputCountOverflow(t *testing.T) {
+	r := newWebSocketPumpRig(t)
+	r.blockFirstRead(t)
+	for i := range 65 { // session queue depth is 64 requests
+		raw, err := json.Marshal(protocol.Request{ID: fmt.Sprintf("queued-%d", i), Op: protocol.OpGetReceipt, Body: json.RawMessage(`{"command":{"command_id":"c"}}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.conn.Send(t.Context(), raw); err != nil {
+			break // the pump closes the connection after it observes the overflow
+		}
+	}
+	select {
+	case <-r.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("session did not close after input count overflow")
+	}
+}
+
+func TestWebSocketPumpClosesOnInputByteOverflow(t *testing.T) {
+	r := newWebSocketPumpRig(t)
+	r.blockFirstRead(t)
+	frame := func(id string) []byte {
+		paddingBytes := r.maxMessageBytes*3/4 - 512
+		if paddingBytes < 0 {
+			t.Fatalf("MaxMessageBytes is too small for the test: %d", r.maxMessageBytes)
+		}
+		padding := strings.Repeat("x", paddingBytes)
+		raw, err := json.Marshal(map[string]any{
+			"id": id, "op": protocol.OpGetReceipt,
+			"body":    map[string]any{"command": map[string]string{"command_id": "c"}},
+			"padding": padding,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	first := frame("large-one")
+	second := frame("large-two")
+	if len(first) >= r.maxMessageBytes || len(second) >= r.maxMessageBytes || len(first)+len(second) <= r.maxMessageBytes {
+		t.Fatalf("test messages do not cross the byte budget: first=%d second=%d budget=%d", len(first), len(second), r.maxMessageBytes)
+	}
+	if err := r.conn.Send(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.conn.Send(t.Context(), second) // may fail when the pump closes at the budget boundary
+	select {
+	case <-r.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("session did not close after input byte overflow")
+	}
+}
 
 // keepAliveRig serves the handler and reports when a connection's handler has returned.
 func keepAliveRig(t *testing.T, opts ...Option) (url string, ended chan struct{}) {

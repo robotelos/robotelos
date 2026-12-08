@@ -47,6 +47,26 @@ type fakePerson struct {
 	joinErr  error
 	speech   *caller.AgentSpeech // what the agent says back, if anything
 	order    *[]string
+	sink     func(at time.Time, pcm []int16) // set by the caller when it records
+	speakErr error
+	flush    []int16 // delivered to the sink while leaving
+}
+
+// SetAgentAudioSink makes fakePerson a caller.AgentAudioSink.
+func (p *fakePerson) SetAgentAudioSink(f func(at time.Time, pcm []int16)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sink = f
+}
+
+// hear is the agent's audio arriving in the room.
+func (p *fakePerson) hear(at time.Time, pcm []int16) {
+	p.mu.Lock()
+	f := p.sink
+	p.mu.Unlock()
+	if f != nil {
+		f(at, pcm)
+	}
 }
 
 func (p *fakePerson) note(s string) {
@@ -71,7 +91,7 @@ func (p *fakePerson) Speak(_ context.Context, pcm []int16) error {
 	defer p.mu.Unlock()
 	p.spoken = append(p.spoken, append([]int16(nil), pcm...))
 	p.note("speak")
-	return nil
+	return p.speakErr
 }
 
 func (p *fakePerson) ListenForAgent(_ context.Context, after time.Time, _ time.Duration) (caller.AgentSpeech, bool, error) {
@@ -93,9 +113,14 @@ func (p *fakePerson) AgentStretches() []caller.AgentSpeech { return nil }
 
 func (p *fakePerson) Leave() error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.left++
 	p.note("leave")
+	sink, flush := p.sink, p.flush
+	p.sink = nil // the contract: after Leave the sink is not called again
+	p.mu.Unlock()
+	if sink != nil && flush != nil {
+		sink(time.Now(), flush) // the last audio that was in flight when the person left
+	}
 	return nil
 }
 

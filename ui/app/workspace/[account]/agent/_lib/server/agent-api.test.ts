@@ -91,6 +91,12 @@ describe('the agents client of the Platform API', () => {
     expect(sent).toEqual([{ method: 'PUT', path: `${AGENTS}/a-1`, query: {}, body: { name: 'greeter', description: 'd', category: 'c', expectedVersion: 4 } }]);
   });
 
+  it('sends the visibility of the record when it is given', async () => {
+    await api.updateApiAgent(ACCOUNT, 'a-1', { name: 'greeter', description: '', category: '', visibility: 'public' }, { expectedVersion: 4 });
+
+    expect(sent[0]?.body).toEqual({ name: 'greeter', description: '', category: '', visibility: 'public', expectedVersion: 4 });
+  });
+
   it('forces an update of the record without naming a version', async () => {
     await api.updateApiAgent(ACCOUNT, 'a-1', { name: 'greeter', description: '', category: '' }, { force: true });
 

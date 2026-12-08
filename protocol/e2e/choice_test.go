@@ -157,3 +157,52 @@ func TestChoiceCannotBeAnsweredByAnotherPerson(t *testing.T) {
 		}
 	})
 }
+
+// A choice names the question message it belongs to, so a reader never has to guess it from the
+// order of messages. The id is the one the journal shows for that message.
+func TestChoiceObligationNamesTheQuestionMessage(t *testing.T) {
+	forEachBinding(t, func(t *testing.T, _ *server.Server, dial dialer) {
+		t.Helper()
+		c := dial(t, alice)
+		start(t, c)
+		conv := newConversation(t, c, "mock")
+		sub, _ := c.Subscribe(ctx(t), conv, nil)
+		oblID := startChoice(t, c, sub, conv, "Tea,Coffee")
+		oc, _ := sub.View().Obligation(oblID)
+
+		var question protocol.Event
+		for _, e := range sub.View().Timeline {
+			if isMessage(e) && e.Sender != alice.ID && strings.Contains(text(t, e), "Which one") {
+				question = e
+			}
+		}
+		if question.EventID == "" {
+			t.Fatal("the question is not in the timeline")
+		}
+		if oc.QuestionEventID != question.EventID {
+			t.Errorf("question_event_id = %q, the journal shows the question as %q", oc.QuestionEventID, question.EventID)
+		}
+		if pv := client.Project(conv, alice.ID, sub.View()); len(pv.Obligations) != 1 || pv.Obligations[0].QuestionEventID != question.EventID {
+			t.Errorf("projection: %+v", pv.Obligations)
+		}
+	})
+}
+
+func TestApprovalObligationHasNoQuestionEventID(t *testing.T) {
+	forEachBinding(t, func(t *testing.T, _ *server.Server, dial dialer) {
+		t.Helper()
+		c := dial(t, alice)
+		start(t, c)
+		conv := newConversation(t, c, "mock")
+		sub, _ := c.Subscribe(ctx(t), conv, nil)
+		oblID := startApproval(t, c, sub, conv, "ls -la")
+		oc, _ := sub.View().Obligation(oblID)
+		if oc.Kind == protocol.ObligationKindChoice || oc.QuestionEventID != "" {
+			t.Errorf("approval obligation %+v", oc)
+		}
+		ev := sub.View().State[protocol.StateKey{Type: protocol.TypeObligation, Key: oblID}]
+		if strings.Contains(string(ev.Content), "question_event_id") {
+			t.Errorf("approval content carries question_event_id: %s", ev.Content)
+		}
+	})
+}

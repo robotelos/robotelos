@@ -69,6 +69,8 @@ type OpenChoice struct {
 	// TriggerEventID is the event that caused the question. The question message replies to it
 	// (client.Message.ReplyTo).
 	TriggerEventID string
+	// QuestionEventID is the agent's question message the choice belongs to; empty for a choice raised before the server recorded it.
+	QuestionEventID string
 	// ExpiresAt is when it can no longer be answered; zero when it does not expire.
 	ExpiresAt time.Time
 }
@@ -82,7 +84,7 @@ func (v *Conversation) OpenChoices() []OpenChoice {
 		if !ok || oc.Kind != protocol.ObligationKindChoice {
 			continue
 		}
-		c := OpenChoice{ExpiresAt: expires}
+		c := OpenChoice{ExpiresAt: expires, QuestionEventID: oc.QuestionEventID}
 		for _, r := range e.Relations {
 			if r.RelType == protocol.RelCause {
 				c.TriggerEventID = r.EventID

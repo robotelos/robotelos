@@ -56,9 +56,8 @@ linters:
       rules:
         control-plane:
           files:
+            - '**/runtime/controlplane/**.go'
             - '**/runtime/internal/controlplane/**.go'
-            - '**/runtime/cmd/controlplane/**.go'
-            - '**/runtime/app/controlplane/**.go'
             - '**/cmd/robotelos-control-plane/**.go'
             - '!$test'
           deny:
@@ -71,6 +70,8 @@ linters:
             - '**/cmd/robotelos-data-plane/**.go'
             - '!$test'
           deny:
+            - pkg: github.com/robotelos/robotelos/runtime/controlplane/
+              desc: the data plane consumes versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: the data plane consumes versioned Control API contracts
         domain:
@@ -78,6 +79,8 @@ linters:
             - '**/runtime/internal/domain/**.go'
             - '!$test'
           deny:
+            - pkg: github.com/robotelos/robotelos/runtime/controlplane/
+              desc: shared domain packages cannot depend on a plane
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: shared domain packages cannot depend on a plane
             - pkg: github.com/robotelos/robotelos/runtime/dataplane
@@ -96,8 +99,6 @@ linters:
             - '**/runtime/app/cli/**.go'
             - '**/cmd/robotelos/**.go'
             - '**/runtime/cmd/robotelos/**.go'
-            - '!**/runtime/app/cli/dev.go'
-            - '!**/runtime/app/cli/run.go'
             - '!**/runtime/app/cli/rotateepoch.go'
             - '**/runtime/internal/mcpapi/**.go'
             - '**/runtime/cmd/mcp/**.go'
@@ -109,12 +110,12 @@ linters:
               desc: management clients use the Control API
             - pkg: github.com/robotelos/robotelos/runtime/internal/persistence
               desc: management clients use the Control API
+            - pkg: github.com/robotelos/robotelos/runtime/controlplane/
+              desc: management clients use versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
               desc: management clients use versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/domain/
               desc: management clients use versioned Control API contracts
-            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
-              desc: the embedded local stack belongs to the explicit dev command
             - pkg: github.com/robotelos/robotelos/runtime/dataplane
               desc: use a versioned client to access another component
         public-contracts:

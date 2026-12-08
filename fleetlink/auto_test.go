@@ -24,6 +24,8 @@ type scripted struct {
 	name  string
 	err   error // returned by every call while set
 	calls int
+	// capable is supports_secret_revocations of the last GetSnapshot request.
+	capable bool
 }
 
 func (s *scripted) set(err error) { s.mu.Lock(); s.err = err; s.mu.Unlock() }
@@ -38,11 +40,21 @@ func (s *scripted) WaitRevision(context.Context, *fleetv1.WaitRevisionRequest, .
 	return &fleetv1.WaitRevisionResponse{Revision: 5}, nil
 }
 
-func (s *scripted) GetSnapshot(context.Context, *fleetv1.GetSnapshotRequest, ...grpc.CallOption) (*fleetv1.Snapshot, error) {
+func (s *scripted) GetSnapshot(_ context.Context, in *fleetv1.GetSnapshotRequest, _ ...grpc.CallOption) (*fleetv1.Snapshot, error) {
 	if err := s.answer(); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	s.capable = in.GetSupportsSecretRevocations()
+	s.mu.Unlock()
 	return &fleetv1.Snapshot{FleetId: s.name}, nil
+}
+
+func (s *scripted) ReportSecrets(_ context.Context, in *fleetv1.ReportSecretsRequest, _ ...grpc.CallOption) (*fleetv1.ReportSecretsResponse, error) {
+	if err := s.answer(); err != nil {
+		return nil, err
+	}
+	return &fleetv1.ReportSecretsResponse{AckedSeq: in.GetSeq()}, nil
 }
 
 func (s *scripted) ReportStatus(context.Context, *fleetv1.ReportStatusRequest, ...grpc.CallOption) (*fleetv1.ReportStatusResponse, error) {
