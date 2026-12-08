@@ -13,7 +13,7 @@ spec:
   ingress:
     - from:
         - podSelector: {}
-{{- if .Values.ui.protocolURL }}
+{{- if .Values.ui.gatewayURL }}
     # The gateway of the data plane fetches the public key that verifies conversation tokens.
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.gatewayNamespace }}}}

@@ -93,7 +93,7 @@ def main() -> None:
                 f'fill="rgba(6,182,212,0.22)" stroke="#22d3ee" stroke-width="0.9"/>'
             )
         if key == "agents":
-            for j, lab in enumerate(["goals", "MCoP", "MCP"]):
+            for j, lab in enumerate(["goals", "RoboCoP", "MCP"]):
                 px, py = iso(42 + j * 52, 45, z + t, ox, oy)
                 body.append(
                     f'    <text x="{px:.1f}" y="{py + 3:.1f}" text-anchor="middle" fill="#71717a" '

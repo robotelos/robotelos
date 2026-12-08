@@ -8,7 +8,7 @@ Sources: `voice/` at `97bc41b`; the earlier version at `origin/main` (521b9df9b,
 
 ## 1. Goal
 
-Connect Robotelos to a LiveKit Cloud project and hook Robotelos agents into rooms the way the earlier version already does, without an Agents framework in Go, and decide how the Robotelos conversation protocol (MCoP) relates to LiveKit's data and state mechanisms.
+Connect Robotelos to a LiveKit Cloud project and hook Robotelos agents into rooms the way the earlier version already does, without an Agents framework in Go, and decide how the Robotelos conversation protocol (RoboCoP) relates to LiveKit's data and state mechanisms.
 
 ## 2. What exists
 
@@ -35,7 +35,7 @@ Connect Robotelos to a LiveKit Cloud project and hook Robotelos agents into room
 8. **Built on the protocol side, not yet used by the call** (consistent with `voice-e2e-plan.md`): ephemeral frames (`Subscription.Ephemeral()` is not read in `voice/`), choice obligations (shown as caption text only), `Interrupt()` is never called, no barge-in marker, no `source: "voice"`. Update 2026-11-30: with `BARGE_IN=on` the session now calls `Interrupt()` ([design-voice-barge-in.md](design-voice-barge-in.md)); there is still no barge-in marker. The other items of this finding were not rechecked.
 9. Minor: the user token is valid for 2 h (earlier version: 15 min); the room is created implicitly, with no `emptyTimeout` or `maxParticipants`; the person's token grants `CanPublishData` but the gateway ignores inbound data (keep it that way: it is untrusted).
 
-## 4. How MCoP and LiveKit meet
+## 4. How RoboCoP and LiveKit meet
 
 ### 4.1 Principle
 
@@ -43,11 +43,11 @@ LiveKit is media plus a **delivery lane for views**. The Robotelos journal (curs
 
 - Reliable data packets are ordered but best effort; a disconnected receiver misses them; there is no buffering on the server (LiveKit documentation).
 - Text streams have no persistence; later joiners get nothing; a full reconnect ends in-flight streams.
-- MCoP was designed for exactly this: contiguous sequence numbers, gap detection, `read_after`, `resnapshot_required` (protocol section 12.2), and the transport requirements of section 12.4 (ordered whole messages, peer bound server-side, maximum size, disconnect detection). A LiveKit lane satisfies them with the 15 KiB limit and gap handling.
+- RoboCoP was designed for exactly this: contiguous sequence numbers, gap detection, `read_after`, `resnapshot_required` (protocol section 12.2), and the transport requirements of section 12.4 (ordered whole messages, peer bound server-side, maximum size, disconnect detection). A LiveKit lane satisfies them with the 15 KiB limit and gap handling.
 
 ### 4.2 Mapping
 
-| MCoP | LiveKit | Verdict |
+| RoboCoP | LiveKit | Verdict |
 |---|---|---|
 | Committed `robotelos.message` (text) | `lk.transcription` final stream, sender = speaker | view only; the journal is the truth |
 | `partial_transcript` ephemeral (named, not built) | `lk.transcription` interim stream, same `segment_id` | 1:1 |
@@ -56,7 +56,7 @@ LiveKit is media plus a **delivery lane for views**. The Robotelos journal (curs
 | State events (`robotelos.participant`, `robotelos.obligation`) | participant attributes | **projection only**, see 4.3 |
 | `robotelos.session` (reserved: media session reference, participants present, start, end) | room name, dispatch id | the durable record of a call belongs here, not in attributes |
 | Command and response with `command_id` | reliable data packet with `destinationIdentities`, or RPC (`PerformRpc` in the Go SDK) | fits; a retry after a timeout reuses the `command_id` (idempotent); RPC payload limit not verified |
-| Audio | audio tracks | MCoP carries no audio (section 11.2) |
+| Audio | audio tracks | RoboCoP carries no audio (section 11.2) |
 | Barge-in marker "interrupted, how much was played" | none; `PCMLocalTrack.ClearQueue` does not report the played position | marker open (V3b). Since 2026-11-30 the gateway estimates the played position from what its playout buffer wrote ([design-voice-barge-in.md](design-voice-barge-in.md), 3.1) and reports it in `/timings`; it is not sent to the server |
 
 ### 4.3 Participant attributes are a projection, not a sync protocol
@@ -74,7 +74,7 @@ The console keeps its own protocol connection (decision D4). A pure WebRTC or IM
 
 ## 5. Decision needed: where the media edge runs
 
-| | A. Go-native (today) plus `voice/worker` | B. TypeScript edge agent from the earlier version, speaking MCoP |
+| | A. Go-native (today) plus `voice/worker` | B. TypeScript edge agent from the earlier version, speaking RoboCoP |
 |---|---|---|
 | Dispatch, agent kind, state, transcription streams | worker protocol and SDK calls by hand (L1, L2) | free from the Agents framework |
 | VAD, turn detection, interruption, noise cancellation | ours or absent (V3 has no agreed design) | free, already hardened in production |
@@ -85,12 +85,12 @@ The console keeps its own protocol connection (decision D4). A pure WebRTC or IM
 
 Read `apps/livekit-agent` at `origin/main`, the protocol client in Go, the schema and the licenses. Nothing was run.
 
-**The seam in earlier version is narrow.** `RobotelosVoiceAgent` (951 lines) talks to the backend through one singleton, `AgentRuntimeClient`, with two operations: `openConversation` (in `onEnter`) and `sendUserTurn` (in `onUserTurnCompleted`, then `throw new voice.StopResponse()`). Every reply is spoken with `session.say()`; `llmNode` produces nothing. So the Agents framework is used for exactly what Go lacks (job dispatch, VAD and turn detection, interruption, playout, the transcription streams, agent state) and not for any model call. An MCoP edge would replace these two calls and speak committed agent messages with `session.say()`, the same shape as `voice.Session`.
+**The seam in earlier version is narrow.** `RobotelosVoiceAgent` (951 lines) talks to the backend through one singleton, `AgentRuntimeClient`, with two operations: `openConversation` (in `onEnter`) and `sendUserTurn` (in `onUserTurnCompleted`, then `throw new voice.StopResponse()`). Every reply is spoken with `session.say()`; `llmNode` produces nothing. So the Agents framework is used for exactly what Go lacks (job dispatch, VAD and turn detection, interruption, playout, the transcription streams, agent state) and not for any model call. A RoboCoP edge would replace these two calls and speak committed agent messages with `session.say()`, the same shape as `voice.Session`.
 
-**What changes in meaning.** earlier version gets one streamed answer per turn and speaks it clause by clause before the stream closes (`speakable-clause.ts`, saves 1 to 3 s). MCoP delivers committed messages after the narrator's claim check (design decision "speak only verified text"). The reply is no longer the response of the call but an event of the subscription, possibly from another participant. `speakable-clause.ts` and the `data-voice-hint` handling (`deterministic`, `allowInterruptions`) have no counterpart; per-utterance interruption policy would need a field on the message or an ephemeral frame, which is not designed.
+**What changes in meaning.** earlier version gets one streamed answer per turn and speaks it clause by clause before the stream closes (`speakable-clause.ts`, saves 1 to 3 s). RoboCoP delivers committed messages after the narrator's claim check (design decision "speak only verified text"). The reply is no longer the response of the call but an event of the subscription, possibly from another participant. `speakable-clause.ts` and the `data-voice-hint` handling (`deterministic`, `allowInterruptions`) have no counterpart; per-utterance interruption policy would need a field on the message or an ephemeral frame, which is not designed.
 
 **What B does not give for free.**
-- No TypeScript MCoP client exists. The Go client is about 1,400 lines (`client`, `follow`, `reliable`, `conversation`) plus the view reducer; the JSON schema (`protocol/schema`) can generate types, and the WebSocket binding is one JSON text frame per message. Client conformance for other languages is not built (`sdk-strategy.md`), so a TS client would be checked only by scripted tests against `robotelos dev up`.
+- No TypeScript RoboCoP client exists. The Go client is about 1,400 lines (`client`, `follow`, `reliable`, `conversation`) plus the view reducer; the JSON schema (`protocol/schema`) can generate types, and the WebSocket binding is one JSON text frame per message. Client conformance for other languages is not built (`sdk-strategy.md`), so a TS client would be checked only by scripted tests against `robotelos dev up`.
 - Several humans: an `AgentSession` binds to one participant, and a second one crashes the worker (`lk.agent.session` byte stream handler registered twice; documented in earlier version `participant-listener.ts`). earlier version works around it with a separate STT and VAD per participant. L3 is therefore hand work in TS as well.
 - The signed-grant exchange of finding 6 is needed in both options (server side).
 
@@ -293,7 +293,7 @@ Sources: vendor material (Cekura, Hamming, Coval, Retell; self-reported, no inde
 | **L4** | Ephemeral frames spoken, choices by voice, barge-in with the interrupted marker (needs V3b and protocol slice P status; barge-in without the marker is built, V3a, off by default) | the interruption and choice scenarios pass |
 | **G** (server, before or with L2) | Greeting: a session start (`robotelos.session`) runs one idempotent agent turn "opened"; per-agent configuration (fixed text or narrator) | the greeting is one committed message seen by a text client and spoken in the call; a second start of the same session adds none |
 | **O** (server) | Output profile from presence, narrator context, validator with one regeneration, "no visual client" fact, links and extras as A2UI parts | with a voice listener the main text has no URL and stays within the limit; the app shows the link as A2UI; voice only offers mail or SMS |
-| **L5** (core built, see voice-quality-test-plan.md) | MCoP over data packets for clients whose only connection is the room (`protocol/transport/lane`, `voice/bridge`, `voice/datalane`) | an IMS or pure WebRTC client completes a conversation, including resume after a drop |
+| **L5** (core built, see voice-quality-test-plan.md) | RoboCoP over data packets for clients whose only connection is the room (`protocol/transport/lane`, `voice/bridge`, `voice/datalane`) | an IMS or pure WebRTC client completes a conversation, including resume after a drop |
 
 Each slice states, in its own test, what a dropped packet, a replayed grant and a stolen attribute do.
 

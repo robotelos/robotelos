@@ -144,7 +144,7 @@ func keepAlive(ctx context.Context, c *ws.Conn, interval, timeout time.Duration)
 	}
 }
 
-// Handler upgrades requests and serves the MCoP message layer on the socket.
+// Handler upgrades requests and serves the RoboCoP message layer on the socket.
 func Handler(srv *server.Server, auth Authenticator, opts ...Option) http.Handler {
 	o := options{pingInterval: DefaultPingInterval, pongTimeout: DefaultPongTimeout}
 	for _, opt := range opts {

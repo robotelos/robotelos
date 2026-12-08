@@ -313,12 +313,15 @@ up)
   # Continuous profiling, of the nonprod installation only: in each profiled pod an alloy sidecar sends the profiles to the
   # Pyroscope in the Grafana pod. The node pulls the sidecar's image, as it does Grafana's.
   profiling=(--set profiling.enabled=true --set "profiling.pyroscopeURL=http://robotelos-pyroscope.${obs_ns}.svc:4040")
+  # The versioned installer may target a pinned chart that predates the ui.gatewayURL rename.
+  # Each chart consumes only the key it defines; this is limited to this upgrade path.
   helm upgrade --install robotelos-control "${chart_control}" ${chart_version[@]+"${chart_version[@]}"} --kube-context "${ctx_nonprod}" \
     --namespace "${control_ns}" --create-namespace --wait --timeout 8m "${telemetry[@]}" "${profiling[@]}" \
     ${image_args[@]+"${image_args[@]}"} \
     --set "fleetEndpoint.hosts={${endpoint_host}}" \
     --set "mcp.publicURL=https://127.0.0.1:${mcp_port}" \
     --set "ui.protocolURL=http://robotelos-gateway.${data_ns}.svc:8787" \
+    --set "ui.gatewayURL=http://robotelos-gateway.${data_ns}.svc:8787" \
     --set "ui.origin=http://127.0.0.1:${ui_port}" --set "oidc.redirectURL=http://127.0.0.1:${ui_port}/auth/callback" \
     --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" \
     --set "fleets[1].name=prod" --set "fleets[1].class=prod" --set "fleets[1].credentialHash=$(hash_of "${tok_prod}")"
