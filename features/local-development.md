@@ -6,7 +6,7 @@ Install Go 1.27.4 on Windows (`winget install --id GoLang.Go --version 1.27.4`),
 
 ```powershell
 ./scripts/check.ps1
-go build -o robotelos-controlplane.exe ./runtime/cmd/controlplane
+go build -o robotelos-controlplane.exe ./runtime/controlplane/cmd/controlplane
 ```
 
 Substrate tests skip themselves without `ROBOTELOS_SUBSTRATE_ADDRESS`. For the cluster part, Docker Desktop and `kind` work on Windows directly; the devcontainer is optional.
@@ -147,8 +147,8 @@ export ROBOTELOS_SUBSTRATE_TOKEN_FILE=$PWD/.substrate/token
 export ROBOTELOS_SUBSTRATE_ATESPACE=robotelos-dev
 export ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE=ate-demo-counter
 export ROBOTELOS_SUBSTRATE_TEMPLATE_NAME=counter
-go test ./runtime/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
-go run ./runtime/cmd/controlplane
+go test ./runtime/dataplane/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
+go run ./runtime/controlplane/cmd/controlplane
 ```
 
 The integration test creates one actor named `robotelos-it-<hex>`, resumes and suspends it, and deletes it at cleanup. Unit tests (`make test`) use a fake control client and need no cluster.

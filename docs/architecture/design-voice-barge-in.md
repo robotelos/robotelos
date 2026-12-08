@@ -1,8 +1,8 @@
 # Design: voice barge-in (slice V3)
 
-> Status: TARGET | 2026-11-30 | Built: V3a, off by default (`BARGE_IN`), on a branch that is not on `main` at this date;
+> Status: TARGET | 2026-12-06 | Built: V3a, off by default (`BARGE_IN`), on a branch that is not on `main` at this date;
 > `voice/playout.go`, `voice/trigger.go`, `voice/bargein.go`, specs of the scenario runner against a local LiveKit server with fake speech services
-> (`voice/scripts/chain-specs-bargein`, [design](design-one-e2e-runner.md)). Not built: V3b and V3c.
+> (`voice/scripts/chain-specs-bargein`, [design](design-one-e2e-runner.md)). Not built: V3b (designed in section 4, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), Proposed) and V3c.
 
 Decisions B1-B7 (section 8) accepted by the owner as proposed. V3a was built in steps: 1 (playout buffer), 2a (wired into
 the session behind `BARGE_IN`), 2b (speech triggers, section 3.8) and 3 (stale replies 3.5, the open-choice guard 3.6,
@@ -117,7 +117,7 @@ stand-in. Before a stale message is dropped, the client library keeps taking fra
 caught up, with a short time limit. A message is a choice question when an obligation of kind
 choice has a cause relation to the same event as the message's `ReplyTo`. If the time limit
 passes, which steady traffic can cause, the message is **not** dropped but spoken. If V3b changes
-the protocol, putting the obligation ID on the question message removes this guesswork.
+the protocol, putting the question message ID on the obligation (`question_event_id`, section 4.1) removes this guesswork.
 
 - The person's message is delivered before any reply to it.
 - Replies can arrive out of order, because turns of one conversation are not serialized. The set
@@ -197,23 +197,74 @@ Known gaps:
   The voice session does not call it.
 - Typed text is not read while message intake is stalled (see Status).
 
-## 4. V3b: marker and heard state (outline only)
+## 4. V3b: marker and heard state (design, not built)
 
-Committed messages are shared with text clients, so they are never shortened. The gateway sends a
-command naming the agent message and how far it was played. The model's context then says the
-reply was interrupted, and a choice that was not heard cannot be answered by voice.
-`conversation-model.md` (open question 7) requires an ADR or a slice in `protocol-slices.md`.
+The decision is [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), M1 to M13 (Proposed; four findings and the model
+note approved by the owner on 2026-12-06, four items still wait for confirmation). This section is the design behind it. Code paths
+were read on 2026-12-06 and not run.
 
-How far, without word timestamps: either split into sentences and record the last one played in
-full, or estimate by speaking rate (LiveKit Agents paces text this way). LiveKit Inference word
-timing is not read today and is unverified.
+Committed messages are shared with text clients, so they are never shortened. A separate event says how much was heard.
+
+### 4.1 Protocol
+
+- Event `robotelos.heard`, related to the agent message by `robotelos.annotation`. Content `{interrupted, played_ms, total_ms,
+  heard_text, method}`. `method` is `"estimate"` (the gateway's own playout counter); `"aligned"` is reserved.
+- Command `robotelos.mark_heard`, target `{event_id}`. The server checks: the sender is a joined member; the target is an agent
+  message of this conversation; `played_ms <= total_ms`; `total_ms` under a cap derived from the text length; `heard_text` is a
+  word-boundary prefix of the message text. The client kind `voice` is a hint (INV-22) and is not checked.
+- The marker's sender is the listener. Dedup key: (message event ID, sender). The latest marker per key counts for "interrupted"
+  and for the model note. Repeats with the same `command_id` are idempotent.
+- `ObligationContent.question_event_id` names the question message of a choice.
+- Inverted bind rule: a spoken answer binds only if a marker from the same sender with `played_ms > 0` exists for the question.
+  The gateway writes a marker for every choice question, also when fully played (the bind rule needs it; markers for other messages follow ADR 0038 M6, decided 2026-12-07). A tap and a typed answer bind without one.
+- Re-ask: the same obligation raised again with a bumped version. An answer to the old version is `STALE`. `superseded` keeps its
+  meaning of the proposal, section 14.
+- Order at the gateway: marker first, then the person's utterance, on one connection. If the marker send fails, the utterance is
+  not forwarded as an answer and the agent asks again.
+
+### 4.2 Gateway
+
+`spoken` in `voice/bargein.go` gains the event ID. `playoutResult` in `voice/playout.go` gains the synthesized total. `heard_text`
+is the text length times `played_ms / total_ms`, less a safety margin, cut back to a word boundary. A failed marker send is logged and
+does not end the session, except as in 4.1 for a choice answer. (Names from the earlier plan; the exact fields were not re-read.)
+
+### 4.3 Model context
+
+A short note built by code on an interrupted message ("interrupted after: ..."), never a shortened message. It needs a new store
+reader method for markers, not a wider `Messages`, because `applyAnswerEffect` takes the last of `Messages()` as the trigger.
+Touch points: `protocol/server/store/store.go`, `memstore`, `runtime/internal/conversations/postgres/store.go`, `storetest`,
+`protocol/server/faulttest/scenarios.go`, `modelMessages` in `runtime/internal/dataplane/releaseagent/agent.go`. The `goalagent`
+narrator context was not read.
+
+### 4.4 Tasks
+
+Each becomes an issue with the component labels of the repository. A3 (its played and total part) and the recorder tasks of
+[design-e2e-audio-recording.md](design-e2e-audio-recording.md) need no design OK and can start now. A3 reports played and total audio, which every method needs; only its heard-text estimator waits for the open question 1 of ADR 0038.
+
+| Task | Content | Blocked by |
+|---|---|---|
+| A1 | Protocol: event, command, server checks; all four transports and PostgreSQL | proposal change |
+| A2 | Client: `client.Project` shows `interrupted`, `playedMs`, `heardText`; `Conversation.MarkHeard` | A1 |
+| A3 | Voice: playout reports played and total audio per message; the heard-text estimator waits for question 1 of ADR 0038 | none for played and total |
+| A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question) | A1, A2, A3 |
+| A5 | Protocol: `question_event_id`; the gateway uses it | protocol side built (field, client, schema); the gateway switch is #198 |
+| A6 | Protocol: bind rule inverted | A1, A5; must not ship before A4 |
+| A7 | Protocol: re-ask as a bumped version; `STALE` for the old one | A6 |
+| A8 | Data plane: the model note, both stores equal | A1 |
+| A9 to A11 | Surfaces: `robotelos-chat`, MCP (first confirm a surface exists), console and `ui/` | A2 |
+| A12 | Runner: criterion `agent_heard_marker` | A4 |
+| A13 | Runner: a spoken answer before the question was played is not taken | A6, A7 |
+| G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
+
+Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, approvals by
+voice, the `BARGE_IN` default. LiveKit Inference word timing is not read today and is unverified.
 
 ## 5. Parity
 
 | Capability | CLI | MCP | `ui/` and console |
 |---|---|---|---|
 | V3a barge-in | No voice channel | No voice channel | Voice pane: no change expected |
-| V3b marker (visible) | Show "interrupted" | Return it on the message | Show it |
+| V3b marker (visible) | `robotelos-chat` shows "(interrupted)" and the heard text | Return it on the message (not verified: no conversation tool was found in `runtime/app/mcpserver`) | Show it |
 
 ## 6. Tests
 

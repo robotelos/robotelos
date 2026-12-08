@@ -1,7 +1,7 @@
 # ADR 0011: Two servers, the control plane and the data plane
 
 - **Status:** Accepted (decided with the product owner on 2026-11-16)
-- **Implemented:** yes (2026-11-25). `runtime/cmd/controlplane` and `runtime/cmd/dataplane` with roles. The default role of decision 2 is `dispatch` (`runtime/internal/dataplane/roles.go`), the renamed earlier worker; the role `engine` is the engine of ADR 0002.
+- **Implemented:** yes (2026-11-25). `runtime/controlplane/cmd/controlplane` and `runtime/dataplane/cmd/dataplane` with roles. The default role of decision 2 is `dispatch` (`runtime/dataplane/roles.go`), the renamed earlier worker; the role `engine` is the engine of ADR 0002.
 - **Date:** 2026-11-16
 - **Scope:** Which server processes Robotelos ships and how they are named. Not the product model of
   control plane and data plane (PRD section 5), and not the trust split of the Broker (ADR 0002).
@@ -11,8 +11,8 @@
 
 ## Context
 
-Five server-like programs exist today: `runtime/cmd/controlplane` (the command and query API for
-executions), `runtime/cmd/dataplane` (the dispatch outbox worker for the Substrate host),
+Five server-like programs exist today: `runtime/controlplane/cmd/controlplane` (the command and query API for
+executions), `runtime/dataplane/cmd/dataplane` (the dispatch outbox worker for the Substrate host),
 `runtime/cmd/gateway` (the conversation protocol over WebSocket, gRPC and SSE on PostgreSQL),
 `protocol/cmd/robotelos-protocol-server` (the same protocol libraries on an in-memory store with a mock
 agent, for development; removed 2026-11-17), and the jobs `migrate` and `retention`.
@@ -29,13 +29,13 @@ it.
 1. **Two servers.** The **control plane** server holds definitions, versions, deployments, policy,
    admission, identity and principals. The **data plane** server advances work and serves the
    connections: it hosts the conversation gateway and the engine.
-2. **One data plane binary with roles.** `runtime/cmd/dataplane` runs the roles named in
+2. **One data plane binary with roles.** `runtime/dataplane/cmd/dataplane` runs the roles named in
    `ROBOTELOS_DATAPLANE_ROLES` (`gateway`, `engine`, comma separated). A deployment that must scale
    on open connections runs the same image with `gateway`, one that must scale on executions with
    `engine`; one process may run both. The default is the earlier outbox
    worker, which keeps the behaviour from before roles existed: the role `dispatch`. This text first
    named it `engine`, its name before the engine of ADR 0002 (corrected 2026-11-26 against
-   `runtime/internal/dataplane/roles.go`).
+   `runtime/dataplane/roles.go`).
    Roles talk to each other through the database and versioned contracts, never through in-process
    shortcuts, so that a split stays possible (the rule of the proposal, kept).
 3. **`runtime/cmd/gateway` goes away** once the data plane runs the gateway role with the same
@@ -60,11 +60,11 @@ That branch added a command called `webapi`: an `net/http` server with grpc-gate
 **Control API** (`api/proto/robotelos/controlplane/v1/accounts.proto`, REST under `/api/v1/`), the OIDC
 browser login with session cookies, and `IssueConversationToken`, which signs the JWT that the
 conversation gateway accepts. It ran as its own database role (`robotelos_web`). It did not touch the older
-`runtime/cmd/controlplane`, the gRPC command and query API for executions (`runtimev1`).
+`runtime/controlplane/cmd/controlplane`, the gRPC command and query API for executions (`runtimev1`).
 
-That command is gone. `runtime/cmd/controlplane` is the one control plane program and runs roles, as the
+That command is gone. `runtime/controlplane/cmd/controlplane` is the one control plane program and runs roles, as the
 data plane program does (the shared code is `runtime/internal/platform/roles`; the server is
-`runtime/internal/controlplane/server`):
+`runtime/controlplane/internal/server`):
 
 | Role | Serves | Configuration | Database role |
 |---|---|---|---|

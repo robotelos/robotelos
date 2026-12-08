@@ -22,7 +22,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// mcpServerFlags are the flags that state a server: its name and its contract. Create needs a name; update overlays what
+// mcpServerFlags are the flags that state a server: its name and its contract. Update overlays what
 // was given on the stored server, and what is not given keeps its stored value. The address and the credential are the
 // binding's: see `mcp-server binding`. There is no flag for a credential: its value goes to the credential intake with
 // `mcp-server binding set-credential`, from a variable or a file, and never through the Control API.
@@ -41,12 +41,7 @@ func (s *mcpServerFlags) register(flags *pflag.FlagSet) {
 	flags.Var(&s.forward, "forward-user-token", "true or false: forward the token of the calling user to the server")
 }
 
-func (s *mcpServerFlags) validate(create bool) error {
-	if create {
-		if !s.name.set || strings.TrimSpace(s.name.value) == "" {
-			return errors.New("--name is required")
-		}
-	}
+func (s *mcpServerFlags) validate() error {
 	for _, kv := range s.authConfig.values {
 		if k, _, ok := strings.Cut(kv, "="); !ok || k == "" {
 			return fmt.Errorf("--auth-config %q must be key=value", kv)
@@ -246,46 +241,6 @@ var (
 		})
 )
 
-func buildMcpServerCreate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var flags mcpServerFlags
-	var (
-		url         stringFlag
-		environment string
-	)
-	output := commandOutput(cmd, "mcp-server create <account-id> --name N --url URL (--environment ENV | --all-environments) [--transport T] [--auth-type A] [--auth-config k=v] [-o text|json]   (then: mcp-server binding set-credential)", 1)
-	{
-		f := cmd.Flags()
-		flags.register(f)
-		f.Var(&url, "url", "the address of the server in the first binding; https unless the operator allows http")
-		environmentFlag(&environment)(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		format, err := output()
-		if err != nil {
-			return nil, err
-		}
-		if err := flags.validate(true); err != nil {
-			return nil, err
-		}
-		if !url.set || strings.TrimSpace(url.value) == "" {
-			return nil, errors.New("--url is required: a server is created with its first binding")
-		}
-		if environment == "" {
-			return nil, errors.New("--environment or --all-environments is required: the first binding says where it applies")
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			spec := &controlplanev1.McpServerSpec{}
-			flags.overlay(spec)
-			initial := &controlplanev1.McpBindingSpec{Environment: environment, Url: url.value}
-			s, err := c.McpServers.CreateMcpServer(ctx, &controlplanev1.CreateMcpServerRequest{AccountId: positional[0], Spec: spec, InitialBinding: initial})
-			if err != nil {
-				return err
-			}
-			return emit(stdout, format, s, func(w io.Writer) error { return mcpServerDetail(w, s) })
-		}, nil
-	}
-}
-
 func buildMcpServerUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	var flags mcpServerFlags
 	var lock lockFlags
@@ -300,7 +255,7 @@ func buildMcpServerUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation
 		if err != nil {
 			return nil, err
 		}
-		if err := flags.validate(false); err != nil {
+		if err := flags.validate(); err != nil {
 			return nil, err
 		}
 		if err := lock.validate(); err != nil {

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
+	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 )
 
 // ErrNotFound means there is no connection for the key. Nothing was sent.

@@ -14,7 +14,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/transport"
-	"github.com/robotelos/robotelos/runtime/internal/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // Progress scenarios (docs/architecture/protocol-slice-multimodal.md, part A): a client that

@@ -26,7 +26,7 @@ import (
 //	POST   /v1/calls              {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language}  -> {id}
 //	POST   /v1/calls/{id}/say     {text, language, listen_ms, talk_over_ms}                                 -> {speech_ms, first_audio_ms, ...}
 //	POST   /v1/calls/{id}/mark    {after_ms}                                                                -> {at_ms}
-//	GET    /v1/calls/{id}/timeline?settle_ms=N                                                              -> {settled, agent, sounds}
+//	GET    /v1/calls/{id}/timeline?settle_ms=N                                                              -> {settled, agent, sounds, markers}
 //	DELETE /v1/calls/{id}
 type HTTPChannel struct {
 	BaseURL string // the caller service, for example http://127.0.0.1:8091

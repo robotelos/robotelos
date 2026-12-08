@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
-	"github.com/robotelos/robotelos/runtime/internal/models"
 	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 

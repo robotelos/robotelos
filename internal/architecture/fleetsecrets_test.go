@@ -19,8 +19,8 @@ func TestFleetSecretsIsNeutral(t *testing.T) {
 	dir := filepath.Join("..", "..", "runtime", "internal", "fleetsecrets")
 	banned := []string{
 		modulePath + "runtime/internal/controlplane",
-		modulePath + "runtime/internal/dataplane",
-		modulePath + "runtime/internal/execution",
+		modulePath + "runtime/controlplane",
+		modulePath + "runtime/dataplane",
 		"k8s.io/",
 		"sigs.k8s.io/",
 		"go.ate.dev/substrate",

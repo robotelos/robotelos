@@ -46,8 +46,10 @@ type session struct {
 	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
 	// because it reported that it cannot render them (or, on a strict server, said nothing).
 	textSurfaces atomic.Bool
-	connID       string // names this connection in the presence table
-	clientKind   string
+	// deliveryQueueBytes charges feed events while queued and until their transport send completes.
+	deliveryQueueBytes atomic.Int64
+	connID             string // names this connection in the presence table
+	clientKind         string
 }
 
 // ErrDraining is returned by Serve once Drain was called: the server takes no
@@ -57,6 +59,10 @@ var ErrDraining = errors.New("server: draining")
 // ErrConnectionLimit is returned by Serve for a connection that the limit per principal refuses.
 // The client has been told why, in the answer to its first request.
 var ErrConnectionLimit = errors.New("server: connection limit reached for this principal")
+
+var errSessionInputQueueFull = errors.New("server: session input queue is full")
+
+const sessionInputQueueDepth = 64
 
 // refuse answers the first request of a connection that is not served, so that the client learns
 // the reason, and gives up on a client that sends nothing.
@@ -105,8 +111,15 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 	se.cancel = cancel
 	se.armExpiry(p.ExpiresAt)
 	defer se.stopExpiry()
+	if _, ok := conn.(transport.SessionInputPump); ok {
+		return se.serveWithInputPump(cancel)
+	}
+	return se.serveInline()
+}
+
+func (se *session) serveInline() error {
 	for {
-		raw, err := conn.Recv(ctx)
+		raw, err := se.conn.Recv(se.ctx)
 		if err != nil {
 			if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
@@ -115,6 +128,112 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 		}
 		if err := se.handle(raw); err != nil {
 			return err
+		}
+	}
+}
+
+func (se *session) serveWithInputPump(cancel context.CancelFunc) error {
+	type request struct {
+		raw  []byte
+		size int
+	}
+	requests := make(chan request, sessionInputQueueDepth)
+	readErr := make(chan error, 1)
+	readDone := make(chan struct{})
+	var inputOverflow atomic.Bool
+	var queuedMu sync.Mutex
+	queuedBytes := 0
+	queueLimit := se.s.limits.MaxMessageBytes
+	reserve := func(n int) bool {
+		queuedMu.Lock()
+		defer queuedMu.Unlock()
+		if n > queueLimit-queuedBytes {
+			return false
+		}
+		queuedBytes += n
+		return true
+	}
+	release := func(n int) {
+		queuedMu.Lock()
+		queuedBytes -= n
+		queuedMu.Unlock()
+	}
+	defer func() {
+		cancel()
+		if inputOverflow.Load() {
+			_ = transport.CloseImmediately(se.conn)
+		} else {
+			_ = se.conn.Close() // Close also releases transports whose Recv does not observe cancellation promptly.
+		}
+		<-readDone
+	}()
+	go func() {
+		defer close(readDone)
+		for {
+			raw, err := se.conn.Recv(se.ctx)
+			if err != nil {
+				readErr <- err
+				cancel() // a disconnect must cancel an in-flight handler's session-scoped reads
+				return
+			}
+			if !reserve(len(raw)) {
+				inputOverflow.Store(true)
+				readErr <- errSessionInputQueueFull
+				cancel()
+				_ = transport.CloseImmediately(se.conn)
+				se.s.log.Warn("session input byte budget exceeded; closing connection", "connection", se.connID)
+				return
+			}
+			select {
+			case requests <- request{raw: raw, size: len(raw)}:
+			default:
+				release(len(raw))
+				inputOverflow.Store(true)
+				readErr <- errSessionInputQueueFull
+				cancel()
+				_ = transport.CloseImmediately(se.conn) // unblock the read pump after refusing excess pipelined input
+				se.s.log.Warn("session input queue full; closing connection", "connection", se.connID)
+				return
+			}
+		}
+	}()
+	readResult := func(err error) error {
+		if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return fmt.Errorf("receive: %w", err)
+	}
+	for {
+		select {
+		case err := <-readErr:
+			return readResult(err)
+		case <-se.ctx.Done():
+			select { // prefer the published terminal read result over ordinary cancellation
+			case err := <-readErr:
+				return readResult(err)
+			default:
+				return nil
+			}
+		case req := <-requests:
+			release(req.size)
+			if se.ctx.Err() != nil { // don't dispatch an input received after the peer closed
+				select {
+				case err := <-readErr:
+					return readResult(err)
+				default:
+					return nil
+				}
+			}
+			if err := se.handle(req.raw); err != nil {
+				if se.ctx.Err() != nil {
+					select {
+					case readErr := <-readErr:
+						return readResult(readErr)
+					default:
+					}
+				}
+				return err
+			}
 		}
 	}
 }
@@ -129,6 +248,31 @@ func (se *session) send(v any) error {
 	}
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))
 	return nil
+}
+
+func (se *session) reserveDeliveryQueueBytes(n int) bool {
+	if n <= 0 {
+		return true
+	}
+	limit := int64(se.s.connectionQueue)
+	for {
+		current := se.deliveryQueueBytes.Load()
+		if int64(n) > limit-current {
+			return false
+		}
+		if se.deliveryQueueBytes.CompareAndSwap(current, current+int64(n)) {
+			se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
+			return true
+		}
+	}
+}
+
+func (se *session) releaseDeliveryQueueBytes(n int) {
+	if n <= 0 {
+		return
+	}
+	se.deliveryQueueBytes.Add(-int64(n))
+	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, -int64(n))
 }
 
 func (se *session) reply(id string, result any, perr *protocol.Error) error {
@@ -402,6 +546,9 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
 	}
+	if !se.admitRequest(env.ID) {
+		return nil
+	}
 	// The response goes out before the subscription starts pushing, so a
 	// client sees the snapshot before the frames after it. Frames after the
 	// snapshot cannot be missed: they are read from the journal by position.
@@ -410,6 +557,13 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	}
 	se.startSub(in.ConversationID, start, res.UpToDate)
 	return nil
+}
+
+// admitRequest uses the binding's cancellation-aware admission point when
+// available. Other transports preserve their existing inline request lifetime.
+func (se *session) admitRequest(id string) bool {
+	admitter, ok := se.conn.(transport.RequestAdmission)
+	return !ok || admitter.AdmitRequest(id)
 }
 
 func (se *session) startSub(convID string, next uint64, upToDate bool) {
@@ -496,6 +650,9 @@ func (se *session) unsubscribe(env protocol.Envelope) error {
 	var in protocol.UnsubscribeRequest
 	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed unsubscribe"})
+	}
+	if !se.admitRequest(env.ID) {
+		return nil
 	}
 	se.mu.Lock()
 	if cancel, ok := se.subs[in.ConversationID]; ok {

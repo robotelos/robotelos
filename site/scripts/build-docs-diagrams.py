@@ -232,8 +232,8 @@ def fleet_sync_loop():
 
 def server_roles():
     d = D("server-roles", "ddsr", 840, 328, "Two servers and their roles", "The control plane server runs the accounts, executions and fleets roles on its own PostgreSQL. The data plane server runs the gateway and engine roles on a data database per fleet.")
-    d.zone(20, 28, 392, 220, "Control plane server · runtime/cmd/controlplane")
-    d.zone(428, 28, 392, 220, "Data plane server · runtime/cmd/dataplane")
+    d.zone(20, 28, 392, 220, "Control plane server · runtime/controlplane/cmd/controlplane")
+    d.zone(428, 28, 392, 220, "Data plane server · runtime/dataplane/cmd/dataplane")
     for i, (t, s) in enumerate([("accounts", ["identity, policy"]), ("executions", ["agents, deploys"]), ("fleets", ["sync with agents"])]):
         d.node(36 + i * 124, 52, 112, 60, t, s, eyebrow="role")
     for i, (t, s) in enumerate([("gateway", ["client connections"]), ("engine", ["runs executions"])]):
@@ -393,7 +393,7 @@ def goal_to_tasks():
 
 
 def protocol_flow():
-    d = D("protocol-flow", "ddpf", 800, 612, "A conversation, step by step", "Sequence of an MCoP conversation: initialize, create the conversation, subscribe, send a message, the agent asks for approval, the client answers, and the outcome is recorded.")
+    d = D("protocol-flow", "ddpf", 800, 612, "A conversation, step by step", "Sequence of a RoboCoP conversation: initialize, create the conversation, subscribe, send a message, the agent asks for approval, the client answers, and the outcome is recorded.")
     C, S, T, A = 110, 330, 520, 700
     for x, t in ((C, "Client"), (S, "Server"), (T, "Store"), (A, "Agent")):
         d.node(x - 60, 12, 120, 40, t, focal=(t == "Server"))
@@ -476,7 +476,7 @@ def ownership():
 def architecture():
     d = D("architecture", "ddarch", 760, 372, "The gateway path", "The gateway is the only entry point. A client command reaches the gateway, which appends events to PostgreSQL in one transaction and gives the agent actor only the turns it is given.")
     d.zone(252, 24, 484, 324, "Robotelos gateway")
-    d.node(24, 148, 172, 88, "Clients", ["SDK \u00b7 console \u00b7 CLI", "MCoP \u00b7 MCP"])
+    d.node(24, 148, 172, 88, "Clients", ["SDK \u00b7 console \u00b7 CLI", "RoboCoP \u00b7 MCP"])
     d.node(284, 136, 200, 112, "Gateway", ["HTTP \u00b7 WS \u00b7 gRPC", "one txn per conversation", "auth \u00b7 receipts \u00b7 fan-out"], focal=True)
     d.node(572, 56, 152, 84, "PostgreSQL", ["journal", "receipts \u00b7 RLS"], focal=True)
     d.node(572, 244, 152, 84, "Agent actor", ["reply \u00b7 resume", "harness"], dashed=True)
@@ -500,7 +500,7 @@ def platform_overview():
     d.node(804, 72, 152, 76, "PostgreSQL", ["tenant-isolated state"], focal=True)
     d.node(804, 252, 152, 76, "Substrate host", ["agent actor", "not a Robotelos id"], dashed=True)
     d.arrow([(196, 116), (276, 116)], kind="link")
-    d.arrow([(196, 224), (276, 224)], kind="link", label="MCoP", lx=236, ly=216)
+    d.arrow([(196, 224), (276, 224)], kind="link", label="RoboCoP", lx=236, ly=216)
     d.arrow([(436, 98), (804, 98)], label="catalog", lx=620, ly=90)
     d.arrow([(516, 212), (640, 212), (640, 126), (804, 126)], kind="accent", label="journal", lx=722, ly=118)
     d.arrow([(396, 248), (396, 288)], label="work", lx=396, ly=272)

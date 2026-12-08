@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // Step E of the task contract (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md): a Goal with several steps that wait for the

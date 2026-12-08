@@ -10,8 +10,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/engine"
-	"github.com/robotelos/robotelos/runtime/internal/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 )
 
 // Several goals in one conversation (docs/architecture/robotelos-agent/DESIGN-MULTI-GOAL.md, layer 1). Both requests are for a ride that

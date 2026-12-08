@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 {{- if .Values.gateway.enabled }}
+{{- $peerRouting := or .Values.gateway.ssePeerRouting (gt (int .Values.gateway.replicas) 1) }}
 {{- if and .Values.gateway.externalConfig (not .Values.gateway.envFrom) }}{{ fail "gateway.envFrom must provide external service settings" }}{{ end }}
 {{- $ra := .Values.gateway.releasedAgents.environment }}
 {{- if $ra }}
@@ -34,17 +35,24 @@ data:
 ---
 {{- end }}
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ ternary "StatefulSet" "Deployment" $peerRouting }}
 metadata:
   name: robotelos-gateway
   labels: {{- include "robotelos.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.gateway.replicas }}
+  {{- if $peerRouting }}
+  serviceName: robotelos-gateway-peers
+  {{- end }}
   selector:
     matchLabels: {app: robotelos-gateway}
   template:
     metadata:
-      labels: {app: robotelos-gateway}
+      labels:
+        app: robotelos-gateway
+        {{- if $peerRouting }}
+        robotelos-sse-peer: "true"
+        {{- end }}
       {{- if or (not .Values.gateway.externalConfig) .Values.profiling.enabled }}
       annotations:
         {{- if not .Values.gateway.externalConfig }}
@@ -136,6 +144,12 @@ spec:
             - {name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}
             {{- end }}
             - {name: ROBOTELOS_GATEWAY_HTTP_ADDR, value: ":8787"}
+            {{- if $peerRouting }}
+            - name: ROBOCOP_SSE_OWNER
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+            - {name: ROBOCOP_SSE_PEER_DOMAIN, value: {{ printf "robotelos-gateway-peers.%s.svc.%s" .Release.Namespace .Values.gateway.clusterDomain | quote }}}
+            {{- end }}
             - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
@@ -212,7 +226,20 @@ spec:
     - {name: grpc, port: 8788, targetPort: grpc}
     {{- end }}
 ---
-# The one way into this namespace: the web UI forwards people's conversations to the gateway.
+{{- if $peerRouting }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-gateway-peers
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {app: robotelos-gateway, robotelos-sse-peer: "true"}
+  ports:
+    - {name: http, port: 8787, targetPort: http}
+---
+{{- end }}
+# The web UI forwards conversations to the gateway.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -228,6 +255,12 @@ spec:
           podSelector: {matchLabels: {app: robotelos-ui}}
       ports:
         - {port: 8787, protocol: TCP}
+    {{- if $peerRouting }}
+    - from:
+        - podSelector: {matchLabels: {app: robotelos-gateway, robotelos-sse-peer: "true"}}
+      ports:
+        - {port: 8787, protocol: TCP}
+    {{- end }}
 {{- if .Values.profiling.enabled }}
 ---
 # Development: the alloy sidecar reads the gateway's profiles over loopback and sends them to Pyroscope.

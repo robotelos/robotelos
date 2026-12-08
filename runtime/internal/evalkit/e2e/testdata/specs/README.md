@@ -1,6 +1,6 @@
 # End-to-end specs
 
-Each `*.json` file here is one scenario. `robotelos-e2e`, `robotelos test` and the integration tests of `runtime/internal/dataplane` run them.
+Each `*.json` file here is one scenario. `robotelos-e2e`, `robotelos test` and the integration tests of `runtime/dataplane` run them.
 
 ## Specs that need the test capabilities
 

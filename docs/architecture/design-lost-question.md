@@ -1,6 +1,6 @@
 # Design: an open question is never lost
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The three paths were found by reading; only L1 has a recorded live observation.
+> Status: L3 built (robotelos/robotelos#244) and L2 built (this change, 2026-12-07); L1 is not built. Known limits of L2: the idempotence test covers the Accept-time path only, and two PENDING answers to one wait can make the person get the question twice (`restoreKept` raises the version). Original status: DRAFT for agreement | 2026-12-03 | Nothing was built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The three paths were found by reading; only L1 has a recorded live observation.
 
 ## 1. Why
 
@@ -29,7 +29,7 @@ Not a loss, for completeness: a new request while a step question is open starts
 
 ## 4. How
 
-- `messageSchema(kinds []string)` in `runtime/internal/models`; the kinds come from the facts through an exported `narrator.AllowedAsserts(facts)`. `REPLY` is always allowed when a `user.message` fact is present.
+- `messageSchema(kinds []string)` in `runtime/dataplane/models`; the kinds come from the facts through an exported `narrator.AllowedAsserts(facts)`. `REPLY` is always allowed when a `user.message` fact is present.
 - `engine.go:396-399`: a `FAILED` Operation with the prefix `r/ask/` sets `told: false` in the wait payload instead of pausing. `Obligation` exposes `Told`. `stillAsking` is used when any open question is untold.
 - `answers.go:69-73, 188-191` and `partial.go:66-69` join `robotelos_engine_runs` on `status = 'RUNNING'`.
 - `refuse` in `applyAnswerCommand`: for `ANSWER_STALE` with an open wait, read the row again and call `askAgain` with it. `askAgain` gets a parameter that says the outcome is to be reported.

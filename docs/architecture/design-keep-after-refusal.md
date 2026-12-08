@@ -1,13 +1,13 @@
 # Design: keep what was valid after a refusal, and tell the narrator what was kept
 
-> Status: DRAFT for agreement | 2026-12-03 | Builds on `design-partial-answers.md`. Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
+> Status: PART A BUILT (issue 39), PART B NOT BUILT (issue 41) | 2026-12-07 | Builds on `design-partial-answers.md`. Part A: `restoreKept(refused)` and `refusedFields` in `runtime/dataplane/engine`; tests in `runtime/internal/scenarios/keep_partial_test.go`. Part B (the `kept` list in the narrator facts, the narrator prompt rule and its measurement) is not built. The sections below are the original text of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
 
 ## 1. Why
 
 Two faults remain after partial answers:
 
-1. When a completed answer is refused, the engine drops every kept value, also those that were fine: `refuse` calls `restoreKept` for any mendable outcome while something is kept (`runtime/internal/engine/answers.go:362-368`), and `restoreKept` writes `given` as empty (`partial.go:192-194`). The person is asked for everything again although one value was wrong.
-2. After a partial answer the narrator is told what is still open and not what was kept. The fact is built from `stillAsked` only (`runtime/internal/goalagent/obligations.go:215-223, 258-259`); the same holds for the repeat on a turn that answers nothing (`stillAsking`, `obligations.go:280-294`) and for the engine's own re-ask (`askAgain`, `answers.go:699-704`). The narrator can only know the kept value from the history, which it may ignore.
+1. When a completed answer is refused, the engine drops every kept value, also those that were fine: `refuse` calls `restoreKept` for any mendable outcome while something is kept (`runtime/dataplane/engine/answers.go:362-368`), and `restoreKept` writes `given` as empty (`partial.go:192-194`). The person is asked for everything again although one value was wrong.
+2. After a partial answer the narrator is told what is still open and not what was kept. The fact is built from `stillAsked` only (`runtime/dataplane/goalagent/obligations.go:215-223, 258-259`); the same holds for the repeat on a turn that answers nothing (`stillAsking`, `obligations.go:280-294`) and for the engine's own re-ask (`askAgain`, `answers.go:699-704`). The narrator can only know the kept value from the history, which it may ignore.
 
 ## 2. What it does
 

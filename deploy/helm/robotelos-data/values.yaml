@@ -70,6 +70,9 @@ devDatabase:
 gateway:
   enabled: false
   replicas: 1
+  # Multiple replicas always use per-pod SSE routing. Keep this enabled when scaling back to one replica.
+  ssePeerRouting: false
+  clusterDomain: cluster.local
   grpcEnabled: false
   # External settings use envFrom and optional mounts. Provision the database separately.
   externalConfig: false

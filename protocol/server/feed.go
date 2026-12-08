@@ -113,34 +113,15 @@ func (s *Server) releaseFeed(f *feed) {
 	})
 }
 
-// liveMembership answers whether a participant of a conversation is a member as the feed knows it. It
-// reports false for ok when this process keeps no feed for the conversation.
-func (s *Server) liveMembership(convID string) (isMember func(participantID string) bool, ok bool) {
-	s.feedMu.Lock()
-	f := s.feeds[convID]
-	s.feedMu.Unlock()
-	if f == nil || f.isStopped() {
-		return nil, false
-	}
-	select {
-	case <-f.ready:
-	default:
-		return nil, false // still starting: ask the store
-	}
-	if f.err != nil {
-		return nil, false
-	}
-	return f.isMember, true
+func (f *feed) isStopped() bool {
+	return f.ctx.Err() != nil
 }
 
+// isMember reports the membership projection at the feed's current position.
 func (f *feed) isMember(id string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.members[id]
-}
-
-func (f *feed) isStopped() bool {
-	return f.ctx.Err() != nil
 }
 
 // run reads the starting position, then follows the journal until it is stopped.

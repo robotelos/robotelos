@@ -98,7 +98,7 @@ The table is the original one with a state column added. The phases are no longe
 - Effect authority stays shared by built-in and customer agents; no assistant-only path and no direct repository write by the agent.
 - Real-model and voice runs are evaluation lanes, not substitutes for deterministic gates; media recovery and durable recovery are separate claims with separate evidence.
 
-**Verification notes recorded on 2026-11-21 (evidence, not rerun since):** focused tests passed for `ri/controlplane/agents`, `ri/controlplane/releases`, `ri/dataplane/configprovider`, the strategy cases of `ri/controlplane/platformapi`, `ri/gateway` migration-version coverage, `ri/models`, `ri/evals` and `ri/e2e`; after the release format was simplified, `go test ./runtime/internal/controlplane/releases ./runtime/internal/dataplane/...` passed; `go test ./fleet` failed in its file-cache test on Windows with `Access is denied` (the ledger's "Known failures" records that it passed later). The overall repository gate had not passed then; the ledger records later runs.
+**Verification notes recorded on 2026-11-21 (evidence, not rerun since):** focused tests passed for `ri/controlplane/agents`, `ri/controlplane/releases`, `ri/dataplane/configprovider`, the strategy cases of `ri/controlplane/platformapi`, `ri/gateway` migration-version coverage, `ri/models`, `ri/evals` and `ri/e2e`; after the release format was simplified, `go test ./runtime/controlplane/releases ./runtime/dataplane/...` passed; `go test ./fleet` failed in its file-cache test on Windows with `Access is denied` (the ledger's "Known failures" records that it passed later). The overall repository gate had not passed then; the ledger records later runs.
 
 ## 4. Keeping this file current
 

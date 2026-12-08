@@ -1,6 +1,6 @@
 # Making the interaction layer reliable
 
-> Status: PROPOSED | 2026-11-25 | Research note of 2026-11-13. The interaction layer exists (`runtime/internal/interaction`); which of these proposals were built since was not checked.
+> Status: PROPOSED | 2026-11-25 | Research note of 2026-11-13. The interaction layer exists (`runtime/dataplane/interaction`); which of these proposals were built since was not checked.
 
 Status: proposal and research note, 2026-11-13. It extends section 13 of `goal-planner-behavior-plan.md` (the interaction layer as built) and answers the
 review of that layer: what would make "is this turn work?" as dependable as we can make it, for telephony and every other channel. Nothing here is built.
@@ -80,6 +80,7 @@ If an obligation is open, the turn is first read as a possible answer to it. Cas
   Only an unambiguous affirm or deny binds. Anything else re-asks, naming the choice.
 - Several open obligations and an ambiguous reply: ask which one. Never guess.
 - Approval to run a capability with side effects is never inferred from "ok" without a bound obligation id and a unanimous reading (3.4).
+- A spoken answer to a choice the person did not hear is not an answer. Proposed, not built: a voice answer binds only when a heard marker from the same listener exists for the question; otherwise the question is asked again ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)).
 
 This is the highest-value change: it removes the router's context-free "ok" and "great", and it is the only way approvals can be safe in free text.
 
