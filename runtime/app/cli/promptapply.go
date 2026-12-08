@@ -38,6 +38,7 @@ func buildApplyPrompt(label string, raw []byte) (applier, error) {
 		APIVersion string     `yaml:"apiVersion"`
 		Kind       string     `yaml:"kind"`
 		Metadata   promptMeta `yaml:"metadata"`
+		Status     any        `yaml:"status"` // written by get, ignored by apply
 		Spec       struct {
 			Description    string           `yaml:"description"`
 			Type           string           `yaml:"type"`
@@ -129,6 +130,12 @@ func applyStoredPrompt(ctx context.Context, c platformClients, acct string, meta
 // findPrompt looks the prompt up by its exact name. The list matches by substring, so the match is made here. With
 // a scope in the file only that scope counts; without one the prompt must be in exactly one scope or none.
 func findPrompt(ctx context.Context, c platformClients, acct string, meta promptMeta) (*controlplanev1.Prompt, error) {
+	return findPromptHinted(ctx, c, acct, meta, "metadata.scope")
+}
+
+// findPromptHinted is findPrompt, with the name of what the person sets to choose a scope, for the message about a
+// name that is in both: "metadata.scope" in a file, "--scope" on the command line.
+func findPromptHinted(ctx context.Context, c platformClients, acct string, meta promptMeta, scopeSetting string) (*controlplanev1.Prompt, error) {
 	rows, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Prompt], error) {
 		page, err := c.Prompts.ListPrompts(ctx, &controlplanev1.ListPromptsRequest{AccountId: acct, Query: meta.Name, Scope: meta.Scope, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Prompt]{page.GetPrompts(), page.GetNextPageToken(), page.GetTotalSize()}, err
@@ -152,7 +159,7 @@ func findPrompt(ctx context.Context, c platformClients, acct string, meta prompt
 	for i, p := range found {
 		scopes[i] = p.GetScope()
 	}
-	return nil, fmt.Errorf("a prompt named %q exists in more than one scope (%s); set metadata.scope to choose one", meta.Name, strings.Join(scopes, " and "))
+	return nil, fmt.Errorf("a prompt named %q exists in more than one scope (%s); set %s to choose one", meta.Name, strings.Join(scopes, " and "), scopeSetting)
 }
 
 // promptResult prints the line, then the warnings of the contract check.

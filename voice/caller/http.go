@@ -27,6 +27,8 @@ import (
 //	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms}                   -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}
 //	POST   /v1/calls/{id}/mark {after_ms}                                                              -> 200 {at_ms}
 //	GET    /v1/calls/{id}/timeline?settle_ms=N                                                         -> 200 {settled, agent, sounds, markers}
+//	GET    /v1/calls/{id}/recording                                                                    -> 200 {tracks, truncated, duration_ms, agent, error}
+//	GET    /v1/calls/{id}/recording/{name}                                                             -> 200 person.wav, agent.wav, mix.wav or timeline.json
 //	DELETE /v1/calls/{id}                                                                              -> 204
 //	GET    /healthz
 //
@@ -38,6 +40,10 @@ import (
 //
 // talk_over_ms is optional; with it, also when it is 0, the person talks over the agent (see TalkOver, which also says why a value below
 // 3000 cannot interrupt the first reply). An agent that does not speak is a 502.
+//
+// A start request with "record": true is refused with 403 unless the process allows recording (CALLER_RECORDING=on). A recording is
+// available after the call has ended and for RecordingRetention; before that, for a call that was not recorded and for any other
+// name the recording routes answer 404.
 //
 // With a token, every route except /healthz needs it as a bearer token.
 func (c *Caller) Handler(token string) http.Handler {
@@ -56,6 +62,10 @@ func (c *Caller) Handler(token string) http.Handler {
 		}
 		call, err := c.Start(r.Context(), req)
 		if err != nil {
+			if errors.Is(err, ErrRecordingNotAllowed) {
+				writeJSON(w, http.StatusForbidden, errorJSON(err))
+				return
+			}
 			writeJSON(w, http.StatusBadGateway, errorJSON(err))
 			return
 		}
@@ -110,6 +120,8 @@ func (c *Caller) Handler(token string) http.Handler {
 	})
 	mux.HandleFunc("POST /v1/calls/{id}/mark", c.handleMark)
 	mux.HandleFunc("GET /v1/calls/{id}/timeline", c.handleTimeline)
+	mux.HandleFunc("GET /v1/calls/{id}/recording", c.handleRecording)
+	mux.HandleFunc("GET /v1/calls/{id}/recording/{name}", c.handleRecordingFile)
 	mux.HandleFunc("DELETE /v1/calls/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if call, ok := c.Call(r.PathValue("id")); ok {
 			if err := call.Hangup(r.Context()); err != nil {
@@ -290,4 +302,24 @@ func (g *HTTPGateway) Timings(ctx context.Context, id string) ([]voice.Stages, e
 		return nil, err
 	}
 	return out.Stages, nil
+}
+
+func (c *Caller) handleRecording(w http.ResponseWriter, r *http.Request) {
+	info, ok := c.recordingInfo(r.PathValue("id"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no recording"})
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (c *Caller) handleRecordingFile(w http.ResponseWriter, r *http.Request) {
+	b, contentType, ok := c.recordingFile(r.PathValue("id"), r.PathValue("name"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such recording file"})
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	_, _ = w.Write(b)
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/secretrevoke"
 )
 
 const dataMigrations = "../../../../db/data/migrations"
@@ -51,8 +52,9 @@ func (f *failOnce) Put(ctx context.Context, b fleetsecrets.Binding, v []byte) er
 
 type world struct {
 	*rig
-	admin  *pgxpool.Pool
-	reader *fleetsecrets.Store
+	admin   *pgxpool.Pool
+	reader  *fleetsecrets.Store
+	revoker *pgxpool.Pool
 }
 
 // newWorld migrates a private schema and builds the real intake over the intake role; the engine role reads back.
@@ -105,7 +107,7 @@ func newWorld(t *testing.T, wrap func(Store) Store) *world {
 	if r.h, err = New(v, s, "nonprod", slog.New(slog.NewJSONHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
-	return &world{rig: r, admin: open(""), reader: reader}
+	return &world{rig: r, admin: open(""), reader: reader, revoker: open("robotelos_secret_revoker")}
 }
 
 func (w *world) binding(i ids) fleetsecrets.Binding {
@@ -226,5 +228,58 @@ func TestAFailedWriteIsRefusedAndANewGrantNamesANewVersion(t *testing.T) {
 	}
 	if v, err := w.reader.Open(context.Background(), w.binding(next)); err != nil || string(v) != testValue {
 		t.Fatalf("open: %v", err)
+	}
+}
+
+// The regression this test guards: the control plane names a secret by its reference "secret://kind/id", the store keys a version
+// by "kind/id". A revoker that wrote the reference as it came would record a revocation the store never matches, and the
+// version would still open while the person sees it as revoked. The intake stores through a real grant, the revoker revokes by
+// the reference the grant carried, and the engine's read is refused.
+func TestARevocationByTheGrantsReferenceClosesTheVersionTheIntakeStored(t *testing.T) {
+	w := newWorld(t, nil)
+	ctx := context.Background()
+	i := w.ids("dev")
+	other := w.ids("dev") // another secret of the same account, not revoked
+	other.account = i.account
+	for _, x := range []ids{i, other} {
+		if got := w.post(w.grant(x).Value, testValue); got.code != http.StatusOK {
+			t.Fatalf("store: %d %s", got.code, got.body)
+		}
+	}
+	if v, err := w.reader.Open(ctx, w.binding(i)); err != nil || string(v) != testValue {
+		t.Fatalf("before the revocation: %v", err)
+	}
+	rev, err := secretrevoke.NewRevoker(w.revoker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := secretrevoke.Revocation{AccountID: i.account, Environment: i.env, SecretRef: i.ref, VersionID: i.version}
+	for range 2 { // a retry of the same revocation is success and adds nothing
+		if err := rev.Revoke(ctx, rv); err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+	}
+	if v, err := w.reader.Open(ctx, w.binding(i)); !errors.Is(err, fleetsecrets.ErrRevoked) || v != nil {
+		t.Fatalf("after the revocation: want ErrRevoked and no value, got %q, %v", v, err)
+	}
+	if has, err := w.reader.Has(ctx, i.account, i.env, w.binding(i).SecretID); err != nil || has {
+		t.Fatalf("has=%v err=%v", has, err)
+	}
+	var stored string
+	if err := w.admin.QueryRow(ctx, `SELECT secret_id FROM fleet_secret_revocations`).Scan(&stored); err != nil || stored != w.binding(i).SecretID {
+		t.Fatalf("the revocation names %q (%v), want the store key %q", stored, err, w.binding(i).SecretID)
+	}
+	if v, err := w.reader.Open(ctx, w.binding(other)); err != nil || string(v) != testValue {
+		t.Fatalf("another secret must still open: %v", err)
+	}
+	// A malformed reference is refused before the database and records nothing.
+	bad := rv
+	bad.SecretRef = strings.TrimPrefix(i.ref, "secret://")
+	if err := rev.Revoke(ctx, bad); !errors.Is(err, secretrevoke.ErrInvalid) {
+		t.Fatalf("a reference without the scheme: want ErrInvalid, got %v", err)
+	}
+	var n int
+	if err := w.admin.QueryRow(ctx, `SELECT count(*) FROM fleet_secret_revocations`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("revocations=%d err=%v", n, err)
 	}
 }

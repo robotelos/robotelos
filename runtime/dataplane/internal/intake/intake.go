@@ -31,7 +31,8 @@
 // exactly-once.
 //
 // Secret reference. A grant's reference is "secret://kind/id". The SecretID of the store is the reference without the
-// "secret://" prefix, "kind/id", and it must be 1 to 255 bytes (fleetsecrets). Longer, or without kind and id, is 422.
+// "secret://" prefix, "kind/id", mapped by secretrevoke.StoreKey (the mapping a revocation uses), and it must be 1 to 255
+// bytes in the reference alphabet without empty or relative segments. Anything else is 422.
 //
 // Fleet class. A fleet serves one class: prod serves environment prod, nonprod serves dev and stg. A grant for an
 // environment outside the fleet's class is refused like any invalid grant.
@@ -60,6 +61,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/secretrevoke"
 )
 
 const (
@@ -71,7 +73,6 @@ const (
 	verifyTimeout = 10 * time.Second
 
 	maxTokenBytes = 8 << 10
-	secretScheme  = "secret://"
 	// ClassProd and ClassNonprod are the fleet classes.
 	ClassProd    = "prod"
 	ClassNonprod = "nonprod"
@@ -100,16 +101,13 @@ func ClassOf(environment string) (string, bool) {
 	return "", false
 }
 
-// SecretID maps a grant's secret reference "secret://kind/id" to the store's SecretID "kind/id". A reference without the
-// scheme, without a kind or an id, or whose id is longer than 255 bytes is ErrInvalidBinding.
+// SecretID maps a grant's secret reference "secret://kind/id" to the store's SecretID "kind/id" with secretrevoke.StoreKey,
+// the one mapping a revocation uses too. A reference StoreKey refuses (no scheme, no kind or id, a path trick, a character
+// outside the reference alphabet, a key longer than 255 bytes) is ErrInvalidBinding and secretrevoke.ErrInvalid.
 func SecretID(ref string) (string, error) {
-	id, ok := strings.CutPrefix(ref, secretScheme)
-	kind, name, found := strings.Cut(id, "/")
-	if !ok || !found || kind == "" || name == "" {
-		return "", fmt.Errorf("%w: the secret reference is not secret://kind/id", fleetsecrets.ErrInvalidBinding)
-	}
-	if len(id) > 255 {
-		return "", fmt.Errorf("%w: the secret id is longer than 255 bytes", fleetsecrets.ErrInvalidBinding)
+	id, err := secretrevoke.StoreKey(ref)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", fleetsecrets.ErrInvalidBinding, err)
 	}
 	return id, nil
 }

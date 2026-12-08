@@ -43,6 +43,9 @@ var forbidden = map[string][]string{
 	"fleetlink": {"agent-sdk", "runtime", "harness", "protocol"},
 	// The release store is shared by the fleet agent (a separate module) and the engine's admission.
 	"releasestore": {"agent-sdk", "runtime", "harness", "protocol"},
+	// The secret revoker is shared by the fleet agent (a separate module) and fleetsecrets. It writes a revocation and holds no
+	// store, KeyProvider or decryption, so it depends on no package of this module (see also secretrevoke_test.go).
+	"secretrevoke": {"api", "agent-sdk", "runtime", "harness", "protocol", "fleet", "fleetlink", "releasestore", "operator", "internal", "platform", "client"},
 	// The fault-injection toolkit knows nothing of the platform (and see the
 	// standard-library test below).
 	"faultkit": {"api", "agent-sdk", "runtime", "harness", "protocol"},
