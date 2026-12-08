@@ -13,8 +13,9 @@
 #   golangci-lint, govulncheck  the versions CI builds (.github/workflows/ci.yml)
 #   node                        ui/package.json `engines` (>=20.19) and the site's production build (Node 22)
 #   pnpm                        major version of the `packageManager` fields; pnpm switches itself to the exact one
-#   hugo, dart-sass             module.hugoVersion.min in site/hugo.yaml, scripts/install-dart-sass.sh
+#   hugo                        module.hugoVersion.min in site/hugo.yaml (Dart Sass stays with make docs-deps)
 #   kind                        the version Substrate pins (features/local-development.md)
+#   kubectl, helm               pinned nowhere else; the current minor and major when this file was written
 #
 # Language dependencies stay in go.mod, go.sum and the npm and pnpm lockfiles. Docker is not managed here: the
 # Compose stack (deploy/dev), Testcontainers and kind need a container engine on the host.
@@ -39,13 +40,11 @@ buf = "1.75.0"
 node = "22"
 pnpm = "10"
 hugo = "0.170.0"
-"aqua:sass/dart-sass" = "1.108.2"
 
-# Kubernetes and local clusters (scripts/k8s-*.sh, make test-k8s-*). No version is pinned elsewhere; mise.lock holds
-# the resolved one.
+# Kubernetes and local clusters (scripts/k8s-*.sh, make test-k8s-*)
 kind = "0.33.0"
-kubectl = "latest"
-helm = "latest"
+kubectl = "1.37"
+helm = "4"
 
 [env]
 # Use the Go of this file, never a toolchain that go.mod would make the go command download. A go.mod that needs a
