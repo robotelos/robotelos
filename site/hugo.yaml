@@ -107,41 +107,21 @@ menu:
       url: "/docs/"
       pre: "Concepts, guides and reference"
       weight: 2
-    - name: "CLI and SDKs"
-      parent: developers
-      url: "/developers/#sdks"
-      pre: "robotelos CLI and MCP server"
-      weight: 3
-    - name: "Create your first agent"
-      parent: developers
-      url: "/docs/getting-started/create-your-first-agent/"
-      pre: "Console, command line or Claude"
-      weight: 4
-    - name: "Console tour"
-      parent: developers
-      url: "/tour/#tour-console"
-      pre: "Click through it, nothing to install"
-      weight: 5
     - name: "API and protocol reference"
       parent: developers
       url: "/docs/specification/"
       pre: "Conversation protocol and Control API"
-      weight: 6
+      weight: 3
     - name: "Deployment guides"
       parent: developers
       url: "/docs/deploy/"
       pre: "Gateways, fleets and gradual releases"
-      weight: 7
-    - name: "Test and evaluate agents"
-      parent: developers
-      url: "/docs/test/"
-      pre: "Scenario specs, personas and verdicts"
-      weight: 8
+      weight: 4
     - name: "Architecture and requirements"
       parent: developers
       url: "https://arc.robotelos.dev/"
       pre: "Goals, requirements and decisions, linked"
-      weight: 9
+      weight: 5
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
