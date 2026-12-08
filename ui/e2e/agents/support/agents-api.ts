@@ -43,6 +43,8 @@ export interface ApiAgent {
   description?: string;
   category?: string;
   scope?: string;
+  /** `internal` or `public` (Agent.visibility). */
+  visibility?: string;
   /** The lock of the record (Agent.version). */
   version: number;
   /** The number of the latest version, 0 while there is none. */
@@ -96,6 +98,7 @@ interface WireAgent {
   description?: string;
   category?: string;
   scope?: string;
+  visibility?: string;
   version: number;
   currentReleaseId?: string;
 }
@@ -234,6 +237,7 @@ export function agentsApi(request: APIRequestContext, baseURL: string) {
       description: agent.description,
       category: agent.category,
       scope: agent.scope,
+      visibility: agent.visibility,
       version: agent.version,
       releaseNumber: releases.releases?.[0]?.number ?? 0,
       releaseCount: releases.totalSize ?? 0,

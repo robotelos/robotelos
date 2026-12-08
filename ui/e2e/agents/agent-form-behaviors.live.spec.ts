@@ -101,16 +101,16 @@ test.describe('Workspace agent form behaviors', () => {
     const bar = unsavedBar(page);
     await expect(bar).toHaveCount(0);
 
-    const nameInput = page.getByLabel(/Agent Name|Agentenname/i);
-    const originalName = await nameInput.inputValue();
-    const nextName = originalName ? `${originalName} updated` : 'E2E Agent';
+    const descriptionInput = page.getByTestId('agent-description-input');
+    const original = await descriptionInput.inputValue();
+    const next = original ? `${original} updated` : 'E2E Agent';
 
-    await nameInput.fill(nextName);
-    await nameInput.blur();
+    await descriptionInput.fill(next);
+    await descriptionInput.blur();
     await expect(bar).toBeVisible();
 
-    await nameInput.fill(originalName);
-    await nameInput.blur();
+    await descriptionInput.fill(original);
+    await descriptionInput.blur();
     await expect(bar).toHaveCount(0);
   });
 

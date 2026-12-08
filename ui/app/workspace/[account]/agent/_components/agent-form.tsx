@@ -61,6 +61,7 @@ import {
   type SkillChoice,
   type SkillMcpAvailability,
 } from '../_lib/agent-wire';
+import { agentCardPreview } from '../_lib/agent-card';
 import { EntitySelectorDialog } from './entity-selector-dialog';
 import {
   VoiceLanguageTable,
@@ -139,6 +140,7 @@ function createDefaultAgentConfig(base?: Agent | null): AgentConfig {
     description: '',
     category: null,
     agent_scope: WorkspaceScope.Team,
+    agent_visibility: 'internal',
     owner_user_id: null,
     agent_record_version: 1,
     draft_revision: 0,
@@ -328,6 +330,21 @@ export function AgentForm({
   const voiceLanguages = voiceSettings.languages && typeof voiceSettings.languages === 'object'
     ? voiceSettings.languages as VoiceLanguageMap
     : {};
+
+  const savedConfig = session.saved?.config as
+    | { name?: string; agent_visibility?: string }
+    | undefined;
+  const cardPreview = agentCardPreview({
+    scope: config.agent_scope,
+    name: config.name ?? '',
+    visibility: config.agent_visibility === 'public' ? 'public' : 'internal',
+    saved: savedConfig
+      ? {
+          name: savedConfig.name ?? '',
+          visibility: savedConfig.agent_visibility === 'public' ? 'public' : 'internal',
+        }
+      : null,
+  });
 
   const updateConfig = (updater: (prev: AgentConfig) => AgentConfig) => {
     session.update((current) => ({
@@ -540,18 +557,21 @@ export function AgentForm({
                         id="name"
                         data-test="agent-edit-name-input"
                         value={config.name || ''}
-                        onChange={(e) =>
-                          updateConfig((prev) => ({
-                            ...prev,
-                            name: e.target.value,
-                          }))
-                        }
-                        placeholder={t('agentNamePlaceholder', {
-                          defaultValue: 'Enter agent name',
-                        })}
+                        readOnly
+                        aria-describedby="agent-name-fixed"
                         maxLength={64}
                         autoComplete="off"
                       />
+                      <p
+                        id="agent-name-fixed"
+                        className="text-xs text-muted-foreground"
+                        data-test="agent-name-fixed"
+                      >
+                        {t('agentNameFixedDesc', {
+                          defaultValue:
+                            'The name never changes: it is how other systems address this agent. Make a new agent to use another name.',
+                        })}
+                      </p>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="description">
@@ -590,6 +610,74 @@ export function AgentForm({
                         })}
                         maxLength={64}
                       />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                        <div className="space-y-1">
+                          <Label htmlFor="agent-visibility">
+                            {t('agentVisibilityLabel', { defaultValue: 'Visibility' })}
+                          </Label>
+                          <p className="text-xs text-muted-foreground">
+                            {t('agentVisibilityOfferDesc', {
+                              defaultValue:
+                                'A public agent is offered to other systems through A2A. Its card shows the name, the description and the arguments, never the instructions.',
+                            })}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">
+                            {config.agent_visibility === 'public'
+                              ? t('agentVisibilityPublic', { defaultValue: 'Public' })
+                              : t('agentVisibilityInternal', { defaultValue: 'Internal' })}
+                          </span>
+                          <Switch
+                            id="agent-visibility"
+                            data-test="agent-visibility-switch"
+                            aria-label={t('agentVisibilityPublic', { defaultValue: 'Public' })}
+                            checked={config.agent_visibility === 'public'}
+                            disabled={cardPreview.state === 'personal'}
+                            onCheckedChange={(checked) =>
+                              updateConfig((prev) => ({
+                                ...prev,
+                                agent_visibility: checked ? 'public' : 'internal',
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      {cardPreview.state === 'personal' ? (
+                        <p className="text-xs text-muted-foreground" data-test="agent-card-personal">
+                          {t('agentCardPersonal', {
+                            defaultValue:
+                              'A personal agent is never deployed, so it cannot be offered through A2A. Make a team copy first.',
+                          })}
+                        </p>
+                      ) : null}
+                      {cardPreview.state === 'unsaved' ? (
+                        <p className="text-xs text-muted-foreground" data-test="agent-card-unsaved">
+                          {t('agentCardUnsaved', {
+                            defaultValue: 'Save the changes to offer this agent. The card follows the next release.',
+                          })}
+                        </p>
+                      ) : null}
+                      {cardPreview.state === 'public' ? (
+                        <div className="space-y-1 text-xs text-muted-foreground" data-test="agent-card-public">
+                          <p>
+                            {t('agentCardPublic', {
+                              defaultValue:
+                                'Offered from the next release that is created and served. A change of the name or the description reaches the card the same way; to withdraw it, make the agent internal and create a release.',
+                            })}
+                          </p>
+                          {cardPreview.path ? (
+                            <p>
+                              <span>{t('agentCardPath', { defaultValue: 'Card' })}: </span>
+                              <code className="break-all" data-test="agent-card-path">
+                                {cardPreview.path}
+                              </code>
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </CardContent>
