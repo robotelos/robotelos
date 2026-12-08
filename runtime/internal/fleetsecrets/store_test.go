@@ -47,6 +47,12 @@ func TestStoreRefusesInvalidBindingBeforeTheDatabase(t *testing.T) {
 	if _, err := s.Open(context.Background(), Binding{}); !errors.Is(err, ErrInvalidBinding) {
 		t.Fatalf("want ErrInvalidBinding, got %v", err)
 	}
+	if err := s.Revoke(context.Background(), "x", "dev", "s", verA); !errors.Is(err, ErrInvalidBinding) {
+		t.Fatalf("Revoke: want ErrInvalidBinding, got %v", err)
+	}
+	if err := s.Revoke(context.Background(), acctA, "production", "s", verA); !errors.Is(err, ErrInvalidBinding) {
+		t.Fatalf("Revoke with a bad environment: want ErrInvalidBinding, got %v", err)
+	}
 }
 
 // A failed commit is the one failure of Put after which the version may exist: the answer of the server can be lost. It is

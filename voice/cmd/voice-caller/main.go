@@ -17,6 +17,7 @@
 //	CALLER_TOKEN                          bearer token callers of this API present (required; CALLER_INSECURE=true only for a closed local experiment)
 //	VOICE_PROVIDER, SPEACHES_URL          the speech provider, as for the gateway (package provider)
 //	TTS_MODEL, TTS_VOICE                  defaults of the provider
+//	CALLER_RECORDING                      "on" allows a start request to record its call (default off; any other value but "off" is an error)
 //	CALLER_SCRIPT_URL                     with a fake recognizer (voice-fakeinference): its script endpoint, for example http://fake:8092/_script
 package main
 
@@ -66,15 +67,20 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	recording, err := caller.ParseRecordingSwitch(os.Getenv("CALLER_RECORDING"))
+	if err != nil {
+		return err
+	}
 	tts := sp.TTS
 	if script := os.Getenv("CALLER_SCRIPT_URL"); script != "" {
 		tts = caller.ScriptedTTS{Inner: tts, ScriptURL: script}
 	}
 	c := &caller.Caller{
-		Gateway:    &caller.HTTPGateway{BaseURL: gw, Token: os.Getenv("GATEWAY_TOKEN")},
-		TTS:        tts,
-		TTSOptions: sp.TTSOptions,
-		NewPerson:  func() caller.Person { return livekit.NewPerson() },
+		Gateway:          &caller.HTTPGateway{BaseURL: gw, Token: os.Getenv("GATEWAY_TOKEN")},
+		TTS:              tts,
+		TTSOptions:       sp.TTSOptions,
+		NewPerson:        func() caller.Person { return livekit.NewPerson() },
+		RecordingAllowed: recording,
 	}
 	srv := &http.Server{Addr: env("LISTEN", "127.0.0.1:8091"), Handler: c.Handler(token), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

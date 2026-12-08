@@ -91,7 +91,7 @@ workflow later. A runner is nothing more than these commands pointed at a target
 
 1. `FUZZTIME` is set twice in the `Makefile` with `?=` (line 119: `10s`, line 207: `20s`). The first assignment wins, so `make fuzz`
    runs 10 seconds per target although its comment says about 20.
-2. No `http.MaxBytesReader` was found on the REST path of the Control API (`cp/apiserver/gateway.go`, `runtime/internal/web/auth/controlapi.go`,
+2. No `http.MaxBytesReader` was found on the REST path of the Control API (`cp/apiserver/gateway.go`, `runtime/controlplane/internal/web/auth/controlapi.go`,
    `cp/server/accounts.go`, with `cp/` for `runtime/internal/controlplane/`); only `secretintake` limits a body. A large body is probably read whole before any limit applies.
 3. The package `controlplane/deploy` holds six concurrency tests and is not in `make test-race-control`, so its races never run
    under the race detector.
@@ -158,7 +158,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
 | Where | Targets | Runs in |
 |---|---|---|
 | `cp/agents` 5, `cp/mcpservers` 4, `cp/models` 3, `cp/releases` 3, `cp/prompts` 2, `cp/secretstore` 2, `cp/skills` 1, `cp/promptpatch` 1, `cp/skillpatch` 1, `cp/core/page` 1 | 23 | `make test-fuzz-control` (`Makefile:117-133`) |
-| `runtime/internal/entityname` 1, `runtime/internal/promptcontract` 1 | 2 | `make test-fuzz-control` |
+| `runtime/controlplane/internal/entityname` 1, `runtime/controlplane/internal/promptcontract` 1 | 2 | `make test-fuzz-control` |
 | `protocol` 1, `protocol/server` 1, `protocol/client` 1, `protocol/e2e` 1 | 4 | `make fuzz` (`Makefile:205-213`) |
 | `cp/selector` `FuzzSelectorSQLMatchesItsArguments` (no build tag, no database) | 1 | no fuzz target |
 | `cp/e2e/perf_test.go` `FuzzAgentNameRuleMatchesTheDatabase` (tag `integration`, PostgreSQL) | 1 | no fuzz target |
@@ -1065,7 +1065,7 @@ Outside the slices:
   check) and see the target fail.
 - **Accepted when.** Each target runs five minutes without a crasher, or its crashers are fixed and committed; the mutation test
   covers every service that takes a body.
-- **Verify.** `make test-fuzz-short`; `go test -tags=integration -count=1 ./runtime/internal/controlplane/platformapi`;
+- **Verify.** `make test-fuzz-short`; `go test -tags=integration -count=1 ./runtime/controlplane/platformapi`;
   `make check`.
 - **Not in it.** Fixes larger than the crasher at hand; they become issues.
 

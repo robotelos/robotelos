@@ -24,7 +24,7 @@ The story texts below are the ones of 2026-11-21 with their dated status notes. 
 | MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `runtime/internal/evalkit/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
 | MA-E2E-02 scripted model fixtures | In part | Scenario B runs with only the model scripted (ledger I14; `runtime/internal/models/modelstest`) | A fixture selectable per spec with visible failure on mismatch, exhaustion and unused entries: not verified as built. `evals/cassette.go` exists and is used by a test only; the measurement design plans a replay lane on it |
 | MA-API-01 idempotent agent draft command | **Done** | ledger I01; `db/control/migrations/20261122101500_agent_create_command_receipts.sql` | The MCP tool forwards a command id the caller supplies (MA-PARITY-01); the CLI sends none, `apply` is idempotent by name |
-| MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/internal/controlplane/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
+| MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/controlplane/internal/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
 | MA-AGENT-02 status queries outside durable goals | Open | ledger section 3 lists the status query as open; platform reads exist as capabilities (E15) but go through planning | The story as written |
 | MA-CAP-01 pin assistant capabilities to a release | Open, **retargeted** | the catalog is code (`runtime/dataplane/capabilities/registry.go`); the release holds no capability list | The "typed versioned graph in PostgreSQL" of the story text is withdrawn. Target: [ADR 0019](../../adr/0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md), stage 1 a list of capability ids in the release (item PI-2 of the planning task list), stage 2 a `Capability` resource (tasks S2-1 to S2-7 there) |
 | MA-EFFECT-01 shared effect authority from agent authoring | In part | ledger I02 (idempotent provider, `UNKNOWN` on a lost response), E16 and E17 (platform writes with a version fence and the person's approval) | Concurrent duplicate and permission-denied cases across the scenarios D, H, I, J, M. Persistence of Task and Effect: [ADR 0026](../../adr/0026-persistence-of-task-and-effect.md), tasks in the planning task list |
@@ -110,7 +110,7 @@ command id (none exists; the provider treats the create itself as its replay).
 - **Objective / component:** Verify and, only if needed, extend the existing
   public `Agents/CreateAgent` contract for a draft with an atomic idempotency
   receipt. Do not introduce a parallel agent-create API.
-- **Current references:** `runtime/internal/controlplane/agents`; generated
+- **Current references:** `runtime/controlplane/agents`; generated
   Control API in `api/`; CLI/MCP adapters; agent authoring integration tests.
 - **Proposed changes / files:** Inspect the existing public command first;
   extend only if it lacks stable command identity/receipt or conditional
@@ -171,7 +171,7 @@ check in the runner.
 - **Objective / component:** Route deployed-agent status question through
   public read capability and avoid creating durable work.
 - **Current references:** `runtime/dataplane/goalagent`; capability registry;
-  `runtime/internal/controlplane/agents`; `runtime/internal/evalkit/e2e`.
+  `runtime/controlplane/agents`; `runtime/internal/evalkit/e2e`.
 - **Proposed changes / files:** Add minimal query path to the assistant
   composition using same release/authorization resolution; no Goal creation.
 - **Dependencies:** MA-E2E-01, MA-AGENT-01 or shared routing contract, release
@@ -196,7 +196,7 @@ check in the runner.
   capabilities through a release-scoped catalog and typed versioned graph in
   PostgreSQL.
 - **Current references:** `runtime/dataplane/capabilities/registry.go`;
-  `runtime/internal/controlplane/agents`; current SQL migrations and release
+  `runtime/controlplane/agents`; current SQL migrations and release
   schema; protocol/runtime capability contracts.
 - **Proposed changes / files:** Add/extend migrations, repositories and release
   resolution for typed definitions and relationship versions. Separate
@@ -241,7 +241,7 @@ check in the runner.
   pinned Genkit Go, skills, tools, model and capability grants; preserve shared
   platform APIs/effect authority.
 - **Current references:** Agent release/configuration in
-  `runtime/internal/controlplane/agents`; Genkit proposal ADR 0009; capability
+  `runtime/controlplane/agents`; Genkit proposal ADR 0009; capability
   registry and public tool/MCP adapter.
 - **Proposed changes / files:** Add release example/config and adapter
   integration in the existing supported runtime boundary. Do not move built-in
@@ -326,7 +326,7 @@ check in the runner.
 
 ## Declarative resource files (MA-DECL)
 
-**Status (2026-11-26): not built. New stories.** TARGET of [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) section 5.5, agreed by the owner on 2026-11-26; points DO1 to DO24 are listed there (DO3 superseded; DO1, DO4 to DO17, DO19, DO22 and DO23 decided; DO2 and DO18 in part; DO20, DO21 and DO24 open), with the owner decisions of 2026-11-26 (ADR 0031, ADR 0032). The review gate at the top of this file applies. Ids are stable and do not give the order; the dependencies do. Rules for every story:
+**Status (2026-12-06): MA-DECL-02 built for the `Prompt` kind through `apply -f` (issue #184); MA-DECL-05 built for the `Model` kind through `apply -f` (issue #188); MA-DECL-07 built for the `Skill` kind through `apply -f` (issue #189); MA-DECL-06 built for the `McpServer` kind as a safe subset (issue #190); the `McpServerBinding` kind is next and not built.** Summary: Prompt, Model, Skill built, McpServer built as the safe subset, McpServerBinding next. Status of the rest (2026-11-26): not built. New stories. TARGET of [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) section 5.5, agreed by the owner on 2026-11-26; points DO1 to DO24 are listed there (DO3 superseded; DO1, DO4 to DO17, DO19, DO22 and DO23 decided; DO2 and DO18 in part; DO20, DO21 and DO24 open), with the owner decisions of 2026-11-26 (ADR 0031, ADR 0032). The review gate at the top of this file applies. Ids are stable and do not give the order; the dependencies do. Rules for every story:
 
 - A story that depends on an open point stays blocked until that point is settled; a deferral does not unblock it.
 - "Re-applies as a no-op" means: no change when the newest versions equal the resolved ones. An outdated reference without a version re-applies as a change, and the diff and the output show it.
@@ -350,7 +350,8 @@ check in the runner.
 ### MA-DECL-02 — `Prompt` as the first new kind
 
 - **Objective:** `apply -f` creates, updates or leaves unchanged one prompt by name; the file envelope (strict decode, scope in `metadata`) is shared by later kinds; `prompt create` and `prompt update` are removed; the parity tests accept an apply kind as the way for Create and Update.
-- **Dependencies:** MA-DECL-01; MA-PARITY-01 (`apiVersion` check); MA-DECL-22, MA-DECL-33, MA-DECL-34; the open rest of DO2; DO20. (DO6, DO7, DO9, DO11 decided.)
+- **Dependencies:** MA-DECL-01; MA-PARITY-01 (`apiVersion` check); MA-DECL-34 (writer, time and surface in the report; not built, so the apply line names version and `updated_at` only). MA-DECL-22 and MA-DECL-33 are not prerequisites: apply never sends a new name, and the rename of `AgentRelease` does not touch prompts. DO2 "rest" and DO20: see the status below. (DO6, DO7, DO9, DO11 decided.) Exact-name lookup was missing from the plan; it is done client-side over `ListPrompts`, which matches by substring.
+- **Status (2026-12-06):** built for the `Prompt` kind only, through `apply -f` (issue #184). `prompt create` and `prompt update` are removed from the CLI (`prompt create` and `prompt update` now answer "unknown command" with a pointer to `apply -f`; `Prompts/CreatePrompt` and `Prompts/UpdatePrompt` map to `apply Prompt` in the parity test). Owner decisions of 2026-12-06: the file wins on apply; `metadata.generation` is an optional precondition equal to the prompt's version (refused, nothing written, when it differs); the CLI comes first, the MCP and UI form comes in MA-DECL-32. DO2 "rest" is decided for `Prompt` as above and stays open for the other kinds; DO20 is deferred to MA-DECL-32. Known gap: until MA-DECL-22 the CLI cannot rename a prompt. Not built: Skill, Model, McpServer, McpServerBinding. Tests run (2026-12-06): `go test ./runtime/app/cli`, with the integration tests of the prompt apply (create, personal scope, the same file twice keeps version and `updated_at`, a description-only change keeps the version and moves `updated_at`) against a real PostgreSQL; `make check` is run by CI.
 - **First failing test:** `TestApplyCreatesAPromptFromAFile`; then `TestApplyingTheSamePromptAgainChangesNothing`.
 - **Acceptance:** create, update and no-op are proven; a second apply creates no version; the write precondition follows DO2 (the file wins and the output reports what it overwrote); a name without scope resolves only if unique across visible scopes; the removed commands are gone and the parity test is green.
 
@@ -366,9 +367,11 @@ check in the runner.
 - **Objective:** The server stores the author's intent as the resource id and a "version pinned" flag (not name text) next to the resolved version id, resolves at apply, and returns both. Additive API and data; today the draft binds version ids only.
 - **Dependencies:** MA-DECL-01, MA-DECL-25. (DO6, DO7, DO8, DO15, DO16 decided.)
 - **First failing test:** an integration test against the real Control API: a reference without a version is stored as written and, applied again after a new version exists, resolves to that version; a reference with a version does not move.
-- **Acceptance:** existing drafts are backfilled as pinned and no pin moves; for UI, API and MCP writes an unchanged id keeps the stored intent and a changed id is pinned (an empty `server_version_id` keeps the draft's pin unless the server is archived), tested on CLI, MCP and UI; the UI has no "follow newest" control; a change of intent alone (the same resolved ids) is stored but creates no new version (`sameSpec`, `runtime/internal/controlplane/agents/agents.go`, and `CreateAgentVersion` of an unchanged draft); authorization and row-level security are covered.
+- **Acceptance:** existing drafts are backfilled as pinned and no pin moves; for UI, API and MCP writes an unchanged id keeps the stored intent and a changed id is pinned (an empty `server_version_id` keeps the draft's pin unless the server is archived), tested on CLI, MCP and UI; the UI has no "follow newest" control; a change of intent alone (the same resolved ids) is stored but creates no new version (`sameSpec`, `runtime/controlplane/agents/agents.go`, and `CreateAgentVersion` of an unchanged draft); authorization and row-level security are covered.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
+
+- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references and `get` for Agent.
 
 - **Objective:** `get prompt NAME -o yaml` re-applies as a no-op; an `Agent` references a prompt or personality by name with optional version, resolved by the server at apply time and shown in the output and in `status`.
 - **Dependencies:** MA-DECL-02, MA-DECL-03, MA-DECL-14; DO1.
@@ -378,27 +381,31 @@ check in the runner.
 ### MA-DECL-05 — `Model`
 
 - **Objective:** Kind `Model` with apply and `get -o yaml`; `model create` and `model update` are removed; `Agent.spec.model` accepts a reference by name.
-- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11.
-- **First failing test:** `TestApplyCreatesAModelWithoutACredential`.
+- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11 (not needed for the `apply` slice, as for MA-DECL-02: exact-name lookup is done client-side over `ListModels`, which matches by substring).
+- **Status (2026-12-06):** built through `apply -f` (issue #188); taken from the issue and from reading code, not from a test run for this document. `model create` and `model update` are removed (they answer "unknown command" with a pointer to `apply -f`; `Models/CreateModel` and `Models/UpdateModel` map to `apply Model` in the parity test). The file is the whole state (omitted optional fields are cleared), `spec.type` is required, no credential key is accepted, `set-credential` is unchanged, `metadata.generation` is an optional precondition equal to the model's version, an apply never renames, and an archived model is updated and stays archived. `Agent.spec.model` by name is built in issue #225 (see MA-DECL-19 for the rules of the name references; the CLI refuses an archived model, the server does not check `is_active`). Not built: `get -o yaml`, `diff` and `init` for the kind; the MCP and UI form (MA-DECL-32); immutable names (MA-DECL-22). Note: `spec.labels` of a model is the model's own field, not the Kubernetes `metadata.labels` of ADR 0018 decision 15. That decision is not built for any Control API resource; `runtime/internal/selector` exists and is used for canary targeting only.
+- **First failing test:** `TestApplyCreatesAModelFromAFile`.
 - **Acceptance:** no credential key is accepted or printed; `set-credential` is unchanged; round-trip is a no-op; `diff` and `init` cover the kind. Delete is MA-DECL-15.
 
 ### MA-DECL-06 — `McpServer` and `McpServerBinding`
 
-- **Objective:** Both kinds, with the creation rule of DO4 (a server is created with its binding in one call; one transport per server; the `init` template writes `streamable_http`) and the connection rollout of ADR 0032; the per-type create and update commands are removed.
-- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11, MA-DECL-31 (accepted design, and what it says must be built first); DO21 (settled by MA-DECL-31). Blocked until then.
+- **Objective:** Both kinds, with the creation rule of DO4 (a server is created with its binding in one call; the `init` template writes `streamable_http`; the "one transport per server" of the first plan is wrong, `sse` and `streamable_http` are both valid and an empty value means `sse`) and the connection rollout of ADR 0032; the per-type create and update commands are removed.
+- **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11, MA-DECL-31 (accepted design, and what it says must be built first); DO21 (settled by MA-DECL-31). Blocked until then, except the safe subset below.
+- **Status (2026-12-06):** `McpServer` built through `apply -f` as a SAFE SUBSET by owner decision of 2026-12-06 (issue #190); the `McpServerBinding` kind as a file is NOT built; the plan dependency MA-DECL-31 is not met, so the subset refuses connection changes. Taken from the issue and the plan checks, not from a test run for this document. `mcp-server create` is removed (it answers "unknown command" with a pointer to `apply -f`; `McpServers/CreateMcpServer` maps to `apply McpServer` in the parity test). `mcp-server binding create` STAYS: it is the dedicated way to add a binding that would shadow an `all` binding. File: `metadata.name`, optional `metadata.generation` = server version; `spec` `title`, `description`, `transport`, `authType`, `authConfig` (non-secret), `forwardUserToken`, `bindings: [{environment dev|stg|prod|all, url}]`; at least one binding in every file, on create and on every later apply (the file is the whole state); create order is specific environments first and `all` last; duplicate environments are refused. Apply never changes how an existing connection is reached: a changed binding URL, `transport`, `authType`, `authConfig` or `forwardUserToken` is refused before any write, naming the field and both values and pointing to `mcp-server update` or `mcp-server binding update`, which stay until MA-DECL-31 is built; adding `dev`, `stg` or `prod` while an `all` binding exists is refused. Bindings not in the file are left alone (no pruning). `title` and `description` are applied on the version read (the stored spec is sent with only those two replaced). An archived server that needs a new binding is refused; a title-only change applies. A partial failure on create leaves the server and the bindings written so far, and a re-apply completes the rest. A concurrent `binding create all` between apply's read and write cannot be closed client-side. Credentials never go in a file; `set-credential`, `credential-link`, `remove-credential` and `sync-tools` stay commands. Output (an archived server adds ` (archived)`): `mcp-server/NAME created version N`, `binding NAME/ENV created|unchanged`, `mcp-server/NAME unchanged version N`, `changed: was version N (updated_at T), now version M`. Not built: the `McpServerBinding` kind, `diff`, `get -o yaml`, `init`, the MCP and UI form (MA-DECL-32), immutable names (MA-DECL-22).
 - **First failing test:** `TestApplyCreatesAServerAndItsBindings`; then an integration test that a changed binding reaches the environment as the connection design says.
 - **Acceptance:** no `secret_ref` value or credential in files or output; `sync-tools` stays a command; round-trip is a no-op; `diff` and `init` cover both kinds. Delete is MA-DECL-15.
 
 ### MA-DECL-07 — `Skill`
 
 - **Objective:** Kind `Skill` that names MCP tools by server and tool name, with apply and a `get skill NAME -o yaml` that re-applies as a no-op; `skill create` and `skill update` are removed.
-- **Dependencies:** MA-DECL-06, MA-DECL-09, MA-DECL-11.
+- **Dependencies:** MA-DECL-06, MA-DECL-09, MA-DECL-11. MA-DECL-06 (the McpServer kind) was not needed for the `apply` slice: tools are read from existing servers through the existing RPCs `ListMcpServers`, `ListMcpTools` and `GetMcpTool`.
+- **Status (2026-12-06):** built through `apply -f` (issue #189); taken from the issue and from reading its text, not from a test run for this document. `skill create` and `skill update` are removed (they answer "unknown command" with a pointer to `apply -f`; `Skills/CreateSkill` and `Skills/UpdateSkill` map to `apply Skill` in the parity test). The file is the whole state: omitted `tools`, `examples` and `features` are cleared, omitted `channels` become `["web"]` and an omitted `modality` becomes `text`. `tools` are `{server, tool}` names resolved by exact name; an entry the stored skill already allows is kept even when the tool was removed since; a new entry that was never synced or is no longer offered is refused naming `mcp-server sync-tools`. `metadata.generation` is an optional precondition equal to the skill's version; an apply never renames and never moves a skill between scopes. Not built: `Agent` references to skills (MA-DECL-19); `get skill NAME -o yaml`, `diff` and `init`; the MCP and UI form (MA-DECL-32); immutable names (MA-DECL-22). Apply of a skill does not sync tools. The issue's acceptance runs `TestApply.*Skill`.
 - **First failing test:** `TestApplySkillResolvesToolNamesToIds`; then `TestGetSkillYAMLReappliesUnchanged`.
 - **Acceptance:** a tool that was never synced, or that the server no longer has, is refused with a message naming `sync-tools`; the same tool set stores no new version; round-trip is a no-op; `diff` and `init` cover the kind. Delete is MA-DECL-15.
 
 ### MA-DECL-17 — `Agent` references to MCP server versions
 
 - **Objective:** `Agent.spec.servers[]` names a server by name and, optionally, a version by number.
+- **Status (2026-12-06):** the server by name is built before (`resolveServerPins`). An MCP server without a version keeps the version the draft holds today (`pins.go:191-194`); it does not follow the newest version until MA-DECL-14. The model by name moved to issue #225 (MA-DECL-05).
 - **Dependencies:** MA-DECL-03 (DO1), MA-DECL-04, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesAServerVersionByNumber`.
 - **Acceptance:** without a version the newest server version is resolved on every apply; with a number it stays frozen; a named tool that the resolved version does not have is refused before anything is written.
@@ -406,6 +413,7 @@ check in the runner.
 ### MA-DECL-18 — `Agent` references to sub-agents
 
 - **Objective:** `Agent.spec.subAgents` names an agent by name and, optionally, a version by number.
+- **Status (2026-12-06):** the name without a version is built in issue #225: it resolves to the agent's `current_release_id` (the sub-agent by name = its current published release); an agent without one is refused before any write. A version by number is not built (MA-DECL-04). Not run against a live cluster; a preview release never becomes the current release (api/proto/robotelos/controlplane/v1/platform.proto:466, runtime/internal/controlplane/deploy/preview_test.go:46,73), so resolution never returns one.
 - **Dependencies:** MA-DECL-03 (DO1), MA-DECL-04, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesASubAgentByName`.
 - **Acceptance:** without a version the current published version is resolved; a draft or preview is never resolved; an agent with no published version is refused before anything is written.
@@ -413,9 +421,10 @@ check in the runner.
 ### MA-DECL-19 — `Agent` references to skills
 
 - **Objective:** `Agent.spec.skills` names a skill by name and, optionally, a version by number.
+- **Status (2026-12-06):** the name without a version is built in issue #225, with the same rule for `spec.model`, `spec.prompt`, `spec.personality` and `spec.subAgents`: a string that matches the id pattern is an id and is passed unchanged; any other string is a name resolved to the current version at each apply, before any write for that document. An ambiguous prompt, personality or skill name (the name exists in two scopes) is refused and the author uses the version id for that reference; apply does not ask for a scope and the file has no scope key per reference. A personality is looked up among prompts of type `personality` (a CLI check only; the server does not check the type). Not built: a version by number (MA-DECL-04), the reference as written (MA-DECL-14).
 - **Dependencies:** MA-DECL-04, MA-DECL-07, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesASkillByName`.
-- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply asks for the scope; unknown names and numbers are refused before anything is written.
+- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply refuses and the author gives the version id for that reference (decision of 2026-12-06; once prompt and skill names are unique per account, issue #227, the case cannot occur); unknown names and numbers are refused before anything is written.
 
 ### MA-DECL-08 — Apply a folder in dependency order
 
@@ -510,7 +519,7 @@ check in the runner.
 
 ### MA-DECL-25 — Refuse references to archived resources
 
-- **Objective:** Every agent write that references an archived `Model` or `McpServer` fails, also for a reference already held (today the held pin is kept, `runtime/internal/controlplane/agents/pins.go`).
+- **Objective:** Every agent write that references an archived `Model` or `McpServer` fails, also for a reference already held (today the held pin is kept, `runtime/controlplane/agents/pins.go`).
 - **Dependencies:** MA-DECL-01. Decided: publishing (an `AgentRelease`) from such a draft is refused; cloning is allowed, and the clone must name the archived references.
 - **First failing test:** an integration test: saving a draft that already pins an archived server is refused.
 - **Acceptance:** the error names the resource on CLI, MCP and UI, each tested; running rollouts are unaffected (tested); publishing from a draft with an archived reference is refused (tested); cloning such a draft is allowed and the clone names the archived references (tested); the sentence "A pin that already exists stays" in `agents-slice.md` is corrected.
@@ -572,6 +581,7 @@ check in the runner.
 - **First failing test:** `TestCLIAndMCPNameAgentRelease`, plus a UI test against the real stack.
 - **Acceptance:** no old name remains in the API, MCP, CLI or UI (no aliases); the glossary is updated.
 - **Status 2026-11-26:** phase A done (proto, REST, CLI, MCP, platform capabilities, console, SDK, docs); phase B, the web UI in `ui/` with its test against the real stack, is open. Decided: the merged message keeps `id`, drops `release_id` and `schema_version`; `Deployment.release_id` and `Promotion.release_id` are that `id`. Stored columns, audit actions, event names and payloads (their `releaseId` is the internal row id), permission scopes, capability ids, the compiled artifact and the fleet and runtime protocols are unchanged. The capabilities `platform.agents.get`, `platform.agents.versions.list` and `platform.agents.publish` are version 2. Accepted consequence: a stored plan that produces or binds an old output name (`currentVersionId`, `versions`, `releaseId`) ends in the existing refusal ("has no field" or `binding_unresolved`). Follow-up 2026-11-27: the web UI in `ui/` is done (its live specs against the real stack have not run yet); `apps/console` still names its DTO and JSON `Versions`/`VersionDTO` (follow-up).
+- **Correction 2026-12-06 (issue check, by reading code):** MA-DECL-33 is not fully done. `apps/console/control.go` still has `VersionDTO` and `Versions` (lines 141, 160, 370), and the MCP hosted names `list-agent-versions` and `create-agent-version` remain in `runtime/internal/capabilities/platform/catalog.go` (lines 75, 187), which the acceptance "no old name remains in the API, MCP, CLI or UI" does not allow. No code was changed for this note.
 
 ### MA-DECL-34 — Store who, when and through which surface a resource was written
 
@@ -657,7 +667,7 @@ WebRTC claims complete from mocks; label evidence lane and version.
 
 ## Status update 2026-11-22: MA-AGENT-01 and MA-API-01 in the deterministic lane
 
-Scenario B runs end to end in `runtime/internal/controlplane/e2e/authoring_scenario_test.go` (proofs I14, I15 in
+Scenario B runs end to end in `runtime/controlplane/internal/e2e/authoring_scenario_test.go` (proofs I14, I15 in
 [ROBOTELOS-AGENT-PROGRESS.md](ROBOTELOS-AGENT-PROGRESS.md)): the data plane, the Control API, the engine's delegation and a scripted
 model only. **Not met as written:** MA-AGENT-01 says the same accepted Goal/run resumes after the input. The engine ends the run
 that asks a planning question and starts a new run on the answer; the goal exists once a plan is accepted. The test asserts one
@@ -668,7 +678,7 @@ DESIGN-EARLY-GOAL.md (removed 2026-11-27). **Not run:** a real model (Azure/Olla
 
 ## Status update 2026-11-25: what changed since the update above
 
-- **The criterion "the same accepted Goal resumes" is met on the open-slot path.** The task contract was built (ledger section 4b, slice 1, steps A to E), open slots are always on (owner decision of 2026-11-24), and `TestScenarioBTheSameGoalSurvivesTheQuestionAndTheAnswerOnTheOpenSlotPath` in `runtime/internal/controlplane/e2e/authoring_scenario_test.go` asserts it (ledger row E14). The "not met as written" of the update of 2026-11-22 is history.
+- **The criterion "the same accepted Goal resumes" is met on the open-slot path.** The task contract was built (ledger section 4b, slice 1, steps A to E), open slots are always on (owner decision of 2026-11-24), and `TestScenarioBTheSameGoalSurvivesTheQuestionAndTheAnswerOnTheOpenSlotPath` in `runtime/controlplane/internal/e2e/authoring_scenario_test.go` asserts it (ledger row E14). The "not met as written" of the update of 2026-11-22 is history.
 - **Still not run:** a real model on Scenario B, and Scenario B over WebRTC voice.
 - **MA-REACT-02 is withdrawn, MA-REACT-01 moved, MA-CAP-01 retargeted, MA-PARITY-01 added** (see the table at the top and the notes on the stories).
 - **Completion policy, added:** no natural-language text in code, in any language (owner decision of 2026-11-25); answers, progress and narration stay model-written.

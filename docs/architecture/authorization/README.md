@@ -43,13 +43,13 @@ Code paths below are repository-relative. "Unverified" means not read or not run
 
 | Caller | Credential | Evidence |
 |---|---|---|
-| Browser user | OIDC login, server-side session | `runtime/internal/web/auth/oidc.go` |
-| API client with an IdP token | Bearer token verified against the provider | `runtime/internal/controlplane/bearerauth/bearerauth.go` |
-| API client with a Control API token | Signed by the control plane; lifetime 5 minutes, a verifier accepts up to 10 plus 5 s leeway; carries account, role, scopes | `runtime/internal/controlplane/apiaccess/apiaccess.go:36-42` |
-| Conversation client | Conversation token for the gateway, 5 minutes | `runtime/internal/controlplane/conversationaccess/issuer.go:23` |
+| Browser user | OIDC login, server-side session | `runtime/controlplane/internal/web/auth/oidc.go` |
+| API client with an IdP token | Bearer token verified against the provider | `runtime/controlplane/bearerauth/bearerauth.go` |
+| API client with a Control API token | Signed by the control plane; lifetime 5 minutes, a verifier accepts up to 10 plus 5 s leeway; carries account, role, scopes | `runtime/controlplane/internal/apiaccess/apiaccess.go:36-42` |
+| Conversation client | Conversation token for the gateway, 5 minutes | `runtime/controlplane/internal/conversationaccess/issuer.go:23` |
 | Engine calling the Control API for a person | Signed delegation assertion per attempt (account, subject, run, operation, scopes, command id), at most 2 minutes | `runtime/internal/domain/delegation/delegation.go:41,62-66`; [ADR 0029](../../adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) |
-| Fleet agent | mTLS, client certificate required | `runtime/internal/controlplane/server/fleets.go:126-145` |
-| Person entering a secret | One-time link; only its hash is stored | `runtime/internal/controlplane/secretintake/secretintake.go:119-126,210-228` |
+| Fleet agent | mTLS, client certificate required | `runtime/controlplane/internal/server/fleets.go:126-145` |
+| Person entering a secret | One-time link; only its hash is stored | `runtime/controlplane/internal/secretintake/secretintake.go:119-126,210-228` |
 | Voice worker | HS256 grant, 2 minutes by default, single use through a replay store that is process-local by default. No non-test importer of the package was found: built, not wired | `voice/agent/grant/grant.go:97-165` |
 | Service account, API key | None found. ADR 0007 decision 7 (Proposed) says Robotelos would issue them | |
 
@@ -59,20 +59,20 @@ The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentit
 
 | Layer | What it does | Evidence |
 |---|---|---|
-| Role table | `core.InTx` sets account and user for row level security and calls `Require` in the same transaction; `role_permissions` maps role to permission | `runtime/internal/controlplane/core/core.go:152-228`; `db/control/migrations/20261115110000_account_invitations.sql:4-11` |
+| Role table | `core.InTx` sets account and user for row level security and calls `Require` in the same transaction; `role_permissions` maps role to permission | `runtime/controlplane/core/core.go:152-228`; `db/control/migrations/20261115110000_account_invitations.sql:4-11` |
 | SQL backstop | `robotelos_has_permission` in write policies | `db/control/migrations/20261118320000_models.sql:33-41` |
 | Scope of permissions | Account-wide. The one narrower rule found is `personal` resources with an owner | `db/control/migrations/20261118340000_prompts.sql:8-11` |
 | Token scopes | `apiaccess.Enforce` checks scopes and account only for callers whose membership is a token claim. By design: browser and IdP callers are checked in services and `platformadmin` | `apiaccess/apiaccess.go:245-262` |
 | Claimed role | With a claimed role no membership is looked up, so a role change lags by the token lifetime. By design (ADR 0029 decision 9) | `core/core.go:197-207` |
 | Row level security | `account_isolation`; several control tables `FORCE`; execution tables not forced; `robotelos_worker` has `BYPASSRLS`; `robotelos_control` has `USING (true)` on listed tables | [rls-multitenancy.md](../rls-multitenancy.md); `db/migrations/20261113120200_roles_and_rls.sql:17-20`; `db/control/migrations/20261117100001_control_plane_resources.sql:853-861` |
-| Platform admin | `SECURITY DEFINER` functions, EXECUTE granted to `robotelos_control` only; the admin set is checked in Go | `db/control/migrations/20261124110000_platform_accounts.sql:8-54`; `runtime/internal/controlplane/platformadmin/platformadmin.go:21-33` |
+| Platform admin | `SECURITY DEFINER` functions, EXECUTE granted to `robotelos_control` only; the admin set is checked in Go | `db/control/migrations/20261124110000_platform_accounts.sql:8-54`; `runtime/controlplane/internal/platformadmin/platformadmin.go:21-33` |
 | Gateway | Only a joined participant sends (an invitee may only answer the invitation) or reads; unknown otherwise; removal ends subscriptions; a session ends at token expiry plus a grace | `protocol/server/commands.go:155-160`, `session.go:160-166`, `feed.go:245-247`, `expiry.go:15-34` |
 | Approvals | Responders fixed when raised; the answer must match the request digest, version and expiry | `protocol/server/approvals.go:25-50,166-192` |
 | Engine obligations | Responder, version and expiry checked; no membership re-check (the data plane has no membership tables, ADR 0013) | `runtime/dataplane/engine/obligation.go:108-123` |
 | Capability policy | `taskplanner.Policy.Authorize(account, key)`, asked at plan admission, replan admission and catalog filtering. The only product implementation allows everything | `runtime/dataplane/planning/taskplanner/plan.go:95-97,158-180`; `runtime/dataplane/engine/planning.go:109,137,170-188`, `replan.go:350`; `runtime/dataplane/engine_role.go:199-207` |
 | Dispatch | A fenced transaction moves the Operation to `DISPATCHING`; no policy is asked there | `runtime/dataplane/engine/engine.go:771-795` |
 | Agent authoring | Delegated call; the Control API checks membership live; a refusal on a retry is `UNKNOWN` | `runtime/dataplane/capabilities/agentauthoring/provider.go:143-160,230-250` |
-| MCP outbound (control plane) | The account's binding credential, opened per call; egress guard; a tool not marked read-only needs `confirm` in a test call | `runtime/internal/controlplane/mcpservers/bindings.go:378-396`, `mcpservers.go:732,866-868`; `runtime/internal/mcpclient/guard.go:86-141` |
+| MCP outbound (control plane) | The account's binding credential, opened per call; egress guard; a tool not marked read-only needs `confirm` in a test call | `runtime/controlplane/internal/mcpservers/bindings.go:378-396`, `mcpservers.go:732,866-868`; `runtime/controlplane/mcpclient/guard.go:86-141` |
 | MCP inbound | Scopes `mcp:read`, `mcp:write` decide which tools a client may call; the Control API still decides what the person may do | `runtime/internal/mcpapi/mcpapi.go:328-353` |
 | Model credential | Read from the environment | `runtime/dataplane/models/config.go` (Azure block, about line 115). Other run-time handling unverified |
 | Control audit | `audit_events` table in the control database | `db/control/migrations/20261117100001_control_plane_resources.sql:805` |
@@ -105,7 +105,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentit
 | G13 | No service-account principal; no artifact, memory or knowledge resources (no such table in `db/`) | Confirmed | Requirements only (section 7) |
 | G14 | ADR 0018 decision 18 names one `Authorizer` interface (the place an external policy engine would plug in); no such Go type exists | Confirmed (`git grep`) | The seam is a decision, not code; `core.Require` does the job today |
 | G15 | [hybrid-control-plane-prd.md](../hybrid-control-plane-prd.md) section 15 (line 319) says "RBAC/ABAC"; Accepted ADR 0018 decision 18 says no attribute-based engine now | Document conflict | The PRD line needs amending |
-| G16 | No access path for a party of a tenant's agent. The Control API issues a conversation token only to a member of the account (`runtime/internal/controlplane/conversationaccess/issuer.go:85-87`). Row level security separates accounts only; participants are separated in the protocol layer ([rls-multitenancy.md](../rls-multitenancy.md)) | Confirmed by the code and document read | The product requirement of 2026-11-30 (ADR 0035) is not met. Conflicts below |
+| G16 | No access path for a party of a tenant's agent. The Control API issues a conversation token only to a member of the account (`runtime/controlplane/internal/conversationaccess/issuer.go:85-87`). Row level security separates accounts only; participants are separated in the protocol layer ([rls-multitenancy.md](../rls-multitenancy.md)) | Confirmed by the code and document read | The product requirement of 2026-11-30 (ADR 0035) is not met. Conflicts below |
 
 **G16 against existing texts.** The [PRD](../../PRD.md) (section 2) has the persona "Customer or represented party". Two texts assume
 membership: [ADR 0023](../../adr/0023-agent-visibility-addressing-and-tenant-isolation.md) decision 5 (Accepted: a team agent "is
@@ -230,7 +230,7 @@ effective = release capability list        (frozen with the planning Operation; 
 Anything not in all four is refused. A model, a tool result, a document or a message adds nothing to any of the four.
 
 A separate invoke right is decided (2026-11-30). The name `agents.invoke` is proposed (it follows the permission names in
-`runtime/internal/controlplane/core/core.go`). The code has no such permission and no per-user check for a tool call in a run.
+`runtime/controlplane/core/core.go`). The code has no such permission and no per-user check for a tool call in a run.
 [model.fga](model.fga) **proposes** that a tool call needs the invoking user's invoke right on the agent of the release
 (`release_capability`, `can_invoke from agent`) and in the account of the MCP server (`mcp_server`, `can_run`). Managing MCP
 servers stays with authors (`mcp.manage`). Who holds the invoke right by default is open: the model gives it to all five roles,
