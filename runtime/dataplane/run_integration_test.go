@@ -45,7 +45,7 @@ func gatewayEnv(t *testing.T, roles, httpAddr string) map[string]string {
 		t.Fatal(err)
 	}
 	return map[string]string{
-		"ROBOTELOS_DATAPLANE_ROLES":           roles,
+		"ROBOTELOS_DATAPLANE_ROLES":             roles,
 		"ROBOTELOS_GATEWAY_DATABASE_URL":        sd.App,
 		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
 		"ROBOTELOS_GATEWAY_TOKENS_FILE":         tokens,

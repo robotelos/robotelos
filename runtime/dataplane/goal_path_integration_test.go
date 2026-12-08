@@ -163,7 +163,7 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 	}
 	addr := freeAddr(t)
 	env := map[string]string{
-		"ROBOTELOS_DATAPLANE_ROLES":           "gateway,engine",
+		"ROBOTELOS_DATAPLANE_ROLES":             "gateway,engine",
 		"ROBOTELOS_GATEWAY_DATABASE_URL":        sd.App,
 		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": sd.Worker,
 		"ROBOTELOS_GATEWAY_TOKENS_FILE":         tokens,
@@ -171,12 +171,12 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 		"ROBOTELOS_GATEWAY_GRPC_ADDR":           "off",
 		"ROBOTELOS_GATEWAY_MAX_CONNS":           "10",
 		"ROBOTELOS_GATEWAY_INSPECT":             "true", // the end-to-end suite counts what the conversation set in motion
-		"ROBOTELOS_ENGINE_DATABASE_URL":       sd.Engine,
-		"ROBOTELOS_ENGINE_APP_DATABASE_URL":   sd.App,
-		"ROBOTELOS_ENGINE_ZONE":               "Europe/Berlin",
-		"ROBOTELOS_ENGINE_POLL":               "25ms",
-		"ROBOTELOS_ENGINE_TEST_CAPABILITIES":  "true", // test.hold: something that takes time and can be stopped
-		"ROBOTELOS_ENGINE_RESTAURANT_URL":     providerHTTP.URL,
+		"ROBOTELOS_ENGINE_DATABASE_URL":         sd.Engine,
+		"ROBOTELOS_ENGINE_APP_DATABASE_URL":     sd.App,
+		"ROBOTELOS_ENGINE_ZONE":                 "Europe/Berlin",
+		"ROBOTELOS_ENGINE_POLL":                 "25ms",
+		"ROBOTELOS_ENGINE_TEST_CAPABILITIES":    "true", // test.hold: something that takes time and can be stopped
+		"ROBOTELOS_ENGINE_RESTAURANT_URL":       providerHTTP.URL,
 	}
 	maps.Copy(env, modelEnv)
 	stop := start(t, env)

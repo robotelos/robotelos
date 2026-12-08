@@ -54,7 +54,7 @@ func TestBuildChecksTheGatewayConfigurationAtStartup(t *testing.T) {
 func TestBuildLoadsTheGatewayFileBeforeStartingRoles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
 	e := map[string]string{
-		"ROBOTELOS_DATAPLANE_ROLES":           "dispatch,gateway",
+		"ROBOTELOS_DATAPLANE_ROLES":             "dispatch,gateway",
 		"ROBOTELOS_GATEWAY_CONFIG_FILE":         path,
 		"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
 		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
@@ -76,13 +76,13 @@ func TestBuildLoadsTheGatewayFileBeforeStartingRoles(t *testing.T) {
 
 func TestBuildMakesTheRolesThatWereAskedFor(t *testing.T) {
 	e := map[string]string{
-		"ROBOTELOS_DATAPLANE_ROLES":           "gateway,dispatch",
+		"ROBOTELOS_DATAPLANE_ROLES":             "gateway,dispatch",
 		"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
 		"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
 		"ROBOTELOS_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
-		"ROBOTELOS_MODELS_OLLAMA_URL":         "http://127.0.0.1:11434",
-		"ROBOTELOS_MODELS_INTERPRETER":        "qwen3:8b",
-		"ROBOTELOS_MODELS_NARRATOR":           "qwen3:8b",
+		"ROBOTELOS_MODELS_OLLAMA_URL":           "http://127.0.0.1:11434",
+		"ROBOTELOS_MODELS_INTERPRETER":          "qwen3:8b",
+		"ROBOTELOS_MODELS_NARRATOR":             "qwen3:8b",
 	}
 	rs, err := build(env(e), quiet())
 	if err != nil || strings.Join(names(rs), ",") != "gateway,dispatch" {
