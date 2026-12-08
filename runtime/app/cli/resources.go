@@ -242,9 +242,16 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 	if err != nil {
 		return nil, err
 	}
+	parsed := spec
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		var agentID, outcome string
 		var draft *controlplanev1.AgentDraft
+		// The parsed spec keeps the names, so the applier gives the same result when it runs again.
+		spec := proto.Clone(parsed).(*controlplanev1.AgentSpec)
+		notes, err := resolveAgentNames(ctx, c, acct, spec)
+		if err != nil {
+			return applyResult{}, err
+		}
 		if err := resolveServerPins(ctx, c, acct, spec); err != nil {
 			return applyResult{}, err
 		}
@@ -295,7 +302,7 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 			return applyResult{}, err
 		}
 		return applyResult{
-			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()),
+			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()) + strings.Join(notes, ""),
 			message: &controlplanev1.CreateAgentResponse{Agent: &controlplanev1.Agent{Id: agentID, Name: af.Metadata.Name}, Draft: draft},
 		}, nil
 	}, nil

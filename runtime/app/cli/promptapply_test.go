@@ -148,6 +148,7 @@ func (s *storePrompts) CreatePrompt(_ context.Context, r *controlplanev1.CreateP
 		p.Scope = "team"
 	}
 	p.Version, p.VersionCount, p.UpdatedAt = 1, 1, s.tick()
+	p.VersionId = "pv-" + p.Id
 	s.prompts = append(s.prompts, p)
 	return &controlplanev1.SavedPrompt{Prompt: proto.Clone(p).(*controlplanev1.Prompt), Warnings: s.warnings}, nil
 }
@@ -180,6 +181,7 @@ func (s *storePrompts) UpdatePrompt(_ context.Context, r *controlplanev1.UpdateP
 			return nil, with.Err()
 		}
 		next := promptFromSpec(p.GetId(), r.GetSpec())
+		next.VersionId = p.GetVersionId()
 		if next.GetPromptType() == "" {
 			next.PromptType = p.GetPromptType()
 		}
