@@ -407,23 +407,24 @@ coverage:
 
 # CI runs the same tests as `coverage` in COVERAGE_SHARDS parallel jobs (ci.yml, coverage-tests) and checks the
 # floors once on the merged result (coverage-gate). coverage-tests runs the packages of shard COVERAGE_SHARD
-# (scripts/coverage-shard.sh; the packages of COVERAGE_ALONE get a shard each) and writes binary coverage data to
-# $(COVERAGE_DIR). The binaries are built with -coverpkg=./..., so each one carries the metadata of every package
-# and a package without tests still shows as uncovered after the merge, as in `coverage`.
+# (scripts/coverage-shard.sh; the packages of COVERAGE_ALONE get a shard each) and writes its profile to
+# $(COVERAGE_DIR)/cover.out. A package without tests is listed in one shard, and go test writes its blocks with a
+# zero count there, so it still shows as uncovered after the merge, as in `coverage`.
 COVERAGE_SHARDS ?= 5
 COVERAGE_SHARD ?= 1
 COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/scenarios
 COVERAGE_DIR ?= covdata
 coverage-tests:
-	rm -rf $(COVERAGE_DIR) && mkdir -p $(COVERAGE_DIR)
+	mkdir -p "$(COVERAGE_DIR)"
 	pkgs="$$($(GO) list -tags=integration,devtools ./... | bash scripts/coverage-shard.sh $(COVERAGE_SHARD) $(COVERAGE_SHARDS) $(COVERAGE_ALONE))"; \
 	test -n "$$pkgs" || { echo "coverage shard $(COVERAGE_SHARD) of $(COVERAGE_SHARDS) has no packages"; exit 1; }; \
-	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -cover -covermode=atomic -coverpkg=./... $$pkgs -args -test.gocoverdir="$(abspath $(COVERAGE_DIR))"
+	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile="$(COVERAGE_DIR)/cover.out" $$pkgs
 
-# Merges the coverage data of every directory matching $(COVERAGE_DIR)* into cover.out, runs the tests that
-# `coverage` runs without the integration tag, and checks the floors.
+# Merges the profiles of every directory matching $(COVERAGE_DIR)* into cover.out (scripts/covermerge adds the
+# counts of a block that several shards measured), runs the tests that `coverage` runs without the integration
+# tag, and checks the floors.
 coverage-gate:
-	$(GO) tool covdata textfmt -i="$$(ls -d $(COVERAGE_DIR)* | paste -sd, -)" -o cover.out
+	$(GO) run ./scripts/covermerge -o cover.out $(COVERAGE_DIR)*/cover.out
 	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
