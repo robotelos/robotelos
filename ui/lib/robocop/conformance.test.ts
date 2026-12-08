@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { proxyMcopRequest } from "../mcop-proxy";
+import { proxyRoboCoPRequest } from "../robocop-proxy";
 import { buildTree, commandOf } from "./a2ui";
-import { CommandRefused, McopClient } from "./client";
+import { CommandRefused, RoboCoPClient } from "./client";
 
 // The TypeScript client against the real gateway (the data plane in its gateway role, with the mock agent), through the real
-// /mcop proxy. The gateway takes the tokens of the control plane: HS256 with the secret of a file, an issuer and an audience.
+// /robocop proxy. The gateway takes the tokens of the control plane: HS256 with the secret of a file, an issuer and an audience.
 // This is the contract test of the client: initialize, create, follow, send, a choice, a stale answer.
 //
 // It used to build and start protocol/cmd/robotelos-protocol-server, an in-memory server that is no longer in the repository.
@@ -38,8 +38,8 @@ let proxyFetch: typeof fetch;
 beforeAll(() => {
   if (!haveGateway) return;
   secret = readFileSync(secretFile!, "utf8").trim(); // the control plane and the gateway trim the file too
-  // The client is given the proxy as its network: what it asks for goes through proxyMcopRequest to the gateway.
-  proxyFetch = ((input: RequestInfo | URL, init?: RequestInit) => proxyMcopRequest(new Request(new URL(String(input), "http://ui.test"), init), fetch, { ROBOTELOS_PROTOCOL_URL: `http://127.0.0.1:${port}` })) as typeof fetch;
+  // The client is given the proxy as its network: what it asks for goes through proxyRoboCoPRequest to the gateway.
+  proxyFetch = ((input: RequestInfo | URL, init?: RequestInit) => proxyRoboCoPRequest(new Request(new URL(String(input), "http://ui.test"), init), fetch, { ROBOTELOS_PROTOCOL_URL: `http://127.0.0.1:${port}` })) as typeof fetch;
 });
 
 const until = async (what: string, ok: () => boolean, ms = 10_000) => {
@@ -50,11 +50,11 @@ const until = async (what: string, ok: () => boolean, ms = 10_000) => {
   }
 };
 
-describe.skipIf(!haveGateway)(`McopClient against the gateway${haveGateway ? "" : " (skipped: needs the gateway of scripts/ui-e2e.ps1, run it with ROBOTELOS_E2E_CONFORMANCE=1)"}`, () => {
-  const clients: McopClient[] = [];
+describe.skipIf(!haveGateway)(`RoboCoPClient against the gateway${haveGateway ? "" : " (skipped: needs the gateway of scripts/ui-e2e.ps1, run it with ROBOTELOS_E2E_CONFORMANCE=1)"}`, () => {
+  const clients: RoboCoPClient[] = [];
   afterAll(() => clients.forEach((c) => c.close()));
   const connect = async (sub: string, caps = { ui: { surfaces: [{ format: "a2ui", versions: ["1.0"] }] } }) => {
-    const c = new McopClient({ token: async () => token(sub), fetch: proxyFetch, capabilities: caps, name: "conformance" });
+    const c = new RoboCoPClient({ token: async () => token(sub), fetch: proxyFetch, capabilities: caps, name: "conformance" });
     clients.push(c);
     await c.start();
     return c;
@@ -67,7 +67,7 @@ describe.skipIf(!haveGateway)(`McopClient against the gateway${haveGateway ? "" 
   });
 
   it("is refused with a token that is not the control plane's", async () => {
-    const c = new McopClient({ token: async () => "demo-alice", fetch: proxyFetch });
+    const c = new RoboCoPClient({ token: async () => "demo-alice", fetch: proxyFetch });
     await expect(c.start()).rejects.toThrow(/401/);
   });
 

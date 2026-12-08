@@ -45,6 +45,8 @@ type platformClients struct {
 	MockUsers     controlplanev1.MockUsersClient
 	Channels      controlplanev1.ChannelsClient
 	Voices        controlplanev1.VoiceCatalogClient
+	// Secrets revokes secret versions and reads their state; it never carries a value.
+	Secrets controlplanev1.SecretsClient
 	// Intake writes credential values to the accounts server's intake over HTTP; the Control API never takes one.
 	Intake *intakeClient
 	Getenv func(string) string
@@ -269,7 +271,7 @@ func runPlatformCommand(ctx context.Context, invoke platformInvocation, stdout i
 		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
 		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn),
 		Fleets: controlplanev1.NewFleetsClient(conn), FleetEvents: controlplanev1.NewFleetEventsClient(conn), AccountFleets: controlplanev1.NewAccountFleetsClient(conn),
-		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
 	}
 	if err := invoke(ctx, clients, stdout); err != nil {
 		return apiError(err)
@@ -309,19 +311,28 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 	if uuidPattern.MatchString(ref) {
 		return ref, nil
 	}
+	a, err := agentByName(ctx, c, account, ref)
+	if err != nil {
+		return "", err
+	}
+	return a.GetId(), nil
+}
+
+// agentByName returns the agent of that exact name.
+func agentByName(ctx context.Context, c platformClients, account, ref string) (*controlplanev1.Agent, error) {
 	agentsOf, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Agent], error) {
 		page, err := c.Agents.ListAgents(ctx, &controlplanev1.ListAgentsRequest{AccountId: account, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Agent]{page.GetAgents(), page.GetNextPageToken(), page.GetTotalSize()}, err
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, a := range agentsOf {
 		if a.GetName() == ref {
-			return a.GetId(), nil
+			return a, nil
 		}
 	}
-	return "", fmt.Errorf("agent %q %w", ref, errAgentNotFound)
+	return nil, fmt.Errorf("agent %q %w", ref, errAgentNotFound)
 }
 
 func versionArg(s string) (int32, error) {
