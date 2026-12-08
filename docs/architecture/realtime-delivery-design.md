@@ -558,6 +558,26 @@ that already reached the protocol engine can still commit, including after
 the relay times out while waiting for a receipt. A retry of the
 same command ID and payload recovers the original receipt from the journal.
 
+### PostgreSQL ephemeral producer limits (issue #151, R5)
+
+A PostgreSQL ephemeral bus admits up to 1,024 frames and 4 MiB of payload
+and channel bytes per producer process. The charge includes the active SQL
+batch. The sender writes at most 128 notifications per statement in
+admission order. When the budget fills, the arriving frame is dropped.
+Overflow increments a counter without producing a warning per frame.
+A failed SQL batch is dropped because ephemeral delivery is best effort.
+Shutdown closes admission and gives remaining queued frames one shared
+two-second drain deadline.
+
+Use `robotelos.ephemeral.bus.frames` and `robotelos.ephemeral.bus.bytes` to
+observe retained work, including the active batch. The counter
+`robotelos.ephemeral.bus.dropped` reports overflow, payload limits, SQL
+failure, and attempted or outstanding delivery during shutdown. The byte
+limit covers admitted payload and channel strings. Field sizes are checked
+before JSON serialization, and each bounded SQL batch has additional
+array encoding and driver allocation overhead. The shared process budget
+does not divide capacity among producers.
+
 
 ### Live delivery after a feed observes removal (issue #151, R2)
 

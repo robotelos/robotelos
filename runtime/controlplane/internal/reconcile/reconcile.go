@@ -326,6 +326,18 @@ func (w *Worker) fleetsFor(ctx context.Context, tx pgx.Tx, e outboxEvent) ([]str
 			return nil, nil
 		}
 		return queryIDs(ctx, tx, `SELECT f.id::text FROM fleet_account_grants g JOIN fleets f ON f.id = g.fleet_id WHERE g.account_id = $1 AND f.status = 'active'`, *e.accountID)
+	case "secret.revoked":
+		// A revocation reaches the active fleets that hold a grant record of the version and are still granted the
+		// account (plan-secrets-3b.md D4); a fleet that never received the version has nothing to stop opening. The id
+		// is compared as text, so a malformed payload finds no fleet instead of failing the event.
+		version, _ := e.payload["versionId"].(string)
+		if e.accountID == nil || version == "" {
+			return nil, nil
+		}
+		return queryIDs(ctx, tx, `SELECT DISTINCT f.id::text FROM secret_versions v
+			JOIN fleets f ON f.id = v.fleet_id
+			JOIN fleet_account_grants g ON g.fleet_id = v.fleet_id AND g.account_id = v.account_id
+			WHERE v.account_id = $1 AND v.version_id::text = lower($2) AND f.status = 'active'`, *e.accountID, version)
 	case "pool.changed", "fleet.changed":
 		if id, _ := e.payload["fleetId"].(string); id != "" {
 			return []string{id}, nil
