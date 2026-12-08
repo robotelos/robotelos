@@ -40,7 +40,7 @@ func (li *listener) enqueue(body []byte) bool {
 			for {
 				select {
 				case b := <-li.out:
-					_ = li.se.send(protocol.Push{Push: protocol.PushEphemeral, Body: b})
+					_ = li.se.sendContext(li.ctx, protocol.Push{Push: protocol.PushEphemeral, Body: b}, false)
 				case <-li.ctx.Done():
 					return
 				}
