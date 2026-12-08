@@ -24,12 +24,13 @@ import (
 //     When the queue overflows, or an event is missing, it goes back to pull mode from the last
 //     sequence it sent. It is never disconnected for it.
 type subscription struct {
-	se          *session
-	convID      string
-	participant string
-	f           *feed // nil when no feed could be had: the subscription then only pulls
-	sendCtx     context.Context
-	cancelSend  context.CancelFunc
+	se            *session
+	convID        string
+	participant   string
+	f             *feed // nil when no feed could be had: the subscription then only pulls
+	sendCtx       context.Context
+	resnapshotted bool // guarded by mu
+	cancelSend    context.CancelFunc
 
 	// Owned by the sending goroutine.
 	sent         uint64 // the sequence of the last event handed to the connection
@@ -341,11 +342,19 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 			return false
 		}
 		if removed {
+			sub.resnapshot(ctx)
 			return false
 		}
 		sent := frames
 		frames, size = nil, 0
-		if sub.isRemoved() || se.sendContext(sub.sendCtx, protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
+		if se.sendContext(sub.sendCtx, protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+			if sub.isRemoved() { // the removal canceled the blocked write: still tell the client to start over
+				sub.resnapshot(ctx)
+			}
 			return false
 		}
 		if len(sent) > 0 {
@@ -381,7 +390,16 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 }
 
 // resnapshot tells the client that it must start over: its participant is no longer a member.
+// resnapshot tells the client once that its subscription ended by removal. Both the sender that
+// notices the removal and the pull loop that sees a canceled write call it, so it is sent only once.
 func (sub *subscription) resnapshot(ctx context.Context) {
+	sub.mu.Lock()
+	already := sub.resnapshotted
+	sub.resnapshotted = true
+	sub.mu.Unlock()
+	if already {
+		return
+	}
 	se := sub.se
 	se.s.metrics.Count(ctx, se.s.metrics.Resnapshots, 1, attr(telemetry.KeyReason, "removed"))
 	body, _ := json.Marshal(struct {
