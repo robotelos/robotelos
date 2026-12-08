@@ -7,7 +7,7 @@
 The migration commit is `4b07e82e`, based on main at `1c309bce`. The dedicated
 worktree is `.worktrees/cli-deployment`. Inspect the working tree with
 `git status` before editing. The migration commit excludes local changes in
-`ui/next-env.d.ts` and `runtime/internal/controlplane/e2e/api_load_test.go`.
+`ui/next-env.d.ts` and `runtime/controlplane/internal/e2e/api_load_test.go`.
 Main subsequently gained the same engine integration `TestMain` fixture in
 `dea6fbb4`.
 
@@ -17,8 +17,8 @@ Read [the migration record](monorepo-migration.md),
 package ownership or deployment wiring.
 
 Main at `828f8719` is merged into the migration. Its additions live at the
-migration's paths: the diagnostics listeners in `runtime/app/controlplane` (through
-`runtime/internal/controlplane/server`) and `operator/app/fleetagent`, and the
+migration's paths: the diagnostics listeners in `runtime/controlplane/app` (through
+`runtime/controlplane/internal/server`) and `operator/app/fleetagent`, and the
 persona matrix and `--user-temperature` on the Cobra commands of
 `runtime/app/cli`. The verification below predates that merge.
 
@@ -65,7 +65,7 @@ socket was unavailable. Confirm those tests execute when rerunning.
   `go test -tags integration -count=1 -v ./voice/agent ./voice/datalane`.
   Check the verbose output for skipped LiveKit tests.
 - The promotion test can be isolated with
-  `go test -tags integration -count=1 -run TestOnlyTheStatesOfAPromotionThatAreWrittenAreAllowedAndTheFleetClassAgreesWithTheDatabase ./runtime/internal/controlplane/deploy`.
+  `go test -tags integration -count=1 -run TestOnlyTheStatesOfAPromotionThatAreWrittenAreAllowedAndTheFleetClassAgreesWithTheDatabase ./runtime/controlplane/deploy`.
   Use a disposable PostgreSQL server if supplying `ROBOTELOS_TEST_DATABASE_URL`.
 - REUSE reported four pre-existing metadata issues in the pre-commit hook,
   two Helm helper templates, and `operator/.gitignore`. The Hugo module files

@@ -76,7 +76,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 
 | Command | What it is |
 |---|---|
-| `cmd/robotelos-control-plane` | Control plane server. Roles in `ROBOTELOS_CONTROLPLANE_ROLES`: `accounts`, `executions`, `reconciler`, `fleets` (`runtime/internal/controlplane/server/roles.go`). |
+| `cmd/robotelos-control-plane` | Control plane server. Roles in `ROBOTELOS_CONTROLPLANE_ROLES`: `accounts`, `executions`, `reconciler`, `fleets` (`runtime/controlplane/internal/server/roles.go`). |
 | `cmd/robotelos-data-plane` | Data plane server. Roles in `ROBOTELOS_DATAPLANE_ROLES`: `gateway`, `engine`, `dispatch`; an empty value means `dispatch` (`runtime/dataplane/roles.go`). |
 | `cmd/robotelos` | The command line tool (resources, database migrations, local dev stack, test runs). |
 | `cmd/robotelos-mcp-server` | Serves the Control API to MCP clients over streamable HTTP; forwards the caller's token to the gRPC API. |
@@ -120,7 +120,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `inspect` | Read-only counts of what a conversation set in motion, for tests and operators. |
 | `credentialseal` | AES-256-GCM sealing of tenant credentials with a key from a file (development key provider of ADR 0005). |
 
-### 4.4 Control plane (`runtime/internal/controlplane/...`)
+### 4.4 Control plane (`runtime/controlplane/...`)
 
 | Group | Packages |
 |---|---|

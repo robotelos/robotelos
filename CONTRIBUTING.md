@@ -58,6 +58,16 @@ make hooks            # or: sh scripts/install-hooks.sh
 
 Robotelos is licensed under Apache-2.0. By submitting a contribution, you agree that it is licensed under the same terms. Do not copy code from other projects unless its license allows it, and say where it came from.
 
+### Developer Certificate of Origin (DCO)
+
+Every commit must be signed off. A sign-off certifies that you wrote the change or otherwise have the right to submit it under the project's license, as stated in the [Developer Certificate of Origin 1.1](https://developercertificate.org/). Add it with `git commit -s`, which appends a line with the name and email of your git configuration:
+
+```text
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+Use your real name. If you forgot the sign-off, add it to every commit of the branch with `git rebase --signoff origin/main` and push again. Pull requests whose commits lack a sign-off are not merged.
+
 ## Conduct
 
 Everyone in project spaces follows the [Code of Conduct](CODE_OF_CONDUCT.md).

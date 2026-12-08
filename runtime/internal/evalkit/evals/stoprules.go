@@ -22,6 +22,8 @@ const (
 	StopAgentRepeats StopReason = "agent_repeats"
 	StopUserRepeats  StopReason = "user_repeats"
 	StopUserBudget   StopReason = "user_budget"
+	// StopGoalReached ends a spec with end on_goal: its goal held and the agent answered again.
+	StopGoalReached StopReason = "goal_reached"
 )
 
 // ErrUserBudget is what a SimulatedUser returns when its budget for the trial is used up: the run

@@ -50,7 +50,7 @@ public contracts for the extraction.
 | Outbound writing, backpressure and ordering barriers | `session.send`, `subscription.sendBatch`, the SSE queue and binding-level write serialization | Internal delivery writer. Bindings continue to own framing, socket deadlines and the separate SSE RPC response path. |
 | Subscription generation, shared feed and recovery | `protocol/server/subscription.go`, `feed.go`, and the replay and resume paths | Internal delivery lifecycle, fan-out and recovery. Consume journal reads and wake-ups through narrow read-only contracts. Preserve per-conversation sequence and client-applied checkpoints. |
 | Recipient projection and encoding | `session.deliver`, `snapshotFrom`, `subscription.sendBatch` | The server owns policy and private metadata. The delivery encoder receives already projected events. Prepared-byte reuse depends on equivalence tests and profiling. |
-| PostgreSQL interest, presence and ephemeral notifications | `runtime/internal/conversations/postgres/listener.go`, `bus.go`, `presence.go`, and notification paths in `store.go` | Keep one shared listener at the runtime composition boundary. Extract independent adapter responsibilities only where the store and gateway can still share this connection. |
+| PostgreSQL interest, presence and ephemeral notifications | `runtime/dataplane/conversations/postgres/listener.go`, `bus.go`, `presence.go`, and notification paths in `store.go` | Keep one shared listener at the runtime composition boundary. Extract independent adapter responsibilities only where the store and gateway can still share this connection. |
 | Durable execution, receipts and journal mutation | Server command handlers, store transactions and runtime workers | Existing server, journal and worker owners. Connection teardown only ends delivery. |
 
 Start the internal implementation under `protocol/internal/delivery`, which
@@ -129,7 +129,7 @@ passed.
 
 ```sh
 go test ./protocol/server -run '^TestDeliveryReadsStayWithinCeiling$' -bench '^BenchmarkDeliveryReads$' -benchtime=30x -count=3
-go test -tags=integration ./runtime/internal/conversations/postgres -run '^$' -bench '^BenchmarkPostgresDelivery$' -benchtime=30x -count=3
+go test -tags=integration ./runtime/dataplane/conversations/postgres -run '^$' -bench '^BenchmarkPostgresDelivery$' -benchtime=30x -count=3
 ```
 
 The PostgreSQL run used `ROBOTELOS_TEST_DATABASE_URL` and recorded zero
@@ -529,6 +529,38 @@ pull-mode batches, bytes retained after a transport's `Send` enqueues data into
 its own buffers, aggregate process or tenant budgets, or blocked-write time.
 Those need transport-aware accounting and remain open on #151.
 
+### SSE owner routing (issue #151, R4)
+
+The UI proxy sends both requests to the gateway Service. A Service can select
+different gateway pods for the stream and RPC, while subscriptions and
+negotiated state live in the process that opened the stream. Routed gateways
+include their StatefulSet pod name in the opaque connection ID. A gateway
+receiving an RPC authenticates the request and resolves the owner to its
+stable address on the headless peer Service. The owner authenticates the
+forwarded request and checks the full connection ID against its live registry.
+The single-hop peer endpoint declines requests naming any other owner.
+
+The route accepts only ordinals in the configured gateway workload, using the
+peer DNS domain and port from deployment configuration. The forwarding
+transport bypasses environment proxies and has no redirect handling. It
+copies only the authorization, identity, connection, content type and trace
+headers used by the binding. At most 128 relay requests are active per
+gateway. Request bodies use the existing message limit. The relay uses a
+2-second connect timeout, a 30-second peer request timeout and 10-second
+client body read and response write deadlines where supported. At the
+default message limit, 128 full request bodies account for 128 MiB of
+payload before allocation overhead. The limit is per process and shared
+among principals. Aggregate byte and tenant budgeting belongs to R5.
+
+When the owner disappears, its transport state ends. The client can reconnect
+through any replica and resume from its applied cursor. An in-progress command
+that already reached the protocol engine can still commit, including after
+the relay times out while waiting for a receipt. A retry of the
+same command ID and payload recovers the original receipt from the journal.
+
+
+### Live delivery after a feed observes removal (issue #151, R2)
+
 ### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 The feed's removal transition clears queued frames. It also fences chunks of a
@@ -541,6 +573,70 @@ The server releases the lock before writing to the transport.
 This boundary starts when the feed applies the removal. Journal commits a feed
 has yet to observe, existing transport buffers, and ephemeral traffic are
 separate revocation concerns.
+
+### Ephemeral frame admission during membership changes (issue #151, R2)
+
+Each server with local candidates uses one fresh journal view per ephemeral
+frame to authorize all local recipients. PostgreSQL loads the membership
+projection in one query per view, independent of recipient count. The view is the admission point for
+this frame. A removal already committed at that view excludes the participant,
+even if the local feed has missed the notification. If the view fails, the
+server drops local best-effort delivery. A server with no candidates skips the
+read. Remote recipients use the same check on their own server.
+
+A remote notification callback hands the frame to one worker through a
+32-frame queue. The handoff drops new frames when full, rejects field payloads
+above 8 KiB, and never waits on the journal. Both local and remote membership
+reads have a one-second budget. `robotelos.ephemeral.drops` distinguishes a
+full handoff, an oversized remote frame, and unavailable membership. Shutdown
+cancels the worker and detaches the queue from the callback, including on a
+shared listener that outlives the server.
+
+A removal committed after the view can race an earlier-admitted frame. The
+existing bounded queues and transport may still hold that frame. Fencing
+previously admitted data and handling membership generations across rejoin
+remain separate work. Producer queue limits and measured durable wake-up
+latency under remote floods are still open.
+
+Five 100-frame runs of `BenchmarkEphemeralFanout` on Linux amd64 with Go 1.27.4
+recorded zero journal views per frame on main `c6a9a70` and one after this
+change at 1, 10 and 100 subscribers. This replaces stale membership with a
+constant read cost per frame. The memstore test does not measure PostgreSQL
+latency or durable wake-up latency under a flood.
+
+### 10.10 WebSocket disconnect observation during a blocked handler (issue #151, R3)
+
+The WebSocket binding opts into `transport.SessionInputPump`: one reader keeps
+observing the socket while the session dispatches requests serially. The
+session input queue preserves received order and is bounded by both 64
+messages and `MaxMessageBytes` of queued payload, in addition to the one
+request currently handled. A peer close cancels the session context, which
+stops session-scoped journal reads. gRPC, SSE and lane retain the inline read
+path because their current receive/close behavior does not satisfy this pump
+contract.
+
+If the WebSocket input queue exceeds either limit, the session closes the
+socket immediately and may discard requests still waiting in the bounded
+queue. Those requests have not been dispatched by the protocol handler. A
+request already being handled may have committed before the disconnect; for
+durable commands, clients must use their command ID and receipt recovery to
+resolve a lost response. Two near-maximum-size frames pipelined behind a
+blocked handler can exceed the queued-byte limit, so clients can see a close
+in that case. The queue's drop/overflow metrics and process/tenant-level
+aggregation remain part of the broader R5 work.
+
+### 10.11 SSE subscription request admission (issue #151, R3)
+
+SSE RPC replies stay on the POST that issued them. For the connection-scoped
+`subscribe` and `unsubscribe` operations, the server checks the POST request
+context at the state-change admission point. A `subscribe` admits only after
+its snapshot read and immediately before replying and replacing the current
+subscription generation; `unsubscribe` admits immediately before cancellation.
+If the POST was canceled before that point, the server discards the operation
+without changing subscription state. Cancellation after admission only drops
+the reply; the admitted state change completes. Durable commands retain their
+separate rule: once received by the protocol session, a lost response does not
+cancel the command.
 
 ### 10.12 Receipt recovery after membership revocation (issue #151, R2)
 

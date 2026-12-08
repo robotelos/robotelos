@@ -682,6 +682,6 @@ Paths are relative to the repository root.
 
 - `runtime/dataplane/engine/types.go` (the `Provider` seam, `Call`, `Config.Providers`)
 - `runtime/dataplane/engine_role.go` (`catalogAndProviders`: where the compiled-in catalog must become release-driven)
-- `runtime/internal/controlplane/releases/compile.go` (release schema: capabilities, bindings, artifact digests)
+- `runtime/controlplane/releases/compile.go` (release schema: capabilities, bindings, artifact digests)
 - `harness/wasmhost/transport.go` (the wazero host that needs limits, context handling and per-call instances)
 - `runtime/dataplane/internal/execution/hosts/contracts.go` (`ExecutionHost`: the Sandbox Provider, including the unused `Suspend`)

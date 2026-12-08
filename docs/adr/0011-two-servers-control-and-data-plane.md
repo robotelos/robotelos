@@ -1,7 +1,7 @@
 # ADR 0011: Two servers, the control plane and the data plane
 
 - **Status:** Accepted (decided with the product owner on 2026-11-16)
-- **Implemented:** yes (2026-11-25). `runtime/cmd/controlplane` and `runtime/dataplane/cmd/dataplane` with roles. The default role of decision 2 is `dispatch` (`runtime/dataplane/roles.go`), the renamed earlier worker; the role `engine` is the engine of ADR 0002.
+- **Implemented:** yes (2026-11-25). `runtime/controlplane/cmd/controlplane` and `runtime/dataplane/cmd/dataplane` with roles. The default role of decision 2 is `dispatch` (`runtime/dataplane/roles.go`), the renamed earlier worker; the role `engine` is the engine of ADR 0002.
 - **Date:** 2026-11-16
 - **Scope:** Which server processes Robotelos ships and how they are named. Not the product model of
   control plane and data plane (PRD section 5), and not the trust split of the Broker (ADR 0002).
@@ -11,7 +11,7 @@
 
 ## Context
 
-Five server-like programs exist today: `runtime/cmd/controlplane` (the command and query API for
+Five server-like programs exist today: `runtime/controlplane/cmd/controlplane` (the command and query API for
 executions), `runtime/dataplane/cmd/dataplane` (the dispatch outbox worker for the Substrate host),
 `runtime/cmd/gateway` (the conversation protocol over WebSocket, gRPC and SSE on PostgreSQL),
 `protocol/cmd/robotelos-protocol-server` (the same protocol libraries on an in-memory store with a mock
@@ -60,11 +60,11 @@ That branch added a command called `webapi`: an `net/http` server with grpc-gate
 **Control API** (`api/proto/robotelos/controlplane/v1/accounts.proto`, REST under `/api/v1/`), the OIDC
 browser login with session cookies, and `IssueConversationToken`, which signs the JWT that the
 conversation gateway accepts. It ran as its own database role (`robotelos_web`). It did not touch the older
-`runtime/cmd/controlplane`, the gRPC command and query API for executions (`runtimev1`).
+`runtime/controlplane/cmd/controlplane`, the gRPC command and query API for executions (`runtimev1`).
 
-That command is gone. `runtime/cmd/controlplane` is the one control plane program and runs roles, as the
+That command is gone. `runtime/controlplane/cmd/controlplane` is the one control plane program and runs roles, as the
 data plane program does (the shared code is `runtime/internal/platform/roles`; the server is
-`runtime/internal/controlplane/server`):
+`runtime/controlplane/internal/server`):
 
 | Role | Serves | Configuration | Database role |
 |---|---|---|---|
