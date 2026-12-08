@@ -74,6 +74,7 @@ spec:
           volumeMounts:
             - {name: release-db-sql, mountPath: /sql, readOnly: true}
       {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: agent
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.fleetAgent) }}

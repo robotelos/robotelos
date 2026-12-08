@@ -231,17 +231,37 @@ func runFleets(ctx context.Context, cfg fleetsConfig, logger *slog.Logger) error
 	}
 	select {
 	case <-ctx.Done():
-		server.GracefulStop()
-		if httpServer != nil {
-			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = httpServer.Shutdown(shutdown)
-		}
+		stopFleetServers(server, httpServer, fleetsDrainBound)
 		return nil
 	case err := <-errs:
 		if errors.Is(err, grpc.ErrServerStopped) {
 			return nil
 		}
+		stopFleetServers(server, httpServer, fleetsDrainBound)
 		return fmt.Errorf("serve fleets: %w", err)
+	}
+}
+
+// fleetsDrainBound is how long shutdown waits for open gRPC calls before it closes them. FleetWatch
+// streams stay open for the life of a fleet agent, so a drain without a bound never ends. The bound
+// is 10s, as in the executions role, and stays well under the Kubernetes default grace period of 30s.
+const fleetsDrainBound = 10 * time.Second
+
+// stopFleetServers drains the gRPC server for at most bound, then closes what is still open (watch
+// streams are read-only, so a forced close loses nothing; the fleet reconnects and resumes from its
+// revision), then shuts the HTTP endpoint down within the same bound.
+func stopFleetServers(server *grpc.Server, httpServer *http.Server, bound time.Duration) {
+	stopped := make(chan struct{})
+	go func() { server.GracefulStop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(bound):
+		server.Stop()
+		<-stopped
+	}
+	if httpServer != nil {
+		shutdown, cancel := context.WithTimeout(context.Background(), bound)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdown)
 	}
 }

@@ -114,6 +114,7 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: data-url}}
         {{- end }}
       {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: gateway
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
