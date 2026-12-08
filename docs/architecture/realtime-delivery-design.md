@@ -703,6 +703,26 @@ subscription even if it races the transition from pull mode to live delivery.
 This rule covers live feed subscribers. Pull-mode authorization, the time from
 commit to feed observation, and ephemeral delivery require their own checks.
 
+
+### Subscription generation lifetime (issue #151, R3)
+
+A successful replacement invalidates the previous generation before the server
+admits the subscribe reply. The replacement pump starts after reply admission.
+SSE replies and pushes take different paths and can reach the client in a
+different order. Unsubscribe invalidates the generation before replying.
+An ended pump retires only its own registry entry, so late cleanup cannot
+remove a replacement.
+
+Subscription pushes check generation cancellation before server admission.
+SSE also drops canceled pushes still in its stream queue and waits for the
+terminal resnapshot write before normal pump cleanup. gRPC checks the
+generation again after taking its write lock. WebSocket and other bindings
+without scoped admission keep admitted writes on the connection context so
+retiring one subscription cannot close the connection.
+
+A write that passed its final binding check can still finish. Presence
+renewal ownership and feed reacquisition after failure remain separate work.
+
 ### Journal waiter lifetime (issue #151, R3)
 
 Waiters share a wake-up per conversation while waiting for the journal head.

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -99,7 +98,6 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 		cmd := commandPath(root, path)
 		add(path, devCommand(cmd, sub, getenv))
 	}
-	add("db rotate-epoch", rotateEpochCommand(commandPath(root, "db rotate-epoch"), getenv))
 	addTestCommands(root, getenv, explicit, d)
 	describeGroups(root)
 	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt")
@@ -115,7 +113,6 @@ func describeGroups(root *cobra.Command) {
 		"agent":              "Manage agent records",
 		"channel":            "Manage conversation channels",
 		"context":            "Manage connection contexts",
-		"db":                 "Manage the control epoch of the database",
 		"dev":                "Run a local Robotelos stack",
 		"fleet":              "Manage fleets and account access",
 		"invitation":         "Preview or accept an invitation",
@@ -218,13 +215,9 @@ func addContextCommands(root *cobra.Command, getenv func(string) string, explici
 const environmentUsage = `Environment:
   ROBOTELOS_CONTEXT          context to use when --context is not given
   ROBOTELOS_CONFIG           config file (default ~/.robotelos/config)
-  ROBOTELOS_DATABASE_URL     PostgreSQL connection string (db rotate-epoch). Read from the
-                          environment only, so that it stays out of the command line.
   TRACEPARENT             a W3C trace context to continue: the command's span and its calls to the API
                           join that trace. OTEL_* variables choose where spans are sent.
 
 Database migrations are not a command of this CLI: use robotelos-migrate (up, status, repair, new, roles).
+The control epoch is rotated by robotelos-control-plane rotate-epoch --yes.
 `
-
-// migrationTimeout bounds one whole database command.
-const migrationTimeout = 2 * time.Minute
