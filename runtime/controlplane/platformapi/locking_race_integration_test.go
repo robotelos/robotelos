@@ -85,7 +85,7 @@ var lockRaces = map[string]lockRace{
 	"mock user delete":             {class: oneDeletion, table: "mock_users"},
 	"channel update":               {class: oneVersion, table: "workspace_channels"},
 	"channel delete":               {class: oneDeletion, table: "workspace_channels"},
-	"agent update":                 {class: noVersion, table: "agents", prepare: renameTheAgent},
+	"agent update":                 {class: noVersion, table: "agents", prepare: updateTheAgent},
 	"agent delete":                 {class: oneDeletion, table: "agents"},
 	"environment promotion policy": {class: oneVersion, table: "environments", prepare: changeThePolicy},
 	"environment enabled":          {class: oneVersion, table: "environments", prepare: switchTheEnvironment},
@@ -140,11 +140,27 @@ func renameTheServer(t *testing.T, a *api, id string, _ raceCall) (raceCall, fun
 	})
 }
 
-func renameTheAgent(t *testing.T, a *api, id string, _ raceCall) (raceCall, func(*testing.T)) {
+// updateTheAgent races updates of the description: the name of an agent never changes, so every caller sends the stored one.
+func updateTheAgent(t *testing.T, a *api, id string, _ raceCall) (raceCall, func(*testing.T)) {
 	t.Helper()
-	return renamed(t, a, id, "agents", "/agents/", func(name string) map[string]any {
-		return map[string]any{"name": name, "description": "renamed"}
-	})
+	name := platformtest.Value[string](a.s.Env, `SELECT name FROM agents WHERE id = $1`, id)
+	descriptions := make([]string, raceCallers)
+	for i := range descriptions {
+		descriptions[i] = uniqueName("described")
+	}
+	call := func(i, v int) (int, map[string]any) {
+		return a.rest(t, "PUT", "/api/v1/accounts/"+a.tn.Account.ID+"/agents/"+id, a.tn.Owner.UserID,
+			withBody(map[string]any{"name": name, "description": descriptions[i]}, &v, false))
+	}
+	return call, func(t *testing.T) {
+		t.Helper()
+		if got := platformtest.Value[string](a.s.Env, `SELECT description FROM agents WHERE id = $1`, id); !slices.Contains(descriptions, got) {
+			t.Errorf("the stored description is %q, want one of %v", got, descriptions)
+		}
+		if got := platformtest.Value[string](a.s.Env, `SELECT name FROM agents WHERE id = $1`, id); got != name {
+			t.Errorf("the name became %q, want %q", got, name)
+		}
+	}
 }
 
 // storedOnce checks an archive or unarchive: the row is flipped, and only one caller changed it. The others see the

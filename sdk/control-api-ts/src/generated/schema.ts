@@ -2025,6 +2025,11 @@ export interface components {
             expectedVersion?: number;
             /** @description Store on top of the agent as it is now although it has moved on. */
             force?: boolean;
+            /**
+             * @description internal or public. Empty keeps the stored value. A personal agent cannot be public. The change reaches the A2A card
+             *     with the next release that is created and served: a release made before it keeps what it was compiled with.
+             */
+            visibility?: string;
         };
         AgentsUpdateAgentDraftBody: {
             /**
@@ -2384,6 +2389,11 @@ export interface components {
             scope?: string;
             /** @description The owner of a personal agent. */
             ownerUserId?: string;
+            /**
+             * @description internal (the default) or public. A public agent of the team scope is offered through the A2A front door from the next
+             *     release on. Changing it is not a new version of the agent.
+             */
+            visibility?: string;
         };
         v1AgentDraft: {
             agentId?: string;

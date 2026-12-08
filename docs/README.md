@@ -124,6 +124,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 | [0041](adr/0041-metering-and-billing-on-the-openmeter-data-model.md) | Metering, allowances and billing use OpenMeter's data model; OpenMeter runs beside the control plane | Proposed | partly |
 | [0042](adr/0042-allowance-exhaustion-and-turn-admission-against-a-lease.md) | An allowance is per feature, exhaustion is a behaviour of the plan, and a turn is admitted against a lease with a buffer | Proposed | no |
+| [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
+| [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -155,6 +157,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) | TARGET | Specification of the Robotelos Conversation Protocol v1 |
 | [protocol-slices.md](architecture/protocol-slices.md) | IMPLEMENTED | Which protocol slices are built, and the backlog |
+| [a2a-migration-plan.md](architecture/a2a-migration-plan.md) | TARGET | Plan to bring A2A from the earlier SaaS product into Robotelos (slice 10) |
 | [protocol-slice-multimodal.md](architecture/protocol-slice-multimodal.md) | TARGET | Ephemeral progress, presence and option obligations (P1 to P4 built) |
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
