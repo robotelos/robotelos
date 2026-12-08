@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+# TEMPORARY (issue 280): checks the committed mise.lock on Linux, macOS and Windows. Removed before merge.
+name: mise validate (temporary)
+on:
+  push:
+    branches: [ci/280-mise-dev-environment]
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false
+      - name: Tools and a non-interactive run
+        shell: bash
+        run: |
+          set -o pipefail
+          note() { out="$(cat "$1")"; out="${out//'%'/'%25'}"; out="${out//$'\n'/'%0A'}"; out="${out//$'\r'/}"; echo "::notice title=$2 ${{ matrix.os }}::${out}"; }
+          git status --porcelain > status-before.txt
+          mise exec -- go version > v.log 2>&1; mise exec -- go env GOTOOLCHAIN >> v.log 2>&1
+          mise exec -- buf --version >> v.log 2>&1; mise exec -- node --version >> v.log 2>&1; mise exec -- pnpm --version >> v.log 2>&1
+          mise exec -- golangci-lint version >> v.log 2>&1; mise exec -- hugo version >> v.log 2>&1; mise exec -- kind version >> v.log 2>&1
+          note v.log versions
+          mise tasks > t.log 2>&1 || true; note t.log tasks
+          git status --porcelain > status-after.txt
+          diff status-before.txt status-after.txt && echo "::notice title=clean ${{ matrix.os }}::install changed no tracked file"
+      - name: Build (Linux and macOS through make, Windows through go)
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "${RUNNER_OS}" = Windows ]; then cmd="mise exec -- go build ./..."; else cmd="mise exec -- make build"; fi
+          if $cmd > b.log 2>&1; then echo "::notice title=build ${{ matrix.os }}::ok: $cmd"; else out="$(tail -c 4000 b.log)"; out="${out//$'\n'/'%0A'}"; echo "::error title=build ${{ matrix.os }}::${out}"; exit 1; fi
+      - name: Unit tests and generate-check (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          for cmd in "mise run test" "mise exec -- make generate-check" "mise run lint"; do
+            if $cmd > r.log 2>&1; then echo "::notice title=${cmd}::ok"; else out="$(tail -c 4000 r.log)"; out="${out//$'\n'/'%0A'}"; echo "::error title=${cmd}::${out}"; fi
+          done
