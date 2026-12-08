@@ -13,6 +13,7 @@ path = [
   "**/*_grpc.pb.go",
   "**/*.pb.gw.go",
   "api/proto/buf.lock",
+  "mise.lock",
   "**/go.mod",
   "**/go.sum",
   "site/hugo-go.mod",

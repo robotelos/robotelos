@@ -1,15 +1,70 @@
 # Local Go and Substrate development
 
-## Go-only development on Windows (no WSL, no devcontainer)
+## Toolchain with mise
 
-Install Go 1.27.4 on Windows (`winget install --id GoLang.Go --version 1.27.4`), then from the repository root in PowerShell:
+[`mise.toml`](../mise.toml) at the repository root is the one definition of the development tools; [`mise.lock`](../mise.lock) records the exact versions, download URLs and checksums for Linux (x64, arm64), macOS (Intel, Apple Silicon) and Windows (x64). CI installs its protobuf tools from the same lockfile. The language dependencies stay where they are: `go.mod` and `go.sum`, `pnpm-lock.yaml` and `package-lock.json`.
+
+| Tool | Pinned in mise.toml | Used by |
+|---|---|---|
+| Go, `GOTOOLCHAIN=local` | `go.mod` toolchain | every Go target |
+| golangci-lint, govulncheck | CI versions | `make lint`, `make check` |
+| Buf, protoc-gen-go, protoc-gen-go-grpc, grpc-gateway plugins | versions recorded in the generated code | `make generate`, `make generate-check` |
+| Node 22, pnpm 10 | `engines` and `packageManager` of the package.json files | `ui/`, `sdk/control-api-ts/`, `api/openapi/`, `site/` |
+| Hugo | `site/hugo.yaml` | `make docs`, `make docs-serve` |
+| kind, kubectl 1.37, Helm 4 | Substrate's kind pin; kubectl and Helm pinned only here | `scripts/k8s-*.sh`, `make test-k8s-*` |
+
+Not managed by mise: GNU Make (use your system's, WSL2 or Git Bash on Windows, or `scripts/check.ps1`), a container engine (Docker Desktop, Docker Engine or Podman) for the Compose stack, Testcontainers and kind, PowerShell 7 for the `.ps1` scripts, the native libraries of the voice build (`libopus`, `libopusfile`, `libsoxr`), GoReleaser (the Makefile falls back to `go run`), and Dart Sass for the website (`make docs-deps` installs it; the musl build that mise's registry offers does not start on glibc Linux).
+
+### Install and activate
+
+1. Install mise: Linux and macOS `curl -fsSL https://mise.run | sh` (or `brew install mise`); Windows `winget install jdx.mise` (or the PowerShell installer on the [mise install page](https://mise.jdx.dev/installing-mise.html)). Windows runs mise natively; WSL2 works as plain Linux.
+2. In the clone: `mise trust`, then `mise install`. Neither changes a tracked file or starts a service.
+3. Either [activate mise in your shell](https://mise.jdx.dev/getting-started.html) (`eval "$(mise activate bash)"` in `~/.bashrc`, `eval "$(mise activate zsh)"` in `~/.zshrc`, or `(&mise activate pwsh) | Out-String | Invoke-Expression` in the PowerShell `$PROFILE`), or put mise's shims directory on `PATH` (the way to go for IDEs and cmd.exe), or prefix commands with `mise exec --`.
+
+Check with `mise exec -- go version`: it prints the toolchain of `go.mod`.
+
+### Everyday commands
+
+```sh
+mise exec -- make check           # the full gate
+mise exec -- go test ./...        # or: mise run test
+mise exec -- make generate        # or: mise run generate
+mise exec -- make test-integration
+mise exec -- make docs-serve      # website on http://localhost:1313/
+mise tasks                        # the tasks of mise.toml
+```
+
+The local services (PostgreSQL, Keycloak, Grafana LGTM) stay in Docker Compose (`deploy/dev/docker-compose.yaml`), and the integration tests keep starting their own PostgreSQL with Testcontainers. mise does not start, stop or replace any of them.
+
+### IDEs
+
+VS Code with the Go extension, GoLand and others find the tools when they are started from an activated shell, or when mise's shims directory is on `PATH`. The [mise IDE guide](https://mise.jdx.dev/ide-integration.html) lists the per-editor settings. The Go extension installs its own `gopls` and `dlv`; mise does not pin them.
+
+### Change or upgrade a tool
+
+Edit the version in `mise.toml`, run `mise lock` (refreshes every platform in `mise.lock`), then `mise install`, and commit both files. `mise outdated` lists newer versions. Keep the sources named in the header of `mise.toml` in step; the generator versions must match the ones recorded in the generated code, or `make generate-check` fails.
+
+### Troubleshooting
+
+- `go: toolchain ... required` or `go.mod requires go >= ...`: `go.mod` asks for a newer toolchain than `mise.toml`. Raise `go` in `mise.toml` and relock; `GOTOOLCHAIN=local` stops Go from downloading a different one behind your back.
+- `mise.toml is not trusted`: run `mise trust` in the repository root.
+- A tool resolves to a different version than CI: run `mise install` again after a pull; `mise ls --current` shows what is active.
+- GitHub rate limits while installing: set `GITHUB_TOKEN` (a token without scopes is enough) in your shell, never in a tracked file.
+
+### Restricted environments
+
+Where mise cannot be installed or cannot download (locked-down machines, some agent sandboxes), install the versions listed in `mise.toml` by other means and run the same `make` targets; `go install <module>@<version>` works for every `go:` entry. CI remains the gate.
+
+## Go-only development on Windows (no WSL)
+
+Install the toolchain with mise as above (natively on Windows), then from the repository root in PowerShell:
 
 ```powershell
 ./scripts/check.ps1
 go build -o robotelos-controlplane.exe ./runtime/controlplane/cmd/controlplane
 ```
 
-Substrate tests skip themselves without `ROBOTELOS_SUBSTRATE_ADDRESS`. For the cluster part, Docker Desktop and `kind` work on Windows directly; the devcontainer is optional.
+Substrate tests skip themselves without `ROBOTELOS_SUBSTRATE_ADDRESS`. For the cluster part, Docker Desktop and `kind` work on Windows directly.
 
 ### Run the live lifecycle test from Windows against the existing WSL cluster
 
@@ -68,13 +123,13 @@ minute, Docker caches it afterwards), starts it with Testcontainers, applies eve
 There is no `pg_prove`: the Go test reads the TAP lines itself and fails when a file has no plan, ran no tests, or ran fewer tests than it planned. To use your own database,
 set `ROBOTELOS_TEST_PGTAP_DATABASE_URL` to one where `CREATE EXTENSION pgtap` works. Write a new test as `db/tests/<name>.test.sql` with `BEGIN; SELECT plan(n); ... SELECT * FROM finish(); ROLLBACK;`.
 
-## Go-only development in the Dev Container (alternative)
+## Migrating from the Dev Container
 
-Open the repository in its Dev Container. The container provides the Go toolchain, Buf and the Go Protobuf generators, kubectl, and `kind` (installed by `postCreateCommand` at the version Substrate pins). Run `make check` from the repository root. Substrate tests skip themselves when no Substrate address is configured, so this works without a cluster.
+The Dev Container (`.devcontainer/`) was removed: it provided Go, Buf, the Go protobuf generators, kubectl and kind, which `mise install` now provides at the same versions, and it reached the host Docker daemon (Docker-outside-of-Docker), which a host-installed toolchain does directly. Delete the old container and volumes in your editor, then follow [Toolchain with mise](#toolchain-with-mise). Substrate tests skip themselves when no Substrate address is configured, so `make check` works without a cluster.
 
 ## Substrate integration development
 
-The devcontainer uses Docker-outside-of-Docker: it needs Docker Desktop running with WSL integration enabled so `kind` can create the local cluster through the host Docker daemon. The devcontainer does not run a nested Docker daemon. Check access with `docker info`, `kubectl version --client`, and `kind version`.
+`kind` creates the local cluster through the host Docker daemon (Docker Desktop with WSL integration enabled, or Docker Engine). Check access with `docker info`, `kubectl version --client`, and `kind version`.
 
 Open the repository from WSL (`~/projects/robotelos`), not from `C:\...`, so the Docker socket, Go module cache, and file watching behave as documented.
 
@@ -90,7 +145,7 @@ go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"
 go run ./cmd/ate-setup deploy demo counter
 ```
 
-Opening the devcontainer does not create or delete a cluster. Teardown is `./hack/delete-kind-cluster.sh` in the Substrate checkout.
+`mise install` does not create or delete a cluster. Teardown is `./hack/delete-kind-cluster.sh` in the Substrate checkout.
 
 ### 2. Create the atespace and actor template
 
@@ -105,7 +160,7 @@ The first command is needed once. Use the template name shown by the second comm
 
 ### 3. Reach ate-api-server
 
-From the devcontainer, port-forward the API service (requires the RBAC described in Substrate's authentication guide for your user):
+Port-forward the API service (requires the RBAC described in Substrate's authentication guide for your user):
 
 ```bash
 kubectl -n ate-system port-forward svc/api 8443:443
@@ -159,8 +214,8 @@ No HTTP handler uses the provider yet; the control plane only dials Substrate at
 
 - Go module: `go.ate.dev/substrate v1.0.0-rc.1` (see `runtime/go.mod`).
 - Substrate checkout used for API review: `~/projects/substrate` in WSL. Record its revision with `git -C ~/projects/substrate rev-parse HEAD` and keep it in step with the module version.
-- kind: `v0.33.0`, the version Substrate's `hack/tools/kind` pins.
-- Go image: `mcr.microsoft.com/devcontainers/go:1.27`; the workspace modules require toolchain `go1.27.4`. Update the image tag when the toolchain changes.
+- kind: `v0.33.0` in `mise.toml`, the version Substrate's `hack/tools/kind` pins.
+- Go: `go` in `mise.toml`, equal to the `toolchain` of `go.mod` (`go1.27.4`). Change both together.
 
 ## Known gaps
 
