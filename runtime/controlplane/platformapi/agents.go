@@ -108,7 +108,7 @@ func nativeStrategyToProto(strategy string) *controlplanev1.AgentStrategy {
 func agentToProto(a agents.Agent) *controlplanev1.Agent {
 	return &controlplanev1.Agent{
 		Id: a.ID, Name: a.Name, Description: a.Description, CurrentReleaseId: a.CurrentReleaseID, Category: a.Category,
-		Scope: a.Scope, OwnerUserId: a.OwnerUserID,
+		Scope: a.Scope, OwnerUserId: a.OwnerUserID, Visibility: a.Visibility,
 		Version: int32(a.Version), CreateTime: tpb(a.CreatedAt), UpdateTime: tpb(a.UpdatedAt),
 	}
 }
@@ -256,7 +256,7 @@ func (s *agentsServer) UpdateAgent(ctx context.Context, r *controlplanev1.Update
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.svc.UpdateAgent(ctx, actor, r.GetAgentId(), agents.Metadata{Name: r.GetName(), Description: r.GetDescription(), Category: r.GetCategory()},
+	a, err := s.svc.UpdateAgent(ctx, actor, r.GetAgentId(), agents.Metadata{Name: r.GetName(), Description: r.GetDescription(), Category: r.GetCategory(), Visibility: r.GetVisibility()},
 		agentOptions(r.ExpectedVersion, r.GetForce())...)
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "UpdateAgent", err)
