@@ -25,6 +25,8 @@ export interface ApiAgent {
   description?: string;
   category?: string;
   scope?: string;
+  /** internal (the default) or public: a public team agent is offered through A2A from its next release. */
+  visibility?: string;
   ownerUserId?: string;
   /** The latest created release; empty until the first one exists. */
   currentReleaseId?: string;
@@ -124,6 +126,13 @@ export function toServerPins(toolKeys: readonly string[]): ApiMcpServerPin[] {
   return [...pins].map(([serverId, tools]) => ({ serverId, tools }));
 }
 
+export type AgentVisibility = 'internal' | 'public';
+
+/** Public only when the API says so: anything else is internal, the default. */
+export function visibilityOf(value: string | undefined): AgentVisibility {
+  return value === 'public' ? 'public' : 'internal';
+}
+
 /** The agent as the pages hold it: what the form edits plus what the server keeps track of. */
 export interface Agent {
   id: string;
@@ -132,6 +141,8 @@ export interface Agent {
   description: string | null;
   category: string | null;
   agent_scope: WorkspaceScope;
+  /** public or internal, as the record states it. */
+  agent_visibility: AgentVisibility;
   owner_user_id: string | null;
   /** The lock of the record (Agent.version). */
   agent_record_version: number;
@@ -169,6 +180,7 @@ export function toAgent(agent: ApiAgent, draft: ApiAgentDraft, accountId: string
     description: agent.description ?? '',
     category: agent.category ?? '',
     agent_scope: scopeOf(agent.scope),
+    agent_visibility: visibilityOf(agent.visibility),
     owner_user_id: agent.ownerUserId || null,
     agent_record_version: agent.version,
     draft_revision: draftRevision(draft),
@@ -288,6 +300,8 @@ export interface AgentUpdateInput {
   description: string | null;
   category: string | null;
   scope: string;
+  /** The visibility to store; null leaves the stored one as it is (a save that did not change it). */
+  visibility?: AgentVisibility | null;
   ai_model_id: string | null;
   temperature: number;
   max_steps: number;
@@ -302,8 +316,12 @@ export interface AgentUpdateInput {
 }
 
 /** The body of UpdateAgent besides its lock: the values replace the stored ones. */
-export function toAgentRecord(input: Pick<AgentUpdateInput, 'name' | 'description' | 'category'>): { name: string; description: string; category: string } {
-  return { name: input.name.trim(), description: input.description ?? '', category: input.category?.trim() ?? '' };
+export function toAgentRecord(
+  input: Pick<AgentUpdateInput, 'name' | 'description' | 'category' | 'visibility'>,
+): { name: string; description: string; category: string; visibility?: AgentVisibility } {
+  const record = { name: input.name.trim(), description: input.description ?? '', category: input.category?.trim() ?? '' };
+  // Left out when it did not change: the API keeps the stored value, so a rename cannot put back a stale one.
+  return input.visibility ? { ...record, visibility: input.visibility } : record;
 }
 
 /**

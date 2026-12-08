@@ -35,6 +35,8 @@ type fakeAgents struct {
 	// listErr, when set, is what ListAgents returns; listNone makes it return no agent.
 	listErr  error
 	listNone bool
+	// others are further agents ListAgents returns after "support" (the sub-agents of the name tests).
+	others []*controlplanev1.Agent
 }
 
 func (f *fakeAgents) record(call string) {
@@ -72,7 +74,7 @@ func (f *fakeAgents) ListAgents(_ context.Context, r *controlplanev1.ListAgentsR
 	if listNone {
 		return &controlplanev1.ListAgentsResponse{}, nil
 	}
-	return &controlplanev1.ListAgentsResponse{Agents: []*controlplanev1.Agent{storedAgentOf(agentID)}}, nil
+	return &controlplanev1.ListAgentsResponse{Agents: append([]*controlplanev1.Agent{storedAgentOf(agentID)}, f.others...)}, nil
 }
 
 func (f *fakeAgents) GetAgent(_ context.Context, r *controlplanev1.GetAgentRequest) (*controlplanev1.Agent, error) {
@@ -86,7 +88,7 @@ func (f *fakeAgents) GetAgentDraft(_ context.Context, r *controlplanev1.GetAgent
 	defer f.mu.Unlock()
 	spec := f.storedSpec
 	if spec == nil {
-		spec = &controlplanev1.AgentSpec{ModelVersionId: "mv1"}
+		spec = &controlplanev1.AgentSpec{ModelVersionId: "00000000-0000-0000-0000-0000000000f1"}
 	}
 	return &controlplanev1.AgentDraft{AgentId: r.GetAgentId(), Revision: 3, Spec: spec}, nil
 }
@@ -115,12 +117,12 @@ func TestApplyKeepsTheStrategyAndGuardrailsOfAnExistingAgent(t *testing.T) {
 	e := newCLIEnv(t)
 	guardrail := structpb.NewStringValue("pii")
 	e.agents.storedSpec = &controlplanev1.AgentSpec{
-		ModelVersionId:   "mv1",
+		ModelVersionId:   "00000000-0000-0000-0000-0000000000f1",
 		Strategy:         new(controlplanev1.AgentStrategy_AGENT_STRATEGY_REACT),
 		GuardrailsInput:  []*structpb.Value{guardrail},
 		GuardrailsOutput: []*structpb.Value{structpb.NewStringValue("tone")},
 	}
-	const head = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  description: first line\n  category: ops\nspec:\n  model: mv1\n"
+	const head = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  description: first line\n  category: ops\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n"
 
 	stdout, stderr, err := e.run("apply", "-f", writeFile(t, "agent.yaml", head), "--account", "a1")
 	if err != nil {
@@ -171,7 +173,7 @@ func TestTheAgentCommandsCallTheirOwnRPC(t *testing.T) {
 		args []string
 		want string
 	}{
-		"Agents/UpdateAgent":    {[]string{"agent", "update", "a1", agentID, "--name", "support-two"}, "GetAgent:a1/" + agentID + ",UpdateAgent:a1/" + agentID},
+		"Agents/UpdateAgent":    {[]string{"agent", "update", "a1", agentID, "--description", "second line"}, "GetAgent:a1/" + agentID + ",UpdateAgent:a1/" + agentID},
 		"Agents/DuplicateAgent": {[]string{"agent", "duplicate", "a1", agentID, "--personal"}, "DuplicateAgent:a1/" + agentID + "/true"},
 		"Agents/DeleteAgent":    {[]string{"agent", "delete", "a1", agentID, "--yes"}, "GetAgent:a1/" + agentID + ",DeleteAgent:a1/" + agentID},
 	} {
@@ -227,6 +229,45 @@ func TestAgentUpdateKeepsWhatItIsNotToldAndBuildsOnTheVersionItReadOrTheGivenOrF
 	}
 }
 
+func TestAgentUpdateVisibilityIsSentOnlyWhenNamedAndOnlyAsInternalOrPublic(t *testing.T) {
+	e := newCLIEnv(t)
+	e.agents.reset()
+	if _, stderr, err := e.run("agent", "update", "a1", agentID, "--visibility", "public"); err != nil {
+		t.Fatalf("--visibility alone is a valid update: %v (%s)", err, stderr)
+	}
+	u := e.agents.update
+	if u.GetVisibility() != "public" || u.GetName() != "support" || u.GetDescription() != "first line" {
+		t.Errorf("the update sent %+v: it should make the agent public and keep the rest", u)
+	}
+	e.agents.reset()
+	if _, stderr, err := e.run("agent", "update", "a1", agentID, "--description", "new text"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got := e.agents.update.GetVisibility(); got != "" {
+		t.Errorf("an update that names no visibility sent %q: it must leave it to the server to keep it", got)
+	}
+	for _, bad := range []string{"secret", "Public", "", "private"} {
+		e.agents.reset()
+		_, _, err := e.run("agent", "update", "a1", agentID, "--visibility", bad)
+		if err == nil || !strings.Contains(err.Error(), "internal or public") {
+			t.Errorf("--visibility %q = %v, want a usage error naming internal or public", bad, err)
+		}
+		if e.agents.update != nil {
+			t.Errorf("--visibility %q reached the server", bad)
+		}
+	}
+}
+
+func TestAgentDetailShowsTheVisibility(t *testing.T) {
+	var out strings.Builder
+	if err := agentDetail(&out, &controlplanev1.Agent{Id: "x", Name: "n", Scope: "team", Visibility: "public", Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "visibility: public") {
+		t.Errorf("agent detail = %q, want the visibility", out.String())
+	}
+}
+
 func TestAgentDeleteNeedsYesAndNamesTheVersion(t *testing.T) {
 	e := newCLIEnv(t)
 	if _, _, err := e.run("agent", "delete", "a1", agentID); err == nil || !strings.Contains(err.Error(), "--yes") {
@@ -257,7 +298,7 @@ metadata:
   name: support
   category: ops
 spec:
-  model: mv1
+  model: 00000000-0000-0000-0000-0000000000f1
   servers:
     - server: weather
       tools: [forecast]
@@ -280,12 +321,12 @@ spec:
 	}
 
 	// The old way to pin a tool (a list of tool versions) is gone, and says so.
-	old := writeFile(t, "old.yaml", "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\nspec:\n  model: mv1\n  tools: [t1]\n")
+	old := writeFile(t, "old.yaml", "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n  tools: [t1]\n")
 	if _, _, err := e.run("apply", "-f", old, "--account", "a1"); err == nil || !strings.Contains(err.Error(), "tools") {
 		t.Fatalf("a file with the old tools list = %v, want a refusal naming the field", err)
 	}
 	// A pin without a server is refused before anything is sent.
-	bad := writeFile(t, "bad.yaml", "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\nspec:\n  model: mv1\n  servers:\n    - tools: [x]\n")
+	bad := writeFile(t, "bad.yaml", "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n  servers:\n    - tools: [x]\n")
 	e.agents.reset()
 	if _, _, err := e.run("apply", "-f", bad, "--account", "a1"); err == nil || !strings.Contains(err.Error(), "names a server") {
 		t.Fatalf("a pin that names no server = %v", err)
@@ -301,7 +342,7 @@ func TestApplyAgentSendsTheStrategyOfTheManifest(t *testing.T) {
 		react    = controlplanev1.AgentStrategy_AGENT_STRATEGY_REACT
 	)
 	manifest := func(name, extra string) string {
-		return "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: " + name + "\n  description: first line\n  category: ops\nspec:\n  model: mv1\n" + extra
+		return "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: " + name + "\n  description: first line\n  category: ops\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n" + extra
 	}
 	// The fake lists "support" only: applying that name updates it, any other name creates it.
 	for name, c := range map[string]struct {
@@ -322,7 +363,7 @@ func TestApplyAgentSendsTheStrategyOfTheManifest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newCLIEnv(t)
-			e.agents.storedSpec = &controlplanev1.AgentSpec{ModelVersionId: "mv1", Strategy: c.stored}
+			e.agents.storedSpec = &controlplanev1.AgentSpec{ModelVersionId: "00000000-0000-0000-0000-0000000000f1", Strategy: c.stored}
 			if _, stderr, err := e.run("apply", "-f", writeFile(t, "agent.yaml", manifest(c.agent, c.extra)), "--account", "a1"); err != nil {
 				t.Fatalf("%v (%s)", err, stderr)
 			}
@@ -363,9 +404,9 @@ func TestApplyAgentSendsTheStrategyOfTheManifest(t *testing.T) {
 }
 
 func TestApplyRefusesAnUnknownApiVersion(t *testing.T) {
-	const good = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: billing\nspec:\n  model: mv1\n"
+	const good = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: billing\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n"
 	bodies := map[string]string{
-		"Agent":        "kind: Agent\nmetadata:\n  name: billing\nspec:\n  model: mv1\n",
+		"Agent":        "kind: Agent\nmetadata:\n  name: billing\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n",
 		"AgentRelease": "kind: AgentRelease\nmetadata:\n  agent: support\n",
 		"AgentRollout": "kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 1\n",
 		"Evaluation":   "kind: Evaluation\nspec:\n  agent: support\n  version: 1\n  environment: dev\n  name: smoke\n  passed: true\n",
@@ -410,7 +451,7 @@ func createCalls(calls []string) (n int) {
 }
 
 func TestApplyAgentCreatesOnlyWhenTheAgentIsAbsent(t *testing.T) {
-	const manifest = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  description: first line\n  category: ops\nspec:\n  model: mv1\n"
+	const manifest = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  description: first line\n  category: ops\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n"
 	for name, c := range map[string]struct {
 		listErr     error
 		listNone    bool
@@ -460,5 +501,16 @@ func TestAgentOfReportsAnAbsentAgentWithTheSentinel(t *testing.T) {
 	}
 	if !errors.Is(err, errAgentNotFound) {
 		t.Errorf("errors.Is(%v, errAgentNotFound) = false", err)
+	}
+}
+
+// The name of an agent is its address in A2A and never changes: the command has no way to send another.
+func TestAgentUpdateHasNoNameOption(t *testing.T) {
+	e := newCLIEnv(t)
+	if _, _, err := e.run("agent", "update", "a1", agentID, "--name", "support-two"); err == nil {
+		t.Fatal("agent update accepted --name")
+	}
+	if e.agents.update != nil {
+		t.Fatalf("an update was sent: %+v", e.agents.update)
 	}
 }
