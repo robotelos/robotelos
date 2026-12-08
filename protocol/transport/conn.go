@@ -23,6 +23,32 @@ type Conn interface {
 	Close() error
 }
 
+// SessionInputPump is an opt-in capability for transports whose Recv can run
+// concurrently with a blocked session handler and returns promptly on context
+// cancellation or Close. It also requires immediate close support for bounded
+// queue overflow. The server uses it to observe peer disconnects while a
+// request is waiting on storage. Other transports retain the inline read path.
+type SessionInputPump interface {
+	Conn
+	ImmediateCloser
+	SessionInputPump()
+}
+
+// ImmediateCloser is an optional transport capability for failing a
+// connection without waiting for a peer close handshake. CloseNow must be
+// safe concurrently with Recv and with another CloseNow call.
+type ImmediateCloser interface {
+	CloseNow() error
+}
+
+// CloseImmediately uses the transport's abortive close when available.
+func CloseImmediately(c Conn) error {
+	if immediate, ok := c.(ImmediateCloser); ok {
+		return immediate.CloseNow()
+	}
+	return c.Close()
+}
+
 type pipeEnd struct {
 	in   chan []byte
 	out  chan []byte
