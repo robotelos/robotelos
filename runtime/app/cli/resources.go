@@ -76,7 +76,7 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	{
 		f := cmd.Flags()
 		f.StringVar(&account, "account", "", accountUsage)
-		f.StringVarP(&file, "f", "f", "", "a file of one or more resources (apiVersion robotelos.io/v1), separated by ---")
+		f.StringVarP(&file, "f", "f", "", "a file of one or more resources (apiVersion robotelos.io/v1), separated by ---; - reads standard input")
 	}
 	return func(_ []string) (platformInvocation, error) {
 		format, err := output()
@@ -86,11 +86,11 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if file == "" {
 			return nil, errors.New("usage: robotelos apply -f FILE [--account ID] [-o text|json]")
 		}
-		raw, err := os.ReadFile(file)
+		name, raw, err := readApplyInput(cmd, file)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", file, err)
+			return nil, err
 		}
-		docs, err := splitDocuments(file, raw)
+		docs, err := splitDocuments(name, raw)
 		if err != nil {
 			return nil, err
 		}
@@ -137,6 +137,23 @@ func buildApply(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			return nil
 		}, nil
 	}
+}
+
+// readApplyInput reads the file of `apply -f`. A dash reads standard input of the command, so that
+// `robotelos get KIND NAME -o yaml | robotelos apply -f -` works. It returns the name to show in messages.
+func readApplyInput(cmd *cobra.Command, file string) (string, []byte, error) {
+	if file == "-" {
+		raw, err := io.ReadAll(cmd.InOrStdin())
+		if err != nil {
+			return "", nil, fmt.Errorf("read standard input: %w", err)
+		}
+		return "standard input", raw, nil
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", nil, fmt.Errorf("read %s: %w", file, err)
+	}
+	return file, raw, nil
 }
 
 type document struct {
@@ -592,6 +609,9 @@ type getter struct {
 	// paged is set for the kinds that take --page-size, --page-token and --all, and replaces build; every other kind
 	// refuses those flags instead of ignoring them.
 	paged func(name string, page *listFlags) (reader, error)
+	// resource is set for Prompt, Model, Skill and McpServer: the name is optional, --scope is taken by the scoped kinds, and
+	// -o yaml and -o name are accepted.
+	resource *resourceKind
 }
 
 var getters = map[string]getter{
@@ -610,6 +630,14 @@ var getters = map[string]getter{
 	"promotion":    {needs: "id", build: getPromotion},
 	"promotions":   {needs: "agent", build: getPromotions},
 	"secret":       {needs: "id", build: getSecret},
+	"prompt":       {needs: "?name", resource: promptKind},
+	"prompts":      {needs: "?name", resource: promptKind},
+	"model":        {needs: "?name", resource: modelKind},
+	"models":       {needs: "?name", resource: modelKind},
+	"skill":        {needs: "?name", resource: skillKind},
+	"skills":       {needs: "?name", resource: skillKind},
+	"mcp-server":   {needs: "?name", resource: mcpServerKind},
+	"mcp-servers":  {needs: "?name", resource: mcpServerKind},
 }
 
 // getKinds lists every kind name `robotelos get` accepts.
@@ -619,6 +647,17 @@ func getKinds() []string {
 		kinds = append(kinds, k)
 	}
 	sort.Strings(kinds)
+	return kinds
+}
+
+// scopedGetKinds lists the kinds that take --scope, for the usage error of the others.
+func scopedGetKinds() []string {
+	var kinds []string
+	for _, k := range getKinds() {
+		if r := getters[k].resource; r != nil && r.scoped && !strings.HasSuffix(k, "s") {
+			kinds = append(kinds, "get "+k)
+		}
+	}
 	return kinds
 }
 
@@ -646,20 +685,43 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		flags.Lookup(name).Usage += " (" + strings.Join(pagedKinds(), " and ") + " only)"
 	}
 	account := flags.String("account", "", accountUsage)
+	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill only); needed when a name is in both")
+	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get prompt, model, skill and mcp-server"
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
-			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--page-size N] [--page-token T] [--all] [-o text|json]")
+			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]")
 		}
-		if err := validateOutput(*output); err != nil {
-			return nil, err
+		resourceFormat := *output == "yaml" || *output == "name"
+		if !resourceFormat {
+			if err := validateOutput(*output); err != nil {
+				return nil, err
+			}
 		}
 		g, ok := getters[positional[0]]
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q; get knows %s", positional[0], strings.Join(getKinds(), ", "))
 		}
+		if resourceFormat && g.resource == nil {
+			// yaml and name are for the four kinds apply writes back; every other kind refuses them as before.
+			return nil, fmt.Errorf("unknown output format %q; use text or json", *output)
+		}
+		if flags.Changed("scope") {
+			if g.resource == nil || !g.resource.scoped {
+				return nil, fmt.Errorf("get %s does not take --scope: it is for %s", positional[0], strings.Join(scopedGetKinds(), " and "))
+			}
+			if *scope != "team" && *scope != "personal" {
+				return nil, fmt.Errorf("--scope must be team or personal, got %q", *scope)
+			}
+		}
 		name := ""
 		if len(positional) == 2 {
 			name = positional[1]
+		}
+		if g.needs == "?name" { // the name is optional: without one the kind is listed
+			g.needs = ""
+			if name != "" {
+				g.needs = "name"
+			}
 		}
 		if g.needs == "?agent" { // the name is optional: an agent to narrow the trail to
 			g.needs = ""
@@ -686,7 +748,11 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 					return nil, fmt.Errorf("get %s does not page: --%s is for get %s", positional[0], f, strings.Join(pagedKinds(), " and get "))
 				}
 			}
-			run, err = g.build(name)
+			if g.resource != nil {
+				run = getResource(g.resource, name, *scope)
+			} else {
+				run, err = g.build(name)
+			}
 		}
 		if err != nil {
 			return nil, err

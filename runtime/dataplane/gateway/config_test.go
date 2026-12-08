@@ -512,3 +512,20 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 		t.Fatalf("the error must not echo the URL: %v", err)
 	}
 }
+
+func TestGatewaySSERoutingUsesConfiguredPodAndPeerDomain(t *testing.T) {
+	settings := valid()
+	settings["ROBOCOP_SSE_OWNER"] = "gateway-0"
+	settings["ROBOCOP_SSE_PEER_DOMAIN"] = "gateway-peers.data.svc.cluster.local"
+	cfg, err := LoadConfig(env(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if routing, err := cfg.sseRouting(); err != nil || routing == nil {
+		t.Fatalf("valid peer route: routing enabled = %v, error = %v", routing != nil, err)
+	}
+	cfg.HTTPAddr = ":0"
+	if _, err := cfg.sseRouting(); err == nil {
+		t.Fatal("routing accepted an ephemeral HTTP listen port")
+	}
+}

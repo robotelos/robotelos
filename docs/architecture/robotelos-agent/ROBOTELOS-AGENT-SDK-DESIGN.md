@@ -246,7 +246,7 @@ TARGET: design agreed by the owner on 2026-11-26. **Nothing in this subsection i
 |---|---|
 | `robotelos apply -f FILE\|FOLDER` | create or update; a folder's documents are ordered by their dependencies |
 | `robotelos diff -f ...` (the only spelling; no `apply --dry-run`, DO19) | show what an apply would change |
-| `robotelos get KIND [NAME] [-o yaml]` | read |
+| `robotelos get KIND [NAME] [-o yaml]` | read; built 2026-12-06 for `prompt`, `model`, `skill` and `mcp-server` (singular and plural names, no name lists; `-o yaml` re-applies as `unchanged`, `apply -f -` reads stdin); the other kinds and name@version references are not built (MA-DECL-04). Taken from the tests the issue-#219 worker reported, not from a test run for this document |
 | `robotelos delete KIND NAME` | remove, where deletion exists; asks for confirmation (`--yes` for scripts) and reads the current version itself |
 | `robotelos init KIND` | write a template file |
 

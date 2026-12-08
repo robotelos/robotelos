@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,7 +37,15 @@ func findPlatformCommand(args []string) (platformCommand, []string, bool) {
 }
 
 func buildPlatformForTest(spec platformCommand, args []string) (platformInvocation, error) { //nolint:unparam // integration tests execute the invocation
+	return buildPlatformForTestIn(spec, args, nil)
+}
+
+// buildPlatformForTestIn is buildPlatformForTest with standard input for `apply -f -`.
+func buildPlatformForTestIn(spec platformCommand, args []string, stdin io.Reader) (platformInvocation, error) {
 	root := &cobra.Command{Use: "robotelos"}
+	if stdin != nil {
+		root.SetIn(stdin)
+	}
 	cmd := commandPath(root, spec.path)
 	build := spec.build(cmd)
 	if err := cmd.ParseFlags(args); err != nil {
@@ -131,7 +140,8 @@ func TestGetKnowsEachKindByOneName(t *testing.T) {
 			t.Errorf("get %s: err = %v, want an unknown kind", kind, err)
 		}
 	}
-	want := []string{"agent", "agents", "audit", "draft", "environments", "fleet-events", "fleets", "promotion", "promotions", "release", "releases", "revisions", "rollout", "rollouts", "secret"}
+	// A kind is also its own plural when it lists: prompt and prompts, model and models, skill and skills, mcp-server and mcp-servers.
+	want := []string{"agent", "agents", "audit", "draft", "environments", "fleet-events", "fleets", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "secret", "skill", "skills"}
 	if got := getKinds(); !slices.Equal(got, want) {
 		t.Errorf("get knows %v, want %v", got, want)
 	}
