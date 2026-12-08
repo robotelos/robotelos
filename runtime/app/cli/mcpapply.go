@@ -61,7 +61,8 @@ func buildApplyMcpServer(label string, raw []byte) (applier, error) {
 			Name       string `yaml:"name"`
 			Generation *int64 `yaml:"generation"`
 		} `yaml:"metadata"`
-		Spec struct {
+		Status any `yaml:"status"` // written by get, ignored by apply
+		Spec   struct {
 			Title            string            `yaml:"title"`
 			Description      string            `yaml:"description"`
 			Transport        string            `yaml:"transport"`

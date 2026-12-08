@@ -371,6 +371,8 @@ check in the runner.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
 
+- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references and `get` for Agent.
+
 - **Objective:** `get prompt NAME -o yaml` re-applies as a no-op; an `Agent` references a prompt or personality by name with optional version, resolved by the server at apply time and shown in the output and in `status`.
 - **Dependencies:** MA-DECL-02, MA-DECL-03, MA-DECL-14; DO1.
 - **First failing test:** `TestGetPromptYAMLReappliesUnchanged`; then `TestApplyAgentPinsAPromptReferenceByName`.
@@ -380,7 +382,7 @@ check in the runner.
 
 - **Objective:** Kind `Model` with apply and `get -o yaml`; `model create` and `model update` are removed; `Agent.spec.model` accepts a reference by name.
 - **Dependencies:** MA-DECL-04, MA-DECL-09, MA-DECL-11 (not needed for the `apply` slice, as for MA-DECL-02: exact-name lookup is done client-side over `ListModels`, which matches by substring).
-- **Status (2026-12-06):** built through `apply -f` (issue #188); taken from the issue and from reading code, not from a test run for this document. `model create` and `model update` are removed (they answer "unknown command" with a pointer to `apply -f`; `Models/CreateModel` and `Models/UpdateModel` map to `apply Model` in the parity test). The file is the whole state (omitted optional fields are cleared), `spec.type` is required, no credential key is accepted, `set-credential` is unchanged, `metadata.generation` is an optional precondition equal to the model's version, an apply never renames, and an archived model is updated and stays archived. Not built: `Agent.spec.model` by name is MA-DECL-17 (agent references); `get -o yaml`, `diff` and `init` for the kind; the MCP and UI form (MA-DECL-32); immutable names (MA-DECL-22). Note: `spec.labels` of a model is the model's own field, not the Kubernetes `metadata.labels` of ADR 0018 decision 15. That decision is not built for any Control API resource; `runtime/internal/selector` exists and is used for canary targeting only.
+- **Status (2026-12-06):** built through `apply -f` (issue #188); taken from the issue and from reading code, not from a test run for this document. `model create` and `model update` are removed (they answer "unknown command" with a pointer to `apply -f`; `Models/CreateModel` and `Models/UpdateModel` map to `apply Model` in the parity test). The file is the whole state (omitted optional fields are cleared), `spec.type` is required, no credential key is accepted, `set-credential` is unchanged, `metadata.generation` is an optional precondition equal to the model's version, an apply never renames, and an archived model is updated and stays archived. `Agent.spec.model` by name is built in issue #225 (see MA-DECL-19 for the rules of the name references; the CLI refuses an archived model, the server does not check `is_active`). Not built: `get -o yaml`, `diff` and `init` for the kind; the MCP and UI form (MA-DECL-32); immutable names (MA-DECL-22). Note: `spec.labels` of a model is the model's own field, not the Kubernetes `metadata.labels` of ADR 0018 decision 15. That decision is not built for any Control API resource; `runtime/internal/selector` exists and is used for canary targeting only.
 - **First failing test:** `TestApplyCreatesAModelFromAFile`.
 - **Acceptance:** no credential key is accepted or printed; `set-credential` is unchanged; round-trip is a no-op; `diff` and `init` cover the kind. Delete is MA-DECL-15.
 
@@ -403,6 +405,7 @@ check in the runner.
 ### MA-DECL-17 — `Agent` references to MCP server versions
 
 - **Objective:** `Agent.spec.servers[]` names a server by name and, optionally, a version by number.
+- **Status (2026-12-06):** the server by name is built before (`resolveServerPins`). An MCP server without a version keeps the version the draft holds today (`pins.go:191-194`); it does not follow the newest version until MA-DECL-14. The model by name moved to issue #225 (MA-DECL-05).
 - **Dependencies:** MA-DECL-03 (DO1), MA-DECL-04, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesAServerVersionByNumber`.
 - **Acceptance:** without a version the newest server version is resolved on every apply; with a number it stays frozen; a named tool that the resolved version does not have is refused before anything is written.
@@ -410,6 +413,7 @@ check in the runner.
 ### MA-DECL-18 — `Agent` references to sub-agents
 
 - **Objective:** `Agent.spec.subAgents` names an agent by name and, optionally, a version by number.
+- **Status (2026-12-06):** the name without a version is built in issue #225: it resolves to the agent's `current_release_id` (the sub-agent by name = its current published release); an agent without one is refused before any write. A version by number is not built (MA-DECL-04). Not run against a live cluster; a preview release never becomes the current release (api/proto/robotelos/controlplane/v1/platform.proto:466, runtime/internal/controlplane/deploy/preview_test.go:46,73), so resolution never returns one.
 - **Dependencies:** MA-DECL-03 (DO1), MA-DECL-04, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesASubAgentByName`.
 - **Acceptance:** without a version the current published version is resolved; a draft or preview is never resolved; an agent with no published version is refused before anything is written.
@@ -417,9 +421,10 @@ check in the runner.
 ### MA-DECL-19 — `Agent` references to skills
 
 - **Objective:** `Agent.spec.skills` names a skill by name and, optionally, a version by number.
+- **Status (2026-12-06):** the name without a version is built in issue #225, with the same rule for `spec.model`, `spec.prompt`, `spec.personality` and `spec.subAgents`: a string that matches the id pattern is an id and is passed unchanged; any other string is a name resolved to the current version at each apply, before any write for that document. An ambiguous prompt, personality or skill name (the name exists in two scopes) is refused and the author uses the version id for that reference; apply does not ask for a scope and the file has no scope key per reference. A personality is looked up among prompts of type `personality` (a CLI check only; the server does not check the type). Not built: a version by number (MA-DECL-04), the reference as written (MA-DECL-14).
 - **Dependencies:** MA-DECL-04, MA-DECL-07, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesASkillByName`.
-- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply asks for the scope; unknown names and numbers are refused before anything is written.
+- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply refuses and the author gives the version id for that reference (decision of 2026-12-06; once prompt and skill names are unique per account, issue #227, the case cannot occur); unknown names and numbers are refused before anything is written.
 
 ### MA-DECL-08 — Apply a folder in dependency order
 

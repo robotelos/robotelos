@@ -29,6 +29,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/secretrevoke"
 )
 
 var epoch = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
@@ -444,6 +445,24 @@ func TestSecretIDMappingAndItsBoundary(t *testing.T) {
 	}
 	if _, err := SecretID("secret://" + atLimit + "a"); !errors.Is(err, fleetsecrets.ErrInvalidBinding) {
 		t.Fatalf("256 bytes: want ErrInvalidBinding, got %v", err)
+	}
+}
+
+// SecretID is secretrevoke.StoreKey: the intake writes under the key a revocation names. A reference that is no logical name
+// (a path trick, upper case, a character outside the reference alphabet) is refused, as the binding error the handler maps to 422.
+func TestSecretIDIsTheOneMappingAndRefusesPathTricks(t *testing.T) {
+	for _, ref := range []string{"secret://models/abc", "secret://k/a/b"} {
+		want, werr := secretrevoke.StoreKey(ref)
+		got, err := SecretID(ref)
+		if err != nil || werr != nil || got != want {
+			t.Errorf("SecretID(%q) = %q, %v; StoreKey = %q, %v", ref, got, err, want, werr)
+		}
+	}
+	for _, ref := range []string{"secret://models/../other", "secret://models/./a", "secret://Models/abc", "secret://models/a b", "secret://models/a%2Fb", "secret://models//a", "secret://secret://models/a"} {
+		got, err := SecretID(ref)
+		if !errors.Is(err, fleetsecrets.ErrInvalidBinding) || !errors.Is(err, secretrevoke.ErrInvalid) || got != "" {
+			t.Errorf("SecretID(%q) = %q, %v; want ErrInvalidBinding and ErrInvalid", ref, got, err)
+		}
 	}
 }
 

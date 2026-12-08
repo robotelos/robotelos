@@ -22,28 +22,27 @@ test.describe('Workspace agents CRUD', () => {
     await agents.expectVisible(name);
   });
 
-  test('update agent shows validation when name is cleared', async ({
-    page,
-  }) => {
+  test('the name of an agent is read-only and says why', async ({ page }) => {
     const agents = new AgentsPageObject(page);
     await agents.setup();
 
-    const name = agents.generateName('agent-val');
+    const name = agents.generateName('agent-fixed-name');
     await agents.createAgent({
       name,
-      description: 'For validation e2e',
+      description: 'The name is the address of the agent',
       category: 'testing',
     });
 
     await agents.openAgentEditor(name);
-    await page.getByTestId('agent-edit-name-input').fill('');
-    // #1880: the bar above the page saves; an emptied name is a change.
-    await page.getByTestId('agent-unsaved-changes-save').click();
-
-    await expect(page.getByText('Name is required').first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByText(/Changes saved/i)).toHaveCount(0);
+    const nameInput = page.getByTestId('agent-edit-name-input');
+    await expect(nameInput).toHaveValue(name);
+    await expect(nameInput).toHaveAttribute('readonly', '');
+    await expect(page.getByTestId('agent-name-fixed')).toBeVisible();
+    // Typing does nothing: no change, no save bar.
+    await nameInput.click({ force: true });
+    await page.keyboard.type('x');
+    await expect(nameInput).toHaveValue(name);
+    await expect(page.getByTestId('agent-unsaved-changes-bar')).toHaveCount(0);
   });
 
   test('saving edits keeps a draft until the user creates a version', async ({
@@ -61,10 +60,9 @@ test.describe('Workspace agents CRUD', () => {
 
     await agents.expectCurrentAgentReleaseLabel(1);
 
-    const nextName = agents.generateName('version-bump-agent-updated');
-    await agents.updateAgent(name, nextName, 'testing-v2');
+    await agents.updateAgent(name, 'A new description', 'testing-v2');
 
-    // A rename and a category are not part of a version: they leave the draft alone,
+    // A description and a category are not part of a version: they leave the draft alone,
     // and version 1 still holds every saved change.
     await agents.expectEveryChangeReleased(1);
     await agents.expectReleaseVersions([1]);
@@ -92,6 +90,6 @@ test.describe('Workspace agents CRUD', () => {
     await agents.expectReleaseVersions([1, 2]);
     await agents.expectEveryChangeReleased(2);
     await agents.expectCurrentAgentReleaseLabel(2);
-    await agents.expectVisible(nextName);
+    await agents.expectVisible(name);
   });
 });

@@ -90,6 +90,9 @@ type Agent struct {
 	// Scope is team or personal; the owner of a personal agent is the only member who sees it.
 	Scope       string
 	OwnerUserID string
+	// Visibility is internal (the default) or public. A public agent of the team scope is offered to other systems
+	// through the A2A front door once a release made after the change is served; a change of it is not a new version.
+	Visibility string
 	// CurrentReleaseID is the latest published release, empty until the first one exists.
 	CurrentReleaseID string
 	// Version is the number a change of the agent is built on (ExpectVersion): it moves with every change of what the
@@ -147,6 +150,12 @@ type CreateReceipt struct {
 }
 
 // maxToolNameLength bounds the name of a tool in a pin.
+// Visibility values of an agent; they are the values the release compiler knows.
+const (
+	VisibilityPublic   = releases.VisibilityPublic
+	VisibilityInternal = releases.VisibilityInternal
+)
+
 const maxToolNameLength = 128
 
 var agentName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -294,7 +303,7 @@ func (s *Service) CreateAgentWithReceipt(ctx context.Context, actor core.Actor, 
 		if err != nil {
 			return mapWriteError(err, "agent")
 		}
-		agent.Name, agent.Description, agent.Category, agent.Scope, agent.Version = in.Name, in.Description, in.Category, scope, 1
+		agent.Name, agent.Description, agent.Category, agent.Scope, agent.Visibility, agent.Version = in.Name, in.Description, in.Category, scope, VisibilityInternal, 1
 		if owner != nil {
 			agent.OwnerUserID = *owner
 		}
@@ -594,8 +603,24 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 		if latestID != "" && revision == released && (preview || latestStatus == "published") {
 			// Nothing changed since the latest release: the same content, the same release. (Publishing
 			// after a preview of the same draft is a new release: a preview is never what is published.)
-			out, err = loadReleaseByID(ctx, tx, latestID)
-			return err
+			// The draft revision does not move when the agent's name, visibility or description changes, so those
+			// are compared with what the release states: a visibility change must reach a new release.
+			latest, err := loadReleaseByID(ctx, tx, latestID)
+			if err != nil {
+				return err
+			}
+			info, err := readAgentInfo(ctx, tx, agentID)
+			if err != nil {
+				return err
+			}
+			var stored string
+			if err := tx.QueryRow(ctx, `SELECT artifact FROM agent_releases WHERE agent_version_id = $1`, latestID).Scan(&stored); err != nil {
+				return fmt.Errorf("read the latest release artifact: %w", err)
+			}
+			if releases.AgentDocMatches([]byte(stored), info) {
+				out = latest
+				return nil
+			}
 		}
 		if revision != expectedRevision {
 			return core.NewVersionConflict("agent draft", revision, expectedRevision, "the draft is at revision %d, not %d: reload it and create the release again", revision, expectedRevision)
@@ -759,11 +784,11 @@ func loadReleaseByID(ctx context.Context, tx pgx.Tx, id string) (Release, error)
 
 // agentColumns are the columns of an agent row, in the order scanAgent reads them.
 const agentColumns = `id::text, name, COALESCE(description, ''), COALESCE(category, ''), scope, COALESCE(owner_user_id::text, ''),
-	COALESCE(current_version_id::text, ''), version, created_at, updated_at`
+	visibility, COALESCE(current_version_id::text, ''), version, created_at, updated_at`
 
 func scanAgent(row rowScanner) (Agent, error) {
 	var a Agent
-	err := row.Scan(&a.ID, &a.Name, &a.Description, &a.Category, &a.Scope, &a.OwnerUserID, &a.CurrentReleaseID, &a.Version, &a.CreatedAt, &a.UpdatedAt)
+	err := row.Scan(&a.ID, &a.Name, &a.Description, &a.Category, &a.Scope, &a.OwnerUserID, &a.Visibility, &a.CurrentReleaseID, &a.Version, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 
@@ -1018,18 +1043,28 @@ func sameSpec(a, b Spec) bool {
 	return bytes.Equal(norm(a), norm(b))
 }
 
+// readAgentInfo reads what a release states about the agent itself.
+func readAgentInfo(ctx context.Context, tx pgx.Tx, agentID string) (releases.AgentInfo, error) {
+	info := releases.AgentInfo{ID: agentID}
+	if err := tx.QueryRow(ctx, `SELECT name, visibility, COALESCE(description, '') FROM agents WHERE id = $1`, agentID).
+		Scan(&info.Name, &info.Visibility, &info.Description); err != nil {
+		return info, fmt.Errorf("read agent: %w", err)
+	}
+	return info, nil
+}
+
 // resolveSource reads everything the release is made of, as the caller sees it.
 func resolveSource(ctx context.Context, tx pgx.Tx, agentID, draftID string) (releases.Source, error) {
 	var src releases.Source
-	var name string
-	if err := tx.QueryRow(ctx, `SELECT name FROM agents WHERE id = $1`, agentID).Scan(&name); err != nil {
-		return src, fmt.Errorf("read agent: %w", err)
+	info, err := readAgentInfo(ctx, tx, agentID)
+	if err != nil {
+		return src, err
 	}
-	src.Agent = releases.AgentInfo{ID: agentID, Name: name}
+	src.Agent = info
 	var interrupt, runtime, guard, voice, params, authConfig []byte
 	var promptID, personalityID string
 	var contextWindow, maxOutput *int32
-	err := tx.QueryRow(ctx, `SELECT d.ai_model_version_id::text, COALESCE(d.prompt_version_id::text, ''), COALESCE(d.personality_prompt_version_id::text, ''),
+	err = tx.QueryRow(ctx, `SELECT d.ai_model_version_id::text, COALESCE(d.prompt_version_id::text, ''), COALESCE(d.personality_prompt_version_id::text, ''),
 			d.temperature::float8, d.max_steps, d.max_output_tokens, d.interrupt_on, d.guardrails_config, d.execution_type, d.runtime_behavior, d.voice_settings,
 			COALESCE(d.execution_strategy, ''),
 			m.provider, m.provider_model_id, m.parameters, COALESCE(m.secret_ref, ''), m.auth_strategy, m.auth_config, m.context_window, m.max_output_tokens, m.capabilities

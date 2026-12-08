@@ -309,19 +309,28 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 	if uuidPattern.MatchString(ref) {
 		return ref, nil
 	}
+	a, err := agentByName(ctx, c, account, ref)
+	if err != nil {
+		return "", err
+	}
+	return a.GetId(), nil
+}
+
+// agentByName returns the agent of that exact name.
+func agentByName(ctx context.Context, c platformClients, account, ref string) (*controlplanev1.Agent, error) {
 	agentsOf, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Agent], error) {
 		page, err := c.Agents.ListAgents(ctx, &controlplanev1.ListAgentsRequest{AccountId: account, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Agent]{page.GetAgents(), page.GetNextPageToken(), page.GetTotalSize()}, err
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, a := range agentsOf {
 		if a.GetName() == ref {
-			return a.GetId(), nil
+			return a, nil
 		}
 	}
-	return "", fmt.Errorf("agent %q %w", ref, errAgentNotFound)
+	return nil, fmt.Errorf("agent %q %w", ref, errAgentNotFound)
 }
 
 func versionArg(s string) (int32, error) {
