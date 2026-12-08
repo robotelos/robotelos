@@ -816,8 +816,8 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 		    attempts = t.attempts + 1, updated_at = now()
 		FROM cand WHERE t.conversation_id = cand.conversation_id AND t.turn_id = cand.turn_id
 		RETURNING t.turn_id, t.conversation_id, t.kind, t.participant_id, t.agent_id, t.trigger_event_id,
-		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.created_at`,
-		owner, lease.Seconds()).Scan(&t.ID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.QueuedAt)
+		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.run_id, t.created_at`,
+		owner, lease.Seconds()).Scan(&t.ID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.RunID, &t.QueuedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1221,10 +1221,10 @@ func (r *rw) EnqueueTurn(t store.Turn) {
 		resume = string(raw)
 	}
 	res, err := r.q.ExecContext(r.ctx,
-		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject, run_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (conversation_id, trigger_event_id, kind, participant_id) DO NOTHING`,
-		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject)
+		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject, t.RunID)
 	if err != nil {
 		r.fail(fmt.Errorf("enqueue turn: %w", err))
 		return

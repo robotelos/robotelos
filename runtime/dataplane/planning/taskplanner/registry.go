@@ -51,6 +51,9 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 		r.defs = append(r.defs, d)
 	}
 	sort.Slice(r.defs, func(i, j int) bool { return r.defs[i].ID < r.defs[j].ID })
+	if err := checkSupersedes(r.byID); err != nil {
+		return nil, err
+	}
 	var err error
 	if r.digest, err = CatalogDigest(r.defs); err != nil {
 		return nil, err
@@ -134,4 +137,65 @@ func CatalogDigest(defs []CapabilityDef) (string, error) {
 	}
 	sum := sha256.Sum256(canonical)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+// checkSupersedes checks the declarations of a registry as a whole: the superseded capability is in it and is not the declaring one, the field is
+// an input of the declaring capability and an output of the superseded one, and the declarations hold no cycle.
+func checkSupersedes(byID map[string]CapabilityDef) error {
+	for id, d := range byID {
+		for _, s := range d.Supersedes {
+			target, ok := byID[s.Capability]
+			switch {
+			case !ok:
+				return fmt.Errorf("taskplanner: capability %q supersedes %q, which is not in the registry", id, s.Capability)
+			case s.Capability == id:
+				return fmt.Errorf("taskplanner: capability %q supersedes itself", id)
+			case s.Field == "":
+				return fmt.Errorf("taskplanner: capability %q supersedes %q without the field that names the resource", id, s.Capability)
+			case !inputProperty(d.InputSchema, s.Field):
+				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an input of %q", id, s.Capability, s.Field, id)
+			case !slices.Contains(target.Outputs, s.Field):
+				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an output of %q", id, s.Capability, s.Field, s.Capability)
+			}
+		}
+	}
+	// A cycle: following the declarations from a capability leads back to it.
+	for id := range byID {
+		seen := map[string]bool{}
+		stack := []string{id}
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, s := range byID[cur].Supersedes {
+				if s.Capability == id {
+					return fmt.Errorf("taskplanner: the supersede declarations of %q form a cycle", id)
+				}
+				if !seen[s.Capability] {
+					seen[s.Capability] = true
+					stack = append(stack, s.Capability)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func inputProperty(schema map[string]any, name string) bool {
+	props, _ := schema["properties"].(map[string]any)
+	_, ok := props[name]
+	return ok
+}
+
+// Superseders lists the capabilities of a catalog that declare they supersede the capability id, sorted by id.
+func Superseders(cat Catalog, id string) []CapabilityDef {
+	var out []CapabilityDef
+	for _, d := range cat.List() {
+		for _, s := range d.Supersedes {
+			if s.Capability == id {
+				out = append(out, d)
+				break
+			}
+		}
+	}
+	return out
 }

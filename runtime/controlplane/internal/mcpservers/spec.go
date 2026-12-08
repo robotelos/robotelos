@@ -303,6 +303,9 @@ func (CredentialKind) Prefix() string { return SecretRefPrefix }
 // Permission is what writing or deleting a binding's credential needs.
 func (CredentialKind) Permission() core.Permission { return core.PermMcpManage }
 
+// ReadPermission is what reading the state of the credential's versions needs.
+func (CredentialKind) ReadPermission() core.Permission { return core.PermMcpRead }
+
 // Describe says what the credential of a binding reaches: the default binding has one credential for every environment
 // that has no binding of its own, a binding of an environment is used for that environment only.
 func (CredentialKind) Describe(ctx context.Context, tx pgx.Tx, accountID, ref string) (string, error) {

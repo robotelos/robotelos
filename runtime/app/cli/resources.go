@@ -242,9 +242,16 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 	if err != nil {
 		return nil, err
 	}
+	parsed := spec
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		var agentID, outcome string
 		var draft *controlplanev1.AgentDraft
+		// The parsed spec keeps the names, so the applier gives the same result when it runs again.
+		spec := proto.Clone(parsed).(*controlplanev1.AgentSpec)
+		notes, err := resolveAgentNames(ctx, c, acct, spec)
+		if err != nil {
+			return applyResult{}, err
+		}
 		if err := resolveServerPins(ctx, c, acct, spec); err != nil {
 			return applyResult{}, err
 		}
@@ -295,7 +302,7 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 			return applyResult{}, err
 		}
 		return applyResult{
-			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()),
+			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()) + strings.Join(notes, ""),
 			message: &controlplanev1.CreateAgentResponse{Agent: &controlplanev1.Agent{Id: agentID, Name: af.Metadata.Name}, Draft: draft},
 		}, nil
 	}, nil
@@ -629,6 +636,7 @@ var getters = map[string]getter{
 	"revisions":    {needs: "agent/environment", build: getRevisions},
 	"promotion":    {needs: "id", build: getPromotion},
 	"promotions":   {needs: "agent", build: getPromotions},
+	"secret":       {needs: "id", build: getSecret},
 	"prompt":       {needs: "?name", resource: promptKind},
 	"prompts":      {needs: "?name", resource: promptKind},
 	"model":        {needs: "?name", resource: modelKind},
@@ -1352,8 +1360,8 @@ func environmentVersion(ctx context.Context, c platformClients, acct, name strin
 func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	var account string
 	var generation int64
-	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]"
-	cmd.Short = "Stop an environment serving an agent (serving again is an apply with a version)"
+	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]\n   or: robotelos revoke secret ID VERSION [--account ID] [-o text|json]"
+	cmd.Short = "Stop an environment serving an agent, or revoke a version of a secret"
 	flags := cmd.Flags()
 	output := outputFlag(flags)
 	flags.StringVar(&account, "account", "", accountUsage)
@@ -1361,6 +1369,12 @@ func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	return func(positional []string) (platformInvocation, error) {
 		if err := validateOutput(*output); err != nil {
 			return nil, err
+		}
+		if len(positional) >= 1 && positional[0] == "secret" {
+			if generation >= 0 {
+				return nil, errors.New("revoke secret takes no --generation")
+			}
+			return revokeSecret(positional[1:], &account, *output, usage)
 		}
 		if len(positional) < 2 || len(positional) > 3 || positional[0] != "rollout" {
 			return nil, fmt.Errorf("usage: robotelos %s", usage)

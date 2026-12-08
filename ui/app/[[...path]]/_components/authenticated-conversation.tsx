@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { commandID, type Event, McopClient } from "../_lib/mcop-client";
+import { commandID, type Event, RoboCoPClient } from "../_lib/robocop-client";
 import { WorkspacePageHeader, WorkspaceShell, type WorkspaceAccount, type WorkspaceUser } from "./workspace-shell";
 
 type Account = { id: string; slug?: string; name: string; is_personal_account: boolean };
@@ -13,7 +13,7 @@ type SubscribeResult = { snapshot?: Snapshot };
 type TokenResponse = { accessToken: string; participantId: string };
 
 export function AuthenticatedConversation() {
-  const client = useRef<McopClient | null>(null);
+  const client = useRef<RoboCoPClient | null>(null);
   const account = useRef<Account | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [message, setMessage] = useState("");
@@ -29,7 +29,7 @@ export function AuthenticatedConversation() {
 
   useEffect(() => {
     let active = true;
-    let connectedClient: McopClient | null = null;
+    let connectedClient: RoboCoPClient | null = null;
     void (async () => {
       const [userResponse, accountsResponse] = await Promise.all([
         fetch("/api/v1/users/me", { credentials: "same-origin" }),
@@ -90,7 +90,7 @@ export function AuthenticatedConversation() {
       if (!active) return;
       setParticipantID(token.participantId);
 
-      const c = new McopClient(getToken, (incoming) => {
+      const c = new RoboCoPClient(getToken, (incoming) => {
         if (!active) return;
         setEvents((current) => {
           const known = new Set(current.map((event) => event.event_id));
