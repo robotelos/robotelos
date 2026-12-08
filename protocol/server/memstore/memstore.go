@@ -142,7 +142,7 @@ func (s *Store) View(ctx context.Context, id string, fn func(store.Reader) error
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return fn(reader{c})
+	return fn(reader{c: c, s: s})
 }
 
 // Wait implements store.Store.
@@ -177,7 +177,7 @@ func (s *Store) Update(ctx context.Context, id string, fn func(store.Tx) error) 
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := &tx{reader: reader{c}, s: s, startLen: len(c.events)}
+	t := &tx{reader: reader{c: c, s: s}, s: s, startLen: len(c.events)}
 	if err := t.run(fn); err != nil {
 		return err
 	}
@@ -208,7 +208,7 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := &tx{reader: reader{c}, s: s}
+	t := &tx{reader: reader{c: c, s: s}, s: s}
 	if err := t.run(fn); err != nil {
 		return nil, err
 	}
@@ -315,7 +315,14 @@ func (s *Store) ExtendLease(ctx context.Context, conversationID, turnID, owner s
 }
 
 // reader is read access to a conv. The caller holds the conv's lock.
-type reader struct{ c *conv }
+type reader struct {
+	c *conv
+	s *Store
+}
+
+var _ store.ReceiptReader = reader{}
+
+func (r reader) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) { return r.s.lookup(key) }
 
 func (r reader) Head() uint64 { return uint64(len(r.c.events)) }
 
