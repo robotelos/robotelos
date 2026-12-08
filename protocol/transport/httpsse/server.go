@@ -102,6 +102,11 @@ func NewRoutedHandler(srv *server.Server, auth Authenticator, routing *ReplicaRo
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
+func (h *Handler) httpError(w http.ResponseWriter, message string, status int) {
+	h.setWriteDeadline(w)
+	http.Error(w, message, status)
+}
+
 // serverConn adapts one SSE stream plus its POSTs to transport.Conn.
 type serverConn struct {
 	principal server.Principal
@@ -112,13 +117,15 @@ type serverConn struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingRPC
+	reading int
 }
 
 var _ transport.RequestAdmission = (*serverConn)(nil)
 
 type pendingRPC struct {
-	waiter chan []byte
-	ctx    context.Context
+	waiter            chan []byte
+	ctx               context.Context
+	responseDelivered bool
 }
 
 func newServerConn(p server.Principal) *serverConn {
@@ -137,10 +144,18 @@ func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" {
 		c.mu.Lock()
 		request := c.pending[env.ID]
-		delete(c.pending, env.ID)
+		var waiter chan []byte
+		if request != nil {
+			if request.waiter == nil {
+				delete(c.pending, env.ID)
+			} else if !request.responseDelivered {
+				request.responseDelivered = true
+				waiter = request.waiter
+			}
+		}
 		c.mu.Unlock()
-		if env.ID != "" && request != nil && request.waiter != nil {
-			request.waiter <- append([]byte(nil), msg...)
+		if env.ID != "" && waiter != nil {
+			waiter <- append([]byte(nil), msg...)
 		}
 		// A response has exactly one route: the POST waiting for its id. If that
 		// POST was canceled, dropping its now-unobserved response must not leak
@@ -168,6 +183,49 @@ func (c *serverConn) AdmitRequest(id string) bool {
 	return active
 }
 
+// reserveRPCRead caps aggregate POST work per connection before reading any
+// caller-controlled bytes. The reservation transfers to pending when the
+// request has been parsed and admitted to the session queue.
+func (c *serverConn) reserveRPCRead() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.pending)+c.reading >= maxPendingRPCs {
+		return false
+	}
+	c.reading++
+	return true
+}
+
+func (c *serverConn) releaseRPCRead() {
+	c.mu.Lock()
+	if c.reading > 0 {
+		c.reading--
+	}
+	c.mu.Unlock()
+}
+
+func (c *serverConn) finishRPC(id string, request *pendingRPC) {
+	c.mu.Lock()
+	if c.pending[id] == request {
+		delete(c.pending, id)
+	}
+	c.mu.Unlock()
+}
+
+func (c *serverConn) abandonRPC(id string, request *pendingRPC) {
+	c.mu.Lock()
+	if c.pending[id] == request {
+		if request.responseDelivered {
+			delete(c.pending, id)
+		} else {
+			// Reserve the ID and capacity until its late response arrives, so a
+			// retry cannot receive the abandoned request's response.
+			request.waiter = nil
+		}
+	}
+	c.mu.Unlock()
+}
+
 func (c *serverConn) Recv(ctx context.Context) ([]byte, error) {
 	select {
 	case m := <-c.in:
@@ -187,12 +245,12 @@ func (c *serverConn) Close() error {
 func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.auth(r)
 	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		h.httpError(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		h.httpError(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
 	conn := newServerConn(p)
@@ -269,7 +327,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.auth(r)
 	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		h.httpError(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	id := r.Header.Get(ConnectionHeader)
@@ -278,7 +336,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		owner, valid = h.routing.destination(id)
 		if !valid || (r.URL.Path == OwnerRPCPath && owner != h.routing.owner) {
-			http.Error(w, "unknown connection", http.StatusNotFound)
+			h.httpError(w, "unknown connection", http.StatusNotFound)
 			return
 		}
 	}
@@ -289,7 +347,11 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		conn = h.conns[id]
 		h.mu.Unlock()
 		if conn == nil || !conn.principal.SameIdentity(p) {
-			http.Error(w, "unknown connection", http.StatusNotFound)
+			h.httpError(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+		if !conn.reserveRPCRead() {
+			h.httpError(w, "too many requests in flight", http.StatusTooManyRequests)
 			return
 		}
 	}
@@ -298,17 +360,23 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		case h.routing.inFlight <- struct{}{}:
 			defer func() { <-h.routing.inFlight }()
 		default:
-			http.Error(w, "gateway route busy", http.StatusServiceUnavailable)
+			h.httpError(w, "gateway route busy", http.StatusServiceUnavailable)
 			return
 		}
 		writer := http.NewResponseController(w)
 		_ = writer.SetReadDeadline(time.Now().Add(DefaultWriteTimeout))
 		defer func() { _ = writer.SetReadDeadline(time.Time{}) }()
 	}
+	readReserved := !remote
+	defer func() {
+		if readReserved {
+			conn.releaseRPCRead()
+		}
+	}()
 	maxBytes := h.srv.Limits().MaxMessageBytes
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(maxBytes)))
 	if err != nil {
-		http.Error(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
+		h.httpError(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
 	if remote {
@@ -317,7 +385,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	}
 	var env protocol.Envelope
 	if json.Unmarshal(body, &env) != nil || env.ID == "" {
-		http.Error(w, "malformed request", http.StatusBadRequest)
+		h.httpError(w, "malformed request", http.StatusBadRequest)
 		return
 	}
 	// The header is a default for a request that has no traceparent of its own. The envelope
@@ -329,19 +397,21 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(body) > maxBytes {
-		http.Error(w, "message too large after trace propagation", http.StatusRequestEntityTooLarge)
+		h.httpError(w, "message too large after trace propagation", http.StatusRequestEntityTooLarge)
 		return
 	}
 	ch := make(chan []byte, 1)
 	conn.mu.Lock()
+	conn.reading--
+	readReserved = false
 	if _, exists := conn.pending[env.ID]; exists {
 		conn.mu.Unlock()
-		http.Error(w, "request id already in flight", http.StatusConflict)
+		h.httpError(w, "request id already in flight", http.StatusConflict)
 		return
 	}
 	if len(conn.pending) >= maxPendingRPCs {
 		conn.mu.Unlock()
-		http.Error(w, "too many requests in flight", http.StatusTooManyRequests)
+		h.httpError(w, "too many requests in flight", http.StatusTooManyRequests)
 		return
 	}
 	request := &pendingRPC{waiter: ch, ctx: r.Context()}
@@ -358,7 +428,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	case conn.in <- body:
 	case <-conn.done:
 		dropBeforeEnqueue()
-		http.Error(w, "connection closed", http.StatusGone)
+		h.httpError(w, "connection closed", http.StatusGone)
 		return
 	case <-r.Context().Done():
 		dropBeforeEnqueue()
@@ -366,18 +436,21 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case resp := <-ch:
+		defer conn.finishRPC(env.ID, request)
 		w.Header().Set("Content-Type", "application/json")
+		h.setWriteDeadline(w)
 		_, _ = w.Write(resp)
 	case <-conn.done:
-		http.Error(w, "connection closed", http.StatusGone)
+		conn.finishRPC(env.ID, request)
+		h.httpError(w, "connection closed", http.StatusGone)
 	case <-r.Context().Done():
-		// Keep the ID reserved until its response arrives. Otherwise a retry
-		// reusing the ID could receive the abandoned request's late response.
-		conn.mu.Lock()
-		if conn.pending[env.ID] == request {
-			request.waiter = nil
-		}
-		conn.mu.Unlock()
+		conn.abandonRPC(env.ID, request)
+	}
+}
+
+func (h *Handler) setWriteDeadline(w http.ResponseWriter) {
+	if h.writeTimeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(h.writeTimeout))
 	}
 }
 
