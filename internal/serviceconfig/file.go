@@ -28,13 +28,13 @@ func Load[T any](prefix string, getenv func(string) string, readFile func(string
 
 // LoadFile supports a process whose settings span several prefixes.
 // Only keys read by a successful parse are accepted.
-func LoadFile[T any](configFileEnv, prefix string, getenv func(string) string, readFile func(string) ([]byte, error), parse func(func(string) string) (T, error)) (T, error) {
+func LoadFile[T any](configFileEnv, prefix string, getenv func(string) string, readFile func(string) ([]byte, error), parse func(func(string) string) (T, error), additionalPrefixes ...string) (T, error) {
 	path := getenv(configFileEnv)
 	if path == "" {
 		return parse(getenv)
 	}
 	var zero T
-	values, err := readConfigFile(path, prefix, configFileEnv, readFile)
+	values, err := readConfigFile(path, prefix, configFileEnv, readFile, additionalPrefixes...)
 	if err != nil {
 		return zero, fmt.Errorf("%s: %w", configFileEnv, err)
 	}
@@ -64,7 +64,7 @@ func LoadFile[T any](configFileEnv, prefix string, getenv func(string) string, r
 	return cfg, nil
 }
 
-func readConfigFile(path, prefix, configFileEnv string, readFile func(string) ([]byte, error)) (map[string]string, error) {
+func readConfigFile(path, prefix, configFileEnv string, readFile func(string) ([]byte, error), additionalPrefixes ...string) (map[string]string, error) {
 	raw, err := readFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %q: %w", path, err)
@@ -76,7 +76,11 @@ func readConfigFile(path, prefix, configFileEnv string, readFile func(string) ([
 	settings := k.Raw()
 	values := make(map[string]string, len(settings))
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
-		if key == configFileEnv || !strings.HasPrefix(key, prefix) {
+		acceptedPrefix := strings.HasPrefix(key, prefix)
+		for _, additional := range additionalPrefixes {
+			acceptedPrefix = acceptedPrefix || strings.HasPrefix(key, additional)
+		}
+		if key == configFileEnv || !acceptedPrefix {
 			return nil, fmt.Errorf("%q: %q is not a setting for this service", path, key)
 		}
 		switch value := settings[key].(type) {

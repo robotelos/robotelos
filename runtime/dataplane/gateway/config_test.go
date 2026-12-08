@@ -66,6 +66,19 @@ ROBOTELOS_GATEWAY_ALLOWED_ORIGINS: example.test,*.partner.test
 	}
 }
 
+func TestLoadConfigFileAcceptsRoboCoPProcessBudgetName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.yaml")
+	if err := os.WriteFile(path, []byte("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES: 1048576\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := valid()
+	e["ROBOTELOS_GATEWAY_CONFIG_FILE"] = path
+	cfg, err := LoadConfig(env(e))
+	if err != nil || cfg.ProcessQueueBytes != 1048576 {
+		t.Fatalf("process queue bytes = %d, err=%v", cfg.ProcessQueueBytes, err)
+	}
+}
+
 func TestLoadConfigRejectsInvalidFile(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, want string }{
 		{"malformed YAML", "ROBOTELOS_GATEWAY_WORKERS: [", "ROBOTELOS_GATEWAY_CONFIG_FILE"},
@@ -335,6 +348,35 @@ func TestPrincipalLimitsAreConfigurable(t *testing.T) {
 	}
 	if _, err := LoadConfig(env(with("ROBOTELOS_GATEWAY_COMMAND_BURST", "off"))); err == nil {
 		t.Error("a burst cannot be switched off: switch the rate off")
+	}
+}
+
+func TestProcessQueueBudgetIsConfigurable(t *testing.T) {
+	with := func(value string) map[string]string {
+		m := valid()
+		m["ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES"] = value
+		return m
+	}
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.ProcessQueueBytes != 0 {
+		t.Fatalf("default: process queue bytes = %d, err=%v; want server default", cfg.ProcessQueueBytes, err)
+	}
+	cfg, err = LoadConfig(env(with("1048576")))
+	if err != nil || cfg.ProcessQueueBytes != 1048576 {
+		t.Fatalf("explicit: process queue bytes = %d, err=%v", cfg.ProcessQueueBytes, err)
+	}
+	cfg, err = LoadConfig(env(with("0")))
+	if err != nil || cfg.ProcessQueueBytes != 0 {
+		t.Fatalf("zero: process queue bytes = %d, err=%v; want server default", cfg.ProcessQueueBytes, err)
+	}
+	cfg, err = LoadConfig(env(with("off")))
+	if err != nil || cfg.ProcessQueueBytes != -1 {
+		t.Fatalf("off: process queue bytes = %d, err=%v", cfg.ProcessQueueBytes, err)
+	}
+	for _, value := range []string{"many", "-3", "1e999"} {
+		if _, err := LoadConfig(env(with(value))); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES") {
+			t.Errorf("value %q: got %v, want named validation error", value, err)
+		}
 	}
 }
 

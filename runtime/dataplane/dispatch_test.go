@@ -108,3 +108,74 @@ func TestEngineRefusesWhatItCannotRun(t *testing.T) {
 		t.Fatal("a malformed port was accepted")
 	}
 }
+
+// On shutdown the supervisor returns only after the worker and the HTTP server have exited, so the
+// deferred store and pool closes cannot run while DispatchOne is in flight.
+func TestSuperviseDispatchWaitsForTheWorkerBeforeReturning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var workerExited atomic.Bool
+		worker := func(ctx context.Context) error { //nolint:unparam // the supervisor takes a worker that returns an error
+			<-ctx.Done()
+			<-release
+			workerExited.Store(true)
+			return nil
+		}
+		server := func(ctx context.Context) error { <-ctx.Done(); return nil }
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- superviseDispatch(ctx, time.Minute, quiet(), worker, server) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("returned (%v) while the worker was still running", err)
+		default:
+		}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatalf("a clean stop returned %v", err)
+		}
+		if !workerExited.Load() {
+			t.Fatal("returned before the worker exited")
+		}
+	})
+}
+
+// A worker that never exits cannot hold the shutdown past the bound: the supervisor returns an error.
+func TestSuperviseDispatchGivesUpAfterTheBound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stuck := make(chan struct{})
+		defer close(stuck)
+		worker := func(context.Context) error { <-stuck; return nil } //nolint:unparam // the supervisor takes a worker that returns an error
+		server := func(ctx context.Context) error { <-ctx.Done(); return nil }
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- superviseDispatch(ctx, 5*time.Second, quiet(), worker, server) }()
+		synctest.Wait()
+		cancel()
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("returned (%v) before the bound", err)
+		default:
+		}
+		time.Sleep(2 * time.Second)
+		err := <-done
+		if err == nil || !strings.Contains(err.Error(), "did not stop") {
+			t.Fatalf("got %v, want a shutdown timeout error", err)
+		}
+	})
+}
+
+// A failing goroutine stops the other and its error is returned.
+func TestSuperviseDispatchReturnsTheFirstError(t *testing.T) {
+	boom := errors.New("boom")
+	worker := func(ctx context.Context) error { <-ctx.Done(); return nil }
+	server := func(context.Context) error { return boom }
+	if err := superviseDispatch(t.Context(), time.Second, quiet(), worker, server); !errors.Is(err, boom) {
+		t.Fatalf("got %v, want boom", err)
+	}
+}

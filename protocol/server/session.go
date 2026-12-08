@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/protocol/transport"
@@ -46,10 +47,11 @@ type session struct {
 	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
 	// because it reported that it cannot render them (or, on a strict server, said nothing).
 	textSurfaces atomic.Bool
-	// deliveryQueueBytes charges feed events while queued and until their transport send completes.
-	deliveryQueueBytes atomic.Int64
-	connID             string // names this connection in the presence table
-	clientKind         string
+	// queueBudget charges feed events while queued and until their transport send completes.
+	queueBudgetOnce sync.Once
+	queueBudget     *budget.ConnectionQueue
+	connID          string // names this connection in the presence table
+	clientKind      string
 }
 
 // A distinct generation lets cleanup from an older pump leave its replacement alone.
@@ -271,29 +273,33 @@ func (se *session) write(ctx context.Context, v any, send func([]byte) error) er
 	return nil
 }
 
-func (se *session) reserveDeliveryQueueBytes(n int) bool {
+func (se *session) reserveDeliveryQueueBytes(n int) (bool, string) {
 	if n <= 0 {
-		return true
+		return true, ""
 	}
-	limit := int64(se.s.connectionQueue)
-	for {
-		current := se.deliveryQueueBytes.Load()
-		if int64(n) > limit-current {
-			return false
-		}
-		if se.deliveryQueueBytes.CompareAndSwap(current, current+int64(n)) {
-			se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
-			return true
-		}
+	if ok, reason := se.deliveryQueue().ReserveWithReason(n); !ok {
+		return false, reason
 	}
+	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
+	return true, ""
 }
 
 func (se *session) releaseDeliveryQueueBytes(n int) {
 	if n <= 0 {
 		return
 	}
-	se.deliveryQueueBytes.Add(-int64(n))
+	if !se.deliveryQueue().Release(n) {
+		se.s.log.Error("live-feed queue accounting underflow", "connection", se.connID, "bytes", n)
+		return
+	}
 	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, -int64(n))
+}
+
+func (se *session) deliveryQueue() *budget.ConnectionQueue {
+	se.queueBudgetOnce.Do(func() {
+		se.queueBudget = budget.NewChildConnectionQueue(se.s.connectionQueue, se.s.processQueue)
+	})
+	return se.queueBudget
 }
 
 func (se *session) reply(id string, result any, perr *protocol.Error) error {
@@ -309,6 +315,8 @@ func (se *session) reply(id string, result any, perr *protocol.Error) error {
 }
 
 var errUnknownConversation = &protocol.Error{Code: protocol.CodeUnknownConversation, Message: "unknown conversation"}
+
+var errReceiptSnapshotUnavailable = errors.New("store reader does not support consistent receipt recovery")
 
 // storeError maps a failure on a read path to a protocol error.
 func storeError(err error) *protocol.Error {
@@ -555,18 +563,12 @@ func (se *session) subscribe(env protocol.Envelope) error {
 			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this connection already follows %d conversations; unsubscribe one first", limit)})
 		}
 	}
-	d, shared, err := se.s.snaps.do(se.ctx, in.ConversationID, func() (*snapRead, error) { return se.s.readSnap(se.s.ctx, in.ConversationID) })
+	s, convID := se.s, in.ConversationID
+	d, err := s.snaps.do(se.ctx, convID, func() (*snapRead, error) { return s.readSnap(s.ctx, convID) })
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}
 	res, start, refused := se.decideSubscribe(in, d)
-	if shared && (refused != nil || res.ResnapshotReason != "") {
-		// A refusal from a read that began before this request may be out of date: look again.
-		if d, err = se.s.readSnap(se.s.ctx, in.ConversationID); err != nil {
-			return se.reply(env.ID, nil, storeError(err))
-		}
-		res, start, refused = se.decideSubscribe(in, d)
-	}
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
 	}
@@ -663,10 +665,51 @@ func (se *session) getReceipt(env protocol.Envelope) error {
 	if err != nil {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: err.Error()})
 	}
-	rec, ok, err := se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID})
+	key := store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID}
+	var rec store.ReceiptRecord
+	var ok bool
+	var authorized bool
+	if in.Command.ConversationID == "" {
+		// Create receipts are scoped to the caller's home account because there
+		// is no conversation membership to check yet. PostgreSQL enforces this
+		// account scope with RLS; in-memory stores are not tenant-isolation tests.
+		rec, ok, err = se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), key)
+	} else {
+		// Read membership and the receipt in one read-only snapshot. This gives
+		// recovery the same authorization boundary as command replay without
+		// taking the conversation's writer lock or outliving this connection.
+		err = se.s.store.View(se.ctx, in.Command.ConversationID, func(r store.Reader) error {
+			rr, supportsReceipts := r.(store.ReceiptReader)
+			if !supportsReceipts {
+				return errReceiptSnapshotUnavailable
+			}
+			authorized = joinedMember(r, se.p.ID)
+			rec, ok = rr.Receipt(key)
+			if !authorized {
+				authorized = ok && canRecoverReceipt(r, se.p.ID, in.Command, rec, digest)
+			}
+			return nil
+		})
+		if errors.Is(err, errReceiptSnapshotUnavailable) {
+			// Legacy custom stores may expose only the existing Reader contract.
+			// Use their transaction capability so membership and receipt are still
+			// checked atomically rather than failing every recovery at runtime.
+			rec, ok, authorized = store.ReceiptRecord{}, false, false
+			err = se.s.store.Update(se.ctx, in.Command.ConversationID, func(tx store.Tx) error {
+				authorized = joinedMember(tx, se.p.ID)
+				rec, ok = tx.Receipt(key)
+				if !authorized {
+					authorized = ok && canRecoverReceipt(tx, se.p.ID, in.Command, rec, digest)
+				}
+				return nil
+			})
+		}
+	}
 	switch {
 	case err != nil:
 		return se.reply(env.ID, nil, storeError(err))
+	case in.Command.ConversationID != "" && !authorized:
+		return se.reply(env.ID, nil, errUnknownConversation)
 	case !ok:
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeUnknownTarget, Message: "no receipt for this command"})
 	case rec.Digest != digest:

@@ -4,6 +4,10 @@
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
 imagePullSecrets: []
 
+# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must exceed the
+# largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
+terminationGracePeriodSeconds: 45
+
 # The images this chart owns. The release images have a fixed entrypoint, so nothing here sets a command: the process
 # is configured by its environment. One helper (robotelos.image) builds every reference:
 # <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.

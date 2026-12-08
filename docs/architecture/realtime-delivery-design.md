@@ -502,7 +502,7 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
-### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+### 10.10 Aggregate live-feed queue budget per connection (issue #151, R5)
 
 `FeedQueueBytes` continues to cap one subscription's live queue. The new
 `ConnectionQueueBytes` cap is shared by every live subscription on the same
@@ -518,16 +518,42 @@ When a connection has no budget for another feed event, that subscription
 leaves the shared feed and reads from the journal, preserving durable replay.
 The `robotelos.connection.delivery_queue.bytes` up-down counter reports charged
 feed bytes across the process; `robotelos.feed.fallbacks` reports
-`connection_budget` transitions.
+`connection_budget` or `process_budget` transitions, according to which
+aggregate limit refused admission.
 
 The per-subscription feed budget still admits one event when the queue is empty,
 even if that event exceeds `FeedQueueBytes`, so every subscriber can make
-progress. The aggregate connection budget is enforced for that event as well.
+progress. The aggregate connection and process budgets are enforced for that
+event as well. `ProcessQueueBytes` defaults to the per-connection cap multiplied
+by the default per-principal connection limit; Go embedders can set a different
+process cap or disable it with a negative value. The gateway exposes this as
+`ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
+with `off` disabling the cap). A value of `0` selects the default. The shared
+process and per-connection counters are locked together and both limits are
+checked before either counter changes.
 
-This bounds the live-feed queue and synchronous sends. It does not yet include
-pull-mode batches, bytes retained after a transport's `Send` enqueues data into
-its own buffers, aggregate process or tenant budgets, or blocked-write time.
-Those need transport-aware accounting and remain open on #151.
+This bounds estimated live-feed queue bytes and synchronous sends across a
+server process. It does not include pull-mode batches, bytes retained after a
+transport's `Send` enqueues data into its own buffers, aggregate tenant budgets
+across gateways, or blocked-write time. Queue fallback preserves replay but
+increases journal reads; catch-up throttling and transport-owned buffer
+accounting remain open on #151.
+
+The focused `BenchmarkDeliveryReads` comparison used Go 1.27.4 on an AMD EPYC
+9V45 runner (`GOMAXPROCS=4`), with three samples each on the PR #228 parent and
+the process-budget change. Command: `go test ./protocol/server -run '^$' -bench '^BenchmarkDeliveryReads$' -benchmem -count=3`. Medians are shown; the
+short shared-runner samples vary enough that they do not establish a latency
+improvement or a stable p99 change.
+
+| Followers | Median ns/event (before → after) | Median benchmark p99 ns (before → after) | Median allocs/event (before → after) | Journal views/event |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 152,912 → 157,559 | 552,309 → 626,639 | 193 → 193 | 1.0 → 1.0 |
+| 10 | 235,136 → 242,142 | 1,006,016 → 1,026,410 | 494 → 494 | 1.0 → 1.0 |
+| 100 | 924,239 → 1,022,034 | 4,653,402 → 4,441,859 | 3,492 → 3,490 | 1.0 → 1.0 |
+
+These memstore measurements exercise delivery-read fan-out; they do not measure
+PostgreSQL, blocked transports, process-budget saturation, or multi-gateway
+loads. The bound is a correctness/resource limit, not a performance claim.
 
 ### SSE owner routing (issue #151, R4)
 
@@ -580,6 +606,8 @@ does not divide capacity among producers.
 
 
 ### Live delivery after a feed observes removal (issue #151, R2)
+
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 The feed's removal transition clears queued frames. It also fences chunks of a
 batch that the subscription already dequeued. The subscription admits each
@@ -722,6 +750,76 @@ retiring one subscription cannot close the connection.
 
 A write that passed its final binding check can still finish. Presence
 renewal ownership and feed reacquisition after failure remain separate work.
+
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
+
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry. Polling remains channel-aware: a reader chooses its
+fallback interval before the head read, so a newly registered listener can use
+the short poll until its LISTEN is applied.
+
+### 10.14 Receipt recovery after membership revocation (issue #151, R2)
+
+Command idempotency remains scoped to the sender and conversation, but a
+previously accepted receipt does not bypass current membership authorization.
+Command retries check membership in the same serialized conversation
+transaction before returning a stored receipt or a digest conflict. `get_receipt`
+checks membership and reads the receipt from one read-only journal snapshot, so
+receipt recovery does not take the PostgreSQL writer lock or outlive the
+requesting connection.
+
+An invited participant can submit only their own `update_participant` join or
+leave to accept or decline an invitation. The invitation does not expose a
+previously stored receipt. The exact accepted self-leave remains recoverable
+only while that leave event is the current membership projection, preserving
+retry behavior when its response is lost. A subsequent re-invitation replaces
+the projection and does not restore access to the prior receipt. A deterministic server test
+reproduces receipt retrieval and retry after removal, and verifies self-leave
+recovery before re-invitation and denial afterward. This slice does not define
+the remaining live-frame revocation propagation boundary.
+
+### 10.15 First production delivery-kernel boundary (issue #151, R6a)
+
+Connection queue admission and release now live in the internal package
+`protocol/internal/delivery/budget`, in the `ConnectionQueue` type. The protocol
+server owns the connection lifetime, creates the budget on first use, and
+reports accepted and released estimates to telemetry. The internal package
+owns only the concurrent byte limit and usage counter; it has no dependency on
+protocol policy, storage, transport or telemetry. A strict Depguard rule limits
+the extracted delivery-kernel packages to standard-library imports until a
+reviewed component needs an explicit additional dependency.
+
+The production dependency is one-way: `protocol/server` composes the internal
+budget. Callers must release each charge exactly once after the queued or
+in-flight send ends. The aggregate counter refuses underflow but cannot detect
+a duplicate release while other reservations remain outstanding. The parent
+connection queue remains shared by all subscriptions on that session. This is
+a first extracted resource-accounting component, not a claim that the full
+delivery kernel has been extracted. Feed/fan-out, subscription
+lifecycle, catch-up/recovery, writer scheduling, delivery-class ordering and
+prepared encoding remain in `protocol/server` and are separate R6a work.
 
 
 ### Feed recovery and startup cancellation (issue #151, R3)
