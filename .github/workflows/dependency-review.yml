@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Dependency review (OpenSSF Baseline OSPS-VM-05.03): every pull request that changes a manifest or lockfile is
+# checked against the GitHub Advisory Database. A new or changed dependency with a known vulnerability of severity
+# high or critical fails the job. Licences are checked by the job `dependency licenses` of license.yml (allow list in
+# scripts/dependency-licenses.ps1), so the licence check of this action is off. A finding that does not affect
+# Robotelos is suppressed only through `allow-ghsas` below, with the reason in the same pull request (SECURITY.md).
+name: dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+          show-patched-versions: true

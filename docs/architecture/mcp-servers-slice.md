@@ -1,6 +1,6 @@
 # MCP servers slice (on the control plane)
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `McpServers` (`mcp_servers.proto`), package `runtime/internal/controlplane/mcpservers`. Out of date in one point: it says release schema 3; `releases.SchemaVersion` is 4 (`runtime/internal/controlplane/releases/compile.go`). Path pinned by code.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `McpServers` (`mcp_servers.proto`), package `runtime/controlplane/internal/mcpservers`. Out of date in one point: it says release schema 3; `releases.SchemaVersion` is 4 (`runtime/controlplane/releases/compile.go`). Path pinned by code.
 
 Fourth management slice of the web UI, built on the control plane's tables and on `core` (step 5 of
 [web-slices-on-control-plane.md](web-slices-on-control-plane.md)), after [Models](models-slice.md), [Prompts](prompts-slice.md) and [Skills](skills-slice.md). It is the
@@ -71,7 +71,7 @@ against an older server version stores nothing and asks to sync again. An archiv
 
 ## Calling out
 
-`runtime/internal/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged. The control plane **never dials directly**: every call goes through the
+`runtime/controlplane/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged. The control plane **never dials directly**: every call goes through the
 client. **Egress** is https to public addresses only; the operator opens it with `ROBOTELOS_MCP_EGRESS_ALLOW` and `ROBOTELOS_MCP_EGRESS_ALLOW_HTTP=true`. The value of the credential of the binding
 is read from the secret store for one call, never stored or logged, and no transaction is open while the server is being called. A server that authenticates and whose binding has no
 credential is not called (`FAILED_PRECONDITION` that names the credential). The errors of the client are written for the caller and keep secrets out.
@@ -134,7 +134,7 @@ created_at (default name) and have a `query` (the name or the description); the 
 
 ## Verification
 
-`go test -tags=integration ./runtime/internal/controlplane/{mcpservers,skills,platformapi,secretintake,server,agents} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`,
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`,
 `make test-race-control`, `make check`. pgTAP: `db/control/tests/mcp-servers.test.sql` (151, with the resolution function and the uniqueness of the default binding).
 
 ## The pages (done 2026-11-24)

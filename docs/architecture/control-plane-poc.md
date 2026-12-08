@@ -12,7 +12,7 @@ The focus is a running **control plane**; the data plane engine is not part of i
 | Area | Where | Notes |
 |---|---|---|
 | Schema, earlier version-shaped | `db/control/migrations/20261117100001_control_plane_resources.sql` | Table and column names follow the earlier version: `agents`, `agent_versions` (a draft and a version are both rows, ADR-0067), `agent_version_*` link tables, `environments`, `active_agent_versions`, `deployments`, dependencies with immutable versions. New: `agent_releases`, `promotion_*`, `evaluation_results`, `fleets*`, `runtime_pool_*`, `outbox_events`, `audit_events`. |
-| Desired state core | `runtime/internal/controlplane/agents` | Drafts with optimistic revision, versions immutable by database trigger, one release per version. |
+| Desired state core | `runtime/controlplane/agents` | Drafts with optimistic revision, versions immutable by database trigger, one release per version. |
 | Release compiler | `.../releases` | Pure: draft plus resolved dependencies to one flat, canonical, content-addressed document. Secrets are references only. |
 | Deployment and promotion | `.../deploy` | Generation per agent and environment, rollback to the last known-good release, revocation, promotion path dev, stg (optional), prod with evaluation gate and approval bound to the digest. |
 | Reconciliation | `.../reconcile` | Outbox to per-fleet revisions; settles deployments and promotions from what fleets observed. Approval is not success. |
@@ -21,7 +21,7 @@ The focus is a running **control plane**; the data plane engine is not part of i
 | Kubernetes | `/operator` (separate module) | `AgentRuntimePool` CRD, controller (one shared Deployment, Service, HPA per pool, never per agent), single-writer projector, `fleet-agent` binary. |
 | Platform API | `api/proto/robotelos/controlplane/v1/platform.proto` | gRPC and REST (grpc-gateway) for agents, deployments, promotions and fleets, under `/api/v1/accounts/{account_id}/...`. |
 | CLI | `runtime/cmd/robotelos` | 32 commands, kubectl-like `agent apply -f` (never publishes unless `--publish`). A test fails if an RPC has no command. |
-| Server roles | `runtime/internal/controlplane/server` | New roles `reconciler` and `fleets`; the lifecycle API is served by the existing `accounts` role. |
+| Server roles | `runtime/controlplane/internal/server` | New roles `reconciler` and `fleets`; the lifecycle API is served by the existing `accounts` role. |
 | Test SDK | `runtime/internal/controlplane/platformtest` | See below. |
 
 Not built: the UI and the MCP tools for the new services (the parity tests for them are the next step, as for `Accounts`), the data plane
@@ -54,9 +54,9 @@ Run it:
 
 ```sh
 make test-integration                      # includes the control plane packages and the CLI
-ROBOTELOS_LOAD=1 go test -tags=integration -run TestLoadControlPlane -v ./runtime/internal/controlplane/e2e
-go test -tags=integration -run xxx -bench . ./runtime/internal/controlplane/e2e
-go test -tags=integration -run xxx -fuzz FuzzAgentNameRuleMatchesTheDatabase -fuzztime 30s ./runtime/internal/controlplane/e2e
+ROBOTELOS_LOAD=1 go test -tags=integration -run TestLoadControlPlane -v ./runtime/controlplane/internal/e2e
+go test -tags=integration -run xxx -bench . ./runtime/controlplane/internal/e2e
+go test -tags=integration -run xxx -fuzz FuzzAgentNameRuleMatchesTheDatabase -fuzztime 30s ./runtime/controlplane/internal/e2e
 cd operator && go test ./...               # fake client tests
 make test-k8s-envtest                      # real apiserver, no pods
 make test-k8s-e2e                          # kind cluster (Docker, kind, kubectl); `make k8s-e2e-down` removes it

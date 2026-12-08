@@ -9,7 +9,7 @@
 
 ## Context
 
-Tenants define and deploy agents that others use. Today only account members get a conversation token (`runtime/internal/controlplane/conversationaccess/issuer.go:85-87`; code claim carried over from the [authorization analysis](../architecture/authorization/README.md), gap G16). The [PRD](../PRD.md) (section 2) already names the persona "Customer or represented party".
+Tenants define and deploy agents that others use. Today only account members get a conversation token (`runtime/controlplane/internal/conversationaccess/issuer.go:85-87`; code claim carried over from the [authorization analysis](../architecture/authorization/README.md), gap G16). The [PRD](../PRD.md) (section 2) already names the persona "Customer or represented party".
 
 **Member** means a person with a membership in the account (builders are Members). **Party** is defined below. The term Party is taken from TM Forum and kept deliberately.
 

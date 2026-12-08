@@ -40,11 +40,13 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 	}
 }
 
-// Handler serves the HTTP+SSE binding of an MCoP server.
+// Handler serves the HTTP+SSE binding of a RoboCoP server.
 type Handler struct {
 	srv  *server.Server
 	auth Authenticator
 	mux  *http.ServeMux
+
+	routing *ReplicaRouting
 
 	mu    sync.Mutex
 	conns map[string]*serverConn
@@ -65,6 +67,7 @@ type Handler struct {
 const (
 	DefaultPingInterval = 15 * time.Second
 	DefaultWriteTimeout = 10 * time.Second
+	maxPendingRPCs      = 64
 )
 
 // SetKeepAlive sets the interval of the idle ping and the limit for one write to the
@@ -79,12 +82,20 @@ func (h *Handler) SetStreamMaxAge(d time.Duration) { h.streamMaxAge = d }
 
 // NewHandler returns the binding's http.Handler.
 func NewHandler(srv *server.Server, auth Authenticator) *Handler {
+	return NewRoutedHandler(srv, auth, nil)
+}
+
+// NewRoutedHandler serves an SSE binding with optional gateway owner routing.
+func NewRoutedHandler(srv *server.Server, auth Authenticator, routing *ReplicaRouting) *Handler {
 	h := &Handler{
-		srv: srv, auth: auth, mux: http.NewServeMux(), conns: map[string]*serverConn{},
+		srv: srv, auth: auth, routing: routing, mux: http.NewServeMux(), conns: map[string]*serverConn{},
 		pingEvery: DefaultPingInterval, writeTimeout: DefaultWriteTimeout,
 	}
 	h.mux.HandleFunc("GET /v1/stream", h.stream)
 	h.mux.HandleFunc("POST /v1/rpc", h.rpc)
+	if routing != nil {
+		h.mux.HandleFunc("POST "+OwnerRPCPath, h.rpc)
+	}
 	return h
 }
 
@@ -100,7 +111,14 @@ type serverConn struct {
 	once      sync.Once
 
 	mu      sync.Mutex
-	pending map[string]chan []byte
+	pending map[string]*pendingRPC
+}
+
+var _ transport.RequestAdmission = (*serverConn)(nil)
+
+type pendingRPC struct {
+	waiter chan []byte
+	ctx    context.Context
 }
 
 func newServerConn(p server.Principal) *serverConn {
@@ -109,22 +127,25 @@ func newServerConn(p server.Principal) *serverConn {
 		in:        make(chan []byte, 64),
 		out:       make(chan []byte, 256),
 		done:      make(chan struct{}),
-		pending:   map[string]chan []byte{},
+		pending:   map[string]*pendingRPC{},
 	}
 }
 
 // Send routes a response to the POST waiting for it and everything else to the stream.
 func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	var env protocol.Envelope
-	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" && env.ID != "" {
+	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" {
 		c.mu.Lock()
-		ch := c.pending[env.ID]
+		request := c.pending[env.ID]
 		delete(c.pending, env.ID)
 		c.mu.Unlock()
-		if ch != nil {
-			ch <- append([]byte(nil), msg...)
-			return nil
+		if env.ID != "" && request != nil && request.waiter != nil {
+			request.waiter <- append([]byte(nil), msg...)
 		}
+		// A response has exactly one route: the POST waiting for its id. If that
+		// POST was canceled, dropping its now-unobserved response must not leak
+		// it into the independent server-push SSE stream.
+		return nil
 	}
 	select {
 	case c.out <- append([]byte(nil), msg...):
@@ -134,6 +155,17 @@ func (c *serverConn) Send(ctx context.Context, msg []byte) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// AdmitRequest is the linearization point for connection-scoped request side
+// effects. It observes context cancellation directly, even if the HTTP handler
+// has not yet run its cancellation cleanup.
+func (c *serverConn) AdmitRequest(id string) bool {
+	c.mu.Lock()
+	request := c.pending[id]
+	active := request != nil && request.waiter != nil && (request.ctx == nil || request.ctx.Err() == nil)
+	c.mu.Unlock()
+	return active
 }
 
 func (c *serverConn) Recv(ctx context.Context) ([]byte, error) {
@@ -165,6 +197,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	conn := newServerConn(p)
 	id := protocol.NewID("cn")
+	if h.routing != nil {
+		id = h.routing.owner + "." + id
+	}
 	h.mu.Lock()
 	h.conns[id] = conn
 	h.mu.Unlock()
@@ -237,17 +272,47 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.mu.Lock()
-	conn := h.conns[r.Header.Get(ConnectionHeader)]
-	h.mu.Unlock()
-	if conn == nil || !conn.principal.SameIdentity(p) {
-		http.Error(w, "unknown connection", http.StatusNotFound)
-		return
+	id := r.Header.Get(ConnectionHeader)
+	var owner string
+	if h.routing != nil {
+		var valid bool
+		owner, valid = h.routing.destination(id)
+		if !valid || (r.URL.Path == OwnerRPCPath && owner != h.routing.owner) {
+			http.Error(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+	}
+	var conn *serverConn
+	remote := h.routing != nil && owner != h.routing.owner
+	if !remote {
+		h.mu.Lock()
+		conn = h.conns[id]
+		h.mu.Unlock()
+		if conn == nil || !conn.principal.SameIdentity(p) {
+			http.Error(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+	}
+	if remote {
+		select {
+		case h.routing.inFlight <- struct{}{}:
+			defer func() { <-h.routing.inFlight }()
+		default:
+			http.Error(w, "gateway route busy", http.StatusServiceUnavailable)
+			return
+		}
+		writer := http.NewResponseController(w)
+		_ = writer.SetReadDeadline(time.Now().Add(DefaultWriteTimeout))
+		defer func() { _ = writer.SetReadDeadline(time.Time{}) }()
 	}
 	maxBytes := h.srv.Limits().MaxMessageBytes
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(maxBytes)))
 	if err != nil {
 		http.Error(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if remote {
+		h.routing.relay(w, r, owner, body)
 		return
 	}
 	var env protocol.Envelope
@@ -263,23 +328,40 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 			body = b
 		}
 	}
+	if len(body) > maxBytes {
+		http.Error(w, "message too large after trace propagation", http.StatusRequestEntityTooLarge)
+		return
+	}
 	ch := make(chan []byte, 1)
 	conn.mu.Lock()
-	conn.pending[env.ID] = ch
+	if _, exists := conn.pending[env.ID]; exists {
+		conn.mu.Unlock()
+		http.Error(w, "request id already in flight", http.StatusConflict)
+		return
+	}
+	if len(conn.pending) >= maxPendingRPCs {
+		conn.mu.Unlock()
+		http.Error(w, "too many requests in flight", http.StatusTooManyRequests)
+		return
+	}
+	request := &pendingRPC{waiter: ch, ctx: r.Context()}
+	conn.pending[env.ID] = request
 	conn.mu.Unlock()
-	drop := func() {
+	dropBeforeEnqueue := func() {
 		conn.mu.Lock()
-		delete(conn.pending, env.ID)
+		if conn.pending[env.ID] == request {
+			delete(conn.pending, env.ID)
+		}
 		conn.mu.Unlock()
 	}
 	select {
 	case conn.in <- body:
 	case <-conn.done:
-		drop()
+		dropBeforeEnqueue()
 		http.Error(w, "connection closed", http.StatusGone)
 		return
 	case <-r.Context().Done():
-		drop()
+		dropBeforeEnqueue()
 		return
 	}
 	select {
@@ -289,7 +371,13 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	case <-conn.done:
 		http.Error(w, "connection closed", http.StatusGone)
 	case <-r.Context().Done():
-		drop()
+		// Keep the ID reserved until its response arrives. Otherwise a retry
+		// reusing the ID could receive the abandoned request's late response.
+		conn.mu.Lock()
+		if conn.pending[env.ID] == request {
+			request.waiter = nil
+		}
+		conn.mu.Unlock()
 	}
 }
 

@@ -87,8 +87,8 @@ export async function createApiAgent(accountId: string, input: ApiCreateAgent): 
   return controlApi<ApiCreatedAgent>(agentsPath(accountId), { method: "POST", body: input });
 }
 
-/** Replaces the name, the description and the category. This is no new release and does not move the draft. */
-export async function updateApiAgent(accountId: string, id: string, record: { name: string; description: string; category: string }, lock: AgentLock): Promise<ApiAgent> {
+/** Replaces the name, the description and the category, and the visibility when it is given. This is no new release and does not move the draft. */
+export async function updateApiAgent(accountId: string, id: string, record: { name: string; description: string; category: string; visibility?: string }, lock: AgentLock): Promise<ApiAgent> {
   return controlApi<ApiAgent>(one(accountId, id), { method: "PUT", body: { ...record, ...lockBody(lock) } });
 }
 

@@ -16,7 +16,7 @@ var cliServerPackages = []string{
 	"controlplane/core",
 	"controlplane/deploy",
 	"controlplane/fleetsync",
-	"controlplane/reconcile",
+	"controlplane/internal/reconcile",
 	// The `test` command's engine link, in the data plane tree since the engine moved to runtime/dataplane.
 	"dataplane/engine",
 	"dataplane/interaction",
@@ -38,16 +38,21 @@ var forbiddenInCLI = []string{"dataplane", "persistence", "controlplane", "migra
 func TestTheReleaseCLILinksOnlyTheKnownRemainingServerPackages(t *testing.T) {
 	root := repoRoot(t)
 	prefix := modulePath + "runtime/internal/"
-	dataPlane := modulePath + "runtime/dataplane" // the data plane tree lives outside runtime/internal; it is named "dataplane/..." here
+	// The data plane and the control plane trees live outside runtime/internal; they are named "dataplane/..." and "controlplane/..." here.
+	trees := map[string]string{modulePath + "runtime/dataplane": "dataplane", modulePath + "runtime/controlplane": "controlplane"}
 	var linked []string
 	for _, dep := range goList(t, root, "", "-deps", "-f", "{{.ImportPath}}", modulePath+"cmd/robotelos") {
 		rest, ok := strings.CutPrefix(dep, prefix)
 		if !ok {
-			suffix, isDataPlane := strings.CutPrefix(dep, dataPlane)
-			if !isDataPlane || (suffix != "" && !strings.HasPrefix(suffix, "/")) {
+			for tree, name := range trees {
+				if suffix, isTree := strings.CutPrefix(dep, tree); isTree && (suffix == "" || strings.HasPrefix(suffix, "/")) {
+					rest, ok = name+suffix, true
+					break
+				}
+			}
+			if !ok {
 				continue
 			}
-			rest = "dataplane" + suffix
 		}
 		for _, f := range forbiddenInCLI {
 			if rest == f || strings.HasPrefix(rest, f+"/") {

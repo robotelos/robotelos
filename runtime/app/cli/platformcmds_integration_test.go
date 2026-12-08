@@ -28,12 +28,12 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
+	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
+	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiserver"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleets"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 

@@ -29,6 +29,11 @@
   "agentVisibilityLabel": "Visibility",
   "agentVisibilityPublic": "Public",
   "agentVisibilityInternal": "Internal",
+  "agentVisibilityOfferDesc": "A public agent is offered to other systems through A2A. Its card shows the name, the description and the arguments, never the instructions.",
+  "agentCardPersonal": "A personal agent is never deployed, so it cannot be offered through A2A. Make a team copy first.",
+  "agentCardUnsaved": "Save the changes to offer this agent. The card follows the next release.",
+  "agentCardPublic": "Offered from the next release that is created and served. A change of the name or the description reaches the card the same way; to withdraw it, make the agent internal and create a release.",
+  "agentCardPath": "Card",
   "agentCategoryLabel": "Category",
   "agentCategoryPlaceholder": "e.g. testing, support",
   "agentCategoryHint": "Optional free-text label used to group agents.",
@@ -429,5 +434,6 @@
   "releaseCount": "Releases",
   "latestRelease": "Latest release",
   "noVersions": "No releases found",
-  "noVersionsDescription": "Save changes as a draft, then create a release when it is ready to deploy."
+  "noVersionsDescription": "Save changes as a draft, then create a release when it is ready to deploy.",
+  "agentNameFixedDesc": "The name never changes: it is how other systems address this agent. Make a new agent to use another name."
 }

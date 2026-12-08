@@ -1,6 +1,6 @@
 # Skills slice (on the control plane)
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Skills` (`skills.proto`), package `runtime/internal/controlplane/skills`, tables `skills`, `skill_versions`, `skill_version_tools`. The body was not re-checked claim by claim. Path pinned by `skills.proto`.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Skills` (`skills.proto`), package `runtime/controlplane/internal/skills`, tables `skills`, `skill_versions`, `skill_version_tools`. The body was not re-checked claim by claim. Path pinned by `skills.proto`.
 
 Third management slice of the web UI, built on the control plane's tables and on `core` (step 4 of
 [web-slices-on-control-plane.md](web-slices-on-control-plane.md)), after [Models](models-slice.md) and [Prompts](prompts-slice.md). The first version (on the old
@@ -101,7 +101,7 @@ first version are gone. `order_by` takes name, updated_at, created_at and scope 
 
 ## Verification
 
-`go test -tags=integration ./runtime/internal/controlplane/{skills,platformapi,server} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/skills.test.sql` (83).
+`go test -tags=integration ./runtime/controlplane/platformapi ./runtime/controlplane/internal/{skills,server} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/skills.test.sql` (83).
 
 ## The pages (done 2026-11-24)
 

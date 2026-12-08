@@ -28,6 +28,10 @@ type Authenticator func(r *http.Request) (server.Principal, bool)
 
 type conn struct{ c *ws.Conn }
 
+var _ transport.SessionInputPump = conn{}
+
+func (conn) SessionInputPump() {}
+
 func (w conn) Send(ctx context.Context, msg []byte) error {
 	if err := w.c.Write(ctx, ws.MessageText, msg); err != nil {
 		return mapErr(err)
@@ -48,8 +52,13 @@ func (w conn) Close() error {
 	return nil
 }
 
+func (w conn) CloseNow() error { return mapErr(w.c.CloseNow()) }
+
 // mapErr turns the end of the socket into transport.ErrClosed.
 func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
 	var ce ws.CloseError
 	if errors.As(err, &ce) || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 		return transport.ErrClosed
