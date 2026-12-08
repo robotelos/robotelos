@@ -106,6 +106,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"queueing the same turn twice queues it once", testTurnIdempotentEnqueue},
 		{"concurrent claimers never get the same turn", testTurnExclusiveClaims},
 		{"an expired lease makes a turn claimable again", testTurnLeaseExpiry},
+		{"a turn keeps its run id, also when claimed again after a lease expiry", testTurnRunID},
 		{"a released turn is queued again without counting an attempt", testTurnReleaseDoesNotCountAnAttempt},
 		{"a turn has a budget of releases", testTurnReleaseBudget},
 		{"a rolled-back completion leaves the turn claimed", testTurnRolledBackCompletion},
@@ -735,6 +736,29 @@ func testTurnLeaseExpiry(t *testing.T, s store.Store) {
 	}
 	if err := complete(s, "conv_l", tn.ID, "w2"); err != nil {
 		t.Fatalf("the new owner completes: %v", err)
+	}
+}
+
+func testTurnRunID(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_rid")
+	tn := turn("conv_rid", "evt_rid", store.TurnReply)
+	tn.RunID = "run-1"
+	enqueue(t, s, tn)
+	plain := turn("conv_rid", "evt_rid_none", store.TurnResume)
+	enqueue(t, s, plain)
+	first, err := s.ClaimTurn(ctx(t), "dead-worker", 150*time.Millisecond)
+	if err != nil || first == nil || first.ID != tn.ID || first.RunID != "run-1" {
+		t.Fatalf("the claimed turn lost its run id: %+v %v", first, err)
+	}
+	other, err := s.ClaimTurn(ctx(t), "w1", time.Minute)
+	if err != nil || other == nil || other.ID != plain.ID || other.RunID != "" {
+		t.Fatalf("a turn queued without a run id has none: %+v %v", other, err)
+	}
+	time.Sleep(300 * time.Millisecond) // the lease expires: the worker is presumed dead
+	second, err := s.ClaimTurn(ctx(t), "w2", time.Minute)
+	if err != nil || second == nil || second.ID != tn.ID || second.Owner != "w2" || second.Attempts != 2 || second.RunID != "run-1" {
+		t.Fatalf("the turn claimed again keeps its run id: %+v %v", second, err)
 	}
 }
 

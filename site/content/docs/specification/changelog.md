@@ -31,6 +31,8 @@ The protocol's official name is RoboCoP (Robotelos Conversation Protocol). The f
 - The discovery document may carry two optional fields, `environment` (`local`, `dev`, `stg` or `prod`) and `effects_mode` (`sandbox` or `real`). A server that does not set them leaves them out, which means it does not state them.
 - The request `trace` object may carry `baggage`, a W3C baggage string. A server reads only the member `robotelos.load.run.id` (see [Base protocol](/docs/specification/base-protocol/)). `trace.traceparent` is now optional, so a trace may carry only `baggage`. An older server that selects one whole trace per request may ignore the connection's `traceparent` for a request that has only `baggage`.
 
+- A server may also record the run id on the span of each agent turn the request queues, so a search by run id finds the turns. The turn runs in a trace of its own, and the id is still read from the request only.
+
 ## Next steps
 
 - [Versioning](/docs/specification/versioning/)
