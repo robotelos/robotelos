@@ -103,6 +103,14 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 	return true
 }
 
+// hasUnseenRemoval checks whether a removal is beyond the live position already
+// established by this subscription. The caller holds the feed lock.
+func (sub *subscription) hasUnseenRemoval(seq uint64) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return seq > sub.qtail
+}
+
 // remove ends the subscription because its participant is no longer a member.
 func (sub *subscription) remove() {
 	sub.mu.Lock()
@@ -156,7 +164,9 @@ func (sub *subscription) run(ctx context.Context) {
 		if !sub.isLive() && !sub.pull(ctx) {
 			return
 		}
-		if sub.isLive() && !sub.drain(ctx) {
+		// If removal raced with joining the feed, drain observes it before
+		// we consider falling back to pulling.
+		if !sub.drain(ctx) {
 			return
 		}
 	}
@@ -168,6 +178,13 @@ func (sub *subscription) run(ctx context.Context) {
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
 	for {
+		sub.mu.Lock()
+		revoked := sub.removed
+		sub.mu.Unlock()
+		if revoked {
+			sub.resnapshot(ctx)
+			return false
+		}
 		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
 			return true
 		}
