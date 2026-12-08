@@ -127,10 +127,21 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		g.closePools()
 		return nil, err
 	}
-	var middleware func(http.Handler) http.Handler
+	var inspect, a2a func(http.Handler) http.Handler
 	if cfg.Inspect {
-		middleware = inspectRoute(appDB, authn, inspectionIDs(cfg))
+		inspect = inspectRoute(appDB, authn, inspectionIDs(cfg))
 	}
+	if cfg.A2A {
+		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
+			g.server.Close()
+			_ = g.bus.Close()
+			_ = g.store.Close()
+			g.notifier.Close()
+			g.closePools()
+			return nil, err
+		}
+	}
+	middleware := chain(inspect, a2a)
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
 		SSERouting: routing,

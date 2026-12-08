@@ -19,20 +19,20 @@ import (
 // category), a copy, and removal. They go through the same Control API as the pages and the MCP tools.
 
 func agentDetail(w io.Writer, a *controlplanev1.Agent) error {
-	_, err := fmt.Fprintf(w, "%s  %s  scope: %s  category: %s  version: %d  current release: %s\n",
-		a.GetId(), a.GetName(), a.GetScope(), orDash(a.GetCategory()), a.GetVersion(), orDash(a.GetCurrentReleaseId()))
+	_, err := fmt.Fprintf(w, "%s  %s  scope: %s  visibility: %s  category: %s  version: %d  current release: %s\n",
+		a.GetId(), a.GetName(), a.GetScope(), orDash(a.GetVisibility()), orDash(a.GetCategory()), a.GetVersion(), orDash(a.GetCurrentReleaseId()))
 	return err
 }
 
 func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var name, description, category stringFlag
+	var description, category, visibility stringFlag
 	var lock lockFlags
-	output := commandOutput(cmd, "agent update <account-id> <agent> [--name N] [--description D] [--category C] [--expected-version N | --force] [-o text|json]", 2)
+	output := commandOutput(cmd, "agent update <account-id> <agent> [--description D] [--category C] [--visibility internal|public] [--expected-version N | --force] [-o text|json]", 2)
 	{
 		f := cmd.Flags()
-		f.Var(&name, "name", "lower case letters, digits and single hyphens, 1 to 64 characters")
 		f.Var(&description, "description", "what the agent is for")
 		f.Var(&category, "category", "a label to group agents by")
+		f.Var(&visibility, "visibility", "internal (the default) or public; a public team agent is offered through A2A from its next release")
 		lock.register(f)
 	}
 	return func(positional []string) (platformInvocation, error) {
@@ -40,8 +40,15 @@ func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if err != nil {
 			return nil, err
 		}
-		if !name.set && !description.set && !category.set {
-			return nil, errors.New("name what changes: --name, --description or --category")
+		if !description.set && !category.set && !visibility.set {
+			return nil, errors.New("name what changes: --description, --category or --visibility")
+		}
+		if visibility.set {
+			switch strings.TrimSpace(visibility.value) {
+			case "internal", "public":
+			default:
+				return nil, errors.New("--visibility is internal or public")
+			}
 		}
 		if err := lock.validate(); err != nil {
 			return nil, err
@@ -69,7 +76,7 @@ func buildAgentUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			for _, f := range []struct {
 				flag stringFlag
 				into *string
-			}{{name, &req.Name}, {description, &req.Description}, {category, &req.Category}} {
+			}{{description, &req.Description}, {category, &req.Category}, {visibility, &req.Visibility}} {
 				if f.flag.set {
 					*f.into = strings.TrimSpace(f.flag.value)
 				}
