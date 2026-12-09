@@ -45,6 +45,7 @@ func TestPullingSubscriptionDoesNotSendBatchAfterFeedRevocation(t *testing.T) {
 	f := &feed{
 		s:       r.srv,
 		convID:  conv,
+		ctx:     t.Context(),
 		live:    map[*subscription]struct{}{},
 		subs:    map[*subscription]struct{}{},
 		members: map[string]bool{"par_a": true},
@@ -116,6 +117,7 @@ func TestPullingSubscriptionRegistersAcrossStaleLeaveRejoinView(t *testing.T) {
 	f := &feed{
 		s:       r.srv,
 		convID:  conv,
+		ctx:     t.Context(),
 		live:    map[*subscription]struct{}{},
 		subs:    map[*subscription]struct{}{},
 		members: map[string]bool{"par_a": false}, // the feed observed leave; it has not observed rejoin yet

@@ -23,7 +23,7 @@ Remove tokens, passwords and database URLs before you paste anything.
 
 ## Report a vulnerability
 
-Do not open a public issue. Contact a maintainer listed in [MAINTAINERS.md](https://github.com/robotelos/robotelos/blob/main/MAINTAINERS.md). The project does not yet publish a security policy.
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/robotelos/robotelos/security/advisories/new), following the project's [security policy](https://github.com/robotelos/robotelos/blob/main/SECURITY.md). Do not open a public issue or post details publicly before a fix is available.
 
 ## Improve the documentation
 

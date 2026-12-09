@@ -910,7 +910,19 @@ next store view to detect removal. Multi-node revocation delay, that fallback
 timing, transport/session identity checks and the remaining R2 fault matrix
 are still open.
 
-### 10.17 PostgreSQL commit hint limits (issue #151, R5)
+
+### 10.17 Feed recovery and startup cancellation (issue #151, R3)
+
+A subscription releases a stopped feed and acquires the shared replacement
+before returning to journal catch-up. Subscribers continue from their own
+sent positions. A pull already waiting for new journal entries wakes when
+its feed ends, even for an idle conversation. Startup reads membership
+without holding the feed or registry lock and retries transient failures using the
+existing backoff. Each subscriber can cancel its wait for startup and release
+its reference independently. The feed continues for any remaining subscribers
+and follows the existing linger policy after the last release.
+
+### 10.18 PostgreSQL commit hint limits (issue #151, R5)
 
 A sender retains up to 1,024 exact heads waiting for SQL, coalescing
 successive heads of the same conversation. It detaches up to 128 hints
