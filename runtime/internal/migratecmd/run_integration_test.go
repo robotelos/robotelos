@@ -49,8 +49,8 @@ func TestUpDataFromAnEmptyDirectoryAppliesOnlyTheDataChainToItsLedger(t *testing
 func TestNoArgumentAppliesEngineAndControlFromTheEmbeddedCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	vars := dbVars(t)
-	if out, err := runErr(t, vars, "up", "--dry-run"); err != nil || !strings.Contains(out, "dry run passed") {
-		t.Fatalf("up --dry-run = %q, %v", out, err)
+	if out, err := runErr(t, vars, "up", "--dry-run"); err == nil || !strings.Contains(err.Error(), "online migration") {
+		t.Fatalf("up --dry-run = %q, %v; want the online-migration limitation", out, err)
 	}
 	conn := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
 	var exists bool
