@@ -502,7 +502,7 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
-### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+### 10.10 Aggregate live-feed queue budget per connection (issue #151, R5)
 
 `FeedQueueBytes` continues to cap one subscription's live queue. The new
 `ConnectionQueueBytes` cap is shared by every live subscription on the same
@@ -580,6 +580,8 @@ does not divide capacity among producers.
 
 
 ### Live delivery after a feed observes removal (issue #151, R2)
+
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 The feed's removal transition clears queued frames. It also fences chunks of a
 batch that the subscription already dequeued. The subscription admits each
@@ -751,3 +753,24 @@ replacement for the same conversation. Idle conversations without waiters
 hold no wake-up entry. Polling remains channel-aware: a reader chooses its
 fallback interval before the head read, so a newly registered listener can use
 the short poll until its LISTEN is applied.
+
+### 10.14 Receipt recovery after membership revocation (issue #151, R2)
+
+Command idempotency remains scoped to the sender and conversation, but a
+previously accepted receipt does not bypass current membership authorization.
+Command retries check membership in the same serialized conversation
+transaction before returning a stored receipt or a digest conflict. `get_receipt`
+checks membership and reads the receipt from one read-only journal snapshot, so
+receipt recovery does not take the PostgreSQL writer lock or outlive the
+requesting connection.
+
+An invited participant can submit only their own `update_participant` join or
+leave to accept or decline an invitation. The invitation does not expose a
+previously stored receipt. The exact accepted self-leave remains recoverable
+only while that leave event is the current membership projection, preserving
+retry behavior when its response is lost. A subsequent re-invitation replaces
+the projection and does not restore access to the prior receipt. A deterministic server test
+reproduces receipt retrieval and retry after removal, and verifies self-leave
+recovery before re-invitation and denial afterward. This slice does not define
+the remaining live-frame revocation propagation boundary.
+

@@ -913,6 +913,8 @@ type rw struct {
 	err          error
 }
 
+var _ store.ReceiptReader = (*rw)(nil)
+
 var (
 	_ store.Reader = (*rw)(nil)
 	_ store.Tx     = (*rw)(nil)

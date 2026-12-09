@@ -310,6 +310,8 @@ func (se *session) reply(id string, result any, perr *protocol.Error) error {
 
 var errUnknownConversation = &protocol.Error{Code: protocol.CodeUnknownConversation, Message: "unknown conversation"}
 
+var errReceiptSnapshotUnavailable = errors.New("store reader does not support consistent receipt recovery")
+
 // storeError maps a failure on a read path to a protocol error.
 func storeError(err error) *protocol.Error {
 	var pe *protocol.Error
@@ -657,10 +659,51 @@ func (se *session) getReceipt(env protocol.Envelope) error {
 	if err != nil {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: err.Error()})
 	}
-	rec, ok, err := se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID})
+	key := store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID}
+	var rec store.ReceiptRecord
+	var ok bool
+	var authorized bool
+	if in.Command.ConversationID == "" {
+		// Create receipts are scoped to the caller's home account because there
+		// is no conversation membership to check yet. PostgreSQL enforces this
+		// account scope with RLS; in-memory stores are not tenant-isolation tests.
+		rec, ok, err = se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), key)
+	} else {
+		// Read membership and the receipt in one read-only snapshot. This gives
+		// recovery the same authorization boundary as command replay without
+		// taking the conversation's writer lock or outliving this connection.
+		err = se.s.store.View(se.ctx, in.Command.ConversationID, func(r store.Reader) error {
+			rr, supportsReceipts := r.(store.ReceiptReader)
+			if !supportsReceipts {
+				return errReceiptSnapshotUnavailable
+			}
+			authorized = joinedMember(r, se.p.ID)
+			rec, ok = rr.Receipt(key)
+			if !authorized {
+				authorized = ok && canRecoverReceipt(r, se.p.ID, in.Command, rec, digest)
+			}
+			return nil
+		})
+		if errors.Is(err, errReceiptSnapshotUnavailable) {
+			// Legacy custom stores may expose only the existing Reader contract.
+			// Use their transaction capability so membership and receipt are still
+			// checked atomically rather than failing every recovery at runtime.
+			rec, ok, authorized = store.ReceiptRecord{}, false, false
+			err = se.s.store.Update(se.ctx, in.Command.ConversationID, func(tx store.Tx) error {
+				authorized = joinedMember(tx, se.p.ID)
+				rec, ok = tx.Receipt(key)
+				if !authorized {
+					authorized = ok && canRecoverReceipt(tx, se.p.ID, in.Command, rec, digest)
+				}
+				return nil
+			})
+		}
+	}
 	switch {
 	case err != nil:
 		return se.reply(env.ID, nil, storeError(err))
+	case in.Command.ConversationID != "" && !authorized:
+		return se.reply(env.ID, nil, errUnknownConversation)
 	case !ok:
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeUnknownTarget, Message: "no receipt for this command"})
 	case rec.Digest != digest:
