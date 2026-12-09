@@ -54,3 +54,11 @@ Reported by the Kubernetes Setup session (fleet secrets work), not verified agai
 ## Verification
 
 None: nothing is designed in detail or built.
+
+## Amendment (2026-12-09, slice 3b; drafted for owner review)
+
+Not accepted; the decision above is unchanged until the owner accepts this text. What slice 3b (robotelos/robotelos#193) built for "Immediate revocation of a compromised credential, which cannot wait for a gradual rollout", read against the code on 2026-12-09:
+
+- A version of a fleet secret can be revoked at once, without any rollout: the revocation is written in the control plane and reaches every fleet holding the version with its next snapshot (`docs/architecture/design-secrets.md`, section 4a). It does not wait for, and does not change, any agent or connection rollout.
+- Revoking is allowed for any version, also one that a rollout would pin; it is the emergency stop and fails closed. Nothing is deleted: the version's row and ciphertext stay.
+- Not built: the rollout of credentials itself (design slice 3c), the run-time switch to a new version, and MCP and UI parity for revoke (follow-up issue). The "Verification" line above still holds for the rollout design.

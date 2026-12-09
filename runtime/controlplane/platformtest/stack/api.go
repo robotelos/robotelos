@@ -66,8 +66,16 @@ func (s *Stack) ServeAPI(t testing.TB, addr string) *API {
 		}
 		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
 	}
-	server := apiserver.New(authenticate, controlplanev1.UnimplementedAccountsServer{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, FleetEvents: s.FleetEvents, AccountFleets: accountFleets, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog, CredentialLinks: s.Intake}.Register(server)
+	logger := s.Log
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	server := apiserver.New(authenticate, controlplanev1.UnimplementedAccountsServer{}, logger)
+	platformapi.Services{
+		Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, FleetEvents: s.FleetEvents, AccountFleets: accountFleets, Fleets: fleetSvc, Models: s.Models,
+		Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog,
+		CredentialLinks: s.Intake, Secrets: s.SecretVersions, IntakeGrants: s.IntakeGrants, Logger: logger,
+	}.Register(server)
 	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
 	if err != nil {
 		t.Fatal(err)
