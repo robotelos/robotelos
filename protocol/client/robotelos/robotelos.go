@@ -516,9 +516,9 @@ func (v *Conversation) change(ctx context.Context, target string, c protocol.Upd
 
 // MarkHeard records how much of the agent message eventID the listener heard (ADR 0038): the
 // method is fixed to "estimate". The command id is made once, so a retry of the call after a lost
-// response is idempotent. It does not follow a successor conversation: the message stays in the
-// conversation it was written in, so a marker for it is sent there, and an ended conversation
-// returns its error.
+// response is idempotent. It sends to the conversation currently followed and does not look for
+// the one the message was written in: after a succession that is the successor, which does not
+// know the message, so the server answers unknown_target.
 func (v *Conversation) MarkHeard(ctx context.Context, eventID string, h protocol.HeardContent) error {
 	id := protocol.NewID("cmd")
 	conv := v.convID()
