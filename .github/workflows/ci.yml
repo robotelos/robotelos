@@ -451,6 +451,66 @@ jobs:
         if: steps.gate.outputs.build == 'true'
         run: make release-snapshot
 
+  # Plan R4.6: both Helm charts make the round trip through a real registry (a container of the job, no credentials,
+  # nothing goes to GHCR): package, push, pull with --version, compare version, appVersion and image tags. Then the
+  # check is run on purpose with a wrong appVersion and must fail (the negative case of issue #307), and
+  # scripts/chart-registry-check.sh itself checks that a chart that was never pushed cannot be pulled.
+  chart-registry:
+    name: chart registry round trip
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      REGISTRY: localhost:5000
+    services:
+      registry:
+        image: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 # registry:2
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # Helm (major 4) and Go (scripts/release-env.sh runs scripts/buildversion) at the versions of mise.toml.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: helm go
+      - name: Wait for the registry
+        run: |
+          for _ in $(seq 1 30); do
+            curl -fsS "http://${REGISTRY}/v2/" >/dev/null && exit 0
+            sleep 1
+          done
+          echo "the registry did not answer" >&2
+          exit 1
+      - name: Compute the version
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          # A tagged head or a dirty tree has no build part; the check needs one.
+          if [[ "${VERSION}" != *+* ]]; then
+            VERSION="0.0.0-ci.0+${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          helm version
+      - name: Round trip of both charts
+        run: bash scripts/chart-registry-check.sh
+      # A chart whose appVersion differs from the version must fail the check. Another version, so that the tags of
+      # the first run do not hide a failure.
+      - name: Negative case, a wrong appVersion must fail
+        run: |
+          out="$(VERSION="${VERSION%%+*}.neg+${VERSION##*+}" APP_VERSION="0.0.0-wrong+0000000" bash scripts/chart-registry-check.sh 2>&1)" && {
+            echo "${out}"
+            echo "the check passed with a wrong appVersion" >&2
+            exit 1
+          }
+          echo "${out}"
+          grep -q "robotelos-control: chart appVersion" <<<"${out}"
+
   dependency-review:
     name: dependency review
     if: ${{ github.event_name == 'pull_request' }}
@@ -478,7 +538,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, dependency-review, osv-pr]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

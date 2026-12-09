@@ -88,6 +88,7 @@ release-scripts-test:
 	bash scripts/release-promote_test.sh
 	bash scripts/snapshot-publish_test.sh
 	bash scripts/snapshot-charts_test.sh
+	bash scripts/chart-registry-check_test.sh
 	bash scripts/snapshot-smoke_test.sh
 	bash scripts/install_test.sh
 
