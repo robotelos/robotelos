@@ -129,14 +129,17 @@ create_conversation_db_secret() { # kube context
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
 }
 # The fleet agent's data database (releaseStore.dev), on the same development PostgreSQL as the gateway's: in the nonprod
-# cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own.
+# cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own. The revoker login
+# (releaseStore.revoker, which `up` turns on) is the fleet agent's second login, robotelos_fleet_revoker, with a password
+# of its own per fleet: it writes the secret revocations of the fleet's snapshot and may do nothing else.
 create_release_db_secret() { # kube context, fleet
-  local owner writer host=robotelos-conversation-db
+  local owner writer revoker host=robotelos-conversation-db
   if [ "$2" = nonprod ]; then owner="$(credential conversation-db-owner)"; else owner="$(credential "release-db-$2-owner")"; fi
-  writer="$(credential "release-db-$2-writer")"
+  writer="$(credential "release-db-$2-writer")"; revoker="$(credential "release-db-$2-revoker")"
   kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-release-db \
     --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
     --from-literal=writer-password="${writer}" --from-literal=writer-url="postgres://robotelos_release_writer_login:${writer}@${host}:5432/robotelos_data?sslmode=disable" \
+    --from-literal=revoker-password="${revoker}" --from-literal=revoker-url="postgres://robotelos_fleet_revoker:${revoker}@${host}:5432/robotelos_data?sslmode=disable" \
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
 }
 hash_of() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
@@ -349,7 +352,8 @@ up)
     kubectl --context "${ctx}" -n "${data_ns}" create secret generic robotelos-fleet-credential --from-file=credential="${state}/${fleet}.credential" --dry-run=client -o yaml | kubectl --context "${ctx}" apply -f - >/dev/null
     # Both fleets publish releases into a data database, which a canary needs.
     create_release_db_secret "${ctx}" "${fleet}"
-    release_store=(--set releaseStore.dev=true)
+    # The fleet agent writes the secret revocations of its snapshot as its own revoker login.
+    release_store=(--set releaseStore.dev=true --set releaseStore.revoker=true)
     # Without a gateway the development database takes its owner's password from the release store's secret.
     [ "${fleet}" = nonprod ] || release_store+=(--set devDatabase.ownerSecret=robotelos-release-db)
     gateway=()
@@ -444,6 +448,10 @@ verify)
     ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_release_writer', 'member') AND to_regclass('serving_releases') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_release_writer_login'")"
     [ "${ok}" = t ] || fail "${ctx}: robotelos_data has no release store, or its writer login is missing, superuser or bypasses row level security"
     pass "${ctx}: the fleet agent publishes into robotelos_data as a login that row level security binds"
+    case "${env}" in *ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE*) ;; *) fail "${ctx}: the fleet agent has no revoker login (releaseStore.revoker)";; esac
+    ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_secret_revoker', 'member') AND to_regclass('fleet_secret_revocations') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker'")"
+    [ "${ok}" = t ] || fail "${ctx}: the revoker login robotelos_fleet_revoker is missing, superuser, bypasses row level security or robotelos_data has no fleet_secret_revocations"
+    pass "${ctx}: the fleet agent writes secret revocations as its own login that row level security binds"
   done
 
   engine="$(engine_deployment)"
