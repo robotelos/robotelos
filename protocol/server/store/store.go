@@ -168,8 +168,8 @@ type Reader interface {
 	Event(eventID string) (StoredEvent, bool)
 	// HeardMarkers returns the robotelos.heard events related to a message by
 	// robotelos.annotation: the latest of every sender (the one with the highest sequence),
-	// in sequence order. It reads the heard events of the whole conversation, so its cost
-	// grows with the number of markers, not with the length of the conversation.
+	// in sequence order. The memory store scans every event of the conversation and PostgreSQL has
+	// no event_type index for timeline events, so the cost grows with the length of the conversation.
 	HeardMarkers(messageEventID string) []StoredEvent
 	// Range returns up to limit events with a sequence greater than after, in order.
 	Range(after uint64, limit int) []StoredEvent

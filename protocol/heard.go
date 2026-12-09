@@ -79,7 +79,10 @@ func HeardTextIsPrefix(messageText, heardText string) bool {
 		after, _ := utf8.DecodeRuneInString(rest[size:])
 		return !(isInnerPunct(next) && isWordRune(last) && isWordRune(after))
 	case unicode.IsPunct(last) || unicode.IsSymbol(last):
-		return true
+		// Cutting right after an apostrophe, hyphen or point inside a word splits the word too
+		// (don', 3.). A comma or colon ends a clause, so a cut after it is fine (Hello,world).
+		before, _ := utf8.DecodeLastRuneInString(h[:len(h)-utf8.RuneLen(last)])
+		return !(isInnerPunct(last) && last != ',' && last != ':' && isWordRune(next) && isWordRune(before))
 	}
 	return false
 }

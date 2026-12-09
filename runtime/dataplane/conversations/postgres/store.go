@@ -1169,9 +1169,8 @@ func (r *rw) Event(eventID string) (store.StoredEvent, bool) {
 }
 
 // HeardMarkers implements store.Reader. The event column is json, not jsonb, so the query
-// filters by event_type and the relation is matched in Go. It reads every heard event of the
-// conversation: the cost grows with the number of markers, not with the length of the
-// conversation.
+// filters by event_type and the relation is matched in Go. No index covers event_type for
+// timeline events, so it scans the conversation timeline: the cost grows with the conversation.
 func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
 	rows := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
 		WHERE conversation_id = $1 AND event_type = $2 AND retention_class = $3 AND partition_month = $4::date
