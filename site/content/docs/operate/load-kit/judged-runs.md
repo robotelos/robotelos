@@ -154,7 +154,7 @@ Then accept them. Every flag goes before the first directory:
 go run ./protocol/cmd/robotelos-load -accept-baseline [-stress-dir DIR] stress-runs
 ```
 
-The command reads every `run.json` below the directories, asks no server, groups the records by environment, suite and case, and writes `<stress-dir>/baselines/<env>/<suite>/<case>.json`. For each query and label set the file holds the median, minimum, maximum and the number of runs, with the query hash, the commit and the load. Review and commit these files like code. It prints one `baseline written:` line per file.
+The command reads every `run.json` below the directories, asks no server, groups the records by environment, suite, case and agent, and writes `<stress-dir>/baselines/<env>/<suite>/<case>.json` for the `mock` agent and `<stress-dir>/baselines/<env>/<suite>/<agent>/<case>.json` for another agent. For each query and label set the file holds the median, minimum, maximum and the number of runs, with the query hash, the commit and the load. Review and commit these files like code. It prints one `baseline written:` line per file.
 
 | Exit | Meaning |
 |---|---|
@@ -172,7 +172,7 @@ If anything is refused, no file is written. Each refusal names the record. The c
 
 A query that was NOT_JUDGED only because there was nothing to compare with does not block. A timing that was above its limit once and was not confirmed is accepted. Its first value enters the baseline, and the command prints a note for it.
 
-The baseline key is the environment, the suite and the case. For a single run, suite and case are both the scenario. The load is part of the baseline: scenario, its parameters, warm-up, `-runs` and transport. `-drain` and the seed are not. A run of another load is not compared.
+The baseline key is the environment, the suite, the case and the agent. For a single run, suite and case are both the scenario, and `-agent` names the agent (default `mock`). The load is part of the baseline: scenario, its parameters, warm-up, `-runs`, transport and agent. `-drain` and the seed are not. A run of another load is not compared, so a run of one agent is never compared with the baseline of another. A record or baseline written before records named their agent has no agent and counts as `mock`.
 
 To replace a baseline after an intended regression, delete the old file, run the six invocations again and accept those. The old baseline makes the new runs FAIL, and a FAIL run is refused.
 

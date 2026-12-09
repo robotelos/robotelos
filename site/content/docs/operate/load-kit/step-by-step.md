@@ -269,7 +269,7 @@ baseline written: stress/baselines/local/smoke/idle-connections-3.json
 baseline written: stress/baselines/local/smoke/reconnect-followers-2.json
 ```
 
-The files land in `stress/baselines/<environment>/<suite>/<case>.json`. Pass `-stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
+The files land in `stress/baselines/<environment>/<suite>/<case>.json`; these runs use the `mock` agent. A baseline of another agent lands in its own directory, `stress/baselines/<environment>/<suite>/<agent>/<case>.json`. Pass `-stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
 
 **Check before you go on:** four `baseline written:` lines, exit code 0.
 

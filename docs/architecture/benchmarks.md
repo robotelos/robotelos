@@ -213,7 +213,8 @@ with a token must be loopback.
 ### Judging a run
 
 `-judge` judges the run, or each case of a suite, by the queries of `stress/queries.json` and the baseline
-`stress/baselines/<env>/<suite>/<case>.json` (for a single run both names are the scenario). It needs `-url`, `-out`, a
+`stress/baselines/<env>/<suite>[/<agent>]/<case>.json` (for a single run both names are the scenario; the `<agent>`
+directory is there only for an agent other than `mock`). It needs `-url`, `-out`, a
 Grafana (`-grafana-url` or the target file) and an environment (`-environment` or the target file). `-stress-dir` (default
 `stress`, from the working directory) holds the queries and baselines. Without a baseline the verdict is INCOMPLETE (3) and
 the record still holds the values. A Grafana that cannot be asked is a technical error (4). The Grafana token comes from the
@@ -300,13 +301,21 @@ suite gives one record per case, not six). Before there is a baseline each run i
 robotelos-load -accept-baseline stress-runs          # every flag before the directories; add -stress-dir if it is not ./stress
 ```
 
-It reads every `run.json` below the directories, asks no server, groups the records by environment, suite and case, and writes
-`<stress-dir>/baselines/<env>/<suite>/<case>.json`: per query and label set the median, minimum, maximum and number of runs,
+It reads every `run.json` below the directories, asks no server, groups the records by environment, suite, case and agent, and writes
+`<stress-dir>/baselines/<env>/<suite>[/<agent>]/<case>.json`: per query and label set the median, minimum, maximum and number of runs,
 with the query hash, the commit and the load. Review and commit the files like code. It takes no flag but `-stress-dir`.
 Exit status: 0 written, 1 refused (or not readable or writable), 2 bad arguments.
 
-The **load** is part of a baseline: scenario, scenario parameters, warm-up, `-runs` of the suite (1 for a single run) and
-transport; not `-drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE.
+The **load** is part of a baseline: scenario, scenario parameters, warm-up, `-runs` of the suite (1 for a single run),
+transport and agent; not `-drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE. A record or
+baseline written before loads named their agent has no `agent` and reads as `mock`.
+
+**Agent.** A single run creates its conversations with `-agent NAME` (default `mock`). An agent other than `mock` needs `-url`
+or `-targets` with `-target`, because the server the tool starts itself has only the mock; a server that does not know the agent fails the
+run, which never falls back to `mock`. `-agent` is refused with `-suite`: a suite takes the agent of its cases, and the built-in suites run `mock`. The baseline of
+an agent other than `mock` is its own file in an `<agent>` directory beside the files of the mock, so a run of one agent is
+never compared with the baseline of another. The name is 1 to 64 of `A-Z a-z 0-9 _ -`, dots only inside, not ending in
+`.json` and not a Windows device name.
 
 When anything is refused, **no** file is written, and every refusal is printed with the path of the record:
 

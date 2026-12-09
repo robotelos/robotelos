@@ -87,9 +87,9 @@ const loopbackToken = "robotelos-load-loopback"
 
 var loadPrincipal = server.Principal{ID: "par_load", Account: "acct_load", Display: "Load"}
 
-// newServer builds a server on the memstore with no worker and an agent that never answers. It
-// measures the delivery path without a database.
-func newServer(mr *loadtest.MetricsReader) (*server.Server, metric.MeterProvider, error) {
+// newServer builds a server on the memstore with no worker and an agent that never answers, "mock". It
+// measures the delivery path without a database. extra are agents beside the mock, for a test.
+func newServer(mr *loadtest.MetricsReader, extra ...server.AgentSpec) (*server.Server, metric.MeterProvider, error) {
 	var mp metric.MeterProvider // nil selects no metrics
 	if mr != nil {
 		mp = sdkmetric.NewMeterProvider(sdkmetric.WithReader(mr.Reader()))
@@ -99,7 +99,7 @@ func newServer(mr *loadtest.MetricsReader) (*server.Server, metric.MeterProvider
 		// The generator drives all its connections and commands as one principal: the limits per
 		// principal would measure themselves.
 		MaxConnectionsPerPrincipal: -1, MaxSubscriptionsPerConnection: -1, CommandRate: -1,
-		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{}}},
+		Agents: append([]server.AgentSpec{{ID: loadtest.MockAgent, Version: "1", Display: "Mock", Agent: mockagent.Agent{}}}, extra...),
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("new server: %w", err)
@@ -222,6 +222,7 @@ type params struct {
 	followers, conversations, events, warmup, before, during int
 	interval, drain, hold                                    time.Duration
 	seed                                                     uint64
+	agent                                                    string // the agent of the conversations; "" is the mock
 }
 
 // runner is a scenario that can be run: the strategy behind -scenario.
@@ -244,28 +245,28 @@ func newScenario(name string, p params) (func(loadtest.Dialer) runner, error) {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
-			return loadtest.Fanout{Dial: d, AgentID: "mock", Followers: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
+			return loadtest.Fanout{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Followers: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "many":
 		if err := errors.Join(need(p.conversations >= 1, "-conversations must be at least 1"), need(p.followers >= 1, "-followers must be at least 1"), need(p.events >= 1, "-events must be at least 1"), need(p.interval > 0, "-interval must be above 0")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
-			return loadtest.ManyConversations{Dial: d, AgentID: "mock", Conversations: p.conversations, FollowersPer: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
+			return loadtest.ManyConversations{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Conversations: p.conversations, FollowersPer: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "idle":
 		if err := errors.Join(need(p.followers >= 1, "-followers must be at least 1"), need(p.hold >= 0, "-hold cannot be negative")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
-			return loadtest.Idle{Dial: d, AgentID: "mock", Connections: p.followers, Hold: p.hold, Drain: p.drain, Seed: p.seed}
+			return loadtest.Idle{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Connections: p.followers, Hold: p.hold, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "reconnect":
 		if err := errors.Join(need(p.followers >= 1, "-followers must be at least 1"), need(p.before >= 0, "-before cannot be negative"), need(p.during >= 1, "-during must be at least 1")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
-			return loadtest.ReconnectStorm{Dial: d, AgentID: "mock", Followers: p.followers, Before: p.before, During: p.during, Drain: p.drain, Seed: p.seed}
+			return loadtest.ReconnectStorm{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Followers: p.followers, Before: p.before, During: p.during, Drain: p.drain, Seed: p.seed}
 		}, nil
 	}
 	return nil, fmt.Errorf("unknown scenario %q (known: fanout, many, idle, reconnect)", name)

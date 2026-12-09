@@ -64,7 +64,8 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 		targetsPath   = fs.String("targets", "", "target file (default: "+targetsEnv+", else ~/.robotelos/stress-targets.yaml)")
 		environment   = fs.String("environment", "", "environment the target is expected to be, for the record and the baseline")
 		judge         = fs.Bool("judge", false, "judge the run (or each case of the suite) by the queries of -stress-dir against its baseline; needs -url, -out, a Grafana and an environment; adds a warm-up and quiet pauses, at least 105 s per case, and two more such runs of a case with a slow timing")
-		stressDir     = fs.String("stress-dir", "stress", "directory with queries.json and baselines/<env>/<suite>/<case>.json (with -judge and -accept-baseline)")
+		stressDir     = fs.String("stress-dir", "stress", "directory with queries.json and baselines/<env>/<suite>[/<agent>]/<case>.json, the agent directory only for an agent other than mock (with -judge and -accept-baseline)")
+		agent         = fs.String("agent", loadtest.MockAgent, "agent the conversations of a single run are created with; another than mock needs -url, or -targets with -target. A suite takes the agent of its cases; the built-in suites run mock")
 		accept        = fs.Bool(acceptFlag, false, "accept the baselines of the stored runs below the directories given after the flags, into -stress-dir; takes no other flag and asks no server")
 	)
 	if err := fs.Parse(args); err != nil {
@@ -89,6 +90,10 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 		set: set, target: *targetFlag, targets: *targetsPath, environment: *environment, url: *url, grafanaURL: *grafanaURL,
 	})
 	if err != nil {
+		say(stderr, "%v\n", err)
+		return 2
+	}
+	if err := checkAgent(*agent, conn); *suiteName == "" && err != nil {
 		say(stderr, "%v\n", err)
 		return 2
 	}
@@ -121,7 +126,7 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 	}
 	sp := params{
 		followers: *followers, conversations: *conversations, events: *events, warmup: *warmup,
-		before: *before, during: *during, interval: *interval, drain: *drain, hold: *hold, seed: *seed,
+		before: *before, during: *during, interval: *interval, drain: *drain, hold: *hold, seed: *seed, agent: *agent,
 	}
 	build, err := newScenario(*scenario, sp)
 	if err != nil {
@@ -220,7 +225,7 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 		verdict(*res, *sloP99, stderr) // for what it says; the record decides
 	}
 	p := pendingRecord{
-		record:  newRecord(recordInfo{suite: *scenario, scenario: *scenario, transport: *transportName, seed: *seed, conn: conn, warmup: *warmup, runs: 1}, runID, started),
+		record:  newRecord(recordInfo{suite: *scenario, scenario: *scenario, transport: *transportName, seed: *seed, conn: conn, warmup: *warmup, runs: 1, agent: sp.agent}, runID, started),
 		results: results, names: []string{"1"},
 	}
 	p.finishMeasuring(duration, runErr, ctx.Err() != nil)
@@ -239,6 +244,19 @@ func runWith(parent context.Context, clk clock, args []string, stdout, stderr io
 	}
 	tg.close() // before the record: only then is an in-process server's data gone
 	return p.write(*out, conn, stderr)
+}
+
+// checkAgent refuses an -agent that cannot be run: one that is not a usable name, and one other
+// than the mock without a server to dial, as the server the tool starts itself has only the mock.
+// With -suite checkSuiteFlags refuses the flag.
+func checkAgent(agent string, conn connection) error {
+	switch {
+	case !loadtest.ValidAgentName(agent):
+		return fmt.Errorf("-agent %q is not a usable agent name (1 to 64 of A-Z a-z 0-9 _ -, dots only inside, not ending in .json, not a Windows device name such as con or com1)", agent)
+	case agent != loadtest.MockAgent && conn.url == "":
+		return fmt.Errorf("agent %s needs a target: use -url, or -targets with -target", agent)
+	}
+	return nil
 }
 
 // usableRun reports whether the generator of a single run kept up with its schedule.

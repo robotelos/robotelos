@@ -73,7 +73,7 @@ For a single run without `-out`, stdout is one JSON document, and `usable` and `
 - **Tokens.** Pass them in environment variables (`ROBOTELOS_LOAD_TOKEN`, `ROBOTELOS_GRAFANA_TOKEN`, or the variable a target names), or in a token file outside the repository. Never use a flag or a command line, and never put one in a target file. The tool refuses unknown keys in the target file. It redacts declared tokens from the record, but only tokens it knows about.
 - **Real hosts.** Your copy of the target file (`~/.robotelos/stress-targets.yaml`) stays out of the repository. Use only `127.0.0.1` and `*.example.invalid` in anything you commit.
 - **Run output.** A run directory holds the host name of the generator, the CPU, the commit and the address of the target. `stress-runs/` and `stress-runs-slowed/` are ignored by git. Keep any other output directory out of a commit too.
-- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load, no host.
+- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` (for an agent other than `mock`, `stress/baselines/<env>/<suite>/<agent>/<case>.json`) is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load with its agent, no host.
 
 Do not publish a real `report.md` or `run.json` on a page, in an issue or in a pull request description without removing the host and target details. Examples in documentation use invented values.
 
