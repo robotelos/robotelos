@@ -112,7 +112,7 @@ Measured by the end-to-end test of step J (`runtime/controlplane/internal/e2e`, 
 |---|---|
 | Host | windows/amd64, 20 CPUs, container engine Docker Desktop (host name PC-Robert), 2026-12-09 |
 | Run count | 10 |
-| Median, revoke request to `REVOKED` in `get secret` | 53 ms |
+| Median, from the response of the revoke call to `REVOKED` in `get secret` (the call itself is not in the time) | 53 ms |
 | Maximum | 80 ms |
 | Bound asserted by the test | 1 minute (generous on purpose; the number is evidence, not a promise) |
 
