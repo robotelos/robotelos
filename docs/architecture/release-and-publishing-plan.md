@@ -16,8 +16,8 @@ The decisions, the version formats and the artifact list are in ADR 0037 and are
 | R4 | Charts on per-binary images with tags from `appVersion`; chart packaging dry run | M | R3; ADR decisions 16 to 18 (agreed 2026-12-03) | not started |
 | R5 | `snapshot.yml`, `release.yml`, UI image, chart push, signing, provenance, retention; tags `v0.1.0-rc.1`, `v0.1.0` | L | R3, R4, spikes R8.2, R8.3, R8.6, R8.7 | not started |
 | R6 | Quickstart (three paths) and a smoke test that fails the workflow | M | R5.1 to R5.6 | not started |
-| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | in progress: PR1 (#143) and PR2 (#185) merged, PR3 moves `db rotate-epoch` into `robotelos-control-plane`; the `test` command keeps its engine link for `v0.1.0` |
-| R7b | Local installation with several fleets, no Kubernetes | L | R7a; design check | not started |
+| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | done (#139): PRs #143, #185 and #270 merged; `db rotate-epoch` is `robotelos-control-plane rotate-epoch`; the `test` command keeps its engine link for `v0.1.0`; the clean-machine run moved to #297 |
+| R7b | Local installation with several fleets, no Kubernetes | L | R7a; design check | not started: #297 (`dev up` starts the control plane with Keycloak) and #298 (`dev fleet add`) |
 | R8 | Verification spikes for what the research left open | S each | see the table in R8 | not started |
 
 Order: R1, R2, R8.1 + R8.4 + R8.5, R3, R4, R5.1 to R5.6 (snapshots), R6, R5.7 onward (first tags), R7a, R7b. R7a may run in parallel with R4 to R6; whether it must land before `v0.1.0` is open question 1.
@@ -257,16 +257,16 @@ Known limit that this slice does not remove: the gateway does not read releases 
 
 **Why.** Owner decision 9. Today the gateway runs inside the CLI process.
 
-**Status.** PR1 (#143) and PR2 (#185) are merged. PR3 moves `db rotate-epoch` into `robotelos-control-plane rotate-epoch --yes`, so the CLI links no control plane code. The `test` command still links the engine (11 `runtime/dataplane/*` packages) for `v0.1.0`, by decision; the architecture test lists them. R7.1 item: `db rotate-epoch` is decided, `db migrate` is `robotelos-migrate`.
+**Status.** Done (#139 closed). PR1 (#143), PR2 (#185) and PR3 (#270) are merged. PR3 moved `db rotate-epoch` into `robotelos-control-plane rotate-epoch --yes`, so the CLI links no control plane code. The `test` command still links the engine (11 `runtime/dataplane/*` packages) for `v0.1.0`, by decision; the architecture test lists them. R7.1 item: `db rotate-epoch` is decided, `db migrate` is `robotelos-migrate`.
 
 **Size** L. **Depends on** R1 (version comparison), R3 (the server archive exists). **Test-first:** R7.2, R7.4.
 
-- [ ] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`; answered, see the open questions).
-- [ ] R7.2 Architecture test, first and failing: the release build of `cmd/robotelos` links none of `runtime/dataplane/gateway`, `dataplane`, `engine`, `controlplane/...`, `devstack`.
-- [ ] R7.3 `dev up` finds `robotelos-data-plane` (and `robotelos-migrate` if migrations leave the CLI) next to its own executable, then on `PATH`; a missing binary gives the download address of the matching server archive.
-- [ ] R7.4 Version check: `dev up` runs `<binary> --version` and refuses a different major or minor version. Test with a fake binary.
-- [ ] R7.5 Child processes: configuration through a generated file in the state directory, logs to files there, stop on Ctrl-C with the grace period the servers already have, no orphan after a crash of the CLI (test on Linux and Windows).
-- [ ] R7.6 Remove the Depguard exemption of `dev.go` in `.golangci.yml`; amend ADR 0033; update `runtime/app/cli/README.md` and the `dev` usage text.
+- [x] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`; answered, see the open questions).
+- [x] R7.2 Architecture test, first and failing: the release build of `cmd/robotelos` links none of `runtime/dataplane/gateway`, `dataplane`, `engine`, `controlplane/...`, `devstack`. Exception by decision: the `test` command's 11 `runtime/dataplane/*` engine packages, listed in the test until they move to their own binary.
+- [x] R7.3 `dev up` finds `robotelos-data-plane` (and `robotelos-migrate` if migrations leave the CLI) next to its own executable, then on `PATH`; a missing binary gives the download address of the matching server archive.
+- [x] R7.4 Version check: `dev up` runs `<binary> --version` and refuses a different major or minor version. Test with a fake binary.
+- [x] R7.5 Child processes: configuration through a generated file in the state directory, logs to files there, stop on Ctrl-C with the grace period the servers already have, no orphan after a crash of the CLI (test on Linux and Windows).
+- [x] R7.6 Remove the Depguard exemption of `dev.go` in `.golangci.yml`; amend ADR 0033; update `runtime/app/cli/README.md` and the `dev` usage text.
 
 **Acceptance.** `go list -deps ./cmd/robotelos` names no server package (the test of R7.2). With the CLI and server archives of one version unpacked into one directory and Docker running, `robotelos dev up` serves the gateway on `127.0.0.1:8787` as today, and `robotelos dev status` shows it. With a server binary of another minor version it refuses and names both versions.
 
