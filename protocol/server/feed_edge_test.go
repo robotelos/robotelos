@@ -976,8 +976,10 @@ func TestRemovalFencesRemainingChunksOfDequeuedBatch(t *testing.T) {
 		if <-sent {
 			t.Fatal("sendBatch reported the revoked batch as fully delivered")
 		}
-		if sub.sent != 1 {
-			t.Fatalf("sent position = %d, want only the first chunk", sub.sent)
+		// The removal cancels the write that is blocked on the first chunk, so the position stays at or
+		// before it. What must never happen is that the second chunk is sent after the removal.
+		if sub.sent > 1 {
+			t.Fatalf("sent position = %d, want at most the first chunk", sub.sent)
 		}
 	})
 }

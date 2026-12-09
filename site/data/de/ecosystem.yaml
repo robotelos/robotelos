@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Ecosystem page, grouped by purpose. Presentation: layouts/ecosystem/list.html.
+# Text may contain <strong>. Links are site paths, rendered in the page language.
+
+hero:
+  eyebrow: "Ökosystem"
+  title: "Verbinden ohne Lock-in."
+  lead: "Ihre Wahl von Modellen, Protokollen, Tools und Infrastruktur soll Ihre bleiben. Integrationen sind danach gruppiert, was sie Ihnen ermöglichen."
+
+nav:
+  aria: "Ökosystem-Abschnitte"
+  label: "Ökosystem"
+  story: "Offen konzipiert"
+  maturity: "Reifegrad"
+
+story:
+  kicker: "Offen konzipiert"
+  title: "Offene Schnittstellen, austauschbare Teile"
+  lead: "Robotelos verantwortet Ziele, Ausführung und mandantenisolierten Zustand. Modelle, Tools, Transporte und Hosts liegen am Rand hinter schmalen Verträgen, sodass sich jedes ändern lässt, ohne Ihre Agents neu zu schreiben."
+  link: { label: "Plattformarchitektur →", url: "platform/#architecture" }
+  image_alt: "Modelle, Protokolle, Tools und Hosts, über offene Schnittstellen mit Robotelos verbunden"
+
+maturity:
+  kicker: "Reifegrad der Integrationen"
+  title: "Verfügbar, experimentell, geplant"
+  lead: "<strong>Verfügbar</strong>: einsatzbereit und dokumentiert. <strong>Experimentell</strong>: funktioniert heute, mit Einschränkungen. <strong>Geplant</strong>: auf der Roadmap."
+  primary: { label: "Protokollspezifikation lesen", url: "docs/specification/" }
+
+groups:
+  - id: models
+    short: "Modelle"
+    title: "Modelle und Inferenz"
+    lead: "Nutzen Sie die Modelle, die Sie bereits einsetzen. Der Modellzugriff liegt hinter einem Adapter, sodass ein Anbieter eine Konfigurationsentscheidung ist und kein Neuschreiben."
+    items:
+      - { name: "Ollama und Azure OpenAI über Genkit Go", key: model-access }
+    note: "Die Rollen sind getrennt: Interpreter, Chooser, Narrator und Planner können unterschiedliche Modelle nutzen."
+    link: { label: "Ausführungsmodell", url: "docs/concepts/execution-model/" }
+  - id: agent-protocols
+    short: "Agent-Protokolle"
+    title: "Agent- und Tool-Protokolle"
+    lead: "MCP verbindet Agents mit Tools, A2A verbindet Agents untereinander. Sie beantworten unterschiedliche Fragen, und Robotelos behält in beiden Fällen die Verantwortung für angenommene Arbeit."
+    items:
+      - { name: "MCP-Server über die Control API", key: mcp-server }
+      - { name: "MCP-Tools und -Capabilities als verwaltete Ressourcen", key: capability-resources }
+      - { name: "A2A-Adapter", key: interop-adapters }
+    note: "Ein anderer Agent kann Fachwissen beisteuern, ohne Verantwortung zu übernehmen. Arbeit zu delegieren ist ein ausdrückliches Angebot, eine Annahme und ein Ergebnis."
+    link: { label: "MCP", url: "product/mcp/" }
+  - id: interaction
+    short: "Interaktion"
+    title: "Interaktionsprotokolle"
+    lead: "Ein Unterhaltungsprotokoll überträgt Nachrichten, Freigaben und Ergebnisse an jeden Client, über den Transport, der dazu passt."
+    items:
+      - { name: "HTTP + SSE, WebSocket und gRPC", key: conversation-protocol }
+      - { name: "A2UI-v1.0-Oberflächen für Freigaben", key: a2ui-surfaces }
+      - { name: "Sprache über LiveKit", key: voice }
+      - { name: "AG-UI-Adapter", key: interop-adapters }
+      - { name: "Echtzeit-Audio und -Video im Protokoll", key: realtime-media }
+    note: "Der Transport ist der Weg, den eine Nachricht nimmt. Wiederverbindung, Reihenfolge und Freigaben sind einmal definiert, oberhalb jedes Transports."
+    link: { label: "Transporte", url: "docs/specification/transports/" }
+  - id: execution
+    short: "Ausführung"
+    title: "Ausführungsanbieter"
+    lead: "Wo Code läuft, ist austauschbar. Robotelos verantwortet die Ausführungsidentität; der Host hostet nur."
+    items:
+      - { name: "Agent-Substrate-Host-Adapter", key: substrate-host }
+      - { name: "WebAssembly und Sandbox-Anbieter", key: sandbox-providers }
+    note: "Noch nicht auf einem Live-Cluster getestet."
+    link: { label: "Agents und Umgebungen", url: "docs/concepts/agents-and-environments/" }
+  - id: cloud-native
+    short: "Cloud-native"
+    title: "Cloud-native Infrastruktur"
+    lead: "Gebaut auf Infrastruktur, die Ihr Plattformteam bereits betreibt."
+    items:
+      - { name: "PostgreSQL mit Row-Level Security", key: tenant-isolation }
+      - { name: "Kubernetes-Runtime-Pools und Operator", key: runtime-pools }
+      - { name: "Fleet Agents und Soll-Zustand-Synchronisierung", key: fleet-sync }
+      - { name: "OpenTelemetry-Traces und -Metriken", key: opentelemetry }
+    note: "Für Kubernetes gebaut und auf dem Laptop mit Docker und PostgreSQL genauso zu Hause."
+    link: { label: "Observability", url: "docs/operate/observability/" }

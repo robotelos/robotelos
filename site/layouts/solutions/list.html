@@ -1,6 +1,7 @@
 {{ define "main" -}}
+{{- $d := (partial "site-data.html" "solutions").list -}}
 <div class="robotelos-home robotelos-marketing-page robotelos-home--premium">
-  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Solutions" "heroTitle" "One foundation. Many agent experiences." "heroLead" .Description "mascot" "present") }}
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $d.eyebrow "heroTitle" $d.title "heroLead" .Description "mascot" "present") }}
   <section class="band band--paper" id="solutions">
     <div class="band__inner">
       <div class="solution-cards">
@@ -10,7 +11,7 @@
           <span class="solution-card__tag">{{ .Title }}</span>
           <h2 class="solution-card__title">{{ .Params.headline }}</h2>
           <p>{{ .Params.card }}</p>
-          <span class="solution-card__more">Read the scenario →</span>
+          <span class="solution-card__more">{{ $d.read_more }}</span>
         </a>
         {{- end }}
       </div>
@@ -18,23 +19,22 @@
   </section>
   <section class="band" id="foundation">
     <div class="band__inner band__inner--narrow">
-      <p class="section-kicker">Shared foundation</p>
-      <h2>Every solution runs on the same four parts</h2>
+      <p class="section-kicker">{{ $d.foundation.kicker }}</p>
+      <h2>{{ $d.foundation.title }}</h2>
       <div class="solution-found">
-        <a href="{{ "platform/#durable" | relURL }}"><strong>Durable execution</strong><span>Work survives restarts; unknown outcomes are checked, not repeated.</span></a>
-        <a href="{{ "platform/#orchestrate" | relURL }}"><strong>Goal orchestration</strong><span>Models propose; code validates and runs the plan.</span></a>
-        <a href="{{ "platform/#connect" | relURL }}"><strong>Real-time interaction</strong><span>Every client follows one conversation.</span></a>
-        <a href="{{ "platform/#fleets" | relURL }}"><strong>Control plane and fleets</strong><span>Define once, run in every environment.</span></a>
+        {{- range $d.foundation.items }}
+        <a href="{{ partial "lang-url.html" .url }}"><strong>{{ .title }}</strong><span>{{ .text }}</span></a>
+        {{- end }}
       </div>
     </div>
   </section>
   <section class="band band--alt" id="by-role">
     <div class="band__inner band__inner--narrow">
-      <h2>Building one of these?</h2>
-      <p class="band__lead band__lead--center">Developers start with the quickstart; architects start with the platform.</p>
+      <h2>{{ $d.by_role.title }}</h2>
+      <p class="band__lead band__lead--center">{{ $d.by_role.lead }}</p>
       <div class="hero__cta hero__cta--center">
-        <a class="btn btn--primary" href="{{ "docs/getting-started/quickstart/" | relURL }}">Build your first agent</a>
-        <a class="btn" href="{{ "platform/" | relURL }}">Explore the platform</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" $d.by_role.primary.url }}">{{ $d.by_role.primary.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" $d.by_role.secondary.url }}">{{ $d.by_role.secondary.label }}</a>
       </div>
     </div>
   </section>

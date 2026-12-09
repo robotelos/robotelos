@@ -1,0 +1,80 @@
+# Console tour: prepared screenshots and two text panels, no running service.
+# box is x, y, width, height in pixels of the 1360 x 820 image. kind is shot (default), file or chat.
+# Label on the chat illustration (the chat is made up).
+illustration: "示意"
+width: 1360
+height: 820
+steps:
+  - image: /images/create-agent/2-new-project.png
+    title: "从项目开始"
+    text: "项目汇集你的智能体和构建它们的人。之后创建的一切，都归属于当前选中的项目。"
+    box: [425, 286, 510, 248]
+  - image: /images/create-agent/3a-models.png
+    title: "添加模型"
+    text: "模型指明调用哪个 AI 模型、通过哪家提供方。凭据单独设置，因此不会出现在任何文件里。"
+    box: [536, 272, 800, 84]
+  - image: /images/create-agent/3-prompt.png
+    title: "添加提示词"
+    text: "提示词保存智能体起步时依据的指令。它有版本，多个智能体可以共用同一个。"
+    box: [536, 226, 800, 50]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "五步向导"
+    text: "标识、模型、提示词、技能和确认。保存之前，可以回到任意一步。"
+    box: [385, 145, 475, 38]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "为智能体命名"
+    text: "小写字母、数字和连字符。范围决定谁能看到它：团队智能体对整个工作区可见。"
+    box: [393, 308, 830, 62]
+  - image: /images/create-agent/5-agent-review.png
+    title: "确认后再保存"
+    text: "保存之前不会创建任何东西。保存时会同时创建智能体及其第一个发布版本。"
+    box: [393, 308, 500, 205]
+  - image: /images/create-agent/6-agent-created.png
+    title: "智能体指向某个提示词版本"
+    text: "提示词以只读方式连同版本一起显示，因此之后修改提示词，不会悄悄改变这个智能体。"
+    box: [561, 321, 750, 196]
+  - image: /images/create-agent/7-releases.png
+    title: "发布版本是一份冻结的副本"
+    text: "发布版本 v1 已发布，并带有摘要。工作草稿仍可编辑，每次保存的变更都会与它对照记录。"
+    box: [536, 362, 800, 70]
+  - kind: file
+    title: "同一个智能体，写成文件"
+    text: "到目前为止的一切，也可以写成一份描述，用一条命令应用。重复应用不会产生任何变化，因此这个文件可以放进 Git。"
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: Agent
+      metadata:
+        name: support-triage
+      spec:
+        model: <model id>
+        prompt: <prompt version id>
+        maxSteps: 20
+    command: "robotelos apply -f support-triage.yaml"
+  - kind: chat
+    title: "或者请 Claude 来做"
+    text: "连接到 Robotelos MCP 服务器后，Claude 可以用自然语言完成同样的事。这段对话只是示意；实际回答取决于你的环境。"
+    # role picks the CSS class (you or claude) and is not translated; who is the visible name.
+    messages:
+      - { role: you, who: "你", text: "为我们团队创建一个名为 support-triage 的支持智能体，使用默认模型和名为 support 的提示词，限制最多 20 步。" }
+      - { role: claude, who: "Claude", text: "完成。support-triage 现在有了一份草稿，使用默认模型和 support 提示词，限制最多 20 步。目前还没有运行任何东西。要我做一个可在 dev 环境试用的测试版本吗？" }
+      - { role: you, who: "你", text: "好的，并让我看看草稿里改了什么。" }
+  - image: /images/create-agent/8-deploy-dev.png
+    title: "部署就是应用一个文件"
+    text: "在应用滚动发布之前，dev 环境中不会运行任何东西。控制台会显示对应的命令，因此控制台和命令行保持一致。"
+    box: [313, 308, 990, 50]
+  - kind: file
+    title: "滚动发布指明智能体、位置和版本"
+    text: "这个文件声明 dev 环境应运行该智能体的第 1 个发布版本。生产环境的变更方式相同，但要等待证据和审批。"
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: AgentRollout
+      metadata:
+        agent: support-triage
+        environment: dev
+      spec:
+        version: 1
+    command: "robotelos apply -f rollout-dev.yaml"
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "滚动发布之后：运行中且健康"
+    text: "部署看板现在显示，发布版本 v1 在 dev 环境中已同步，并在其 Fleet 上运行健康。在你晋升之前，生产环境保持未部署。"
+    box: [561, 645, 215, 80]

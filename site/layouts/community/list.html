@@ -1,96 +1,81 @@
 {{ define "main" -}}
 {{- $repo := site.Params.github_repo -}}
+{{- $d := partial "site-data.html" "community" -}}
+{{- /* A url in the data is a site path, or "{repo}..." for the GitHub repository. */ -}}
 <div class="robotelos-home robotelos-marketing-page robotelos-home--premium robotelos-community">
-  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" "Community" "heroTitle" "Built in the open. Built together." "heroLead" "Help build the open infrastructure for durable, connected AI agents. Contribute code, propose ideas, build integrations and work with the cloud-native community." "mascot" "wave") }}
+  {{ partial "marketing/page-hero.html" (dict "ctx" . "heroEyebrow" $d.hero.eyebrow "heroTitle" $d.hero.title "heroLead" $d.hero.lead "mascot" "wave") }}
 
   <section class="band" id="contribute">
     <div class="band__inner">
-      <h2>Ways to get involved</h2>
+      <h2>{{ $d.contribute.title }}</h2>
       <div class="pillars">
-        <a class="pillar" href="{{ $repo }}" rel="noopener">
-          <h3>GitHub</h3>
-          <p>Source code, issues and pull requests. Star the repository to follow along.</p>
-          <span class="pillar__more">Open the repository →</span>
+        {{- range $d.contribute.cards }}
+        {{- $ext := hasPrefix .url "{repo}" }}
+        <a class="pillar" href="{{ if $ext }}{{ replace .url "{repo}" $repo }}{{ else }}{{ partial "lang-url.html" .url }}{{ end }}"{{ if $ext }} rel="noopener"{{ end }}>
+          <h3>{{ .title }}</h3>
+          <p>{{ .text | safeHTML }}</p>
+          <span class="pillar__more">{{ .more }}</span>
         </a>
-        <a class="pillar" href="{{ "docs/project/contributing/" | relURL }}">
-          <h3>Contributing</h3>
-          <p>How to set up, which checks to run with <code>make check</code>, and what a reviewer looks for.</p>
-          <span class="pillar__more">Read the guide →</span>
-        </a>
-        <a class="pillar" href="{{ "docs/project/roadmap/" | relURL }}">
-          <h3>Roadmap</h3>
-          <p>Goals and tasks, more kinds of approval, real-time media, agents in more places.</p>
-          <span class="pillar__more">See what is next →</span>
-        </a>
-        <a class="pillar" href="{{ $repo }}/contribute" rel="noopener">
-          <h3>First issues</h3>
-          <p>Issues the maintainers marked as a good place to start, with enough context to pick one up.</p>
-          <span class="pillar__more">Find a first issue →</span>
-        </a>
+        {{- end }}
       </div>
     </div>
   </section>
 
+  {{- $o := $d.open_source }}
   <section class="band band--paper" id="open-source">
     <div class="band__inner feature-row">
       <div class="feature-row__copy">
-        <p class="section-kicker">Open source</p>
-        <h2>Open source at the core</h2>
-        <p class="band__lead">The infrastructure behind AI agents should be open, extensible and accessible to everyone. Run Robotelos on your own infrastructure under Apache-2.0, read every design decision in the repository, and help shape where it goes next.</p>
+        <p class="section-kicker">{{ $o.kicker }}</p>
+        <h2>{{ $o.title }}</h2>
+        <p class="band__lead">{{ $o.lead }}</p>
         <ul class="tick-list">
-          <li><strong>Architecture in the open.</strong> More than 30 architecture decision records, each with its status and what is implemented. <a href="{{ "docs/project/vision/" | relURL }}">Vision and decisions</a></li>
-          <li><strong>Contribute with confidence.</strong> One local gate, <code>make check</code>, runs the code generation checks, the build, coverage floors, vet and lint.</li>
+          {{- range $o.points }}
+          <li><strong>{{ .title }}</strong> {{ .text | safeHTML }}{{ with .link }} <a href="{{ partial "lang-url.html" .url }}">{{ .label }}</a>{{ end }}</li>
+          {{- end }}
         </ul>
       </div>
       {{ partial "marketing/robotelos-gopher.html" (dict "pose" "laptop" "class" "gopher--section") }}
     </div>
   </section>
 
+  {{- $b := $d.blog }}
   <section class="band" id="blog">
     <div class="band__inner feature-row">
       <div class="feature-row__copy">
-        <p class="section-kicker">Engineering blog</p>
-        <h2>Why Robotelos exists</h2>
-        <p class="band__lead">Robots and game characters have long pursued goals while the world changes around them. What carries over to AI agents, and what a real service still has to add.</p>
-        <p><a class="btn btn--primary" href="{{ "blog/outlive-the-process/" | relURL }}">Read the article</a> <a class="btn" href="{{ "blog/" | relURL }}">All articles</a></p>
+        <p class="section-kicker">{{ $b.kicker }}</p>
+        <h2>{{ $b.title }}</h2>
+        <p class="band__lead">{{ $b.lead }}</p>
+        <p><a class="btn btn--primary" href="{{ partial "lang-url.html" $b.primary.url }}">{{ $b.primary.label }}</a> <a class="btn" href="{{ partial "lang-url.html" $b.secondary.url }}">{{ $b.secondary.label }}</a></p>
       </div>
       <figure class="feature-row__media dd-frame">
-        {{ partial "design-system/illustration.html" (dict "name" "durable-execution" "variant" "dark" "alt" "A worker fails and a replacement resumes the recorded work") }}
+        {{ partial "design-system/illustration.html" (dict "name" "durable-execution" "variant" "dark" "alt" $b.image_alt) }}
       </figure>
     </div>
   </section>
 
+  {{- $g := $d.governance }}
   <section class="band band--paper" id="governance">
     <div class="band__inner band__inner--mid">
-      <p class="section-kicker">Governance</p>
-      <h2>How decisions are made</h2>
+      <p class="section-kicker">{{ $g.kicker }}</p>
+      <h2>{{ $g.title }}</h2>
       <ul class="tick-list">
-        <li><strong>Maintainers.</strong> Robert Winkler leads the project. New maintainers join after sustained contributions, with the agreement of the current maintainers. <a href="{{ $repo }}/blob/main/MAINTAINERS.md" rel="noopener">MAINTAINERS.md</a></li>
-        <li><strong>Decisions in writing.</strong> Every significant design choice is an architecture decision record in the repository, with its status and how much of it is implemented.</li>
-        <li><strong>Code of conduct.</strong> Everyone who takes part agrees to it. <a href="{{ $repo }}/blob/main/CODE_OF_CONDUCT.md" rel="noopener">CODE_OF_CONDUCT.md</a></li>
-        <li><strong>License.</strong> Apache-2.0 for the whole repository, with permissive dependencies only. <a href="{{ "docs/project/license/" | relURL }}">License</a></li>
-        <li><strong>Security.</strong> Please report vulnerabilities to the maintainers privately, not in a public issue.</li>
+        {{- range $g.points }}
+        {{- $ext := and .link (hasPrefix .link.url "{repo}") }}
+        <li><strong>{{ .title }}</strong> {{ .text }}{{ with .link }} <a href="{{ if $ext }}{{ replace .url "{repo}" $repo }}{{ else }}{{ partial "lang-url.html" .url }}{{ end }}"{{ if $ext }} rel="noopener"{{ end }}>{{ .label }}</a>{{ end }}</li>
+        {{- end }}
       </ul>
-      <p>Robotelos aims for vendor-neutral governance and close collaboration with the cloud-native ecosystem as the community grows.</p>
+      <p>{{ $g.closing }}</p>
     </div>
   </section>
 
-  <section class="band" id="releases">
-    <div class="band__inner band__inner--mid">
-      <p class="section-kicker">Releases</p>
-      <h2>Versions and changes</h2>
-      <p class="band__lead">Every release is published on GitHub with its notes, images and charts. This site does not repeat them, so there is one place to look and nothing to keep in sync.</p>
-      <p><a class="btn" href="{{ $repo }}/releases" rel="noopener">Releases on GitHub</a> <a class="btn btn--ghost" href="{{ "docs/specification/changelog/" | relURL }}">Protocol changelog</a> <a class="btn btn--ghost" href="{{ "docs/overview/status/" | relURL }}">What you can do today</a></p>
-    </div>
-  </section>
-
+  {{- $c := $d.closing }}
   <section class="band band--closing">
     <div class="band__inner band__inner--narrow">
-      <h2>Start with one pull request</h2>
-      <p class="band__lead band__lead--center">Run Robotelos locally, pick something that bothered you, and send a fix.</p>
+      <h2>{{ $c.title }}</h2>
+      <p class="band__lead band__lead--center">{{ $c.lead }}</p>
       <div class="hero__cta hero__cta--center">
-        <a class="btn btn--primary" href="{{ $repo }}" rel="noopener">Join on GitHub</a>
-        <a class="btn" href="{{ "docs/getting-started/quickstart/" | relURL }}">Run it locally</a>
+        <a class="btn btn--primary" href="{{ replace $c.primary.url "{repo}" $repo }}" rel="noopener">{{ $c.primary.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" $c.secondary.url }}">{{ $c.secondary.label }}</a>
       </div>
     </div>
   </section>

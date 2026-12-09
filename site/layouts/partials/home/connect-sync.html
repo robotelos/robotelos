@@ -4,10 +4,11 @@ SPDX-License-Identifier: Apache-2.0
 Connect panel: three clients share one conversation record. Input: home.yaml activities.items[].visual.connect.
 Message i is sent by the clients whose `sends` list contains i; the others receive it. CSS windows in home_premium.scss
 (.conn) play the three messages in turn. Without animation the final state shows. */ -}}
+{{- $t := (partial "site-data.html" "home").labels.connect }}
 {{- $msgs := .messages }}
 {{- /* Message i leaves the sender at starts[i] and reaches every other client one second later, all at once. */ -}}
 {{- $starts := slice 0.4 2.8 5.2 }}
-<div class="conn" role="group" aria-label="Three clients share one conversation record">
+<div class="conn" role="group" aria-label="{{ $t.aria }}">
   <div class="conn__clients">
     {{- range .clients }}
     {{- $c := . }}
@@ -30,7 +31,7 @@ Message i is sent by the clients whose `sends` list contains i; the others recei
     {{- end }}
   </div>
   <div class="conn__record">
-    <p class="conn__rhead"><span>Event log</span><b>every client gets each event at once</b></p>
+    <p class="conn__rhead"><span>{{ $t.event_log }}</span><b>{{ $t.every_client }}</b></p>
     {{- range $i, $m := $msgs }}
     <p class="conn__row w-r{{ add $i 1 }}"><b>#{{ add $i 1 }} {{ $m.who }}</b> {{ $m.text }}</p>
     {{- end }}

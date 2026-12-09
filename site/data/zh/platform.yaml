@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 平台页面文案（简体中文）。呈现逻辑：layouts/partials/platform/sections.html。
+
+hero:
+  eyebrow: "平台"
+  title: "面向持久、互联智能体的分布式基础设施"
+  lead: "Robotelos 是用于跨应用、协议和环境构建、运行、连接与运维 AI 智能体的基础设施。"
+
+overview:
+  title: "Robotelos 提供什么"
+  lead: "智能体应用通常要各自重造的四项职责，集中在一个边界清晰的开放平台中。"
+  points:
+    - { title: "持久执行", text: "已接受的工作在执行前先记录，重启后继续。", url: "#durable" }
+    - { title: "目标导向的编排", text: "模型提出建议；代码负责校验、调度和核实。", url: "#orchestrate" }
+    - { title: "实时交互", text: "一个对话，每个客户端都在跟进，可从任意时间点恢复。", url: "#connect" }
+    - { title: "控制平面与 Fleet", text: "集中定义；在每个集群中运行，直达边缘。", url: "#fleets" }
+  maturity_title: "目前可用的功能"
+  maturity_lead: "Robotelos 发展很快。以下是你现在可以使用的、可以尝试的，以及接下来要做的。"
+
+sections:
+  - id: durable
+    kicker: "智能体运行时与持久执行"
+    title: "智能体应当比它的进程活得更久。"
+    lead: "引擎把智能体的逻辑执行与恰好运行它的进程分开。"
+    story: "餐厅的答复始终没有到达。位子的状态是未知的，所以 Robotelos 去询问餐厅，而不是再订一桌。"
+    points:
+      - { lead: "同一时刻只有一个所有者。", text: "工作进程持有运行的租约。隔离令牌（fencing）会阻止旧的工作进程在新的接手之后继续提交。" }
+      - { lead: "先写下，再发送。", text: "每一次对外调用都会先被记录并授权，使用的键在重试时保持不变。" }
+      - { lead: "未知，而非失败。", text: "如果工作进程在调用中途死亡，结果会被标记为未知。接替者会向提供方询问发生了什么。" }
+      - { lead: "等待也是工作。", text: "审批或答复会被记录下来，重启后依然存在，并且不占用工作进程。" }
+    caveat: "持久性让已接受的工作得以延续，但无法把错误的计划变成正确的。当提供方能识别其键时，重复请求是安全的；不能识别时，Robotelos 会向提供方核实。"
+    maturity: [durable-engine, durable-conversations]
+    illustration: "durable-execution"
+    alt: "一个工作进程失败，旧工作进程被隔离，替代者从已记录的操作处继续"
+    links:
+      - { label: "执行模型", url: "docs/concepts/execution-model/" }
+      - { label: "命令与回执", url: "docs/concepts/commands-and-receipts/" }
+  - id: orchestrate
+    kicker: "目标导向的编排"
+    title: "从指令到结果。"
+    lead: "需要智能的地方用 AI，可以确定性决策的地方用软件。"
+    story: "“和 Anna 吃晚餐”变成一个带任务的目标：找餐厅、叫出租车、通知 Anna。模型提出计划，代码检查，行为树执行。"
+    points:
+      - { lead: "Goal Manager。", text: "记住每个目标，检查是否达成，并让它等待、继续或停止。" }
+      - { lead: "Task Planner。", text: "模型以固定格式提出计划。代码先对照你的请求检查日期和数值，之后它才成为正式计划。" }
+      - { lead: "Behavior Tree。", text: "仅根据已记录的结果，决定哪一步现在执行、哪一步等待。" }
+      - { lead: "待决问题。", text: "审批和缺失的输入与确切的动作绑定，并会过期。" }
+    caveat: "目前计划很小，最多三个计划步骤。下一步：具有同样保护的 ReAct 策略，让你可以在同一项工作上比较两者。"
+    maturity: [goal-orchestration, react-strategy, capability-resources]
+    illustration: "goal-orchestration"
+    alt: "用户意图变成目标、经过校验的计划、获批的动作和经过核实的结果"
+    links:
+      - { label: "目标与规划", url: "docs/concepts/goals-and-planning/" }
+      - { label: "审批", url: "docs/concepts/approvals/" }
+  - id: connect
+    kicker: "实时交互"
+    title: "一个对话。所有已连接的客户端。"
+    lead: "客户端界面是共享状态的投影，绝不是独立的权威。"
+    story: "在笔记本电脑上开始，在手机上批准，在手表上瞄一眼。每个客户端同时收到每个事件，并显示相同的状态。"
+    points:
+      - { lead: "一个协议，三种传输。", text: "带 Server-Sent Events 的 HTTP、WebSocket 和 gRPC 传输同一套消息，并由同一组端到端测试验证。" }
+      - { lead: "带编号的流。", text: "重连的客户端从中断处继续，或获取一份新的快照。" }
+      - { lead: "重发是安全的。", text: "每条命令都有 id 并获得回执，因此连接中断后再次发送不会有副作用。" }
+      - { lead: "审批以卡片呈现。", text: "交互式 A2UI 卡片。只有第一个有效答复才算数；过期的答复会被拒绝。" }
+    caveat: "下一步：基于该协议的实时音频和视频，以及 A2A 和 AG-UI 适配器。"
+    maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
+    illustration: "multi-client-sync"
+    alt: "Web、移动和语音客户端跟随同一条权威的对话流"
+    links:
+      - { label: "对话", url: "docs/concepts/conversations/" }
+      - { label: "多客户端", url: "docs/concepts/multi-client/" }
+      - { label: "规范", url: "docs/specification/" }
+  - id: fleets
+    kicker: "控制平面与 Fleet，直达边缘"
+    title: "集中定义。在边缘运行。"
+    lead: "一个控制平面决定应该运行什么。每个 Fleet（运行时集群）是你选定的一个集群（云区域、你的数据中心，或防火墙后的站点），拥有自己的运行时、数据库和 Fleet Agent。"
+    story: "同一个智能体版本同时抵达云区域和工厂边缘站点。边缘失去链路时继续工作，之后拉取最新版本并追平。"
+    points:
+      - { lead: "对话保持在本地。", text: "网关、引擎和数据库运行在它们所服务的人和系统旁边。只有管理流量会到达控制平面。" }
+      - { lead: "Fleet 主动拉取。", text: "Fleet Agent 只向外发起连接，因此在防火墙后也能工作。控制平面不持有 Fleet 的任何凭据。优先使用 gRPC，被代理拦截时使用普通 HTTP。" }
+      - { lead: "离线是常态。", text: "链路中断时，Fleet 继续运行当前的发布版本。链路恢复后，Agent 自动追平。已通过网络分区、丢包链路和强制终止 Pod 的测试。" }
+      - { lead: "经过校验的版本。", text: "版本是固定的，并由摘要标识，每个 Fleet 在应用前都会校验。robotelos apply -f 可以安全地重复执行；发布方式有一次性全量、金丝雀或蓝绿。" }
+      - { lead: "一个 Chart。", text: "一个 Helm chart 即可安装 Fleet Agent 和运行时 Operator。运行时池是共享的；不会为每个智能体单独创建工作负载。" }
+    caveat: "目前 Fleet 运行在 Kubernetes 上。发布会到达每个 Fleet 的发布存储；下一步，由网关和引擎直接提供已发布的版本。"
+    maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
+    illustration: "distributed-fleets"
+    alt: "一个控制平面，以及分布在多个集群中的 Fleet Agent 和运行时"
+    links:
+      - { label: "Fleet 同步如何工作", url: "docs/concepts/fleets/how-it-works/" }
+      - { label: "传输", url: "docs/concepts/fleets/transports/" }
+      - { label: "运维 Fleet", url: "docs/operate/operate-fleets/" }
+
+architecture:
+  title: "架构"
+  lead: "两个平面，各自独立的数据库，每个边界处的部件都可替换。"
+  points:
+    - { title: "控制平面", text: "用于管理智能体、版本、发布、模型、提示词、技能和 MCP 服务器的 Control API。拥有自己的 PostgreSQL 数据库。可通过 Web 控制台、CLI 和 MCP 服务器访问。" }
+    - { title: "数据平面", text: "一个二进制文件，包含负责对话的网关角色和负责执行的引擎角色。拥有自己的数据库，由各副本共享。" }
+    - { title: "Fleet Agent", text: "小型管理进程，通过拉取期望状态，把每个数据平面连接到控制平面。" }
+    - { title: "可替换的边缘", text: "模型、提供方、宿主和传输各自位于一个小接口之后，因此可以替换其中任何一个而不影响其余部分。" }
+  ownership: "Robotelos 拥有目标、执行及其尝试、授权、外部动作，以及你的客户所看到的结果。宿主进程只是工作运行的地方，而不是标识工作的依据。"
+  links:
+    - { label: "架构概念", url: "docs/concepts/architecture/" }
+    - { label: "部署指南", url: "docs/deploy/" }
+  cta: { label: "阅读架构文档", url: "docs/concepts/architecture/" }
+
+# 上述文案周围的标签（导航、按钮、固定区块的标题）。
+labels:
+  nav_aria: "平台章节"
+  nav_title: "平台"
+  nav:
+    - { id: overview, label: "概览" }
+    - { id: durable, label: "持久执行" }
+    - { id: orchestrate, label: "编排" }
+    - { id: connect, label: "交互" }
+    - { id: fleets, label: "Fleet" }
+    - { id: architecture, label: "架构" }
+    - { id: maturity, label: "状态" }
+  overview_kicker: "概览"
+  learn_more: "了解更多 →"
+  story_tag: "在晚餐故事中"
+  architecture_kicker: "架构"
+  architecture_alt: "跨环境的控制平面、Fleet Agent、网关和引擎"
+  deploy_cta: { label: "部署指南", url: "docs/deploy/" }
+  tour_cta: { label: "交互式导览", url: "tour/" }
+  status_kicker: "状态"
+  status_links:
+    - { label: "目前你能做什么", url: "docs/overview/status/" }

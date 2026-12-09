@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Enterprise page copy. Presentation: layouts/partials/marketing/enterprise-page.html.
+# Do not state pricing, SLAs, certifications or commercial availability here
+# until they exist.
+
+hero:
+  eyebrow: "エンタープライズ"
+  title: "あなたのエージェント。あなたのインフラ。あなたの管理下で。"
+  lead: "アーキテクチャにも、デプロイ要件にも、組織の進め方にも合う、オープンなエージェント基盤を導入できます。"
+  primary: { label: "デザインパートナーになる", url: "#partnership" }
+  secondary: { label: "プラットフォームを見る", url: "platform/" }
+
+why:
+  title: "オープンな基盤を選ぶ理由"
+  lead: "エージェントプラットフォームは、あらゆるプロダクトの一部になりつつあります。その下の基盤が、ベンダーやクラウド、データの置き場所まで決めてしまうべきではありません。"
+  points:
+    - { title: "分断を減らす", text: "チームごとに新しいスタックを用意する代わりに、実行、やり取り、運用をひとつの基盤にまとめます。" }
+    - { title: "技術を自分たちのものに", text: "読んで、動かして、拡張して、手元に残せる Apache-2.0 のソースコードです。" }
+    - { title: "ベンダーに依存しない", text: "モデル、ツール、ホスト、トランスポートは、境界部分で交換できます。" }
+    - { title: "運用を自分で握る", text: "宣言的なリソース、バージョン管理されたリリース、外部へのすべての操作に対する証跡。" }
+
+sections:
+  - id: deployment
+    kicker: "分散デプロイ"
+    title: "要件が決める場所で動かす"
+    lead: "Robotelos は、ノートPCから複数の環境にまたがるフリートまで、自分たちで運用するインフラの上で動きます。"
+    points:
+      - "セルフホスト: コントロールプレーンとすべてのデータプレーンが、自分たちのネットワーク内で、運用している PostgreSQL の上で動きます。"
+      - "分散: 各環境が独自のデータプレーンと Fleet Agent を持ち、管理用の通信はライブのやり取りと分離されています。"
+      - "ポータブル: プレーンごとに1つのバイナリ、コンテナイメージ、そして必要なら Kubernetes。"
+      - "データは自分たちのもの: 会話と実行は、データプレーンのデータベースに保存されます。"
+    maturity: [durable-conversations, fleet-sync, runtime-pools]
+    illustration: "distributed-fleets"
+    alt: "複数の環境のフリートがひとつのコントロールプレーンにつながっている"
+  - id: governance
+    kicker: "ガバナンスとセキュリティ"
+    title: "誰が実行できるかを管理し、何が起きたかを確認する"
+    lead: "重要な作業には、権限、分離、そしてレビュアーがたどれる記録が必要です。"
+    points:
+      - "テナントの分離は、行レベルセキュリティによってデータベースで強制されます。"
+      - "承認は正確な操作と条件に結び付けられ、適切な担当者だけが回答できます。"
+      - "外部への操作はすべて、送信する前に、結果と証跡とともに記録されます。"
+      - "コントロールプレーンの変更は実行者とともに記録され、トレースとメトリクスは OpenTelemetry で扱えます。"
+    maturity: [tenant-isolation, approvals, audit, opentelemetry, identity-oidc, execution-policy]
+    illustration: "fleet-reconciliation"
+    alt: "コントロールプレーンの望ましい状態と、各フリートで観測された状態の比較"
+  - id: fleet-operations
+    kicker: "フリート運用"
+    title: "エージェントをソフトウェアのように届ける"
+    lead: "エージェントは、サービスがすでに通っているのと同じレビューを経て、下書きから本番へ進みます。"
+    points:
+      - "不変でコンテンツアドレス指定されたバージョン。フリートはリリースを適用する前にダイジェストを検証します。"
+      - "環境ごとのロールアウト。即時、カナリア、ブルー/グリーンの各戦略を選べます。"
+      - "記録された評価を条件にしたプロモーション。"
+      - "すべてを Git 上のファイルとして管理し、CI から適用します。"
+    maturity: [declarative-resources, fleet-sync, serve-releases]
+    illustration: "platform-architecture"
+    alt: "コントロールプレーン、Fleet Agent、ランタイムワーカー"
+
+editions:
+  title: "コミュニティ版とエンタープライズ版"
+  lead: "コミュニティ版はオープンソースのプラットフォームです。エンタープライズ版は、大規模な組織に必要なものをその周りに加えます。"
+  community:
+    name: "Robotelos Community"
+    status: "Apache-2.0"
+    text: "オープンソースのプラットフォーム。無料で使え、変更でき、好きな場所で動かせます。"
+    points:
+      - "永続的な実行、オーケストレーション、リアルタイムなやり取り"
+      - "コントロールプレーン、CLI、SDK、MCP サーバー"
+      - "Fleet Agent と Kubernetes のランタイムプール"
+      - "承認、テナント分離、OpenTelemetry"
+    cta: { label: "はじめる", url: "docs/getting-started/quickstart/" }
+  enterprise:
+    name: "Robotelos Enterprise"
+    status: "開発中"
+    text: "多くのチームと環境でエージェントを運用する組織向け。デザインパートナーとともに作っています。"
+    points:
+      - "リージョンやクラスターにまたがる高度なフリート運用"
+      - "既存システムとの ID、ポリシー、監査の連携"
+      - "商用サポート"
+      - "デザインパートナーとして、ロードマップに意見を反映"
+    cta: { label: "デザインパートナーになる", url: "#partnership" }
+
+partnership:
+  title: "Robotelos Enterprise を私たちと一緒に形づくる"
+  lead: "本番でエージェントを運用している、または運用する予定で、自分たちで管理できる基盤を求めている少数のチームを探しています。"
+  points:
+    - "エンタープライズ機能を、開発の段階から先行して利用"
+    - "アーキテクチャについて、メンテナーと直接取り組む"
+    - "あなたの要件をロードマップに反映"
+
+# Navigation and call-to-action labels of the page.
+nav:
+  aria_label: "エンタープライズのセクション"
+  label: "エンタープライズ"
+  links:
+    - { label: "デプロイ", url: "#deployment" }
+    - { label: "ガバナンス", url: "#governance" }
+    - { label: "フリート運用", url: "#fleet-operations" }
+    - { label: "エディション", url: "#editions" }
+    - { label: "デザインパートナー", url: "#partnership" }
+
+partnership_cta:
+  contact: { label: "お問い合わせ" }
+  github: { label: "GitHub で話を始める" }
+  try: { label: "まず Robotelos を試す", url: "docs/getting-started/quickstart/" }

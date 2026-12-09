@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Product hub and resources hub copy, and the product navigation strips.
+# Presentation: layouts/product/list.html, layouts/resources/list.html,
+# layouts/partials/marketing/product-strip.html, layouts/_partials/marketing/product-subnav.html.
+# The product pages themselves and the menu entries come from content/ and hugo.yaml.
+
+hub:
+  eyebrow: "プロダクト"
+  title: "永続的なエージェントを、思い通りに作って動かす"
+  lead: "ひとつのコントロールプレーン。ブラウザ、ターミナル、IDE、プロトコルクライアント、運用ツールのどこからでも扱えます。"
+  tour: { label: "ツアーを見る", url: "tour/" }
+  card_cta: "詳しく見る →"
+  fit:
+    title: "各部品のつながり"
+    lead: "カタログとポリシーは Control API、会話と承認は Gateway、永続的な進行は Engine が担います。"
+    links:
+      - { label: "アーキテクチャ →", url: "docs/concepts/architecture/" }
+      - { label: "プロダクトマップ(ドキュメント) →", url: "docs/overview/surfaces/" }
+
+resources:
+  eyebrow: "リソース"
+  title: "ドキュメント、仕様、リファレンス"
+  lead: "Robotelos の運用、クライアントの開発、エージェントの運用に必要なものがそろっています。"
+  card_cta: "開く →"
+
+strip:
+  aria: "プロダクトのサーフェス"
+  items:
+    - { url: "product/console/", name: "Console", note: "運用担当者" }
+    - { url: "product/cli/", name: "CLI", note: "自動化" }
+    - { url: "product/mcp/", name: "MCP", note: "IDE" }
+    - { url: "product/sdk/", name: "SDK", note: "API" }
+    - { url: "product/gateway/", name: "Gateway", note: "RoboCoP" }
+    - { url: "product/fleet/", name: "Fleet", note: "K8s" }
+
+subnav:
+  aria: "プロダクト"

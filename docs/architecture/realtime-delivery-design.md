@@ -865,8 +865,53 @@ application role. This slice does not define the remaining live-frame
 revocation propagation boundary.
 
 
+### 10.16 Cancel a blocked subscription write on local revocation (issue #151, R2)
 
-### Feed recovery and startup cancellation (issue #151, R3)
+When a local feed applies a committed leave or removal, it marks that
+subscription terminal and cancels its subscription-scoped send context. Each
+stream frame push uses this context, so a transport write that is still
+blocked can stop, and later frame batches from the same detached catch-up batch
+are not admitted for feed-live subscriptions. Bindings must check the context
+after any writer mutex or queue wait and immediately before handing data to a
+non-cancellable transport operation; this final successful context check is
+the logical handoff point. The gRPC binding rechecks after acquiring its send
+mutex and before calling `SendMsg`. A write whose non-cancellable operation
+already began may still finish after revocation; the application cannot
+retract data already handed to the transport. The active session context
+remains available for the `resnapshot_required` notice, after which the
+subscription ends. Connection shutdown also cancels the scoped context through
+its session parent. This does not claim immediate revocation across nodes whose
+feed has not yet observed the journal change.
+
+A deterministic regression blocks the first transport send, applies a leave
+through the feed, then releases the writer. It asserts that a context-aware
+transport cancels that frame and sends only the resnapshot notice. A second
+case models a non-cancellable in-flight write: that handed-off frame may
+complete after removal, but no later frame from the batch is admitted and the
+resnapshot follows.
+The gRPC binding test cancels a send while it waits on the per-stream writer
+mutex and proves the frame never reaches `SendMsg`.
+If such a transport remains blocked, only that subscription's send goroutine
+can remain blocked; the feed lock is not held. The three server cases and the
+gRPC mutex case each passed 100 repetitions under the race detector.
+The feed tracks both live subscriptions and subscriptions catching up from a
+snapshot, so its observed leave cancels an unsent catch-up batch as well. It
+registers a non-stopped subscription even when its cached membership view says
+left: a rapid rejoin may already be committed but not yet observed by the
+feed. The authoritative pull view decides whether catch-up data is allowed,
+and the registration lets a later feed-observed leave fence that batch. A
+deterministic test gates the store view after membership and the batch have
+been read, commits a leave, applies it to the feed, then releases the view; the
+first transport push is the resnapshot notice. Another test starts from a
+stale leave projection, commits a rejoin, holds a catch-up view, then verifies a
+second leave cancels it. Pull-only subscriptions after feed acquisition
+failure or feed shutdown have no current feed observer and still rely on the
+next store view to detect removal. Multi-node revocation delay, that fallback
+timing, transport/session identity checks and the remaining R2 fault matrix
+are still open.
+
+
+### 10.17 Feed recovery and startup cancellation (issue #151, R3)
 
 A subscription releases a stopped feed and acquires the shared replacement
 before returning to journal catch-up. Subscribers continue from their own
