@@ -17,11 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // ReportCapability posts a message to the conversation. It is a system capability: a
@@ -716,11 +719,13 @@ func (e *Engine) commit(ctx context.Context, st *runState, decision bool, fn fun
 		return fmt.Errorf("engine: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A lock wait is bounded by the connection default (ROBOTELOS_DB_LOCK_TIMEOUT); one that reaches the bound is a
+	// clean failure: nothing was decided, no effect was sent.
 	var epoch, progress, facts int64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT epoch, progress_version, fact_seq FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE`, st.ID).
 		Scan(&epoch, &progress, &facts); err != nil {
-		return fmt.Errorf("engine: lock run %s: %w", st.ID, err)
+		return fmt.Errorf("engine: lock run %s: %w", st.ID, pglock.Classify(err))
 	}
 	if epoch != st.Epoch {
 		return errFenced
@@ -963,12 +968,66 @@ func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, re
 	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts)
 }
 
+// recordOnceCalls counts the attempts of recordOnce; the lock-order test reads it.
+var recordOnceCalls atomic.Int64
+
+const (
+	recordAttempts = 3
+	recordBackoff  = 50 * time.Millisecond // doubled after each failed attempt: 50 ms, then 100 ms
+)
+
+// recordTx writes the outcome of an Operation after its external call. The pool carries a lock bound, so a wait for
+// the run row can end in 55P03 (or in 40P01 when another transaction locks in another order); the write is then tried
+// again, up to recordAttempts times, on the context the caller passed (it is not detached here). When the attempts
+// are used up the error is returned, and the Operation stays DISPATCHING: a model Operation goes back to AUTHORIZED
+// through retryOrFail (the model is asked again), a capability goes DISPATCHING -> UNKNOWN and reconcile decides.
+// The wait for the recording is bounded, at about recordAttempts times the lock bound, where it was unbounded.
 func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+	var err error
+	backoff := recordBackoff
+	for i := range recordAttempts {
+		if i > 0 {
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return fmt.Errorf("engine: record %s: %w", o.Key, errors.Join(ctx.Err(), err))
+			}
+			backoff *= 2
+		}
+		if err = e.recordOnce(ctx, st, o, attempt, state, errText, result, facts); err == nil {
+			return nil
+		}
+		if !retryableRecord(err) {
+			return err
+		}
+	}
+	return pglock.Classify(err)
+}
+
+// retryableRecord is true for a lock timeout (55P03) and for a deadlock (40P01).
+func retryableRecord(err error) bool {
+	if errors.Is(pglock.Classify(err), pglock.ErrLockTimeout) {
+		return true
+	}
+	pe, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pe.Code == "40P01"
+}
+
+// recordOnce is one attempt. It locks the run row first and the Operation row second, the order of commit and
+// markDispatching, so that two transactions cannot wait for each other.
+func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+	recordOnceCalls.Add(1)
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The run row first. A record that finds the Operation already recorded rolls this back, so a stale record bumps
+	// no fact sequence and wakes no run.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
+		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
+	}
 	var resultArg any
 	digest := ""
 	if state == steps.StateSucceeded {
@@ -985,7 +1044,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		return fmt.Errorf("engine: record %s: %w", o.Key, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil // already recorded, or a newer attempt owns the Operation
+		return nil // already recorded, or a newer attempt owns the Operation; the deferred rollback undoes the wake
 	}
 	// A result that comes after the person stopped the run is a late result: it stays in the
 	// ledger, and it changes no fact of the goal.
@@ -1012,10 +1071,6 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 			st.Account, st.GoalID, name, string(v), st.ID+"/"+o.Key); err != nil {
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
 		}
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
-		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("engine: commit record: %w", err)

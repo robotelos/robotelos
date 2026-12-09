@@ -99,8 +99,9 @@ components:
       - runtime/internal/migrate
       - runtime/internal/obs
       - runtime/internal/persistence
+      - runtime/internal/pglock
       - runtime/internal/platform
-    mayImport: [api, protocol, secretrevoke]
+    mayImport: [api, internal, protocol, secretrevoke]
   - name: rt-cli
     paths:
       - runtime/app/cli
@@ -192,3 +193,7 @@ exceptions:
     to: runtime/internal/catalog
     reason: runtime/internal/evalkit/e2ecli imports catalog, which imports evals; catalog stays in rt-cli until a later step
     since: "2026-12-04"
+  - from: rt-tools
+    to: internal/pgdsn
+    reason: runtime/cmd/retention/main.go adds the process lock bound (ROBOTELOS_DB_LOCK_TIMEOUT) to its database URL
+    since: "2026-12-07"
