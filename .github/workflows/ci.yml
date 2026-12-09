@@ -503,13 +503,9 @@ jobs:
                   missing.append(item["sha"][:12] + " (commit author email unavailable)")
                   continue
 
-              trailers = subprocess.run(
-                  ["git", "interpret-trailers", "--parse"],
-                  input=commit.get("message", ""),
-                  text=True,
-                  capture_output=True,
-                  check=True,
-              ).stdout.splitlines()
+              # git only reads a trailer block after a blank line, so a Signed-off-by line that
+              # directly follows the subject would be missed. Scan the message lines instead.
+              trailers = commit.get("message", "").splitlines()[1:]
               signoff_emails = []
               for trailer in trailers:
                   match = re.match(r"^Signed-off-by:\s*.*<([^<>]+)>\s*$", trailer, re.IGNORECASE)
