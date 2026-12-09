@@ -864,6 +864,7 @@ self-leave checks run through the PostgreSQL integration path with its RLS
 application role. This slice does not define the remaining live-frame
 revocation propagation boundary.
 
+
 ### 10.16 Cancel a blocked subscription write on local revocation (issue #151, R2)
 
 When a local feed applies a committed leave or removal, it marks that

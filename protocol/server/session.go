@@ -673,7 +673,7 @@ func (se *session) getReceipt(env protocol.Envelope) error {
 		// Create receipts are scoped to the caller's home account because there
 		// is no conversation membership to check yet. PostgreSQL enforces this
 		// account scope with RLS; in-memory stores are not tenant-isolation tests.
-		rec, ok, err = se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), key)
+		rec, ok, err = se.s.store.Receipt(store.WithAccount(se.ctx, se.p.Account), key)
 	} else {
 		// Read membership and the receipt in one read-only snapshot. This gives
 		// recovery the same authorization boundary as command replay without
@@ -704,6 +704,9 @@ func (se *session) getReceipt(env protocol.Envelope) error {
 				return nil
 			})
 		}
+	}
+	if ctxErr := se.ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
 	switch {
 	case err != nil:
