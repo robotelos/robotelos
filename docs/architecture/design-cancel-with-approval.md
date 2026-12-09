@@ -1,6 +1,6 @@
 # Design: offering a cancel to the agent, with the person's yes
 
-> Status: DRAFT for agreement | 2026-12-09 | Nothing is built. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
+> Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Nothing is built. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
 
 ## 1. Why
 
@@ -49,11 +49,11 @@ Unchanged engine behaviour: the cancel is not sent, the goal is abandoned, the b
 
 ### 3.5 Who may cancel
 
-The person who started the run decides the approval (`ErrNotYourWork`). For a cancel the run must carry an origin subject; a run without one is refused for a superseding step, so that no bystander's yes counts. A booking made by another person of the same account in a shared conversation: see open question 1.
+The person who started the run decides the approval (`ErrNotYourWork`). For a cancel the run must carry an origin subject; a run without one is refused for a superseding step, so that no bystander's yes counts. A booking made by another person of the same account in a shared conversation: only the person who started the run that made the booking may cancel it (decision 1, section 9).
 
 ### 3.6 Key and ledger across a rollover
 
-Scope the ledger, the key and the lock by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is. A successor conversation that already exists gets keys with its predecessor's root once it is built, so one rebooking after that point may be keyed differently from before. This is a proposal for the owner (open question 3), not an accepted risk: the result would be a repeated booking request, not a lost one. A run records its lineage root when it is created, found by following `Predecessor` links (usually zero to three hops, no change to the protocol). Two ways to store it, open question 3: derive it on every read, or write one column on the engine run with a migration. A backfill of the conversation id would contradict the root found by following links for a conversation that already rolled over, so the column is filled by following the links.
+Scope the ledger, the key and the lock by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is. A successor conversation that already exists gets keys with its predecessor's root once it is built, so one rebooking after that point may be keyed differently from before. The result would be a repeated booking request, not a lost one. A run records its lineage root when it is created, found by following `Predecessor` links (usually zero to three hops, no change to the protocol). The root is stored once, as one column on the engine run with a migration (decision 3, section 9). A backfill of the conversation id would contradict the root found by following links for a conversation that already rolled over, so the column is filled by following the links.
 
 ### 3.7 Gap (a): a rebooking that relies on the booking during the question
 
@@ -65,7 +65,7 @@ The run then ends instead of asking again in the same run: the cancel operation 
 
 For this to hold, `markDispatching` (`engine.go:863`) must take the conversation lock that `supersede.go` takes, which today it does not (it only fences), and that lock must be keyed by the lineage root, not by the conversation id (`supersede.go:44`). A refused dispatch must not leave the cancel in `AUTHORIZED`, because that state blocks every rebooking (`supersede.go:135-136`): the cancel is moved to `CANCELLED` at attempt 0 (never sent), which neither blocks nor releases. A refusal costs the person one more question; a wrong cancel costs a table.
 
-Open question 2 lists the alternative from the earlier note (serialise goals that touch a supersede pair).
+The alternative from the earlier note (serialise goals that touch a supersede pair) is not taken (decision 2, section 9).
 
 ### 3.8 Gap (b): a refused cancel holds back the rebooking
 
@@ -127,9 +127,13 @@ Robotelos#291 is built in its own issue; robotelos/robotelos#293 (revising stopp
 - Whether the conversation store indexes the `Predecessor` link.
 - The remote reservation provider's own authorization and how it answers a repeated key after a cancel.
 
-## 9. Open questions for the owner
+## 9. Decisions of the owner (2026-12-09)
 
-1. May a person cancel a booking another person of the same account made in a shared conversation, or only their own? Proposal: only the person who started the run that made the booking, as for approvals.
-2. Gap (a): stop the cancel when another step relied on the booking during the question (proposed, 3.7), or serialise goals that touch a supersede pair (more code, fewer refusals)?
-3. Lineage root: derive it from the `Predecessor` links on every read, or write it once on the engine run (one migration)? Proposal: write it on the run.
-4. Is a cancel by voice allowed from the first release, or only after a typed or confirmed yes (a spoken yes could be misheard)?
+Taken in the issue 300 session, following the maintainer's recommendations.
+
+1. A booking made in a shared conversation may be cancelled only by the person who started the run that made it, as for every approval. A wider role is a later, deliberate addition.
+2. Gap (a): the cancel stops when another step relied on the booking during the question (3.7). Serialising goals that touch a supersede pair is not built now; it can be added if the stop turns out to be frequent.
+3. The lineage root is written once on the engine run (one migration), filled by following the `Predecessor` links, also for conversations that already rolled over. How many such conversations exist is checked in the migration slice.
+4. A cancel by voice is not part of the first release. It is added after a confirmed yes, with the narrator repeating the booking and asking "Is that right?" before the engine records the approval. That is a narrator change, not an engine change. Text is in the first release.
+
+Still open for the build slices: how the model hands over the booking reference (3.3) and the exact refusal marker (3.8).
