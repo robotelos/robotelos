@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package loadcmd
 
 import (
 	"context"
@@ -13,14 +13,16 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
+// Run runs the robotelos-load command line and returns the exit status. The caller has already
+// handled --version.
+func Run(args []string, stdout, stderr io.Writer) int {
+	return run(args, stdout, stderr)
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
-	if version.HandleFlag("robotelos-load", args, stdout) {
-		return 0
-	}
 	return runContext(context.Background(), args, stdout, stderr)
 }
 

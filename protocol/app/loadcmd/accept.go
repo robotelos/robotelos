@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package loadcmd
 
 // -accept-baseline: the baselines of stored runs. It reads and writes files and nothing else.
 
