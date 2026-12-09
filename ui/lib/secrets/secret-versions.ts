@@ -21,8 +21,11 @@ export interface VersionRow {
   state: VersionStateName;
 }
 
-/** What a secret shows: its versions, or nothing (no granted version, or no right to read them). */
-export type VersionsView = { kind: 'versions'; versions: VersionRow[] } | { kind: 'empty' };
+/**
+ * What a secret shows: its versions, nothing (no granted version), or a refusal to read. The refusal says nothing about
+ * whether the secret exists.
+ */
+export type VersionsView = { kind: 'versions'; versions: VersionRow[] } | { kind: 'empty' } | { kind: 'forbidden' };
 
 /** The state without the enum prefix, as `robotelos get secret` prints it. */
 export function stateName(state: SecretVersionState | undefined): VersionStateName {
@@ -37,12 +40,13 @@ export function secretIdOf(ref: string | undefined, prefix: string): string | un
 }
 
 /**
- * The view of a read. NOT_FOUND (a secret with no granted version) and a refusal to read are both shown as empty;
+ * The view of a read. NOT_FOUND (a secret with no granted version) is shown as empty, a refusal to read as forbidden;
  * any other failure is thrown on.
  */
 export function toVersionsView(result: Secret | unknown): VersionsView {
   if (result instanceof ControlApiError) {
-    if (result.status === 404 || result.status === 403) return { kind: 'empty' };
+    if (result.status === 404) return { kind: 'empty' };
+    if (result.status === 403) return { kind: 'forbidden' };
     throw result;
   }
   if (result instanceof Error) throw result;
@@ -54,7 +58,19 @@ export function toVersionsView(result: Secret | unknown): VersionsView {
   };
 }
 
-let browserClient: ReturnType<typeof createClient> | undefined;
+/**
+ * The text of a failed revocation. The UI shows the Revoke button to every member and the server decides, so a refusal
+ * (403) names what is missing: the manage permission of the resource.
+ */
+export function revokeErrorText(error: unknown): string {
+  if (error instanceof ControlApiError && error.status === 403) {
+    return 'You may not revoke this version: the manage permission of the resource is missing.';
+  }
+  const message = error instanceof Error ? error.message : '';
+  return `The revocation was refused: ${message || 'the server did not accept it'}.`;
+}
+
+let browserClient:ReturnType<typeof createClient> | undefined;
 
 function client() {
   browserClient ??= createClient({

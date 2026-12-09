@@ -4,7 +4,7 @@
 import { ControlApiError } from '@robotelos/control-api';
 import { describe, expect, it } from 'vitest';
 
-import { secretIdOf, stateName, toVersionsView } from './secret-versions';
+import { revokeErrorText, secretIdOf, stateName, toVersionsView } from './secret-versions';
 
 describe('stateName', () => {
   it('strips the wire prefix as the CLI does', () => {
@@ -43,13 +43,35 @@ describe('toVersionsView', () => {
     expect(toVersionsView({ id: 'm1' })).toEqual({ kind: 'empty' });
   });
 
-  it('is empty for NOT_FOUND (no granted version) and for a refusal to read', () => {
+  it('is empty for NOT_FOUND (no granted version)', () => {
     expect(toVersionsView(new ControlApiError(404, 'no secret has this id'))).toEqual({ kind: 'empty' });
-    expect(toVersionsView(new ControlApiError(403, 'permission denied'))).toEqual({ kind: 'empty' });
+  });
+
+  it('is forbidden, not empty, for a refusal to read', () => {
+    expect(toVersionsView(new ControlApiError(403, 'permission denied'))).toEqual({ kind: 'forbidden' });
   });
 
   it('passes any other failure on', () => {
     const failure = new ControlApiError(500, 'boom');
     expect(() => toVersionsView(failure)).toThrow(failure);
+  });
+});
+
+describe('revokeErrorText', () => {
+  it('names the missing manage permission for a refusal', () => {
+    const text = revokeErrorText(new ControlApiError(403, 'permission denied'));
+    expect(text).toMatch(/manage permission/);
+    expect(text).not.toContain('permission denied');
+  });
+
+  it('carries the server message for any other failure', () => {
+    expect(revokeErrorText(new ControlApiError(409, 'the version is already revoked'))).toBe(
+      'The revocation was refused: the version is already revoked.',
+    );
+  });
+
+  it('has a fallback when the failure carries no message', () => {
+    expect(revokeErrorText(new Error(''))).toBe('The revocation was refused: the server did not accept it.');
+    expect(revokeErrorText(undefined)).toBe('The revocation was refused: the server did not accept it.');
   });
 });

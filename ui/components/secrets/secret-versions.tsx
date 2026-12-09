@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
-import { readSecretVersions, revokeVersion, type VersionRow } from '~/lib/secrets/secret-versions';
+import { readSecretVersions, revokeErrorText, revokeVersion, type VersionRow } from '~/lib/secrets/secret-versions';
 
 import { SecretVersionTable } from './secret-version-table';
 
@@ -31,7 +31,8 @@ export interface SecretSource {
 
 /**
  * The fleet versions of the credentials of a resource, their state per environment and a Revoke button with a
- * confirmation step. A secret with no granted version, or one this member may not read, shows an empty state.
+ * confirmation step. A secret with no granted version shows an empty state; one this member may not read says so, without
+ * saying whether it exists. The button is shown to every member: the server decides, and a refusal is shown in the dialog.
  */
 export function SecretVersions({ accountId, secrets }: { accountId: string; secrets: readonly SecretSource[] }) {
   return (
@@ -58,11 +59,22 @@ function SecretVersionList({ accountId, source }: { accountId: string; source: S
   const [pending, setPending] = useState<VersionRow | null>(null);
   const revoke = useMutation({
     mutationFn: (row: VersionRow) => revokeVersion(accountId, source.id, row.versionId),
+    // A refusal keeps the dialog open with its reason; only a success closes it.
+    onSuccess: () => setPending(null),
     onSettled: () => {
-      setPending(null);
       void queryClient.invalidateQueries({ queryKey });
     },
   });
+  // One mutation serves every row: its error belongs to the dialog that showed it and is dropped when one opens or closes.
+  const openDialog = (row: VersionRow) => {
+    revoke.reset();
+    setPending(row);
+  };
+  const closeDialog = () => {
+    if (revoke.isPending) return;
+    revoke.reset();
+    setPending(null);
+  };
 
   return (
     <section data-test="secret-version-list" data-secret={source.id} aria-label={source.label ?? 'Credential'}>
@@ -77,24 +89,29 @@ function SecretVersionList({ accountId, source }: { accountId: string; source: S
         <p className="text-muted-foreground text-sm" data-test="secret-versions-empty">
           No credential version has been granted to a fleet yet.
         </p>
+      ) : versions.data.kind === 'forbidden' ? (
+        <p className="text-muted-foreground text-sm" data-test="secret-versions-forbidden">
+          You may not read the credential versions.
+        </p>
       ) : (
-        <SecretVersionTable versions={versions.data.versions} onRevoke={setPending} />
+        <SecretVersionTable versions={versions.data.versions} onRevoke={openDialog} />
       )}
-      {revoke.isError ? (
-        <Alert variant="destructive" className="mt-2" data-test="secret-revoke-error" role="alert">
-          <AlertDescription>The revocation was refused: {revoke.error.message || 'the server did not accept it'}.</AlertDescription>
-        </Alert>
-      ) : null}
 
-      <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !revoke.isPending) setPending(null); }}>
+      <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) closeDialog(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke this version?</AlertDialogTitle>
             <AlertDialogDescription>
-              Version {pending?.versionId} in {pending?.environment}: every fleet that holds it stops using it with its next
-              snapshot. This cannot be undone.
+              {pending
+                ? `Version ${pending.versionId} in ${pending.environment}: every fleet that holds it stops using it with its next snapshot. This cannot be undone.`
+                : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {revoke.isError ? (
+            <Alert variant="destructive" data-test="secret-revoke-error" role="alert">
+              <AlertDescription>{revokeErrorText(revoke.error)}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
             {/* The safe answer holds the focus, so that Enter never confirms by accident. */}
             <AlertDialogCancel disabled={revoke.isPending} autoFocus>Cancel</AlertDialogCancel>

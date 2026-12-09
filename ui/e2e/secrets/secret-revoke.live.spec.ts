@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type Page, type Response, expect, test } from "@playwright/test";
+import { type Page, type Response, expect } from "@playwright/test";
 
-import { memberAuthStatePath } from "../support/global-setup";
+import { test } from "../support/member-session";
 import { addMember, controlApi, revocationCount, seedSecretVersions, sql, unique } from "../support/stack";
 import { WORKSPACE_SLUG } from "../support/workspace-test-constants";
 
@@ -18,13 +18,13 @@ let accountId = "";
 let modelId = "";
 let versions: Record<string, string> = {};
 
-/** Collects the bodies of every /api response the page receives. */
-function recordApiBodies(page: Page): string[] {
-  const bodies: string[] = [];
+/** Records the body of every /api response the page receives; `bodies()` waits until each one has been read. */
+function recordApiBodies(page: Page): { bodies: () => Promise<string[]> } {
+  const reads: Promise<string | undefined>[] = [];
   page.on("response", (response: Response) => {
-    if (new URL(response.url()).pathname.startsWith("/api/")) void response.text().then((t) => bodies.push(t), () => {});
+    if (new URL(response.url()).pathname.startsWith("/api/")) reads.push(response.text().catch(() => undefined));
   });
-  return bodies;
+  return { bodies: async () => (await Promise.all(reads)).filter((t): t is string => t !== undefined) };
 }
 
 const row = (page: Page, environment: string) => page.locator(`[data-test="secret-version"][data-environment="${environment}"]`);
@@ -39,7 +39,7 @@ test.beforeAll(async ({ request, baseURL }) => {
 });
 
 test("a member who manages models revokes a version after confirming, and the page shows the state the API reads", async ({ page, request }) => {
-  const bodies = recordApiBodies(page);
+  const recorded = recordApiBodies(page);
   await page.goto(`/workspace/${accountId}/models/${modelId}`);
   await expect(row(page, "dev")).toHaveAttribute("data-state", "GRANTED");
   await expect(row(page, "prod")).toHaveAttribute("data-state", "GRANTED");
@@ -72,6 +72,7 @@ test("a member who manages models revokes a version after confirming, and the pa
   expect(await page.locator("body").innerText()).not.toContain(marker);
   expect(await page.content()).not.toContain(marker);
   expect(revokeBody).not.toContain(marker);
+  const bodies = await recorded.bodies();
   expect(bodies.length).toBeGreaterThan(0);
   for (const body of bodies) expect(body).not.toContain(marker);
   const audit = sql(`SELECT count(*) FROM audit_events WHERE account_id = '${accountId}' AND action = 'secret.revoke' AND resource_id = 'secret://models/${modelId}'`);
@@ -80,22 +81,36 @@ test("a member who manages models revokes a version after confirming, and the pa
 });
 
 test.describe("a member without the manage permission", () => {
-  test.use({ storageState: memberAuthStatePath });
-
-  test("is refused by the server, through the page and through the API, and no revocation is written", async ({ page, request, baseURL }) => {
+  // Signed in as sam@example.test (the fixture signs Sam in; the global setup signs in the owner only).
+  test("is refused by the server, through the page and through the API, and no revocation is written", async ({ memberContext, baseURL }) => {
+    const page = await memberContext.newPage();
     addMember(accountId, "sam@example.test", "developer"); // reads models, does not manage them
     await page.goto(`/workspace/${accountId}/models/${modelId}`);
     await expect(row(page, "prod")).toHaveAttribute("data-state", "GRANTED");
 
+    // The button is there for every member: the server decides.
     await row(page, "prod").getByRole("button", { name: /Revoke version/ }).click();
     const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(`Version ${versions.prod} in prod`);
     const refused = page.waitForResponse((r) => r.url().endsWith(`/versions/${versions.prod}:revoke`));
     await dialog.getByRole("button", { name: "Revoke" }).click();
     expect((await refused).status()).toBe(403);
-    await expect(page.getByTestId("secret-revoke-error")).toBeVisible();
+    // The refusal is shown in the dialog and names the missing permission.
+    const error = dialog.getByTestId("secret-revoke-error");
+    await expect(error).toBeVisible();
+    await expect(error).toContainText("the manage permission of the resource is missing");
+
+    // Cancel drops the refusal: reopening the dialog shows no old error.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("secret-revoke-error")).toHaveCount(0);
+    await row(page, "prod").getByRole("button", { name: /Revoke version/ }).click();
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId("secret-revoke-error")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(row(page, "prod")).toHaveAttribute("data-state", "GRANTED");
 
-    const direct = await request.post(`/api/v1/accounts/${accountId}/secrets/${modelId}/versions/${versions.prod}:revoke`, {
+    const direct = await memberContext.request.post(`/api/v1/accounts/${accountId}/secrets/${modelId}/versions/${versions.prod}:revoke`, {
       headers: { origin: baseURL!, "content-type": "application/json" }, data: {},
     });
     expect(direct.status()).toBe(403);

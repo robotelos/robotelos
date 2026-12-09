@@ -14,7 +14,11 @@ const meaning: Record<VersionStateName, string> = {
   UNSPECIFIED: 'The state is not known.',
 };
 
-/** The versions of one secret per environment, and a Revoke button for each granted one. It shows no value: there is none. */
+/**
+ * The versions of one secret per environment, and a Revoke button for each granted one. It shows no value: there is none.
+ * The button is offered to every member, as every other control of the workspace: the UI knows no permissions, the server
+ * refuses a member without the manage permission and the dialog says so.
+ */
 export function SecretVersionTable({ versions, onRevoke }: { versions: readonly VersionRow[]; onRevoke: (row: VersionRow) => void }) {
   return (
     <Table>
