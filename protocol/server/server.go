@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
@@ -110,6 +111,12 @@ type Config struct {
 	// subscriptions on one connection. A subscription that cannot reserve space leaves the feed and
 	// pulls from the journal. Zero selects four times the message limit.
 	ConnectionQueueBytes int
+	// ProcessQueueBytes bounds queued plus in-flight live-feed event bytes across this server
+	// process. A connection that cannot reserve space leaves live fan-out and pulls from the journal.
+	// Zero selects the per-connection limit multiplied by the default connection limit; a negative
+	// value disables this aggregate bound. This estimate covers feed queue charges through completion
+	// of transport Send, not bytes retained by the transport after Send returns.
+	ProcessQueueBytes int
 	// FeedLinger is how long a feed is kept after its last subscription left, so that a client that
 	// reconnects does not make it come and go. Zero selects one second.
 	FeedLinger time.Duration
@@ -194,6 +201,7 @@ type Server struct {
 	feedsClosed     bool
 	feedQueue       int
 	connectionQueue int
+	processQueue    *budget.ConnectionQueue
 	feedLinger      time.Duration
 	maxAttempts     int
 	maxReleases     int
@@ -282,11 +290,23 @@ func New(cfg Config) (*Server, error) {
 	s.principals = newPrincipalLimits(cfg.MaxConnectionsPerPrincipal, cfg.MaxSubscriptionsPerConnection, cfg.CommandRate, cfg.CommandBurst, s.now)
 	s.feedQueue, s.feedLinger = cfg.FeedQueueBytes, cfg.FeedLinger
 	if s.feedQueue <= 0 {
-		s.feedQueue = 4 * s.limits.MaxMessageBytes
+		s.feedQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
 	}
 	s.connectionQueue = cfg.ConnectionQueueBytes
 	if s.connectionQueue <= 0 {
-		s.connectionQueue = 4 * s.limits.MaxMessageBytes
+		s.connectionQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
+	}
+	processQueueBytes := cfg.ProcessQueueBytes
+	if processQueueBytes == 0 {
+		maxInt := int(^uint(0) >> 1)
+		if s.connectionQueue > maxInt/defaultMaxConnections {
+			processQueueBytes = maxInt
+		} else {
+			processQueueBytes = s.connectionQueue * defaultMaxConnections
+		}
+	}
+	if processQueueBytes > 0 {
+		s.processQueue = budget.NewConnectionQueue(processQueueBytes)
 	}
 	if s.feedLinger <= 0 {
 		s.feedLinger = time.Second
@@ -329,6 +349,17 @@ func New(cfg Config) (*Server, error) {
 		go s.worker(i)
 	}
 	return s, nil
+}
+
+func scaledMessageQueueBytes(messageBytes, multiplier int) int {
+	if messageBytes <= 0 || multiplier <= 0 {
+		return 0
+	}
+	maxInt := int(^uint(0) >> 1)
+	if messageBytes > maxInt/multiplier {
+		return maxInt
+	}
+	return messageBytes * multiplier
 }
 
 // agent finds an agent by id: the fixed set first, then the resolver.

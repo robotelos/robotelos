@@ -54,6 +54,13 @@ linters:
   settings:
     depguard:
       rules:
+        delivery-kernel:
+          list-mode: strict
+          files:
+            - '**/protocol/internal/delivery/**.go'
+            - '!$test'
+          allow:
+            - $gostd
         control-plane:
           files:
             - '**/runtime/controlplane/**.go'

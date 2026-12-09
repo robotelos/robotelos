@@ -90,8 +90,8 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 			sub.leaveLocked("overflow")
 			return false
 		}
-		if !sub.se.reserveDeliveryQueueBytes(n) {
-			sub.leaveLocked("connection_budget")
+		if ok, reason := sub.se.reserveDeliveryQueueBytes(n); !ok {
+			sub.leaveLocked(reason)
 			return false
 		}
 		sub.queue = append(sub.queue, st)
