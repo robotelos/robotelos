@@ -141,3 +141,8 @@ export function revocationCount(accountId: string, versionId: string): number {
 export function addMember(accountId: string, email: string, role: string) {
   sql(`INSERT INTO accounts_memberships (user_id, account_id, account_role) SELECT user_id, ${sqlText(accountId)}, ${sqlText(role)} FROM robotelos_users WHERE email = ${sqlText(email)} ON CONFLICT (user_id, account_id) DO UPDATE SET account_role = EXCLUDED.account_role`);
 }
+
+/** Ends the membership of the user with this email in the account, so that no later test sees the user as a member. */
+export function removeMember(accountId: string, email: string) {
+  sql(`DELETE FROM accounts_memberships WHERE account_id = ${sqlText(accountId)} AND user_id = (SELECT user_id FROM robotelos_users WHERE email = ${sqlText(email)})`);
+}
