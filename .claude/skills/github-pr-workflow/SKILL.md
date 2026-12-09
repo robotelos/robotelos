@@ -17,6 +17,11 @@ Ship a pull request a reviewer can land without follow-up questions.
   means no pull request: file one first. A docs-only change is exempt (see Title).
 - Rebase on `main` before review so the diff is current.
 - One commit per logical change. Add the co-author lines the session asks for.
+- Sign off every commit: `git commit -s` adds `Signed-off-by: Name <email>`, and the DCO check
+  fails a pull request that has a commit without it. A remediation commit ("I, … hereby add my
+  Signed-off-by to this commit") does not help, because the repository does not enable them.
+  The fix is to rewrite the branch with a signed-off commit and force-push with
+  `--force-with-lease`, which needs the owner's approval, so sign off from the start.
 - Sign off every commit with `git commit -s`, matching the commit author (DCO, see `AGENTS.md`, "Commits"). Re-sign after a rebase with `git rebase --signoff origin/main`.
 - Review your own diff against `$(git merge-base origin/main HEAD)`. A two-dot diff shows
   `main`'s commits as reversions.
