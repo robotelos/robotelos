@@ -15,9 +15,11 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
@@ -114,6 +116,45 @@ func TestTheRevokerLoginIsCheckedLikeTheAgentChecksItAtStart(t *testing.T) {
 				t.Fatalf("the error names the login or its password: %v", err)
 			}
 		})
+	}
+}
+
+// When the membership cannot be read (the second read fails), CheckRole refuses with its fixed message. The failure is
+// injected by the pool's PrepareConn hook on the second acquire, and it carries the login and its password, so the
+// assertion that neither leaks is not vacuous.
+func TestTheRevokerCheckRefusesAnUnreadableMembershipWithoutNamingTheLogin(t *testing.T) {
+	adminURL, admin := revokerRoleDB(t)
+	login, loginURL := revokerLogin(t, admin, adminURL, "NOSUPERUSER NOBYPASSRLS")
+	u, err := url.Parse(loginURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, _ := u.User.Password()
+	cfg, err := pgxpool.ParseConfig(loginURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var acquires atomic.Int32
+	cfg.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+		if acquires.Add(1) == 2 {
+			return true, fmt.Errorf("injected failure for user=%s password=%s", login, password)
+		}
+		return true, nil
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	err = secretrevoke.CheckRole(t.Context(), pool)
+	if got := acquires.Load(); got != 2 {
+		t.Fatalf("the pool was acquired %d times, want 2 (the role read and the failing membership read)", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "cannot read the membership") {
+		t.Fatalf("err = %v, want the fixed message that the membership cannot be read", err)
+	}
+	if strings.Contains(err.Error(), login) || strings.Contains(err.Error(), password) {
+		t.Fatalf("the error names the login or its password: %v", err)
 	}
 }
 
