@@ -102,7 +102,9 @@ Built in issue robotelos/robotelos#193 (steps 0a to 0d, A and B; plan: [plan-sec
 - Without a revoker every revocation is reported `UNRESOLVED`, never `APPLIED`.
 - Reports: `APPLIED` after a confirmed write, `UNRESOLVED` otherwise, one entry per version id. They travel on the observation stream (kind `secret`, named by the version id) or, without a stream, as the whole set in the unary `ReportSecrets` call. The control plane accepts an entry only for a version granted to that very fleet in that account, environment and reference, and refuses the others entry by entry (`runtime/controlplane/fleetsync/secretreports.go`). `fleet_events` gets fleet-level events `secret.revoked` and `secret.unresolved` without an account.
 
-**Not in 3b.** MCP `revoke_secret` and the UI button (section 5 parity rows; follow-up issue), the engine resolver that checks the set on every resolve (slice 2), dropping a DEK cache on revoke, stopping a call that already holds a value, and any delete. A version's row and ciphertext stay after a revocation.
+**Surfaces (issue #332).** MCP `get_secret` and `revoke_secret` and the UI state table with a revoke button are built in #332; no MCP tool exists for `IssueSecretIntakeGrant` (a tool must not hand a grant token to a model), and the parity tests assert exactly that. A person without the manage permission is refused by the server; the UI keeps the button visible because it exposes no permissions, and shows the refusal.
+
+**Not in 3b.** The engine resolver that checks the set on every resolve (slice 2), dropping a DEK cache on revoke, stopping a call that already holds a value, and any delete. A version's row and ciphertext stay after a revocation.
 
 ## Revocation propagation (measured)
 
@@ -133,9 +135,9 @@ About 138 bytes per revocation. Reading the numbers: they come from one Windows 
 | Capability | CLI | MCP | UI | API |
 |---|---|---|---|---|
 | Set or rotate a value | `put secret`, value from stdin or `--credential-file`; the existing `--credential-env` (`modelcmds.go:484`) is removed because env vars leak | not offered: a value must not pass through a model; the tool returns a one-time intake link | form or link flow | intake `PUT` (exists) |
-| Exists, version, state, has_credential | `get secret` | `get_secret` (metadata) | secret page | `GET` |
+| Versions and their state per environment (GRANTED, PENDING, REVOKED, UNRESOLVED); never a value | `get secret` | `get_secret` (read only, scope `mcp:read`) | state table on the Model and MCP server detail pages | `GET …/secrets/{id}` |
 | List | `get secrets` | `list_secrets` | list | `GET` |
-| Revoke a version | `revoke secret` | `revoke_secret` | button with confirmation | `POST …:revoke` |
+| Revoke a version | `revoke secret` | `revoke_secret` (destructive, scope `mcp:write`; the Control API checks the manage permission of the kind and writes the audit record) | button with confirmation on the same pages | `POST …:revoke` |
 | Delete | `delete secret` | `delete_secret` | button with confirmation | `DELETE` |
 | Federation config on a model or binding | `apply` / `set` on the resource | resource tools | resource form | resource API |
 | Site: enroll, set cache expiry, revoke | `enroll site`, `set site`, `revoke site` | `enroll_site`, `set_site`, `revoke_site` | sites page | site API |
