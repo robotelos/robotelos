@@ -151,7 +151,7 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	})
 	creator := rig.dial(Principal{ID: "par_a", Account: "acct"})
 	convID := rig.conversation(creator)
-	f, err := rig.srv.acquireFeed(convID)
+	f, err := rig.srv.acquireFeed(t.Context(), convID)
 	if err != nil {
 		t.Fatal(err)
 	}

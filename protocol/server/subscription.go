@@ -178,16 +178,7 @@ func (sub *subscription) run(ctx context.Context) {
 		sub.cancelSend()
 	}()
 	ctx = runCtx
-	s := sub.se.s
-	if f, err := s.acquireFeed(sub.convID); err == nil {
-		sub.f = f
-		f.register(sub)
-		defer func() {
-			f.leave(sub)
-			sub.discardQueued()
-			s.releaseFeed(f)
-		}()
-	} // otherwise the subscription pulls for as long as it lives, as it did before the feed
+	defer sub.releaseFeed()
 	for ctx.Err() == nil {
 		if !sub.isLive() && !sub.pull(ctx) {
 			return
@@ -200,14 +191,45 @@ func (sub *subscription) run(ctx context.Context) {
 	}
 }
 
+func (sub *subscription) releaseFeed() {
+	if f := sub.f; f != nil {
+		f.leave(sub)
+		sub.discardQueued()
+		sub.se.s.releaseFeed(f)
+		sub.f = nil
+	}
+}
+
+func (sub *subscription) reacquireFeed(ctx context.Context) {
+	if sub.f != nil && !sub.f.isStopped() {
+		return
+	}
+	sub.releaseFeed()
+	if f, err := sub.se.s.acquireFeed(ctx, sub.convID); err == nil {
+		sub.f = f
+		f.register(sub)
+	}
+}
+
 // pull reads the journal from sub.sent, sends what it finds, and joins the feed when it is at the
 // head and has told the connection so. It reports true when it has joined, false when the
 // subscription is over.
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
 	for {
+		// A removal cancels the subscription's context, so the removal check comes before the context check.
 		if sub.isRemoved() {
 			sub.resnapshot(ctx)
+			return false
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		sub.reacquireFeed(ctx)
+		if ctx.Err() != nil || sub.isRemoved() {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+			}
 			return false
 		}
 		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
@@ -265,7 +287,7 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		}
 		// At the head, told so, and the feed did not take the subscription (there is none, it is
 		// behind, or it has stopped): wait for news from the store.
-		if err := s.store.Wait(ctx, sub.convID, sub.sent); err != nil {
+		if err := sub.waitForJournal(ctx); err != nil {
 			if sub.isRemoved() {
 				sub.resnapshot(ctx)
 				return false
@@ -275,6 +297,23 @@ func (sub *subscription) pull(ctx context.Context) bool {
 			}
 		}
 	}
+}
+
+// waitForJournal also wakes a pulling subscription when its feed stops, even on an idle journal.
+func (sub *subscription) waitForJournal(ctx context.Context) error {
+	f := sub.f
+	if f == nil {
+		return sub.se.s.store.Wait(ctx, sub.convID, sub.sent)
+	}
+	wait, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(f.ctx, cancel)
+	defer cancel()
+	defer stop()
+	err := sub.se.s.store.Wait(wait, sub.convID, sub.sent)
+	if f.isStopped() {
+		return nil // the pull loop will reacquire
+	}
+	return err
 }
 
 // retry decides what a store error means for a pulling subscription: the end of it (the context
