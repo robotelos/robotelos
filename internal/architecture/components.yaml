@@ -37,6 +37,10 @@ components:
   - name: releasestore
     paths: [releasestore]
     mayImport: [fleet]
+  # The fleet's secret revocation write and the one secret-reference-to-store-key mapping (plan-secrets-3b.md, D1, D5).
+  # It imports no component: the standard library and pgx only (secretrevoke_test.go checks that, transitively).
+  - name: secretrevoke
+    paths: [secretrevoke]
   - name: otelsetup
     paths: [otelsetup]
   - name: faultkit
@@ -80,7 +84,7 @@ components:
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared]
+    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
   - name: rt-domain
     paths:
       - runtime/internal/domain
@@ -96,7 +100,7 @@ components:
       - runtime/internal/obs
       - runtime/internal/persistence
       - runtime/internal/platform
-    mayImport: [api, protocol]
+    mayImport: [api, protocol, secretrevoke]
   - name: rt-cli
     paths:
       - runtime/app/cli
@@ -155,11 +159,6 @@ exceptions:
   - from: rt-mcp
     to: runtime/internal/platform/netaddr
     reason: runtime/app/mcpserver/config.go parses listen addresses; the rest of rt-shared (persistence, migrate) stays forbidden for management clients
-    since: "2026-12-04"
-  # rotateepoch.go is exempt from the management-clients Depguard rule.
-  - from: rt-cli
-    to: runtime/controlplane/fleetsync
-    reason: runtime/app/cli/rotateepoch.go is exempt from the management-clients rule in .golangci.yml; the CLI reaches the control-plane fleet sync directly (ADR 0011)
     since: "2026-12-04"
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
   # dependency of its own, so these entry points and the CLI may import exactly this package of internal/.

@@ -55,6 +55,10 @@ type CapabilityDef struct {
 	// effect that makes that fact true. The planner derives the producer (ExpandAnswer); the model does not.
 	InputTypes  map[string]PortType `json:"inputTypes,omitempty"`
 	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
+	// Supersedes says which capabilities this one puts an end to: restaurant.cancel supersedes restaurant.reserve. The declaration comes from the
+	// owner of the capability. It lets the engine tell that a step that books the same thing again after a cancel is a new booking and not a
+	// repeat (docs/architecture/design-superseding-capabilities.md). It is no part of the capability's protocol shape (ADR 0019).
+	Supersedes []Supersede `json:"supersedes,omitempty"`
 }
 
 // PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which
@@ -325,4 +329,11 @@ func compact(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return out
+}
+
+// Supersede says that a capability puts an end to what another capability made. Field is the input of the superseding capability that carries
+// the identifier the superseded capability returned in the output of the same name (reservation_id): the cancel names the booking it cancels.
+type Supersede struct {
+	Capability string `json:"capability"`
+	Field      string `json:"field"`
 }

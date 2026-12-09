@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/protocol/transport"
@@ -34,7 +35,7 @@ type session struct {
 	reqErr      string          // the error code of the request being handled, for metrics
 
 	mu   sync.Mutex
-	subs map[string]context.CancelFunc
+	subs map[string]*subscriptionGeneration
 
 	cancel    context.CancelFunc // ends the session
 	expMu     sync.Mutex
@@ -46,10 +47,16 @@ type session struct {
 	// textSurfaces is true when this connection is sent widgets as their plain-text fallback,
 	// because it reported that it cannot render them (or, on a strict server, said nothing).
 	textSurfaces atomic.Bool
-	// deliveryQueueBytes charges feed events while queued and until their transport send completes.
-	deliveryQueueBytes atomic.Int64
-	connID             string // names this connection in the presence table
-	clientKind         string
+	// queueBudget charges feed events while queued and until their transport send completes.
+	queueBudgetOnce sync.Once
+	queueBudget     *budget.ConnectionQueue
+	connID          string // names this connection in the presence table
+	clientKind      string
+}
+
+// A distinct generation lets cleanup from an older pump leave its replacement alone.
+type subscriptionGeneration struct {
+	cancel context.CancelFunc
 }
 
 // ErrDraining is returned by Serve once Drain was called: the server takes no
@@ -59,6 +66,10 @@ var ErrDraining = errors.New("server: draining")
 // ErrConnectionLimit is returned by Serve for a connection that the limit per principal refuses.
 // The client has been told why, in the answer to its first request.
 var ErrConnectionLimit = errors.New("server: connection limit reached for this principal")
+
+var errSessionInputQueueFull = errors.New("server: session input queue is full")
+
+const sessionInputQueueDepth = 64
 
 // refuse answers the first request of a connection that is not served, so that the client learns
 // the reason, and gives up on a client that sends nothing.
@@ -94,7 +105,7 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 	s.metrics.Count(ctx, s.metrics.Connections, 1, tr, attr(telemetry.KeyResult, "accepted"))
 	s.metrics.Gauge(ctx, s.metrics.ConnectionsActive, 1, tr)
 	defer s.metrics.Gauge(context.Background(), s.metrics.ConnectionsActive, -1, tr)
-	se := &session{s: s, conn: conn, p: p, ctx: ctx, transport: transportOf(ctx), connTrace: traceOfConn(ctx), subs: map[string]context.CancelFunc{}, connID: protocol.NewID("conn")}
+	se := &session{s: s, conn: conn, p: p, ctx: ctx, transport: transportOf(ctx), connTrace: traceOfConn(ctx), subs: map[string]*subscriptionGeneration{}, connID: protocol.NewID("conn")}
 	defer func() { _ = conn.Close() }()
 	key := principalKey(p)
 	if !s.principals.admit(key) {
@@ -107,8 +118,15 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 	se.cancel = cancel
 	se.armExpiry(p.ExpiresAt)
 	defer se.stopExpiry()
+	if _, ok := conn.(transport.SessionInputPump); ok {
+		return se.serveWithInputPump(cancel)
+	}
+	return se.serveInline()
+}
+
+func (se *session) serveInline() error {
 	for {
-		raw, err := conn.Recv(ctx)
+		raw, err := se.conn.Recv(se.ctx)
 		if err != nil {
 			if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
@@ -121,41 +139,167 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 	}
 }
 
+func (se *session) serveWithInputPump(cancel context.CancelFunc) error {
+	type request struct {
+		raw  []byte
+		size int
+	}
+	requests := make(chan request, sessionInputQueueDepth)
+	readErr := make(chan error, 1)
+	readDone := make(chan struct{})
+	var inputOverflow atomic.Bool
+	var queuedMu sync.Mutex
+	queuedBytes := 0
+	queueLimit := se.s.limits.MaxMessageBytes
+	reserve := func(n int) bool {
+		queuedMu.Lock()
+		defer queuedMu.Unlock()
+		if n > queueLimit-queuedBytes {
+			return false
+		}
+		queuedBytes += n
+		return true
+	}
+	release := func(n int) {
+		queuedMu.Lock()
+		queuedBytes -= n
+		queuedMu.Unlock()
+	}
+	defer func() {
+		cancel()
+		if inputOverflow.Load() {
+			_ = transport.CloseImmediately(se.conn)
+		} else {
+			_ = se.conn.Close() // Close also releases transports whose Recv does not observe cancellation promptly.
+		}
+		<-readDone
+	}()
+	go func() {
+		defer close(readDone)
+		for {
+			raw, err := se.conn.Recv(se.ctx)
+			if err != nil {
+				readErr <- err
+				cancel() // a disconnect must cancel an in-flight handler's session-scoped reads
+				return
+			}
+			if !reserve(len(raw)) {
+				inputOverflow.Store(true)
+				readErr <- errSessionInputQueueFull
+				cancel()
+				_ = transport.CloseImmediately(se.conn)
+				se.s.log.Warn("session input byte budget exceeded; closing connection", "connection", se.connID)
+				return
+			}
+			select {
+			case requests <- request{raw: raw, size: len(raw)}:
+			default:
+				release(len(raw))
+				inputOverflow.Store(true)
+				readErr <- errSessionInputQueueFull
+				cancel()
+				_ = transport.CloseImmediately(se.conn) // unblock the read pump after refusing excess pipelined input
+				se.s.log.Warn("session input queue full; closing connection", "connection", se.connID)
+				return
+			}
+		}
+	}()
+	readResult := func(err error) error {
+		if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return fmt.Errorf("receive: %w", err)
+	}
+	for {
+		select {
+		case err := <-readErr:
+			return readResult(err)
+		case <-se.ctx.Done():
+			select { // prefer the published terminal read result over ordinary cancellation
+			case err := <-readErr:
+				return readResult(err)
+			default:
+				return nil
+			}
+		case req := <-requests:
+			release(req.size)
+			if se.ctx.Err() != nil { // don't dispatch an input received after the peer closed
+				select {
+				case err := <-readErr:
+					return readResult(err)
+				default:
+					return nil
+				}
+			}
+			if err := se.handle(req.raw); err != nil {
+				if se.ctx.Err() != nil {
+					select {
+					case readErr := <-readErr:
+						return readResult(readErr)
+					default:
+					}
+				}
+				return err
+			}
+		}
+	}
+}
+
 func (se *session) send(v any) error {
+	return se.write(se.ctx, v, func(b []byte) error { return se.conn.Send(se.ctx, b) })
+}
+
+func (se *session) sendContext(ctx context.Context, v any, terminal bool) error {
+	if scoped, ok := se.conn.(transport.GenerationSender); ok {
+		return se.write(ctx, v, func(b []byte) error {
+			return scoped.SendGeneration(ctx, b, terminal)
+		})
+	}
+	return se.write(ctx, v, func(b []byte) error { return se.conn.Send(se.ctx, b) })
+}
+
+func (se *session) write(ctx context.Context, v any, send func([]byte) error) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
-	if err := se.conn.Send(se.ctx, b); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := send(b); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))
 	return nil
 }
 
-func (se *session) reserveDeliveryQueueBytes(n int) bool {
+func (se *session) reserveDeliveryQueueBytes(n int) (bool, string) {
 	if n <= 0 {
-		return true
+		return true, ""
 	}
-	limit := int64(se.s.connectionQueue)
-	for {
-		current := se.deliveryQueueBytes.Load()
-		if int64(n) > limit-current {
-			return false
-		}
-		if se.deliveryQueueBytes.CompareAndSwap(current, current+int64(n)) {
-			se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
-			return true
-		}
+	if ok, reason := se.deliveryQueue().ReserveWithReason(n); !ok {
+		return false, reason
 	}
+	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, int64(n))
+	return true, ""
 }
 
 func (se *session) releaseDeliveryQueueBytes(n int) {
 	if n <= 0 {
 		return
 	}
-	se.deliveryQueueBytes.Add(-int64(n))
+	if !se.deliveryQueue().Release(n) {
+		se.s.log.Error("live-feed queue accounting underflow", "connection", se.connID, "bytes", n)
+		return
+	}
 	se.s.metrics.Gauge(context.Background(), se.s.metrics.DeliveryQueueBytes, -int64(n))
+}
+
+func (se *session) deliveryQueue() *budget.ConnectionQueue {
+	se.queueBudgetOnce.Do(func() {
+		se.queueBudget = budget.NewChildConnectionQueue(se.s.connectionQueue, se.s.processQueue)
+	})
+	return se.queueBudget
 }
 
 func (se *session) reply(id string, result any, perr *protocol.Error) error {
@@ -171,6 +315,8 @@ func (se *session) reply(id string, result any, perr *protocol.Error) error {
 }
 
 var errUnknownConversation = &protocol.Error{Code: protocol.CodeUnknownConversation, Message: "unknown conversation"}
+
+var errReceiptSnapshotUnavailable = errors.New("store reader does not support consistent receipt recovery")
 
 // storeError maps a failure on a read path to a protocol error.
 func storeError(err error) *protocol.Error {
@@ -210,16 +356,19 @@ func (se *session) handle(raw []byte) error {
 	// a disconnect never cancels a command that is being committed.
 	merged := MergeTrace(env.Trace, se.connTrace)
 	spanAttrs := []attribute.KeyValue{telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)}
+	var runID string // validated; "" if the request carried none
 	if merged != nil {
-		// The load run id goes on the request span only: not into attrs, which feeds the
-		// metrics, and not into a log field.
+		// The load run id goes on the request span and, through a private context key, on the
+		// turns the command queues: not into attrs, which feeds the metrics, and not into a log field.
 		if id, ok := runIDOf(merged.Baggage); ok {
+			runID = id
 			spanAttrs = append(spanAttrs, attribute.String(protocol.RunIDBaggageKey, id))
 		}
 	}
 	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, merged), "robotelos.request "+env.Op,
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(spanAttrs...))
+	rctx = withRunID(rctx, runID)
 	started := time.Now()
 	se.reqErr = ""
 	attrs := []attribute.KeyValue{attr(telemetry.KeyOp, env.Op)}
@@ -414,24 +563,23 @@ func (se *session) subscribe(env protocol.Envelope) error {
 			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this connection already follows %d conversations; unsubscribe one first", limit)})
 		}
 	}
-	d, shared, err := se.s.snaps.do(se.ctx, in.ConversationID, func() (*snapRead, error) { return se.s.readSnap(se.s.ctx, in.ConversationID) })
+	s, convID := se.s, in.ConversationID
+	d, err := s.snaps.do(se.ctx, convID, func() (*snapRead, error) { return s.readSnap(s.ctx, convID) })
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}
 	res, start, refused := se.decideSubscribe(in, d)
-	if shared && (refused != nil || res.ResnapshotReason != "") {
-		// A refusal from a read that began before this request may be out of date: look again.
-		if d, err = se.s.readSnap(se.s.ctx, in.ConversationID); err != nil {
-			return se.reply(env.ID, nil, storeError(err))
-		}
-		res, start, refused = se.decideSubscribe(in, d)
-	}
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
+	}
+	if !se.admitRequest(env.ID) {
+		return nil
 	}
 	// The response goes out before the subscription starts pushing, so a
 	// client sees the snapshot before the frames after it. Frames after the
 	// snapshot cannot be missed: they are read from the journal by position.
+	// Retire the previous generation before admitting the replacement reply.
+	se.stopSub(in.ConversationID, nil)
 	if err := se.reply(env.ID, res, nil); err != nil {
 		return err
 	}
@@ -439,13 +587,21 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	return nil
 }
 
+// admitRequest uses the binding's cancellation-aware admission point when
+// available. Other transports preserve their existing inline request lifetime.
+func (se *session) admitRequest(id string) bool {
+	admitter, ok := se.conn.(transport.RequestAdmission)
+	return !ok || admitter.AdmitRequest(id)
+}
+
 func (se *session) startSub(convID string, next uint64, upToDate bool) {
 	ctx, cancel := context.WithCancel(se.ctx)
+	generation := &subscriptionGeneration{cancel: cancel}
 	se.mu.Lock()
-	if old, ok := se.subs[convID]; ok {
-		old()
+	if old := se.subs[convID]; old != nil {
+		old.cancel()
 	}
-	se.subs[convID] = cancel
+	se.subs[convID] = generation
 	se.mu.Unlock()
 	se.s.metrics.Gauge(ctx, se.s.metrics.SubscriptionsActive, 1)
 	li := &listener{se: se, ctx: ctx}
@@ -454,8 +610,10 @@ func (se *session) startSub(convID string, next uint64, upToDate bool) {
 		go se.s.holdListener(ctx, se, convID)
 	}
 	go func() {
+		defer se.stopSub(convID, generation)
 		defer se.s.listeners.remove(convID, li)
 		defer se.s.metrics.Gauge(context.Background(), se.s.metrics.SubscriptionsActive, -1)
+		defer cancel()
 		newSubscription(se, convID, next, upToDate).run(ctx)
 	}()
 }
@@ -507,10 +665,51 @@ func (se *session) getReceipt(env protocol.Envelope) error {
 	if err != nil {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: err.Error()})
 	}
-	rec, ok, err := se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID})
+	key := store.ReceiptKey{Sender: se.p.ID, ConversationID: in.Command.ConversationID, CommandID: in.Command.CommandID}
+	var rec store.ReceiptRecord
+	var ok bool
+	var authorized bool
+	if in.Command.ConversationID == "" {
+		// Create receipts are scoped to the caller's home account because there
+		// is no conversation membership to check yet. PostgreSQL enforces this
+		// account scope with RLS; in-memory stores are not tenant-isolation tests.
+		rec, ok, err = se.s.store.Receipt(store.WithAccount(se.s.ctx, se.p.Account), key)
+	} else {
+		// Read membership and the receipt in one read-only snapshot. This gives
+		// recovery the same authorization boundary as command replay without
+		// taking the conversation's writer lock or outliving this connection.
+		err = se.s.store.View(se.ctx, in.Command.ConversationID, func(r store.Reader) error {
+			rr, supportsReceipts := r.(store.ReceiptReader)
+			if !supportsReceipts {
+				return errReceiptSnapshotUnavailable
+			}
+			authorized = joinedMember(r, se.p.ID)
+			rec, ok = rr.Receipt(key)
+			if !authorized {
+				authorized = ok && canRecoverReceipt(r, se.p.ID, in.Command, rec, digest)
+			}
+			return nil
+		})
+		if errors.Is(err, errReceiptSnapshotUnavailable) {
+			// Legacy custom stores may expose only the existing Reader contract.
+			// Use their transaction capability so membership and receipt are still
+			// checked atomically rather than failing every recovery at runtime.
+			rec, ok, authorized = store.ReceiptRecord{}, false, false
+			err = se.s.store.Update(se.ctx, in.Command.ConversationID, func(tx store.Tx) error {
+				authorized = joinedMember(tx, se.p.ID)
+				rec, ok = tx.Receipt(key)
+				if !authorized {
+					authorized = ok && canRecoverReceipt(tx, se.p.ID, in.Command, rec, digest)
+				}
+				return nil
+			})
+		}
+	}
 	switch {
 	case err != nil:
 		return se.reply(env.ID, nil, storeError(err))
+	case in.Command.ConversationID != "" && !authorized:
+		return se.reply(env.ID, nil, errUnknownConversation)
 	case !ok:
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeUnknownTarget, Message: "no receipt for this command"})
 	case rec.Digest != digest:
@@ -524,13 +723,26 @@ func (se *session) unsubscribe(env protocol.Envelope) error {
 	if err := json.Unmarshal(env.Body, &in); err != nil || in.ConversationID == "" {
 		return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "malformed unsubscribe"})
 	}
-	se.mu.Lock()
-	if cancel, ok := se.subs[in.ConversationID]; ok {
-		cancel()
-		delete(se.subs, in.ConversationID)
+	if !se.admitRequest(env.ID) {
+		return nil
 	}
-	se.mu.Unlock()
+	// The response goes out before the subscription starts pushing, so a
+	// client sees the snapshot before the frames after it. Frames after the
+	// snapshot cannot be missed: they are read from the journal by position.
+	// Retire the previous generation before admitting the replacement reply.
+	se.stopSub(in.ConversationID, nil)
 	return se.reply(env.ID, struct{}{}, nil)
+}
+
+// stopSub ends a generation. A nil expected value retires the current one,
+// as requested by unsubscribe or replacement.
+func (se *session) stopSub(convID string, expected *subscriptionGeneration) {
+	se.mu.Lock()
+	defer se.mu.Unlock()
+	if current := se.subs[convID]; current != nil && (expected == nil || current == expected) {
+		current.cancel()
+		delete(se.subs, convID)
+	}
 }
 
 // cleanKind keeps a client's self-declared kind to a short, plain label before it is

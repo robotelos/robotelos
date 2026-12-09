@@ -67,6 +67,7 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-password}}
           volumeMounts:
             - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: controlplane
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.controlPlane) }}

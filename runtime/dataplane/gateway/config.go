@@ -30,7 +30,7 @@ import (
 // RequiredSchemaVersion is the newest migration the gateway needs. It refuses to
 // start on an older schema and says to run the migration command. A test keeps
 // it equal to the newest file in db/migrations and db/control/migrations.
-const RequiredSchemaVersion = "20261203090000"
+const RequiredSchemaVersion = "20261207100300"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {
@@ -47,6 +47,8 @@ type Config struct {
 
 	HTTPAddr string // HTTP with SSE, WebSocket, /healthz and /readyz
 	GRPCAddr string // gRPC; empty disables it
+	// SSEOwner and SSEPeerDomain enable routing between pods on the gateway HTTP port.
+	SSEOwner, SSEPeerDomain string
 
 	// TokensFile lists development tokens (see LoadTokens). It is not meant for
 	// production. At least one of TokensFile and a JWT key source is required;
@@ -83,6 +85,9 @@ type Config struct {
 	Models models.Config
 
 	MaxConns int // application pool size
+	// ProcessQueueBytes bounds estimated live-feed queue bytes across one gateway process.
+	// Zero selects the RoboCoP server default; negative disables the aggregate bound.
+	ProcessQueueBytes int
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
@@ -104,6 +109,11 @@ type Config struct {
 	// the bearer token and nothing else. It is off unless the operator asks for it, for a staging or
 	// a synthetic account that an end-to-end suite checks.
 	Inspect bool
+	// A2A serves the public agents of the account behind the bearer token on /a2a/v1/agents/... (A2A 1.0,
+	// ADR 0043): their cards, and the operations as they are built. It reads the released agents from the data
+	// database, so it needs DataDatabaseURL, PublicURL (cards carry the address) and a released Environment.
+	// Off unless the operator asks for it.
+	A2A bool
 
 	// AllowedOrigins lists the origins whose web pages may open a WebSocket to this gateway, for
 	// example "app.example.com" or "*.example.com". Empty allows only pages served from the
@@ -135,7 +145,7 @@ const (
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	return serviceconfig.Load("ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
+	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig, "ROBOCOP_GATEWAY_")
 }
 
 // loadConfig parses and validates the effective gateway and model settings.
@@ -218,6 +228,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
 		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
 		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
+		SSEOwner:          getenv("ROBOCOP_SSE_OWNER"),
+		SSEPeerDomain:     getenv("ROBOCOP_SSE_PEER_DOMAIN"),
 		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
 		JWTSecretFile:     getenv("ROBOTELOS_GATEWAY_JWT_SECRET_FILE"),
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
@@ -250,6 +262,13 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		}
 		cfg.Inspect = b
 	}
+	if v := getenv("ROBOTELOS_GATEWAY_A2A"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, "ROBOTELOS_GATEWAY_A2A must be true or false")
+		}
+		cfg.A2A = b
+	}
 	if v := getenv("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -259,6 +278,15 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
 	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
+		if strings.EqualFold(v, "off") {
+			cfg.ProcessQueueBytes = -1
+		} else if n, err := strconv.Atoi(v); err != nil || n < 0 {
+			problems = append(problems, "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
+		} else {
+			cfg.ProcessQueueBytes = n
+		}
+	}
 	cfg.CommandRate = rate("ROBOTELOS_GATEWAY_COMMAND_RATE")
 	cfg.CommandBurst = burst("ROBOTELOS_GATEWAY_COMMAND_BURST")
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY")); v != "" {
@@ -334,6 +362,17 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		}
 		if cfg.Agent != AgentGoal {
 			problems = append(problems, "ROBOTELOS_GATEWAY_DATA_URL needs ROBOTELOS_GATEWAY_AGENT=goal: released agents answer with the models of the goal agent")
+		}
+	}
+	if cfg.A2A {
+		if cfg.DataDatabaseURL == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_A2A needs ROBOTELOS_GATEWAY_DATA_URL: public agents are read from the released agents")
+		}
+		if cfg.PublicURL == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_A2A needs ROBOTELOS_GATEWAY_PUBLIC_URL: a card carries the address of the agent")
+		}
+		if cfg.Environment != protocol.EnvironmentDev && cfg.Environment != protocol.EnvironmentStg && cfg.Environment != protocol.EnvironmentProd {
+			problems = append(problems, "ROBOTELOS_GATEWAY_A2A needs ROBOTELOS_GATEWAY_ENVIRONMENT to be dev, stg or prod: released agents exist in those only")
 		}
 	}
 	hasJWT := cfg.JWTSecretFile != "" || cfg.JWTJWKSURL != ""

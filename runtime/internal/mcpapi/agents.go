@@ -106,9 +106,9 @@ type updateAgentInput struct {
 	AgentID         string  `json:"agent_id" jsonschema:"the agent ID"`
 	ExpectedVersion *int32  `json:"expected_version,omitempty" jsonschema:"the version of the agent the change was built on (its version field); an agent that has moved on is refused with VERSION_CONFLICT. Leave out to use the version just read."`
 	Force           bool    `json:"force,omitempty" jsonschema:"store on top of the agent as it is now although it has moved on; only after a VERSION_CONFLICT was seen and the user chose to overwrite"`
-	Name            *string `json:"name,omitempty" jsonschema:"a new name"`
 	Description     *string `json:"description,omitempty" jsonschema:"a new description; an empty string clears it"`
 	Category        *string `json:"category,omitempty" jsonschema:"a new category; an empty string clears it"`
+	Visibility      *string `json:"visibility,omitempty" jsonschema:"internal or public. A public team agent is offered to other systems through A2A from its next release; a personal agent cannot be public. Leave out to keep it."`
 }
 
 type duplicateAgentInput struct {
@@ -296,7 +296,7 @@ func addAgentTools(server *mcp.Server, client controlplanev1.AgentsClient, logge
 			}
 			return c.CreateAgentRelease(ctx, &controlplanev1.CreateAgentReleaseRequest{AccountId: in.AccountID, AgentId: in.AgentID, ExpectedRevision: expected, Preview: in.Preview})
 		})
-	add(server, client, logger, AuthoringToolForMethod["Agents/UpdateAgent"], "Change the name, the description or the category of an agent. Name only the fields that change. A rename is not a new release and does not move the version a change is built on.", nil,
+	add(server, client, logger, AuthoringToolForMethod["Agents/UpdateAgent"], "Change the name, the description, the category or the visibility of an agent. Name only the fields that change. A change is not a new release and does not move the version a change is built on.", nil,
 		func(ctx context.Context, c controlplanev1.AgentsClient, in updateAgentInput) (*controlplanev1.Agent, error) {
 			stored, err := c.GetAgent(ctx, &controlplanev1.GetAgentRequest{AccountId: in.AccountID, AgentId: in.AgentID})
 			if err != nil {
@@ -312,14 +312,14 @@ func addAgentTools(server *mcp.Server, client controlplanev1.AgentsClient, logge
 				expected = &version
 			}
 			req.ExpectedVersion = expected
-			if in.Name != nil {
-				req.Name = *in.Name
-			}
 			if in.Description != nil {
 				req.Description = *in.Description
 			}
 			if in.Category != nil {
 				req.Category = *in.Category
+			}
+			if in.Visibility != nil {
+				req.Visibility = *in.Visibility
 			}
 			return c.UpdateAgent(ctx, req)
 		})

@@ -87,7 +87,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 | `robotelos.approvals.raised` | Counter `{approval}` | `agent.id` | How often do agents need a human? |
 | `robotelos.approvals.answered` | Counter `{approval}` | `answer` (approve, reject, expired, stale) | Outcomes; `stale` means two devices raced or a digest changed. |
 | `robotelos.approvals.open` | ObservableGauge `{approval}` | none | Waiting humans. |
-| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the TTL is 15 minutes. |
+| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the default TTL is 30 minutes (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
 
 ### Groups
 
@@ -192,7 +192,7 @@ A `pgx.QueryTracer` of our own (`runtime/internal/obs`) makes a span per stateme
   has its text withheld; no other literal is rewritten.
 - A span is made **only under a valid parent span**: polls, heartbeats and listeners start no traces of their own.
 - Traced: the pools of the control plane (web, control, fleet), of the gateway, the engine, the conversation and persistence
-  stores and the retention process. (`robotelos db rotate-epoch` is wired too, but it runs with no parent span, so it records none.) A connection made from a copy of a pool's configuration
+  stores and the retention process. (`robotelos-control-plane rotate-epoch` is wired too, but it runs with no parent span, so it records none.) A connection made from a copy of a pool's configuration
   inherits the tracer. Covered are `Query`, `QueryRow` and `Exec` (and what `database/sql` runs through them), not batches or
   `COPY`, which the code does not use.
 - Not traced: the dedicated `LISTEN` connections opened with `pgx.Connect` (`conversations/postgres/listener.go`,
@@ -206,7 +206,7 @@ One trace follows a user's action across processes and the queue.
 
 - **Propagation on the wire.** A request carries W3C `traceparent` and `tracestate`. HTTP and gRPC use their headers; the protocol server reads them itself (it has no otelhttp or otelgrpc; the Control API and the fleet clients use them). WebSocket and SSE messages carry them in the envelope (`trace` field in the request, optional). The client sets them from the caller's context.
 - **Server spans.** `robotelos.request <op>` (kind SERVER) per request, with `robotelos.op`, `robotelos.command.type`, `robotelos.conversation.id`, `robotelos.participant.id`, `robotelos.disposition`. Children: `robotelos.store.update` (with `db.system.name=postgresql`, `robotelos.lock.wait_ms`) and `robotelos.auth`.
-- **The queue breaks the call stack.** An agent turn runs later, in another goroutine or process. The turn row stores the originating `traceparent`; the worker starts `robotelos.turn` (kind CONSUMER) as a **new trace linked** to the command span (a span link, not a parent), so a slow command does not make the turn look slow. Children: `invoke_agent <agent id>` (the agent port call, with the GenAI attributes `gen_ai.operation.name`, `gen_ai.agent.id`, `gen_ai.agent.name`, `gen_ai.agent.version`), `robotelos.commit`. When the engine runs tools and model calls it adds `execute_tool` and `chat` spans in the same convention; message and argument content stays off by default and will need an explicit switch.
+- **The queue breaks the call stack.** An agent turn runs later, in another goroutine or process. The turn row stores the originating `traceparent`; the worker starts `robotelos.turn` (kind CONSUMER) as a **new trace linked** to the command span (a span link, not a parent), so a slow command does not make the turn look slow. The turn row also stores the validated load run id of the request (`run_id`, empty when there was none), and `robotelos.turn` carries it as the span attribute `robotelos.load.run.id`, so a Tempo search by run id finds the turns of a run (issue #126). It is never a metric attribute or a log field. Children: `invoke_agent <agent id>` (the agent port call, with the GenAI attributes `gen_ai.operation.name`, `gen_ai.agent.id`, `gen_ai.agent.name`, `gen_ai.agent.version`), `robotelos.commit`. When the engine runs tools and model calls it adds `execute_tool` and `chat` spans in the same convention; message and argument content stays off by default and will need an explicit switch.
 - **Approvals.** `robotelos.approval.raise` and `robotelos.approval.answer` are linked, so the wait for a human is visible as the gap between two linked traces.
 - **Streams.** Each pushed frame is not a span (too many). A long-lived `robotelos.stream` span per subscription is avoided too; stream health is the delivery lag metric. The subscribe request is a normal span.
 - **Sampling.** Parent-based. The processes set no sampler of their own: with `OTEL_TRACES_SAMPLER` unset the OTel Go SDK (`sdk` v1.47.0) uses `parentbased_always_on`, so every new trace is sampled and `OTEL_TRACES_SAMPLER_ARG` is not read. To sample a share, set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG` to the rate. Errors are meant to be kept by the collector (tail sampling), not by the process.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package schema derives the JSON Schema of the MCoP version 1 wire types from
+// Package schema derives the JSON Schema of the RoboCoP version 1 wire types from
 // the Go types in package protocol, using github.com/google/jsonschema-go. The
 // generated document is committed as robotelos-protocol-v1.schema.json, and a test
 // fails when the committed file no longer matches the Go types.
@@ -171,7 +171,7 @@ func Generate() ([]byte, error) {
 		"$schema":     "https://json-schema.org/draft/2020-12/schema",
 		"$id":         ID,
 		"title":       "Robotelos Conversation Protocol, version 1",
-		"description": "Wire types of MCoP version 1, generated from the Go types in protocol/. Do not edit: run `go run ./protocol/cmd/protocol-schema`.",
+		"description": "Wire types of RoboCoP version 1, generated from the Go types in protocol/. Do not edit: run `go run ./protocol/cmd/protocol-schema`.",
 		"oneOf": []any{
 			ref("Request"),
 			ref("Response"),

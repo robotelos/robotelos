@@ -16,7 +16,7 @@ The decisions, the version formats and the artifact list are in ADR 0037 and are
 | R4 | Charts on per-binary images with tags from `appVersion`; chart packaging dry run | M | R3; ADR decisions 16 to 18 (agreed 2026-12-03) | not started |
 | R5 | `snapshot.yml`, `release.yml`, UI image, chart push, signing, provenance, retention; tags `v0.1.0-rc.1`, `v0.1.0` | L | R3, R4, spikes R8.2, R8.3, R8.6, R8.7 | not started |
 | R6 | Quickstart (three paths) and a smoke test that fails the workflow | M | R5.1 to R5.6 | not started |
-| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | not started |
+| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | in progress: PR1 (#143) and PR2 (#185) merged, PR3 moves `db rotate-epoch` into `robotelos-control-plane`; the `test` command keeps its engine link for `v0.1.0` |
 | R7b | Local installation with several fleets, no Kubernetes | L | R7a; design check | not started |
 | R8 | Verification spikes for what the research left open | S each | see the table in R8 | not started |
 
@@ -257,9 +257,11 @@ Known limit that this slice does not remove: the gateway does not read releases 
 
 **Why.** Owner decision 9. Today the gateway runs inside the CLI process.
 
+**Status.** PR1 (#143) and PR2 (#185) are merged. PR3 moves `db rotate-epoch` into `robotelos-control-plane rotate-epoch --yes`, so the CLI links no control plane code. The `test` command still links the engine (11 `runtime/dataplane/*` packages) for `v0.1.0`, by decision; the architecture test lists them. R7.1 item: `db rotate-epoch` is decided, `db migrate` is `robotelos-migrate`.
+
 **Size** L. **Depends on** R1 (version comparison), R3 (the server archive exists). **Test-first:** R7.2, R7.4.
 
-- [ ] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`).
+- [ ] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`; answered, see the open questions).
 - [ ] R7.2 Architecture test, first and failing: the release build of `cmd/robotelos` links none of `runtime/dataplane/gateway`, `dataplane`, `engine`, `controlplane/...`, `devstack`.
 - [ ] R7.3 `dev up` finds `robotelos-data-plane` (and `robotelos-migrate` if migrations leave the CLI) next to its own executable, then on `PATH`; a missing binary gives the download address of the matching server archive.
 - [ ] R7.4 Version check: `dev up` runs `<binary> --version` and refuses a different major or minor version. Test with a fake binary.
@@ -335,7 +337,7 @@ Each spike is a throwaway branch and at most half a day. The result is written i
 
 1. **Does the CLI split (R7a) have to land before `v0.1.0`?** Recommendation: before `v0.1.0`, not before `v0.1.0-rc.1`. Otherwise the first public CLI links the gateway, against owner decision 9.
 2. **Is "the same server binary" for control plane and fleets meant literally?** On `main` they are three binaries (ADR 0011, ADR 0033). Recommendation: keep them; the CLI starts the right ones and the server archive ships them together.
-3. **Do `robotelos db migrate` and `robotelos db rotate-epoch` stay in the CLI?** They link the PostgreSQL driver and the embedded migrations, not a server. Recommendation: keep them for `v0.1.0`.
+3. **Do `robotelos db migrate` and `robotelos db rotate-epoch` stay in the CLI?** Answered. `db migrate` is `robotelos-migrate`. `db rotate-epoch` is now `robotelos-control-plane rotate-epoch --yes` (R7a PR3, variable `ROBOTELOS_CONTROL_DATABASE_URL`), because it needs the control plane code. The CLI `test` command keeps its link to 11 `runtime/dataplane/*` packages (the engine) for `v0.1.0` by decision; `internal/architecture/cli_server_link_test.go` lists them, and they leave later in their own released binary.
 4. **Are the harness image and the voice gateway part of `v0.1.0`?** Recommendation: no (ADR decision 15).
 5. **Is a snapshot on every push to `main` wanted in addition to the nightly?** Recommendation: both; drop the per-push run if the CI minutes are a problem.
 6. **May the Windows and macOS server binaries be published as archives?** R7 needs them; they are built today but only the Linux ones are tested in CI. Recommendation: publish them, labelled "for local development".

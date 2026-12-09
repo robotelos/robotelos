@@ -21,6 +21,7 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `100` | Conversations one connection may follow. Subscribing again to one already followed does not count. `off` removes the limit |
 | `ROBOTELOS_GATEWAY_COMMAND_RATE` | `20` | Commands per second one principal may send over all its connections. Over the limit a command is answered with `rate_limited` and the wait. `off` removes the limit |
 | `ROBOTELOS_GATEWAY_COMMAND_BURST` | twice the rate | Commands a principal may send at once before the rate applies |
+| `ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES` | connection queue bytes × 20 | Estimated live-feed queue bytes shared by the gateway process. `0` uses the default; `off` disables the process cap. The same setting is `gateway.processQueueBytes` in Helm and may be used in the gateway config file. Quote large exact byte counts in YAML values files. It does not account for transport buffers after `Send` returns. |
 | `ROBOTELOS_GATEWAY_WORKERS` | `8` | Concurrent agent turns per replica |
 | `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | A turn not finished within this time is claimed again |
 | `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | After this many attempts the turn ends as failed |

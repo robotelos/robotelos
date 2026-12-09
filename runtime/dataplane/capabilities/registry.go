@@ -19,6 +19,10 @@ const ReminderCreate = "reminder.create"
 // RestaurantReserve is the id of the remote reservation capability.
 const RestaurantReserve = "restaurant.reserve"
 
+// RestaurantCancel is the id of the capability that cancels a reservation. It exists for tests only (RegistryWithTest): the product catalog does
+// not offer it until a design with the person's approval exists.
+const RestaurantCancel = "restaurant.cancel"
+
 // TaxiBook is the id of the capability that books a taxi for a time.
 const TaxiBook = "taxi.book"
 
@@ -48,6 +52,23 @@ func restaurantReserve() taskplanner.CapabilityDef {
 		},
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+	}
+}
+
+func restaurantCancel() taskplanner.CapabilityDef {
+	return taskplanner.CapabilityDef{
+		ID: RestaurantCancel, Version: "1",
+		Description: "For tests only: cancels a table that was reserved, by the reservation id that the reservation returned.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false,
+			"required": []any{"reservation_id"},
+			"properties": map[string]any{
+				"reservation_id": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The id the reservation returned."},
+			},
+		},
+		Outputs: []string{"status", "reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		Outcome:    &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		Supersedes: []taskplanner.Supersede{{Capability: RestaurantReserve, Field: "reservation_id"}},
 	}
 }
 

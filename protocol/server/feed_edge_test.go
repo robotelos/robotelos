@@ -1167,3 +1167,228 @@ func TestRemoteEphemeralCallbackDoesNotWaitForJournal(t *testing.T) {
 		r.srv.Close()
 	})
 }
+
+func TestRemovalAndRejoinInOneBatchEndsOnlyTheOldSubscription(t *testing.T) {
+	old := unitSub(t, 10, 64*1024)
+	old.queue = events(10, 10)
+	old.queueBytes = eventSize(old.queue[0])
+	renewed := unitSub(t, 14, 64*1024)
+	other := unitSub(t, 10, 64*1024)
+	other.participant = "par_b"
+	feed := &feed{
+		pos: 10, members: map[string]bool{"par_a": true, "par_b": true},
+		live: map[*subscription]struct{}{old: {}, renewed: {}, other: {}},
+	}
+	batch := events(11, 14)
+	batch[0].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"leave"}`),
+	}
+	batch[2].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"invite"}`),
+	}
+	batch[3].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"join"}`),
+	}
+	feed.distribute(batch, true)
+	if !old.removed || old.isLive() || len(queued(old)) != 0 {
+		t.Fatal("removal in the batch must end the old subscription and clear its queue")
+	}
+	if !renewed.isLive() || renewed.removed {
+		t.Fatal("subscription authorized after the rejoin was removed")
+	}
+	if got := queued(other); len(got) != 4 || got[0] != 11 || got[1] != 12 || got[2] != 13 || got[3] != 14 {
+		t.Fatalf("unaffected subscription got %v, want [11 12 13 14]", got)
+	}
+}
+
+func TestRemovedSubscriptionCannotJoinAgainBeforeDraining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 13, 64*1024)
+		clientConn, serverConn := transport.Pipe()
+		t.Cleanup(func() { _ = clientConn.Close(); _ = serverConn.Close() })
+		sub.se.conn = serverConn
+		sub.se.ctx = t.Context()
+		sub.f = &feed{
+			pos: 13, members: map[string]bool{"par_a": true},
+			live: map[*subscription]struct{}{},
+		}
+		sub.remove()
+		if sub.pull(t.Context()) {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+		raw, err := clientConn.Recv(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushResnapshot {
+			t.Fatalf("got %s, want resnapshot: %v", raw, err)
+		}
+		if sub.isLive() {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+	})
+}
+
+type generationSlowConn struct{ *slowConn }
+
+func (c generationSlowConn) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
+}
+
+func TestCanceledSubscriptionDoesNotSendRemainingChunks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = generationSlowConn{conn}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case sent := <-complete:
+			if sent || sub.sent != 0 {
+				t.Fatalf("canceled batch result = %t at position %d", sent, sub.sent)
+			}
+		default:
+			close(conn.release)
+			t.Fatal("canceled subscription did not leave its blocked send")
+		}
+	})
+}
+
+func TestEndedSubscriptionReleasesItsRegistrySlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		se := &session{s: r.srv, ctx: t.Context(), subs: map[string]*subscriptionGeneration{}}
+		se.startSub("missing", 0, false)
+		synctest.Wait()
+		se.mu.Lock()
+		n := len(se.subs)
+		se.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("ended subscription still holds %d registry slots", n)
+		}
+	})
+}
+
+func TestBindingWithoutGenerationSupportKeepsAdmittedWriteAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = conn
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		close(conn.release)
+		if sent := <-complete; sent || sub.sent != 1 {
+			t.Fatalf("batch result = %t at position %d, want the admitted chunk only", sent, sub.sent)
+		}
+		if err := sub.se.send(protocol.Push{Push: protocol.PushResnapshot}); err != nil {
+			t.Fatalf("another session write failed: %v", err)
+		}
+	})
+}
+
+type replacementReplyConn struct {
+	transport.Conn
+	old     context.Context
+	retired chan bool
+}
+
+func (c replacementReplyConn) Send(ctx context.Context, msg []byte) error {
+	var env protocol.Envelope
+	if json.Unmarshal(msg, &env) == nil && env.ID == "replace" {
+		c.retired <- c.old.Err() != nil
+	}
+	return c.Conn.Send(ctx, msg)
+}
+
+func TestReplacementRetiresOldGenerationBeforeReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		owner := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(owner))
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		oldCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		old := &subscriptionGeneration{cancel: cancel}
+		retired := make(chan bool, 1)
+		se := &session{
+			s: r.srv, ctx: t.Context(), p: owner,
+			conn: replacementReplyConn{Conn: send, old: oldCtx, retired: retired},
+			subs: map[string]*subscriptionGeneration{conv: old},
+		}
+		body, err := json.Marshal(protocol.SubscribeRequest{ConversationID: conv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := se.subscribe(protocol.Envelope{ID: "replace", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if !<-retired {
+			t.Fatal("replacement reply was admitted before retiring the old generation")
+		}
+
+		// Model cleanup of the old pump after the replacement is registered.
+		se.stopSub(conv, old)
+		synctest.Wait()
+		li := r.srv.listeners.snapshot(conv)
+		if len(li) != 1 {
+			t.Fatalf("replacement listeners = %d, want one", len(li))
+		}
+		if err := se.unsubscribe(protocol.Envelope{ID: "unsubscribe", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if li[0].ctx.Err() == nil {
+			t.Fatal("unsubscribe did not cancel the replacement")
+		}
+		synctest.Wait()
+		if got := len(r.srv.listeners.snapshot(conv)); got != 0 {
+			t.Fatalf("listeners after unsubscribe = %d", got)
+		}
+	})
+}
+
+type terminalRecordingConn struct {
+	transport.Conn
+	terminal bool
+}
+
+func (c *terminalRecordingConn) SendGeneration(_ context.Context, _ []byte, terminal bool) error {
+	c.terminal = terminal
+	return nil
+}
+
+func TestResnapshotUsesTerminalWrite(t *testing.T) {
+	sub := unitSub(t, 0, 64*1024)
+	sub.se.ctx = t.Context()
+	conn := &terminalRecordingConn{}
+	sub.se.conn = conn
+	sub.resnapshot(t.Context())
+	if !conn.terminal {
+		t.Fatal("resnapshot did not request a terminal write")
+	}
+}

@@ -90,8 +90,8 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 			sub.leaveLocked("overflow")
 			return false
 		}
-		if !sub.se.reserveDeliveryQueueBytes(n) {
-			sub.leaveLocked("connection_budget")
+		if ok, reason := sub.se.reserveDeliveryQueueBytes(n); !ok {
+			sub.leaveLocked(reason)
 			return false
 		}
 		sub.queue = append(sub.queue, st)
@@ -101,6 +101,14 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 	sub.atHead = reachedHead
 	sub.wake()
 	return true
+}
+
+// hasUnseenRemoval checks whether a removal is beyond the live position already
+// established by this subscription. The caller holds the feed lock.
+func (sub *subscription) hasUnseenRemoval(seq uint64) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return seq > sub.qtail
 }
 
 // remove ends the subscription because its participant is no longer a member.
@@ -156,7 +164,9 @@ func (sub *subscription) run(ctx context.Context) {
 		if !sub.isLive() && !sub.pull(ctx) {
 			return
 		}
-		if sub.isLive() && !sub.drain(ctx) {
+		// If removal raced with joining the feed, drain observes it before
+		// we consider falling back to pulling.
+		if !sub.drain(ctx) {
 			return
 		}
 	}
@@ -168,6 +178,13 @@ func (sub *subscription) run(ctx context.Context) {
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
 	for {
+		sub.mu.Lock()
+		revoked := sub.removed
+		sub.mu.Unlock()
+		if revoked {
+			sub.resnapshot(ctx)
+			return false
+		}
 		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
 			return true
 		}
@@ -292,7 +309,7 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		}
 		sent := frames
 		frames, size = nil, 0
-		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if se.sendContext(ctx, protocol.Push{Push: protocol.PushFrames, Body: body}, false) != nil {
 			return false
 		}
 		if len(sent) > 0 {
@@ -334,5 +351,5 @@ func (sub *subscription) resnapshot(ctx context.Context) {
 	body, _ := json.Marshal(struct {
 		ConversationID string `json:"conversation_id"`
 	}{sub.convID})
-	_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+	_ = se.sendContext(ctx, protocol.Push{Push: protocol.PushResnapshot, Body: body}, true)
 }

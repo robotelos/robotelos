@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package store defines the seam between the MCoP server core and wherever its
+// Package store defines the seam between the RoboCoP server core and wherever its
 // conversations are kept: the journal, the membership projection, command
 // receipts and pending agent approvals. memstore implements it in memory; a
 // Postgres implementation follows. storetest holds the conformance suite that
@@ -86,6 +86,9 @@ type Turn struct {
 	// Traceparent is the W3C trace context of the command that caused the turn, so
 	// the worker can link its trace to it. Empty if there was none.
 	Traceparent string
+	// RunID is the validated load run id of the request that queued the turn, so the turn span can
+	// carry it. Empty if the request carried none. It is never a metric attribute or a log field.
+	RunID string
 
 	// Set by ClaimTurn.
 	Owner    string
@@ -170,6 +173,13 @@ type Reader interface {
 	TimelineTail(n int) (events []StoredEvent, olderBefore uint64)
 	// Messages returns the robotelos.message events with a sequence up to upTo, in order.
 	Messages(upTo uint64) []protocol.Event
+}
+
+// ReceiptReader is the read-only capability to recover a command receipt from
+// the same snapshot used for membership and journal reads. Implementations
+// expose it through Reader when a consistent authorization decision is needed.
+type ReceiptReader interface {
+	Receipt(key ReceiptKey) (ReceiptRecord, bool)
 }
 
 // Tx is a read-write transaction on one conversation. Reads see the

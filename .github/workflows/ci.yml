@@ -123,27 +123,31 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
+    env:
+      # mise reads only configuration files it trusts; this is the repository's own mise.toml.
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # Go, Buf, the protobuf plugins and Node at the versions of mise.toml, from the committed mise.lock: the action
+      # installs with --locked when the lockfile exists, so CI never resolves a newer version. It needs no secret; the
+      # job's own token only raises the GitHub API rate limit for the downloads. Only the tools this job uses.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          go-version: "1.27.4"
-      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
-        with:
-          version: "1.75.0"
-          setup_only: true
-      - name: Install Go protobuf plugins
+          install_args: >-
+            go node buf
+            go:google.golang.org/protobuf/cmd/protoc-gen-go
+            go:google.golang.org/grpc/cmd/protoc-gen-go-grpc
+            go:github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway
+            go:github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2
+      - name: Show the tool versions
         run: |
-          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
-          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
-          # Both grpc-gateway plugins are pinned to the grpc-gateway version in go.mod.
-          go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-grpc-gateway@v2.34.0
-          go install github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2@v2.34.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: "20.17"
+          go version
+          buf --version
+          protoc-gen-go --version
+          protoc-gen-go-grpc --version
+          node --version
       - name: Lint and verify generated code
         run: |
           cd api/proto
@@ -228,16 +232,21 @@ jobs:
       - name: Cross-build the release binaries
         run: bash scripts/release-crossbuild.sh
 
-  coverage:
-    name: coverage floors
+  coverage-tests:
+    name: coverage tests (${{ matrix.shard }}/5)
     needs: changes
     # Skipped only when the changes job found nothing but documentation and similar files.
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
-    # Unit and integration tests run once, with coverage: the integration tests need Docker and take most of
-    # the time (about 8 minutes on a laptop). On a hosted runner the job took 27 to 40 minutes in December 2026:
-    # the tests of 169 packages add up to about 65 minutes of CPU time on 4 cores, and the gate adds 3.
-    timeout-minutes: 60
+    # Unit and integration tests with coverage, in five parallel shards (make coverage-tests, scripts/coverage-shard.sh).
+    # In one job they took 27 to 53 minutes in December 2026: the tests of 230 packages add up to more than an hour of
+    # CPU time on 4 cores. Shard 1 runs runtime/internal/scenarios alone (about 16 minutes); the other packages are
+    # dealt over shards 2 to 5. COVERAGE_SHARDS in the Makefile must match the matrix.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -246,12 +255,41 @@ jobs:
         with:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
-      - name: Unit and integration tests with coverage, checked against .testcoverage.yml
-        run: make coverage
+      - name: Unit and integration tests of one shard, with coverage
+        run: make coverage-tests COVERAGE_SHARDS=5 COVERAGE_SHARD=${{ matrix.shard }} COVERAGE_DIR=covdata
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: covdata-${{ matrix.shard }}
+          path: covdata
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: coverage floors
+    needs: [changes, coverage-tests]
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    # Merges the coverage data of the five shards and checks it against .testcoverage.yml (make coverage-gate).
+    # The result is the same as one `make coverage` run.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: covdata-*
+      - name: Check that the shards cover every package once
+        run: make coverage-shard-test
+      - name: Merge the shards and check the floors
+        run: make coverage-gate COVERAGE_DIR=covdata-
       # Visibility only: the floors in .testcoverage.yml remain the gate. Pull requests from
       # forks have no secret, so a failed upload must not fail the job.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: cover.out
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -418,7 +456,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
