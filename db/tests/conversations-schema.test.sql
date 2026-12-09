@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(38);
+SELECT plan(46);
 
 -- Tables and keys -----------------------------------------------------------
 
@@ -20,7 +20,15 @@ SELECT has_table('robotelos_pending_approvals');
 SELECT col_is_pk('robotelos_conversations', 'conversation_id', 'a conversation is identified by its id');
 SELECT col_is_pk('robotelos_conversation_events', ARRAY['conversation_id', 'seq', 'retention_class', 'partition_month'], 'the journal is keyed by conversation and sequence, plus the placement columns that never change for a conversation');
 SELECT col_is_pk('robotelos_conversation_members', ARRAY['conversation_id', 'participant_id'], 'membership is keyed by conversation and participant');
-SELECT col_is_pk('robotelos_command_receipts', ARRAY['sender', 'conversation_id', 'command_id'], 'a command id is unique per sender and conversation');
+SELECT col_is_pk('robotelos_command_receipts', ARRAY['account_id', 'sender', 'conversation_id', 'command_id'], 'a command id is unique per account, sender and conversation');
+SELECT has_index('robotelos_command_receipts', 'robotelos_command_receipts_conversation_idempotency_idx', 'conversation command keys retain global uniqueness');
+SELECT is((SELECT indpred IS NOT NULL FROM pg_index WHERE indexrelid = 'robotelos_command_receipts_conversation_idempotency_idx'::regclass), true, 'conversation command uniqueness excludes accountless create rows');
+SELECT is((SELECT pg_get_expr(indpred, indrelid) FROM pg_index WHERE indexrelid = 'robotelos_command_receipts_conversation_idempotency_idx'::regclass), '(conversation_id <> ''''::text)', 'conversation uniqueness is limited to nonempty conversation IDs');
+SELECT is((SELECT indisunique AND indisvalid AND indisready FROM pg_index WHERE indexrelid = 'robotelos_command_receipts_pkey'::regclass), true, 'account idempotency primary-key index is unique and valid');
+SELECT is((SELECT indisunique AND indisvalid AND indisready FROM pg_index WHERE indexrelid = 'robotelos_command_receipts_conversation_idempotency_idx'::regclass), true, 'conversation idempotency index is unique and valid');
+SELECT is((SELECT indpred IS NULL FROM pg_index WHERE indexrelid = 'robotelos_command_receipts_pkey'::regclass), true, 'account primary key is not partial');
+SELECT is((SELECT string_agg(pg_get_indexdef(i.indexrelid, k.n, false), ',' ORDER BY k.n) FROM pg_index i CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k(n) WHERE i.indexrelid = 'robotelos_command_receipts_pkey'::regclass), 'account_id,sender,conversation_id,command_id', 'account receipt index has exactly the required key columns');
+SELECT is((SELECT string_agg(pg_get_indexdef(i.indexrelid, k.n, false), ',' ORDER BY k.n) FROM pg_index i CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k(n) WHERE i.indexrelid = 'robotelos_command_receipts_conversation_idempotency_idx'::regclass), 'sender,conversation_id,command_id', 'conversation receipt index has exactly the original key columns');
 SELECT col_is_unique('robotelos_conversation_events', ARRAY['conversation_id', 'event_id', 'retention_class', 'partition_month'], 'an event id is unique within its conversation');
 
 -- Types and storage ---------------------------------------------------------
