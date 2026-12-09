@@ -214,7 +214,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
   skills and MCP servers; it requires no 5xx. It is not a fuzz target and covers 4 of 19 services.
 - Paging under writes: `TestRowsCreatedAndDeletedWhilePagingNeverRepeatARow` (`platformapi/lists_integration_test.go:485`) changes
   rows between two pages of one list, in a fixed order. No concurrent writer, one list of twelve.
-- Data plane: `protocol/loadtest` and `protocol/cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
+- Data plane: `protocol/loadtest` and `cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
   `many`, `idle`, `reconnect`; bindings `pipe`, `ws`, `grpc`, `sse`; open-model sender with intended send times; a sequence check per
   follower; suites `baseline` and `smoke`; server metrics and profiles of a server in another process. Not built: `slow-consumer-mix`,
   `token-churn`. No scenario replays a `command_id`, none runs for a set duration, none dials the lane. The interleaved runner (M4)

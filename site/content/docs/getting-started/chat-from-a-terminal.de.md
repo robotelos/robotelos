@@ -14,7 +14,7 @@ Alle Befehle werden im Wurzelverzeichnis des Repositorys ausgeführt. Bauen Sie 
 Starten Sie den lokalen Stack mit seinem Mock-Agent. Er braucht Docker für PostgreSQL:
 
 ```bash
-go run ./runtime/cmd/robotelos dev up
+go run ./cmd/robotelos dev up
 ```
 
 Öffnen Sie in einem zweiten Terminal eine Unterhaltung über SSE, den Standardtransport (der Client liest das Token, das `dev up` gespeichert hat):

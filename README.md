@@ -14,6 +14,7 @@
 [![ci](https://github.com/robotelos/robotelos/actions/workflows/ci.yml/badge.svg)](https://github.com/robotelos/robotelos/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/robotelos/robotelos/graph/badge.svg)](https://codecov.io/gh/robotelos/robotelos)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/robotelos/robotelos/badge)](https://scorecard.dev/viewer/?uri=github.com/robotelos/robotelos)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17663/badge)](https://www.bestpractices.dev/projects/17663)
 
 Robotelos is an open source **platform**, not an agent SDK or a library. At its core is a **durable engine** that executes agent definitions, the way a workflow engine executes workflow definitions. A definition describes what an agent can do and how it should behave: its capabilities, instructions, and tools. You deploy it, and the engine runs it. Nobody scripts the goals. When a person talks to the agent, the platform infers the goal from their messages, plans the tasks, and works toward it. Work survives failures and resumes instead of starting over.
 

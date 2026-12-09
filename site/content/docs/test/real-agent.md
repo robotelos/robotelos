@@ -17,14 +17,14 @@ The mock agent only echoes. To test the goal agent, the one that interprets each
 PowerShell:
 
 ```powershell
-go build -tags devtools -o robotelos-dev.exe ./runtime/cmd/robotelos
+go build -tags devtools -o robotelos-dev.exe ./cmd/robotelos
 ollama pull qwen3:8b
 ```
 
 bash:
 
 ```bash
-go build -tags devtools -o robotelos-dev ./runtime/cmd/robotelos
+go build -tags devtools -o robotelos-dev ./cmd/robotelos
 ollama pull qwen3:8b
 ```
 

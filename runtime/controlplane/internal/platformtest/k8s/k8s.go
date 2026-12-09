@@ -172,7 +172,7 @@ var (
 	buildErr  error
 )
 
-// BuildFleetAgent compiles operator/cmd/fleet-agent once per test run.
+// BuildFleetAgent compiles cmd/robotelos-fleet-agent once per test run.
 func BuildFleetAgent(tb testing.TB) string {
 	tb.Helper()
 	buildOnce.Do(func() {
@@ -187,7 +187,7 @@ func BuildFleetAgent(tb testing.TB) string {
 			return
 		}
 		buildPath = filepath.Join(dir, "fleet-agent")
-		cmd := exec.CommandContext(context.Background(), "go", "-C", filepath.Join(root, "operator"), "build", "-o", buildPath, "./cmd/fleet-agent")
+		cmd := exec.CommandContext(context.Background(), "go", "-C", root, "build", "-o", buildPath, "./cmd/robotelos-fleet-agent")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("build fleet-agent: %w\n%s", err, out)
 		}

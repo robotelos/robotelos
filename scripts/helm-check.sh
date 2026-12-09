@@ -277,6 +277,23 @@ for not in robotelos-postgres robotelos-gateway ROBOTELOS_GATEWAY_; do
 done
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rs}" || fail "the release store does not render valid Kubernetes"
 pass "with releaseStore.dev the fleet agent publishes into a development data database, without a gateway too"
+# Secret revocations: off by default, nothing of the revoker login renders; on, its login, its URL file and its secret
+# item do, and the login is no superuser and does not bypass row level security. It needs releaseStore.dev.
+for not in robotelos_fleet_revoker ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE revoker-url revoker-password; do
+  has "${rs}" "${not}" && fail "releaseStore.revoker=false still renders ${not}"
+done
+rv="$(helm template robotelos-data "${data}" "${rs_args[@]}" --set releaseStore.revoker=true)"
+for want in 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker' \
+  'ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' \
+  'name: ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE, value: /etc/robotelos/release-db/revoker-url' \
+  '\{key: revoker-url, path: revoker-url\}' 'key: revoker-password'; do
+  has "${rv}" "${want}" || fail "with releaseStore.revoker the fleet agent has no revoker login: no ${want}"
+done
+has "${rv}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the revoker login is a superuser or bypasses row level security"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rv}" || fail "the revoker login does not render valid Kubernetes"
+if out="$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.revoker=true 2>&1)"; then fail "releaseStore.revoker renders without releaseStore.dev"; fi
+has "${out}" 'releaseStore.revoker needs releaseStore.dev' || fail "releaseStore.revoker without releaseStore.dev is refused without its message: ${out}"
+pass "releaseStore.revoker adds the fleet agent's own revoker login, and nothing of it renders without it"
 both="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set releaseStore.dev=true)"
 [ "$(grep -cE '^kind: StatefulSet' <<<"${both}")" = 1 ] || fail "gateway and release store do not share one development PostgreSQL"
 for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversation-db, key: owner-password\}' \

@@ -260,6 +260,13 @@ data chain (`/migrations/data`, alone: it shares version numbers with the contro
 security. The chart renders no secret: create `releaseStore.databaseSecret` (`robotelos-release-db`) first, with the keys
 listed in `values.yaml`.
 
+Secret revocations: with `releaseStore.revoker` (needs `releaseStore.dev`; off by default) the last init container also
+creates or updates `robotelos_fleet_revoker`, a login of its own that is a member of `robotelos_secret_revoker` only, no
+superuser and without BYPASSRLS, and the agent gets its URL as `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE` (keys
+`revoker-password` and `revoker-url` of the same secret). The agent checks that login at start and writes each revocation of
+its snapshot with it. Off, the agent writes none and reports every revocation `UNRESOLVED`. `scripts/k8s-install.sh` does
+not create these keys or set the value yet.
+
 Limits:
 
 - **The split is reported, not served.** The gateway does not read releases yet, so no conversation reaches a candidate.

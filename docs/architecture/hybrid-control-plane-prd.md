@@ -34,12 +34,12 @@ Robotelos ships two servers, each one binary with roles (ADR 0011), plus the har
 
 | Unit | Binary | Roles / content | Database |
 |---|---|---|---|
-| Control plane server | `runtime/controlplane/cmd/controlplane` | `accounts` (Control API, OIDC, conversation tokens), `executions` (legacy Runtime API); **new roles proposed here:** `releases` (publish, compile, outbox), `fleets` (the fleet coordinator: gRPC `FleetSync`, `FleetWatch` and `FleetObserve`, and the WebSocket and HTTP+SSE fallbacks; fleets pull their releases from it, ADR 0013 decision 5, ADR 0015), `reconciler` (outbox to per-fleet revisions and settled status) | control database |
-| Data plane server | `runtime/dataplane/cmd/dataplane` | `gateway` (conversation protocol), `engine` (ADR 0002) | data database |
+| Control plane server | `cmd/robotelos-control-plane` | `accounts` (Control API, OIDC, conversation tokens), `executions` (legacy Runtime API); **new roles proposed here:** `releases` (publish, compile, outbox), `fleets` (the fleet coordinator: gRPC `FleetSync`, `FleetWatch` and `FleetObserve`, and the WebSocket and HTTP+SSE fallbacks; fleets pull their releases from it, ADR 0013 decision 5, ADR 0015), `reconciler` (outbox to per-fleet revisions and settled status) | control database |
+| Data plane server | `cmd/robotelos-data-plane` | `gateway` (conversation protocol), `engine` (ADR 0002) | data database |
 | Harness | `harness/cmd/harness` | one bounded step per run | none |
 | Jobs | `migrate`, `retention` | schema owner; periodic purge | both |
-| **Fleet Agent** (new) | `operator/cmd/fleet-agent` (separate Go module; runs as a pod or a process) | outbound sync over gRPC (ADR 0015), with the grpc-gateway mapping of the same services on HTTP/1.1 as the fallback (review R8, experiment E5; the WebSocket and HTTP+SSE fallbacks were removed); local cache; infrastructure projection; writes releases into its fleet's data database | local cache; the fleet's data database as `robotelos_release_writer` |
-| **Runtime operator** (new) | `operator/cmd/runtime-operator` (same module) | controller-runtime manager for `AgentRuntimePool` | Kubernetes API only |
+| **Fleet Agent** (new) | `cmd/robotelos-fleet-agent` (runs as a pod or a process) | outbound sync over gRPC (ADR 0015), with the grpc-gateway mapping of the same services on HTTP/1.1 as the fallback (review R8, experiment E5; the WebSocket and HTTP+SSE fallbacks were removed); local cache; infrastructure projection; writes releases into its fleet's data database | local cache; the fleet's data database as `robotelos_release_writer` |
+| **Runtime operator** (new) | `cmd/robotelos-operator` | controller-runtime manager for `AgentRuntimePool` | Kubernetes API only |
 
 The Fleet Agent and the operator hold cluster credentials and release on their own cadence, so they pass the four-question test of `deployment-units.md` and are separate programs. They do not fit "exactly two servers" in ADR 0011: **[OPEN]** amend ADR 0011 or record them as non-server agents in a new ADR. Role names above are proposals.
 

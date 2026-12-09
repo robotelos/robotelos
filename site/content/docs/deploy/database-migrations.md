@@ -11,12 +11,12 @@ Robotelos keeps its PostgreSQL schema in versioned, checksummed migration files 
 ## Commands
 
 ```bash
-go run ./runtime/cmd/migrate new engine create_employees   # empty, timestamped file
-go run ./runtime/cmd/migrate status                 # applied, pending or changed
-go run ./runtime/cmd/migrate up                     # apply what is pending
+go run ./cmd/robotelos-migrate new engine create_employees   # empty, timestamped file
+go run ./cmd/robotelos-migrate status                 # applied, pending or changed
+go run ./cmd/robotelos-migrate up                     # apply what is pending
 ```
 
-`up` and `status` read the connection string from `ROBOTELOS_DATABASE_URL`. The migrations directory defaults to `db/migrations` relative to the working directory; `ROBOTELOS_MIGRATIONS_DIR` or `--dir` changes it. Build the CLI with `go build -o robotelos ./runtime/cmd/robotelos` if you run it often.
+`up` and `status` read the connection string from `ROBOTELOS_DATABASE_URL`. The migrations directory defaults to `db/migrations` relative to the working directory; `ROBOTELOS_MIGRATIONS_DIR` or `--dir` changes it. Build the CLI with `go build -o robotelos ./cmd/robotelos` if you run it often.
 
 ## Rules
 

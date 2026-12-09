@@ -218,10 +218,10 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 	}
 	var version sql.NullString
 	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
-		return fmt.Errorf("the database has no migration record (%w): run the migration command first (runtime/cmd/migrate)", err)
+		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
 	if !version.Valid || version.String < RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (runtime/cmd/migrate)", version.String, RequiredSchemaVersion)
+		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (cmd/robotelos-migrate)", version.String, RequiredSchemaVersion)
 	}
 	return nil
 }
