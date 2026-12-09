@@ -46,6 +46,9 @@ type Request struct {
 	OpenWork []string `json:"openWork,omitempty"`
 	// OpenPaused says what the assistant was working on and waits with because the person asked it to, one line.
 	OpenPaused []string `json:"openPaused,omitempty"`
+	// OpenStopped says what the assistant was working on and stopped by itself (after a refusal or an outcome it does not know), one line
+	// each. Such work can only be dropped (robotelos/robotelos#291). It is shown as <open_work status="PAUSED">.
+	OpenStopped []string `json:"openStopped,omitempty"`
 	// OpenFields are the values of a task's question that the assistant waits for, each with its name, so that the model can say
 	// which value the person gave. Empty when no such question is open.
 	OpenFields []OpenField `json:"openFields,omitempty"`
@@ -79,8 +82,10 @@ type Open struct {
 	Input, Approval, Work []string
 	// Paused is the work that waits because the person asked it to: one line.
 	Paused []string
-	Fields []OpenField
-	Known  []KnownField
+	// Stopped is the work that stopped by itself and can only be dropped: one line each.
+	Stopped []string
+	Fields  []OpenField
+	Known   []KnownField
 }
 
 // Model is one structured inference. It has no tools and cannot plan.
@@ -137,7 +142,7 @@ func (i Interpreter) InterpretWith(ctx context.Context, turnText string, history
 	}
 	req := Request{
 		PromptVersion: PromptVersion, SystemPrompt: promptFor(SystemPrompt, open), TurnText: truncate(turnText, 8192),
-		History: bounded, Capabilities: capabilities, OpenInput: open.Input, OpenApproval: open.Approval, OpenWork: open.Work, OpenPaused: open.Paused, OpenFields: open.Fields, KnownFields: open.Known,
+		History: bounded, Capabilities: capabilities, OpenInput: open.Input, OpenApproval: open.Approval, OpenWork: open.Work, OpenPaused: open.Paused, OpenStopped: open.Stopped, OpenFields: open.Fields, KnownFields: open.Known,
 	}
 	var last error
 	var kept *Interpretation // an answer that used an act the context does not allow, kept in case the second try is no better

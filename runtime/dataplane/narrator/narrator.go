@@ -39,7 +39,7 @@ const (
 	KindProgressStep    = "progress.step_done"  // a step is done: data {"step", "index", "total", "outputs"}
 	KindPlanNeedsInput  = "plan.needs_input"    // a value is missing: data {"questions"}
 	KindPlanUnsupported = "plan.unsupported"    // nothing available can do it: data {"reason"}
-	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects"}
+	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects", "uncertain"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
 	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects"}
@@ -237,16 +237,8 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkCancelled {
 		// Only when nothing was done meanwhile: a report that leaves out an effect that took place is worse than a late one.
-		nothingDone := false
-		switch effects := f.Data["effects"].(type) {
-		case nil:
-			nothingDone = true
-		case []any:
-			nothingDone = len(effects) == 0
-		case []map[string]any:
-			nothingDone = len(effects) == 0
-		}
-		if nothingDone {
+		// Nor when an effect whose outcome is not known is listed as uncertain: it may have happened.
+		if listed(f.Data["effects"]) == 0 && listed(f.Data["uncertain"]) == 0 {
 			return "I have stopped it, as you asked.", true
 		}
 	}
@@ -258,6 +250,17 @@ func Fallback(f Fact) (text string, ok bool) {
 		what = "the next step"
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
+}
+
+// listed is the length of a list in the data of a fact, as the engine writes it or as it travels as JSON; nothing is an empty list.
+func listed(v any) int {
+	switch l := v.(type) {
+	case []any:
+		return len(l)
+	case []map[string]any:
+		return len(l)
+	}
+	return 0
 }
 
 // Bounds on what a model can make the runtime post.

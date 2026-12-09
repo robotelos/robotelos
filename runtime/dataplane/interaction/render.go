@@ -56,6 +56,9 @@ func Render(req Request) string {
 	for _, o := range req.OpenWork {
 		fmt.Fprintf(&b, "<open_work>%s</open_work>\n", escape(o))
 	}
+	for _, o := range req.OpenStopped {
+		fmt.Fprintf(&b, "<open_work status=\"PAUSED\">%s</open_work>\n", escape(o))
+	}
 	for _, o := range req.OpenPaused {
 		fmt.Fprintf(&b, "<paused_work>%s</paused_work>\n", escape(o))
 	}

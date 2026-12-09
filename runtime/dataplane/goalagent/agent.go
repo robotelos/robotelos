@@ -125,10 +125,23 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
 
+	// 0f. Work that stopped by itself (a refusal, an outcome that is not known): the person can only drop it, and the interpreter is told
+	// about it so that "cancel the reservation" can be about it.
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
+	}
+	var stopped []string
+	for _, it := range items {
+		if it.Status == "PAUSED" {
+			stopped = append(stopped, it.Objective)
+		}
+	}
+
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
 	var in interaction.Interpretation
-	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
 		if r.Disposition == interaction.Silent {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
@@ -153,6 +166,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if paused != nil {
 			wait.Paused = []string{paused.Objective}
 		}
+		wait.Stopped = stopped
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
 		var err error
@@ -557,7 +571,8 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	var candidates []interaction.Candidate
 	byRef := map[string]engine.WorkItem{}
 	for _, it := range items {
-		if it.Status == "PAUSED" {
+		// Work that stopped by itself can only be dropped (robotelos/robotelos#291): it is a candidate for a stop and for nothing else.
+		if it.Status == "PAUSED" && act != interaction.ActCancelWork {
 			continue
 		}
 		if only != nil && !only[it.RunID] {

@@ -64,7 +64,7 @@ func ChangeValues(ctx context.Context, db *sql.DB, r ChangeRequest) (ChangeRecei
 	case !errors.Is(err, sql.ErrNoRows):
 		return ChangeReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, func(w WorkItem) bool { return w.Status == "ACTIVE" && w.Planned })
+	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, replannable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 		return ChangeReceipt{}, ErrNothingToAnswer

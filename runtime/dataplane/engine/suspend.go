@@ -101,7 +101,7 @@ func requestPause(ctx context.Context, db *sql.DB, r PauseRequest, kind, goalSta
 		return PauseReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
 	// The work that is in the state the wish needs, and that nobody has asked to stop.
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, func(w WorkItem) bool { return w.Status == goalStatus })
+	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, withStatus(goalStatus))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return PauseReceipt{}, none

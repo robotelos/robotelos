@@ -117,14 +117,19 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now()
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
-			WHERE r.status = 'RUNNING'
+			WHERE ((r.status = 'RUNNING'
 			  AND ((r.wake_at IS NOT NULL AND r.wake_at <= now())
 			       OR EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING'
 			                   AND (c.kind NOT IN ('REPLAN', 'FACT_CHANGED')
 			                        OR NOT EXISTS (SELECT 1 FROM robotelos_goals g WHERE g.goal_id = r.goal_id AND g.status = 'SUSPENDED'))
 			                   AND (c.kind = 'ABANDON' OR r.wake_at IS NULL OR r.wake_at <= now()
 			                        OR NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o
-			                                        WHERE o.run_id = r.run_id AND o.kind = 'model' AND o.state = 'UNKNOWN'))))
+			                                        WHERE o.run_id = r.run_id AND o.kind = 'model' AND o.state = 'UNKNOWN')))))
+			       -- A paused run is claimed only to apply a stop the person asked for, never one that was applied before, and not before
+			       -- the pause after a failed try (release).
+			       OR (r.status = 'PAUSED' AND (r.wake_at IS NULL OR r.wake_at <= now())
+			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'PENDING')
+			           AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'APPLIED')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
 			ORDER BY r.wake_at LIMIT 1
 			FOR UPDATE SKIP LOCKED)
@@ -317,7 +322,11 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
 		SET owner = '', lease_until = NULL, updated_at = now(),
-		    wake_at = CASE WHEN status <> 'RUNNING' THEN NULL
+		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
+		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.kind = 'ABANDON' AND c.status = 'PENDING')
+		                        -- a stop of a paused run that failed is tried again after the pause, not at once
+		                        THEN now() + make_interval(secs => $5)
+		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
 		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
 		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT') AND w.status = 'OPEN') END
@@ -332,6 +341,11 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 // crash between any two steps loses nothing.
 func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 	if st.Status != runRunning {
+		// A paused run does nothing, except when the person who started it asked to stop it (robotelos/robotelos#291): the stop is applied,
+		// which takes the run up again only to end it (applyAbandon). Nothing is resumed, retried or revised.
+		if st.Status == runPaused && st.Abandon != nil && st.Abandon.Status == "PENDING" {
+			return true, e.applyAbandon(ctx, st)
+		}
 		return false, nil
 	}
 	// A person who asked to stop comes before everything the run would do next.
