@@ -15,6 +15,10 @@ SPDX-License-Identifier: Apache-2.0
 {{ with .OutputFormats.Get "html" }}
   <link rel="canonical" href="{{ .Permalink }}">
 {{ end }}
+{{ if gt (len .AllTranslations) 1 }}
+  {{ range .AllTranslations }}<link rel="alternate" hreflang="{{ .Language.Lang }}" href="{{ .Permalink }}">
+  {{ end }}{{ with index .AllTranslations 0 }}<link rel="alternate" hreflang="x-default" href="{{ (index $.AllTranslations 0).Permalink }}">{{ end }}
+{{ end }}
 {{ range .AlternativeOutputFormats }}
   {{ if eq .MediaType.Type "text" }}
     <link rel="{{ .Rel }}" type="{{ .MediaType.Type }}" href="{{ .Permalink | safeURL }}">

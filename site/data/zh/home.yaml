@@ -1,0 +1,352 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 首页文案（简体中文）。呈现逻辑见 layouts/partials/home/premium-sections.html。
+# 成熟度徽章引用 data/maturity.yaml 中的 key。
+
+hero:
+  eyebrow: "开源的目标驱动智能体基础设施"
+  title_lead: "目标驱动的智能体。"
+  title_accent: "持久。互联。"
+  lead: "Robotelos 把机器人追求目标的方式带给 AI 智能体：规划任务、执行、核对实际发生的事、再做调整。即使遇到中断、更换设备或身处分布式环境，工作也会继续推进。"
+  name_note: { term: "Robotelos", text: "robotics（机器人学）加 telos（τέλος），古希腊语中表示目标或目的。从机器人学继承了计划、任务、行为和可观察的结果；telos 则赋予它们方向。" }
+  primary: { label: "快速开始", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "了解平台", url: "platform/" }
+  status: "预发布"
+  note: "Apache-2.0 许可。Robotelos 仍在积极开发中。"
+  note_link: { label: "状态", url: "platform/#maturity" }
+
+personas:
+  title: "找到适合你的起点"
+  items:
+    - who: "AI 应用开发者"
+      question: "构建可靠的 AI 应用，无需重造分布式基础设施。"
+      cta: { label: "构建你的第一个智能体", url: "docs/getting-started/quickstart/" }
+    - who: "平台工程师与 SRE"
+      question: "在每个集群中部署和运营智能体，从云端到边缘。"
+      cta: { label: "了解 Fleet", url: "platform/#fleets" }
+    - who: "企业架构师与解决方案架构师"
+      question: "Robotelos 如何与你的模型、工具和智能体配合。"
+      cta: { label: "查看生态", url: "ecosystem/" }
+    - who: "AI 产品负责人与服务设计师"
+      question: "你可以打造哪些智能体验。"
+      cta: { label: "探索用例", url: "solutions/" }
+    - who: "CTO 与决策者"
+      question: "为什么选择开放的基础设施，而不是再自建或再采购一个平台。"
+      cta: { label: "了解企业版", url: "enterprise/" }
+    - who: "开源贡献者"
+      question: "一个值得采用和共同塑造的开放基础设施项目。"
+      cta: { label: "加入社区", url: "community/" }
+
+why:
+  kicker: "Robotelos 为何存在"
+  title: "构建智能体只是开始。"
+  paragraphs:
+    - "创建 AI 智能体正变得越来越容易，但在真实世界中可靠地运行它，仍然是一个分布式系统问题。"
+    - "连接会中断，进程会失败，用户会换设备，任务要花时间，审批来得很晚，订位服务偏偏在最糟的时刻不再响应。"
+    - "Robotelos 把这些问题统一解决，让你专注于构建智能应用，而不必为每个智能体重复搭建同样的基础设施。"
+  # 本节上方可随滚动展开的影片带。src 留空则只显示海报；
+  # 设置 src（H.264 MP4，1080p，10 MB 以内，放在 static/）和 poster 即可播放真实影片。
+  video:
+    title_lead: "Robotelos 为何"
+    title_tail: "存在？"
+    src: ""
+    poster: ""
+    play_aria: "播放影片：{title}"
+    caption: "占位海报。请把影片放入 site/static/，并设置 why.video.src。"
+  venn_caption: "许多智能体方案只兼顾三者中的两项，每个交集都缺了第三项。Robotelos 为同时满足三者而构建。"
+  story_link: { label: "我为什么要做 Robotelos：来自机器人和游戏 AI 的经验", url: "blog/outlive-the-process/" }
+
+activities:
+  kicker: "平台"
+  title: "一个基础。从第一个智能体到分布式基础设施。"
+  lead: "每个生产级智能体都需要的四件事。Robotelos 在一处完成，让第二个智能体和第一个一样轻松。"
+  focal: run
+  items:
+    - key: build
+      verb: "构建"
+      short: "用文件定义智能体，固定模型和提示词。"
+      title: "把想法变成智能体。"
+      text: "以声明方式定义智能体，固定模型和提示词，并在内置智能体旁运行你自己的智能体。"
+      url: "developers/"
+      visual:
+        label: "agents/assistant.yaml"
+        goal: { name: "预约日程", from: "未开始", to: "智能体就绪" }
+        step: "晚餐故事第 1 步：你发出请求，你定义的智能体接手。"
+        rows:
+          - { text: "model：OpenAI、Anthropic 或其他提供方", tag: "模型" }
+          - { text: "instructions：找出空闲时段，预订前先确认", tag: "指令" }
+          - { text: "tools：日历、搜索、订位（外部副作用）", tag: "工具", tone: info }
+          - { text: "skills：可复用的专业知识，例如安排日程或规划一个晚上", tag: "技能", tone: ok }
+    - key: run
+      verb: "运行"
+      short: "先记录进度再行动，重启后可恢复。"
+      title: "可靠地执行。"
+      text: "先记录进度再行动，重启后恢复；对没有回应的请求，如实报告为未知，而不是猜测。"
+      url: "platform/#durable"
+      visual:
+        label: "run：订桌"
+        goal: { from: "运行中", to: "已完成确认" }
+        step: "晚餐故事第 4 步：你在路上，处于离线状态。"
+        rows:
+          - { text: "计划：找选项、获得审批、订位、通知 Anna", tag: "计划", tone: info }
+          - { text: "任务：一次一步，每一步都可重试", tag: "任务", tone: info }
+          - { text: "行为树：如果餐厅已满，就试下一家", tag: "行为", tone: info }
+          - { text: "账本：先记录再发送，回复丢失时保持 UNKNOWN，直到收到回执", tag: "账本", tone: ok }
+    - key: connect
+      verb: "连接"
+      short: "一个对话，在每台设备上跟进。"
+      title: "随处交互。"
+      text: "在浏览器、手机和手表上同时跟进同一个对话。每个客户端都从中断处继续。"
+      url: "platform/#connect"
+      visual:
+        label: "同一个对话"
+        goal: { from: "等待中", to: "已批准" }
+        step: "晚餐故事第 1 至 3 步：手机、笔记本电脑、手机。"
+        connect:
+          clients:
+            - { name: "手机", kind: "phone", sends: [1, 3] }
+            - { name: "笔记本电脑", kind: "laptop", sends: [2] }
+            - { name: "手表", kind: "watch", sends: [] }
+          messages:
+            - { who: "手机", short: "和 Anna 吃晚餐，意大利菜", text: "“明天和 Anna 吃晚餐，意大利菜”" }
+            - { who: "笔记本电脑", short: "选定 Piazza Verde，7:30", text: "从三个选项中选定 7:30 的 Piazza Verde" }
+            - { who: "手机", short: "已批准 ✓", text: "批准为两人订位" }
+
+    - key: operate
+      verb: "运维"
+      short: "一个控制平面，Fleet 直达边缘。"
+      title: "牢牢掌控。"
+      text: "从一个控制平面向任意区域、数据中心或站点的 Fleet 发布版本。每个 Fleet 独立运行，链路恢复后自动追平。"
+      url: "platform/#fleets"
+      visual:
+        label: "Fleet 同步"
+        goal: { from: "发布中", to: "全部同步" }
+        step: "晚餐故事第 5 步：链路中断，随后恢复。"
+        fleet:
+          old: "v11"
+          new: "v12"
+          nodes:
+            - { name: "eu-west" }
+            - { name: "us-east" }
+          edge: { name: "factory-edge", offline: "离线完成 12 个任务", back: "已上传 12 条结果" }
+
+thinking:
+  kicker: "借鉴自机器人和游戏 AI"
+  title: "追求目标的智能体，而不只是提示词。"
+  lead: "自主机器人和游戏角色几十年来一直在不断变化的世界里追求结果。Robotelos 借用了它们的三层设计，并在其上补充了智能体所需的能力。"
+  layers:
+    - key: goal
+      name: "Goal Manager"
+      question: "什么应该成为现实，何时算完成？"
+      robot: "在 16:00 前把包裹送到 3 楼。"
+      game: "护送玩家安全抵达大门。"
+      robotelos: "7 点的一桌饭和一辆出租车，作为两个目标分别跟踪。每个目标都可以单独暂停或放弃。"
+      viz:
+        caption: "目标说明什么应该成为现实，以及何时完成。"
+        up: "向你汇报：只有收到回执，目标才算已完成确认。"
+        nodes:
+          - { level: 0, tag: "目标", label: "明天晚上 7 点和 Anna 吃晚餐，意大利菜，在车站附近", state: active }
+          - { level: 1, tag: "完成条件", label: "已确认订位，且 Anna 已接受邀请" }
+          - { level: 1, tag: "状态", label: "已接受。可以单独暂停或放弃。" }
+    - key: plan
+      name: "Task Planner"
+      question: "哪些步骤，按什么顺序？"
+      robot: "取件、乘电梯、上楼、卸货。"
+      game: "先走大路，再过桥。"
+      robotelos: "模型提出计划。代码对照你实际说的话进行检查，然后编译。"
+      viz:
+        caption: "规划器把目标拆成步骤。代码对照你说的话检查这些步骤。"
+        up: "向上汇报：任务 3 结果未知，所以目标保持未完成，计划等待。"
+        nodes:
+          - { level: 0, tag: "目标", label: "明天晚上 7 点和 Anna 吃晚餐" }
+          - { level: 1, tag: "任务 1", label: "找一家适合素食者的餐厅", state: ok }
+          - { level: 1, tag: "任务 2", label: "就这个方案征得你的审批", state: ok }
+          - { level: 1, tag: "任务 3", label: "订位", state: active }
+          - { level: 1, tag: "任务 4", label: "通知 Anna", state: idle }
+    - key: tree
+      name: "Behavior Tree"
+      question: "现在做什么，失败了怎么办？"
+      robot: "门锁着？走楼梯。"
+      game: "大门关了？走侧道，或者等待。"
+      robotelos: "一次执行一个动作，等待你的审批，失败时退回到下一个选项。"
+      viz:
+        caption: "行为树一次执行一个动作，失败时退回备选方案。"
+        up: "向上汇报：订位结果未知。不会重复预订。"
+        nodes:
+          - { level: 0, tag: "任务 3", label: "订位", state: active }
+          - { level: 1, tag: "动作", label: "先记录请求", state: ok }
+          - { level: 1, tag: "动作", label: "把请求发给餐厅。回复丢失。", state: fail }
+          - { level: 1, tag: "备选", label: "询问餐厅发生了什么", state: ok }
+          - { level: 1, tag: "备选", label: "试下一家餐厅，且仅在确认未订成时", state: idle }
+  loop: "结果逐级向上回流。只有世界变了，计划才会变。"
+  adds_title: "智能体需要而机器人不需要的"
+  adds:
+    - "人的审批，有时在数小时之后"
+    - "每个动作在执行前先记录"
+    - "来自提供方的凭证，而不是摄像头"
+  maturity: goal-orchestration
+  status: "目前作为实验性执行策略运行，计划最多三步。"
+  links:
+    - { label: "目标如何变成任务", url: "docs/concepts/goals-and-planning/" }
+    - { label: "阅读背后的故事", url: "blog/outlive-the-process/" }
+
+demo:
+  kicker: "标志性体验"
+  title: "随处开始，随处继续。"
+  lead: "你在路上用手机发出请求，回家后在笔记本电脑上继续，去餐厅的路上再回到手机上收尾。期间，服务器在最糟的时刻出了故障。目标存在于 Robotelos 中，而不是某个浏览器标签页里，所以这一切它都能扛过去。"
+  goal: "明天晚上 7 点和 Anna 吃晚餐，意大利菜，在车站附近"
+  note: "这是一个示意场景，并非真实运行的录像。"
+  acts:
+    - "你在设备之间切换"
+    - "Robotelos 在没有你的时候继续工作"
+  steps:
+    - you: { icon: voice, stage_icon: call, chip: "通话", where: "手机 · 在路上", title: "语音通话发出请求", text: "你边走边给 Robotelos 打电话：“明天晚上 7 点和 Anna 吃晚餐。意大利菜，在车站附近。”" }
+      robotelos: { title: "接受目标", text: "现在它要为你找到一桌饭，并向 Anna 发出邀请，否则就如实说明为什么办不到。" }
+      state: { label: "已接受" }
+      screen: { device: phone, view: call }
+      call:
+        - { who: you, text: "明天晚上 7 点和 Anna 吃晚餐。意大利菜，在车站附近。" }
+        - { who: rt, text: "明白了。我来找餐厅并邀请 Anna。" }
+    - you: { icon: laptop, stage_icon: laptop, chip: "笔记本电脑", where: "笔记本电脑 · 在家", title: "在应用里继续", text: "回到家，你打开应用。通话已经以摘要的形式出现在那里，连同目标和任务。你补充说：“Anna 吃素。”" }
+      robotelos: { title: "只保留一份记录", text: "通话、手机和笔记本电脑读取的是同一个目标和同一组任务。应用之间不需要复制任何东西。" }
+      state: { label: "细化中" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "理解请求", tag: "已完成", tone: ok }
+        - { label: "找一家适合素食者的餐厅", tag: "进行中", tone: info }
+        - { label: "征得你的审批", tag: "排队中" }
+        - { label: "订位", tag: "排队中" }
+        - { label: "通知 Anna", tag: "排队中" }
+      chat:
+        - { who: sys, text: "通话摘要已保存 · 0:42" }
+        - { who: you, text: "Anna 吃素。" }
+        - { who: rt, text: "已记下。附近有两家餐厅提供素食菜单。" }
+    - you: { icon: laptop, stage_icon: approve, chip: "批准", where: "笔记本电脑 · 在家", title: "批准这个方案", text: "Robotelos 在订位前先征求你的意见。你对这个确切的方案点击“批准”：Piazza Verde，7:30，素食套餐 38 欧元。" }
+      robotelos: { title: "把审批与这个方案绑定", text: "如果价格或时间改变，你的同意就不再适用。" }
+      state: { label: "已批准" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "理解请求", tag: "已完成", tone: ok }
+        - { label: "找一家适合素食者的餐厅", tag: "已完成", tone: ok }
+        - { label: "征得你的审批", tag: "等待你", tone: warn, flip: "已批准" }
+        - { label: "订位", tag: "排队中" }
+        - { label: "通知 Anna", tag: "排队中" }
+      chat:
+        - { who: rt, approval: { kicker: "需要审批", title: "预订 Piazza Verde？", detail: "明天晚上 7:30 · 素食套餐 · 38 欧元", done: "你已批准 · 仅对此方案有效" } }
+    - you: { icon: offline, stage_icon: pocket, chip: "出发", where: "手机 · 在口袋里", title: "合上笔记本电脑出门", text: "没有任何设备处于打开状态。你朝车站走去。" }
+      robotelos: { title: "先记下，再订位", text: "请求在发送之前先被记录下来。" }
+      state: { label: "已记录" }
+      screen: { device: pocket, view: lock }
+      notif: "订位请求已记录。"
+    - you: { icon: offline, stage_icon: nosignal, chip: "离线", where: "手机 · 在隧道里", title: "列车上没有信号", text: "应用显示它看到的最后状态。你毫无察觉。" }
+      robotelos: { tone: alert, title: "订位过程中服务器故障", text: "回复丢失了。Robotelos 向餐厅询问究竟发生了什么，而不是重复预订。" }
+      state: { label: "未知", tone: alert }
+      screen: { device: phone, view: app, offline: true }
+      offline_note: "离线 · 显示最后已知状态"
+      tasks:
+        - { label: "找一家适合素食者的餐厅", tag: "已完成", tone: ok }
+        - { label: "征得你的审批", tag: "已批准", tone: ok }
+        - { label: "订位", tag: "已记录", tone: info }
+        - { label: "通知 Anna", tag: "排队中" }
+    - you: { icon: phone, stage_icon: arrive, chip: "到达", where: "手机 · 在路上", title: "查看应用", text: "重新上线后，应用自动追平。两人的位子已确认。Anna 已接受邀请，也在赶来的路上。" }
+      robotelos: { tone: done, title: "以证据完成确认", text: "是餐厅的回执，而不是模型的猜测，让目标得以结束。" }
+      state: { label: "已完成确认", tone: done }
+      screen: { device: phone, view: app }
+      tasks:
+        - { label: "找一家适合素食者的餐厅", tag: "已完成", tone: ok }
+        - { label: "征得你的审批", tag: "已批准", tone: ok }
+        - { label: "订位", tag: "已确认", tone: ok }
+        - { label: "通知 Anna", tag: "已完成", tone: ok }
+      chat:
+        - { who: sys, text: "已收到餐厅回执" }
+        - { who: rt, text: "两人位子已确认，7:30。Anna 已接受。到时见！" }
+  links:
+    - { label: "自己动手运行", url: "docs/getting-started/quickstart/" }
+    - { label: "恢复是如何工作的", url: "docs/concepts/execution-model/" }
+
+developers:
+  kicker: "开发者体验"
+  title: "你的第一个持久智能体从这里开始。"
+  lead: "先在本地开始，再接入你的应用，准备好后再定义并发布智能体。"
+  note: "第一步和第二步在你的笔记本电脑上运行。第三步，即定义并发布智能体，需要一个 Robotelos 控制平面：参见[发布智能体](/docs/operate/ship-an-agent/)。"
+  cta: { label: "跟随快速开始", url: "docs/getting-started/quickstart/" }
+
+closing:
+  title: "一次定义。随处运行。随处交互。"
+  lead: "用 Robotelos 构建新一代持久、互联的 AI 智能体。"
+  cta: { label: "快速开始", url: "docs/getting-started/quickstart/" }
+
+# 首页各部分周围的小标签。花括号中的词是占位符，必须保留。
+labels:
+  layer: "第 {n} 层"
+  layer_kicker: "第 {n} 层 · {name}"
+  in_robot: "在机器人中"
+  in_game: "在游戏中"
+  in_robotelos: "在 Robotelos 中"
+  layers_viz_note: "以下方故事中的晚餐目标为例说明。"
+  activities_aria: "平台活动"
+  learn_more_about: "进一步了解{verb} →"
+  visual_aria: "示意图：{label}"
+  illustrative: "示意"
+  goal: "目标：{name}"
+  goal_default: "和 Anna 吃晚餐"
+  see_it_play: "观看演示 →"
+  story_goal_status: "目标状态"
+  story_where: "你所在的位置"
+  story_playback: "故事回放"
+  story_previous: "上一步"
+  story_next: "下一步"
+  story_pause: "暂停"
+  story_steps: "故事步骤"
+  story_step_aria: "第 {n} 步：{title}"
+  story_device_aria: "当前设备上的对话"
+  device_phone: "手机"
+  device_laptop: "笔记本电脑"
+  device_no_signal: "无信号"
+  device_pocket: "在你的口袋里"
+  device_clock: "17:42"
+  call_who: "Robotelos"
+  call_on: "通话中 · 0:23"
+  call_goal_created: "目标已创建"
+  speaker_you: "你"
+  speaker_robotelos: "Robotelos"
+  approval_decline: "拒绝"
+  approval_approve: "批准"
+  lane_you: "你"
+  lane_goal: "目标"
+  lane_robotelos: "Robotelos"
+  robotelos_prefix: "Robotelos："
+  story_goal_label: "目标的全过程，从开始到结束"
+  create_first_agent: { label: "创建你的第一个智能体", url: "docs/getting-started/create-your-first-agent/" }
+  view_github: "在 GitHub 上查看"
+  fleet:
+    aria: "Fleet 同步：Control Plane 发布 {new}；{edge} 离线后继续运行，并在恢复后追平"
+    control_plane: "Control Plane"
+    desired_state: "期望状态 {new}"
+    pulling: "正在拉取 {new}"
+    in_sync: "已同步"
+    running: "运行中"
+    offline: "离线"
+    pulled: "已拉取"
+    caption_1: "Control Plane 持有 {new}。每个 Fleet 主动请求并拉取它。"
+    caption_2: "链路中断。边缘节点自行继续运行。"
+    caption_3: "链路恢复。边缘节点拉取 {new} 并追平。"
+  connect:
+    aria: "三个客户端共享同一份对话记录"
+    event_log: "事件日志"
+    every_client: "每个客户端同时收到每个事件"
+
+# 平台堆栈带（layouts/partials/home/platform-stack.html）。
+platform_stack:
+  kicker: "它们如何组合在一起"
+  title: "从笔记本电脑到生产环境的统一平台"
+  lead: "Robotelos 是控制台、自动化和智能体客户端背后的共享层，让团队交付更快，不必在每次发布时重新搭建治理体系。"
+  pillars:
+    - { title: "为结果而生", text: "智能体完成工作并留下清晰的记录，让产品和运维团队看到发生了什么，而不是一团乱麻般的集成图。" }
+    - { title: "在你运营的地方运行", text: "在你的云或数据中心自托管。你在笔记本电脑上试用的同一套堆栈，就是你升级到预发和生产的那一套。" }
+    - { title: "内置信任", text: "在智能体接触生产系统之前，就备好人工审批、团队边界，以及可与安全和合规团队共享的历史记录。" }
+  caption: "从你的基础设施向上：Robotelos 运行在哪里，控制流量与实时流量如何分离，以及你的团队每天使用的界面。"
+  tour_link: { label: "体验交互式导览", url: "tour/" }
+  engineers: "工程师请看：{link}"
+  architecture_link: { label: "架构参考", url: "docs/concepts/architecture/" }

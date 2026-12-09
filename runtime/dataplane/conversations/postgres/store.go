@@ -729,7 +729,7 @@ func (s *Store) Receipt(ctx context.Context, key store.ReceiptKey) (store.Receip
 			return store.ReceiptRecord{}, false, store.ErrNoAccount
 		}
 	}
-	tx, _, err := s.beginRead(ctx, key.ConversationID, account)
+	tx, h, err := s.beginRead(ctx, key.ConversationID, account)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.ReceiptRecord{}, false, nil
 	}
@@ -737,7 +737,7 @@ func (s *Store) Receipt(ctx context.Context, key store.ReceiptKey) (store.Receip
 		return store.ReceiptRecord{}, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return lookupReceipt(ctx, tx, key)
+	return lookupReceipt(ctx, tx, key, h.account)
 }
 
 // View implements store.Store. The reader sees one consistent snapshot.
@@ -827,11 +827,15 @@ func (s *Store) create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	}
 	// Serialize tries of the same command: the second one waits for the first
 	// to commit, then finds its receipt.
+	// Retain the pre-migration lock key so old and new binaries still serialize
+	// retries during a rolling deployment. The composite receipt primary key
+	// scopes visibility and uniqueness by account; this legacy lock can cause
+	// brief cross-account contention for the same subject and command ID.
 	lock := key.Sender + "\x1f" + key.ConversationID + "\x1f" + key.CommandID
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lock); err != nil {
 		return nil, fmt.Errorf("lock command: %w", err)
 	}
-	if rec, ok, err := lookupReceipt(ctx, tx, key); err != nil {
+	if rec, ok, err := lookupReceipt(ctx, tx, key, account); err != nil {
 		return nil, err
 	} else if ok {
 		return &rec, nil
@@ -999,12 +1003,12 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func lookupReceipt(ctx context.Context, q querier, key store.ReceiptKey) (store.ReceiptRecord, bool, error) {
+func lookupReceipt(ctx context.Context, q querier, key store.ReceiptKey, account string) (store.ReceiptRecord, bool, error) {
 	var digest string
 	var raw []byte
 	err := q.QueryRowContext(ctx,
-		`SELECT payload_digest, receipt FROM robotelos_command_receipts WHERE sender = $1 AND conversation_id = $2 AND command_id = $3`,
-		key.Sender, key.ConversationID, key.CommandID).Scan(&digest, &raw)
+		`SELECT payload_digest, receipt FROM robotelos_command_receipts WHERE account_id = $1 AND sender = $2 AND conversation_id = $3 AND command_id = $4`,
+		account, key.Sender, key.ConversationID, key.CommandID).Scan(&digest, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ReceiptRecord{}, false, nil
 	}
@@ -1287,7 +1291,7 @@ func (r *rw) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) {
 	if r.err != nil {
 		return store.ReceiptRecord{}, false
 	}
-	rec, ok, err := lookupReceipt(r.ctx, r.q, key)
+	rec, ok, err := lookupReceipt(r.ctx, r.q, key, r.account)
 	if err != nil {
 		r.fail(err)
 		return store.ReceiptRecord{}, false

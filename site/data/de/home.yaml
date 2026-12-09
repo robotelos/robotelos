@@ -1,0 +1,352 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Homepage copy (German). Presentation lives in layouts/partials/home/premium-sections.html.
+# Maturity badges refer to keys in data/maturity.yaml.
+
+hero:
+  eyebrow: "Open-Source-Infrastruktur für zielgesteuerte Agenten"
+  title_lead: "Zielgesteuerte Agenten."
+  title_accent: "Dauerhaft. Vernetzt."
+  lead: "Robotelos überträgt die Art, wie Roboter Ziele verfolgen, auf KI-Agenten: Aufgaben planen, handeln, prüfen, was tatsächlich passiert ist, nachsteuern. Die Arbeit läuft weiter, auch über Unterbrechungen, Geräte und verteilte Umgebungen hinweg."
+  name_note: { term: "Robotelos", text: "Robotik + telos (τέλος), das altgriechische Wort für Ziel oder Zweck. Aus der Robotik stammen Pläne, Aufgaben, Verhalten und beobachtete Ergebnisse; telos gibt ihnen eine Richtung." }
+  primary: { label: "Los geht's", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Plattform erkunden", url: "platform/" }
+  status: "Vorabversion"
+  note: "Apache-2.0. Robotelos befindet sich in aktiver Entwicklung."
+  note_link: { label: "Status", url: "platform/#maturity" }
+
+personas:
+  title: "Finden Sie Ihren Einstieg"
+  items:
+    - who: "Entwickler von KI-Anwendungen"
+      question: "Zuverlässige KI-Anwendungen, ohne verteilte Infrastruktur neu zu bauen."
+      cta: { label: "Ersten Agent bauen", url: "docs/getting-started/quickstart/" }
+    - who: "Platform Engineers und SREs"
+      question: "Agenten in jedem Cluster betreiben, von der Cloud bis zum Edge."
+      cta: { label: "Fleets ansehen", url: "platform/#fleets" }
+    - who: "Enterprise- und Solution-Architekten"
+      question: "Wie Robotelos neben Ihren Modellen, Tools und Agenten passt."
+      cta: { label: "Ökosystem ansehen", url: "ecosystem/" }
+    - who: "Produktverantwortliche und Service-Designer für KI"
+      question: "Die intelligenten Erlebnisse, die Sie bauen können."
+      cta: { label: "Anwendungsfälle entdecken", url: "solutions/" }
+    - who: "CTOs und Entscheider"
+      question: "Warum offene Infrastruktur, statt eine weitere Plattform selbst zu bauen oder zu kaufen."
+      cta: { label: "Enterprise entdecken", url: "enterprise/" }
+    - who: "Open-Source-Contributor"
+      question: "Ein glaubwürdiges offenes Infrastrukturprojekt zum Einsetzen und Mitgestalten."
+      cta: { label: "Community beitreten", url: "community/" }
+
+why:
+  kicker: "Warum es Robotelos gibt"
+  title: "Agenten zu bauen ist erst der Anfang."
+  paragraphs:
+    - "Einen KI-Agenten zu erstellen wird immer einfacher. Ihn zuverlässig in der realen Welt zu betreiben, bleibt ein Problem verteilter Systeme."
+    - "Verbindungen brechen ab. Prozesse fallen aus. Nutzer wechseln das Gerät. Aufgaben dauern. Freigaben kommen später. Ein Buchungsdienst antwortet genau im falschen Moment nicht mehr."
+    - "Robotelos bündelt diese Aufgaben, damit Sie intelligente Anwendungen bauen können, statt für jeden Agenten dieselbe Infrastruktur neu zu entwickeln."
+  # Scroll-expanding film band above this section. Leave src empty to show the poster only;
+  # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
+  video:
+    title_lead: "Warum gibt es"
+    title_tail: "überhaupt?"
+    src: ""
+    poster: ""
+    play_aria: "Film abspielen: {title}"
+    caption: "Platzhalter-Poster. Fügen Sie einen Film in site/static/ hinzu und setzen Sie why.video.src."
+  venn_caption: "Viele Agent-Stacks vereinen zwei der drei Eigenschaften, und jeder Überschneidung fehlt die dritte. Robotelos ist für alle drei zugleich gebaut."
+  story_link: { label: "Warum ich Robotelos gebaut habe: Lehren aus Robotik und Spiele-KI", url: "blog/outlive-the-process/" }
+
+activities:
+  kicker: "Plattform"
+  title: "Ein Fundament. Vom ersten Agent bis zur verteilten Infrastruktur."
+  lead: "Vier Dinge braucht jeder Agent in Produktion. Robotelos erledigt sie an einem Ort, sodass der zweite Agent so einfach ist wie der erste."
+  focal: run
+  items:
+    - key: build
+      verb: "Bauen"
+      short: "Agenten als Dateien definieren. Modelle und Prompts festschreiben."
+      title: "Aus Ideen intelligente Agenten machen."
+      text: "Definieren Sie Agenten deklarativ, schreiben Sie Modelle und Prompts fest und betreiben Sie Ihren eigenen Agent neben dem integrierten."
+      url: "developers/"
+      visual:
+        label: "agents/assistant.yaml"
+        goal: { name: "Termin vereinbaren", from: "Nicht gestartet", to: "Agent bereit" }
+        step: "Schritt 1 der Dinner-Geschichte: Sie fragen, und der Agent, den Sie definiert haben, übernimmt."
+        rows:
+          - { text: "model: OpenAI, Anthropic oder ein anderer Anbieter", tag: "Modell" }
+          - { text: "instructions: freien Termin finden, vor dem Buchen bestätigen", tag: "Anweisungen" }
+          - { text: "tools: Kalender, Suche, Buchung (externer Effekt)", tag: "Tools", tone: info }
+          - { text: "skills: wiederverwendbares Know-how, etwa Terminplanung oder einen Abend planen", tag: "Skills", tone: ok }
+    - key: run
+      verb: "Ausführen"
+      short: "Fortschritt vor dem Handeln festhalten. Nach einem Neustart weitermachen."
+      title: "Zuverlässig ausführen."
+      text: "Halten Sie Fortschritt vor dem Handeln fest, machen Sie nach einem Neustart weiter und melden Sie eine unbeantwortete Anfrage als unbekannt, statt zu raten."
+      url: "platform/#durable"
+      visual:
+        label: "run: Tisch buchen"
+        goal: { from: "Läuft", to: "Abgeschlossen" }
+        step: "Schritt 4 der Dinner-Geschichte: Sie sind unterwegs offline."
+        rows:
+          - { text: "Plan: Optionen finden, Freigabe holen, buchen, Anna Bescheid geben", tag: "Plan", tone: info }
+          - { text: "Aufgaben: ein Schritt nach dem anderen, jeder kann wiederholt werden", tag: "Aufgaben", tone: info }
+          - { text: "Behavior Tree: Ist das Restaurant voll, kommt das nächste dran", tag: "Verhalten", tone: info }
+          - { text: "Ledger: vor dem Senden festgehalten, eine verlorene Antwort bleibt UNKNOWN bis zum Beleg", tag: "Ledger", tone: ok }
+    - key: connect
+      verb: "Verbinden"
+      short: "Eine Unterhaltung, von jedem Gerät aus verfolgt."
+      title: "Überall interagieren."
+      text: "Verfolgen Sie eine Unterhaltung gleichzeitig im Browser, auf dem Smartphone und auf der Uhr. Jeder Client macht dort weiter, wo er aufgehört hat."
+      url: "platform/#connect"
+      visual:
+        label: "eine Unterhaltung"
+        goal: { from: "Wartet", to: "Freigegeben" }
+        step: "Schritte 1 bis 3 der Dinner-Geschichte: Smartphone, Laptop, Smartphone."
+        connect:
+          clients:
+            - { name: "Smartphone", kind: "phone", sends: [1, 3] }
+            - { name: "Laptop", kind: "laptop", sends: [2] }
+            - { name: "Uhr", kind: "watch", sends: [] }
+          messages:
+            - { who: "Smartphone", short: "Dinner mit Anna, Italiener", text: "„Morgen Dinner mit Anna, Italiener“" }
+            - { who: "Laptop", short: "Piazza Verde, 19:30", text: "Wählt aus drei Optionen die Piazza Verde um 19:30" }
+            - { who: "Smartphone", short: "Freigegeben ✓", text: "Gibt die Buchung für zwei Personen frei" }
+
+    - key: operate
+      verb: "Betreiben"
+      short: "Eine Control Plane. Fleets bis zum Edge."
+      title: "Die Kontrolle behalten."
+      text: "Rollen Sie Versionen von einer Control Plane an Fleets in jeder Region, jedem Rechenzentrum und an jedem Standort aus. Jede Fleet läuft eigenständig und holt auf, sobald die Verbindung zurückkehrt."
+      url: "platform/#fleets"
+      visual:
+        label: "Fleet-Sync"
+        goal: { from: "Wird ausgerollt", to: "Alles synchron" }
+        step: "Schritt 5 der Dinner-Geschichte: Die Verbindung reißt ab und kehrt zurück."
+        fleet:
+          old: "v11"
+          new: "v12"
+          nodes:
+            - { name: "eu-west" }
+            - { name: "us-east" }
+          edge: { name: "factory-edge", offline: "12 Aufgaben offline erledigt", back: "12 Ergebnisse hochgeladen" }
+
+thinking:
+  kicker: "Gelernt aus Robotik und Spiele-KI"
+  title: "Agenten, die Ziele verfolgen, nicht nur Prompts."
+  lead: "Autonome Roboter und Spielfiguren verfolgen seit Jahrzehnten Ergebnisse in sich wandelnden Welten. Robotelos übernimmt ihren dreischichtigen Aufbau und ergänzt, was ein Agent darüber hinaus braucht."
+  layers:
+    - key: goal
+      name: "Goal Manager"
+      question: "Was soll gelten, und wann ist es erledigt?"
+      robot: "Das Paket vor 16:00 Uhr in den 3. Stock liefern."
+      game: "Den Spieler sicher zum Tor eskortieren."
+      robotelos: "Ein Tisch um 19 Uhr und ein Taxi, als zwei Ziele verfolgt. Jedes lässt sich einzeln pausieren oder aufgeben."
+      viz:
+        caption: "Das Ziel legt fest, was gelten soll und wann es erledigt ist."
+        up: "Meldet an Sie: Das Ziel ist erst abgeschlossen, wenn der Beleg eintrifft."
+        nodes:
+          - { level: 0, tag: "Ziel", label: "Dinner mit Anna, morgen 19 Uhr, Italiener, in Bahnhofsnähe", state: active }
+          - { level: 1, tag: "Erledigt, wenn", label: "Ein Tisch bestätigt ist und Anna zugesagt hat" }
+          - { level: 1, tag: "Status", label: "Angenommen. Es lässt sich einzeln pausieren oder aufgeben." }
+    - key: plan
+      name: "Task Planner"
+      question: "Welche Schritte, in welcher Reihenfolge?"
+      robot: "Aufnehmen, Aufzug nehmen, hochfahren, abladen."
+      game: "Erst die Hauptstraße, dann die Brücke."
+      robotelos: "Das Modell schlägt einen Plan vor. Code prüft ihn gegen das, was Sie tatsächlich gesagt haben, und kompiliert ihn dann."
+      viz:
+        caption: "Der Planner zerlegt das Ziel in Schritte. Code prüft sie gegen das, was Sie gesagt haben."
+        up: "Meldet nach oben: Aufgabe 3 ist unbekannt, das Ziel bleibt offen und der Plan wartet."
+        nodes:
+          - { level: 0, tag: "Ziel", label: "Dinner mit Anna, morgen 19 Uhr" }
+          - { level: 1, tag: "Aufgabe 1", label: "Einen vegetarierfreundlichen Tisch finden", state: ok }
+          - { level: 1, tag: "Aufgabe 2", label: "Ihre Freigabe für dieses Angebot einholen", state: ok }
+          - { level: 1, tag: "Aufgabe 3", label: "Den Tisch buchen", state: active }
+          - { level: 1, tag: "Aufgabe 4", label: "Anna Bescheid geben", state: idle }
+    - key: tree
+      name: "Behavior Tree"
+      question: "Was passiert jetzt, und was, wenn es scheitert?"
+      robot: "Tür verschlossen? Die Treppe nehmen."
+      game: "Tor zu? Den Seitenweg nehmen oder warten."
+      robotelos: "Führt eine Aktion nach der anderen aus, wartet auf Ihre Freigabe und weicht auf die nächste Option aus."
+      viz:
+        caption: "Der Tree führt eine Aktion nach der anderen aus und weicht aus, wenn eine scheitert."
+        up: "Meldet nach oben: Buchungsergebnis unbekannt. Nichts wird doppelt gebucht."
+        nodes:
+          - { level: 0, tag: "Aufgabe 3", label: "Den Tisch buchen", state: active }
+          - { level: 1, tag: "Aktion", label: "Die Anfrage zuerst festhalten", state: ok }
+          - { level: 1, tag: "Aktion", label: "An das Restaurant senden. Die Antwort geht verloren.", state: fail }
+          - { level: 1, tag: "Fallback", label: "Das Restaurant fragen, was passiert ist", state: ok }
+          - { level: 1, tag: "Fallback", label: "Das nächste Restaurant versuchen, nur wenn bestätigt nicht gebucht", state: idle }
+  loop: "Ergebnisse fließen nach oben zurück. Der Plan ändert sich nur, wenn sich die Welt ändert."
+  adds_title: "Was Agenten brauchen, Roboter aber nicht"
+  adds:
+    - "Die Freigabe durch einen Menschen, manchmal erst Stunden später"
+    - "Jede Aktion wird festgehalten, bevor sie läuft"
+    - "Einen Nachweis des Anbieters statt einer Kamera"
+  maturity: goal-orchestration
+  status: "Läuft heute als experimentelle Ausführungsstrategie, mit Plänen von bis zu drei Schritten."
+  links:
+    - { label: "Wie aus einem Ziel Aufgaben werden", url: "docs/concepts/goals-and-planning/" }
+    - { label: "Die Geschichte dahinter lesen", url: "blog/outlive-the-process/" }
+
+demo:
+  kicker: "Das Schlüsselerlebnis"
+  title: "Überall anfangen. Überall weitermachen."
+  lead: "Sie fragen unterwegs auf dem Smartphone, machen zu Hause am Laptop weiter und schließen auf dem Weg zum Restaurant wieder auf dem Smartphone ab. Dazwischen fällt im ungünstigsten Moment ein Server aus. Das Ziel lebt in Robotelos, nicht in einem Browser-Tab, und übersteht deshalb alles."
+  goal: "Morgen um 19 Uhr Dinner mit Anna, Italiener, in Bahnhofsnähe"
+  note: "Ein anschauliches Szenario, keine Aufzeichnung eines echten Laufs."
+  acts:
+    - "Sie wechseln zwischen Geräten"
+    - "Robotelos arbeitet ohne Sie weiter"
+  steps:
+    - you: { icon: voice, stage_icon: call, chip: "Anruf", where: "Smartphone · unterwegs", title: "Per Sprachanruf fragen", text: "Sie rufen Robotelos beim Gehen an: „Morgen um 19 Uhr Dinner mit Anna. Italiener, in Bahnhofsnähe.“" }
+      robotelos: { title: "Nimmt das Ziel an", text: "Jetzt schuldet es Ihnen einen Tisch und Anna eine Einladung, oder einen ehrlichen Grund, warum es keinen gibt." }
+      state: { label: "Angenommen" }
+      screen: { device: phone, view: call }
+      call:
+        - { who: you, text: "Morgen um 19 Uhr Dinner mit Anna. Italiener, in Bahnhofsnähe." }
+        - { who: rt, text: "Verstanden. Ich suche einen Tisch und lade Anna ein." }
+    - you: { icon: laptop, stage_icon: laptop, chip: "Laptop", where: "Laptop · zu Hause", title: "In der App weitermachen", text: "Zu Hause öffnen Sie die App. Der Anruf ist schon da, als Zusammenfassung, mit dem Ziel und seinen Aufgaben. Sie ergänzen: „Anna ist Vegetarierin.“" }
+      robotelos: { title: "Führt eine einzige Aufzeichnung", text: "Anruf, Smartphone und Laptop lesen dasselbe Ziel und dieselben Aufgaben. Zwischen den Apps wird nichts kopiert." }
+      state: { label: "Wird verfeinert" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "Die Anfrage verstehen", tag: "Erledigt", tone: ok }
+        - { label: "Einen vegetarierfreundlichen Tisch finden", tag: "Läuft", tone: info }
+        - { label: "Ihre Freigabe einholen", tag: "In der Warteschlange" }
+        - { label: "Den Tisch buchen", tag: "In der Warteschlange" }
+        - { label: "Anna Bescheid geben", tag: "In der Warteschlange" }
+      chat:
+        - { who: sys, text: "Anrufzusammenfassung gespeichert · 0:42" }
+        - { who: you, text: "Anna ist Vegetarierin." }
+        - { who: rt, text: "Notiert. Zwei Lokale in der Nähe haben vegetarische Menüs." }
+    - you: { icon: laptop, stage_icon: approve, chip: "Freigeben", where: "Laptop · zu Hause", title: "Das Angebot freigeben", text: "Robotelos fragt, bevor es bucht. Sie tippen auf Freigeben, genau für dieses Angebot: Piazza Verde, 19:30, vegetarisches Menü 38 €." }
+      robotelos: { title: "Bindet die Freigabe an dieses Angebot", text: "Ändern sich Preis oder Uhrzeit, gilt Ihr Ja nicht mehr." }
+      state: { label: "Freigegeben" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "Die Anfrage verstehen", tag: "Erledigt", tone: ok }
+        - { label: "Einen vegetarierfreundlichen Tisch finden", tag: "Erledigt", tone: ok }
+        - { label: "Ihre Freigabe einholen", tag: "Wartet auf Sie", tone: warn, flip: "Freigegeben" }
+        - { label: "Den Tisch buchen", tag: "In der Warteschlange" }
+        - { label: "Anna Bescheid geben", tag: "In der Warteschlange" }
+      chat:
+        - { who: rt, approval: { kicker: "Freigabe erforderlich", title: "Piazza Verde buchen?", detail: "Morgen 19:30 Uhr · vegetarisches Menü · 38 €", done: "Von Ihnen freigegeben · gilt nur für dieses Angebot" } }
+    - you: { icon: offline, stage_icon: pocket, chip: "Aufbruch", where: "Smartphone · in der Tasche", title: "Laptop zuklappen und los", text: "Kein Gerät ist geöffnet. Sie machen sich auf den Weg zum Bahnhof." }
+      robotelos: { title: "Hält es fest und bucht dann", text: "Die Anfrage wird festgehalten, bevor sie gesendet wird." }
+      state: { label: "Festgehalten" }
+      screen: { device: pocket, view: lock }
+      notif: "Buchungsanfrage festgehalten."
+    - you: { icon: offline, stage_icon: nosignal, chip: "Offline", where: "Smartphone · im Tunnel", title: "Kein Signal im Zug", text: "Die App zeigt den letzten Stand, den sie kannte. Sie merken nichts." }
+      robotelos: { tone: alert, title: "Ein Server fällt mitten in der Buchung aus", text: "Die Antwort geht verloren. Robotelos fragt das Restaurant, was passiert ist, statt doppelt zu buchen." }
+      state: { label: "Unbekannt", tone: alert }
+      screen: { device: phone, view: app, offline: true }
+      offline_note: "Offline · letzter bekannter Stand"
+      tasks:
+        - { label: "Einen vegetarierfreundlichen Tisch finden", tag: "Erledigt", tone: ok }
+        - { label: "Ihre Freigabe einholen", tag: "Freigegeben", tone: ok }
+        - { label: "Den Tisch buchen", tag: "Festgehalten", tone: info }
+        - { label: "Anna Bescheid geben", tag: "In der Warteschlange" }
+    - you: { icon: phone, stage_icon: arrive, chip: "Ankunft", where: "Smartphone · auf dem Weg", title: "In der App nachsehen", text: "Wieder online, holt die App auf. Tisch für zwei bestätigt. Anna hat zugesagt und ist ebenfalls unterwegs." }
+      robotelos: { tone: done, title: "Schließt mit Nachweis ab", text: "Der Beleg des Restaurants, nicht die Vermutung des Modells, schließt das Ziel ab." }
+      state: { label: "Abgeschlossen", tone: done }
+      screen: { device: phone, view: app }
+      tasks:
+        - { label: "Einen vegetarierfreundlichen Tisch finden", tag: "Erledigt", tone: ok }
+        - { label: "Ihre Freigabe einholen", tag: "Freigegeben", tone: ok }
+        - { label: "Den Tisch buchen", tag: "Bestätigt", tone: ok }
+        - { label: "Anna Bescheid geben", tag: "Erledigt", tone: ok }
+      chat:
+        - { who: sys, text: "Beleg des Restaurants erhalten" }
+        - { who: rt, text: "Tisch für zwei um 19:30 bestätigt. Anna hat zugesagt. Bis gleich!" }
+  links:
+    - { label: "Selbst ausprobieren", url: "docs/getting-started/quickstart/" }
+    - { label: "Wie die Wiederherstellung funktioniert", url: "docs/concepts/execution-model/" }
+
+developers:
+  kicker: "Developer Experience"
+  title: "Ihr erster dauerhafter Agent beginnt hier."
+  lead: "Starten Sie lokal. Verbinden Sie Ihre Anwendung. Definieren und liefern Sie Ihren Agent aus, wenn Sie bereit sind."
+  note: "Schritt eins und zwei laufen auf Ihrem Laptop. Schritt drei, einen Agent definieren und ausliefern, braucht eine Robotelos Control Plane: siehe [Agent ausliefern](/docs/operate/ship-an-agent/)."
+  cta: { label: "Dem Quickstart folgen", url: "docs/getting-started/quickstart/" }
+
+closing:
+  title: "Einmal definieren. Überall ausführen. Überall interagieren."
+  lead: "Bauen Sie mit Robotelos die nächste Generation dauerhafter, vernetzter KI-Agenten."
+  cta: { label: "Los geht's", url: "docs/getting-started/quickstart/" }
+
+# Small labels around the homepage sections. Words in {braces} are placeholders and must stay.
+labels:
+  layer: "Schicht {n}"
+  layer_kicker: "Schicht {n} · {name}"
+  in_robot: "In einem Roboter"
+  in_game: "In einem Spiel"
+  in_robotelos: "In Robotelos"
+  layers_viz_note: "Veranschaulicht am Dinner-Ziel aus der Geschichte unten."
+  activities_aria: "Plattformaktivitäten"
+  learn_more_about: "Mehr zu {verb} →"
+  visual_aria: "Illustration: {label}"
+  illustrative: "illustrativ"
+  goal: "Ziel: {name}"
+  goal_default: "Dinner mit Anna"
+  see_it_play: "Ablauf ansehen →"
+  story_goal_status: "Status des Ziels"
+  story_where: "Wo Sie sind"
+  story_playback: "Wiedergabe der Geschichte"
+  story_previous: "Vorheriger Schritt"
+  story_next: "Nächster Schritt"
+  story_pause: "Pause"
+  story_steps: "Schritte der Geschichte"
+  story_step_aria: "Schritt {n}: {title}"
+  story_device_aria: "Die Unterhaltung auf dem aktuellen Gerät"
+  device_phone: "Smartphone"
+  device_laptop: "Laptop"
+  device_no_signal: "Kein Signal"
+  device_pocket: "In Ihrer Tasche"
+  device_clock: "17:42"
+  call_who: "Robotelos"
+  call_on: "Im Gespräch · 0:23"
+  call_goal_created: "Ziel angelegt"
+  speaker_you: "Sie"
+  speaker_robotelos: "Robotelos"
+  approval_decline: "Ablehnen"
+  approval_approve: "Freigeben"
+  lane_you: "Sie"
+  lane_goal: "Ziel"
+  lane_robotelos: "Robotelos"
+  robotelos_prefix: "Robotelos: "
+  story_goal_label: "Das Ziel, von Anfang bis Ende"
+  create_first_agent: { label: "Ersten Agent erstellen", url: "docs/getting-started/create-your-first-agent/" }
+  view_github: "Auf GitHub ansehen"
+  fleet:
+    aria: "Fleet-Sync: Die Control Plane veröffentlicht {new}; {edge} geht offline, läuft weiter und holt auf"
+    control_plane: "Control Plane"
+    desired_state: "Soll-Zustand {new}"
+    pulling: "Lädt {new}"
+    in_sync: "Synchron"
+    running: "Läuft"
+    offline: "Offline"
+    pulled: "Geladen"
+    caption_1: "Die Control Plane hält {new}. Jede Fleet fragt danach und lädt es."
+    caption_2: "Die Verbindung reißt ab. Der Edge läuft eigenständig weiter."
+    caption_3: "Die Verbindung kehrt zurück. Der Edge lädt {new} und holt auf."
+  connect:
+    aria: "Drei Clients teilen eine Unterhaltungsaufzeichnung"
+    event_log: "Event-Log"
+    every_client: "jeder Client erhält jedes Event sofort"
+
+# The stack band (layouts/partials/home/platform-stack.html).
+platform_stack:
+  kicker: "Wie alles zusammenpasst"
+  title: "Eine Plattform vom Laptop bis zur Produktion"
+  lead: "Robotelos ist die gemeinsame Schicht hinter Ihrer Console, Automatisierung und Ihren Agent-Clients, damit Teams schneller liefern, ohne bei jedem Release die Governance neu aufzubauen."
+  pillars:
+    - { title: "Auf Ergebnisse ausgelegt", text: "Agenten erledigen Arbeit und hinterlassen eine klare Aufzeichnung, sodass Produkt- und Ops-Teams sehen, was passiert ist, statt ein Gewirr aus Integrationsdiagrammen." }
+    - { title: "Läuft, wo Sie betreiben", text: "Selbst gehostet in Ihrer Cloud oder Ihrem Rechenzentrum. Derselbe Stack, den Sie auf dem Laptop ausprobieren, geht in Staging und Produktion." }
+    - { title: "Vertrauen eingebaut", text: "Freigaben durch Menschen, Teamgrenzen und ein Verlauf, den Sie mit Security und Compliance teilen können, bevor Agenten Produktivsysteme berühren." }
+  caption: "Von Ihrer Infrastruktur aufwärts: wo Robotelos läuft, wie Steuerung und Live-Verkehr getrennt sind und welche Oberflächen Ihre Teams täglich nutzen."
+  tour_link: { label: "Interaktive Tour starten", url: "tour/" }
+  engineers: "Für Engineers: {link}"
+  architecture_link: { label: "Architekturreferenz", url: "docs/concepts/architecture/" }

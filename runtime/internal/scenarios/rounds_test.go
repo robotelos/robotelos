@@ -75,8 +75,8 @@ func (w *world) roundReports() int {
 func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T) {
 	type value struct{ field, value, message string }
 	inOrder := []value{
+		{"party_size", "4", "four people"},
 		{"table.date", "2030-06-14", "the table on the 14th"},
-		{"table.party_size", "4", "four people"},
 		{"table.time", "19:00", "the table at 19:00"},
 		{"taxi.date", "2030-06-14", "the taxi on the 14th"},
 		{"taxi.time", "18:30", "the taxi at 18:30"},
@@ -93,7 +93,7 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 			w.interp.On(request, InterpretWork)
 			t.Cleanup(func() {
 				if t.Failed() {
-					t.Logf("state: %s asked: %v", w.liveState(), w.askedFacts())
+					t.Logf("state: %s asked: %v interpreter calls: %d open: %v", w.liveState(), w.askedFacts(), w.interp.Calls(), w.interp.OpenInputs())
 				}
 			})
 			last := map[string]int{}
@@ -117,12 +117,18 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 			}
 			for i, v := range order {
 				step := strings.Split(v.field, ".")[0]
+				if step == "party_size" {
+					step = "table"
+				}
+				versionBefore := w.count(`SELECT coalesce(max(version), 0) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND task_key = $1`, step)
 				c.send(v.message)
+				w.eventually("the answer to be recorded", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND task_key = $1 AND (status <> 'OPEN' OR version > $2)`, step, versionBefore) == 1
+				})
 				if name == "in_order" && i == 4 {
 					// The first round is answered: the second is told as soon as the tree reaches the steps that wait (it holds every step while one lacks values).
 					w.approveUntil("the second round to be told", func() bool { return w.roundReports() == 1 })
 				}
-				time.Sleep(500 * time.Millisecond)
 				if i < last[step] && w.stepOps(step) != 0 {
 					t.Fatalf("%s was sent after %d of 7 values, before its own last value", step, i+1)
 				}
@@ -150,8 +156,8 @@ func TestRoundsSevenValuesAreAskedInTwoRoundsAndNothingIsSentEarly(t *testing.T)
 
 // Exactly five values: one round, as before. No report of a second round exists.
 func TestRoundsFiveValuesAreOneRound(t *testing.T) {
-	const request, answer = "Book a table and a taxi for Friday, and remind me at midnight (00:00)", "four people at 19:00, the taxi at 18:30, on the 14th"
-	w := plannerWorld(t, threeSteps([]string{"date", "time", "party_size"}, []string{"date", "time"}, nil))
+	const request, answer = "Book a table and a taxi for Friday", "four people at 19:00, the taxi at 18:30, on the 14th"
+	w := plannerWorld(t, tableAndTaxi())
 	withReminder(w)
 	w.interp.On(request, InterpretWork).On(answer, InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30"))
 	w.start(w.engine("engine-1", engine.Hooks{}))
@@ -282,26 +288,35 @@ func TestRoundsAPartialAnswerInTheSecondRoundIsKept(t *testing.T) {
 // The value that does not fit into the first round, and the only one of its step: the step still waits for it and is not sent.
 func TestRoundsAValueThatWasCutAloneStillHoldsItsStep(t *testing.T) {
 	w := plannerWorld(t, threeSteps([]string{"date", "time", "party_size"}, []string{"date", "time"}, []string{"text"}))
+	w.zone, w.now = "UTC", func() time.Time { return time.Date(2030, 6, 13, 10, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("state: %s asked: %v", w.liveState(), w.askedFacts())
+		}
+	})
 	withReminder(w)
-	w.interp.On("Book a table, a taxi and a reminder at 00:00", InterpretWork).
+	w.interp.On("Book a table, a taxi and a reminder for tomorrow at 17:30", InterpretWork).
 		On("the table at 19:00 and the taxi at 18:30", InterpretValues("table.date", "2030-06-14", "table.party_size", "4", "table.time", "19:00", "taxi.date", "2030-06-14", "taxi.time", "18:30")).
 		On("remind me to get ready", InterpretValues("reminder.text", "Get ready"))
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	c.say("Book a table, a taxi and a reminder at 00:00", "Quick question")
+	c.say("Book a table, a taxi and a reminder for tomorrow at 17:30", "Quick question")
 	w.eventually("three steps to wait", func() bool { return w.openObligations() == 3 })
 	if got := w.openOf(); !strings.Contains(got, `reminder:["text"]`) {
 		t.Errorf("the value left out of the first round is marked open: %s", got)
 	}
 	c.send("the table at 19:00 and the taxi at 18:30")
 	w.approveUntil("the second round to be told", func() bool { return w.roundReports() == 1 })
-	time.Sleep(500 * time.Millisecond)
+	w.eventually("the reminder question to be told", func() bool {
+		facts := w.askedFacts()
+		return len(facts) >= 2 && slices.Equal(fieldsOf(facts[len(facts)-1]), []string{"text"})
+	})
 	if got := w.stepOps("reminder"); got != 0 {
 		t.Fatalf("the reminder was sent before its text was given")
 	}
 	c.send("remind me to get ready")
 	w.achievedWithApprovals()
-	if got := w.opInput("reminder"); got != `{"at":"2030-06-14T00:00:00","text":"Get ready"}` {
+	if got := w.opInput("reminder"); got != `{"at":"2030-06-14T17:30:00","text":"Get ready"}` {
 		t.Errorf("the reminder was sent with %s", got)
 	}
 }

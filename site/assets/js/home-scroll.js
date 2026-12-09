@@ -4,6 +4,18 @@
 // Everything here is progressive enhancement; without it the page reads top to bottom.
 (function () {
   "use strict";
+  // Interface text. The page writes the current language into <script id="ui-strings">; English is the fallback.
+  var UI = {
+    previous: "Previous", next: "Next", play: "Play", pause: "Pause", replay: "Replay",
+    playback: "{label} playback", platform: "Platform", three_layers: "The three layers",
+    step: "Step {n}", layer: "Layer {n}"
+  };
+  try {
+    var uiEl = document.getElementById("ui-strings");
+    var uiIn = uiEl ? JSON.parse(uiEl.textContent) : null;
+    if (uiIn) Object.keys(uiIn).forEach(function (k) { if (typeof uiIn[k] === "string" && uiIn[k]) UI[k] = uiIn[k]; });
+  } catch (e) { /* keep the English strings */ }
+  var fmt = function (t, vars) { return t.replace(/\{(\w+)\}/g, function (m, k) { return k in vars ? vars[k] : m; }); };
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // 1. Scroll-expanding video. The section is tall; the stage is sticky; progress drives --p.
@@ -45,12 +57,13 @@
     var el = document.createElement("div");
     el.className = "story__player story__player--shared";
     el.innerHTML = '<p class="story__state" aria-live="polite"><span class="story__state-label"></span> <b class="story__state-chip" data-p-chip></b></p>' +
-      '<div class="story__controls" role="group"><button type="button" class="story__btn" data-p-prev aria-label="Previous">\u2039</button>' +
-      '<button type="button" class="story__btn story__btn--play" data-p-play aria-label="Play">\u25B6</button>' +
-      '<button type="button" class="story__btn" data-p-next aria-label="Next">\u203A</button>' +
+      '<div class="story__controls" role="group"><button type="button" class="story__btn" data-p-prev data-p-label="previous">\u2039</button>' +
+      '<button type="button" class="story__btn story__btn--play" data-p-play data-p-label="play">\u25B6</button>' +
+      '<button type="button" class="story__btn" data-p-next data-p-label="next">\u203A</button>' +
       '<span class="story__count"><span data-p-n>1</span> / ' + o.count + '</span></div>' +
       '<div class="story__progress" aria-hidden="true"><i data-p-bar></i></div>';
-    el.setAttribute("aria-label", o.label + " playback");
+    el.querySelectorAll("[data-p-label]").forEach(function (b) { b.setAttribute("aria-label", UI[b.getAttribute("data-p-label")]); });
+    el.setAttribute("aria-label", fmt(UI.playback, { label: o.label }));
     el.querySelector(".story__state-label").textContent = o.label;
     var q = function (a) { return el.querySelector(a); };
     var chip = q("[data-p-chip]"), nEl = q("[data-p-n]"), bar = q("[data-p-bar]");
@@ -68,7 +81,7 @@
       playing = on; clearTimeout(timer);
       var end = cur === o.count - 1;
       bPlay.textContent = on ? "\u275A\u275A" : (end ? "\u21BA" : "\u25B6");
-      bPlay.setAttribute("aria-label", on ? "Pause" : (end ? "Replay" : "Play"));
+      bPlay.setAttribute("aria-label", on ? UI.pause : (end ? UI.replay : UI.play));
       if (on) timer = setTimeout(tick, o.ms);
     };
     var tick = function () {
@@ -111,8 +124,8 @@
     wrap.classList.add("is-tabbed");
     list.setAttribute("role", "tablist");
     var pPlayer = mkPlayer({
-      label: "Platform", count: steps.length, ms: 6000,
-      title: function (i) { var t = steps[i].querySelector(".steps__title"); return t ? t.textContent.trim() : "Step " + (i + 1); },
+      label: UI.platform, count: steps.length, ms: 6000,
+      title: function (i) { var t = steps[i].querySelector(".steps__title"); return t ? t.textContent.trim() : fmt(UI.step, { n: i + 1 }); },
       show: function (i, focus) {
         steps.forEach(function (s, k) {
           var on = k === i;
@@ -212,7 +225,9 @@
         q("[data-stage-where]").textContent = where;
         q("[data-stage-title]").textContent = you.querySelector("h3").textContent;
         q("[data-stage-text]").textContent = you.querySelector("p:not(.story__where)").textContent;
-        q("[data-stage-rt-title]").textContent = rt.querySelector("h3").textContent.replace(/^Robotelos:\s*/, "");
+        var rtHead = rt.querySelector("h3").cloneNode(true);
+        rtHead.querySelectorAll(".visually-hidden").forEach(function (n) { n.remove(); });
+        q("[data-stage-rt-title]").textContent = rtHead.textContent.trim();
         q("[data-stage-rt-text]").textContent = rt.querySelector("p").textContent;
         var rtBox = q("[data-stage-rt]");
         rtBox.className = "stage__rt" + (rt.classList.contains("story__robotelos--alert") ? " is-alert" : rt.classList.contains("story__robotelos--done") ? " is-done" : "");
@@ -247,7 +262,7 @@
     var setPlay = function (on) {
       playing = on; clearTimeout(timer);
       bPlay.textContent = on ? "❚❚" : (cur === sSteps.length - 1 ? "↺" : "▶");
-      bPlay.setAttribute("aria-label", on ? "Pause" : (cur === sSteps.length - 1 ? "Replay" : "Play"));
+      bPlay.setAttribute("aria-label", on ? UI.pause : (cur === sSteps.length - 1 ? UI.replay : UI.play));
       if (on) timer = setTimeout(tick, STEP_MS);
     };
     var tick = function () {
@@ -287,10 +302,10 @@
   var lPanels = lvWrap ? Array.prototype.slice.call(lvWrap.querySelectorAll("[data-layer-panel]")) : [];
   if (lay && lvWrap && lTabs.length && lTabs.length === lPanels.length) {
     lay.classList.add("is-tabbed"); lvWrap.classList.add("is-tabbed");
-    lay.setAttribute("role", "tablist"); lay.setAttribute("aria-label", "The three layers");
+    lay.setAttribute("role", "tablist"); lay.setAttribute("aria-label", UI.three_layers);
     var lPlayer = mkPlayer({
-      label: "The three layers", count: lTabs.length, ms: 5200,
-      title: function (i) { var n = lTabs[i].querySelector(".layer__name"); return n ? n.textContent.trim() : "Layer " + (i + 1); },
+      label: UI.three_layers, count: lTabs.length, ms: 5200,
+      title: function (i) { var n = lTabs[i].querySelector(".layer__name"); return n ? n.textContent.trim() : fmt(UI.layer, { n: i + 1 }); },
       show: function (i, focus) {
         lTabs.forEach(function (t, k) {
           t.classList.toggle("is-selected", k === i);

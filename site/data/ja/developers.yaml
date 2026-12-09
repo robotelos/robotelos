@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Developers page copy. Presentation: layouts/developers/list.html.
+# Text may contain <code> and <strong>. Links are site paths (url) rendered in the page language.
+# {link} in a sentence marks where the link {label,url} goes; move it to fit the word order.
+
+hero:
+  eyebrow: "開発者"
+  title: "最初の永続的なエージェントは、ここから。"
+  lead: "まずはローカルで始めましょう。アプリケーションをつなぎ、準備ができたらエージェントを定義して届けます。"
+
+quickstart:
+  kicker: "クイックスタート"
+  title: "約5分で動くインスタンスを用意"
+  lead: "必要なのは Go と Docker だけです。<code>robotelos dev up</code> が PostgreSQL を起動し、マイグレーションを適用して、承認の動きを確かめられる決定論的なモックエージェント付きのゲートウェイを動かします。"
+  steps_label: "ノートPCから本番まで"
+  steps:
+    - { key: install, verb: "ローカルで始める", short: "robotelos dev up が PostgreSQL、ゲートウェイ、モックエージェントを起動します。" }
+    - { key: chat, verb: "アプリをつなぐ", short: "SSE、WebSocket、gRPC で会話を追いかけます。" }
+    - { key: define, verb: "エージェントを定義する", short: "YAML で記述し、コントロールプレーンに適用します。" }
+    - { key: release, verb: "デプロイする", short: "新しいバージョンを宣言的にロールアウトします。" }
+  note: "ステップ1と2はノートPCで完結します。エージェントの定義と公開には Robotelos のコントロールプレーンが必要です。手順は{link}をご覧ください。"
+  note_link: { label: "エージェントを届ける", url: "docs/operate/ship-an-agent/" }
+  primary: { label: "クイックスタートに進む", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "トラブルシューティング", url: "docs/troubleshooting/common-problems/" }
+
+tools:
+  kicker: "CLI と SDK"
+  title: "開発に使うツール"
+  items:
+    - title: "<code>robotelos</code> CLI"
+      maturity: local-dev
+      text: "マシンの確認、ローカルインスタンスの起動、データベースのマイグレーション、<code>robotelos apply -f</code> による宣言的リソースの適用ができます。"
+      link: { label: "CLI リファレンス →", url: "docs/reference/cli/" }
+    - title: "MCP サーバー"
+      maturity: mcp-server
+      text: "MCP に対応した IDE やアシスタントから、同じ認可済みの Control API を通じてエージェントを管理できます。"
+      link: { label: "MCP →", url: "product/mcp/" }
+    - title: "TypeScript の Control API クライアント"
+      maturity: ts-sdk
+      text: "ポータルやツール向けに生成された、Control API のクライアントです。"
+      link: { label: "SDK →", url: "product/sdk/" }
+
+examples:
+  kicker: "サンプル、リファレンス、ガイド"
+  title: "準備ができたら、さらに深く"
+  cards:
+    - title: "最初のエージェントを作成"
+      text: "Web コンソール、robotelos コマンド、または MCP サーバー経由で Claude に頼む方法で作れます。"
+      more: "エージェントを作成 →"
+      url: "docs/getting-started/create-your-first-agent/"
+    - title: "Console ツアー"
+      text: "空のプロジェクトから正常なロールアウトまで、コンソールをクリックしてたどれます。インストールは不要です。"
+      more: "ツアーを始める →"
+      url: "tour/#tour-console"
+    - title: "API とプロトコルのリファレンス"
+      text: "会話プロトコル(メッセージ、トランスポート、配信、承認、セキュリティ、適合性)。Control API とエージェント API のリファレンス。"
+      more: "仕様 →"
+      url: "docs/specification/"
+    - title: "デプロイガイド"
+      text: "ゲートウェイの運用、フリートの運用、エージェントの公開と段階的なリリース、OpenTelemetry での観測。"
+      more: "ガイド →"
+      url: "docs/deploy/"
+
+path:
+  title: "ドキュメントの読み進め方"
+  # Printed between the link and the description.
+  separator: ": "
+  items:
+    - { label: "クイックスタート", url: "docs/getting-started/quickstart/", text: "<code>robotelos dev up</code> を実行して、モックエージェントと会話する" }
+    - { label: "最初のエージェントを作成", url: "docs/getting-started/create-your-first-agent/", text: "コンソール、コマンドライン、または Claude で" }
+    - { label: "実行モデル", url: "docs/concepts/execution-model/", text: "再起動後も残るもの、保証されないもの" }
+    - { label: "エージェントを届ける", url: "docs/operate/ship-an-agent/", text: "宣言的なファイルで、下書きから本番まで" }

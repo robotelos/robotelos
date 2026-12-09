@@ -1,0 +1,21 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Docsy's footer/copyright.html with the authors line taken from the i18n key "copyright" (Markdown),
+so each language can translate it. The year is the current year.
+*/ -}}
+{{ $page := .Page -}}
+<span class="td-footer__copyright">&copy;
+  {{ now.Year }}
+  <span class="td-footer__authors">
+    {{- i18n "copyright" | $page.RenderString -}}
+  </span>
+  {{- /* Trim WS */ -}}
+</span>
+
+{{- with T "footer_all_rights_reserved" -}}
+  <span class="td-footer__all_rights_reserved">
+    {{- . -}}
+  </span>
+{{- end }}
