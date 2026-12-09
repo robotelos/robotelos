@@ -57,11 +57,12 @@
     var el = document.createElement("div");
     el.className = "story__player story__player--shared";
     el.innerHTML = '<p class="story__state" aria-live="polite"><span class="story__state-label"></span> <b class="story__state-chip" data-p-chip></b></p>' +
-      '<div class="story__controls" role="group"><button type="button" class="story__btn" data-p-prev aria-label="' + UI.previous + '">\u2039</button>' +
-      '<button type="button" class="story__btn story__btn--play" data-p-play aria-label="' + UI.play + '">\u25B6</button>' +
-      '<button type="button" class="story__btn" data-p-next aria-label="' + UI.next + '">\u203A</button>' +
+      '<div class="story__controls" role="group"><button type="button" class="story__btn" data-p-prev data-p-label="previous">\u2039</button>' +
+      '<button type="button" class="story__btn story__btn--play" data-p-play data-p-label="play">\u25B6</button>' +
+      '<button type="button" class="story__btn" data-p-next data-p-label="next">\u203A</button>' +
       '<span class="story__count"><span data-p-n>1</span> / ' + o.count + '</span></div>' +
       '<div class="story__progress" aria-hidden="true"><i data-p-bar></i></div>';
+    el.querySelectorAll("[data-p-label]").forEach(function (b) { b.setAttribute("aria-label", UI[b.getAttribute("data-p-label")]); });
     el.setAttribute("aria-label", fmt(UI.playback, { label: o.label }));
     el.querySelector(".story__state-label").textContent = o.label;
     var q = function (a) { return el.querySelector(a); };

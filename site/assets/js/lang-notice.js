@@ -27,7 +27,8 @@
   var p = document.createElement("p");
   p.textContent = d.text + " ";
   var a = document.createElement("a");
-  a.href = d.home; a.textContent = d.link + " →";
+  // Only a path on this site: a data value must never become a javascript: or foreign URL.
+  a.href = /^\/(?!\/)/.test(d.home) ? d.home : "/"; a.textContent = d.link + " →";
   p.appendChild(a);
   var x = document.createElement("button");
   x.type = "button"; x.className = "lang-notice__close"; x.setAttribute("aria-label", d.close); x.textContent = "×";

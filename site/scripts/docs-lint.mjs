@@ -68,7 +68,10 @@ function parse(path) {
   return { fm, aliases, body: m[2], hasFrontMatter: true };
 }
 
-const files = walk(docsRoot).filter((f) => f.endsWith(".md"));
+// Translations (name.de.md, name.ja.md, name.zh.md) mirror the English page and share its weight and
+// aliases, so the structure rules run on the English sources only.
+const TRANSLATION = /\.(de|ja|zh)\.md$/;
+const files = walk(docsRoot).filter((f) => f.endsWith(".md") && !TRANSLATION.test(f));
 const pages = files.map((file) => {
   const rel = relative(docsRoot, file).split("\\").join("/");
   const isIndex = rel === "_index.md" || rel.endsWith("/_index.md");

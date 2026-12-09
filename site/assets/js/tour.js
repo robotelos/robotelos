@@ -129,7 +129,11 @@
           peer.classList.toggle("is-active", on);
           peer.setAttribute("aria-selected", on ? "true" : "false");
         });
-        detail.innerHTML = `<h3>${copy.title}</h3><p>${copy.body}</p>`;
+        const h = document.createElement("h3");
+        h.textContent = copy.title;
+        const p = document.createElement("p");
+        p.textContent = copy.body;
+        detail.replaceChildren(h, p);
       });
     });
   }
