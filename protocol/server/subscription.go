@@ -332,9 +332,10 @@ func (sub *subscription) drain(ctx context.Context) bool {
 func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEvent, upToDate bool) bool {
 	se, s := sub.se, sub.se.s
 	// A write that a binding can cancel stops when the caller's context ends or the subscription is removed.
-	writeCtx, cancelWrite := context.WithCancel(ctx)
+	// Deriving from sendCtx makes a removal cancel the write before remove returns.
+	writeCtx, cancelWrite := context.WithCancel(sub.sendCtx)
 	defer cancelWrite()
-	defer context.AfterFunc(sub.sendCtx, cancelWrite)()
+	defer context.AfterFunc(ctx, cancelWrite)()
 	budget := s.limits.MaxMessageBytes / 4
 	var frames []protocol.Frame
 	size := 0
