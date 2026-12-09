@@ -227,6 +227,7 @@ func (s *Server) answerObligation(ctx context.Context, tx store.Tx, p Principal,
 			Subject:     p.ID,
 			Resume:      &store.ResumeData{Request: pa.Request, Approved: in.Answer.Kind == protocol.AnswerApprove, AnswerEventID: evs[0].Event.EventID},
 			Traceparent: traceparentOf(ctx),
+			RunID:       runIDFrom(ctx),
 		})
 	}
 	return receiptFor(cmd.ConversationID, cmd, evs), nil

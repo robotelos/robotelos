@@ -145,7 +145,7 @@ done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
   'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
@@ -619,5 +619,15 @@ for want in 'name: robotelos-ui' 'port: 3000' 'name: ROBOTELOS_WEB_ORIGIN' 'imag
 done
 has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
 pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
+
+# Shutdown budget (docs/architecture/lock-and-shutdown-audit.md): Kubernetes must not SIGKILL a pod before its own bounded
+# drain ends. The longest role bound is the gateway's 30 s drain plus 5 s telemetry flush, so the data plane gets 60 s and the
+# control plane 45 s. Every Robotelos Deployment of the data chart and the control plane Deployment set it explicitly; the
+# default of 30 s is too short. (Keycloak, the MCP server and the UI are not part of this budget.)
+count_of() { grep -cE "^[[:space:]]+terminationGracePeriodSeconds: $2\$" <<<"$1" || true; }
+deployments_of() { grep -c '^kind: Deployment' <<<"$1" || true; }
+[ "$(count_of "${c}" 45)" -eq 1 ] || fail "robotelos-control: the control plane pod does not set terminationGracePeriodSeconds: 45 exactly once"
+[ "$(deployments_of "${d}")" -ge 1 ] && [ "$(count_of "${d}" 60)" -eq "$(deployments_of "${d}")" ] || fail "robotelos-data: every rendered Deployment must set terminationGracePeriodSeconds: 60 (it has $(deployments_of "${d}") deployments, $(count_of "${d}" 60) set it)"
+pass "the control plane and data plane pods set terminationGracePeriodSeconds above their shutdown bounds"
 
 echo "all chart checks passed"

@@ -8,19 +8,21 @@ Thank you for helping with Robotelos. This guide covers the basics. The full gui
 2. Check `git status` and keep unrelated changes out of your commit.
 3. Keep changes small. The project grows one vertical slice at a time.
 
+## Development tools
+
+The toolchain is pinned in [mise.toml](mise.toml) and locked in [mise.lock](mise.lock). Install [mise](https://mise.jdx.dev/installing-mise.html), then run `mise trust` and `mise install` once in the clone. That gives you the Go, golangci-lint, Buf, protobuf plugin, Node, pnpm, Hugo, kind, kubectl and Helm versions CI uses; do not install them globally in other versions. GNU Make and Docker (or Podman) come from your system. See [local development](features/local-development.md#toolchain-with-mise) for shell activation, Windows, IDEs and upgrades.
+
+To change a tool version, edit `mise.toml`, run `mise lock` (it refreshes every platform already in `mise.lock`), then `mise install`, and commit both files together. Never edit `mise.lock` by hand.
+
 ## Making a change
 
 ```bash
 make check    # gofmt -s check, regenerates protobuf, builds, tests, vets and lints the platform module
 ```
 
-On Windows without `make`, run `./scripts/check.ps1` in PowerShell.
+Without an activated shell, run it as `mise exec -- make check`. On Windows without `make`, run `./scripts/check.ps1` in PowerShell (or `mise run check`).
 
-`make fmt-check` (or `./scripts/check.ps1 fmt`) runs the `gofmt -s` check on the tracked Go files. The lint step needs golangci-lint; install the version CI uses:
-
-```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-```
+`make fmt-check` (or `./scripts/check.ps1 fmt`) runs the `gofmt -s` check on the tracked Go files. The lint step uses the golangci-lint from `mise install`.
 
 ### Git hooks (recommended)
 

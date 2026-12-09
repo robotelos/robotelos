@@ -1,5 +1,5 @@
 ---
-title: "Gateway & MCoP"
+title: "Gateway & RoboCoP"
 description: "Conversations, deliveries, approvals, and multi-client protocol clients."
 weight: 50
 tag: "Protocol"
@@ -9,11 +9,11 @@ cta:
   - label: "Protocol reference"
     url: "/docs/reference/protocol/"
     primary: true
-  - label: "MCoP specification"
+  - label: "RoboCoP specification"
     url: "/docs/specification/"
 ---
 
-The gateway owns conversation protocol (MCoP): subscribe to ordered frames, answer approvals with the payload you were shown, and survive client reconnects without losing engine progression.
+The gateway owns conversation protocol (RoboCoP): subscribe to ordered frames, answer approvals with the payload you were shown, and survive client reconnects without losing engine progression.
 
 ## Use it when
 

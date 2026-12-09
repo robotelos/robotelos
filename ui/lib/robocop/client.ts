@@ -31,7 +31,7 @@ export class ProtocolError extends Error {
 export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "closed";
 
 export type ClientOptions = {
-  /** The path the protocol server is reached at, without a trailing slash. The UI proxies /mcop to it. */
+  /** The path the protocol server is reached at, without a trailing slash. The UI proxies /robocop to it. */
   baseUrl?: string;
   /** Called for each request, so a renewed token is used without reconnecting. */
   token: () => Promise<string>;
@@ -48,11 +48,11 @@ export type ClientOptions = {
 type Entry = { view: View; buffered: Frame[]; subscribed: boolean };
 
 /**
- * McopClient speaks the Robotelos Conversation Protocol over HTTP and server sent events (GET /v1/stream, POST /v1/rpc),
+ * RoboCoPClient speaks the Robotelos Conversation Protocol over HTTP and server sent events (GET /v1/stream, POST /v1/rpc),
  * as the Go client does: one connection, a view per conversation kept from snapshots and frames, resume from the
  * cursor after a dropped stream, a rebuild after a gap. It never decides what a message means; it keeps the journal.
  */
-export class McopClient {
+export class RoboCoPClient {
   private readonly base: string;
   private readonly fetchImpl: typeof fetch;
   private connectionId = "";
@@ -66,7 +66,7 @@ export class McopClient {
   private caps: ClientCapabilities | undefined;
 
   constructor(private readonly opts: ClientOptions) {
-    this.base = (opts.baseUrl ?? "/mcop").replace(/\/+$/, "");
+    this.base = (opts.baseUrl ?? "/robocop").replace(/\/+$/, "");
     this.fetchImpl = opts.fetch ?? ((...a) => fetch(...a));
     this.caps = opts.capabilities;
   }
@@ -122,7 +122,7 @@ export class McopClient {
       signal: controller.signal,
       cache: "no-store",
     });
-    if (!response.ok || !response.body) throw new Error(`MCoP stream: ${response.status} ${response.statusText}`);
+    if (!response.ok || !response.body) throw new Error(`RoboCoP stream: ${response.status} ${response.statusText}`);
     let hello!: (id: string) => void;
     const connected = new Promise<string>((resolve, reject) => {
       hello = resolve;
@@ -202,7 +202,7 @@ export class McopClient {
       body: JSON.stringify({ id, op, body }),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`MCoP ${op}: ${response.status} ${(await response.text()).trim()}`);
+    if (!response.ok) throw new Error(`RoboCoP ${op}: ${response.status} ${(await response.text()).trim()}`);
     const env = (await response.json()) as Envelope;
     if (env.ok === false || env.error) throw new ProtocolError(env.error ?? { code: "internal" });
     return env.result as T;

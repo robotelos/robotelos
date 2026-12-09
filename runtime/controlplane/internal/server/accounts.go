@@ -32,11 +32,13 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetstatus"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/keycloakadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/prompts"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretintake"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/secrets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys/openbao"
@@ -48,6 +50,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -383,6 +386,21 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 		}
 		services.CredentialLinks = credentialIntake
 	}
+	credentialKinds := []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}
+	secretService, err := secrets.New(pool, models.CredentialKind{}, mcpservers.CredentialKind{})
+	if err != nil {
+		return platformapi.Services{}, nil, nil, fmt.Errorf("configure secret service: %w", err)
+	}
+	services.Secrets = secretService
+	// The intake grants are signed with the control plane's token signing key and carry its configured issuer, which the
+	// fleet's intake verifies; without a key the grant RPC says so.
+	if cfg.tokenSigner != nil {
+		grantService, err := intakegrants.New(intakegrants.Config{Pool: pool, Signer: cfg.tokenSigner, Kinds: credentialKinds, Grant: cfg.intakeGrantOptions()})
+		if err != nil {
+			return platformapi.Services{}, nil, nil, fmt.Errorf("configure intake grants: %w", err)
+		}
+		services.IntakeGrants = grantService
+	}
 	closeAll := func() {}
 	services.PlatformAdmin = platformadmin.New(nil, nil)
 	voiceCatalogService, err := voicecatalog.New(pool, nil, nil, cfg.voiceProviderBaseURL)
@@ -604,4 +622,13 @@ func (c accountsConfig) apiAccessOptions() []apiaccess.Option {
 		return nil
 	}
 	return []apiaccess.Option{apiaccess.WithIssuer(c.protocolJWTIssuer)}
+}
+
+// intakeGrantOptions carries the issuer the deployment configured for the control plane's tokens to the intake grant, so
+// the fleet's intake (ROBOTELOS_INTAKE_ISSUER) is told the same string. Without one the default applies.
+func (c accountsConfig) intakeGrantOptions() []intakegrant.Option {
+	if c.protocolJWTIssuer == "" {
+		return nil
+	}
+	return []intakegrant.Option{intakegrant.WithIssuer(c.protocolJWTIssuer)}
 }

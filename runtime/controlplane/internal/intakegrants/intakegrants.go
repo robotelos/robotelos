@@ -6,10 +6,10 @@
 // of this fleet? If so it allocates the version id, records who asked, and returns a grant signed with the control plane's
 // signing key. The fleet's intake, not this package, receives the value; nothing here sees, stores or returns one.
 //
-// Issue is an internal function. It has no RPC, no route and no client yet: the API comes with the intake of the fleet.
+// Issue is served by the Secrets API (IssueSecretIntakeGrant, runtime/controlplane/platformapi).
 //
 // The order is the point. Inside one transaction: the permission and the kind's check, the fleet and the environment, then
-// the version id, then the audit entry, then the commit. A refusal before the id leaves no id and no entry. Signing comes
+// the version id, then the grant record (secret_versions), then the audit entry, then the commit. A refusal before the id leaves no id and no entry. Signing comes
 // after the commit, outside the transaction, so the signer (a file, OpenBao, a KMS) never holds a database connection.
 // When signing fails the version id and the entry exist, a second entry (credential.grant.sign_failed) says so, and the person
 // gets no token; they ask again and get a new version.
@@ -120,6 +120,13 @@ func (s *Service) Issue(ctx context.Context, actor core.Actor, req Request) (int
 		}
 		// Every check has passed: only now does a version id exist.
 		versionID = s.newID()
+		// The grant record: which version was handed to which fleet (plan-secrets-3b.md D3). A revocation is delivered to
+		// the fleets that hold such a record, so a grant that cannot be recorded is no grant: the error rolls everything back
+		// and nothing is signed.
+		if _, err := tx.Exec(ctx, `INSERT INTO secret_versions (account_id, fleet_id, environment, secret_ref, version_id) VALUES ($1, $2, $3, $4, $5)`,
+			actor.AccountID, req.FleetID, req.Environment, req.SecretRef, versionID); err != nil {
+			return fmt.Errorf("record the granted secret version: %w", err)
+		}
 		return core.Audit(ctx, tx, actor, Action, "credential", req.SecretRef, map[string]any{
 			"fleetId": req.FleetID, "environment": req.Environment, "versionId": versionID,
 		})

@@ -55,7 +55,7 @@ func TestCanceledSSESubscribeDoesNotStartSubscription(t *testing.T) {
 	}
 	conn := &admissionTestConn{}
 	conn.active.Store(true)
-	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct"}, ctx: rig.srv.ctx, subs: map[string]context.CancelFunc{}}
+	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct"}, ctx: rig.srv.ctx, subs: map[string]*subscriptionGeneration{}}
 	body, err := json.Marshal(protocol.SubscribeRequest{ConversationID: created.ConversationID})
 	if err != nil {
 		t.Fatal(err)

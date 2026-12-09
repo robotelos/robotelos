@@ -4,6 +4,10 @@
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
 imagePullSecrets: []
 
+# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must exceed the
+# largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
+terminationGracePeriodSeconds: 45
+
 # The images this chart owns. The release images have a fixed entrypoint, so nothing here sets a command: the process
 # is configured by its environment. One helper (robotelos.image) builds every reference:
 # <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.
@@ -76,8 +80,8 @@ ui:
   enabled: false
   # The address people open; the control plane checks it on every change request (CSRF).
   origin: http://127.0.0.1:3100
-  # The conversation gateway the UI forwards /mcop to. Empty: chat is not available.
-  protocolURL: ""
+  # The conversation gateway the UI forwards /robocop to. Empty: chat is not available.
+  gatewayURL: ""
   nodePort: 30000
 
 # The fleet coordinator, the one thing a data plane cluster dials. Fleets authenticate with a bearer
