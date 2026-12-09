@@ -800,6 +800,7 @@ reproduces receipt retrieval and retry after removal, and verifies self-leave
 recovery before re-invitation and denial afterward. This slice does not define
 the remaining live-frame revocation propagation boundary.
 
+
 ### 10.15 First production delivery-kernel boundary (issue #151, R6a)
 
 Connection queue admission and release now live in the internal package
