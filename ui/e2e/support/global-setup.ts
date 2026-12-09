@@ -11,6 +11,8 @@ import path from "node:path";
 // them which account is the user's personal one (PLAYWRIGHT_WORKSPACE_SLUG, read by support/workspace-test-constants.ts:
 // the tests address the workspace by a slug, which for the Go backend is the account id).
 export const authStatePath = path.join(process.cwd(), ".auth/workspace-owner.json");
+/** The session of a second published local user (sam@example.test), for tests of what a member without a permission may do. */
+export const memberAuthStatePath = path.join(process.cwd(), ".auth/member.json");
 
 export default async function globalSetup() {
   const baseURL = process.env.PLAYWRIGHT_LIVE_BASE_URL;
@@ -36,6 +38,18 @@ export default async function globalSetup() {
     process.env.PLAYWRIGHT_WORKSPACE_SLUG = activeAccountId;
     await seedAgentPrerequisites(context.request, baseURL, activeAccountId);
     await context.storageState({ path: authStatePath });
+    await context.close();
+
+    // A second user, signed in once so that their user row exists; a test gives them a role in an account.
+    const member = await browser.newContext({ baseURL });
+    const memberPage = await member.newPage();
+    await memberPage.goto("/");
+    await memberPage.getByRole("link", { name: /Continue with your identity provider/ }).click();
+    await memberPage.locator("#username").fill("sam@example.test");
+    await memberPage.locator("#password").fill(process.env.PLAYWRIGHT_SAM_PASSWORD ?? "RobotelosLocal-Sam1!");
+    await memberPage.locator("#kc-login").click();
+    await memberPage.waitForURL(/\/workspace\/[^/]+\//);
+    await member.storageState({ path: memberAuthStatePath });
   } finally {
     await browser.close();
   }

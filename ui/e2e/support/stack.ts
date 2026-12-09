@@ -3,7 +3,7 @@
 
 import { type APIRequestContext, type Page, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -111,4 +111,33 @@ export function storedCredential(accountId: string, secretRef: string): { keyId:
   if (!existsSync(file)) return null;
   const body = JSON.parse(readFileSync(file, "utf8")) as { key_id: string; ciphertext: string };
   return { keyId: body.key_id, ciphertext: body.ciphertext };
+}
+
+const sqlText = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/**
+ * Records that a fleet holds one version of a secret per environment, as an intake grant would (secret_versions). The UI
+ * stack has no fleet and no fleet agent, so this creates a fleet too. The control plane needs only the version record:
+ * no value and no ciphertext is written anywhere. Returns the version id of each environment.
+ */
+export function seedSecretVersions(accountId: string, secretRef: string, environments: readonly string[]): Record<string, string> {
+  const fleet = `e2e-secrets-${unique()}`;
+  sql(`INSERT INTO fleets (name, fleet_class) VALUES (${sqlText(fleet)}, 'nonprod')`);
+  const fleetId = sql(`SELECT id FROM fleets WHERE name = ${sqlText(fleet)}`);
+  const versions: Record<string, string> = {};
+  for (const environment of environments) {
+    versions[environment] = randomUUID();
+    sql(`INSERT INTO secret_versions (account_id, fleet_id, environment, secret_ref, version_id) VALUES (${sqlText(accountId)}, ${sqlText(fleetId)}, ${sqlText(environment)}, ${sqlText(secretRef)}, ${sqlText(versions[environment])})`);
+  }
+  return versions;
+}
+
+/** The number of revocations recorded for one version of an account. */
+export function revocationCount(accountId: string, versionId: string): number {
+  return Number(sql(`SELECT count(*) FROM secret_revocations WHERE account_id = ${sqlText(accountId)} AND version_id = ${sqlText(versionId)}`));
+}
+
+/** Makes the user with this email a member of the account with the role, as an accepted invitation would. */
+export function addMember(accountId: string, email: string, role: string) {
+  sql(`INSERT INTO accounts_memberships (user_id, account_id, account_role) SELECT user_id, ${sqlText(accountId)}, ${sqlText(role)} FROM robotelos_users WHERE email = ${sqlText(email)} ON CONFLICT (user_id, account_id) DO UPDATE SET account_role = EXCLUDED.account_role`);
 }
