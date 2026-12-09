@@ -216,7 +216,15 @@ func (sub *subscription) reacquireFeed(ctx context.Context) {
 // subscription is over.
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
-	for ctx.Err() == nil {
+	for {
+		// A removal cancels the subscription's context, so the removal check comes before the context check.
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
+		if ctx.Err() != nil {
+			return false
+		}
 		sub.reacquireFeed(ctx)
 		if ctx.Err() != nil || sub.isRemoved() {
 			if sub.isRemoved() {
@@ -289,7 +297,6 @@ func (sub *subscription) pull(ctx context.Context) bool {
 			}
 		}
 	}
-	return false
 }
 
 // waitForJournal also wakes a pulling subscription when its feed stops, even on an idle journal.
