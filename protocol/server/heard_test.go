@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -195,7 +196,7 @@ func TestMarkHeardWritesOneMarkerAndLeavesTheMessageUntouched(t *testing.T) {
 	after := r.event(r.agentMsg.EventID)
 	b1, _ := json.Marshal(before)
 	b2, _ := json.Marshal(after)
-	if string(b1) != string(b2) || before.Seq != after.Seq {
+	if !bytes.Equal(b1, b2) || before.Seq != after.Seq {
 		t.Fatalf("the message changed:\n%s\n%s", b1, b2)
 	}
 }
@@ -233,7 +234,7 @@ func TestMarkHeardAllowsAnObserverAnEmptyHeardTextAndTheLimitsThemselves(t *test
 	r := newHeardRig(t, memstore.New())
 	r.addMember("par_watch", "member", "observer", "join")
 	obs := r.dial(Principal{ID: "par_watch", Account: "acct_t"})
-	cap := protocol.HeardTotalCapMs(heardMessageText)
+	capMs := protocol.HeardTotalCapMs(heardMessageText)
 	cases := []struct {
 		name    string
 		content protocol.HeardContent
@@ -242,7 +243,7 @@ func TestMarkHeardAllowsAnObserverAnEmptyHeardTextAndTheLimitsThemselves(t *test
 		{"empty heard text with played audio", protocol.HeardContent{PlayedMs: 900, TotalMs: 1000, Method: protocol.HeardMethodEstimate}},
 		{"nothing played", protocol.HeardContent{TotalMs: 1000, Method: protocol.HeardMethodEstimate}},
 		{"played equals total", protocol.HeardContent{PlayedMs: 2000, TotalMs: 2000, HeardText: heardMessageText, Method: protocol.HeardMethodEstimate}},
-		{"total at the cap", protocol.HeardContent{PlayedMs: 10, TotalMs: cap, Method: protocol.HeardMethodEstimate}},
+		{"total at the cap", protocol.HeardContent{PlayedMs: 10, TotalMs: capMs, Method: protocol.HeardMethodEstimate}},
 		{"spacing and newlines lost in the heard text", protocol.HeardContent{PlayedMs: 10, TotalMs: 20, HeardText: "Hello\nthere,  this", Method: protocol.HeardMethodEstimate}},
 	}
 	for i, c := range cases {
@@ -258,7 +259,7 @@ func TestMarkHeardRefusals(t *testing.T) {
 	other := newHeardRigOnSameServer(t, r)
 	r.addMember("par_agent2", "agent", "participant", "join")
 	r.addMember("par_gone", "member", "member", "leave")
-	cap := protocol.HeardTotalCapMs(heardMessageText)
+	capMs := protocol.HeardTotalCapMs(heardMessageText)
 	stateEvent := func() string { // the id of the participant state event: exists, but is no message
 		var id string
 		_ = r.ms.View(context.Background(), r.conv, func(rd store.Reader) error {
@@ -292,7 +293,7 @@ func TestMarkHeardRefusals(t *testing.T) {
 		{"an event that is no message", r.owner, r.conv, stateEvent, ok, protocol.CodeInvalidCommand, "agent message"},
 		{"played above total", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.PlayedMs = c.TotalMs + 1 }), protocol.CodeInvalidCommand, "played_ms"},
 		{"negative played", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.PlayedMs = -1 }), protocol.CodeInvalidCommand, "played_ms"},
-		{"total over the cap", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.PlayedMs, c.TotalMs = 1, cap+1 }), protocol.CodeInvalidCommand, "total_ms"},
+		{"total over the cap", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.PlayedMs, c.TotalMs = 1, capMs+1 }), protocol.CodeInvalidCommand, "total_ms"},
 		{"heard text that is no prefix", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.HeardText = "Goodbye" }), protocol.CodeInvalidCommand, "heard_text"},
 		{"heard text ends inside a word", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.HeardText = "Hello the" }), protocol.CodeInvalidCommand, "heard_text"},
 		{"heard text longer than the message", r.owner, r.conv, r.agentMsg.EventID, with(func(c *protocol.HeardContent) { c.HeardText = heardMessageText + " more" }), protocol.CodeInvalidCommand, "heard_text"},
