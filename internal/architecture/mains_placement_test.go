@@ -129,7 +129,7 @@ func checkMains(root string, cfg *mainsConfig) ([]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("walk %s: %w", root, err)
 	}
 	tooling := map[string]bool{}
 	for _, t := range cfg.Tooling {
