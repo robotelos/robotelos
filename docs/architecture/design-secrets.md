@@ -106,16 +106,27 @@ Built in issue robotelos/robotelos#193 (steps 0a to 0d, A and B; plan: [plan-sec
 
 ## Revocation propagation (measured)
 
-> **Placeholder, to be filled by the step J join.** The numbers come from task T1's measurement (`ROBOTELOS_LOAD=1`, production defaults over gRPC, plan section "Step J", criterion J4). Nothing below is measured yet; do not cite this section until it is filled.
+Measured by the end-to-end test of step J (`runtime/controlplane/internal/e2e`, run with `ROBOTELOS_LOAD=1`): a real control plane, a real fleet agent (`agent.Run`) and the reconciler (`Run`, 2 s) over gRPC with production defaults, a real PostgreSQL. The functional test of the same flow runs in the normal gate and waits on a deadline only.
 
 | Field | Value |
 |---|---|
-| Host (OS, CPU, container engine) | *to be filled from T1* |
-| Run count | *to be filled from T1* |
-| Median, revoke request to `REVOKED` in `get secret` | *to be filled from T1* |
-| Maximum | *to be filled from T1* |
-| Snapshot size with N revocations (N and bytes) | *to be filled from T1* |
-| Bound asserted by the test | *to be filled from T1* |
+| Host | windows/amd64, 20 CPUs, container engine Docker Desktop (host name PC-Robert), 2026-12-09 |
+| Run count | 10 |
+| Median, revoke request to `REVOKED` in `get secret` | 53 ms |
+| Maximum | 80 ms |
+| Bound asserted by the test | 1 minute (generous on purpose; the number is evidence, not a promise) |
+
+Snapshot size (the serialized snapshot, one secret revocation per entry, no timestamp):
+
+| Revocations N | Bytes |
+|---|---|
+| 0 | 149 |
+| 1 | 287 |
+| 10 | 1531 |
+| 100 | 13951 |
+| 1000 | 138152 |
+
+About 138 bytes per revocation. Reading the numbers: they come from one Windows host with a local database and no network between the parts, so they show the control path, not a WAN. An offline site keeps its cache up to its expiry (design decision 5), which bounds the real worst case, not this number. A Linux run is not done yet; add its row here when it exists.
 
 ## 5. Parity (CLI, MCP, UI)
 

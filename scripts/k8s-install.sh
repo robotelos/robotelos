@@ -449,8 +449,8 @@ verify)
     [ "${ok}" = t ] || fail "${ctx}: robotelos_data has no release store, or its writer login is missing, superuser or bypasses row level security"
     pass "${ctx}: the fleet agent publishes into robotelos_data as a login that row level security binds"
     case "${env}" in *ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE*) ;; *) fail "${ctx}: the fleet agent has no revoker login (releaseStore.revoker)";; esac
-    ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_secret_revoker', 'member') AND to_regclass('fleet_secret_revocations') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker'")"
-    [ "${ok}" = t ] || fail "${ctx}: the revoker login robotelos_fleet_revoker is missing, superuser, bypasses row level security or robotelos_data has no fleet_secret_revocations"
+    ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_secret_revoker', 'member') AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = pg_roles.oid AND r.rolname <> 'robotelos_secret_revoker') AND to_regclass('fleet_secret_revocations') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker'")"
+    [ "${ok}" = t ] || fail "${ctx}: the revoker login robotelos_fleet_revoker is missing, superuser, bypasses row level security, is a member of another role or robotelos_data has no fleet_secret_revocations"
     pass "${ctx}: the fleet agent writes secret revocations as its own login that row level security binds"
   done
 
