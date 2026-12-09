@@ -162,6 +162,9 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 	sort.Slice(out.Obligations, func(i, j int) bool { return out.Obligations[i].ID < out.Obligations[j].ID })
 
 	for _, e := range v.Timeline {
+		if e.Type == protocol.TypeHeard {
+			continue // a fact about a message, not a line of the conversation
+		}
 		out.Messages = append(out.Messages, messageOf(self, names[e.Sender], e))
 	}
 	return out

@@ -98,3 +98,17 @@ func TestProjectCarriesTheQuestionOfAChoice(t *testing.T) {
 		t.Errorf("obligations = %+v", got)
 	}
 }
+
+// A heard marker is a fact for the model and the bind rule, not a line of the conversation: a text
+// client shows no difference in its messages.
+func TestProjectLeavesHeardMarkersOutOfTheMessages(t *testing.T) {
+	var v protocol.View
+	msg := ev(protocol.TypeMessage, "par_agent", nil, protocol.MessageContent{Parts: []protocol.Part{protocol.TextPart("hello")}, Agent: &protocol.AgentRef{AgentID: "a"}})
+	marker := ev(protocol.TypeHeard, "par_alice", nil, protocol.HeardContent{PlayedMs: 1, TotalMs: 2, Method: protocol.HeardMethodEstimate})
+	marker.Relations = []protocol.Relation{{EventID: msg.EventID, RelType: protocol.RelAnnotation}}
+	v.ApplySnapshot(protocol.Snapshot{Cursor: protocol.Cursor{Sequence: 2}, Timeline: protocol.TimelinePage{Events: []protocol.Event{msg, marker}}})
+	got := Project("conv_1", "par_alice", v)
+	if len(got.Messages) != 1 || got.Messages[0].EventID != msg.EventID {
+		t.Fatalf("messages: %+v", got.Messages)
+	}
+}

@@ -166,7 +166,7 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
 - **`relations`** (optional array, at most 8): references to **earlier events of the same conversation**, `{event_id, rel_type}`. The graph is
   acyclic by construction. First-party types in v1: `robotelos.reply`, `robotelos.cause`; reserved: `robotelos.thread`, `robotelos.edit`,
   `robotelos.annotation`, `robotelos.reference`, `robotelos.child_of`. `robotelos.annotation` becomes first-party with
-  `robotelos.heard` (proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built).
+  `robotelos.heard` (built in the memory and PostgreSQL stores, A1a; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)).
 - **`unsigned`** holds per-reader additions that are never part of identity: the sender's own `command_id` echo.
 
 ### 6.2 Timeline events and state events
@@ -184,7 +184,7 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
 | `robotelos.participant` | state | participant id | `kind`, `role`, `membership` (`invite`, `join`, `leave`), `display?`, `owner?` (participant id, for agents), `agent?` (`{agent_id, version}`), `channel?` (kind only), `verification` |
 | `robotelos.message` | timeline | | `parts`, `mentions?`, `agent?` (set by the server for agent-authored messages: `{agent_id, version}`) |
 | `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`), `question_event_id?` (a choice: the agent message that asks it; built, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md); an approval has none) |
-| `robotelos.heard` | timeline | | Proposed, not built ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `interrupted`, `played_ms`, `total_ms`, `heard_text`, `method` (`estimate`; `aligned` reserved). Related to the agent message by `robotelos.annotation`; the sender is the listener |
+| `robotelos.heard` | timeline | | Built in the memory and PostgreSQL stores (A1a; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `interrupted`, `played_ms`, `total_ms`, `heard_text`, `method` (`estimate`; `aligned` reserved). Related to the agent message by `robotelos.annotation`; the sender is the listener |
 | `robotelos.execution` | state | execution id | `status` (`admitted`, `running`, `waiting`, `cancelling`, `succeeded`, `failed`, `cancelled`, `cancel_incomplete`), `wait_reason?`, `summary?` |
 | `robotelos.outcome` | timeline | | `status` (`succeeded`, `failed`, `unknown`), `execution_id?`, `operation_ref?`, `parts` (summary), `evidence_ref?`; related by `robotelos.cause` to the operation or obligation |
 
@@ -261,7 +261,7 @@ Reserved types: `robotelos.session`, `robotelos.attribution`, `robotelos.surface
 | `robotelos.answer_obligation` | obligation, version | `answer` (`approve`, `reject`, `request_revision`, `provide_input`), `request_digest` (for approvals), `edited_arguments?`, `value?` | see section 10 |
 | `robotelos.request_cancellation` | execution | `reason?` | the sender is the owner of the agent or of the conversation; the owner of the work decides the consequence |
 
-Proposed, not built ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), slice 12): `robotelos.mark_heard`, target `{event_id}`, content `{played_ms, total_ms, heard_text, method, interrupted}`. Checks: the sender is a joined member; the target is an agent message of this conversation; `played_ms <= total_ms`; `total_ms` under a cap derived from the text length; `heard_text` is a word-boundary prefix of the message text. The connection kind `voice` is not checked (INV-22). A repeat with the same `command_id` is idempotent; the latest marker per (message, sender) counts.
+Built in the memory and PostgreSQL stores (A1a; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `robotelos.mark_heard`, target `{event_id}`, content `{played_ms, total_ms, heard_text, method, interrupted}`. Checks: the sender is a joined member; the target is an agent message of this conversation; `played_ms <= total_ms`; `total_ms` under a cap derived from the text length; `heard_text` is a word-boundary prefix of the message text. The connection kind `voice` is not checked (INV-22). A repeat with the same `command_id` is idempotent; the latest marker per (message, sender) counts. Also checked: the sender is a member (not an agent; observers may mark), the method is `estimate`, `played_ms >= 0`, the cap is 500 ms per rune of the whitespace-normalised text plus 2000 ms. `submit_message` refuses the relation `robotelos.annotation`. Known cost: the memory store scans every event of the conversation, and PostgreSQL has no index on `event_type` for timeline events, so the markers reader (`HeardMarkers`) reads the conversation timeline.
 
 Reserved commands: `robotelos.surface_action`, `robotelos.redact`, `robotelos.set_focus`.
 
@@ -713,7 +713,7 @@ Each invariant is a test (cases are in the conformance suite sketch of the earli
 | INV-18 | A view never reveals a sender it may not see (reserved with views) |
 | INV-19 | A relation points only to an earlier event of the same conversation; the graph is acyclic |
 | INV-20 | A view removes a relation whose target it cannot see (reserved with views) |
-| INV-21 | Edits and annotations never change an event's identity or position (reserved; the first annotation, `robotelos.heard`, is proposed in ADR 0038 and not built) |
+| INV-21 | Edits and annotations never change an event's identity or position (reserved; the first annotation, `robotelos.heard`, is built in the memory and PostgreSQL stores (A1a)) |
 | INV-22 | Capabilities are hints, never authority; no silent downgrade |
 | INV-23 | A voice answer binds only to a question that this listener heard: a `robotelos.heard` marker from the same sender with `played_ms > 0` exists for the question. A tap or a typed answer needs no marker (proposed, ADR 0038, not built) |
 
