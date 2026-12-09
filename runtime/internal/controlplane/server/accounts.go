@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/apiaccess"
@@ -271,6 +272,12 @@ func loadAccountsConfig(getenv func(string) string) (accountsConfig, error) {
 		return accountsConfig{}, err
 	}
 	cfg.controlDatabaseURL = value("ROBOTELOS_CONTROL_DATABASE_URL")
+	if cfg.databaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.databaseURL); err != nil {
+		return accountsConfig{}, err
+	}
+	if cfg.controlDatabaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.controlDatabaseURL); err != nil {
+		return accountsConfig{}, err
+	}
 	cfg.voiceProviderBaseURL = value("ROBOTELOS_ELEVENLABS_API_BASE_URL")
 	for id := range strings.SplitSeq(value("ROBOTELOS_PLATFORM_ADMINS"), ",") {
 		if id = strings.TrimSpace(id); id != "" {

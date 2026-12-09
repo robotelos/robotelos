@@ -84,18 +84,21 @@ func PlanRepair(r Report, version string, status RepairStatus) (RepairAction, er
 // Repair records or forgets one version, after checking it with PlanRepair against the
 // database. It holds the same lock as Apply, so a repair and an up cannot interleave.
 // It runs no migration SQL.
-func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version string, status RepairStatus) error {
+func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version string, status RepairStatus, opts ...Option) error {
+	o, err := resolve(opts)
+	if err != nil {
+		return err
+	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("migrate: get connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended('robotelos.migrate', 0))`); err != nil {
-		return fmt.Errorf("migrate: take the migration lock: %w", err)
+	release, err := lockAndBound(ctx, conn, o.lockTimeout)
+	if err != nil {
+		return err
 	}
-	defer func() {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`)
-	}()
+	defer release()
 	if err := createVersionTable(ctx, conn); err != nil {
 		return err
 	}
@@ -111,12 +114,12 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 	case act.Insert != nil:
 		if _, err := conn.ExecContext(ctx, `INSERT INTO robotelos_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)`,
 			act.Insert.Version, act.Insert.Name, act.Insert.Checksum); err != nil {
-			return fmt.Errorf("migrate: record %s: %w", act.Insert.Name, err)
+			return wrapExec("migrate: record "+act.Insert.Name, err)
 		}
 	case act.Delete != "":
 		res, err := conn.ExecContext(ctx, `DELETE FROM robotelos_schema_migrations WHERE version = $1`, act.Delete)
 		if err != nil {
-			return fmt.Errorf("migrate: forget %s: %w", act.Delete, err)
+			return wrapExec("migrate: forget "+act.Delete, err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return errors.New("migrate: the record to forget is already gone")
@@ -132,7 +135,7 @@ func createVersionTable(ctx context.Context, conn *sql.Conn) error {
 		name text NOT NULL,
 		checksum text NOT NULL,
 		applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-		return fmt.Errorf("migrate: create the version table: %w", err)
+		return wrapExec("migrate: create the version table", err)
 	}
 	return nil
 }

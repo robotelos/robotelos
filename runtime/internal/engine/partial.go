@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 	"github.com/robotelos/robotelos/runtime/internal/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/internal/planning/taskplanner"
 )
@@ -72,7 +73,7 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		return nil, ErrNothingToAnswer
 	}
 	if err != nil {
-		return nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
+		return nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, pglock.Classify(err))
 	}
 	o.Resolved = status != waitOpen
 	if responders != "" {
@@ -186,7 +187,7 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation) (Obligation, err
 		return o, nil
 	}
 	if err != nil {
-		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, err)
+		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, pglock.Classify(err))
 	}
 	if err := writeKept(ctx, tx, o.ID, payload, nil); err != nil {
 		return o, err

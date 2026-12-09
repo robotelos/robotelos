@@ -17,15 +17,15 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 const usage = `robotelos-migrate applies the SQL migrations to PostgreSQL.
 
 Usage:
-  robotelos-migrate up [CHAIN] [--dry-run]
+  robotelos-migrate up [CHAIN] [--dry-run] [--lock-timeout DURATION]
   robotelos-migrate status [CHAIN] [-o text|json]
-  robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION
+  robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION [--lock-timeout DURATION]
   robotelos-migrate new (CHAIN | --dir DIR) NAME
   robotelos-migrate roles [--wait DURATION] --role LOGIN=GROUP ...
   robotelos-migrate --version
@@ -34,6 +34,10 @@ CHAIN is engine, control or data; all three are embedded in the binary, so the c
 directory. Without a CHAIN, up, status and repair use the engine chain and the control chain together (one
 database). The data chain shares version numbers with the control chain, so it has a database of its own.
 With no subcommand the command is "up".
+
+--lock-timeout (default 60s) bounds how long a migration statement waits for a lock another session holds; a longer
+wait fails with a lock timeout and the migration is not recorded. Waiting for the migration lock itself, behind
+another migrator, is bounded only by the 2 minute command timeout.
 
 roles waits until PostgreSQL accepts connections, then creates each LOGIN role (NOLOGIN groups come from the
 migrations) with LOGIN NOSUPERUSER NOBYPASSRLS and makes it a member of GROUP. A password is never read from
@@ -45,6 +49,11 @@ Environment:
   ROBOTELOS_MIGRATIONS_DIR   read the migrations from this directory or path list on disk instead of the embedded
                              chains (the Helm charts set it); not allowed together with a CHAIN
 `
+
+// lockTimeoutFlag registers --lock-timeout (the bound on every lock wait of the migration SQL) on a flag set.
+func lockTimeoutFlag(f *pflag.FlagSet) *time.Duration {
+	return f.Duration("lock-timeout", migrate.DefaultLockTimeout, "longest a migration statement waits for a lock held by another session; waiting for the migration lock itself is bounded by the 2 minute command timeout")
+}
 
 // migrationTimeout bounds one migrate command, as the earlier migrate command did.
 const migrationTimeout = 2 * time.Minute
@@ -112,7 +121,7 @@ func isVersion(s string) bool {
 }
 
 // open reads the chain and opens the database. The caller closes the store and calls cancel.
-func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrate.Migration, context.Context, context.CancelFunc, error) {
+func open(ctx context.Context, env Env, chain string) (*database, []migrate.Migration, context.Context, context.CancelFunc, error) {
 	migrations, err := resolveChain(env.FS, chain, env.Getenv(dirEnv))
 	if err != nil {
 		return nil, nil, ctx, func() {}, err
@@ -122,7 +131,7 @@ func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrat
 		return nil, nil, ctx, func() {}, errors.New("ROBOTELOS_DATABASE_URL is required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
-	store, err := postgres.Open(ctx, url)
+	store, err := openDatabase(ctx, url)
 	if err != nil {
 		cancel()
 		return nil, nil, ctx, func() {}, err
@@ -133,7 +142,11 @@ func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrat
 func runUp(ctx context.Context, args []string, env Env) error {
 	flags := newFlags("up")
 	dryRun := flags.Bool("dry-run", false, "run the pending migrations in a transaction and roll back, to check them against the database")
+	lockTimeout := lockTimeoutFlag(flags)
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := pglock.ValidateBound(*lockTimeout); err != nil {
 		return err
 	}
 	chain, rest := chainArg(flags.Args())
@@ -161,10 +174,10 @@ func runUp(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	if *dryRun {
-		return dryRunReport(ctx, store, before, pending, env.Stdout)
+		return dryRunReport(ctx, store, before, pending, env.Stdout, migrate.WithLockTimeout(*lockTimeout))
 	}
 	// Apply runs even with nothing pending: it is the step that refuses a file edited after it was applied.
-	if err := store.ApplyMigrations(ctx, migrations); err != nil {
+	if err := store.ApplyMigrations(ctx, migrations, migrate.WithLockTimeout(*lockTimeout)); err != nil {
 		return err
 	}
 	if len(pending) == 0 {
@@ -181,7 +194,7 @@ func runUp(ctx context.Context, args []string, env Env) error {
 
 // dryRunReport checks the pending migrations in one rolled-back transaction. It refuses when an applied
 // file changed, exactly as up does, because the check would be misleading otherwise.
-func dryRunReport(ctx context.Context, store *postgres.Store, before migrate.Report, pending []migrate.Migration, stdout io.Writer) error {
+func dryRunReport(ctx context.Context, store *database, before migrate.Report, pending []migrate.Migration, stdout io.Writer, opts ...migrate.Option) error {
 	for _, e := range before.Entries {
 		if e.State == migrate.StateChanged {
 			return fmt.Errorf("an applied migration was changed: %s; add a new migration instead", e.Name)
@@ -191,7 +204,7 @@ func dryRunReport(ctx context.Context, store *postgres.Store, before migrate.Rep
 		_, err := fmt.Fprintln(stdout, "no pending migrations; nothing to dry-run")
 		return err
 	}
-	if err := store.DryRunMigrations(ctx, pending); err != nil {
+	if err := store.DryRunMigrations(ctx, pending, opts...); err != nil {
 		return err
 	}
 	_, err := fmt.Fprintf(stdout, "dry run passed: %d pending migration(s) apply cleanly; nothing was changed\n", len(pending))
@@ -264,7 +277,11 @@ func runRepair(ctx context.Context, args []string, env Env) error {
 	flags := newFlags("repair")
 	status := flags.String("status", "", "applied (record a migration that the schema already has) or reverted (forget a record, so up applies it again)")
 	confirmed := flags.Bool("yes", false, "confirm: repair records or forgets a migration without running its SQL or checking the schema")
+	lockTimeout := lockTimeoutFlag(flags)
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := pglock.ValidateBound(*lockTimeout); err != nil {
 		return err
 	}
 	chain, rest := chainArg(flags.Args())
@@ -285,7 +302,7 @@ func runRepair(ctx context.Context, args []string, env Env) error {
 	}
 	defer cancel()
 	defer func() { _ = store.Close() }()
-	if err := store.Repair(ctx, migrations, version, repairStatus); err != nil {
+	if err := store.Repair(ctx, migrations, version, repairStatus, migrate.WithLockTimeout(*lockTimeout)); err != nil {
 		return err
 	}
 	if repairStatus == migrate.RepairApplied {

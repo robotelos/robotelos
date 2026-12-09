@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // AdvanceInput asks to move a canary on by one step now.
@@ -98,9 +99,10 @@ func advanceOne(ctx context.Context, pool *pgxpool.Pool, account, agent string, 
 		return false, fmt.Errorf("begin advance: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The target lock wait is bounded by the pool default (ROBOTELOS_DB_LOCK_TIMEOUT).
 	done, err := advanceTx(ctx, tx, systemActor(account), agent, env, advanceMode{now: now}, nil)
 	if err != nil {
-		return false, err
+		return false, pglock.Classify(err)
 	}
 	if !done {
 		return false, nil

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Service accesses platform-global voice reference data.
@@ -79,7 +80,7 @@ func (s *Service) SyncProvider(ctx context.Context, a Admin, p Provider) (SyncRe
 	}
 	if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('robotelos.voice-catalog.' || $1, 0))`, name); err != nil {
 		lockConn.Release()
-		return SyncResult{}, fmt.Errorf("lock provider sync: %w", err)
+		return SyncResult{}, fmt.Errorf("lock provider sync: %w", pglock.Classify(err))
 	}
 	defer func() {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), time.Second)

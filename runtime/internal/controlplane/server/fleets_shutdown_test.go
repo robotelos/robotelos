@@ -28,7 +28,7 @@ func (w *idleWatch) Watch(_ *fleetv1.WatchRequest, stream grpc.ServerStreamingSe
 }
 
 func TestShutdownIsBoundedWhileAFleetWatchStreamIsOpen(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

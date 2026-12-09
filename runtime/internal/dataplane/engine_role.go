@@ -18,6 +18,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/runtime/internal/capabilities"
@@ -124,6 +125,14 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	}
 	if cfg.AppDatabaseURL == "" {
 		problems = append(problems, envEngineAppDB+" is required (the robotelos_app role, for the report into the conversation)")
+	}
+	for _, u := range []*string{&cfg.DatabaseURL, &cfg.AppDatabaseURL} {
+		bounded, err := pgdsn.DSNFromEnv(getenv, *u)
+		if err != nil {
+			problems = append(problems, err.Error())
+			break
+		}
+		*u = bounded
 	}
 	if cfg.Owner == "" {
 		host, _ := os.Hostname()

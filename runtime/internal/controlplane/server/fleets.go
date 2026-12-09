@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/reconcile"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
@@ -37,6 +38,10 @@ func loadReconcilerConfig(getenv func(string) string) (reconcilerConfig, error) 
 	cfg := reconcilerConfig{databaseURL: value("ROBOTELOS_CONTROL_DATABASE_URL"), interval: 2 * time.Second}
 	if cfg.databaseURL == "" {
 		return reconcilerConfig{}, errors.New("ROBOTELOS_CONTROL_DATABASE_URL is required by the reconciler role (a login that is a member of robotelos_control)")
+	}
+	var err error
+	if cfg.databaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.databaseURL); err != nil {
+		return reconcilerConfig{}, err
 	}
 	if raw := value("ROBOTELOS_RECONCILE_INTERVAL"); raw != "" {
 		d, err := time.ParseDuration(raw)
@@ -93,6 +98,13 @@ func loadFleetsConfig(getenv func(string) string) (fleetsConfig, error) {
 	}
 	if len(missing) > 0 {
 		return fleetsConfig{}, fmt.Errorf("missing required fleets configuration: %s", strings.Join(missing, ", "))
+	}
+	var err error
+	if cfg.controlURL, err = pgdsn.DSNFromEnv(getenv, cfg.controlURL); err != nil {
+		return fleetsConfig{}, err
+	}
+	if cfg.fleetURL, err = pgdsn.DSNFromEnv(getenv, cfg.fleetURL); err != nil {
+		return fleetsConfig{}, err
 	}
 	if (cfg.certFile == "") != (cfg.keyFile == "") {
 		return fleetsConfig{}, errors.New("ROBOTELOS_FLEET_GRPC_TLS_CERT_FILE and ROBOTELOS_FLEET_GRPC_TLS_KEY_FILE must be set together")

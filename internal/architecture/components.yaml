@@ -117,8 +117,9 @@ components:
       - runtime/internal/migrate
       - runtime/internal/obs
       - runtime/internal/persistence
+      - runtime/internal/pglock
       - runtime/internal/platform
-    mayImport: [api, protocol]
+    mayImport: [api, internal, protocol]
   - name: rt-cli
     paths:
       - runtime/app/cli
@@ -206,3 +207,7 @@ exceptions:
     to: internal/version
     reason: runtime/cmd/migrate/main.go prints the build stamp for --version
     since: "2026-12-04"
+  - from: rt-tools
+    to: internal/pgdsn
+    reason: runtime/cmd/retention/main.go adds the process lock bound (ROBOTELOS_DB_LOCK_TIMEOUT) to its database URL
+    since: "2026-12-07"

@@ -32,6 +32,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
@@ -820,12 +821,27 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 
 // ExtendLease implements store.Store.
 func (s *Store) ExtendLease(ctx context.Context, conversationID, turnID, owner string, lease time.Duration) error {
-	res, err := s.workerDB.ExecContext(ctx, `
+	// A bounded lock wait: a row another session holds fails the extension at the bound
+	// (55P03, kind lock_timeout) instead of waiting; the lease is then not extended.
+	tx, err := s.workerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("extend lease: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if s.lockTimeout > 0 {
+		if err := pglock.SetLockTimeoutSQL(ctx, tx, s.lockTimeout); err != nil {
+			return fmt.Errorf("extend lease: %w", err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_agent_turns SET lease_until = now() + make_interval(secs => $4), updated_at = now()
 		WHERE conversation_id = $1 AND turn_id = $2 AND owner = $3 AND status = 'CLAIMED'`,
 		conversationID, turnID, owner, lease.Seconds())
 	if err != nil {
-		return fmt.Errorf("extend lease: %w", err)
+		return fmt.Errorf("extend lease: %w", pglock.Classify(err))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("extend lease: commit: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return store.ErrLeaseLost
