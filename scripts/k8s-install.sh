@@ -213,7 +213,7 @@ probe_models() {
   kubectl --context "${ctx_nonprod}" -n "${data_ns}" delete pod ollama-probe --ignore-not-found >/dev/null || return 1
   out="$(MSYS_NO_PATHCONV=1 kubectl --context "${ctx_nonprod}" -n "${data_ns}" run ollama-probe --rm -i --restart=Never --quiet \
     --pod-running-timeout=3m --overrides='{"spec":{"activeDeadlineSeconds":240,"automountServiceAccountToken":false}}' \
-    --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 10 -O - ${ollama_url}/api/tags")" || return 1
+    --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 10 -O - ${ollama_url}/api/tags")" || return 1
   grep -qF "\"name\":\"${engine_model}\"" <<<"${out}"
 }
 # The name of the engine's Deployment, empty where the engine is not installed.
@@ -468,11 +468,11 @@ verify)
   done
 
   say "network"
-  out="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" run net-probe --rm -i --restart=Never --quiet --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "pg_isready -h robotelos-postgres.${control_ns}.svc -p 5432 -t 3 || echo blocked" 2>&1 || true)"
+  out="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" run net-probe --rm -i --restart=Never --quiet --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "pg_isready -h robotelos-postgres.${control_ns}.svc -p 5432 -t 3 || echo blocked" 2>&1 || true)"
   case "${out}" in *"accepting connections"*) fail "a pod of ${data_ns} reaches the control plane's database";; esac
   pass "a pod in ${data_ns} cannot reach the database in ${control_ns}"
   gateway_probe() { # the app label of the probing pod, in the control plane namespace
-    kubectl --context "${ctx_nonprod}" -n "${control_ns}" run gw-probe --rm -i --restart=Never --quiet --labels="app=$1" --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 6 -O - http://robotelos-gateway.${data_ns}.svc:8787/healthz >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
+    kubectl --context "${ctx_nonprod}" -n "${control_ns}" run gw-probe --rm -i --restart=Never --quiet --labels="app=$1" --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 6 -O - http://robotelos-gateway.${data_ns}.svc:8787/healthz >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
   }
   case "$(gateway_probe robotelos-ui)" in reached) ;; *) fail "the UI cannot reach the gateway";; esac
   case "$(gateway_probe something-else)" in blocked) ;; *) fail "a pod that is not the UI reaches the gateway";; esac
@@ -507,7 +507,7 @@ verify)
   node_ip="$(kubectl --context "${ctx_nonprod}" get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
   [ -n "${grafana_ip}" ] && [ -n "${otlp_ip}" ] && [ -n "${node_ip}" ] || fail "Grafana's addresses are unknown"
   port_probe() { # namespace, address, port
-    kubectl --context "${ctx_nonprod}" -n "$1" run obs-probe --rm -i --restart=Never --quiet --labels="app=something-else" --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; nc -w 6 $2 $3 </dev/null >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
+    kubectl --context "${ctx_nonprod}" -n "$1" run obs-probe --rm -i --restart=Never --quiet --labels="app=something-else" --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; nc -w 6 $2 $3 </dev/null >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
   }
   for ns in "${control_ns}" "${data_ns}"; do
     case "$(port_probe "${ns}" "${grafana_ip}" 3000)" in blocked) ;; *) fail "a pod of ${ns} reaches Grafana through its service";; esac

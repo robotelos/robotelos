@@ -93,7 +93,7 @@ Substrate actor. Stop both WSL port-forward commands with Ctrl+C afterward.
 
 ## Integration tests with a real PostgreSQL
 
-The PostgreSQL tests (`-tags=integration`) use **Testcontainers**: they start a throwaway `postgres:17.6-alpine` container, so a container engine must be running.
+The PostgreSQL tests (`-tags=integration`) use **Testcontainers**: they start a throwaway `postgres:19.0-alpine` container, so a container engine must be running.
 
 ```sh
 make test-integration
@@ -105,9 +105,9 @@ make test-integration
 
 ## Recreate old development databases (clean migration baseline, 2026-12-02)
 
-The database migrations were rewritten once with the Robotelos names, and the run-time rename migrations were deleted (see `db/README.md`). An existing development database, Compose volume or kind cluster must be recreated. A database created before the migration comments were reworded is refused by the checksum; delete the `robotelos-postgres` volume and start again. A database that carries an older journal table is not refused: the runner builds the new objects next to the old ones, so the result is wrong without an error. Use `docker compose down -v` for the Compose stack, or delete and recreate the kind cluster. Export any local data you want to keep first; nothing migrates it.
+The database migrations were rewritten once with the Robotelos names, and the run-time rename migrations were deleted (see `db/README.md`). An existing development database, Compose volume or kind cluster must be recreated. A database created before the migration comments were reworded is refused by the checksum; delete the `robotelos-pgdata` volume and start again. A database that carries an older journal table is not refused: the runner builds the new objects next to the old ones, so the result is wrong without an error. Use `docker compose down -v` for the Compose stack, or delete and recreate the kind cluster. Export any local data you want to keep first; nothing migrates it.
 
-The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes. It does not attach volumes of earlier development setups automatically; those volumes remain on disk.
+The Compose stack uses the `robotelos-pgdata` and `robotelos-keycloak` volumes. It does not attach volumes of earlier development setups automatically; those volumes remain on disk. The PostgreSQL 17 stack used the `robotelos-postgres` volume, which PostgreSQL 19 cannot open: the new stack starts with an empty database, and `docker volume rm <project>_robotelos-postgres` removes the old one.
 
 ### Released agents in the kind install
 
@@ -118,7 +118,7 @@ The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes
 See also `db/README.md` for the migration rules and the roles.
 
 SQL-level guarantees (keys, uniqueness, column types, indexes, storage options, and later row level security) are tested with **pgTAP** in `db/tests/*.test.sql`.
-`make test-integration` runs them: the test builds a plain `postgres:17.6` image with the pgTAP package from `db/tests/Dockerfile.pgtap` (the first build takes about a
+`make test-integration` runs them: the test builds a plain `postgres:19.0` image with the pgTAP package from `db/tests/Dockerfile.pgtap` (the first build takes about a
 minute, Docker caches it afterwards), starts it with Testcontainers, applies every migration **twice** in a private schema (the DDL must be idempotent) and runs each file.
 There is no `pg_prove`: the Go test reads the TAP lines itself and fails when a file has no plan, ran no tests, or ran fewer tests than it planned. To use your own database,
 set `ROBOTELOS_TEST_PGTAP_DATABASE_URL` to one where `CREATE EXTENSION pgtap` works. Write a new test as `db/tests/<name>.test.sql` with `BEGIN; SELECT plan(n); ... SELECT * FROM finish(); ROLLBACK;`.
