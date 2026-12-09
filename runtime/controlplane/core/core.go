@@ -252,6 +252,14 @@ func retryable(err error) bool {
 	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
 }
 
+// IsForeignKeyViolation reports whether err is a PostgreSQL foreign key violation. PostgreSQL 19
+// reports a delete that an ON DELETE RESTRICT key refuses as restrict_violation (23001), where
+// earlier versions reported foreign_key_violation (23503); both mean "still referenced".
+func IsForeignKeyViolation(err error) bool {
+	code := PgCode(err)
+	return code == "23503" || code == "23001"
+}
+
 // PgCode returns the SQLSTATE of a PostgreSQL error, or "".
 func PgCode(err error) string {
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {

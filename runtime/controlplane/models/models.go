@@ -459,7 +459,7 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, modelID string, 
 			return fmt.Errorf("mark the model as being deleted: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM ai_model_versions WHERE ai_model_id = $1`, modelID); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrFailedPrecondition, "an agent release uses this model: archive it instead of deleting it")
 			}
 			return fmt.Errorf("delete model versions: %w", err)
