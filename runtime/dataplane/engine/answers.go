@@ -26,7 +26,7 @@ import (
 // records it as a command and checks it as far as it can; the engine, which owns the progress, checks it again, fills the step in a
 // new plan revision, and resolves the obligation, in one decision.
 
-// ErrNothingToAnswer is returned when the obligation named does not exist in the conversation.
+// ErrNothingToAnswer is returned when the obligation named does not exist in the conversation, or its run is not RUNNING.
 var ErrNothingToAnswer = errors.New("engine: there is no such question to answer")
 
 // ObligationAnswerRequest is the person's answer, as the application hands it over. TriggerEventID is the message that said it
@@ -55,8 +55,9 @@ type ObligationAnswerReceipt struct {
 	WillRefuse bool
 }
 
-// OpenObligations lists the obligations of the conversation's steps that are open and have not lapsed. It connects as the
-// application role, bound to the account by row level security.
+// OpenObligations lists the obligations of the conversation's steps that are open and have not lapsed, of runs that are RUNNING: the
+// engine claims no other run, so an answer to the question of a paused run would never be applied. It connects as the application role,
+// bound to the account by row level security.
 func OpenObligations(ctx context.Context, db *sql.DB, account, conversation string) ([]Obligation, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -67,10 +68,11 @@ func OpenObligations(ctx context.Context, db *sql.DB, account, conversation stri
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT wait_id, task_key, version, payload::text, array_to_string(responders, ','), expires_at, status
-		  FROM robotelos_engine_waits
-		 WHERE conversation_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND expires_at > now()
-		 ORDER BY created_at, wait_id`, conversation)
+		SELECT w.wait_id, w.task_key, w.version, w.payload::text, array_to_string(w.responders, ','), w.expires_at, w.status
+		  FROM robotelos_engine_waits w
+		  JOIN robotelos_engine_runs r ON r.run_id = w.run_id AND r.status = 'RUNNING'
+		 WHERE w.conversation_id = $1 AND w.kind = 'INPUT' AND w.task_key <> '' AND w.status = 'OPEN' AND w.expires_at > now()
+		 ORDER BY w.created_at, w.wait_id`, conversation)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the open obligations of %s: %w", conversation, err)
 	}
@@ -205,6 +207,22 @@ func findObligation(ctx context.Context, tx *sql.Tx, conversation, id string) (o
 	return o, runID, nil
 }
 
+// answerableRun returns ErrNothingToAnswer when the run is not RUNNING: the engine claims no other run, so an answer to its question would
+// never be applied. It is a plain read; the application role may not lock a run.
+func answerableRun(ctx context.Context, tx *sql.Tx, runID string) error {
+	var status RunStatus
+	err := tx.QueryRowContext(ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = $1`, runID).Scan(&status)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNothingToAnswer
+	case err != nil:
+		return fmt.Errorf("engine: read the status of the run %s: %w", runID, err)
+	case status != runRunning:
+		return ErrNothingToAnswer
+	}
+	return nil
+}
+
 // redelivered is what is said of a message whose command exists already.
 func redelivered(ctx context.Context, tx *sql.Tx, conversation, id string) (rec ObligationAnswerReceipt, found bool, err error) {
 	rec.CommandID = id
@@ -271,6 +289,10 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 	at := now().UTC()
 	answer := ObligationAnswer{CommandID: id, ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values}
 	if err := o.Accept(answer, time.Now()); err != nil {
+		return ObligationAnswerReceipt{}, err
+	}
+	// After Accept, so that a question that was closed or lapsed is still refused as such.
+	if err := answerableRun(ctx, tx, runID); err != nil {
 		return ObligationAnswerReceipt{}, err
 	}
 	for name := range r.Changes {
