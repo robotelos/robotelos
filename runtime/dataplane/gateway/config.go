@@ -85,6 +85,9 @@ type Config struct {
 	Models models.Config
 
 	MaxConns int // application pool size
+	// ProcessQueueBytes bounds estimated live-feed queue bytes across one gateway process.
+	// Zero selects the RoboCoP server default; negative disables the aggregate bound.
+	ProcessQueueBytes int
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
@@ -142,7 +145,7 @@ const (
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	return serviceconfig.Load("ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
+	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig, "ROBOCOP_GATEWAY_")
 }
 
 // loadConfig parses and validates the effective gateway and model settings.
@@ -275,6 +278,15 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
 	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
+	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
+		if strings.EqualFold(v, "off") {
+			cfg.ProcessQueueBytes = -1
+		} else if n, err := strconv.Atoi(v); err != nil || n < 0 {
+			problems = append(problems, "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
+		} else {
+			cfg.ProcessQueueBytes = n
+		}
+	}
 	cfg.CommandRate = rate("ROBOTELOS_GATEWAY_COMMAND_RATE")
 	cfg.CommandBurst = burst("ROBOTELOS_GATEWAY_COMMAND_BURST")
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_AUTHORING_CAPABILITY")); v != "" {

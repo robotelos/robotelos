@@ -118,7 +118,8 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
-		Agents: specs, Resolve: resolve,
+		ProcessQueueBytes: cfg.ProcessQueueBytes,
+		Agents:            specs, Resolve: resolve,
 	})
 	if err != nil {
 		_ = g.bus.Close()
