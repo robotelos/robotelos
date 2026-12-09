@@ -5,9 +5,11 @@
 # variables below from scripts/buildversion: VERSION, COMMIT, TREE_STATE, DATE and IMAGE_TAG_1 to IMAGE_TAG_4
 # (the four image tags, empty when unused; GoReleaser drops a tag that renders empty).
 # A snapshot (--snapshot) builds local images and pushes nothing; a release is a draft.
-# OPEN (plan R5): a run without --snapshot pushes every image with ALL four tags of IMAGE_TAG_1 to IMAGE_TAG_4,
-# including X.Y and `latest`. That conflicts with ADR 0037 decision 19 (`latest` moves only after the smoke test).
-# R5 must withhold X.Y and `latest` from the push run (version tag only) and move them after the smoke test.
+# A release run exports only the exact version (scripts/release-env.sh release: IMAGE_TAG_1 = version, IMAGE_TAG_2 to
+# IMAGE_TAG_4 empty, no sha tag). X.Y and `latest` are moved only by scripts/release-promote.sh after the smoke test, for a
+# stable version only (ADR 0037, decision 19). internal/architecture/release_goreleaser_tags_test.go guards the tag shape.
+# That GoReleaser drops an empty tag is proven for snapshot runs (plan R8.5, CI job release-build) and is UNVERIFIED for a
+# push run until release.yml (plan R5.14) has run once.
 version: 2
 
 project_name: robotelos
