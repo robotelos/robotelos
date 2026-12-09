@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert';
 import { PageBody, PageHeader } from '~/components/app/page';
 import { toast } from 'sonner';
 
+import { SecretVersions } from '~/components/secrets/secret-versions';
 import { PageBackButton } from '~/components/page-back-button';
 import { PageBreadcrumbItems } from '~/components/page-breadcrumb-items';
 import pathsConfig from '~/config/paths.config';
@@ -31,6 +32,8 @@ export function EditModelPageClient(props: {
   /** The model's key expires within 30 days or has expired (#1638). */
   /** It takes an API key and has none, e.g. revoked on the Secrets page (#1640). */
   needsCredential: boolean;
+  /** The id segment of the credential reference; without one the credential versions are not shown. */
+  secretId?: string;
   title: string;
   description: string;
   homeLabel: string;
@@ -142,6 +145,7 @@ export function EditModelPageClient(props: {
             onSubmit={(data) => handleSubmit(data)}
             isSubmitting={isSubmitting}
           />
+          {props.secretId ? <SecretVersions accountId={account} secrets={[{ id: props.secretId }]} /> : null}
         </div>
       </PageBody>
     </>
