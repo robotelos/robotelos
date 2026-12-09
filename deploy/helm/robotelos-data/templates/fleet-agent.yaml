@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 {{- if not .Values.controlPlane.address }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- if and .Values.releaseStore.revoker (not .Values.releaseStore.dev) }}{{ fail "releaseStore.revoker needs releaseStore.dev: the revocations are written into the development data database" }}{{ end }}
 {{- if .Values.releaseStore.dev }}
 apiVersion: v1
 kind: ConfigMap
@@ -17,6 +18,15 @@ data:
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_release_writer_login') \gexec
     ALTER ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'writer_password';
     GRANT robotelos_release_writer TO robotelos_release_writer_login;
+  {{- if .Values.releaseStore.revoker }}
+  # The fleet agent's second login: it may only do what robotelos_secret_revoker may (INSERT into
+  # fleet_secret_revocations, bound by row level security), and nothing the release writer may.
+  revoker-login.sql: |
+    SELECT 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker') \gexec
+    ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'revoker_password';
+    GRANT robotelos_secret_revoker TO robotelos_fleet_revoker;
+  {{- end }}
 ---
 {{- end }}
 apiVersion: apps/v1
@@ -65,12 +75,20 @@ spec:
         - name: writer-login
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if .Values.releaseStore.revoker }}
+          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql']
+          {{- else }}
           command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql']
+          {{- end }}
           env:
             - name: OWNER_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
             - name: WRITER_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: writer-password}}
+            {{- if .Values.releaseStore.revoker }}
+            - name: REVOKER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: revoker-password}}
+            {{- end }}
           volumeMounts:
             - {name: release-db-sql, mountPath: /sql, readOnly: true}
       {{- end }}
@@ -86,6 +104,9 @@ spec:
             - {name: ROBOTELOS_FLEET_CACHE_DIR, value: /var/lib/robotelos/cache}
             {{- if .Values.releaseStore.dev }}
             - {name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE, value: /etc/robotelos/release-db/writer-url}
+            {{- if .Values.releaseStore.revoker }}
+            - {name: ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE, value: /etc/robotelos/release-db/revoker-url}
+            {{- end }}
             {{- else }}
             - {name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases}
             {{- end }}
@@ -134,8 +155,12 @@ spec:
         - {name: state, emptyDir: {}}
         {{- if .Values.releaseStore.dev }}
         - {name: release-db-sql, configMap: {name: robotelos-release-db-sql}}
-        # Only the writer's URL: the agent never sees the owner's.
+        # Only the writer's URL, and the revoker's when it is on: the agent never sees the owner's.
+        {{- if .Values.releaseStore.revoker }}
+        - {name: release-db, secret: {secretName: {{ .Values.releaseStore.databaseSecret }}, items: [{key: writer-url, path: writer-url}, {key: revoker-url, path: revoker-url}]}}
+        {{- else }}
         - {name: release-db, secret: {secretName: {{ .Values.releaseStore.databaseSecret }}, items: [{key: writer-url, path: writer-url}]}}
+        {{- end }}
         {{- end }}
         {{- if .Values.profiling.enabled }}
         - {name: alloy-config, configMap: {name: robotelos-fleet-agent-alloy}}
