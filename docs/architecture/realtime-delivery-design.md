@@ -773,3 +773,4 @@ the projection and does not restore access to the prior receipt. A deterministic
 reproduces receipt retrieval and retry after removal, and verifies self-leave
 recovery before re-invitation and denial afterward. This slice does not define
 the remaining live-frame revocation propagation boundary.
+
