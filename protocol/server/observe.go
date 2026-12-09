@@ -164,3 +164,22 @@ func runIDOf(bag string) (string, bool) {
 	}
 	return m.Value(), true
 }
+
+// runIDKey is the private context key that carries the validated load run id from the request to
+// the places that queue a turn. It is not OpenTelemetry baggage: the global propagator includes
+// baggage, and the id would travel into outbound calls.
+type runIDKey struct{}
+
+// withRunID returns ctx carrying id, or ctx itself when id is not a valid run id.
+func withRunID(ctx context.Context, id string) context.Context {
+	if !protocol.ValidRunID(id) {
+		return ctx
+	}
+	return context.WithValue(ctx, runIDKey{}, id)
+}
+
+// runIDFrom returns the run id withRunID stored in ctx, or "".
+func runIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(runIDKey{}).(string)
+	return id
+}

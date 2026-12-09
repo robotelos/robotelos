@@ -109,36 +109,17 @@ func (s *Server) releaseFeed(f *feed) {
 	})
 }
 
-// liveMembership answers whether a participant of a conversation is a member as the feed knows it. It
-// reports false for ok when this process keeps no feed for the conversation.
-func (s *Server) liveMembership(convID string) (isMember func(participantID string) bool, ok bool) {
-	s.feedMu.Lock()
-	f := s.feeds[convID]
-	s.feedMu.Unlock()
-	if f == nil || f.isStopped() {
-		return nil, false
-	}
-	select {
-	case <-f.ready:
-	default:
-		return nil, false // still starting: ask the store
-	}
-	if f.err != nil {
-		return nil, false
-	}
-	return f.isMember, true
-}
-
-func (f *feed) isMember(id string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.members[id]
-}
-
 func (f *feed) isStopped() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stopped
+}
+
+// isMember reports the membership projection at the feed's current position.
+func (f *feed) isMember(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.members[id]
 }
 
 // run reads the starting position, then follows the journal until it is stopped.
@@ -226,23 +207,32 @@ func (f *feed) finish() {
 	f.s.feedMu.Unlock()
 }
 
-// distribute applies a batch and offers it to every live subscription. Membership is as of the end
-// of the batch: a subscription whose participant is no longer a member gets none of it.
+// distribute applies a batch and offers it to live subscriptions. A removal
+// ends the old subscription even if the participant rejoins in the same batch.
 func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	var removals map[string]uint64
 	for _, st := range batch {
 		if st.Event.Type != protocol.TypeParticipant || st.Event.StateKey == nil {
 			continue
 		}
 		var pc protocol.ParticipantContent
 		if json.Unmarshal(st.Event.Content, &pc) == nil { // the store's projection ignores the same
-			f.members[*st.Event.StateKey] = pc.Membership == "join"
+			id := *st.Event.StateKey
+			f.members[id] = pc.Membership == "join"
+			if pc.Membership == "leave" {
+				if removals == nil {
+					removals = make(map[string]uint64)
+				}
+				removals[id] = st.Seq
+			}
 		}
 	}
 	f.pos, f.atHead = batch[len(batch)-1].Seq, reachedHead
 	for sub := range f.live {
-		if !f.members[sub.participant] {
+		removedAt := removals[sub.participant]
+		if !f.members[sub.participant] || (removedAt != 0 && sub.hasUnseenRemoval(removedAt)) {
 			delete(f.live, sub)
 			sub.remove()
 			continue
@@ -264,6 +254,10 @@ func (f *feed) tryJoin(sub *subscription, sent uint64) bool {
 		return false
 	}
 	sub.mu.Lock()
+	if sub.removed {
+		sub.mu.Unlock()
+		return false
+	}
 	sub.live, sub.qtail, sub.queue, sub.queueBytes, sub.atHead = true, sent, nil, 0, f.atHead
 	sub.mu.Unlock()
 	f.live[sub] = struct{}{}

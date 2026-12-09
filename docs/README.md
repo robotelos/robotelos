@@ -46,7 +46,8 @@ One authority per concept. Other documents link to the authority and do not rest
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
 | Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
 | Secrets for cloud and edge (envelope store in the fleet, key providers, intake grants, rollout of credentials) | [architecture/design-secrets.md](architecture/design-secrets.md) (draft for the owner's decision; slice 1 is the envelope store in `runtime/internal/fleetsecrets`) | Migration: `db/data/migrations/20261204100000_fleet_secret_versions.sql` |
-| Conversation protocol (MCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
+| Conversation protocol (RoboCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
+| RoboCoP naming migration | [architecture/robocop-naming-migration.md](architecture/robocop-naming-migration.md) | UI route and configuration upgrade steps; wire contract unchanged |
 | Conversation model: listener, workers, narrator | [architecture/conversation-model.md](architecture/conversation-model.md) | |
 | Observability: instruments, attributes, traces | [architecture/observability.md](architecture/observability.md) | [ADR 0006](adr/0006-opentelemetry-api-in-core-packages.md) |
 | Measurement, benchmarks, small-model protocol | [architecture/measurement-design.md](architecture/measurement-design.md) | [ADR 0028](adr/0028-measurement-and-the-small-model-benchmark-protocol.md). How to run the delivery benchmarks: [architecture/benchmarks.md](architecture/benchmarks.md) |
@@ -122,6 +123,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0038](adr/0038-voice-heard-state-and-turn-detection.md) | Voice barge-in: marker of what was heard (V3b: event `robotelos.heard`, command `mark_heard`, bind rule; accepted by the owner 2026-12-06 and 2026-12-07) and turn detection (V3c, Proposed) | V3b Accepted, V3c Proposed | no |
 | [0039](adr/0039-web-console-distribution.md) | Web console distribution: keep the Next.js server, no static export, Go-served SPA only on stated triggers (issue #174) | Proposed | no |
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
+| [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
+| [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -153,6 +156,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) | TARGET | Specification of the Robotelos Conversation Protocol v1 |
 | [protocol-slices.md](architecture/protocol-slices.md) | IMPLEMENTED | Which protocol slices are built, and the backlog |
+| [robocop-naming-migration.md](architecture/robocop-naming-migration.md) | IMPLEMENTED | RoboCoP name migration, renamed configuration and upgrade steps |
+| [a2a-migration-plan.md](architecture/a2a-migration-plan.md) | TARGET | Plan to bring A2A from the earlier SaaS product into Robotelos (slice 10) |
 | [protocol-slice-multimodal.md](architecture/protocol-slice-multimodal.md) | TARGET | Ephemeral progress, presence and option obligations (P1 to P4 built) |
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
@@ -167,6 +172,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) | PLAN | Canary and blue/green releases; slices 1 to 5b built |
 | [release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) | PLAN | Releases, snapshots and local installation: slices R1 to R8 with tasks; R1 to R3 done, R4 to R8 not started |
 | [multi-surface-operations.md](architecture/multi-surface-operations.md) | TARGET | One Control API for the web application, the CLI and the MCP server |
+| [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175) |
 | [typescript-control-api-sdk.md](architecture/typescript-control-api-sdk.md) | PLAN | TypeScript client of the Control API (`sdk/control-api-ts`); steps 2 to 4 built, the web app does not use it yet |
 | [stress-test-plan.md](architecture/stress-test-plan.md) | PROPOSED | Fuzz, race, load, soak and data-integrity checks for the Control API and the Conversation API |
 | [models-slice.md](architecture/models-slice.md) | IMPLEMENTED | Models resource |
@@ -203,6 +209,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
+| [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
 
@@ -214,6 +221,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [test-pyramid.md](architecture/test-pyramid.md) | TARGET | Three test layers and one end-to-end suite |
 | [fault-injection-strategy.md](architecture/fault-injection-strategy.md) | TARGET | Fault tiers and phases; phase 0 built |
 | [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; Dependency Review, OSV-Scanner and DCO gate PRs; CodeQL merge protection is a repository ruleset |
+| [security-assessment.md](architecture/security-assessment.md) | PROPOSED | Whole-system security assessment and threat model: assets, trust boundaries, ranked threats, gaps |
 | [control-plane-test-coverage.md](architecture/control-plane-test-coverage.md) | HISTORICAL (record) | Coverage measurement of 2026-11-19 |
 | [feature-candidates.md](architecture/feature-candidates.md) | HISTORICAL (record) | Features considered from Centrifuge, Centrifugo and Watermill |
 | [authorization/README.md](architecture/authorization/README.md) | PROPOSED | Authorization: analysis, domain model, enforcement points, threat model, plan and test scenarios |

@@ -16,7 +16,7 @@ The decisions, the version formats and the artifact list are in ADR 0037 and are
 | R4 | Charts on per-binary images with tags from `appVersion`; chart packaging dry run | M | R3; ADR decisions 16 to 18 (agreed 2026-12-03) | not started |
 | R5 | `snapshot.yml`, `release.yml`, UI image, chart push, signing, provenance, retention; tags `v0.1.0-rc.1`, `v0.1.0` | L | R3, R4, spikes R8.2, R8.3, R8.6, R8.7 | not started |
 | R6 | Quickstart (three paths) and a smoke test that fails the workflow | M | R5.1 to R5.6 | not started |
-| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | not started |
+| R7a | The CLI links no server code; `dev up` starts the server binaries | L | R1, R3; design check | in progress: PR1 (#143) and PR2 (#185) merged, PR3 moves `db rotate-epoch` into `robotelos-control-plane`; the `test` command keeps its engine link for `v0.1.0` |
 | R7b | Local installation with several fleets, no Kubernetes | L | R7a; design check | not started |
 | R8 | Verification spikes for what the research left open | S each | see the table in R8 | not started |
 
@@ -51,7 +51,7 @@ Every slice is done when all of these hold. They restate `AGENTS.md`; where they
 - [x] R1.2 Stamp test (`internal/version/stamp_test.go`): build the six real `cmd/*` binaries with `-buildvcs=false -ldflags -X ...` into a temporary directory, run each with `--version` in a minimal environment and compare the line; for the CLI also `version -o json`. A `main` in a temporary directory cannot import internal packages, so real binaries are built. Skipped with `-short`. It also tests R1.4.
 - [x] R1.3 Architecture test in `internal/architecture`: `internal/version` imports the standard library only.
 - [x] R1.4 Call `version.HandleFlag` first in the six `cmd/*/main.go`. The compatibility entry points under `runtime/cmd` and `operator/cmd` stay as they are. `runtime/cmd/migrate` gets no `--version` in R1 (deferred).
-- [x] R1.5 Replace the five private version functions (`runtime/app/controlplane`, `runtime/dataplane/app`, `runtime/app/cli`, `operator/app/fleetagent`, and `toolVersion()` in `runtime/internal/evalkit/trials`) with `version.Get().Version`. All five servers (control plane, data plane, fleet agent, operator, MCP server) log one line at start with `version` and `commit`; the operator logs it before it looks for a Kubernetes configuration. A test per application checks the line.
+- [x] R1.5 Replace the five private version functions (`runtime/controlplane/app`, `runtime/dataplane/app`, `runtime/app/cli`, `operator/app/fleetagent`, and `toolVersion()` in `runtime/internal/evalkit/trials`) with `version.Get().Version`. All five servers (control plane, data plane, fleet agent, operator, MCP server) log one line at start with `version` and `commit`; the operator logs it before it looks for a Kubernetes configuration. A test per application checks the line.
 - [x] R1.6 `robotelos version [-o text|json]` in `runtime/app/cli`, with the existing `outputFlag` and `validateOutput`. Tests for both formats and for an unknown format. Update `runtime/app/cli/README.md`.
 - [x] R1.7 The MCP server reports the build version in `serverInfo` of `initialize` instead of the literal `"v1"` (`runtime/internal/mcpapi/mcpapi.go`). Check first whether a client or a test depends on `"v1"`. No client or test depended on `"v1"`.
 - [x] R1.8 Coverage of `internal/version`: 100% (reported at the R1 close-out); the full coverage run passed at 91.4% (floor 75%).
@@ -235,12 +235,12 @@ Two parts. Both start with a design check agreed with the owner before code; nei
 
 | Piece | Where | Note |
 |---|---|---|
-| Control plane as one binary with the roles `accounts`, `executions`, `reconciler`, `fleets` | `runtime/internal/controlplane/server/roles.go` | The `accounts` role requires an OIDC issuer, client and secret (`server/accounts.go`): an identity provider is needed locally. |
+| Control plane as one binary with the roles `accounts`, `executions`, `reconciler`, `fleets` | `runtime/controlplane/internal/server/roles.go` | The `accounts` role requires an OIDC issuer, client and secret (`server/accounts.go`): an identity provider is needed locally. |
 | Fleet coordinator without TLS on a loopback address | `server/fleets.go`, `loadFleetsConfig` | TLS is required for any other address. |
 | Fleet agent dials out, never listens | `operator/app/fleetagent` | `ROBOTELOS_FLEET_INSECURE=true` is accepted for a loopback coordinator only. |
 | Fleet agent without Kubernetes | `ROBOTELOS_FLEET_PROJECT_POOLS=false` (`operator/app/fleetagent/config.go`) | Release activation and observation stay (ADR 0034). |
 | Configuration file per process | `ROBOTELOS_FLEET_CONFIG_FILE`, `..._CONTROLPLANE_CONFIG_FILE`, `..._GATEWAY_CONFIG_FILE`, `..._ENGINE_CONFIG_FILE` (`internal/serviceconfig`; `monorepo-migration.md`) | A flat YAML file with the names of the environment variables; the environment wins. |
-| Fleet enrollment | `robotelos fleet create <name> --class nonprod\|prod` prints the credential once; the control plane stores only its SHA-256 (`runtime/internal/controlplane/fleets/fleets.go`, `newToken`, `CreateFleet`) | Needs a platform administrator (`ROBOTELOS_PLATFORM_ADMINS`). |
+| Fleet enrollment | `robotelos fleet create <name> --class nonprod\|prod` prints the credential once; the control plane stores only its SHA-256 (`runtime/controlplane/fleets/fleets.go`, `newToken`, `CreateFleet`) | Needs a platform administrator (`ROBOTELOS_PLATFORM_ADMINS`). |
 | Fleet credential read from a file | `ROBOTELOS_FLEET_CREDENTIAL_FILE` | |
 | Releases into a directory or into a data database | `ROBOTELOS_FLEET_RELEASE_DIR` or `ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE` | A directory cannot serve a canary candidate (`deploy/helm/README.md`). |
 | Separate schemas | `db/control/migrations`, `db/data/migrations` (applied alone), `db/migrations` | One PostgreSQL server with one database per plane and fleet is enough for development. |
@@ -257,9 +257,11 @@ Known limit that this slice does not remove: the gateway does not read releases 
 
 **Why.** Owner decision 9. Today the gateway runs inside the CLI process.
 
+**Status.** PR1 (#143) and PR2 (#185) are merged. PR3 moves `db rotate-epoch` into `robotelos-control-plane rotate-epoch --yes`, so the CLI links no control plane code. The `test` command still links the engine (11 `runtime/dataplane/*` packages) for `v0.1.0`, by decision; the architecture test lists them. R7.1 item: `db rotate-epoch` is decided, `db migrate` is `robotelos-migrate`.
+
 **Size** L. **Depends on** R1 (version comparison), R3 (the server archive exists). **Test-first:** R7.2, R7.4.
 
-- [ ] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`).
+- [ ] R7.1 Design check with the owner: where the process supervision lives, how the devtools build (`-tags devtools`, which `internal/architecture/release_test.go` requires to link the sandbox and the control agents into `cmd/robotelos`) is kept, and open question 3 (`db migrate`, `db rotate-epoch`; answered, see the open questions).
 - [ ] R7.2 Architecture test, first and failing: the release build of `cmd/robotelos` links none of `runtime/dataplane/gateway`, `dataplane`, `engine`, `controlplane/...`, `devstack`.
 - [ ] R7.3 `dev up` finds `robotelos-data-plane` (and `robotelos-migrate` if migrations leave the CLI) next to its own executable, then on `PATH`; a missing binary gives the download address of the matching server archive.
 - [ ] R7.4 Version check: `dev up` runs `<binary> --version` and refuses a different major or minor version. Test with a fake binary.
@@ -286,7 +288,7 @@ Missing today, each a task after the design check:
 - [ ] R7.10 Start the control plane (`accounts,reconciler,fleets`; coordinator and Control API on loopback) from a generated configuration file, with a first platform administrator.
 - [ ] R7.11 Per fleet: create it through the Control API (the existing `Fleets/CreateFleet`), write the credential to the fleet's file with owner-only permissions, grant the fleet to the development account, start `robotelos-fleet-agent` with `ROBOTELOS_FLEET_PROJECT_POOLS=false`, a loopback coordinator address and that fleet's data database, and start `robotelos-data-plane` for the fleet on its own ports.
 - [ ] R7.12 `dev status`, `dev down` and `dev doctor` know the control plane and every fleet. `dev down` does not delete credentials unless asked.
-- [ ] R7.13 Acceptance test (integration tag): two fleets join, `robotelos fleet list` shows both connected, a rollout to `dev` is reported by the nonprod fleet only. It reuses the checks of `runtime/internal/controlplane/e2e` where they fit.
+- [ ] R7.13 Acceptance test (integration tag): two fleets join, `robotelos fleet list` shows both connected, a rollout to `dev` is reported by the nonprod fleet only. It reuses the checks of `runtime/controlplane/internal/e2e` where they fit.
 - [ ] R7.14 Document the manual form of the same thing: start `robotelos-control-plane`, then `robotelos-fleet-agent` with a configuration file that names the control plane address and the credential file. This is the owner's "join" without the CLI.
 
 Parity, to be filled in at the design check. `dev` commands act on the local machine and are CLI only, as today. Anything that becomes a Control API capability gets all three surfaces.
@@ -335,7 +337,7 @@ Each spike is a throwaway branch and at most half a day. The result is written i
 
 1. **Does the CLI split (R7a) have to land before `v0.1.0`?** Recommendation: before `v0.1.0`, not before `v0.1.0-rc.1`. Otherwise the first public CLI links the gateway, against owner decision 9.
 2. **Is "the same server binary" for control plane and fleets meant literally?** On `main` they are three binaries (ADR 0011, ADR 0033). Recommendation: keep them; the CLI starts the right ones and the server archive ships them together.
-3. **Do `robotelos db migrate` and `robotelos db rotate-epoch` stay in the CLI?** They link the PostgreSQL driver and the embedded migrations, not a server. Recommendation: keep them for `v0.1.0`.
+3. **Do `robotelos db migrate` and `robotelos db rotate-epoch` stay in the CLI?** Answered. `db migrate` is `robotelos-migrate`. `db rotate-epoch` is now `robotelos-control-plane rotate-epoch --yes` (R7a PR3, variable `ROBOTELOS_CONTROL_DATABASE_URL`), because it needs the control plane code. The CLI `test` command keeps its link to 11 `runtime/dataplane/*` packages (the engine) for `v0.1.0` by decision; `internal/architecture/cli_server_link_test.go` lists them, and they leave later in their own released binary.
 4. **Are the harness image and the voice gateway part of `v0.1.0`?** Recommendation: no (ADR decision 15).
 5. **Is a snapshot on every push to `main` wanted in addition to the nightly?** Recommendation: both; drop the per-push run if the CI minutes are a problem.
 6. **May the Windows and macOS server binaries be published as archives?** R7 needs them; they are built today but only the Linux ones are tested in CI. Recommendation: publish them, labelled "for local development".

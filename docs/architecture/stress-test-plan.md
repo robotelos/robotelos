@@ -91,7 +91,7 @@ workflow later. A runner is nothing more than these commands pointed at a target
 
 1. `FUZZTIME` is set twice in the `Makefile` with `?=` (line 119: `10s`, line 207: `20s`). The first assignment wins, so `make fuzz`
    runs 10 seconds per target although its comment says about 20.
-2. No `http.MaxBytesReader` was found on the REST path of the Control API (`cp/apiserver/gateway.go`, `runtime/internal/web/auth/controlapi.go`,
+2. No `http.MaxBytesReader` was found on the REST path of the Control API (`cp/apiserver/gateway.go`, `runtime/controlplane/internal/web/auth/controlapi.go`,
    `cp/server/accounts.go`, with `cp/` for `runtime/internal/controlplane/`); only `secretintake` limits a body. A large body is probably read whole before any limit applies.
 3. The package `controlplane/deploy` holds six concurrency tests and is not in `make test-race-control`, so its races never run
    under the race detector.
@@ -105,7 +105,7 @@ result can be compared from one commit to the next.
 
 - The Control API: 19 services and 126 RPCs in `api/proto/robotelos/controlplane/v1`, each with an HTTP binding, reached over gRPC
   and over the REST gateway (grpc-gateway).
-- The Conversation API of the data plane (MCoP): the message layer in `protocol/`, its bindings (WebSocket, HTTP and SSE, gRPC,
+- The Conversation API of the data plane (RoboCoP): the message layer in `protocol/`, its bindings (WebSocket, HTTP and SSE, gRPC,
   the lane for data channels), the gateway role in `runtime/dataplane/gateway` on PostgreSQL, and the engine role behind it.
 - What lies between the planes as far as a stress run touches it: fleet sync, the release store, the outbox and the reconciler.
 - The oracle, the run record, and how a run is looked at.
@@ -158,7 +158,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
 | Where | Targets | Runs in |
 |---|---|---|
 | `cp/agents` 5, `cp/mcpservers` 4, `cp/models` 3, `cp/releases` 3, `cp/prompts` 2, `cp/secretstore` 2, `cp/skills` 1, `cp/promptpatch` 1, `cp/skillpatch` 1, `cp/core/page` 1 | 23 | `make test-fuzz-control` (`Makefile:117-133`) |
-| `runtime/internal/entityname` 1, `runtime/internal/promptcontract` 1 | 2 | `make test-fuzz-control` |
+| `runtime/controlplane/internal/entityname` 1, `runtime/controlplane/internal/promptcontract` 1 | 2 | `make test-fuzz-control` |
 | `protocol` 1, `protocol/server` 1, `protocol/client` 1, `protocol/e2e` 1 | 4 | `make fuzz` (`Makefile:205-213`) |
 | `cp/selector` `FuzzSelectorSQLMatchesItsArguments` (no build tag, no database) | 1 | no fuzz target |
 | `cp/e2e/perf_test.go` `FuzzAgentNameRuleMatchesTheDatabase` (tag `integration`, PostgreSQL) | 1 | no fuzz target |
@@ -690,7 +690,7 @@ here.
 - **Correlation.** The run id is in the account names, in the W3C baggage of every call (member `robotelos.load.run.id`, not the `traceparent`; the client sends it from the context,
   `protocol/client/trace.go`, and the server puts it on the request span as the attribute `robotelos.load.run.id`; the load tool sets it
   per case in `measure`), and in the user agent of REST calls. The
-  record holds start and end in UTC and the trace ids of the slowest calls.
+  record holds start and end in UTC and the trace ids of the slowest calls. The `robotelos.turn` span of the turns it queues carries it too (issue #126), so a trace search by run id finds both.
 - **Metrics.** Started: scrape before and after, and profiles, as `robotelos-load` does today. Remote: the environment's own
   telemetry backend, queried for the run's window and the service's resource attributes (`service.name`,
   `OTEL_RESOURCE_ATTRIBUTES`); a scrape only where the runner can reach an endpoint; never a profile.
@@ -1065,7 +1065,7 @@ Outside the slices:
   check) and see the target fail.
 - **Accepted when.** Each target runs five minutes without a crasher, or its crashers are fixed and committed; the mutation test
   covers every service that takes a body.
-- **Verify.** `make test-fuzz-short`; `go test -tags=integration -count=1 ./runtime/internal/controlplane/platformapi`;
+- **Verify.** `make test-fuzz-short`; `go test -tags=integration -count=1 ./runtime/controlplane/platformapi`;
   `make check`.
 - **Not in it.** Fixes larger than the crasher at hand; they become issues.
 

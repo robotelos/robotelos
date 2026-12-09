@@ -93,7 +93,7 @@ This part is still experimental: the model proposes plans of up to three steps t
 
 ## One conversation, many clients
 
-A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (MCoP) keeps every one of those clients on the same conversation, in the same order.
+A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (RoboCoP) keeps every one of those clients on the same conversation, in the same order.
 
 <p align="center">
   <img src="design/robotelos/robotelos-sync.svg" alt="A phone sends a command to the gateway, which appends events to the journal. Every client follows the same ordered stream. The phone and laptop render an approval as a generative UI surface, and the terminal shows its text fallback." width="780">
@@ -188,7 +188,7 @@ The release publishes no UI image yet, so this installation has no web UI; the C
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.
 
-You need Docker, kind, kubectl, Helm, Go, GoReleaser, and GNU Make. From the repository root, run:
+You need Docker, GNU Make and the tools of `mise install` (Go, kind, kubectl, Helm; see [Develop and test](#develop-and-test)). GoReleaser runs with `go run` when it is not installed. From the repository root, run:
 
 ```sh
 make release-snapshot
@@ -228,7 +228,16 @@ This removes the local kind installation and its cluster data.
 
 ## Develop and test
 
-Use the Go version pinned in `go.mod`. Install GNU Make and the tools listed by the affected target. The usual code checks are:
+The development tools are pinned in [`mise.toml`](mise.toml), and [`mise.lock`](mise.lock) records the exact versions and checksums: Go, golangci-lint, govulncheck, Buf and the protobuf plugins, Node and pnpm, Hugo, kind, kubectl and Helm. Install [mise](https://mise.jdx.dev/installing-mise.html) once, then from the repository root:
+
+```sh
+mise trust          # once per clone: allow this repository's mise.toml
+mise install        # installs the pinned tools; changes nothing in the repository
+```
+
+[Activate mise in your shell](https://mise.jdx.dev/getting-started.html) to get the tools on `PATH` whenever you are in the repository, or prefix single commands with `mise exec --`, for example `mise exec -- make check`. mise runs natively on Linux, macOS and Windows; Windows needs no WSL2. GNU Make (Linux, macOS, WSL2 or Git Bash) and a container engine (Docker or Podman) still come from the host. Setup details, IDE integration, upgrades and troubleshooting are in [local development](features/local-development.md#toolchain-with-mise).
+
+The usual code checks are:
 
 ```sh
 make check
@@ -262,7 +271,7 @@ The fleet end to end suite uses two local kind clusters. Its setup and cleanup c
 
 ## Build the protocol contracts
 
-Protocol Buffer source files live under `api/proto/robotelos/`. Do not edit generated files by hand. With Buf and the Go and gateway plugins installed, regenerate code with:
+Protocol Buffer source files live under `api/proto/robotelos/`. Do not edit generated files by hand. Buf and the Go and gateway plugins come with `mise install`; regenerate code with:
 
 ```sh
 make generate

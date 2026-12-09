@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Channels slice
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Channels` (`channels.proto`), package `runtime/internal/controlplane/channels`, table `workspace_channels`. The body was not re-checked claim by claim.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: service `Channels` (`channels.proto`), package `runtime/controlplane/internal/channels`, table `workspace_channels`. The body was not re-checked claim by claim.
 
 Workspace channels are the per-account catalog of channel keys (`app`, `web`, `phone`, `ivr`, ...) that skills and
 conversations name. The `workspace_channels` table and the Workspace → Channels page run on the

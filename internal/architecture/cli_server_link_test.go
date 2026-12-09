@@ -9,15 +9,12 @@ import (
 	"testing"
 )
 
-// cliServerPackages are the server packages that the release CLI (built without tags) may still link: what `db rotate-epoch` (fleetsync
-// and the control plane core) and `test` (engine) use. The list only shrinks (R7a PR3 moves them out). A new server package in the CLI
-// fails this test; removing one from the CLI also fails it until the entry is deleted here, so the list cannot go stale.
+// cliServerPackages are the server packages that the release CLI (built without tags) may still link. The release CLI links no
+// control plane code since R7a PR3 (`rotate-epoch` is a command of robotelos-control-plane). The remaining dataplane entries are the
+// `test` command's engine link (evalkit e2e/e2ecli -> dataplane/models -> engine), kept for v0.1.0 by decision, to leave later in its own
+// released binary. The list only shrinks: a new server package in the CLI fails this test; removing one from the CLI also fails it
+// until the entry is deleted here, so the list cannot go stale.
 var cliServerPackages = []string{
-	"controlplane/core",
-	"controlplane/deploy",
-	"controlplane/fleetsync",
-	"controlplane/reconcile",
-	// The `test` command's engine link, in the data plane tree since the engine moved to runtime/dataplane.
 	"dataplane/engine",
 	"dataplane/interaction",
 	"dataplane/internal/goals",
@@ -38,16 +35,21 @@ var forbiddenInCLI = []string{"dataplane", "persistence", "controlplane", "migra
 func TestTheReleaseCLILinksOnlyTheKnownRemainingServerPackages(t *testing.T) {
 	root := repoRoot(t)
 	prefix := modulePath + "runtime/internal/"
-	dataPlane := modulePath + "runtime/dataplane" // the data plane tree lives outside runtime/internal; it is named "dataplane/..." here
+	// The data plane and the control plane trees live outside runtime/internal; they are named "dataplane/..." and "controlplane/..." here.
+	trees := map[string]string{modulePath + "runtime/dataplane": "dataplane", modulePath + "runtime/controlplane": "controlplane"}
 	var linked []string
 	for _, dep := range goList(t, root, "", "-deps", "-f", "{{.ImportPath}}", modulePath+"cmd/robotelos") {
 		rest, ok := strings.CutPrefix(dep, prefix)
 		if !ok {
-			suffix, isDataPlane := strings.CutPrefix(dep, dataPlane)
-			if !isDataPlane || (suffix != "" && !strings.HasPrefix(suffix, "/")) {
+			for tree, name := range trees {
+				if suffix, isTree := strings.CutPrefix(dep, tree); isTree && (suffix == "" || strings.HasPrefix(suffix, "/")) {
+					rest, ok = name+suffix, true
+					break
+				}
+			}
+			if !ok {
 				continue
 			}
-			rest = "dataplane" + suffix
 		}
 		for _, f := range forbiddenInCLI {
 			if rest == f || strings.HasPrefix(rest, f+"/") {

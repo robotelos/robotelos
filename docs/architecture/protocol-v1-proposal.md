@@ -1,8 +1,13 @@
 # Robotelos Conversation Protocol v1: final proposal
 
+> **Terminology update (2026-12-07):** This proposal was written when the
+> working name was MCoP. The official protocol name is RoboCoP. References in
+> this living design document have been updated; the wire contract is
+> unchanged.
+
 > Status: TARGET | 2026-11-25 | The specification the `protocol` module is built from (`protocol/wire.go` cites it); `protocol-slices.md` says which parts are built. The decisions marked [D] (section 19) have no recorded confirmation. Open question: whether this file or `site/content/docs/specification/` prevails; until the owner decides, this file does.
 
-Working name: **MCoP** (Robotelos Conversation Protocol; not "MCP", which is the Model Context Protocol).
+Official name: **RoboCoP** (Robotelos Conversation Protocol; not "MCP", which is the Model Context Protocol).
 Status: **proposal for decision**, 2026-11-12. It consolidates earlier review documents (a protocol proposal and overview, longevity principles, research on the domain model, the protocol landscape and a spike on AHP, AG-UI and A2UI, and a sketch of a multi-client conformance suite; none of them is published). **Where they differ from this
 document, this document prevails.** Decisions marked **[D]** are my recommendations and need the owner's confirmation (section 19).
 
@@ -178,7 +183,7 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
 | `robotelos.conversation` | state | `""` | `kind`, `conversation_version`, `title?`, `home_account` (opaque reference), `bridges?` (`[{gateway, external_conversation_id, kind}]`) |
 | `robotelos.participant` | state | participant id | `kind`, `role`, `membership` (`invite`, `join`, `leave`), `display?`, `owner?` (participant id, for agents), `agent?` (`{agent_id, version}`), `channel?` (kind only), `verification` |
 | `robotelos.message` | timeline | | `parts`, `mentions?`, `agent?` (set by the server for agent-authored messages: `{agent_id, version}`) |
-| `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`), `question_event_id?` (a choice: the agent message that asks it; proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built) |
+| `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`), `question_event_id?` (a choice: the agent message that asks it; built, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md); an approval has none) |
 | `robotelos.heard` | timeline | | Proposed, not built ([ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `interrupted`, `played_ms`, `total_ms`, `heard_text`, `method` (`estimate`; `aligned` reserved). Related to the agent message by `robotelos.annotation`; the sender is the listener |
 | `robotelos.execution` | state | execution id | `status` (`admitted`, `running`, `waiting`, `cancelling`, `succeeded`, `failed`, `cancelled`, `cancel_incomplete`), `wait_reason?`, `summary?` |
 | `robotelos.outcome` | timeline | | `status` (`succeeded`, `failed`, `unknown`), `execution_id?`, `operation_ref?`, `parts` (summary), `evidence_ref?`; related by `robotelos.cause` to the operation or obligation |
@@ -720,7 +725,7 @@ surfaces.
 
 | # | Decision [D] | Alternative | Confirm |
 |---|---|---|---|
-| 1 | Name **MCoP** | another name, never "MCP" | yes |
+| 1 | Name **RoboCoP** | another name, never "MCP" | yes |
 | 2 | Participant id as `sender`, opaque (`par_` + ULID) | readable URI | yes |
 | 3 | Keyed **state events** in v1 | a reducer per event kind | yes |
 | 4 | No `environmentId`; the **home account** is the scope | keep target 26's environment | yes (product) |

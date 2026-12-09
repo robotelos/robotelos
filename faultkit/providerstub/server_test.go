@@ -241,3 +241,75 @@ func TestAnEffectRecordsTheConversationAndTheTraceThatCausedIt(t *testing.T) {
 		t.Errorf("the effect does not say who caused it, or the retry changed it: %+v", effects[0])
 	}
 }
+
+func postCancel(t *testing.T, baseURL, key, input string) httpResult {
+	t.Helper()
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, baseURL+"/v1/operations/"+RestaurantCancel, strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", key)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return httpResult{code: response.StatusCode, body: body}
+}
+
+func reservationIDOf(t *testing.T, r httpResult) string {
+	t.Helper()
+	var effect Effect
+	if err := json.Unmarshal(r.body, &effect); err != nil {
+		t.Fatalf("decode %s: %v", r.body, err)
+	}
+	var result struct {
+		ReservationID string `json:"reservation_id"`
+	}
+	if err := json.Unmarshal(effect.Result, &result); err != nil || result.ReservationID == "" {
+		t.Fatalf("no reservation id in %s: %v", effect.Result, err)
+	}
+	return result.ReservationID
+}
+
+// A cancel names a reservation the provider issued. It is idempotent by key like a booking, a second cancel of the same reservation under
+// another key is not an error, and a reservation id the provider never issued is refused and leaves no effect.
+func TestRestaurantCancelIsIdempotentRepeatableAndRefusesAnUnknownReservation(t *testing.T) {
+	server := NewServer()
+	if err := RegisterRestaurant(server, RestaurantConfirm); err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+
+	booked := postOperation(t, httpServer.URL, "book-1", `{"party_size":2}`)
+	id := reservationIDOf(t, booked)
+	cancelInput := `{"reservation_id":"` + id + `"}`
+
+	first := postCancel(t, httpServer.URL, "cancel-1", cancelInput)
+	if first.code != http.StatusCreated {
+		t.Fatalf("cancel status = %d (%s), want 201", first.code, first.body)
+	}
+	if again := postCancel(t, httpServer.URL, "cancel-1", cancelInput); again.code != http.StatusOK {
+		t.Errorf("the same key again = %d, want 200 (the stored effect)", again.code)
+	}
+	if repeat := postCancel(t, httpServer.URL, "cancel-2", cancelInput); repeat.code != http.StatusCreated {
+		t.Errorf("a repeat cancel of the same reservation under another key = %d (%s), want it accepted", repeat.code, repeat.body)
+	}
+	before := len(readEffects(t, httpServer.URL))
+	unknown := postCancel(t, httpServer.URL, "cancel-3", `{"reservation_id":"res_never_issued"}`)
+	if unknown.code != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown reservation = %d, want 422", unknown.code)
+	}
+	if got := len(readEffects(t, httpServer.URL)); got != before {
+		t.Errorf("a refused cancel left an effect: %d effects, want %d", got, before)
+	}
+	if missing := postCancel(t, httpServer.URL, "cancel-4", `{}`); missing.code != http.StatusUnprocessableEntity {
+		t.Errorf("a cancel with no reservation id = %d, want 422", missing.code)
+	}
+}

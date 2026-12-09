@@ -514,7 +514,12 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		return true, e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		if errors.Is(err, errSupersedeUnknown) {
+			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
+			return e.stopRun(ctx, st, "unknown_outcome", key+" is held back: a step that supersedes an earlier one has an unknown outcome", stopUncertain)
+		}
+		return true, err
 	case d.Status == behavior.Success:
 		facts, err := e.goalFacts(ctx, st.Account, goal.ID)
 		if err != nil {
@@ -771,6 +776,13 @@ func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) e
 	sum := sha256.Sum256(o.Input)
 	o.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	o.IdemKey = idemKeyFor(st, o.Key, o.Digest)
+	if o.Kind == "capability" && st.Conversation != "" && strings.HasPrefix(o.Key, "c/") {
+		released, err := e.releasedKey(ctx, tx, st, o)
+		if err != nil {
+			return err
+		}
+		o.IdemKey += released
+	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'AUTHORIZED')

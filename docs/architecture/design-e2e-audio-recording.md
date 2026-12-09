@@ -1,6 +1,6 @@
 # Design: audio recording in end-to-end voice scenario tests
 
-> Status: TARGET | 2026-12-06 | Accepted by the owner in chat on 2026-12-06 (the decision is [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)). Built: none. Paths were read in the worktree on 2026-12-06 and not run.
+> Status: TARGET | 2026-12-06 | Accepted by the owner in chat on 2026-12-06 (the decision is [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)). Built: B1 (recorder) and B2a (caller switches and routes, `voice/caller`, issue 209); not built: B2b (LiveKit person agent sink), B3 to B7. Paths were read in the worktree on 2026-12-06 and not run.
 
 ## 1. What and why
 

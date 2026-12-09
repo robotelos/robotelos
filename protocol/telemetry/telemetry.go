@@ -88,6 +88,10 @@ type Metrics struct {
 	DeliveryQueueBytes  metric.Int64UpDownCounter
 	TransportBytes      metric.Int64Counter
 
+	EphemeralBusFrames  metric.Int64UpDownCounter
+	EphemeralBusBytes   metric.Int64UpDownCounter
+	EphemeralBusDropped metric.Int64Counter
+
 	RequestDuration  metric.Float64Histogram
 	Commands         metric.Int64Counter
 	CommandsReplayed metric.Int64Counter
@@ -95,6 +99,7 @@ type Metrics struct {
 
 	JournalEvents   metric.Int64Counter
 	StreamFrames    metric.Int64Counter
+	EphemeralDrops  metric.Int64Counter
 	DeliveryLag     metric.Float64Histogram
 	Resnapshots     metric.Int64Counter
 	SessionsDrained metric.Int64Counter
@@ -179,7 +184,10 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.AuthRequests = i64c("robotelos.auth.requests", "{request}", "Authentication decisions by provider and result")
 	m.SubscriptionsActive = i64u("robotelos.subscriptions.active", "{subscription}", "Open conversation streams")
 	m.FeedsActive = i64u("robotelos.feeds.active", "{feed}", "Conversation feeds in this process: one reader of the journal per followed conversation")
-	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; gap: missed event; stopped: feed ended)")
+	m.EphemeralBusFrames = i64u("robotelos.ephemeral.bus.frames", "{frame}", "Ephemeral bus frames queued or in a PostgreSQL send")
+	m.EphemeralBusBytes = i64u("robotelos.ephemeral.bus.bytes", "By", "Ephemeral bus payload and channel bytes queued or in a PostgreSQL send")
+	m.EphemeralBusDropped = i64c("robotelos.ephemeral.bus.dropped", "{frame}", "Ephemeral frames dropped by the PostgreSQL bus, by reason")
+	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; process_budget: aggregate process budget; gap: missed event; stopped: feed ended)")
 	m.DeliveryQueueBytes = i64u("robotelos.connection.delivery_queue.bytes", "By", "Feed event bytes queued or in-flight across active connections")
 	m.TransportBytes = i64c("robotelos.transport.bytes", "By", "Bytes carried by the message layer")
 
@@ -193,6 +201,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 
 	m.JournalEvents = i64c("robotelos.journal.events", "{event}", "Events appended to journals")
 	m.StreamFrames = i64c("robotelos.stream.frames", "{frame}", "Frames pushed to streams")
+	m.EphemeralDrops = i64c("robotelos.ephemeral.drops", "{frame}", "Ephemeral frames dropped before local admission")
 	m.DeliveryLag = f64h("robotelos.stream.delivery.lag", "Time from an event's creation to its push on a stream")
 	m.Resnapshots = i64c("robotelos.stream.resnapshots", "{resnapshot}", "Streams told to take a new snapshot")
 	m.SessionsDrained = i64c("robotelos.sessions.drained", "{session}", "Sessions ended by a drain")

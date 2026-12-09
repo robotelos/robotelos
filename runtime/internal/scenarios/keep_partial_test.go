@@ -349,31 +349,210 @@ func TestARefusedCompletionAsksTheKeptValuesAgain(t *testing.T) {
 		name, outcome   string
 		values, changes map[string]string
 		willRefuse      bool
+		version         int      // of the question after the refusal
+		question        []string // what it asks then
+		kept            bool     // whether something stays kept
+		again           map[string]string
+		wantKept        []string
 	}{
-		{"an invalid value", "ANSWER_INVALID", map[string]string{"time": `"late"`, "party_size": `"2"`}, nil, true},
-		{"a change that cannot be made", "ANSWER_CHANGE_REFUSED", map[string]string{"time": `"20:00"`, "party_size": `"2"`}, map[string]string{"nowhere.time": `"1"`}, false},
+		// The refusal names the time, which was never kept: the kept date stays, nothing is written and the version stays.
+		{"an invalid value", "ANSWER_INVALID", map[string]string{"time": `"late"`, "party_size": `"2"`}, nil, true,
+			2, []string{"party_size", "time"}, true, map[string]string{"time": `"20:00"`}, []string{"time"}},
+		// The refusal names no field of the question: everything is asked again.
+		{"a change that cannot be made", "ANSWER_CHANGE_REFUSED", map[string]string{"time": `"20:00"`, "party_size": `"2"`}, map[string]string{"nowhere.time": `"1"`}, false,
+			3, []string{"date", "party_size", "time"}, false, map[string]string{"date": friday}, []string{"date"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := planBooking(t)
 			r.mustKeep("evt_1", 1, answeredAt, map[string]string{"date": friday}, "date")
+			stored := r.payload()
 			if rec := r.complete("evt_2", answeredAt, tc.values, tc.changes); rec.WillRefuse != tc.willRefuse {
 				t.Errorf("will refuse = %v", rec.WillRefuse)
 			}
 			r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:"+tc.outcome })
-			r.wantQuestion(3, "date", "party_size", "time")
-			if strings.Contains(r.payload(), `"given"`) {
-				t.Errorf("the value is still kept: %s", r.payload())
+			r.wantQuestion(tc.version, tc.question...)
+			if kept := strings.Contains(r.payload(), `"given"`); kept != tc.kept {
+				t.Errorf("kept = %v, want %v: %s", kept, tc.kept, r.payload())
+			}
+			if tc.kept && r.payload() != stored {
+				t.Errorf("a value that was not kept was refused, and the row was written:\n%s\n%s", stored, r.payload())
 			}
 			if stored := r.storedAsk(); len(stored) != 3 {
 				t.Errorf("the stored ask is %+v", stored)
 			}
 			r.waitReAsk()
-			if asks := r.reAsked(); asks["date"] == nil || asks["time"] == nil || asks["party_size"] == nil {
-				t.Errorf("asked again for %v", asks)
+			if got := r.reAskFields(); !slices.Equal(got, tc.question) {
+				t.Errorf("asked again for %v, want %v", got, tc.question)
 			}
 			// The person can give it again.
-			r.mustKeep("evt_3", 3, answeredAt, map[string]string{"date": friday}, "date")
+			r.mustKeep("evt_3", tc.version, answeredAt, tc.again, tc.wantKept...)
 		})
+	}
+}
+
+// tamperGiven replaces the value that a question keeps for a field, as a value that was fine when it was kept and is not any more.
+func (r *partialRun) tamperGiven(field, value string) {
+	r.t.Helper()
+	if _, err := r.admin.ExecContext(r.ctx, `
+		UPDATE robotelos_engine_waits SET payload = jsonb_set(payload::jsonb, ARRAY['given', $1::text, 'value'], $2::jsonb)::json WHERE kind = 'INPUT'`,
+		field, value); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// tamperPlan gives the step a value outside the question that the contract refuses, in a plan whose digest is computed again.
+func (r *partialRun) tamperPlan() {
+	r.t.Helper()
+	var raw string
+	if err := r.admin.QueryRowContext(r.ctx, `SELECT plan::text FROM robotelos_engine_runs`).Scan(&raw); err != nil {
+		r.t.Fatal(err)
+	}
+	var plan taskplanner.Plan
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil {
+		r.t.Fatal(err)
+	}
+	input := map[string]json.RawMessage{}
+	if err := json.Unmarshal(plan.Steps[0].Input, &input); err != nil {
+		r.t.Fatal(err)
+	}
+	input["restaurant_name"] = json.RawMessage(`""`)
+	changed, err := json.Marshal(input)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if plan, err = plan.WithStepChange(plan.Steps[0].Key, changed); err != nil {
+		r.t.Fatal(err)
+	}
+	out, err := json.Marshal(plan)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_runs SET plan = $1::json`, string(out)); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// keptFields are the fields the stored question keeps, sorted.
+func (r *partialRun) keptFields() []string {
+	r.t.Helper()
+	var p struct {
+		Given map[string]json.RawMessage `json:"given"`
+	}
+	if err := json.Unmarshal([]byte(r.payload()), &p); err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for f := range p.Given {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// refuseAfterKeeping keeps the date and the time, lets prepare change what is stored, answers the rest and waits for the engine's
+// refusal as ANSWER_INVALID and for the question to be put again.
+func (r *partialRun) refuseAfterKeeping(prepare func()) {
+	r.t.Helper()
+	r.mustKeep("evt_1", 1, answeredAt, map[string]string{"date": friday, "time": `"21:00"`}, "date", "time")
+	prepare()
+	r.complete("evt_2", answeredAt, map[string]string{"party_size": `"2"`}, nil)
+	r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:ANSWER_INVALID" })
+	r.waitReAsk()
+}
+
+// One kept value is refused when the question completes: it is dropped and asked again, the others stay kept and are not asked.
+func TestARefusedKeptValueIsDroppedAloneAndTheOthersStay(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	r.wantQuestion(3, "party_size", "time")
+	if got := r.keptFields(); !slices.Equal(got, []string{"date"}) {
+		t.Errorf("kept %v, want the date alone", got)
+	}
+	if stored := r.storedAsk(); len(stored) != 3 {
+		t.Errorf("the stored ask is %+v", stored)
+	}
+	got := r.reAsked()
+	if got["date"] != nil || got["time"]["reason"] != "INVALID" || got["party_size"] == nil {
+		t.Errorf("asked again for %v", got)
+	}
+	r.mustKeep("evt_3", 3, answeredAt, map[string]string{"time": `"20:00"`}, "time")
+}
+
+// A kept value that fails when it is composed again is dropped alone, as a refusal that names it.
+func TestAKeptValueThatFailsCompositionAtCompletionIsDroppedAlone(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("date", `{"time":"20:00"}`) })
+	r.wantQuestion(3, "date", "party_size")
+	if got := r.keptFields(); !slices.Equal(got, []string{"time"}) {
+		t.Errorf("kept %v, want the time alone", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"date", "party_size"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// A refusal for a field that the question never asked cannot be mended through this question: everything is asked again.
+func TestAFaultOutsideTheQuestionDropsAllKeptValues(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(r.tamperPlan)
+	r.wantQuestion(3, "date", "party_size", "time")
+	if got := r.keptFields(); len(got) != 0 {
+		t.Errorf("kept %v, want nothing", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"date", "party_size", "time"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// A refusal that names a kept field and a field outside the question drops only the kept field it names.
+func TestAMixedFaultDropsOnlyTheNamedKeptValue(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() {
+		r.tamperGiven("time", `"late"`)
+		r.tamperPlan()
+	})
+	r.wantQuestion(3, "party_size", "time")
+	if got := r.keptFields(); !slices.Equal(got, []string{"date"}) {
+		t.Errorf("kept %v, want the date alone", got)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"party_size", "time"}) {
+		t.Errorf("asked again for %v", got)
+	}
+}
+
+// An answer built on the version before a field-wise drop is stale.
+func TestAnAnswerBuiltBeforeAFieldWiseDropIsStale(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	_, err := engine.AnswerObligation(r.ctx, r.appDB(), engine.ObligationAnswerRequest{
+		AccountID: r.account, ConversationID: r.conversation, TriggerEventID: "evt_old", ObligationID: r.o.ID, Version: 2, By: r.starter,
+		Values: rawValues(map[string]string{"time": `"20:00"`, "party_size": `"2"`}), Now: func() time.Time { return answeredAt },
+	})
+	if !errors.Is(err, engine.ErrObligationStale) {
+		t.Errorf("an answer for the version before the drop: %v", err)
+	}
+	r.wantQuestion(3, "party_size", "time")
+}
+
+// The same decision taken twice, and the message that kept the values delivered again, change nothing after a field-wise drop.
+func TestARedeliveryAfterAFieldWiseDropKeepsAndBooksNothingTwice(t *testing.T) {
+	r := planBooking(t)
+	r.refuseAfterKeeping(func() { r.tamperGiven("time", `"late"`) })
+	after := r.payload()
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_commands SET status = 'PENDING', outcome = '' WHERE kind = 'ANSWER'`); err != nil {
+		t.Fatal(err)
+	}
+	r.runUntil(r.engine("engine-3", engine.Hooks{}), "the second decision", func() bool { return r.command() == "REJECTED:ANSWER_STALE" })
+	if n := r.reAskOps(); n != 1 {
+		t.Errorf("%d re-ask operations, want 1", n)
+	}
+	r.mustKeep("evt_1", 3, answeredAt.Add(time.Hour), map[string]string{"date": friday, "time": `"21:00"`}, "date")
+	if got := r.payload(); got != after {
+		t.Errorf("the redelivery changed the question:\n%s\n%s", after, got)
+	}
+	r.wantQuestion(3, "party_size", "time")
+	if n := r.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'c/%'`); n != 0 {
+		t.Errorf("%d bookings", n)
 	}
 }
 
@@ -418,5 +597,158 @@ func TestAnAnswerIsNotAppliedToAQuestionThatChangedMeanwhile(t *testing.T) {
 	}
 	if n := r.count(`SELECT count(*) FROM robotelos_engine_plan_revisions`); n != 0 || r.openObligations() != 1 {
 		t.Errorf("%d revisions, %d open questions", n, r.openObligations())
+	}
+}
+
+// ---- L2: an answer refused as stale asks the question again (docs/architecture/design-lost-question.md) ----
+
+// reAskOps counts the Operations that put the question again.
+func (r *partialRun) reAskOps() int {
+	r.t.Helper()
+	return r.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'r/ask/again/%'`)
+}
+
+// reAskFields are the fields the question was put again with, sorted.
+func (r *partialRun) reAskFields() []string {
+	r.t.Helper()
+	var fields []string
+	for f := range r.reAsked() {
+		fields = append(fields, f)
+	}
+	slices.Sort(fields)
+	return fields
+}
+
+// answerMeetsChangedQuestion records a complete answer, lets the engine read it, and changes the question with the given statement
+// before the engine decides: the engine waits for the row lock of the question, the change commits, and the engine decides on an
+// answer that was meant for the question as it was.
+func (r *partialRun) answerMeetsChangedQuestion(update string) {
+	r.t.Helper()
+	r.complete("evt_all", answeredAt, map[string]string{"date": friday, "time": `"20:00"`, "party_size": `"2"`}, nil)
+	e := r.engine("engine-2", engine.Hooks{})
+	tx, err := r.admin.BeginTx(r.ctx, nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(r.ctx, update); err != nil {
+		r.t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for {
+			if _, err := e.RunOnce(r.ctx); err != nil || r.ctx.Err() != nil {
+				done <- err
+				return
+			}
+			var status string
+			if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_engine_commands WHERE kind = 'ANSWER'`).Scan(&status); err != nil || status != "PENDING" {
+				done <- err
+				return
+			}
+		}
+	}()
+	r.eventually("the engine to wait for the question", func() bool {
+		return r.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%robotelos_engine_waits SET status = ''RESOLVED''%'`) == 1
+	})
+	if err := tx.Commit(); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// The question was changed under the answer and is still open: the person is asked what is open now, once.
+func TestAStaleAnswerToAnOpenQuestionAsksWhatIsOpenNow(t *testing.T) {
+	r := planBooking(t)
+	r.answerMeetsChangedQuestion(`UPDATE robotelos_engine_waits SET version = version + 1,
+		payload = (payload::jsonb || '{"given":{"date":{"value":{"day":{"weekday":"friday"}},"at":"2026-11-25T10:00:00Z","trigger":"evt_k"}}}'::jsonb)::json
+		WHERE kind = 'INPUT'`)
+	if got := r.command(); got != "REJECTED:ANSWER_STALE" {
+		t.Fatalf("the command ended as %s", got)
+	}
+	if n := r.reAskOps(); n != 1 {
+		t.Fatalf("%d re-ask operations, want 1", n)
+	}
+	if got := r.reAskFields(); !slices.Equal(got, []string{"party_size", "time"}) {
+		t.Errorf("asked again for %v, want what is open now: party_size and time", got)
+	}
+}
+
+// A question that was answered or cancelled meanwhile is not asked again.
+func TestAStaleAnswerToAClosedQuestionAsksNothing(t *testing.T) {
+	r := planBooking(t)
+	r.answerMeetsChangedQuestion(`UPDATE robotelos_engine_waits SET status = 'CANCELLED' WHERE kind = 'INPUT'`)
+	if got := r.command(); got != "REJECTED:ANSWER_CLOSED" {
+		t.Fatalf("the command ended as %s", got)
+	}
+	if n := r.reAskOps(); n != 0 {
+		t.Errorf("%d re-ask operations for a closed question", n)
+	}
+}
+
+// A question that lapsed is not asked again: the lapse has its own report. The answer is stale and the wait is still marked open, so
+// this guard is exercised only when the lapse is looked at.
+func TestAStaleAnswerToALapsedQuestionAsksNothing(t *testing.T) {
+	r := planBooking(t)
+	r.answerMeetsChangedQuestion(`UPDATE robotelos_engine_waits SET version = version + 1, expires_at = now() - interval '1 minute' WHERE kind = 'INPUT'`)
+	if got := r.command(); got != "REJECTED:ANSWER_STALE" {
+		t.Fatalf("the command ended as %s", got)
+	}
+	if n := r.reAskOps(); n != 0 {
+		t.Errorf("%d re-ask operations for a lapsed question", n)
+	}
+}
+
+// staleCommand records an answer for version 1 of a question that stands at version 2 with a kept value. The application cannot record
+// it (AnswerObligation refuses version 1 after KeepPartial, and KeepPartial skips a question with a PENDING answer), so the command row
+// is inserted directly: it is what a command recorded just before the question moved on looks like to the engine.
+func (r *partialRun) staleCommand() {
+	r.t.Helper()
+	r.mustKeep("evt_1", 1, answeredAt, map[string]string{"date": friday}, "date")
+	body, err := json.Marshal(map[string]any{
+		"obligation_id": r.o.ID, "version": 1, "responder": r.starter, "at": answeredAt,
+		"values": rawValues(map[string]string{"date": friday, "time": `"20:00"`, "party_size": `"2"`}),
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.admin.ExecContext(r.ctx, `
+		INSERT INTO robotelos_engine_commands (command_id, account_id, conversation_id, run_id, kind, subject, payload)
+		SELECT 'cmd_stale_direct', account_id, conversation_id, run_id, 'ANSWER', wait_id, $2::json FROM robotelos_engine_waits WHERE wait_id = $1`,
+		r.o.ID, string(body)); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// The engine refuses the answer at Accept: the answer names a version that is gone. The question is asked again with what is open, and
+// what was kept stays kept (only a mendable refusal restores it).
+func TestAnAnswerForAnOldVersionAsksWhatIsOpenAndKeepsTheKeptValues(t *testing.T) {
+	r := planBooking(t)
+	r.staleCommand()
+	r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:ANSWER_STALE" })
+	r.waitReAsk()
+	if got := r.reAskFields(); !slices.Equal(got, []string{"party_size", "time"}) {
+		t.Errorf("asked again for %v, want party_size and time", got)
+	}
+	if !strings.Contains(r.payload(), `"given"`) {
+		t.Errorf("the kept value was dropped: %s", r.payload())
+	}
+	r.wantQuestion(2, "party_size", "time")
+}
+
+// A decision that is taken twice tells the person once.
+func TestARepeatedStaleDecisionAsksOnce(t *testing.T) {
+	r := planBooking(t)
+	r.staleCommand()
+	r.runUntil(r.engine("engine-2", engine.Hooks{}), "the refusal", func() bool { return r.command() == "REJECTED:ANSWER_STALE" })
+	r.waitReAsk()
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_commands SET status = 'PENDING', outcome = '' WHERE kind = 'ANSWER'`); err != nil {
+		t.Fatal(err)
+	}
+	r.runUntil(r.engine("engine-3", engine.Hooks{}), "the second refusal", func() bool { return r.command() == "REJECTED:ANSWER_STALE" })
+	if n := r.reAskOps(); n != 1 {
+		t.Errorf("%d re-ask operations after the decision was taken twice, want 1", n)
 	}
 }

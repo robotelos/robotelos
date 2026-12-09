@@ -23,10 +23,10 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/releasestore"
+	cpmodels "github.com/robotelos/robotelos/runtime/controlplane/models"
+	"github.com/robotelos/robotelos/runtime/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	cpmodels "github.com/robotelos/robotelos/runtime/internal/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
@@ -51,6 +51,12 @@ func newReleaseRig(t *testing.T, users ...releaseUser) releaseRig {
 
 // newReleaseRigOn is newReleaseRig that, with viaProxy, routes the gateway's data pool through a fault proxy.
 func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseRig {
+	t.Helper()
+	return newReleaseRigWith(t, nil, viaProxy, users...)
+}
+
+// newReleaseRigWith is newReleaseRigOn that lets a test change the configuration before the gateway starts.
+func newReleaseRigWith(t *testing.T, mutate func(*Config), viaProxy bool, users ...releaseUser) releaseRig {
 	t.Helper()
 	// The data database is created before the gateway starts: cleanups run last in, first out, so the
 	// gateway closes its pool before the database is dropped.
@@ -79,6 +85,9 @@ func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseR
 		cfg.DataDatabaseURL = u.String()
 	}
 	cfg.Models = models.Config{OllamaURL: ollama.URL, Interpreter: models.Spec{Name: "fake"}, Narrator: models.Spec{Name: "fake"}}
+	if mutate != nil {
+		mutate(&cfg)
+	}
 	g, err := Start(ctx(t), cfg, logger())
 	if err != nil {
 		t.Fatal(err)

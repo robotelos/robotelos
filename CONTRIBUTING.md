@@ -8,19 +8,21 @@ Thank you for helping with Robotelos. This guide covers the basics. The full gui
 2. Check `git status` and keep unrelated changes out of your commit.
 3. Keep changes small. The project grows one vertical slice at a time.
 
+## Development tools
+
+The toolchain is pinned in [mise.toml](mise.toml) and locked in [mise.lock](mise.lock). Install [mise](https://mise.jdx.dev/installing-mise.html), then run `mise trust` and `mise install` once in the clone. That gives you the Go, golangci-lint, Buf, protobuf plugin, Node, pnpm, Hugo, kind, kubectl and Helm versions CI uses; do not install them globally in other versions. GNU Make and Docker (or Podman) come from your system. See [local development](features/local-development.md#toolchain-with-mise) for shell activation, Windows, IDEs and upgrades.
+
+To change a tool version, edit `mise.toml`, run `mise lock` (it refreshes every platform already in `mise.lock`), then `mise install`, and commit both files together. Never edit `mise.lock` by hand.
+
 ## Making a change
 
 ```bash
 make check    # gofmt -s check, regenerates protobuf, builds, tests, vets and lints the platform module
 ```
 
-On Windows without `make`, run `./scripts/check.ps1` in PowerShell.
+Without an activated shell, run it as `mise exec -- make check`. On Windows without `make`, run `./scripts/check.ps1` in PowerShell (or `mise run check`).
 
-`make fmt-check` (or `./scripts/check.ps1 fmt`) runs the `gofmt -s` check on the tracked Go files. The lint step needs golangci-lint; install the version CI uses:
-
-```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-```
+`make fmt-check` (or `./scripts/check.ps1 fmt`) runs the `gofmt -s` check on the tracked Go files. The lint step uses the golangci-lint from `mise install`.
 
 ### Git hooks (recommended)
 
@@ -57,6 +59,16 @@ make hooks            # or: sh scripts/install-hooks.sh
 ## Licensing
 
 Robotelos is licensed under Apache-2.0. Submit only work you created or are legally authorized to contribute. Every non-merge commit in a pull request must include a Developer Certificate of Origin (DCO) sign-off from its author. Create commits with `git commit -s`; the `Signed-off-by` email must match the commit author's email. CI checks every pull-request commit. By submitting a contribution, you represent that you have the right to submit it and agree that it is licensed under Apache-2.0. Do not copy code from other projects unless its license allows it, and say where it came from.
+
+### Developer Certificate of Origin (DCO)
+
+Every commit must be signed off. A sign-off certifies that you wrote the change or otherwise have the right to submit it under the project's license, as stated in the [Developer Certificate of Origin 1.1](https://developercertificate.org/). Add it with `git commit -s`, which appends a line with the name and email of your git configuration:
+
+```text
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+Use your real name. If you forgot the sign-off, add it to every commit of the branch with `git rebase --signoff origin/main` and push again. Pull requests whose commits lack a sign-off are not merged.
 
 ## Conduct
 

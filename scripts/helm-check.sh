@@ -145,7 +145,7 @@ done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.protocolURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
   'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
@@ -166,6 +166,15 @@ for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: R
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
+has "${gw}" 'ROBOCOP_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
+routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
+for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
+  'name: ROBOCOP_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
+  'clusterIP: None' 'podSelector: \{matchLabels: \{app: robotelos-gateway, robotelos-sse-peer: "true"'; do
+  has "${routed_gw}" "${want}" || fail "two gateways lack their SSE owner route: no ${want}"
+done
+printf '%s' "${routed_gw}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the routed gateway does not render valid Kubernetes"
+pass "two gateway replicas have stable SSE owner addresses"
 has "${gw}" '^kind: Secret' && fail "the data plane chart renders a Secret"
 for name in 'name: robotelos-postgres' 'name: robotelos-keycloak' robotelos-database; do
   has "${gw}" "${name}" && fail "the data plane chart renders ${name}"
@@ -178,6 +187,68 @@ done
 pass "without gateway.enabled the data plane has no gateway"
 has "${gw}" '(^|[^O])BYPASSRLS PASSWORD|LOGIN BYPASSRLS' && fail "a gateway login bypasses row level security"
 pass "no gateway login bypasses row level security"
+for setting in numeric_zero quoted_zero off positive; do
+  case "${setting}" in
+    numeric_zero) setting_args=(--set gateway.processQueueBytes=0) ;;
+    quoted_zero) setting_args=(--set-string gateway.processQueueBytes=0) ;;
+    off) setting_args=(--set-string gateway.processQueueBytes=off) ;;
+    positive) setting_args=(--set gateway.processQueueBytes=1048576) ;;
+  esac
+  process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' "${setting_args[@]}")"
+  has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
+  case "${setting}" in
+    positive) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
+    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
+    *) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
+  esac
+done
+pass "the gateway process queue limit accepts numeric and quoted zero, a byte cap, and off"
+for setting in numeric quoted off null; do
+  case "${setting}" in
+    numeric) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: 1048576
+YAML
+)" ;;
+    quoted) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: "0"
+YAML
+)" ;;
+    off) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: off
+YAML
+)" ;;
+    null) process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' -f - <<'YAML'
+gateway:
+  processQueueBytes: null
+YAML
+)" ;;
+  esac
+  case "${setting}" in
+    numeric) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
+    quoted) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
+    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
+    null) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
+  esac
+done
+pass "gateway process queue values handle numeric, quoted zero, bare off, and null consistently"
+for setting in true fractional; do
+  case "${setting}" in
+    true) if helm template robotelos-data "${data}" "${gw_args[@]}" -f - <<'YAML' >/dev/null 2>&1
+gateway:
+  processQueueBytes: true
+YAML
+  then fail "the gateway process queue accepts boolean true"; fi ;;
+    fractional) if helm template robotelos-data "${data}" "${gw_args[@]}" -f - <<'YAML' >/dev/null 2>&1
+gateway:
+  processQueueBytes: 1.5
+YAML
+  then fail "the gateway process queue accepts a fractional byte count"; fi ;;
+  esac
+done
+pass "gateway process queue values reject booleans and fractional byte counts"
 
 # Canary: only a data database can serve a candidate, so with releaseStore.dev the fleet agent publishes into one
 # (ADR 0013), on the development PostgreSQL. A prod fleet has that without a gateway, with an owner secret of its own.
@@ -610,5 +681,15 @@ for want in 'name: robotelos-ui' 'port: 3000' 'name: ROBOTELOS_WEB_ORIGIN' 'imag
 done
 has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
 pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
+
+# Shutdown budget (docs/architecture/lock-and-shutdown-audit.md): Kubernetes must not SIGKILL a pod before its own bounded
+# drain ends. The longest role bound is the gateway's 30 s drain plus 5 s telemetry flush, so the data plane gets 60 s and the
+# control plane 45 s. Every Robotelos Deployment of the data chart and the control plane Deployment set it explicitly; the
+# default of 30 s is too short. (Keycloak, the MCP server and the UI are not part of this budget.)
+count_of() { grep -cE "^[[:space:]]+terminationGracePeriodSeconds: $2\$" <<<"$1" || true; }
+deployments_of() { grep -c '^kind: Deployment' <<<"$1" || true; }
+[ "$(count_of "${c}" 45)" -eq 1 ] || fail "robotelos-control: the control plane pod does not set terminationGracePeriodSeconds: 45 exactly once"
+[ "$(deployments_of "${d}")" -ge 1 ] && [ "$(count_of "${d}" 60)" -eq "$(deployments_of "${d}")" ] || fail "robotelos-data: every rendered Deployment must set terminationGracePeriodSeconds: 60 (it has $(deployments_of "${d}") deployments, $(count_of "${d}" 60) set it)"
+pass "the control plane and data plane pods set terminationGracePeriodSeconds above their shutdown bounds"
 
 echo "all chart checks passed"

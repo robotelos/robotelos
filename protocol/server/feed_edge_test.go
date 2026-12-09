@@ -408,9 +408,8 @@ func TestFollowersSurviveAnOutageOfTheStore(t *testing.T) {
 	})
 }
 
-// Ephemeral frames go to the members of the conversation only, and the membership comes from the
-// feed: a participant who was removed gets none, and a frame costs no read.
-func TestEphemeralFramesFollowTheFeedsMembership(t *testing.T) {
+// Ephemeral frames go only to current members, using one shared journal view.
+func TestEphemeralFramesFollowJournalMembership(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := t.Context()
 	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
@@ -454,17 +453,14 @@ func TestEphemeralFramesFollowTheFeedsMembership(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the frame did not arrive")
 	}
-	if reads := r.cs.views.Load() - base; reads != 0 {
-		t.Fatalf("a frame cost %d reads; the feed's membership needs none", reads)
+	if reads := r.cs.views.Load() - base; reads != 1 {
+		t.Fatalf("a frame cost %d reads, want one shared journal view", reads)
 	}
 
 	if _, err := alice.UpdateParticipant(ctx, conv, "rm", "par_b", protocol.UpdateParticipantContent{Membership: "leave"}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "the feed to apply the removal", func() bool {
-		isMember, ok := r.srv.liveMembership(conv)
-		return ok && !isMember("par_b")
-	})
+
 	if n, _ := r.srv.PublishEphemeral(ctx, frame("k2")); n != 0 {
 		t.Fatalf("a removed participant got a frame: %d", n)
 	}
@@ -984,4 +980,415 @@ func TestRemovalFencesRemainingChunksOfDequeuedBatch(t *testing.T) {
 			t.Fatalf("sent position = %d, want only the first chunk", sub.sent)
 		}
 	})
+}
+
+type membershipQueryCounter struct {
+	store.Store
+	bulk   int
+	single int
+}
+
+func (s *membershipQueryCounter) View(ctx context.Context, id string, fn func(store.Reader) error) error {
+	return s.Store.View(ctx, id, func(r store.Reader) error {
+		return fn(countedMembershipReader{Reader: r, counts: s})
+	})
+}
+
+type countedMembershipReader struct {
+	store.Reader
+	counts *membershipQueryCounter
+}
+
+func (r countedMembershipReader) Members() map[string]store.Member {
+	r.counts.bulk++
+	return r.Reader.Members()
+}
+
+func (r countedMembershipReader) Member(id string) (store.Member, bool) {
+	r.counts.single++
+	return r.Reader.Member(id)
+}
+
+type unavailableMembershipView struct{ store.Store }
+
+func (unavailableMembershipView) View(context.Context, string, func(store.Reader) error) error {
+	return errors.New("journal unavailable")
+}
+
+func TestEphemeralAdmissionIgnoresStaleFeedMembershipAcrossServers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		peer, err := New(limitCfg(func(c *Config) { c.Store = r.cs.Store }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(peer.Close)
+		ctx := t.Context()
+		alice := Principal{ID: "par_a", Account: "acct"}
+		bob := Principal{ID: "par_b", Account: "acct"}
+		owner, err := dial(t, peer, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		member, err := dial(t, peer, bob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc, err := owner.CreateGroup(ctx, "g", "group", "mock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := rc.ConversationID
+		if _, err := owner.UpdateParticipant(ctx, conv, "i", bob.ID, protocol.UpdateParticipantContent{Membership: "invite"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := member.UpdateParticipant(ctx, conv, "j", "", protocol.UpdateParticipantContent{Membership: "join"}); err != nil {
+			t.Fatal(err)
+		}
+		// Freeze the receiving server's feed at the previous membership view.
+		ready := make(chan struct{})
+		close(ready)
+		r.srv.feeds = map[string]*feed{conv: {ready: ready, members: map[string]bool{alice.ID: true, bob.ID: true}}}
+		follow := func(p Principal) transport.Conn {
+			recv, send := transport.Pipe()
+			t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+			se := &session{ctx: ctx, s: r.srv, p: p, conn: send}
+			se.ephemeral.Store(true)
+			r.srv.listeners.add(conv, &listener{se: se, ctx: ctx})
+			return recv
+		}
+		aliceConn := follow(alice)
+		follow(bob)
+
+		if _, err := owner.UpdateParticipant(ctx, conv, "rm", bob.ID, protocol.UpdateParticipantContent{Membership: "leave"}); err != nil {
+			t.Fatal(err)
+		}
+		queries := &membershipQueryCounter{Store: r.cs.Store}
+		r.cs.Store = queries
+		base := r.cs.views.Load()
+		n, err := r.srv.PublishEphemeral(ctx, protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "k",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		})
+		if err != nil || n != 1 {
+			t.Fatalf("delivery count = %d, error = %v, want only the remaining member", n, err)
+		}
+		if got := r.cs.views.Load() - base; got != 1 {
+			t.Fatalf("authorization used %d journal reads, want one shared read", got)
+		}
+		if queries.bulk != 1 || queries.single != 0 {
+			t.Fatalf("membership queries = %d bulk and %d individual, want 1 bulk", queries.bulk, queries.single)
+		}
+		raw, err := aliceConn.Recv(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushEphemeral {
+			t.Fatalf("remaining member received %s, error = %v", raw, err)
+		}
+
+		r.cs.Store = unavailableMembershipView{Store: r.cs.Store}
+		if n, err := r.srv.PublishEphemeral(ctx, protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "outage",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		}); err != nil || n != 0 {
+			t.Fatalf("delivery during journal outage = %d, error = %v, want a best-effort drop", n, err)
+		}
+	})
+}
+
+type callbackEphemeralBus struct {
+	store.EphemeralBus
+	callback chan func(string, protocol.EphemeralFrame)
+}
+
+func (b callbackEphemeralBus) Subscribe(ctx context.Context, fn func(string, protocol.EphemeralFrame)) error {
+	b.callback <- fn
+	<-ctx.Done()
+	return nil
+}
+
+type blockedEphemeralMembershipStore struct {
+	store.Store
+	reads atomic.Int64
+}
+
+func (s *blockedEphemeralMembershipStore) View(ctx context.Context, _ string, _ func(store.Reader) error) error {
+	s.reads.Add(1)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRemoteEphemeralCallbackDoesNotWaitForJournal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bus := callbackEphemeralBus{callback: make(chan func(string, protocol.EphemeralFrame), 1)}
+		journal := &blockedEphemeralMembershipStore{Store: memstore.New()}
+		metrics := sdkmetric.NewManualReader()
+		r := newFeedRig(t, func(cfg *Config) {
+			cfg.Bus, cfg.Store = bus, journal
+			cfg.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(metrics))
+		})
+		se := &session{ctx: t.Context(), s: r.srv}
+		se.ephemeral.Store(true)
+		conv := "conversation"
+		r.srv.listeners.add(conv, &listener{se: se, ctx: t.Context()})
+		deliver := <-bus.callback
+
+		frame := protocol.EphemeralFrame{
+			ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "k",
+			Data: json.RawMessage(`{"text":"thinking"}`),
+		}
+		returned := make(chan struct{})
+		go func() {
+			deliver("remote", frame)
+			close(returned)
+		}()
+		synctest.Wait()
+		if got := journal.reads.Load(); got != 1 {
+			t.Fatalf("journal reads = %d, want one blocked read", got)
+		}
+		select {
+		case <-returned:
+		default:
+			t.Fatal("notification callback is blocked by the journal read")
+		}
+		for range remoteEphemeralQueue + 3 {
+			deliver("remote", frame)
+		}
+		if got := counter(t, metrics, "robotelos.ephemeral.drops", "remote_queue_full"); got != 3 {
+			t.Fatalf("overflow drops = %d, want 3", got)
+		}
+		time.Sleep(ephemeralAuthorizationTimeout)
+		synctest.Wait()
+		if got := journal.reads.Load(); got != 2 {
+			t.Fatalf("journal reads after the deadline = %d, want the next queued read to start", got)
+		}
+		r.srv.Close()
+	})
+}
+
+func TestRemovalAndRejoinInOneBatchEndsOnlyTheOldSubscription(t *testing.T) {
+	old := unitSub(t, 10, 64*1024)
+	old.queue = events(10, 10)
+	old.queueBytes = eventSize(old.queue[0])
+	renewed := unitSub(t, 14, 64*1024)
+	other := unitSub(t, 10, 64*1024)
+	other.participant = "par_b"
+	feed := &feed{
+		pos: 10, members: map[string]bool{"par_a": true, "par_b": true},
+		live: map[*subscription]struct{}{old: {}, renewed: {}, other: {}},
+	}
+	batch := events(11, 14)
+	batch[0].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"leave"}`),
+	}
+	batch[2].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"invite"}`),
+	}
+	batch[3].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"join"}`),
+	}
+	feed.distribute(batch, true)
+	if !old.removed || old.isLive() || len(queued(old)) != 0 {
+		t.Fatal("removal in the batch must end the old subscription and clear its queue")
+	}
+	if !renewed.isLive() || renewed.removed {
+		t.Fatal("subscription authorized after the rejoin was removed")
+	}
+	if got := queued(other); len(got) != 4 || got[0] != 11 || got[1] != 12 || got[2] != 13 || got[3] != 14 {
+		t.Fatalf("unaffected subscription got %v, want [11 12 13 14]", got)
+	}
+}
+
+func TestRemovedSubscriptionCannotJoinAgainBeforeDraining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 13, 64*1024)
+		clientConn, serverConn := transport.Pipe()
+		t.Cleanup(func() { _ = clientConn.Close(); _ = serverConn.Close() })
+		sub.se.conn = serverConn
+		sub.se.ctx = t.Context()
+		sub.f = &feed{
+			pos: 13, members: map[string]bool{"par_a": true},
+			live: map[*subscription]struct{}{},
+		}
+		sub.remove()
+		if sub.pull(t.Context()) {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+		raw, err := clientConn.Recv(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushResnapshot {
+			t.Fatalf("got %s, want resnapshot: %v", raw, err)
+		}
+		if sub.isLive() {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+	})
+}
+
+type generationSlowConn struct{ *slowConn }
+
+func (c generationSlowConn) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
+}
+
+func TestCanceledSubscriptionDoesNotSendRemainingChunks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = generationSlowConn{conn}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case sent := <-complete:
+			if sent || sub.sent != 0 {
+				t.Fatalf("canceled batch result = %t at position %d", sent, sub.sent)
+			}
+		default:
+			close(conn.release)
+			t.Fatal("canceled subscription did not leave its blocked send")
+		}
+	})
+}
+
+func TestEndedSubscriptionReleasesItsRegistrySlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		se := &session{s: r.srv, ctx: t.Context(), subs: map[string]*subscriptionGeneration{}}
+		se.startSub("missing", 0, false)
+		synctest.Wait()
+		se.mu.Lock()
+		n := len(se.subs)
+		se.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("ended subscription still holds %d registry slots", n)
+		}
+	})
+}
+
+func TestBindingWithoutGenerationSupportKeepsAdmittedWriteAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = conn
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		close(conn.release)
+		if sent := <-complete; sent || sub.sent != 1 {
+			t.Fatalf("batch result = %t at position %d, want the admitted chunk only", sent, sub.sent)
+		}
+		if err := sub.se.send(protocol.Push{Push: protocol.PushResnapshot}); err != nil {
+			t.Fatalf("another session write failed: %v", err)
+		}
+	})
+}
+
+type replacementReplyConn struct {
+	transport.Conn
+	old     context.Context
+	retired chan bool
+}
+
+func (c replacementReplyConn) Send(ctx context.Context, msg []byte) error {
+	var env protocol.Envelope
+	if json.Unmarshal(msg, &env) == nil && env.ID == "replace" {
+		c.retired <- c.old.Err() != nil
+	}
+	return c.Conn.Send(ctx, msg)
+}
+
+func TestReplacementRetiresOldGenerationBeforeReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		owner := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(owner))
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		oldCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		old := &subscriptionGeneration{cancel: cancel}
+		retired := make(chan bool, 1)
+		se := &session{
+			s: r.srv, ctx: t.Context(), p: owner,
+			conn: replacementReplyConn{Conn: send, old: oldCtx, retired: retired},
+			subs: map[string]*subscriptionGeneration{conv: old},
+		}
+		body, err := json.Marshal(protocol.SubscribeRequest{ConversationID: conv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := se.subscribe(protocol.Envelope{ID: "replace", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if !<-retired {
+			t.Fatal("replacement reply was admitted before retiring the old generation")
+		}
+
+		// Model cleanup of the old pump after the replacement is registered.
+		se.stopSub(conv, old)
+		synctest.Wait()
+		li := r.srv.listeners.snapshot(conv)
+		if len(li) != 1 {
+			t.Fatalf("replacement listeners = %d, want one", len(li))
+		}
+		if err := se.unsubscribe(protocol.Envelope{ID: "unsubscribe", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if li[0].ctx.Err() == nil {
+			t.Fatal("unsubscribe did not cancel the replacement")
+		}
+		synctest.Wait()
+		if got := len(r.srv.listeners.snapshot(conv)); got != 0 {
+			t.Fatalf("listeners after unsubscribe = %d", got)
+		}
+	})
+}
+
+type terminalRecordingConn struct {
+	transport.Conn
+	terminal bool
+}
+
+func (c *terminalRecordingConn) SendGeneration(_ context.Context, _ []byte, terminal bool) error {
+	c.terminal = terminal
+	return nil
+}
+
+func TestResnapshotUsesTerminalWrite(t *testing.T) {
+	sub := unitSub(t, 0, 64*1024)
+	sub.se.ctx = t.Context()
+	conn := &terminalRecordingConn{}
+	sub.se.conn = conn
+	sub.resnapshot(t.Context())
+	if !conn.terminal {
+		t.Fatal("resnapshot did not request a terminal write")
+	}
 }

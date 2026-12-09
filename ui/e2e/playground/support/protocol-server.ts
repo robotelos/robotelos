@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 // The gateway (the data plane in its gateway role, with the mock agent) that scripts/ui-e2e.ps1 starts for the browser tests.
 // It takes the conversation tokens the control plane issues: HS256 with the secret of a file, an issuer and an audience, which
-// `mint` signs with. The UI's /mcop proxy reaches it at ROBOTELOS_PROTOCOL_URL, which playwright.config.ts gives the Next.js server
+// `mint` signs with. The UI's /robocop proxy reaches it at ROBOTELOS_PROTOCOL_URL, which playwright.config.ts gives the Next.js server
 // from the same port.
 //
 // These tests used to build and start protocol/cmd/robotelos-protocol-server, an in-memory server that is no longer in the

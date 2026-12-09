@@ -176,24 +176,27 @@ export class AgentsPageObject {
     await expect(this.page.getByTestId('agent-edit-name-input')).toBeEnabled();
   }
 
-  async updateAgent(name: string, nextName: string, nextCategory: string) {
+  /** The name of an agent never changes: it is shown read-only. Description and category are edited. */
+  async updateAgent(name: string, nextDescription: string, nextCategory: string) {
     await this.openAgentEditor(name);
 
     const nameInput = this.page.getByTestId('agent-edit-name-input');
+    const descriptionInput = this.page.getByTestId('agent-description-input');
     const categoryInput = this.page.getByLabel(/category|kategorie/i);
     // #1880: changes are saved from the bar above the page, which is there
     // only while something is unsaved.
     const saveButton = this.page.getByTestId('agent-unsaved-changes-save');
 
-    await nameInput.fill(nextName);
-    await nameInput.blur();
+    await descriptionInput.fill(nextDescription);
+    await descriptionInput.blur();
     await categoryInput.fill(nextCategory);
     await categoryInput.blur();
     await expect(saveButton).toBeEnabled();
     await saveButton.click();
 
     await eventually(async () => {
-      await expect(nameInput).toHaveValue(nextName);
+      await expect(nameInput).toHaveValue(name);
+      await expect(descriptionInput).toHaveValue(nextDescription);
       await expect(categoryInput).toHaveValue(nextCategory);
       await expect(saveButton).toHaveCount(0);
     });

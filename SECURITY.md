@@ -23,34 +23,62 @@ Never include real credentials, tokens or customer data. Use test values.
 
 ## What to expect
 
-Maintainers aim to acknowledge a report within 7 calendar days and provide an initial assessment within 14 calendar days. If we need more time, we will say so through the private advisory. If a report is accepted, we work on a fix with you and agree on disclosure timing before publishing details.
+| Step | Time frame |
+|---|---|
+| Acknowledge the report | within 30 days |
+| Assess it (accepted or declined, with a severity) | within 60 days of the report |
+| Fix and publish the advisory | within 120 days of the report |
+
+If a report is accepted, we work on a fix with you through the private advisory and agree on disclosure before publishing it. If a fix needs longer than 120 days, we tell you why and agree on a new date. Once a fix is available, the advisory is published at <https://github.com/robotelos/robotelos/security/advisories>, with credit to the reporter unless they ask otherwise.
 
 Reports about the handling of credentials, tenant isolation, authorization and fencing are in scope. Reports about a dependency are welcome; the fix is usually an update of that dependency.
 
+## Dependency findings (SCA)
 
-## Public vulnerability information
+Known vulnerabilities and licences of dependencies are checked automatically:
 
-For confirmed vulnerabilities, maintainers publish a GitHub Security Advisory after a fix or mitigation is available and coordinated disclosure timing has been agreed. The advisory should identify affected and fixed versions or commits, severity, impact, and any workaround. If a report is not confirmed, no vulnerability advisory is published. Public advisories are available from the [repository security advisories](https://github.com/robotelos/robotelos/security/advisories).
+- `govulncheck` runs on every pull request (job `govulncheck` of `.github/workflows/ci.yml`). A vulnerability that the code reaches fails the required check `ready to merge` and blocks the merge.
+- The licences of the Go dependencies are checked against the allow list in `scripts/dependency-licenses.ps1` (job `dependency licenses` of `.github/workflows/license.yml`). Adding a licence to the list needs a recorded decision with a reason.
+- Dependabot alerts report known vulnerabilities in every ecosystem listed in `.github/dependabot.yml`.
+- Dependency Review and OSV-Scanner run on every pull request, and OSV-Scanner also scans the whole dependency set on pushes to `main` and weekly. Both are part of the required check `ready to merge`, together with a DCO sign-off check for every non-merge, non-bot commit.
 
-## Dependency and code-analysis findings
+Remediation thresholds, counted from the day the finding is known:
 
-Pull requests run Dependency Review and OSV-Scanner; the required `ready to merge` check includes both scans and a DCO sign-off check for every non-merge, non-bot commit. OSV-Scanner also runs a full dependency scan on pushes to `main` and weekly. Dependabot checks configured dependency ecosystems weekly. GitHub CodeQL default setup scans Go, JavaScript/TypeScript, Python and GitHub Actions on pushes, pull requests and weekly. An active repository ruleset requires CodeQL results for `main` and blocks High or Critical security alerts. CI checks Go dependency licenses against the project's allowlist. Ordinary linting is not a substitute for SAST.
+| Finding | Threshold |
+|---|---|
+| A known malicious package | Remove at once; no release until it is gone |
+| A reachable vulnerability (govulncheck) | Blocks the merge; fix before merging |
+| Critical or high severity (Dependabot) | Fix within 60 days |
+| Medium severity | Fix within 120 days |
+| Low severity | Fix with the next routine dependency update |
+| A licence not on the allow list | Blocks the release; replace the dependency or record a decision |
 
-For confirmed findings that are not blocked by an automated check:
+A finding that does not affect Robotelos (the vulnerable code is not reached, or the affected feature is not used) may be suppressed only by recording it as `not_affected` with a justification in [`robotelos.openvex.json`](robotelos.openvex.json), or by dismissing the alert with the same justification. Every suppression is reviewed like any other change.
 
-- **Critical:** block merge and release until fixed or mitigated; target remediation within 7 calendar days.
-- **High:** block merge and release until fixed or mitigated; target remediation within 30 calendar days.
-- **Medium:** target remediation within 90 calendar days or before the next release that includes the affected component, whichever comes first.
-- **Low:** assess and schedule through normal maintenance.
+Before any release, all SCA findings above the thresholds must be fixed or suppressed as described. The release gate enforces this: it requires a successful `ci.yml` and `license.yml` run on the exact commit being released (see [MAINTAINERS.md](MAINTAINERS.md), "Requirements of the gate").
 
-For dependency licenses, the Go dependency license check is a zero-tolerance merge gate: unknown or unapproved licenses must be removed or reviewed and added to the allowlist with a recorded decision before merge. Do not release with an unresolved unknown or unapproved dependency license. The automated license check currently covers Go dependencies, not npm packages or container images; review those licenses before adding or releasing them.
+## Static analysis findings (SAST)
 
-If a finding cannot meet its target, a maintainer records the rationale, owner, mitigation and review date in a linked issue or private advisory. A failing required CI check is not waived silently.
+CodeQL analyses every pull request and every push to `main` (GitHub code scanning, default setup). The repository ruleset on the default branch blocks a merge while the change has a CodeQL alert of security severity high or critical, or an alert of severity error. `golangci-lint` runs as part of the required check `ready to merge`.
 
-## Maintainer credentials and project secrets
+| Finding | Threshold |
+|---|---|
+| Security severity critical or high, or severity error | Blocks the merge; fix before merging |
+| Security severity medium | Fix within 120 days |
+| Security severity low, warnings and notes | Fix when the code is next changed |
 
-- Store CI credentials only in the GitHub Actions secret store, scoped to the repository or environment that needs them. Prefer short-lived credentials and GitHub's OIDC federation where the service supports it.
-- Grant access only to maintainers who need it for a defined project responsibility. Do not put credentials in source files, commits, issues, discussions, logs, build artifacts or public documentation.
-- Keep local credentials outside the repository in an OS-protected store or an ignored local file. Never use production credentials for local development.
-- Rotate long-lived credentials at least annually, and immediately after suspected exposure, loss of a maintainer's access, or a change in the system that uses them. Revoke credentials that are no longer needed.
-- Report an exposed credential privately using the vulnerability reporting process above. Maintainers revoke or rotate it before discussing details publicly.
+A finding may be suppressed only when it is not exploitable: dismiss the alert in code scanning as "false positive" or "won't fix" with a written reason. A suppression is reviewed like any other change.
+
+## Vulnerability Exploitability eXchange (VEX)
+
+[`robotelos.openvex.json`](robotelos.openvex.json) is an [OpenVEX](https://github.com/openvex/spec) document. It lists vulnerabilities in dependencies that scanners report but that do not affect Robotelos, each with a status `not_affected` and a justification. Add a statement in the same pull request that suppresses such a finding, and raise the document's `version` and `timestamp`. An empty list means no such finding is known.
+
+## Project secrets and credentials
+
+This covers the secrets the project itself uses, not the secrets of a Robotelos deployment (those are in [ADR 0005](docs/adr/0005-aws-secrets-and-credential-encryption.md) and [ADR 0016](docs/adr/0016-openbao-as-portable-secrets-backend.md)).
+
+- **Storing.** A secret is never committed, in any form (see [AGENTS.md](AGENTS.md)). CI secrets are stored only as encrypted GitHub Actions secrets of the repository; today there is one, `CODECOV_TOKEN`. Prefer short-lived credentials to stored ones: releases and snapshots are signed keylessly with the workflow's OIDC identity and push with the workflow's own `GITHUB_TOKEN`, so no signing key or registry password exists. Local development credentials live in environment variables or in files outside the repository.
+- **Accessing.** Only repository administrators can create or change Actions secrets; nobody can read a stored value back. Secrets are not passed to workflows of pull requests from forks. Jobs that can write releases, packages or tags run only from `main` and only after a required reviewer approves the protected environment `release`. Every workflow starts with read-only permissions and a job asks only for the scopes it needs.
+- **Rotating.** Rotate a secret at once when it may have leaked or when someone with access to it leaves the project, and at least once a year otherwise. A secret that was committed counts as leaked: rotate it first, then remove it from the history with the owner's agreement; deleting the file alone is not enough.
+- **Detecting.** The shared pre-commit hook scans staged changes with gitleaks (`make hooks` turns it on). GitHub secret scanning and push protection are to stay enabled for the repository.
+
