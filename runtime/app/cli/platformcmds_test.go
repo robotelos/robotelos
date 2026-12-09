@@ -74,6 +74,14 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 	}
 	// The authoring services (package authoring) are held to the same rule, and a new one is held to it by this line.
 	rpcs = append(rpcs, authoring.Methods()...)
+	// The Secrets service too, except the intake grant: it has no command yet, and its grant is a credential that is handed
+	// to the intake, never printed (design-secrets.md, section 5).
+	secrets := controlplanev1.File_robotelos_controlplane_v1_secrets_proto.Services().ByName("Secrets")
+	for i := range secrets.Methods().Len() {
+		if name := string(secrets.Methods().Get(i).Name()); name != "IssueSecretIntakeGrant" {
+			rpcs = append(rpcs, "Secrets/"+name)
+		}
+	}
 	if len(rpcs) < 30 {
 		t.Fatalf("only %d RPCs found; the test is not looking at the services", len(rpcs))
 	}
@@ -97,9 +105,13 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 			if kind != "promotion" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered decision", rpc, way)
 			}
-		case "advance", "revoke":
+		case "advance":
 			if kind != "rollout" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered verb on a rollout", rpc, way)
+			}
+		case "revoke":
+			if (kind != "rollout" && kind != "secret") || !registered[verb] {
+				t.Errorf("RPC %s maps to %q, which is not a registered verb on a rollout or a secret", rpc, way)
 			}
 		default:
 			if !registered[way] {
