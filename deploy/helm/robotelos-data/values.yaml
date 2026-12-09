@@ -9,6 +9,10 @@ images:
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
 imagePullSecrets: []
 
+# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must exceed the
+# largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
+terminationGracePeriodSeconds: 60
+
 # The images this chart owns. The release images have a fixed entrypoint, so the role of the data plane is chosen by
 # ROBOTELOS_DATAPLANE_ROLES, not by a command. One helper (robotelos.image) builds every reference:
 # <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.
@@ -74,6 +78,9 @@ gateway:
   ssePeerRouting: false
   clusterDomain: cluster.local
   grpcEnabled: false
+  # Estimated live-feed queue bytes shared by this gateway process. Empty uses the server default; off disables it.
+  # Quote large exact byte values in YAML to avoid numeric precision loss.
+  processQueueBytes: ""
   # External settings use envFrom and optional mounts. Provision the database separately.
   externalConfig: false
   envFrom: []

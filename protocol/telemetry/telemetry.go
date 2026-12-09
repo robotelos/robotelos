@@ -187,7 +187,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.EphemeralBusFrames = i64u("robotelos.ephemeral.bus.frames", "{frame}", "Ephemeral bus frames queued or in a PostgreSQL send")
 	m.EphemeralBusBytes = i64u("robotelos.ephemeral.bus.bytes", "By", "Ephemeral bus payload and channel bytes queued or in a PostgreSQL send")
 	m.EphemeralBusDropped = i64c("robotelos.ephemeral.bus.dropped", "{frame}", "Ephemeral frames dropped by the PostgreSQL bus, by reason")
-	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; gap: missed event; stopped: feed ended)")
+	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; process_budget: aggregate process budget; gap: missed event; stopped: feed ended)")
 	m.DeliveryQueueBytes = i64u("robotelos.connection.delivery_queue.bytes", "By", "Feed event bytes queued or in-flight across active connections")
 	m.TransportBytes = i64c("robotelos.transport.bytes", "By", "Bytes carried by the message layer")
 

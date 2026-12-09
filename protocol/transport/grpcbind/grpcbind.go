@@ -149,6 +149,12 @@ func (c *conn) Send(ctx context.Context, msg []byte) error {
 	return nil
 }
 
+// SendGeneration implements transport.GenerationSender. An active SendMsg is
+// governed by the gRPC stream. The generation is checked at the write lock.
+func (c *conn) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
+}
+
 func (c *conn) Recv(_ context.Context) ([]byte, error) {
 	var m message
 	if err := c.st.RecvMsg(&m); err != nil {

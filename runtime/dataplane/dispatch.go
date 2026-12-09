@@ -5,6 +5,7 @@ package dataplane
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -62,22 +63,62 @@ func runDispatch(ctx context.Context, cfg config.Config, logger *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	workerCtx, cancel := context.WithCancel(ctx)
+	return superviseDispatch(ctx, dispatchShutdownBound, logger,
+		func(c context.Context) error { return runOutboxWorker(c, worker, logger) },
+		func(c context.Context) error { return httpserver.New("data-plane", cfg.HTTPAddress, logger).Run(c) },
+	)
+}
+
+// dispatchShutdownBound is how long the role waits for the outbox worker and the HTTP server to exit
+// after its context ends. It stays below the usual 30 s pod termination grace period.
+const dispatchShutdownBound = 20 * time.Second
+
+// superviseDispatch runs the outbox worker and the HTTP server until ctx ends or one of them fails. It
+// returns only after both have exited, so the caller's deferred closes of the store and the pool cannot
+// race an in-flight DispatchOne. If they do not exit within bound it returns an error and leaves them.
+func superviseDispatch(ctx context.Context, bound time.Duration, logger *slog.Logger, worker, server func(context.Context) error) error {
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	workerErrors := make(chan error, 1)
-	go func() { workerErrors <- runOutboxWorker(workerCtx, worker, logger) }()
-	httpErrors := make(chan error, 1)
-	go func() { httpErrors <- httpserver.New("data-plane", cfg.HTTPAddress, logger).Run(workerCtx) }()
+	go func() { workerErrors <- worker(runCtx) }()
+	serverErrors := make(chan error, 1)
+	go func() { serverErrors <- server(runCtx) }()
+
+	var first error
+	pending := 2
+	collect := func(err error) {
+		pending--
+		if first == nil {
+			first = err
+		}
+		cancel()
+	}
 	select {
 	case <-ctx.Done():
-		return nil
+		cancel()
 	case err := <-workerErrors:
-		cancel()
-		return err
-	case err := <-httpErrors:
-		cancel()
-		return err
+		collect(err)
+		workerErrors = nil
+	case err := <-serverErrors:
+		collect(err)
+		serverErrors = nil
 	}
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	for pending > 0 {
+		select {
+		case err := <-workerErrors:
+			collect(err)
+			workerErrors = nil
+		case err := <-serverErrors:
+			collect(err)
+			serverErrors = nil
+		case <-timer.C:
+			logger.Error("dispatch role did not stop in time", "bound", bound, "running", pending)
+			return fmt.Errorf("dispatch role did not stop within %s: %d goroutine(s) still running", bound, pending)
+		}
+	}
+	return first
 }
 
 // dispatcher is what the polling loop needs of the dispatch service: one attempt to lease and dispatch

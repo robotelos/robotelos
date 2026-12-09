@@ -45,6 +45,11 @@ func (c *firstSendGate) Send(ctx context.Context, msg []byte) error {
 	return c.Conn.Send(ctx, msg)
 }
 
+// SendGeneration marks the gate as a binding that can cancel a write it has not completed.
+func (c *firstSendGate) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
+}
+
 func TestRevocationStopsBatchAfterNonCancellableWrite(t *testing.T) {
 	r := newFeedRig(t, func(c *Config) {
 		limits := protocol.DefaultLimits()

@@ -518,16 +518,42 @@ When a connection has no budget for another feed event, that subscription
 leaves the shared feed and reads from the journal, preserving durable replay.
 The `robotelos.connection.delivery_queue.bytes` up-down counter reports charged
 feed bytes across the process; `robotelos.feed.fallbacks` reports
-`connection_budget` transitions.
+`connection_budget` or `process_budget` transitions, according to which
+aggregate limit refused admission.
 
 The per-subscription feed budget still admits one event when the queue is empty,
 even if that event exceeds `FeedQueueBytes`, so every subscriber can make
-progress. The aggregate connection budget is enforced for that event as well.
+progress. The aggregate connection and process budgets are enforced for that
+event as well. `ProcessQueueBytes` defaults to the per-connection cap multiplied
+by the default per-principal connection limit; Go embedders can set a different
+process cap or disable it with a negative value. The gateway exposes this as
+`ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
+with `off` disabling the cap). A value of `0` selects the default. The shared
+process and per-connection counters are locked together and both limits are
+checked before either counter changes.
 
-This bounds the live-feed queue and synchronous sends. It does not yet include
-pull-mode batches, bytes retained after a transport's `Send` enqueues data into
-its own buffers, aggregate process or tenant budgets, or blocked-write time.
-Those need transport-aware accounting and remain open on #151.
+This bounds estimated live-feed queue bytes and synchronous sends across a
+server process. It does not include pull-mode batches, bytes retained after a
+transport's `Send` enqueues data into its own buffers, aggregate tenant budgets
+across gateways, or blocked-write time. Queue fallback preserves replay but
+increases journal reads; catch-up throttling and transport-owned buffer
+accounting remain open on #151.
+
+The focused `BenchmarkDeliveryReads` comparison used Go 1.27.4 on an AMD EPYC
+9V45 runner (`GOMAXPROCS=4`), with three samples each on the PR #228 parent and
+the process-budget change. Command: `go test ./protocol/server -run '^$' -bench '^BenchmarkDeliveryReads$' -benchmem -count=3`. Medians are shown; the
+short shared-runner samples vary enough that they do not establish a latency
+improvement or a stable p99 change.
+
+| Followers | Median ns/event (before → after) | Median benchmark p99 ns (before → after) | Median allocs/event (before → after) | Journal views/event |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 152,912 → 157,559 | 552,309 → 626,639 | 193 → 193 | 1.0 → 1.0 |
+| 10 | 235,136 → 242,142 | 1,006,016 → 1,026,410 | 494 → 494 | 1.0 → 1.0 |
+| 100 | 924,239 → 1,022,034 | 4,653,402 → 4,441,859 | 3,492 → 3,490 | 1.0 → 1.0 |
+
+These memstore measurements exercise delivery-read fan-out; they do not measure
+PostgreSQL, blocked transports, process-budget saturation, or multi-gateway
+loads. The bound is a correctness/resource limit, not a performance claim.
 
 ### SSE owner routing (issue #151, R4)
 
@@ -693,6 +719,67 @@ requests, observes the overflow close, then verifies that the admitted command
 committed and its receipt is recoverable while the queued command has no
 receipt.
 
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
+
+
+### Subscription generation lifetime (issue #151, R3)
+
+A successful replacement invalidates the previous generation before the server
+admits the subscribe reply. The replacement pump starts after reply admission.
+SSE replies and pushes take different paths and can reach the client in a
+different order. Unsubscribe invalidates the generation before replying.
+An ended pump retires only its own registry entry, so late cleanup cannot
+remove a replacement.
+
+Subscription pushes check generation cancellation before server admission.
+SSE also drops canceled pushes still in its stream queue and waits for the
+terminal resnapshot write before normal pump cleanup. gRPC checks the
+generation again after taking its write lock. WebSocket and other bindings
+without scoped admission keep admitted writes on the connection context so
+retiring one subscription cannot close the connection.
+
+A write that passed its final binding check can still finish. Presence
+renewal ownership and feed reacquisition after failure remain separate work.
+
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
+
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry. Polling remains channel-aware: a reader chooses its
+fallback interval before the head read, so a newly registered listener can use
+the short poll until its LISTEN is applied.
+
 ### 10.14 Receipt recovery after membership revocation (issue #151, R2)
 
 Command idempotency remains scoped to the sender and conversation, but a
@@ -700,6 +787,9 @@ previously accepted receipt does not bypass current membership authorization.
 Command retries check membership in the same serialized conversation
 transaction before returning a stored receipt or a digest conflict. `get_receipt`
 checks membership and reads the receipt from one read-only journal snapshot, so
+receipt recovery does not take the PostgreSQL writer lock or outlive the
+requesting connection.
+
 receipt recovery does not take the PostgreSQL writer lock. PostgreSQL scopes
 create receipts, which have no conversation membership yet, to the caller's
 account in the uniqueness key. Conversation receipts retain a sender/conversation
@@ -743,12 +833,38 @@ only while that leave event is the current membership projection, preserving
 retry behavior when its response is lost. A subsequent re-invitation replaces
 the projection and does not restore access to the prior receipt. A deterministic server test
 reproduces receipt retrieval and retry after removal, and verifies self-leave
+recovery before re-invitation and denial afterward. This slice does not define
+the remaining live-frame revocation propagation boundary.
+
+
+
+### 10.15 First production delivery-kernel boundary (issue #151, R6a)
+
+Connection queue admission and release now live in the internal package
+`protocol/internal/delivery/budget`, in the `ConnectionQueue` type. The protocol
+server owns the connection lifetime, creates the budget on first use, and
+reports accepted and released estimates to telemetry. The internal package
+owns only the concurrent byte limit and usage counter; it has no dependency on
+protocol policy, storage, transport or telemetry. A strict Depguard rule limits
+the extracted delivery-kernel packages to standard-library imports until a
+reviewed component needs an explicit additional dependency.
+
+The production dependency is one-way: `protocol/server` composes the internal
+budget. Callers must release each charge exactly once after the queued or
+in-flight send ends. The aggregate counter refuses underflow but cannot detect
+a duplicate release while other reservations remain outstanding. The parent
+connection queue remains shared by all subscriptions on that session. This is
+a first extracted resource-accounting component, not a claim that the full
+delivery kernel has been extracted. Feed/fan-out, subscription
+lifecycle, catch-up/recovery, writer scheduling, delivery-class ordering and
+prepared encoding remain in `protocol/server` and are separate R6a work.
+
 recovery before re-invitation and denial afterward. The same removal and exact
 self-leave checks run through the PostgreSQL integration path with its RLS
 application role. This slice does not define the remaining live-frame
 revocation propagation boundary.
 
-### 10.11 Cancel a blocked subscription write on local revocation (issue #151, R2)
+### 10.16 Cancel a blocked subscription write on local revocation (issue #151, R2)
 
 When a local feed applies a committed leave or removal, it marks that
 subscription terminal and cancels its subscription-scoped send context. Each

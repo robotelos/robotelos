@@ -105,8 +105,8 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 			sub.leaveLocked("overflow")
 			return false
 		}
-		if !sub.se.reserveDeliveryQueueBytes(n) {
-			sub.leaveLocked("connection_budget")
+		if ok, reason := sub.se.reserveDeliveryQueueBytes(n); !ok {
+			sub.leaveLocked(reason)
 			return false
 		}
 		sub.queue = append(sub.queue, st)
@@ -116,6 +116,14 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 	sub.atHead = reachedHead
 	sub.wake()
 	return true
+}
+
+// hasUnseenRemoval checks whether a removal is beyond the live position already
+// established by this subscription. The caller holds the feed lock.
+func (sub *subscription) hasUnseenRemoval(seq uint64) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return seq > sub.qtail
 }
 
 // remove ends the subscription because its participant is no longer a member.
@@ -184,7 +192,9 @@ func (sub *subscription) run(ctx context.Context) {
 		if !sub.isLive() && !sub.pull(ctx) {
 			return
 		}
-		if sub.isLive() && !sub.drain(ctx) {
+		// If removal raced with joining the feed, drain observes it before
+		// we consider falling back to pulling.
+		if !sub.drain(ctx) {
 			return
 		}
 	}
@@ -321,6 +331,10 @@ func (sub *subscription) drain(ctx context.Context) bool {
 // It reports whether the connection took everything.
 func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEvent, upToDate bool) bool {
 	se, s := sub.se, sub.se.s
+	// A write that a binding can cancel stops when the caller's context ends or the subscription is removed.
+	writeCtx, cancelWrite := context.WithCancel(ctx)
+	defer cancelWrite()
+	defer context.AfterFunc(sub.sendCtx, cancelWrite)()
 	budget := s.limits.MaxMessageBytes / 4
 	var frames []protocol.Frame
 	size := 0
@@ -351,7 +365,7 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 			sub.resnapshot(ctx)
 			return false
 		}
-		if se.sendContext(sub.sendCtx, protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if se.sendContext(writeCtx, protocol.Push{Push: protocol.PushFrames, Body: body}, false) != nil {
 			if sub.isRemoved() { // the removal canceled the blocked write: still tell the client to start over
 				sub.resnapshot(ctx)
 			}
@@ -405,5 +419,5 @@ func (sub *subscription) resnapshot(ctx context.Context) {
 	body, _ := json.Marshal(struct {
 		ConversationID string `json:"conversation_id"`
 	}{sub.convID})
-	_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+	_ = se.sendContext(se.ctx, protocol.Push{Push: protocol.PushResnapshot, Body: body}, true)
 }

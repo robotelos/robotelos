@@ -29,3 +29,7 @@ Instructions for working in `db/`. Full details are in `db/README.md`.
 ## Verify
 
 - `make test-integration` (build tag `integration`). It needs a running container engine, or `ROBOTELOS_TEST_DATABASE_URL`.
+
+## Epochs and restores
+
+- Revisions and generations are compared only within an epoch (`control_epoch` in the control chain, `pointer_epoch` in the data chain). After the control database is restored to an earlier point, rotate the epoch so that fleets take the restored snapshot: run `robotelos-control-plane rotate-epoch --yes` with `ROBOTELOS_CONTROL_DATABASE_URL` set to the `robotelos_control` login. It fails, and leaves the epoch as it was, when it updates fewer fleet revisions than there are fleets.

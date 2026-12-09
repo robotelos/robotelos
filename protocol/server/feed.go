@@ -244,16 +244,26 @@ func (f *feed) finish() {
 // of the batch: a subscription whose participant is no longer a member gets no further unsent
 // frames, including the unsent portion of a batch it read while catching up. A frame already handed
 // to a non-cancellable transport operation may still complete.
+// distribute applies a batch and offers it to live subscriptions. A removal
+// ends the old subscription even if the participant rejoins in the same batch.
 func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	var removals map[string]uint64
 	for _, st := range batch {
 		if st.Event.Type != protocol.TypeParticipant || st.Event.StateKey == nil {
 			continue
 		}
 		var pc protocol.ParticipantContent
 		if json.Unmarshal(st.Event.Content, &pc) == nil { // the store's projection ignores the same
-			f.members[*st.Event.StateKey] = pc.Membership == "join"
+			id := *st.Event.StateKey
+			f.members[id] = pc.Membership == "join"
+			if pc.Membership == "leave" {
+				if removals == nil {
+					removals = make(map[string]uint64)
+				}
+				removals[id] = st.Seq
+			}
 		}
 	}
 	f.pos, f.atHead = batch[len(batch)-1].Seq, reachedHead
@@ -265,7 +275,8 @@ func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 		}
 	}
 	for sub := range f.live {
-		if !f.members[sub.participant] {
+		removedAt := removals[sub.participant]
+		if !f.members[sub.participant] || (removedAt != 0 && sub.hasUnseenRemoval(removedAt)) {
 			delete(f.live, sub)
 			delete(f.subs, sub)
 			sub.remove()

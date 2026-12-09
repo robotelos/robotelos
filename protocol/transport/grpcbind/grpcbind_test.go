@@ -212,3 +212,47 @@ func TestDefaultsApplyThroughServerOptions(t *testing.T) {
 		t.Fatalf("ServerOptions has %d options, want codec, receive size and keepalive", n)
 	}
 }
+
+type signaledContext struct {
+	context.Context
+	checked chan struct{}
+	first   atomic.Bool
+}
+
+func (c *signaledContext) Err() error {
+	err := c.Context.Err()
+	if c.first.CompareAndSwap(false, true) {
+		close(c.checked)
+	}
+	return err
+}
+
+type countingWriteStream struct {
+	stream
+	sends int
+}
+
+func (s *countingWriteStream) SendMsg(any) error {
+	s.sends++
+	return nil
+}
+
+func TestSendRechecksGenerationAfterWaitingForWriteLock(t *testing.T) {
+	ctx, retire := context.WithCancel(t.Context())
+	defer retire()
+	scoped := &signaledContext{Context: ctx, checked: make(chan struct{})}
+	st := &countingWriteStream{}
+	c := &conn{st: st}
+	c.sendMu.Lock()
+	result := make(chan error, 1)
+	go func() { result <- c.Send(scoped, []byte("frame")) }()
+	<-scoped.checked
+	retire()
+	c.sendMu.Unlock()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("send result = %v, want cancellation", err)
+	}
+	if st.sends != 0 {
+		t.Fatal("canceled generation reached the gRPC stream")
+	}
+}
