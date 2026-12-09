@@ -28,7 +28,7 @@
   p.textContent = d.text + " ";
   var a = document.createElement("a");
   // Only a path on this site: a data value must never become a javascript: or foreign URL.
-  a.href = /^\/(?!\/)/.test(d.home) ? d.home : "/"; a.textContent = d.link + " →";
+  a.href = window.location.origin + (/^\/[A-Za-z0-9_\-\/]*$/.test(d.home) ? encodeURI(d.home) : "/"); a.textContent = d.link + " →";
   p.appendChild(a);
   var x = document.createElement("button");
   x.type = "button"; x.className = "lang-notice__close"; x.setAttribute("aria-label", d.close); x.textContent = "×";
