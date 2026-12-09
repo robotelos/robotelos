@@ -29,6 +29,7 @@ var Capabilities = []string{capabilities.RestaurantReserve, capabilities.TaxiBoo
 // read-back of every effect.
 func NewServer() *providerstub.Server {
 	srv := providerstub.NewServer()
+	bookings := providerstub.NewBookings()
 	reg := capabilities.Registry()
 	for _, id := range Capabilities {
 		def, ok := reg.Lookup(id)
@@ -41,11 +42,19 @@ func NewServer() *providerstub.Server {
 				return nil, fmt.Errorf("sandbox: %s refused: %s %s", id, issues[0].Path, issues[0].Code)
 			}
 			sum := sha256.Sum256([]byte(id + "\x00" + key))
-			return json.Marshal(map[string]string{"status": "confirmed", "reservation_id": "res_" + hex.EncodeToString(sum[:8])})
+			reservationID := "res_" + hex.EncodeToString(sum[:8])
+			if id == capabilities.RestaurantReserve {
+				bookings.Issue(reservationID) // only tables can be cancelled
+			}
+			return json.Marshal(map[string]string{"status": "confirmed", "reservation_id": reservationID})
 		}))
 		if err != nil {
 			panic(err) // the ids are fixed above
 		}
+	}
+	// A table that was booked can be cancelled by its id (restaurant.cancel exists for tests only: the engine offers it on request).
+	if err := srv.Register(providerstub.RestaurantCancel, bookings.CancelHandler()); err != nil {
+		panic(err) // fixed name, registered once
 	}
 	return srv
 }

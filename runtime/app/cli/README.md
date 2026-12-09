@@ -24,7 +24,7 @@ robotelos context delete prod
 - Tokens are never stored in the file. `--token-file` names a file that holds the token, and `--token-env` names an environment variable. The token is read each time it is needed.
 - A context is chosen in this order: `--context NAME` (before or after the command), then `ROBOTELOS_CONTEXT`, then `current-context`. An unknown name is an error. The CLI never falls back to the current context, because that would send a command to the wrong instance.
 
-Commands that talk to an instance use the resolved context. `db rotate-epoch` is different: it works on the database named by `ROBOTELOS_DATABASE_URL`, not on a context.
+Commands that talk to an instance use the resolved context.
 
 ## Signing in (`login`, `logout`)
 
@@ -68,7 +68,7 @@ robotelos invitation accept <token>
 
 ## Database migrations
 
-The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). `robotelos db rotate-epoch` stays until it moves into the control-plane binary.
+The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`; the CLI links no control-plane code.
 
 ## Local stack (`dev`)
 

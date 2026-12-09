@@ -24,6 +24,9 @@ func (CredentialKind) Prefix() string { return SecretRefPrefix }
 // Permission is what writing or deleting a model's credential needs.
 func (CredentialKind) Permission() core.Permission { return core.PermModelsManage }
 
+// ReadPermission is what reading the state of the credential's versions needs.
+func (CredentialKind) ReadPermission() core.Permission { return core.PermModelsRead }
+
 // Check runs inside the intake's transaction, after the permission was checked. The reference must be that of a model
 // of the account; a value (nil when the credential is being deleted) must suit the model's authentication strategy.
 func (CredentialKind) Check(ctx context.Context, tx pgx.Tx, accountID, ref string, value []byte) error {

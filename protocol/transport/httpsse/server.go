@@ -40,7 +40,7 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 	}
 }
 
-// Handler serves the HTTP+SSE binding of an MCoP server.
+// Handler serves the HTTP+SSE binding of a RoboCoP server.
 type Handler struct {
 	srv  *server.Server
 	auth Authenticator
@@ -67,6 +67,7 @@ type Handler struct {
 const (
 	DefaultPingInterval = 15 * time.Second
 	DefaultWriteTimeout = 10 * time.Second
+	maxPendingRPCs      = 64
 )
 
 // SetKeepAlive sets the interval of the idle ping and the limit for one write to the
@@ -101,49 +102,165 @@ func NewRoutedHandler(srv *server.Server, auth Authenticator, routing *ReplicaRo
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
 
+func (h *Handler) httpError(w http.ResponseWriter, message string, status int) {
+	h.setWriteDeadline(w)
+	http.Error(w, message, status)
+}
+
 // serverConn adapts one SSE stream plus its POSTs to transport.Conn.
 type serverConn struct {
 	principal server.Principal
 	in        chan []byte
-	out       chan []byte
+	out       chan streamPush
 	done      chan struct{}
 	once      sync.Once
 
 	mu      sync.Mutex
-	pending map[string]chan []byte
+	pending map[string]*pendingRPC
+	reading int
+}
+
+var _ transport.RequestAdmission = (*serverConn)(nil)
+
+type pendingRPC struct {
+	waiter            chan []byte
+	ctx               context.Context
+	responseDelivered bool
+}
+
+type streamPush struct {
+	ctx     context.Context
+	body    []byte
+	written chan error // only set for a terminal push
 }
 
 func newServerConn(p server.Principal) *serverConn {
 	return &serverConn{
 		principal: p,
 		in:        make(chan []byte, 64),
-		out:       make(chan []byte, 256),
+		out:       make(chan streamPush, 256),
 		done:      make(chan struct{}),
-		pending:   map[string]chan []byte{},
+		pending:   map[string]*pendingRPC{},
 	}
 }
 
 // Send routes a response to the POST waiting for it and everything else to the stream.
 func (c *serverConn) Send(ctx context.Context, msg []byte) error {
+	return c.SendGeneration(ctx, msg, false)
+}
+
+// SendGeneration implements transport.GenerationSender.
+func (c *serverConn) SendGeneration(ctx context.Context, msg []byte, terminal bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var env protocol.Envelope
-	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" && env.ID != "" {
+	if json.Unmarshal(msg, &env) == nil && env.Kind() == "response" {
 		c.mu.Lock()
-		ch := c.pending[env.ID]
-		delete(c.pending, env.ID)
-		c.mu.Unlock()
-		if ch != nil {
-			ch <- append([]byte(nil), msg...)
-			return nil
+		request := c.pending[env.ID]
+		var waiter chan []byte
+		if request != nil {
+			if request.waiter == nil {
+				delete(c.pending, env.ID)
+			} else if !request.responseDelivered {
+				request.responseDelivered = true
+				waiter = request.waiter
+			}
 		}
+		c.mu.Unlock()
+		if env.ID != "" && waiter != nil {
+			waiter <- append([]byte(nil), msg...)
+		}
+		// A response has exactly one route: the POST waiting for its id. If that
+		// POST was canceled, dropping its now-unobserved response must not leak
+		// it into the independent server-push SSE stream.
+		return nil
+	}
+	push := streamPush{ctx: ctx, body: append([]byte(nil), msg...)}
+	if terminal {
+		push.written = make(chan error, 1)
 	}
 	select {
-	case c.out <- append([]byte(nil), msg...):
-		return nil
+	case c.out <- push:
 	case <-c.done:
 		return transport.ErrClosed
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if !terminal {
+		return nil
+	}
+	var stopped error
+	select {
+	case err := <-push.written:
+		return err
+	case <-c.done:
+		stopped = transport.ErrClosed
+	case <-ctx.Done():
+		stopped = ctx.Err()
+	}
+	// A failed write can publish its result and immediately close the stream.
+	// Prefer a completed result to the accompanying shutdown.
+	select {
+	case err := <-push.written:
+		return err
+	default:
+		return stopped
+	}
+}
+
+// AdmitRequest is the linearization point for connection-scoped request side
+// effects. It observes context cancellation directly, even if the HTTP handler
+// has not yet run its cancellation cleanup.
+func (c *serverConn) AdmitRequest(id string) bool {
+	c.mu.Lock()
+	request := c.pending[id]
+	active := request != nil && request.waiter != nil && (request.ctx == nil || request.ctx.Err() == nil)
+	c.mu.Unlock()
+	return active
+}
+
+// reserveRPCRead caps aggregate POST work per connection before reading any
+// caller-controlled bytes. The reservation transfers to pending when the
+// request has been parsed and admitted to the session queue.
+func (c *serverConn) reserveRPCRead() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.pending)+c.reading >= maxPendingRPCs {
+		return false
+	}
+	c.reading++
+	return true
+}
+
+func (c *serverConn) releaseRPCRead() {
+	c.mu.Lock()
+	if c.reading > 0 {
+		c.reading--
+	}
+	c.mu.Unlock()
+}
+
+func (c *serverConn) finishRPC(id string, request *pendingRPC) {
+	c.mu.Lock()
+	if c.pending[id] == request {
+		delete(c.pending, id)
+	}
+	c.mu.Unlock()
+}
+
+func (c *serverConn) abandonRPC(id string, request *pendingRPC) {
+	c.mu.Lock()
+	if c.pending[id] == request {
+		if request.responseDelivered {
+			delete(c.pending, id)
+		} else {
+			// Reserve the ID and capacity until its late response arrives, so a
+			// retry cannot receive the abandoned request's response.
+			request.waiter = nil
+		}
+	}
+	c.mu.Unlock()
 }
 
 func (c *serverConn) Recv(ctx context.Context) ([]byte, error) {
@@ -165,12 +282,12 @@ func (c *serverConn) Close() error {
 func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.auth(r)
 	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		h.httpError(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	fl, ok := w.(http.Flusher)
+	_, ok = w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		h.httpError(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
 	conn := newServerConn(p)
@@ -198,7 +315,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		if _, err := fmt.Fprintf(w, format, args...); err != nil {
 			return err
 		}
-		fl.Flush()
+		if err := rc.Flush(); err != nil {
+			return fmt.Errorf("flush stream: %w", err)
+		}
 		return nil
 	}
 
@@ -226,8 +345,15 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	for {
 		select {
-		case msg := <-conn.out:
-			if write("data: %s\n\n", msg) != nil {
+		case push := <-conn.out:
+			if push.ctx.Err() != nil {
+				continue
+			}
+			err := write("data: %s\n\n", push.body)
+			if push.written != nil {
+				push.written <- err
+			}
+			if err != nil {
 				return
 			}
 		case <-ping.C:
@@ -247,7 +373,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.auth(r)
 	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		h.httpError(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	id := r.Header.Get(ConnectionHeader)
@@ -256,7 +382,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		owner, valid = h.routing.destination(id)
 		if !valid || (r.URL.Path == OwnerRPCPath && owner != h.routing.owner) {
-			http.Error(w, "unknown connection", http.StatusNotFound)
+			h.httpError(w, "unknown connection", http.StatusNotFound)
 			return
 		}
 	}
@@ -267,7 +393,11 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		conn = h.conns[id]
 		h.mu.Unlock()
 		if conn == nil || !conn.principal.SameIdentity(p) {
-			http.Error(w, "unknown connection", http.StatusNotFound)
+			h.httpError(w, "unknown connection", http.StatusNotFound)
+			return
+		}
+		if !conn.reserveRPCRead() {
+			h.httpError(w, "too many requests in flight", http.StatusTooManyRequests)
 			return
 		}
 	}
@@ -276,17 +406,23 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 		case h.routing.inFlight <- struct{}{}:
 			defer func() { <-h.routing.inFlight }()
 		default:
-			http.Error(w, "gateway route busy", http.StatusServiceUnavailable)
+			h.httpError(w, "gateway route busy", http.StatusServiceUnavailable)
 			return
 		}
 		writer := http.NewResponseController(w)
 		_ = writer.SetReadDeadline(time.Now().Add(DefaultWriteTimeout))
 		defer func() { _ = writer.SetReadDeadline(time.Time{}) }()
 	}
+	readReserved := !remote
+	defer func() {
+		if readReserved {
+			conn.releaseRPCRead()
+		}
+	}()
 	maxBytes := h.srv.Limits().MaxMessageBytes
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(maxBytes)))
 	if err != nil {
-		http.Error(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
+		h.httpError(w, "message too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
 	if remote {
@@ -295,7 +431,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 	}
 	var env protocol.Envelope
 	if json.Unmarshal(body, &env) != nil || env.ID == "" {
-		http.Error(w, "malformed request", http.StatusBadRequest)
+		h.httpError(w, "malformed request", http.StatusBadRequest)
 		return
 	}
 	// The header is a default for a request that has no traceparent of its own. The envelope
@@ -306,33 +442,61 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 			body = b
 		}
 	}
+	if len(body) > maxBytes {
+		h.httpError(w, "message too large after trace propagation", http.StatusRequestEntityTooLarge)
+		return
+	}
 	ch := make(chan []byte, 1)
 	conn.mu.Lock()
-	conn.pending[env.ID] = ch
+	conn.reading--
+	readReserved = false
+	if _, exists := conn.pending[env.ID]; exists {
+		conn.mu.Unlock()
+		h.httpError(w, "request id already in flight", http.StatusConflict)
+		return
+	}
+	if len(conn.pending) >= maxPendingRPCs {
+		conn.mu.Unlock()
+		h.httpError(w, "too many requests in flight", http.StatusTooManyRequests)
+		return
+	}
+	request := &pendingRPC{waiter: ch, ctx: r.Context()}
+	conn.pending[env.ID] = request
 	conn.mu.Unlock()
-	drop := func() {
+	dropBeforeEnqueue := func() {
 		conn.mu.Lock()
-		delete(conn.pending, env.ID)
+		if conn.pending[env.ID] == request {
+			delete(conn.pending, env.ID)
+		}
 		conn.mu.Unlock()
 	}
 	select {
 	case conn.in <- body:
 	case <-conn.done:
-		drop()
-		http.Error(w, "connection closed", http.StatusGone)
+		dropBeforeEnqueue()
+		h.httpError(w, "connection closed", http.StatusGone)
 		return
 	case <-r.Context().Done():
-		drop()
+		dropBeforeEnqueue()
 		return
 	}
 	select {
 	case resp := <-ch:
+		defer conn.finishRPC(env.ID, request)
 		w.Header().Set("Content-Type", "application/json")
+		h.setWriteDeadline(w)
 		_, _ = w.Write(resp)
 	case <-conn.done:
-		http.Error(w, "connection closed", http.StatusGone)
+		conn.finishRPC(env.ID, request)
+		h.httpError(w, "connection closed", http.StatusGone)
 	case <-r.Context().Done():
-		drop()
+		conn.abandonRPC(env.ID, request)
+	}
+}
+
+func (h *Handler) setWriteDeadline(w http.ResponseWriter) {
+	if h.writeTimeout > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(h.writeTimeout))
 	}
 }
 

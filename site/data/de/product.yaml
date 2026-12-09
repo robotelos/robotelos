@@ -32,7 +32,7 @@ strip:
     - { url: "product/cli/", name: "CLI", note: "Automatisierung" }
     - { url: "product/mcp/", name: "MCP", note: "IDE" }
     - { url: "product/sdk/", name: "SDK", note: "API" }
-    - { url: "product/gateway/", name: "Gateway", note: "MCoP" }
+    - { url: "product/gateway/", name: "Gateway", note: "RoboCoP" }
     - { url: "product/fleet/", name: "Fleet", note: "K8s" }
 
 subnav:

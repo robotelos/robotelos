@@ -130,36 +130,26 @@ menu:
       url: "/docs/"
       pre: "Concepts, guides and reference"
       weight: 2
-    - name: "CLI and SDKs"
+    - name: "API and protocol reference"
       parent: developers
-      url: "/developers/#sdks"
-      pre: "robotelos CLI and MCP server"
+      url: "/docs/specification/"
+      pre: "Conversation protocol and Control API"
       weight: 3
-    - name: "Create your first agent"
+    - name: "Deployment guides"
       parent: developers
-      url: "/docs/getting-started/create-your-first-agent/"
-      pre: "Console, command line or Claude"
+      url: "/docs/deploy/"
+      pre: "Gateways, fleets and gradual releases"
       weight: 4
     - name: "Console tour"
       parent: developers
       url: "/tour/#tour-console"
       pre: "Click through it, nothing to install"
       weight: 5
-    - name: "API and protocol reference"
+    - name: "Architecture and requirements"
       parent: developers
-      url: "/docs/specification/"
-      pre: "Conversation protocol and Control API"
+      url: "https://arc.robotelos.dev/"
+      pre: "Goals, requirements and decisions, linked"
       weight: 6
-    - name: "Deployment guides"
-      parent: developers
-      url: "/docs/deploy/"
-      pre: "Gateways, fleets and gradual releases"
-      weight: 7
-    - name: "Test and evaluate agents"
-      parent: developers
-      url: "/docs/test/"
-      pre: "Scenario specs, personas and verdicts"
-      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
@@ -208,21 +198,11 @@ menu:
       url: "/community/#governance"
       pre: "Maintainers, decisions and conduct"
       weight: 2
-    - name: "Roadmap"
-      parent: community
-      url: "/docs/project/roadmap/"
-      pre: "What is planned next"
-      weight: 3
     - name: "Engineering blog"
       parent: community
       url: "/blog/"
       pre: "Why Robotelos exists, and how it works"
-      weight: 4
-    - name: "Releases"
-      parent: community
-      url: "/community/#releases"
-      pre: "Versions and change history"
-      weight: 5
+      weight: 3
     - identifier: enterprise
       name: "Enterprise"
       url: "/enterprise/"

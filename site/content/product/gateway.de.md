@@ -1,5 +1,5 @@
 ---
-title: "Gateway & MCoP"
+title: "Gateway & RoboCoP"
 description: "Unterhaltungen, Zustellungen, Freigaben und Clients des Multi-Client-Protokolls."
 weight: 50
 tag: "Protokoll"
@@ -9,11 +9,11 @@ cta:
   - label: "Protokoll-Referenz"
     url: "/docs/reference/protocol/"
     primary: true
-  - label: "MCoP-Spezifikation"
+  - label: "RoboCoP-Spezifikation"
     url: "/docs/specification/"
 ---
 
-Das Gateway verantwortet das Unterhaltungsprotokoll (MCoP): geordnete Frames abonnieren, Freigaben mit genau der angezeigten Nutzlast beantworten und Client-Reconnects überstehen, ohne den Fortschritt der Engine zu verlieren.
+Das Gateway verantwortet das Unterhaltungsprotokoll (RoboCoP): geordnete Frames abonnieren, Freigaben mit genau der angezeigten Nutzlast beantworten und Client-Reconnects überstehen, ohne den Fortschritt der Engine zu verlieren.
 
 ## Einsatz
 

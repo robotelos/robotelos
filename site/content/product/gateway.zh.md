@@ -1,5 +1,5 @@
 ---
-title: "网关与 MCoP"
+title: "网关与 RoboCoP"
 description: "对话、投递、审批，以及多客户端协议客户端。"
 weight: 50
 tag: "协议"
@@ -9,11 +9,11 @@ cta:
   - label: "协议参考"
     url: "/docs/reference/protocol/"
     primary: true
-  - label: "MCoP 规范"
+  - label: "RoboCoP 规范"
     url: "/docs/specification/"
 ---
 
-网关负责对话协议（MCoP）：订阅有序的帧，按所展示的内容回复审批，并在客户端重连时不丢失引擎的执行进度。
+网关负责对话协议（RoboCoP）：订阅有序的帧，按所展示的内容回复审批，并在客户端重连时不丢失引擎的执行进度。
 
 ## 适用场景
 

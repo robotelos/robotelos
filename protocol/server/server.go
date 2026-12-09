@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package server is the MCoP server core. It is written against
+// Package server is the RoboCoP server core. It is written against
 // transport.Conn and has no dependency on HTTP, and against store.Store, so it
 // has no idea whether conversations live in memory or in a database. By
 // default it uses memstore.
@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
@@ -110,6 +111,12 @@ type Config struct {
 	// subscriptions on one connection. A subscription that cannot reserve space leaves the feed and
 	// pulls from the journal. Zero selects four times the message limit.
 	ConnectionQueueBytes int
+	// ProcessQueueBytes bounds queued plus in-flight live-feed event bytes across this server
+	// process. A connection that cannot reserve space leaves live fan-out and pulls from the journal.
+	// Zero selects the per-connection limit multiplied by the default connection limit; a negative
+	// value disables this aggregate bound. This estimate covers feed queue charges through completion
+	// of transport Send, not bytes retained by the transport after Send returns.
+	ProcessQueueBytes int
 	// FeedLinger is how long a feed is kept after its last subscription left, so that a client that
 	// reconnects does not make it come and go. Zero selects one second.
 	FeedLinger time.Duration
@@ -171,7 +178,7 @@ type Config struct {
 	AuthGrace time.Duration
 }
 
-// Server is an MCoP server.
+// Server is a RoboCoP server.
 type Server struct {
 	agents  map[string]AgentSpec
 	resolve func(agentID string) (AgentSpec, bool)
@@ -194,6 +201,7 @@ type Server struct {
 	feedsClosed     bool
 	feedQueue       int
 	connectionQueue int
+	processQueue    *budget.ConnectionQueue
 	feedLinger      time.Duration
 	maxAttempts     int
 	maxReleases     int
@@ -282,11 +290,23 @@ func New(cfg Config) (*Server, error) {
 	s.principals = newPrincipalLimits(cfg.MaxConnectionsPerPrincipal, cfg.MaxSubscriptionsPerConnection, cfg.CommandRate, cfg.CommandBurst, s.now)
 	s.feedQueue, s.feedLinger = cfg.FeedQueueBytes, cfg.FeedLinger
 	if s.feedQueue <= 0 {
-		s.feedQueue = 4 * s.limits.MaxMessageBytes
+		s.feedQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
 	}
 	s.connectionQueue = cfg.ConnectionQueueBytes
 	if s.connectionQueue <= 0 {
-		s.connectionQueue = 4 * s.limits.MaxMessageBytes
+		s.connectionQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
+	}
+	processQueueBytes := cfg.ProcessQueueBytes
+	if processQueueBytes == 0 {
+		maxInt := int(^uint(0) >> 1)
+		if s.connectionQueue > maxInt/defaultMaxConnections {
+			processQueueBytes = maxInt
+		} else {
+			processQueueBytes = s.connectionQueue * defaultMaxConnections
+		}
+	}
+	if processQueueBytes > 0 {
+		s.processQueue = budget.NewConnectionQueue(processQueueBytes)
 	}
 	if s.feedLinger <= 0 {
 		s.feedLinger = time.Second
@@ -329,6 +349,17 @@ func New(cfg Config) (*Server, error) {
 		go s.worker(i)
 	}
 	return s, nil
+}
+
+func scaledMessageQueueBytes(messageBytes, multiplier int) int {
+	if messageBytes <= 0 || multiplier <= 0 {
+		return 0
+	}
+	maxInt := int(^uint(0) >> 1)
+	if messageBytes > maxInt/multiplier {
+		return maxInt
+	}
+	return messageBytes * multiplier
 }
 
 // agent finds an agent by id: the fixed set first, then the resolver.
@@ -397,6 +428,7 @@ func (s *Server) Close() {
 	s.feedMu.Lock()
 	s.feedsClosed = true // no feed is added after this, so that wg.Wait does not race an Add
 	s.feedMu.Unlock()
+	s.snaps.close()
 	s.wg.Wait()
 	for _, u := range s.unregister {
 		_ = u()
@@ -493,6 +525,7 @@ func eventFor(st store.StoredEvent, reader string) protocol.Event {
 // takes it.
 func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender, triggerEventID string, mentions []string) {
 	traceparent := traceparentOf(ctx)
+	runID := runIDFrom(ctx)
 	head := tx.Head()
 	kind := conversationKind(tx)
 	for id, m := range tx.Members() {
@@ -507,6 +540,7 @@ func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender
 			ParticipantID: id, AgentID: m.AgentID, TriggerEventID: triggerEventID, HistoryUpTo: head,
 			Subject:     sender,
 			Traceparent: traceparent,
+			RunID:       runID,
 		})
 	}
 }
@@ -572,11 +606,19 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 
 	// The turn is its own trace, linked to the command that caused it: a slow
 	// command must not make the turn look slow.
+	turnAttrs := []attribute.KeyValue{
+		telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
+		telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
+		attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind)),
+	}
+	// The load run id of the request that queued the turn goes on the turn span only: not on a metric,
+	// not in a log field. The stored value is checked again; an invalid one is dropped.
+	if protocol.ValidRunID(t.RunID) {
+		turnAttrs = append(turnAttrs, attribute.String(protocol.RunIDBaggageKey, t.RunID))
+	}
 	ctx, span := s.tracer.Start(ctx, "robotelos.turn", trace.WithSpanKind(trace.SpanKindConsumer),
 		trace.WithLinks(linkFrom(t.Traceparent)...),
-		trace.WithAttributes(telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
-			telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
-			attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind))))
+		trace.WithAttributes(turnAttrs...))
 	// Whatever calls a model with this context, or one derived from it, is counted for this turn.
 	ctx, usage := telemetry.WithModelUsage(ctx)
 	called := false // the agent was asked

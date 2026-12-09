@@ -4,7 +4,10 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -98,4 +101,59 @@ func TestFailedNotifyBatchIsKept(t *testing.T) {
 	if kept < 10 {
 		t.Fatalf("the failed batch was dropped: it was queued at %d of 20 looks", kept)
 	}
+}
+
+func TestCanceledJournalWaitsDoNotKeepIdleEntries(t *testing.T) {
+	db, err := sql.Open("pgx", "postgres://nobody@127.0.0.1:1/none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	s := New(db)
+	defer func() { _ = s.Close() }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range 500 {
+		if err := s.Wait(ctx, fmt.Sprintf("conv_%d", i), 0); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Wait = %v, want cancellation", err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := len(s.wake); n != 0 {
+		t.Fatalf("canceled waits left %d registry entries", n)
+	}
+}
+
+func TestWaiterReleaseDoesNotRemoveAnotherWaiterOrGeneration(t *testing.T) {
+	s := New(nil)
+	defer func() { _ = s.Close() }()
+	const id = "conv_shared"
+	first := s.waiterFor(id)
+	second := s.waiterFor(id)
+	if first != second {
+		t.Fatal("two concurrent waiters did not share the same wake-up")
+	}
+	s.releaseWaiter(id, first)
+	s.signal(id, 17)
+	select {
+	case <-second.ch:
+		if second.head != 17 {
+			t.Fatalf("signal head = %d, want 17", second.head)
+		}
+	default:
+		t.Fatal("first release removed the second waiter's wake-up")
+	}
+	next := s.waiterFor(id)
+	s.releaseWaiter(id, second)
+	s.signal(id, 19)
+	select {
+	case <-next.ch:
+		if next.head != 19 {
+			t.Fatalf("signal head = %d, want 19", next.head)
+		}
+	default:
+		t.Fatal("old waiter cleanup removed the next generation")
+	}
+	s.releaseWaiter(id, next)
 }

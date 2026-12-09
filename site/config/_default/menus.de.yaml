@@ -80,36 +80,26 @@ main:
     url: "/docs/"
     pre: "Konzepte, Anleitungen und Referenz"
     weight: 2
-  - name: "CLI und SDKs"
-    parent: developers
-    url: "/developers/#sdks"
-    pre: "robotelos CLI und MCP-Server"
-    weight: 3
-  - name: "Ersten Agent erstellen"
-    parent: developers
-    url: "/docs/getting-started/create-your-first-agent/"
-    pre: "Console, Kommandozeile oder Claude"
-    weight: 4
   - name: "Console-Tour"
     parent: developers
     url: "/tour/#tour-console"
     pre: "Durchklicken, ohne Installation"
     weight: 5
+  - name: "Architektur und Anforderungen"
+    parent: developers
+    url: "https://arc.robotelos.dev/"
+    pre: "Ziele, Anforderungen und Entscheidungen, verknüpft"
+    weight: 6
   - name: "API- und Protokollreferenz"
     parent: developers
     url: "/docs/specification/"
     pre: "Unterhaltungsprotokoll und Control API"
-    weight: 6
+    weight: 3
   - name: "Deployment-Anleitungen"
     parent: developers
     url: "/docs/deploy/"
     pre: "Gateways, Fleets und schrittweise Releases"
-    weight: 7
-  - name: "Agents testen und bewerten"
-    parent: developers
-    url: "/docs/test/"
-    pre: "Szenario-Specs, Personas und Bewertungen"
-    weight: 8
+    weight: 4
   - identifier: ecosystem
     name: "Ökosystem"
     url: "/ecosystem/"
@@ -158,21 +148,11 @@ main:
     url: "/community/#governance"
     pre: "Maintainer, Entscheidungen und Verhaltenskodex"
     weight: 2
-  - name: "Roadmap"
-    parent: community
-    url: "/docs/project/roadmap/"
-    pre: "Was als Nächstes geplant ist"
-    weight: 3
   - name: "Engineering-Blog"
     parent: community
     url: "/blog/"
     pre: "Warum es Robotelos gibt und wie es funktioniert"
-    weight: 4
-  - name: "Releases"
-    parent: community
-    url: "/community/#releases"
-    pre: "Versionen und Änderungsverlauf"
-    weight: 5
+    weight: 3
   - identifier: enterprise
     name: "Enterprise"
     url: "/enterprise/"

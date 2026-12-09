@@ -81,36 +81,26 @@ main:
     url: "/docs/"
     pre: "概念、指南与参考"
     weight: 2
-  - name: "CLI 与 SDK"
-    parent: developers
-    url: "/developers/#sdks"
-    pre: "robotelos CLI 与 MCP 服务器"
-    weight: 3
-  - name: "创建你的第一个智能体"
-    parent: developers
-    url: "/docs/getting-started/create-your-first-agent/"
-    pre: "控制台、命令行或 Claude"
-    weight: 4
   - name: "控制台导览"
     parent: developers
     url: "/tour/#tour-console"
     pre: "点击浏览，无需安装"
     weight: 5
+  - name: "架构与需求"
+    parent: developers
+    url: "https://arc.robotelos.dev/"
+    pre: "目标、需求与决策，彼此关联"
+    weight: 6
   - name: "API 与协议参考"
     parent: developers
     url: "/docs/specification/"
     pre: "对话协议与 Control API"
-    weight: 6
+    weight: 3
   - name: "部署指南"
     parent: developers
     url: "/docs/deploy/"
     pre: "网关、Fleet 与逐步发布"
-    weight: 7
-  - name: "测试与评估智能体"
-    parent: developers
-    url: "/docs/test/"
-    pre: "场景规格、角色设定与裁决"
-    weight: 8
+    weight: 4
   - identifier: ecosystem
     name: "生态"
     url: "/ecosystem/"
@@ -159,21 +149,11 @@ main:
     url: "/community/#governance"
     pre: "维护者、决策与行为准则"
     weight: 2
-  - name: "路线图"
-    parent: community
-    url: "/docs/project/roadmap/"
-    pre: "后续计划"
-    weight: 3
   - name: "工程博客"
     parent: community
     url: "/blog/"
     pre: "Robotelos 为什么存在，以及它如何运作"
-    weight: 4
-  - name: "发布"
-    parent: community
-    url: "/community/#releases"
-    pre: "版本与变更历史"
-    weight: 5
+    weight: 3
   - identifier: enterprise
     name: "企业版"
     url: "/enterprise/"

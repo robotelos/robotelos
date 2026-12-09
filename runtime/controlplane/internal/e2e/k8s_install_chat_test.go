@@ -49,7 +49,7 @@ func installConversationToken(t *testing.T, ui string) string {
 }
 
 // TestInstallChatThroughTheUIReachesTheGatewayAgent covers what the playground does: a person signs in, the control
-// plane issues a conversation token, and a message sent through the UI's /mcop path is answered by the gateway of
+// plane issues a conversation token, and a message sent through the UI's /robocop path is answered by the gateway of
 // the data plane, which verifies the token with the control plane's public key. A new connection then finds the
 // reply in the stored conversation, as a reload of the page does. Where the engine is installed, the gateway serves
 // the goal agent concierge instead of the mock agent: then any reply of the agent counts, because a model writes it.
@@ -71,11 +71,11 @@ func TestInstallChatThroughTheUIReachesTheGatewayAgent(t *testing.T) {
 		t.Fatalf("the conversation token has %d parts", len(parts))
 	}
 	forged := parts[0] + "." + parts[1] + "." + strings.Repeat("A", len(parts[2]))
-	if bad, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/mcop", Token: forged}); err == nil {
+	if bad, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/robocop", Token: forged}); err == nil {
 		_ = bad.Close()
 		t.Fatal("the gateway accepted a token with a forged signature")
 	}
-	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/mcop", Token: issued})
+	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/robocop", Token: issued})
 	if err != nil {
 		t.Fatalf("connect through the UI: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestInstallChatThroughTheUIReachesTheGatewayAgent(t *testing.T) {
 	}
 
 	// A new connection reads the conversation as a reload of the page does: the history comes as a snapshot.
-	again, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/mcop", Token: issued})
+	again, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/robocop", Token: issued})
 	if err != nil {
 		t.Fatalf("reconnect through the UI: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestInstallAskingConciergeForAReminderCompletesAnEngineRun(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/mcop", Token: installConversationToken(t, ui)})
+	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/robocop", Token: installConversationToken(t, ui)})
 	if err != nil {
 		t.Fatalf("connect through the UI: %v", err)
 	}

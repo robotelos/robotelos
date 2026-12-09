@@ -23,6 +23,50 @@ type Conn interface {
 	Close() error
 }
 
+// GenerationSender is an optional binding contract for subscription pushes.
+// Cancellation can suppress pending work but must not close the connection.
+// A binding may still finish a write that started while the generation was active.
+// A terminal push asks the binding to wait for the write instead of returning
+// on queue admission, so normal pump cleanup cannot cancel the notice.
+type GenerationSender interface {
+	SendGeneration(ctx context.Context, msg []byte, terminal bool) error
+}
+
+// SessionInputPump is an opt-in capability for transports whose Recv can run
+// concurrently with a blocked session handler and returns promptly on context
+// cancellation or Close. It also requires immediate close support for bounded
+// queue overflow. The server uses it to observe peer disconnects while a
+// request is waiting on storage. Other transports retain the inline read path.
+type SessionInputPump interface {
+	Conn
+	ImmediateCloser
+	SessionInputPump()
+}
+
+// RequestAdmission is an optional binding capability for requests whose
+// connection-scoped side effects must not begin after their caller cancels.
+// Implementations atomically check the request lifetime at the admission
+// point. Once admitted, the operation may complete even if its response caller
+// later disconnects.
+type RequestAdmission interface {
+	AdmitRequest(id string) bool
+}
+
+// ImmediateCloser is an optional transport capability for failing a
+// connection without waiting for a peer close handshake. CloseNow must be
+// safe concurrently with Recv and with another CloseNow call.
+type ImmediateCloser interface {
+	CloseNow() error
+}
+
+// CloseImmediately uses the transport's abortive close when available.
+func CloseImmediately(c Conn) error {
+	if immediate, ok := c.(ImmediateCloser); ok {
+		return immediate.CloseNow()
+	}
+	return c.Close()
+}
+
 type pipeEnd struct {
 	in   chan []byte
 	out  chan []byte

@@ -80,36 +80,26 @@ main:
     url: "/docs/"
     pre: "コンセプト、ガイド、リファレンス"
     weight: 2
-  - name: "CLI と SDK"
-    parent: developers
-    url: "/developers/#sdks"
-    pre: "robotelos CLI と MCP サーバー"
-    weight: 3
-  - name: "最初のエージェントを作成"
-    parent: developers
-    url: "/docs/getting-started/create-your-first-agent/"
-    pre: "Console、コマンドライン、または Claude で"
-    weight: 4
   - name: "Console ツアー"
     parent: developers
     url: "/tour/#tour-console"
     pre: "インストール不要、クリックして試せます"
     weight: 5
+  - name: "アーキテクチャと要件"
+    parent: developers
+    url: "https://arc.robotelos.dev/"
+    pre: "目標、要件、意思決定を相互にリンク"
+    weight: 6
   - name: "API とプロトコルのリファレンス"
     parent: developers
     url: "/docs/specification/"
     pre: "会話プロトコルと Control API"
-    weight: 6
+    weight: 3
   - name: "デプロイガイド"
     parent: developers
     url: "/docs/deploy/"
     pre: "ゲートウェイ、フリート、段階的リリース"
-    weight: 7
-  - name: "エージェントのテストと評価"
-    parent: developers
-    url: "/docs/test/"
-    pre: "シナリオ仕様、ペルソナ、判定"
-    weight: 8
+    weight: 4
   - identifier: ecosystem
     name: "エコシステム"
     url: "/ecosystem/"
@@ -158,21 +148,11 @@ main:
     url: "/community/#governance"
     pre: "メンテナー、意思決定、行動規範"
     weight: 2
-  - name: "ロードマップ"
-    parent: community
-    url: "/docs/project/roadmap/"
-    pre: "次に予定していること"
-    weight: 3
   - name: "エンジニアリングブログ"
     parent: community
     url: "/blog/"
     pre: "Robotelos が生まれた理由と、その仕組み"
-    weight: 4
-  - name: "リリース"
-    parent: community
-    url: "/community/#releases"
-    pre: "バージョンと変更履歴"
-    weight: 5
+    weight: 3
   - identifier: enterprise
     name: "エンタープライズ"
     url: "/enterprise/"

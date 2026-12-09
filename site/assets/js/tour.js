@@ -29,7 +29,7 @@
     },
     gateway: {
       titleSuffix: "Gateway",
-      body: "MCoP delivery, session fan-out, and approval receipts—work continues when the client disconnects.",
+      body: "RoboCoP delivery, session fan-out, and approval receipts—work continues when the client disconnects.",
     },
     engine: {
       titleSuffix: "Engine",
