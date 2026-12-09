@@ -332,10 +332,10 @@ func (sub *subscription) drain(ctx context.Context) bool {
 func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEvent, upToDate bool) bool {
 	se, s := sub.se, sub.se.s
 	// A write that a binding can cancel stops when the caller's context ends or the subscription is removed.
-	// Deriving from sendCtx makes a removal cancel the write before remove returns.
-	writeCtx, cancelWrite := context.WithCancel(sub.sendCtx)
-	defer cancelWrite()
-	defer context.AfterFunc(ctx, cancelWrite)()
+	// It uses sendCtx itself, which a removal cancels before remove returns. A binding may queue the push and
+	// return, so the context must outlive this call; a per-batch child canceled on return would drop the push.
+	writeCtx := sub.sendCtx
+	defer context.AfterFunc(ctx, sub.cancelSend)()
 	budget := s.limits.MaxMessageBytes / 4
 	var frames []protocol.Frame
 	size := 0
@@ -404,7 +404,6 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 	return true
 }
 
-// resnapshot tells the client that it must start over: its participant is no longer a member.
 // resnapshot tells the client once that its subscription ended by removal. Both the sender that
 // notices the removal and the pull loop that sees a canceled write call it, so it is sent only once.
 func (sub *subscription) resnapshot(ctx context.Context) {
