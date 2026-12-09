@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // RepairStatus is what a repair records for a version.
@@ -90,12 +91,10 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 		return fmt.Errorf("migrate: get connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended('robotelos.migrate', 0))`); err != nil {
+	if err := takeMigrationLock(ctx, conn); err != nil {
 		return fmt.Errorf("migrate: take the migration lock: %w", err)
 	}
-	defer func() {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`)
-	}()
+	defer releaseMigrationLock(conn)
 	if err := createVersionTable(ctx, conn); err != nil {
 		return err
 	}
@@ -123,6 +122,68 @@ func Repair(ctx context.Context, db *sql.DB, migrations []Migration, version str
 		}
 	}
 	return nil
+}
+
+// takeMigrationLock waits for the migration lock without making PostgreSQL
+// track this wait in its deadlock graph. Several migrators can arrive together;
+// a blocking advisory lock can be selected as a deadlock victim when another
+// migration lock holder is itself waiting on DDL. Backoff bounds query traffic
+// while still respecting cancellation.
+func takeMigrationLock(ctx context.Context, conn *sql.Conn) error {
+	return takeMigrationLockWith(ctx, conn, tryMigrationLock)
+}
+
+func tryMigrationLock(ctx context.Context, conn *sql.Conn) (bool, error) {
+	var acquired bool
+	err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtextextended('robotelos.migrate', 0))`).Scan(&acquired)
+	return acquired, err
+}
+
+func takeMigrationLockWith(ctx context.Context, conn *sql.Conn, attempt func(context.Context, *sql.Conn) (bool, error)) error {
+	delay := 10 * time.Millisecond
+	for {
+		acquired, err := attempt(ctx, conn)
+		if err != nil {
+			// Query cancellation can race with the server granting the lock and
+			// sending its result. Resolve ownership on this session before pooling
+			// it again; if that cannot be confirmed, discard the backend.
+			releaseMigrationLock(conn)
+			return err
+		}
+		if acquired {
+			return nil
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if delay < 500*time.Millisecond {
+			delay *= 2
+			if delay > 500*time.Millisecond {
+				delay = 500 * time.Millisecond
+			}
+		}
+	}
+}
+
+// releaseMigrationLock uses a detached, bounded context so caller cancellation
+// cannot skip cleanup. A failed or contradictory unlock makes the session
+// unsafe to return to the pool.
+func releaseMigrationLock(conn *sql.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var released bool
+	if err := conn.QueryRowContext(ctx, `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
+		discardMigrationConn(conn)
+	}
 }
 
 // createVersionTable makes the version table if it does not exist yet. Apply and Repair share it.

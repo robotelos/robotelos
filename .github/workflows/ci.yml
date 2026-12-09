@@ -310,7 +310,7 @@ jobs:
           go-version: "1.27.4"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
-        run: go test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap
+        run: go test -p=4 -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap
 
   # The LiveKit media packages need native libraries (libopus, libsoxr).
   voice:
