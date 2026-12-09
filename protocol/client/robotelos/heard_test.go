@@ -82,10 +82,10 @@ func TestMarkHeardRefusedCommandReturnsTheTypedError(t *testing.T) {
 	}
 }
 
-// A marker sent on a dead connection is sent again on a new one and is stored once. The command
-// id is made before the retrying call, so a retry after a lost response would be the same command
-// (the harness cannot drop only the response; this covers the reconnect path end to end).
-func TestMarkHeardReconnectsAndIsStoredOnce(t *testing.T) {
+// The server handles a marker but its answer is lost and the connection drops: the client sends it
+// again on a new connection, and because the command id was made before the retrying call the
+// retry is the same command, so the marker is stored once.
+func TestMarkHeardRetryAfterALostResponseIsStoredOnce(t *testing.T) {
 	l := listenTwo(t)
 	cut := newCutter(t, strings.TrimPrefix(strings.Split(l.WebSocketURL, "/v1")[0], "ws://"))
 	c, err := robotelos.Connect(ctx(t), wsOptions(cut))
@@ -101,17 +101,21 @@ func TestMarkHeardReconnectsAndIsStoredOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut.cut()
+	cut.dropNextResponse()
 	if err := conv.MarkHeard(ctx(t), reply.EventID, protocol.HeardContent{Interrupted: true, PlayedMs: 5, TotalMs: 10}); err != nil {
-		t.Fatalf("MarkHeard after the cut: %v", err)
+		t.Fatalf("MarkHeard after the lost response: %v", err)
 	}
-	nctx, ncancel := context.WithTimeout(ctx(t), 500*time.Millisecond)
-	defer ncancel()
-	_, _ = conv.Next(nctx)
+	// Give a second marker, if the retry had made one, time to arrive before counting.
 	n := 0
-	for _, e := range conv.Subscription().View().Timeline {
-		if e.Type == protocol.TypeHeard {
-			n++
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		nctx, ncancel := context.WithTimeout(ctx(t), 100*time.Millisecond)
+		_, _ = conv.Next(nctx)
+		ncancel()
+		n = 0
+		for _, e := range conv.Subscription().View().Timeline {
+			if e.Type == protocol.TypeHeard {
+				n++
+			}
 		}
 	}
 	if n != 1 {
