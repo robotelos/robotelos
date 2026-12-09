@@ -10,6 +10,10 @@ Maintainers review contributions, make decisions about direction, and handle rep
 
 Maintainers are added by the existing maintainers after sustained, good-quality contributions. A new maintainer needs the agreement of the current maintainers.
 
+## Access to project resources
+
+An existing maintainer must review and approve a collaborator before granting write or administrative repository access, or access to CI secrets, signing keys, release credentials or other sensitive project resources. Grant only the permissions needed for the person's responsibilities. Review access at least every six months and whenever responsibilities change; remove access promptly when it is no longer needed or the person leaves the maintainer team. Follow the [credential handling policy](SECURITY.md#maintainer-credentials-and-project-secrets) for secrets.
+
 ## Stepping down
 
 A maintainer may step down at any time by telling the other maintainers. Remove the entry from this file in the same change.
