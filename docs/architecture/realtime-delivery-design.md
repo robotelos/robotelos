@@ -824,6 +824,7 @@ lifecycle, catch-up/recovery, writer scheduling, delivery-class ordering and
 prepared encoding remain in `protocol/server` and are separate R6a work.
 
 
+
 ### Feed recovery and startup cancellation (issue #151, R3)
 
 A subscription releases a stopped feed and acquires the shared replacement
