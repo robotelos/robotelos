@@ -66,3 +66,11 @@ Two facts are still open and shape the details: whether the workloads run on **E
 3. **Production end-user authentication.** The static bearer-token file (`deploy/gateway/README.md`) is acceptable only for development and small installations. Production needs an identity provider. That needs its own ADR, and it affects which secrets exist at all.
 4. **Telekom requirements:** mandatory resource tags (the earlier version project uses `dtit:sec:*` tags), key residency in the EU region, and who approves key policy changes.
 5. **Region and KMS replication:** whether a second region needs multi-Region keys, and what that means for shredding.
+
+## Amendment (2026-12-09, slice 3b; drafted for owner review)
+
+Not accepted; the decisions above are unchanged until the owner accepts this text. What slice 3b (robotelos/robotelos#193) built, read against the code on 2026-12-09:
+
+- **Revocation is not shredding (decisions 4 and 6).** A revoked tenant credential version keeps its row and its ciphertext in the fleet's data database. Revocation is a row in the insert-only table `fleet_secret_revocations`; the store refuses to open a revoked version and does not count it as present (`runtime/internal/fleetsecrets`). Destroying key material for one version or account stays with the delete and shred slice of `docs/architecture/design-secrets.md`.
+- **The revoke writer never decrypts (decision 6).** The role `robotelos_secret_revoker` may only INSERT into `fleet_secret_revocations`; it cannot read it, cannot read or change the versions, and holds no key provider (`db/data/migrations/20261205100000_fleet_secret_revocations.sql`, `secretrevoke`). Only the engine side still opens a value.
+- **Delivery through files (decision 8).** The fleet agent reads the revoker's database URL from `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE`, a login separate from the release writer.
