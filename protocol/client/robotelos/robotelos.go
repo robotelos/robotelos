@@ -335,7 +335,8 @@ func (v *Conversation) Ask(ctx context.Context, text string, opts ...SendOption)
 // Next returns the next message or outcome of the conversation, including your
 // own, in order. It blocks until one arrives or ctx ends. The error is
 // client.ErrClosed when the connection ended; client.ErrSlowConsumer when you
-// fell too far behind (Open the conversation again to resume).
+// fell too far behind (Open the conversation again to resume). The messages it returns never carry
+// heard state; a later marker does not update one already returned. Projection is the source of truth.
 func (v *Conversation) Next(ctx context.Context) (client.Message, error) {
 	for {
 		f, err := v.take(ctx)
@@ -509,6 +510,28 @@ func (v *Conversation) Leave(ctx context.Context) error {
 func (v *Conversation) change(ctx context.Context, target string, c protocol.UpdateParticipantContent) error {
 	if err := v.c.update(ctx, v.convID(), target, c); err != nil {
 		return fmt.Errorf("robotelos: %s: %w", c.Membership, err)
+	}
+	return nil
+}
+
+// MarkHeard records how much of the agent message eventID the listener heard (ADR 0038): the
+// method is fixed to "estimate". The command id is made once, so a retry of the call after a lost
+// response is idempotent. It does not follow a successor conversation: the message stays in the
+// conversation it was written in, so a marker for it is sent there, and an ended conversation
+// returns its error.
+func (v *Conversation) MarkHeard(ctx context.Context, eventID string, h protocol.HeardContent) error {
+	id := protocol.NewID("cmd")
+	conv := v.convID()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "mark heard", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.MarkHeard(ctx, conv, id, eventID, h)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: mark heard: %w", err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: mark heard: %w", err)
 	}
 	return nil
 }

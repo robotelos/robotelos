@@ -3,6 +3,7 @@ export interface Participant { id: string; display: string; kind: string; role: 
 export interface Message {
     eventId: string; type: string; sender: string; senderName: string
     text: string; createdAt: string; mine: boolean; replyTo?: string
+    interrupted?: boolean; playedMs?: number; totalMs?: number; heardText?: string
 }
 export interface Surface { id: string; anchorEventId?: string; obligationId?: string; revision: number; messages: any[]; fallback: string }
 export interface Obligation {
