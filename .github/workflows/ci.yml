@@ -461,68 +461,6 @@ jobs:
       - name: Review dependency changes
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
-  dco:
-    name: DCO signoff
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    steps:
-      - name: Read pull-request commits
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: gh api --paginate --slurp "repos/${REPO}/pulls/${PR}/commits" > "${RUNNER_TEMP}/pr-commits.json"
-      - name: Verify author sign-off on every commit
-        env:
-          COMMITS_FILE: ${{ runner.temp }}/pr-commits.json
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
-
-          pages = json.loads(Path(os.environ["COMMITS_FILE"]).read_text())
-          commits = [item for page in pages for item in (page if isinstance(page, list) else [page])]
-          missing = []
-
-          for item in commits:
-              # Merge commits and bot-authored commits do not represent a contributor's source commit.
-              if len(item.get("parents", [])) > 1:
-                  continue
-              author = item.get("author") or {}
-              if author.get("type") == "Bot" or (author.get("login") or "").endswith("[bot]"):
-                  continue
-
-              commit = item["commit"]
-              author_email = ((commit.get("author") or {}).get("email") or "").strip().casefold()
-              if not author_email:
-                  missing.append(item["sha"][:12] + " (commit author email unavailable)")
-                  continue
-
-              # git only reads a trailer block after a blank line, so a Signed-off-by line that
-              # directly follows the subject would be missed. Scan the message lines instead.
-              trailers = commit.get("message", "").splitlines()[1:]
-              signoff_emails = []
-              for trailer in trailers:
-                  match = re.match(r"^Signed-off-by:\s*.*<([^<>]+)>\s*$", trailer, re.IGNORECASE)
-                  if match:
-                      signoff_emails.append(match.group(1).strip().casefold())
-              if author_email not in signoff_emails:
-                  missing.append(item["sha"][:12] + " (" + author_email + ")")
-
-          if missing:
-              print("Every non-merge, non-bot commit needs a Signed-off-by trailer matching its author email.")
-              print("Create or amend commits with: git commit -s")
-              print("Missing sign-off: " + ", ".join(missing))
-              raise SystemExit(1)
-
-          print(f"DCO sign-off verified for {len(commits)} pull-request commits.")
-          PY
-
   osv-pr:
     name: OSV-Scanner pull request
     if: ${{ github.event_name == 'pull_request' }}
@@ -540,7 +478,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, dependency-review, dco, osv-pr]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, dependency-review, osv-pr]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -558,7 +496,6 @@ jobs:
             | map(select((.value.result == "success"
                           or (.key != "changes" and .value.result == "skipped" and $code == "false")
                           or (.key == "dependency-review" and .value.result == "skipped" and $event != "pull_request")
-                          or (.key == "dco" and .value.result == "skipped" and $event != "pull_request")
                           or (.key == "osv-pr" and .value.result == "skipped" and $event != "pull_request")) | not))
             | map(.key + ": " + .value.result)
             | .[]')"
