@@ -22,8 +22,8 @@ a different class of issue:
 GitHub Actions use least-privilege permissions. Locally managed actions and
 reusable workflows are pinned to full commit SHAs.
 
-The required `ready to merge` check includes Dependency Review, OSV-Scanner
-and DCO validation for pull requests. The repository ruleset requires CodeQL
+The required `ready to merge` check includes Dependency Review and OSV-Scanner.
+The DCO GitHub App checks sign-offs. The repository ruleset requires CodeQL
 results for the default branch and blocks High or Critical security alerts.
 These automated checks do not replace review of each finding's impact and
 remediation. Keep private vulnerability reports in GitHub's reporting channel
