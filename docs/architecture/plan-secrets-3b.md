@@ -69,3 +69,32 @@ Rollout order: agents first, then control plane.
 - Reversal of v4/0b: the fleet role now has SELECT, INSERT and UPDATE(state) on secret_version_states (policy from migration 20261207100200; the state condition IN ('APPLIED','UNRESOLVED') only in WITH CHECK). The pgTAP assertion "a fleet has no access to the states" (db/control/tests/secret-revocations.test.sql:73) is updated accordingly. Step 0d owns the ReportSecrets handler, observe.go, sequenced.go, secretreports.go and these migration and test changes.
 - Ids are canonicalized FIRST (canonicalID, secretreports.go:77) on the unary and the stream path; an id that is not a UUID is refused and logged, dropped before any query, and never reaches `= ANY($2::uuid[])`. A refusal never aborts the transaction; a malformed id must not stop the sequence from advancing.
 - The state upsert is `... DO UPDATE SET state = EXCLUDED.state WHERE secret_version_states.state <> 'APPLIED' AND secret_version_states.state IS DISTINCT FROM EXCLUDED.state RETURNING ...`. A repeated whole-set report emits no event and leaves updated_at unchanged (tested).
+
+## Step J (join) — written 2026-12-09 after A (#269) and B (#267) merged
+
+Owner decisions for J (2026-12-09): Helm gets no intake role (README only; the intake Deployment is #181 scope); measured numbers are written into design-secrets.md with host, run count, median and maximum (a Linux run may be added later); the heartbeat before `writeSecrets` is its own issue with a failing test first, not part of J. Earlier decisions stay: retention is per fleet (an entry leaves a fleet's snapshot only when THIS fleet's state is APPLIED and `requested_at` is older than `RevocationSnapshotRetention`, 30 days); revoke needs the manage permission of the kind. The v4 text "every fleet" in D10 is replaced by "this fleet".
+
+### Tasks (one worktree each; T2 and T3 may run in parallel with T1; they touch different files)
+
+- T1 e2e, measurement and architecture test. Files: new `runtime/controlplane/internal/e2e/secret_revocation_test.go`; `runtime/controlplane/platformtest/stack/{stack,api}.go` (register the Secrets and IntakeGrants services, a non-default issuer so the issuer wiring at accounts.go ~398 is covered); `runtime/internal/controlplane/platformtest/datadb.go` (revoker and intake logins); `internal/architecture/secret_controlplane_test.go`. The test uses the real `fleet.GRPCControl` (the fake `fakes.Link` has no ReportSecrets or capability flag), `agent.Run` and the reconciler's Run with production defaults over gRPC, and drives `revoke secret` and `get secret` through the CLI (pattern of `cli_scenario_test.go`).
+- T2 docs. Files: `docs/architecture/{plan-secrets-3b,design-secrets}.md`, `docs/adr/*`, `db/AGENTS.md`, `runtime/internal/fleetsecrets/doc.go`. Owns every ADR amendment text (0005, 0007, 0016 d14, 0032, 0036 d9), drafted for the owner to review in the PR. The `db/AGENTS.md` "delete exception" is dropped: 3b adds no DELETE (migration 20261207100000 line 32). T2 writes T1's measured numbers into design-secrets.md after T1 reports them (serial join).
+- T3 config. Files: `deploy/gateway/README.md` (line ~159 states the true code default, `intakegrant.go:38`; add that Helm issues `robotelos-control`, `controlplane.yaml:92`), `scripts/k8s-install.sh` (creates writer keys only; add the revoker keys), `scripts/helm-check.sh`, `runtime/controlplane/internal/platformtest/k8s/*`. The kind part needs a kind host; without one, T3 files a follow-up and says so.
+
+### Acceptance criteria for J
+
+- J1 (items 1, 2, 3, 4, 6, 10, 11 of #193) One end-to-end test through a real control plane, a real fleet agent and PostgreSQL: grant, intake Put, revoke through the CLI, the agent applies, `get secret` shows REVOKED for that environment, Open refuses with no value, the other environment and a newer version stay usable, a second revoke succeeds and changes nothing, the row and ciphertext remain (item 9).
+- J2 (item 12) The request, response, logs and audit record of the revoke hold no value (test with a known marker value).
+- J3 (item 5, 7, 8) Foreign account is 404 and unchanged, no manage permission is refused with nothing written, unknown version id is refused. These are covered by step A tests; J adds one through the CLI path.
+- J4 (item 11) Propagation is measured with production defaults over gRPC: record host, run count, median and maximum, and the snapshot size with N revocations; assert only a generous bound. Numbers go to design-secrets.md.
+- J5 (item 13, amended) pgTAP (already merged in step 0b): the revoker role can only INSERT into `fleet_secret_revocations`; intake and engine cannot change state. The issue text of item 13 is edited by the owner's session: "insert-only revocations table, revoker INSERT only".
+- J6 (item 14) Architecture test: the control plane does not read the fleet's secret table. The e2e package is the one named exception (it imports `fleetsecrets` to assert Open refuses). The test lists imports per package (`ImportPath => Deps`, including test imports), not a flat union, and names the exception in code.
+- J7 The issuer wiring test: dropping `Grant:` at accounts.go ~398 must fail a test.
+- J8 Follow-up issues drafted for the owner before filing: MCP and UI revoke parity (must exist before #193 closes), slice 2 engine resolver, heartbeat before `writeSecrets`.
+
+### Verification commands (J done)
+
+`GOWORK=off go build ./...`, `GOWORK=off go vet ./...`, `GOWORK=off golangci-lint run` on changed packages, `make test-integration` (e2e needs Docker; on Windows set `DOCKER_HOST=npipe:////./pipe/docker_engine`), `make check` or CI for the full gate, `scripts/helm-check.sh` for T3. The e2e test runs only under `make test-integration`, not `make check`. Polling uses a deadline, never fixed sleeps.
+
+### Risks
+
+Open PR #310 touches `deploy/gateway/README.md`, `cli_scenario_test.go`, `internal/architecture/components.yaml` and `Makefile`: expect rebase conflicts. `scripts/check.ps1` has no lint, coverage or generate-check; the full gate needs make or CI. Timing in the e2e test is the main flake risk: wait on observed state with a deadline.
