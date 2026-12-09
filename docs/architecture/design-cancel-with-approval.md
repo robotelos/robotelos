@@ -53,13 +53,15 @@ The person who started the run decides the approval (`ErrNotYourWork`). For a ca
 
 ### 3.6 Key and ledger across a rollover
 
-Scope the ledger, the key and the lock by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is. A successor conversation that already exists gets keys with its predecessor's root once it is built, so one rebooking after that point may be keyed differently from before; this is accepted because the case is rare and the result is a repeated booking request, not a lost one. A run records its lineage root when it is created, found by following `Predecessor` links (usually zero to three hops, no change to the protocol). Two ways to store it, open question 3: derive it on every read, or write one column on the engine run with a migration that backfills the conversation id.
+Scope the ledger, the key and the lock by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is. A successor conversation that already exists gets keys with its predecessor's root once it is built, so one rebooking after that point may be keyed differently from before. This is a proposal for the owner (open question 3), not an accepted risk: the result would be a repeated booking request, not a lost one. A run records its lineage root when it is created, found by following `Predecessor` links (usually zero to three hops, no change to the protocol). Two ways to store it, open question 3: derive it on every read, or write one column on the engine run with a migration. A backfill of the conversation id would contradict the root found by following links for a conversation that already rolled over, so the column is filled by following the links.
 
 ### 3.7 Gap (a): a rebooking that relies on the booking during the question
 
 An approval keeps the cancel open for up to 30 minutes, and the cancel operation exists only after the yes (`engine.go:498`). During that time a rebooking of the same table, in any goal, open or already closed, can be sent under the old key and return booking R. If the cancel then removes R, the person was told "booked" for a table that is gone.
 
-Proposal: when the yes arrives, the dispatch of the cancel re-checks the ledger of the lineage. If any step of the superseded capability other than the original booking has a result that names R and was created after the approval was opened, the cancel is not sent. The person is asked again, now with the fact that another request relied on the booking. The check looks at steps, not at goals, so a goal that already ended is covered.
+Proposal: when the yes arrives, the dispatch of the cancel re-checks the ledger of the lineage. If any step of the superseded capability other than the original booking was created after the approval was opened and either has a result that names R or is not yet terminal (`AUTHORIZED`, `DISPATCHING`, `UNKNOWN`, whose result is not known), the cancel is not sent. The check looks at steps, not at goals, so a goal that already ended is covered, and an in-flight rebooking that has no result yet is covered too.
+
+The run then ends instead of asking again in the same run: the cancel operation cannot be created a second time under the same key in one run (`insertOp` uses `ON CONFLICT (run_id, op_key) DO NOTHING`), and a `CANCELLED` operation counts as started in `executing()` (`engine.go:481-489`), so a re-ask inside the run would stall it. The run stops with a reason, the person is told that another request relied on the booking, and if they still want to cancel they ask again, which starts a new run with a new approval.
 
 For this to hold, `markDispatching` (`engine.go:863`) must take the conversation lock that `supersede.go` takes, which today it does not (it only fences), and that lock must be keyed by the lineage root, not by the conversation id (`supersede.go:44`). A refused dispatch must not leave the cancel in `AUTHORIZED`, because that state blocks every rebooking (`supersede.go:135-136`): the cancel is moved to `CANCELLED` at attempt 0 (never sent), which neither blocks nor releases. A refusal costs the person one more question; a wrong cancel costs a table.
 
@@ -69,7 +71,7 @@ Open question 2 lists the alternative from the earlier note (serialise goals tha
 
 Today a `FAILED` cancel blocks every identical rebooking, because the engine writes `FAILED` both for a refusal and for a lost result (`supersede.go:137-140`). Abandoning the stopped work (robotelos/robotelos#291) ends the goal but leaves the operation `FAILED`, so the block stays. #291 alone does not clear it.
 
-Proposal: a definitive refusal by the provider (the `NOT_APPLIED` outcome that #291 names; its presence in the engine is to be confirmed in the build slice) is recorded as such on the operation. Such a cancel did not happen, so it neither blocks nor releases, and the booking and its old key stay valid. Only `FAILED` without that evidence keeps blocking, and it is cleared by the person abandoning the stopped work through #291; who may do that is the person who started it (the same `ErrNotYourWork` rule), within the same account. #291 is a dependency, and so is the evidence marker.
+Proposal: a definitive refusal by the provider is recorded as such on the operation. The `NOT_APPLIED` outcome exists already and maps to `FAILED` (`provider_outcome.go:27-32`), so the build slice adds the marker that tells a `FAILED` with this evidence from a `FAILED` without it. Such a cancel did not happen, so it neither blocks nor releases, and the booking and its old key stay valid. Only `FAILED` without that evidence keeps blocking, and it is cleared by the person abandoning the stopped work through #291; who may do that is the person who started it (the same `ErrNotYourWork` rule), within the same account. #291 is a dependency, and so is the evidence marker.
 
 ## 4. Parity (CLI, MCP, ui)
 
@@ -98,10 +100,10 @@ Each is written first and seen red.
 - A cancel naming a booking that no succeeded reserve step of this account's lineage has is refused, and no approval is raised.
 - A cancel that matches two bookings asks which one, shows facts and no id, and binds only the chosen one.
 - A cancel of a booking made in another account's conversation is refused (same references, two accounts).
-- Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the cancel is not sent and the person is asked again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
+- Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the run stops with a reason and the person can ask again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
 - Gap (b): a cancel refused by the provider with evidence of no effect does not block the next rebooking; an unmarked `FAILED` cancel blocks it until the stopped work is abandoned.
 - A yes from another person of the conversation does not decide a cancel.
-- Gap (a): two open goals, a rebooking in one and an approved cancel in the other: the cancel is not sent (or the rebooking is held), and the person is never told "booked" for a booking that was then cancelled.
+- Gap (a): two open goals, a rebooking in one and an approved cancel in the other: the cancel is not sent, and the person is never told "booked" for a booking that was then cancelled.
 - Rollover: book, roll over, cancel, book again: two reserve effects and one cancel; book, roll over, book again: one reserve effect.
 - The product catalog (`Registry()`) lists the cancel only after the gates; the existing test at `registry_test.go:156-159` is changed in the same change that offers it.
 
@@ -128,6 +130,6 @@ Robotelos#291 is built in its own issue; robotelos/robotelos#293 (revising stopp
 ## 9. Open questions for the owner
 
 1. May a person cancel a booking another person of the same account made in a shared conversation, or only their own? Proposal: only the person who started the run that made the booking, as for approvals.
-2. Gap (a): refuse the cancel when another open goal uses the booking (proposed, 3.7), or serialise open goals that touch a supersede pair (more code, fewer refusals)?
+2. Gap (a): stop the cancel when another step relied on the booking during the question (proposed, 3.7), or serialise goals that touch a supersede pair (more code, fewer refusals)?
 3. Lineage root: derive it from the `Predecessor` links on every read, or write it once on the engine run (one migration)? Proposal: write it on the run.
 4. Is a cancel by voice allowed from the first release, or only after a typed or confirmed yes (a spoken yes could be misheard)?
