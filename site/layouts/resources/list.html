@@ -1,11 +1,12 @@
 {{ define "main" -}}
+{{- $d := (partial "site-data.html" "product").resources -}}
 <div class="robotelos-home robotelos-marketing robotelos-home--premium">
   <header class="marketing-hero marketing-hero--premium band--hero-midnight marketing-hero--mascot">
     <div class="marketing-hero__inner band__inner">
       <div class="marketing-hero__copy">
-      <p class="section-kicker eyebrow eyebrow--prompt">Resources</p>
-      <h1>Documentation, specs, and references</h1>
-      <p class="marketing-hero__lead">Everything you need to run Robotelos, build clients and operate agents.</p>
+      <p class="section-kicker eyebrow eyebrow--prompt">{{ $d.eyebrow }}</p>
+      <h1>{{ $d.title }}</h1>
+      <p class="marketing-hero__lead">{{ $d.lead }}</p>
       </div>
       {{ partial "marketing/robotelos-gopher.html" (dict "pose" "search" "class" "gopher--hero" "eager" true) }}
     </div>
@@ -14,13 +15,13 @@
     <div class="band__inner">
       <div class="resource-grid">
         {{- range .Site.Menus.resources -}}
-        {{- $href := .URL | relLangURL -}}
+        {{- $href := partial "lang-url.html" .URL -}}
         {{- $ext := hasPrefix .URL "http" -}}
         <a class="resource-card" href="{{ if $ext }}{{ .URL }}{{ else }}{{ $href }}{{ end }}"
            {{- if $ext }} target="_blank" rel="noopener"{{- end -}}>
           <h3>{{ .Name }}</h3>
           {{- with .Pre -}}<p>{{ . }}</p>{{- end -}}
-          <span class="product-card__cta">Open →</span>
+          <span class="product-card__cta">{{ $d.card_cta }}</span>
         </a>
         {{- end -}}
       </div>

@@ -1,0 +1,173 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Capability maturity shown on the marketing pages. One entry per claim; pages
+# refer to an entry by key through layouts/_partials/marketing/maturity.html.
+#
+#   available     Built, on a running path, and reachable through the quickstart,
+#                 an example or a documented guide.
+#   experimental  Built and tested, but limited, not wired into every running
+#                 role, or not yet verified on a live cluster.
+#   planned       Designed or on the roadmap; not available.
+#
+# Evidence is a repository path or document. Re-check an entry against
+# docs/architecture/robotelos-agent/ROBOTELOS-AGENT-CURRENT-STATE.md and
+# docs/architecture/protocol-slices.md before changing its level.
+
+levels:
+  available:
+    label: "利用可能"
+    class: "badge--verified"
+  experimental:
+    label: "実験的"
+    class: "badge--experimental"
+  planned:
+    label: "計画中"
+    class: "badge--planned"
+
+items:
+  conversation-protocol:
+    name: "HTTP + SSE、WebSocket、gRPC による会話プロトコル"
+    level: available
+    note: "すべてのトランスポートで同じメッセージセット。カーソルによる再開。コマンドの受領確認。"
+    evidence: "protocol/, docs/architecture/protocol-slices.md (slice 0a)"
+  multi-client:
+    name: "マルチクライアントの同期と再接続"
+    level: available
+    note: "すべてのクライアントが会話ごとに順序付けられた 1 本のストリームをたどり、カーソルから再開します。"
+    evidence: "protocol/client/follow.go, protocol/e2e/stream_test.go"
+  approvals:
+    name: "ダイジェストに結びついた人による承認"
+    level: available
+    note: "回答は、表示された内容そのものにのみ適用されます。有効と認められるのは最初の回答だけです。"
+    evidence: "protocol/obligation.go, protocol-slices.md (slice 1)"
+  a2ui-surfaces:
+    name: "承認のための生成 UI サーフェス(A2UI v1.0)"
+    level: available
+    note: "承認の義務は、テキストのフォールバック付きの A2UI サーフェスとして表示されます。"
+    evidence: "protocol-slices.md (slice 1, Surface)"
+  durable-conversations:
+    name: "ゲートウェイのレプリカをまたぐ PostgreSQL の永続的な会話"
+    level: available
+    note: "レプリカは 1 つのデータベースを共有し、エージェントのターンは再起動後も続きます。"
+    evidence: "site/content/docs/overview/status.md, runtime/dataplane/gateway"
+  go-sdks:
+    name: "Go のクライアント SDK とサーバー SDK"
+    level: available
+    note: "確実な再試行を備えたクライアント SDK と、自分のエージェントを提供するためのサーバー SDK。"
+    evidence: "protocol/client, protocol/server, docs/examples"
+  local-dev:
+    name: "robotelos dev によるローカル開発"
+    level: available
+    note: "doctor、up、status、down: Docker 上の PostgreSQL、マイグレーション、ゲートウェイ。"
+    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+  declarative-resources:
+    name: "宣言的なエージェント、バージョン、ロールアウト、プロモーション"
+    level: available
+    note: "Agent、AgentRelease、AgentRollout、Evaluation、Environment に対する robotelos apply -f。即時、カナリア、ブルーグリーンのロールアウト。環境の停止は、revoke 動詞、MCP ツール(revoke_agent_rollout)、UI の停止ボタン(issue #62)を備えた、明示的なフィールド spec.revoked で行います。取り消し済みロールアウトの削除は未実装です(issue #63)。"
+    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+  mcp-server:
+    name: "MCP サーバーとしての Control API"
+    level: available
+    note: "選択した Control API サービスに対する、認証付きの MCP サーバー。"
+    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+  opentelemetry:
+    name: "OpenTelemetry のトレースとメトリクス"
+    level: available
+    note: "クレームごと、オペレーションごとのスパン。実行、オペレーション、待機、モデル呼び出しのメトリクス。"
+    evidence: "runtime/internal/obs, otelsetup/"
+  tenant-isolation:
+    name: "PostgreSQL の行レベルセキュリティによるテナント分離"
+    level: available
+    note: "アカウント単位のデータを、データベースで強制します。"
+    evidence: "docs/architecture/rls-multitenancy.md, db/"
+  identity-oidc:
+    name: "OpenID Connect の ID プロバイダーによるサインイン"
+    level: experimental
+    note: "お使いの OIDC プロバイダーでサインインします。ローカル開発ではトークンファイルを使います。"
+    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+  audit:
+    name: "コントロールプレーンの変更の監査証跡"
+    level: available
+    note: "Control API を通じた変更は、誰が行ったかとともに記録されます。"
+    evidence: "api/proto/robotelos/controlplane/v1/platform.proto (service Audit)"
+  durable-engine:
+    name: "オペレーション台帳(Ledger)を備えた永続的な実行エンジン"
+    level: experimental
+    note: "フェンシング付きのクレーム。ディスパッチの前にオペレーションを記録。返信が失われた場合は UNKNOWN になり、プロバイダーの証拠で確定します。組み込みのゴールエージェントと組み込みの機能を実行します。"
+    evidence: "runtime/dataplane/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  goal-orchestration:
+    name: "Goal Manager、Task Planner、Behavior Tree(goal_task 戦略)"
+    level: experimental
+    note: "モデルが計画を提案し、コードが検証してコンパイルします。現在は 3 ステップまでの計画です。"
+    evidence: "runtime/dataplane/internal/goals, runtime/dataplane/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  model-access:
+    name: "Genkit によるモデルアクセス(Ollama、Azure)"
+    level: experimental
+    note: "1 プロセスにつき 1 つのプロバイダーと 1 つのキー。"
+    evidence: "runtime/dataplane/models"
+  fleet-sync:
+    name: "Fleet Agent と望ましい状態によるフリート同期"
+    level: experimental
+    note: "リリースはダイジェストで検証されたうえで、すべてのフリートに届きます。稼働中のゲートウェイでの提供は次のステップです。"
+    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+  runtime-pools:
+    name: "Kubernetes のランタイムプールとオペレーター"
+    level: experimental
+    note: "AgentRuntimePool カスタムリソースと、ランタイムオペレーター。"
+    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+  substrate-host:
+    name: "Agent Substrate 実行ホストアダプター"
+    level: experimental
+    note: "Agent Substrate を通じて Kubernetes 上でエージェントをホストします。稼働中のクラスターでのテストは未実施です。"
+    evidence: "runtime/dataplane/internal/execution/hosts/substrate, ADR 0022"
+  voice:
+    name: "LiveKit 音声ゲートウェイによる音声"
+    level: experimental
+    note: "音声ゲートウェイとメディアレーン。概念実証の段階です。"
+    evidence: "voice/, docs/architecture/voice-e2e-plan.md"
+  ts-sdk:
+    name: "TypeScript の Control API クライアント"
+    level: experimental
+    note: "Control API 向けに生成された TypeScript クライアント。"
+    evidence: "sdk/control-api-ts, docs/architecture/typescript-control-api-sdk.md"
+  serve-releases:
+    name: "ゲートウェイとエンジンがリリース済みのエージェントバージョンを提供"
+    level: planned
+    note: "稼働中のゲートウェイが、ロールアウトで選ばれたエージェントのバージョンを提供します。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 1)"
+  react-strategy:
+    name: "オペレーション台帳上の ReAct 戦略"
+    level: planned
+    note: "ゴール指向の戦略と同じ保護を備えた ReAct 戦略。"
+    evidence: "ADR 0020, ADR 0024, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 2)"
+  capability-resources:
+    name: "コントロールプレーンのリソースとしての機能と MCP ツール"
+    level: planned
+    note: "機能をエンジンに組み込まず、リソースとして宣言します。"
+    evidence: "ADR 0019, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 3)"
+  execution-policy:
+    name: "アカウントごとの実行ポリシー"
+    level: planned
+    note: "エージェントが使える機能を、アカウントごとに決めます。現在はすべてのアカウントがすべてを使えます。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 4)"
+  interop-adapters:
+    name: "A2A と AG-UI のアダプター"
+    level: planned
+    note: "A2A と AG-UI のアダプター。メッセージのパートは、すでに A2A のパートモデルに従っています。"
+    evidence: "protocol-slices.md (backlog item 10)"
+  realtime-media:
+    name: "会話プロトコル上のリアルタイム音声と動画"
+    level: planned
+    note: "同じメッセージを、リアルタイムのトランスポートで。"
+    evidence: "site/content/docs/overview/status.md"
+  sandbox-providers:
+    name: "WebAssembly とサンドボックス化された実行プロバイダー"
+    level: planned
+    note: "ツールのコードのための、分離されたサンドボックス。"
+    evidence: "ADR 0022, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 19)"
+  memory:
+    name: "好みと長期記憶"
+    level: planned
+    note: "ゴールや会話をまたぐ記憶。現在、事実はゴールの範囲に限られます。"
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 16)"

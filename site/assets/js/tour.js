@@ -63,6 +63,16 @@
     },
   };
 
+  // Text from data/tour_js.yaml, rendered as JSON by layouts/partials/tour/page.html. The English above is the fallback.
+  let T = null;
+  try { T = JSON.parse(document.getElementById("tour-strings").textContent); } catch (e) {}
+  if (T) {
+    Object.keys(T.stack || {}).forEach((k) => { if (stackCopy[k]) stackCopy[k].body = T.stack[k]; });
+    Object.keys(T.plane || {}).forEach((k) => { if (stackCopy[k]) stackCopy[k].titleSuffix = T.plane[k]; });
+    Object.keys(T.runtime || {}).forEach((k) => { if (stackCopy[k]) stackCopy[k].meta = T.runtime[k]; });
+    Object.keys(T.pipeline || {}).forEach((k) => { if (pipelineCopy[k]) pipelineCopy[k] = T.pipeline[k]; });
+  }
+
   function initStack() {
     const widget = document.getElementById("tour-stack-widget");
     if (!widget) return;
@@ -73,7 +83,7 @@
     const state = { surface: "console", plane: "control", runtime: "local" };
 
     function surfaceLabel(key) {
-      return { console: "Console", cli: "CLI", mcp: "MCP", sdk: "TypeScript SDK", protocol: "Protocol" }[key] || key;
+      return ((T && T.surface) || { console: "Console", cli: "CLI", mcp: "MCP", sdk: "TypeScript SDK", protocol: "Protocol" })[key] || key;
     }
 
     function render() {
@@ -81,9 +91,7 @@
       const plane = stackCopy[state.plane];
       const runtime = stackCopy[state.runtime];
       const title =
-        state.surface === "protocol"
-          ? `${surfaceLabel(state.surface)} on ${plane.titleSuffix}`
-          : `${surfaceLabel(state.surface)} on ${plane.titleSuffix}`;
+        ((T && T.on) || "{surface} on {plane}").replace("{surface}", surfaceLabel(state.surface)).replace("{plane}", plane.titleSuffix);
       titleEl.textContent = title;
       bodyEl.textContent = surface.body;
       metaEl.textContent = runtime.meta;
@@ -121,7 +129,11 @@
           peer.classList.toggle("is-active", on);
           peer.setAttribute("aria-selected", on ? "true" : "false");
         });
-        detail.innerHTML = `<h3>${copy.title}</h3><p>${copy.body}</p>`;
+        const h = document.createElement("h3");
+        h.textContent = copy.title;
+        const p = document.createElement("p");
+        p.textContent = copy.body;
+        detail.replaceChildren(h, p);
       });
     });
   }

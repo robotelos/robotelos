@@ -1,0 +1,173 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Capability maturity shown on the marketing pages (German). One entry per claim; pages
+# refer to an entry by key through layouts/_partials/marketing/maturity.html.
+#
+#   available     Built, on a running path, and reachable through the quickstart,
+#                 an example or a documented guide.
+#   experimental  Built and tested, but limited, not wired into every running
+#                 role, or not yet verified on a live cluster.
+#   planned       Designed or on the roadmap; not available.
+#
+# Evidence is a repository path or document. Re-check an entry against
+# docs/architecture/robotelos-agent/ROBOTELOS-AGENT-CURRENT-STATE.md and
+# docs/architecture/protocol-slices.md before changing its level.
+
+levels:
+  available:
+    label: "Verfügbar"
+    class: "badge--verified"
+  experimental:
+    label: "Experimentell"
+    class: "badge--experimental"
+  planned:
+    label: "Geplant"
+    class: "badge--planned"
+
+items:
+  conversation-protocol:
+    name: "Unterhaltungsprotokoll über HTTP + SSE, WebSocket und gRPC"
+    level: available
+    note: "Ein Nachrichtensatz über jeden Transport; Fortsetzen per Cursor; Befehlsquittungen."
+    evidence: "protocol/, docs/architecture/protocol-slices.md (slice 0a)"
+  multi-client:
+    name: "Multi-Client-Synchronisierung und Wiederverbindung"
+    level: available
+    note: "Jeder Client folgt pro Unterhaltung einem geordneten Stream und setzt an seinem Cursor fort."
+    evidence: "protocol/client/follow.go, protocol/e2e/stream_test.go"
+  approvals:
+    name: "An einen Digest gebundene Freigaben durch Menschen"
+    level: available
+    note: "Eine Antwort gilt genau für die angezeigten Details; nur die erste gültige Antwort zählt."
+    evidence: "protocol/obligation.go, protocol-slices.md (slice 1)"
+  a2ui-surfaces:
+    name: "Generative UI-Oberflächen für Freigaben (A2UI v1.0)"
+    level: available
+    note: "Freigabeanfragen werden als A2UI-Oberflächen mit Text-Fallback dargestellt."
+    evidence: "protocol-slices.md (slice 1, Surface)"
+  durable-conversations:
+    name: "Dauerhafte Unterhaltungen in PostgreSQL über Gateway-Replikate hinweg"
+    level: available
+    note: "Replikate teilen sich eine Datenbank; Agent-Turns laufen nach einem Neustart weiter."
+    evidence: "site/content/docs/overview/status.md, runtime/dataplane/gateway"
+  go-sdks:
+    name: "Go-Client- und Server-SDKs"
+    level: available
+    note: "Client-SDK mit zuverlässigen Wiederholungen; Server-SDK, um einen eigenen Agent bereitzustellen."
+    evidence: "protocol/client, protocol/server, docs/examples"
+  local-dev:
+    name: "Lokale Entwicklung mit robotelos dev"
+    level: available
+    note: "doctor, up, status, down: PostgreSQL in Docker, Migrationen und ein Gateway."
+    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+  declarative-resources:
+    name: "Deklarative Agenten, Versionen, Rollouts und Promotions"
+    level: available
+    note: "robotelos apply -f für Agent, AgentRelease, AgentRollout, Evaluation, Environment; Rollouts sofort, als Canary und Blue/Green. Eine Umgebung zu stoppen geschieht über das explizite Feld spec.revoked mit einem revoke-Verb, einem MCP-Tool (revoke_agent_rollout) und einem Stopp-Button in der UI (Issue #62). Das Löschen eines widerrufenen Rollouts ist nicht gebaut (Issue #63)."
+    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+  mcp-server:
+    name: "Control API als MCP-Server"
+    level: available
+    note: "Authentifizierter MCP-Server über ausgewählte Control-API-Dienste."
+    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+  opentelemetry:
+    name: "OpenTelemetry-Traces und -Metriken"
+    level: available
+    note: "Spans pro Claim und pro Operation; Metriken für Läufe, Operationen, Wartezeiten und Modellaufrufe."
+    evidence: "runtime/internal/obs, otelsetup/"
+  tenant-isolation:
+    name: "Mandantentrennung mit PostgreSQL Row-Level-Security"
+    level: available
+    note: "Kontobezogene Daten werden in der Datenbank durchgesetzt."
+    evidence: "docs/architecture/rls-multitenancy.md, db/"
+  identity-oidc:
+    name: "Anmeldung über einen OpenID-Connect-Identitätsanbieter"
+    level: experimental
+    note: "Anmeldung über Ihren OIDC-Anbieter; die lokale Entwicklung nutzt weiterhin eine Token-Datei."
+    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+  audit:
+    name: "Audit-Trail für Änderungen an der Control Plane"
+    level: available
+    note: "Änderungen über die Control API werden mit dem Urheber aufgezeichnet."
+    evidence: "api/proto/robotelos/controlplane/v1/platform.proto (service Audit)"
+  durable-engine:
+    name: "Dauerhafte Ausführungs-Engine mit Operation Ledger"
+    level: experimental
+    note: "Claims mit Fencing; Operationen werden vor dem Dispatch festgehalten; eine verlorene Antwort wird UNKNOWN und per Anbieternachweis aufgelöst. Führt den integrierten Goal-Agent mit integrierten Fähigkeiten aus."
+    evidence: "runtime/dataplane/engine, ADR 0002, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  goal-orchestration:
+    name: "Goal Manager, Task Planner und Behavior Tree (Strategie goal_task)"
+    level: experimental
+    note: "Das Modell schlägt einen Plan vor; Code validiert und kompiliert ihn. Heute Pläne mit bis zu drei Schritten."
+    evidence: "runtime/dataplane/internal/goals, runtime/dataplane/planning, ROBOTELOS-AGENT-CURRENT-STATE.md 2.1"
+  model-access:
+    name: "Modellzugriff über Genkit (Ollama, Azure)"
+    level: experimental
+    note: "Ein Anbieter und ein Schlüssel pro Prozess."
+    evidence: "runtime/dataplane/models"
+  fleet-sync:
+    name: "Fleet Agents und Fleet-Sync des Soll-Zustands"
+    level: experimental
+    note: "Releases erreichen jede Fleet, per Digest verifiziert. Sie auf laufenden Gateways auszuliefern, folgt als Nächstes."
+    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+  runtime-pools:
+    name: "Kubernetes Runtime Pools und Operator"
+    level: experimental
+    note: "Custom Resource AgentRuntimePool und ein Runtime-Operator."
+    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+  substrate-host:
+    name: "Adapter für den Ausführungs-Host Agent Substrate"
+    level: experimental
+    note: "Agenten auf Kubernetes über Agent Substrate hosten. Noch nicht auf einem Live-Cluster getestet."
+    evidence: "runtime/dataplane/internal/execution/hosts/substrate, ADR 0022"
+  voice:
+    name: "Sprache über ein LiveKit Voice Gateway"
+    level: experimental
+    note: "Voice Gateway und Media Lane, als Proof of Concept."
+    evidence: "voice/, docs/architecture/voice-e2e-plan.md"
+  ts-sdk:
+    name: "TypeScript-Client für die Control API"
+    level: experimental
+    note: "Generierter TypeScript-Client für die Control API."
+    evidence: "sdk/control-api-ts, docs/architecture/typescript-control-api-sdk.md"
+  serve-releases:
+    name: "Gateways und Engines liefern die freigegebene Agent-Version aus"
+    level: planned
+    note: "Laufende Gateways liefern die Agent-Version aus, die ein Rollout auswählt."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 1)"
+  react-strategy:
+    name: "ReAct-Strategie auf dem Operation Ledger"
+    level: planned
+    note: "Eine ReAct-Strategie mit denselben Schutzmechanismen wie die zielorientierte."
+    evidence: "ADR 0020, ADR 0024, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 2)"
+  capability-resources:
+    name: "Fähigkeiten und MCP-Tools als Ressourcen der Control Plane"
+    level: planned
+    note: "Fähigkeiten als Ressourcen deklarieren, statt sie in die Engine einzubauen."
+    evidence: "ADR 0019, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 3)"
+  execution-policy:
+    name: "Ausführungsrichtlinie pro Konto"
+    level: planned
+    note: "Pro Konto festlegen, welche Fähigkeiten ein Agent nutzen darf. Heute darf jedes Konto alle nutzen."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 4)"
+  interop-adapters:
+    name: "A2A- und AG-UI-Adapter"
+    level: planned
+    note: "A2A- und AG-UI-Adapter. Nachrichtenteile folgen bereits dem A2A-Part-Modell."
+    evidence: "protocol-slices.md (backlog item 10)"
+  realtime-media:
+    name: "Echtzeit-Audio und -Video über das Unterhaltungsprotokoll"
+    level: planned
+    note: "Dieselben Nachrichten über Echtzeit-Transporte."
+    evidence: "site/content/docs/overview/status.md"
+  sandbox-providers:
+    name: "WebAssembly- und Sandbox-Ausführungsanbieter"
+    level: planned
+    note: "Isolierte Sandboxes für Tool-Code."
+    evidence: "ADR 0022, ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 19)"
+  memory:
+    name: "Präferenzen und Langzeitgedächtnis"
+    level: planned
+    note: "Gedächtnis über Ziele und Unterhaltungen hinweg. Fakten sind heute auf ein Ziel begrenzt."
+    evidence: "ROBOTELOS-AGENT-CURRENT-STATE.md 4 (gap 16)"

@@ -10,8 +10,8 @@
     <h3 data-cap-title>Execute reliably</h3>
     <p data-cap-body>Run long-lived agents with persistent execution state, recovery, extensible harnesses, and distributed workers.</p>
     <ul class="capability-grid__links" data-cap-links>
-      <li><a href="{{ "docs/concepts/agents-and-environments/" | relURL }}">Agent runtime model</a></li>
-      <li><a href="{{ "docs/concepts/execution-model/" | relURL }}">Execution &amp; ledger</a></li>
+      <li><a href="{{ partial "lang-url.html" "docs/concepts/agents-and-environments/" }}">Agent runtime model</a></li>
+      <li><a href="{{ partial "lang-url.html" "docs/concepts/execution-model/" }}">Execution &amp; ledger</a></li>
     </ul>
   </div>
   <div class="capability-grid__viz-wrap">
@@ -32,10 +32,10 @@
     control:{title:"Operate with confidence",body:"Define, version, deploy, and govern agents through a declarative control plane and distributed runtime fleets.",links:["Architecture","Fleet operations"]}
   };
   var hrefs={
-    runtime:["{{ "docs/concepts/agents-and-environments/" | relURL }}","{{ "docs/concepts/execution-model/" | relURL }}"],
-    connect:["{{ "docs/concepts/conversations/" | relURL }}","{{ "docs/concepts/multi-client/" | relURL }}"],
-    orchestrate:["{{ "docs/concepts/goals-and-planning/" | relURL }}","{{ "docs/concepts/approvals/" | relURL }}"],
-    control:["{{ "docs/concepts/architecture/" | relURL }}","{{ "docs/concepts/fleets/" | relURL }}"]
+    runtime:["{{ partial "lang-url.html" "docs/concepts/agents-and-environments/" }}","{{ partial "lang-url.html" "docs/concepts/execution-model/" }}"],
+    connect:["{{ partial "lang-url.html" "docs/concepts/conversations/" }}","{{ partial "lang-url.html" "docs/concepts/multi-client/" }}"],
+    orchestrate:["{{ partial "lang-url.html" "docs/concepts/goals-and-planning/" }}","{{ partial "lang-url.html" "docs/concepts/approvals/" }}"],
+    control:["{{ partial "lang-url.html" "docs/concepts/architecture/" }}","{{ partial "lang-url.html" "docs/concepts/fleets/" }}"]
   };
   function show(key){
     var c=copy[key]; if(!c)return;

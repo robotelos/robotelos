@@ -29,7 +29,7 @@
     {{- with $page.Params.cta -}}
     <div class="hero__cta">
       {{- range . -}}
-      <a class="btn {{- if .primary }} btn--primary{{- end -}}" href="{{ .url | relURL }}">{{ .label }}</a>
+      <a class="btn {{- if .primary }} btn--primary{{- end -}}" href="{{ partial "lang-url.html" (.url) }}">{{ .label }}</a>
       {{- end -}}
     </div>
     {{- end -}}

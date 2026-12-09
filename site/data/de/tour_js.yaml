@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+ui_tour:
+  aria: "Console-Tour"
+  start_building: "Loslegen"
+  back: "Zurück"
+  next: "Weiter"
+  previous_aria: "Vorheriger Schritt"
+  next_aria: "Nächster Schritt"
+  whole_screen: "Ganzer Bildschirm"
+  whole_screen_aria: "Den ganzen Bildschirm zeigen"
+  zoom_in: "Vergrößern"
+  zoom_in_aria: "Auf den markierten Bereich zoomen"
+  start_over: "Von vorn beginnen"
+  step_aria: "Schritt {n}: {title}"
+  position: "Schritt {n} von {total}"
+tour:
+  surface:
+    console: "Console"
+    cli: "CLI"
+    mcp: "MCP"
+    sdk: "TypeScript SDK"
+    protocol: "Protokoll"
+  on: "{surface} auf {plane}"
+  plane:
+    control: "Control API"
+    gateway: "Gateway"
+    engine: "Engine"
+  stack:
+    console: "Workspace-Einstellungen und Agent-Betrieb im Browser – jede Änderung läuft über dasselbe REST-Gateway wie die Automatisierungswerkzeuge."
+    cli: "Deployments, Mitglieder und Profile per Skript mit `robotelos` steuern – gegen dieselbe RPC-Schnittstelle getestet wie MCP und die Console."
+    mcp: "IDEs und Agent-Hosts rufen Werkzeuge im Kontext eines Kontos auf; keine Service-Rollen-Abkürzungen in die Datenbank."
+    sdk: "Aus OpenAPI generierter Client für Portale und interne Werkzeuge – typisierte Fehler entsprechen den gRPC-Semantiken."
+    protocol: "WebSocket, gRPC oder HTTP+SSE – Unterhaltungen, Cursor-Wiederaufnahme und Freigaben, ohne dass der Client den Ausführungszustand besitzt."
+  runtime:
+    local: "Laufzeit: Laptop oder VM mit Docker · ideal für den Schnellstart"
+    postgres: "Laufzeit: PostgreSQL mit RLS · Rolle robotelos_app, integrationsgetestete Richtlinien"
+    fleet: "Laufzeit: Kubernetes-Fleet-Adapter · Platzierung und beobachteter Status"
+  pipeline:
+    ask: { title: "Fragen", body: "Eine Person nennt in einem beliebigen Kanal ein Ziel. Robotelos bindet es an ein Konto und eine Unterhaltung, nicht an einen Browser-Tab." }
+    plan: { title: "Planen", body: "Aus dem Ziel werden geordnete Aufgaben mit Abhängigkeiten – sichtbare Schritte statt einer einzigen undurchsichtigen Modellantwort." }
+    approve: { title: "Freigeben", body: "Vor folgenreichen Effekten wird die genaue Nutzlast einmal angezeigt. Ein Ja gilt nur für diese Angaben und kann ablaufen." }
+    act: { title: "Ausführen", body: "Jede Operation wird im Ledger festgehalten. Wiederholungen sperren veraltete Versuche aus; unklare externe Ergebnisse bleiben UNKNOWN." }
+    record: { title: "Festhalten", body: "Bestätigungen und Prüfspur begleiten das Ziel. Jeder Client kann dieselbe dauerhafte Sicht wieder aufnehmen." }

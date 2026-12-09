@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Copy of the solutions list page and the labels around each solution page.
+# The solution texts themselves are the front matter of content/solutions/*.md.
+
+list:
+  eyebrow: "ソリューション"
+  title: "ひとつの基盤。たくさんのエージェント体験。"
+  read_more: "シナリオを読む →"
+  foundation:
+    kicker: "共通の基盤"
+    title: "どのソリューションも同じ4つの部品の上で動きます"
+    items:
+      - { title: "永続的な実行", text: "再起動しても作業は残り、結果が不明な操作は、繰り返さずに確認されます。", url: "platform/#durable" }
+      - { title: "ゴールのオーケストレーション", text: "モデルが提案し、コードが計画を検証して実行します。", url: "platform/#orchestrate" }
+      - { title: "リアルタイムなやり取り", text: "すべてのクライアントが、ひとつの会話を追えます。", url: "platform/#connect" }
+      - { title: "コントロールプレーンとフリート", text: "一度定義すれば、どの環境でも動きます。", url: "platform/#fleets" }
+  by_role:
+    title: "これらのどれかを作っていますか?"
+    lead: "開発者はクイックスタートから、アーキテクトはプラットフォームから始めましょう。"
+    primary: { label: "最初のエージェントを作る", url: "docs/getting-started/quickstart/" }
+    secondary: { label: "プラットフォームを見る", url: "platform/" }
+
+page:
+  nav_label: "ソリューション"
+  nav:
+    - { id: problem, label: "課題" }
+    - { id: scenario, label: "シナリオ" }
+    - { id: fit, label: "向いていますか?" }
+    - { id: how, label: "仕組み" }
+    - { id: next, label: "次のステップ" }
+  sections_aria: "{tag} のセクション"
+  problem_kicker: "課題"
+  scenario_kicker: "シナリオ"
+  fit_kicker: "適合性"
+  fit_title: "向いていますか?"
+  fit_yes: "向いている場合"
+  fit_no: "おそらく向いていない場合"
+  how_kicker: "Robotelos がどう実現するか"
+  how_title: "シナリオを支えるケイパビリティ"
+  architecture: "アーキテクチャ"
+  next_title: "次のステップ"
+  all_solutions: { label: "すべてのソリューション", url: "solutions/" }
+  related: "関連:"

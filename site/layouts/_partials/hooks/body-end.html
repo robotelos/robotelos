@@ -4,9 +4,23 @@ SPDX-License-Identifier: Apache-2.0
 */ -}}
 {{- $navLayout := resources.Get "js/nav-layout.js" | minify | fingerprint -}}
 {{- $navDropdownHover := resources.Get "js/nav-dropdown-hover.js" | minify | fingerprint -}}
+{{- $langNotice := resources.Get "js/lang-notice.js" | minify | fingerprint -}}
 {{- $jump := resources.Get "js/home-jumpnav.js" | minify | fingerprint -}}
 <script src="{{ $navLayout.RelPermalink }}" defer></script>
 <script src="{{ $navDropdownHover.RelPermalink }}" defer></script>
 <script src="{{ $jump.RelPermalink }}" defer></script>
 {{- $dgSteps := resources.Get "js/diagram-steps.js" | minify | fingerprint }}
 <script src="{{ $dgSteps.RelPermalink }}" defer></script>
+
+{{- /* Texts and home URLs of the other languages for the notice on English-only pages (assets/js/lang-notice.js). */ -}}
+{{- if gt (len site.Sites) 1 -}}
+{{- $n := dict -}}
+{{- range site.Sites -}}
+  {{- $s := . -}}
+  {{- with index site.Data.lang_notice $s.Language.Lang -}}
+    {{- $n = merge $n (dict $s.Language.Lang (dict "text" .text "link" .link "close" .close "home" $s.Home.RelPermalink)) -}}
+  {{- end -}}
+{{- end -}}
+<script type="application/json" id="lang-notice-data">{{ $n | jsonify | safeJS }}</script>
+<script src="{{ $langNotice.RelPermalink }}" defer></script>
+{{- end -}}
