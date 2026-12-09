@@ -27,7 +27,6 @@ maturity:
   title: "Verfügbar, experimentell, geplant"
   lead: "<strong>Verfügbar</strong>: einsatzbereit und dokumentiert. <strong>Experimentell</strong>: funktioniert heute, mit Einschränkungen. <strong>Geplant</strong>: auf der Roadmap."
   primary: { label: "Protokollspezifikation lesen", url: "docs/specification/" }
-  secondary: { label: "Roadmap", url: "docs/project/roadmap/" }
 
 groups:
   - id: models

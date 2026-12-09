@@ -27,7 +27,6 @@ maturity:
   title: "利用可能、実験的、計画中"
   lead: "<strong>利用可能</strong>: すぐに使え、ドキュメントもあります。<strong>実験的</strong>: 現時点で動きますが、制限があります。<strong>計画中</strong>: ロードマップにあります。"
   primary: { label: "プロトコル仕様を読む", url: "docs/specification/" }
-  secondary: { label: "ロードマップ", url: "docs/project/roadmap/" }
 
 groups:
   - id: models

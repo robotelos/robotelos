@@ -68,16 +68,6 @@
     </div>
   </section>
 
-  {{- $r := $d.releases }}
-  <section class="band" id="releases">
-    <div class="band__inner band__inner--mid">
-      <p class="section-kicker">{{ $r.kicker }}</p>
-      <h2>{{ $r.title }}</h2>
-      <p class="band__lead">{{ $r.lead }}</p>
-      <p><a class="btn" href="{{ partial "lang-url.html" $r.primary.url }}">{{ $r.primary.label }}</a> <a class="btn btn--ghost" href="{{ partial "lang-url.html" $r.secondary.url }}">{{ $r.secondary.label }}</a></p>
-    </div>
-  </section>
-
   {{- $c := $d.closing }}
   <section class="band band--closing">
     <div class="band__inner band__inner--narrow">

@@ -20,10 +20,6 @@ contribute:
       text: "How to set up, which checks to run with <code>make check</code>, and what a reviewer looks for."
       more: "Read the guide →"
       url: "docs/project/contributing/"
-    - title: "Roadmap"
-      text: "Goals and tasks, more kinds of approval, real-time media, agents in more places."
-      more: "See what is next →"
-      url: "docs/project/roadmap/"
     - title: "First issues"
       text: "Issues the maintainers marked as a good place to start, with enough context to pick one up."
       more: "Find a first issue →"
@@ -66,13 +62,6 @@ governance:
     - title: "Security."
       text: "Please report vulnerabilities to the maintainers privately, not in a public issue."
   closing: "Robotelos aims for vendor-neutral governance and close collaboration with the cloud-native ecosystem as the community grows."
-
-releases:
-  kicker: "Releases"
-  title: "Versions and changes"
-  lead: "Robotelos has not published a tagged release yet. Watch the repository to hear about the first one. Until then, protocol changes are recorded in the specification changelog."
-  primary: { label: "Protocol changelog", url: "docs/specification/changelog/" }
-  secondary: { label: "What you can do today", url: "docs/overview/status/" }
 
 closing:
   title: "Start with one pull request"

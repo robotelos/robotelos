@@ -160,7 +160,7 @@ items:
     name: "会話プロトコル上のリアルタイム音声と動画"
     level: planned
     note: "同じメッセージを、リアルタイムのトランスポートで。"
-    evidence: "site/content/docs/project/roadmap.md"
+    evidence: "site/content/docs/overview/status.md"
   sandbox-providers:
     name: "WebAssembly とサンドボックス化された実行プロバイダー"
     level: planned

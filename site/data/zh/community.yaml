@@ -20,10 +20,6 @@ contribute:
       text: "如何搭建环境、用 <code>make check</code> 运行哪些检查，以及评审者关注什么。"
       more: "阅读指南 →"
       url: "docs/project/contributing/"
-    - title: "路线图"
-      text: "目标与任务、更多类型的审批、实时媒体、让智能体运行在更多地方。"
-      more: "了解后续计划 →"
-      url: "docs/project/roadmap/"
     - title: "入门 Issue"
       text: "维护者标记为适合上手的 Issue，附有足够的背景信息，可以直接认领。"
       more: "找一个入门 Issue →"
@@ -66,13 +62,6 @@ governance:
     - title: "安全。"
       text: "请私下向维护者报告漏洞，不要在公开 Issue 中披露。"
   closing: "随着社区成长，Robotelos 将致力于厂商中立的治理，并与云原生生态紧密协作。"
-
-releases:
-  kicker: "发布"
-  title: "版本与变更"
-  lead: "Robotelos 尚未发布带标签的正式版本。关注仓库即可获知首个版本。在此之前，协议变更记录在规范的变更日志中。"
-  primary: { label: "协议变更日志", url: "docs/specification/changelog/" }
-  secondary: { label: "现在能做什么", url: "docs/overview/status/" }
 
 closing:
   title: "从一个 Pull Request 开始"

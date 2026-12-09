@@ -27,7 +27,6 @@ maturity:
   title: "Available, experimental, planned"
   lead: "<strong>Available</strong>: ready to use and documented. <strong>Experimental</strong>: works today, with limits. <strong>Planned</strong>: on the roadmap."
   primary: { label: "Read the protocol specification", url: "docs/specification/" }
-  secondary: { label: "Roadmap", url: "docs/project/roadmap/" }
 
 groups:
   - id: models

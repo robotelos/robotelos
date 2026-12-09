@@ -27,7 +27,6 @@ maturity:
   title: "可用、实验性、计划中"
   lead: "<strong>可用</strong>：可直接使用，并有文档。<strong>实验性</strong>：目前可用，但有限制。<strong>计划中</strong>：已列入路线图。"
   primary: { label: "阅读协议规范", url: "docs/specification/" }
-  secondary: { label: "路线图", url: "docs/project/roadmap/" }
 
 groups:
   - id: models

@@ -20,10 +20,6 @@ contribute:
       text: "セットアップの方法、<code>make check</code> で実行するチェック、レビュアーが見るポイント。"
       more: "ガイドを読む →"
       url: "docs/project/contributing/"
-    - title: "ロードマップ"
-      text: "ゴールとタスク、より多くの種類の承認、リアルタイムメディア、より多くの場所で動くエージェント。"
-      more: "次の予定を見る →"
-      url: "docs/project/roadmap/"
     - title: "最初の Issue"
       text: "メンテナーが取り組みやすいと印を付けた Issue。着手できるだけの背景が書かれています。"
       more: "最初の Issue を探す →"
@@ -66,13 +62,6 @@ governance:
     - title: "セキュリティ。"
       text: "脆弱性は、公開の Issue ではなく、メンテナーに非公開で報告してください。"
   closing: "Robotelos は、コミュニティの成長とともに、ベンダー中立なガバナンスと、クラウドネイティブのエコシステムとの緊密な協力を目指しています。"
-
-releases:
-  kicker: "リリース"
-  title: "バージョンと変更"
-  lead: "Robotelos は、まだタグ付きのリリースを公開していません。最初のリリースを知るには、リポジトリをウォッチしてください。それまでのプロトコルの変更は、仕様の変更履歴に記録されています。"
-  primary: { label: "プロトコルの変更履歴", url: "docs/specification/changelog/" }
-  secondary: { label: "現在できること", url: "docs/overview/status/" }
 
 closing:
   title: "まずはプルリクエスト1本から"

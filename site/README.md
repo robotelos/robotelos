@@ -64,7 +64,7 @@ content/
     reference/              CLI (one page per command group), protocol, APIs, configuration, permissions, glossary
     specification/          the normative protocol
     troubleshooting/        common problems, FAQ, get help, docs for AI agents
-    project/                vision, roadmap, contributing, license, how to write documentation
+    project/                vision, contributing, license, how to write documentation
 ```
 
 Front matter:

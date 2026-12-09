@@ -51,7 +51,7 @@ weight: 5
 | Agent Substrate ホスティング | 実クラスターでは未検証 |
 | ゲートウェイからのリリース済みバージョンの提供 | 計画中 |
 
-完全な一覧は[現在できること](/docs/overview/status/)と[ロードマップ](/docs/project/roadmap/)にあります。
+完全な一覧は[現在できること](/docs/overview/status/)にあります。
 
 ## 次のステップ
 

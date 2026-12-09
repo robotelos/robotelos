@@ -128,4 +128,3 @@ labels:
   status_kicker: "Status"
   status_links:
     - { label: "Was Sie heute tun können", url: "docs/overview/status/" }
-    - { label: "Roadmap", url: "docs/project/roadmap/" }

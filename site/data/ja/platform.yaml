@@ -128,4 +128,3 @@ labels:
   status_kicker: "ステータス"
   status_links:
     - { label: "今できること", url: "docs/overview/status/" }
-    - { label: "ロードマップ", url: "docs/project/roadmap/" }

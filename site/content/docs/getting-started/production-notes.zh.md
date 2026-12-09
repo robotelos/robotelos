@@ -51,7 +51,7 @@ weight: 5
 | Agent Substrate 托管 | 尚未在真实集群上验证 |
 | 由网关提供已发布的版本 | 计划中 |
 
-完整列表见[目前能做什么](/docs/overview/status/)和[路线图](/docs/project/roadmap/)。
+完整列表见[目前能做什么](/docs/overview/status/)。
 
 ## 后续步骤
 

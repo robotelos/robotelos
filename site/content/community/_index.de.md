@@ -1,6 +1,6 @@
 ---
 title: "Community"
-description: "Tragen Sie zu Robotelos bei, verfolgen Sie die Roadmap und lesen Sie, warum es Robotelos gibt."
+description: "Tragen Sie zu Robotelos bei und lesen Sie, warum es Robotelos gibt."
 type: community
 params:
   ui:

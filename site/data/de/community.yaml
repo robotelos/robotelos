@@ -20,10 +20,6 @@ contribute:
       text: "Wie Sie sich einrichten, welche Prüfungen mit <code>make check</code> laufen und worauf ein Reviewer achtet."
       more: "Anleitung lesen →"
       url: "docs/project/contributing/"
-    - title: "Roadmap"
-      text: "Ziele und Aufgaben, weitere Arten von Freigaben, Echtzeit-Medien, Agents an mehr Orten."
-      more: "Sehen, was als Nächstes kommt →"
-      url: "docs/project/roadmap/"
     - title: "Erste Issues"
       text: "Issues, die die Maintainer als guten Einstieg markiert haben, mit genug Kontext, um sie anzugehen."
       more: "Einstiegs-Issue finden →"
@@ -66,13 +62,6 @@ governance:
     - title: "Sicherheit."
       text: "Bitte melden Sie Schwachstellen den Maintainern vertraulich und nicht in einem öffentlichen Issue."
   closing: "Robotelos strebt eine herstellerneutrale Governance und enge Zusammenarbeit mit dem Cloud-Native-Ökosystem an, während die Community wächst."
-
-releases:
-  kicker: "Releases"
-  title: "Versionen und Änderungen"
-  lead: "Robotelos hat noch kein getaggtes Release veröffentlicht. Beobachten Sie das Repository, um vom ersten zu erfahren. Bis dahin werden Protokolländerungen im Changelog der Spezifikation festgehalten."
-  primary: { label: "Protokoll-Changelog", url: "docs/specification/changelog/" }
-  secondary: { label: "Was heute möglich ist", url: "docs/overview/status/" }
 
 closing:
   title: "Beginnen Sie mit einem Pull Request"

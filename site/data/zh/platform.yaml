@@ -128,4 +128,3 @@ labels:
   status_kicker: "状态"
   status_links:
     - { label: "目前你能做什么", url: "docs/overview/status/" }
-    - { label: "路线图", url: "docs/project/roadmap/" }

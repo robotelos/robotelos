@@ -51,7 +51,7 @@ Der Quickstart bringt eine Instanz auf Ihrem Rechner zum Laufen. Bevor sich ande
 | Agent-Substrate-Hosting | Auf einem Live-Cluster nicht verifiziert |
 | Ausliefern freigegebener Versionen vom Gateway | Geplant |
 
-Die vollständige Liste finden Sie unter [Was Sie heute tun können](/docs/overview/status/) und in der [Roadmap](/docs/project/roadmap/).
+Die vollständige Liste finden Sie unter [Was Sie heute tun können](/docs/overview/status/).
 
 ## Nächste Schritte
 
