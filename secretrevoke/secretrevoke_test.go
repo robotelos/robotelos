@@ -100,7 +100,7 @@ func TestStoreKeyLengthBoundary(t *testing.T) {
 // When the role cannot be read, CheckRole refuses with its fixed message. The connect error of the pool names the login
 // (user=...), so the check must not pass that error on: the message names neither the login nor its password.
 func TestCheckRoleRefusesAnUnreadableRoleWithoutNamingTheLogin(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
