@@ -4,7 +4,7 @@ description: "Every ROBOTELOS_GATEWAY_* environment variable of the gateway, wit
 weight: 4
 ---
 
-The gateway is a role of the data plane server (`runtime/dataplane/cmd/dataplane`). Set `ROBOTELOS_DATAPLANE_ROLES` to the roles a process runs: `gateway` serves the conversation protocol, `engine` advances accepted work, and `gateway,engine` runs both. Unset means `engine` alone. A role name that is misspelled, repeated or empty stops the process with exit code `2`.
+The gateway is a role of the data plane server (`cmd/robotelos-data-plane`). Set `ROBOTELOS_DATAPLANE_ROLES` to the roles a process runs: `gateway` serves the conversation protocol, `engine` advances accepted work, and `gateway,engine` runs both. Unset means `engine` alone. A role name that is misspelled, repeated or empty stops the process with exit code `2`.
 
 The gateway reads its configuration from the environment at startup and validates all of it before it starts. Problems are reported together, and the process exits with code `2`.
 

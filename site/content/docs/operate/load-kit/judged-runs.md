@@ -107,10 +107,10 @@ Without `disposable: true`, a record of a run against a `-url` is INCOMPLETE, be
 On the local stack, in a second window, from the repository root, use the command the script printed. It has this shape:
 
 ```bash
-go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs
+go run -buildvcs=true ./cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs
 ```
 
-`-buildvcs=true` stamps the commit into the build. Without it the record has no commit, and no baseline can be accepted from it. You can also build once with `go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load`.
+`-buildvcs=true` stamps the commit into the build. Without it the record has no commit, and no baseline can be accepted from it. You can also build once with `go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load`.
 
 Each case is timed like this:
 
@@ -144,14 +144,14 @@ A baseline needs at least 6 runs of one case, each a separate invocation with `-
 
 ```bash
 for i in 1 2 3 4 5 6; do
-  go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs/r$i || true
+  go run -buildvcs=true ./cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs/r$i || true
 done
 ```
 
 Then accept them. Every flag goes before the first directory:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -accept-baseline [-stress-dir DIR] stress-runs
+go run ./cmd/robotelos-load -accept-baseline [-stress-dir DIR] stress-runs
 ```
 
 The command reads every `run.json` below the directories, asks no server, groups the records by environment, suite and case, and writes `<stress-dir>/baselines/<env>/<suite>/<case>.json`. For each query and label set the file holds the median, minimum, maximum and the number of runs, with the query hash, the commit and the load. Review and commit these files like code. It prints one `baseline written:` line per file.

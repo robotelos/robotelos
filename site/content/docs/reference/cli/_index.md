@@ -14,7 +14,7 @@ Robotelos ships three command-line programs:
 Build them once from the repository root:
 
 ```bash
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 ```
 

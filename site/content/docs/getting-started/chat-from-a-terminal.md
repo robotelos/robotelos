@@ -14,7 +14,7 @@ All commands run from the repository root. Build the tools once with `go build`,
 Start the local stack with its mock agent. It needs Docker for PostgreSQL:
 
 ```bash
-go run ./runtime/cmd/robotelos dev up
+go run ./cmd/robotelos dev up
 ```
 
 In a second terminal, open a conversation over SSE, the default transport (the client reads the token that `dev up` saved):

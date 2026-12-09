@@ -329,9 +329,9 @@ jobs:
       - name: Install native libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libopus-dev libopusfile-dev libsoxr-dev
       - name: Vet
-        run: go vet -tags=voice_native ./voice/...
+        run: go vet -tags=voice_native ./voice/... ./cmd/voice-gateway
       - name: Test with race detector
-        run: go test -tags=voice_native -race -count=1 ./voice/...
+        run: go test -tags=voice_native -race -count=1 ./voice/... ./cmd/voice-gateway
 
   # The voice chain: a real LiveKit server in a container, the mock Robotelos server, fake speech
   # services, the gateway and the caller, and the end to end runner over text and over voice

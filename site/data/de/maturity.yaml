@@ -65,12 +65,12 @@ items:
     name: "Deklarative Agenten, Versionen, Rollouts und Promotions"
     level: available
     note: "robotelos apply -f für Agent, AgentRelease, AgentRollout, Evaluation, Environment; Rollouts sofort, als Canary und Blue/Green. Eine Umgebung zu stoppen geschieht über das explizite Feld spec.revoked mit einem revoke-Verb, einem MCP-Tool (revoke_agent_rollout) und einem Stopp-Button in der UI (Issue #62). Das Löschen eines widerrufenen Rollouts ist nicht gebaut (Issue #63)."
-    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+    evidence: "cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
   mcp-server:
     name: "Control API als MCP-Server"
     level: available
     note: "Authentifizierter MCP-Server über ausgewählte Control-API-Dienste."
-    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry-Traces und -Metriken"
     level: available
@@ -110,12 +110,12 @@ items:
     name: "Fleet Agents und Fleet-Sync des Soll-Zustands"
     level: experimental
     note: "Releases erreichen jede Fleet, per Digest verifiziert. Sie auf laufenden Gateways auszuliefern, folgt als Nächstes."
-    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+    evidence: "fleet/, cmd/robotelos-fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
   runtime-pools:
     name: "Kubernetes Runtime Pools und Operator"
     level: experimental
     note: "Custom Resource AgentRuntimePool und ein Runtime-Operator."
-    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+    evidence: "operator/api/v1alpha1, cmd/robotelos-operator"
   substrate-host:
     name: "Adapter für den Ausführungs-Host Agent Substrate"
     level: experimental

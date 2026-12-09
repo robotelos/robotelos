@@ -14,7 +14,7 @@ aliases:
 启动带有模拟智能体的本地环境。它需要 Docker 来运行 PostgreSQL：
 
 ```bash
-go run ./runtime/cmd/robotelos dev up
+go run ./cmd/robotelos dev up
 ```
 
 在第二个终端中，通过默认的传输方式 SSE 打开一个对话（客户端会读取 `dev up` 保存的令牌）：
