@@ -65,12 +65,12 @@ items:
     name: "宣言的なエージェント、バージョン、ロールアウト、プロモーション"
     level: available
     note: "Agent、AgentRelease、AgentRollout、Evaluation、Environment に対する robotelos apply -f。即時、カナリア、ブルーグリーンのロールアウト。環境の停止は、revoke 動詞、MCP ツール(revoke_agent_rollout)、UI の停止ボタン(issue #62)を備えた、明示的なフィールド spec.revoked で行います。取り消し済みロールアウトの削除は未実装です(issue #63)。"
-    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+    evidence: "cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
   mcp-server:
     name: "MCP サーバーとしての Control API"
     level: available
     note: "選択した Control API サービスに対する、認証付きの MCP サーバー。"
-    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry のトレースとメトリクス"
     level: available
@@ -110,12 +110,12 @@ items:
     name: "Fleet Agent と望ましい状態によるフリート同期"
     level: experimental
     note: "リリースはダイジェストで検証されたうえで、すべてのフリートに届きます。稼働中のゲートウェイでの提供は次のステップです。"
-    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+    evidence: "fleet/, cmd/robotelos-fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
   runtime-pools:
     name: "Kubernetes のランタイムプールとオペレーター"
     level: experimental
     note: "AgentRuntimePool カスタムリソースと、ランタイムオペレーター。"
-    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+    evidence: "operator/api/v1alpha1, cmd/robotelos-operator"
   substrate-host:
     name: "Agent Substrate 実行ホストアダプター"
     level: experimental

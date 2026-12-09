@@ -39,7 +39,7 @@ The tree must be clean now, before the build in step 2. The tool does not look a
 ## Step 2: Build the binary
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 ```
 
 ```powershell
@@ -203,7 +203,7 @@ When the stack is ready, the script prints the command for the second terminal:
 
 ```text
 When the gateway has started, in another window from the repository root:
-  go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets '<temp>/robotelos-judged/targets.yaml' -target judged-local -transport ws -suite smoke -out stress-runs
+  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '<temp>/robotelos-judged/targets.yaml' -target judged-local -transport ws -suite smoke -out stress-runs
 ```
 
 Copy the path of the target file from your own output. It names a target `judged-local` with the gateway address, the token file, the Grafana address of the stack and the environment `local`. The target is marked `disposable`, so a run is allowed to leave data in it. Use the binary from step 2 instead of `go run`, as the next steps do.

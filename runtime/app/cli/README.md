@@ -5,7 +5,7 @@ Long options use two dashes, such as `--context`. Use `robotelos completion <she
 
 Use `robotelos --version` for a one-line build summary, or `robotelos version [-o text|json]` for the version, commit, tree state, build date, Go version and platform. Neither needs a context, a login or a network.
 
-The operator's command line tool. Build it with `go build -o robotelos ./runtime/cmd/robotelos`, or run it with `go run ./runtime/cmd/robotelos`.
+The operator's command line tool. Build it with `go build -o robotelos ./cmd/robotelos`, or run it with `go run ./cmd/robotelos`.
 
 ## Instances (`context`)
 

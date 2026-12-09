@@ -55,8 +55,8 @@ Two statements of the earlier version of this document were wrong and are withdr
 | MCP servers and bindings | Versioned server contract with tool catalog; versioned binding per environment with address and secret reference; the rollout pins the binding version | `runtime/controlplane/internal/mcpservers`; [`mcp-servers-slice.md`](../mcp-servers-slice.md) |
 | Skills | Versioned instruction text; a version may allow tools | `api/proto/robotelos/controlplane/v1/skills.proto`; [`skills-slice.md`](../skills-slice.md) |
 | Delegation | Short-lived signed assertion with which the engine acts for a person at the Control API; method allow-list; current membership evaluated by the Control API | `runtime/internal/domain/delegation`; [ADR 0029][adr29] |
-| CLI | `robotelos apply -f` for kinds `Agent`, `AgentRelease`, `AgentRollout`, `Evaluation`, `Environment`; verb commands for the other resources | `runtime/cmd/robotelos` |
-| MCP adapter | An authenticated MCP server over selected Control API services, forwarding the caller's bearer token | `runtime/internal/mcpapi`, `runtime/cmd/mcp`; [`mcp-clients.md`](../mcp-clients.md) |
+| CLI | `robotelos apply -f` for kinds `Agent`, `AgentRelease`, `AgentRollout`, `Evaluation`, `Environment`; verb commands for the other resources | `cmd/robotelos` |
+| MCP adapter | An authenticated MCP server over selected Control API services, forwarding the caller's bearer token | `runtime/internal/mcpapi`, `cmd/robotelos-mcp-server`; [`mcp-clients.md`](../mcp-clients.md) |
 | MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane | `runtime/controlplane/mcpclient` |
 
 ### 2.4 Fleet sync and data plane
@@ -64,7 +64,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Component | What is built | Where |
 |---|---|---|
 | Fleet sync | Desired state per fleet with items (release, optional candidate with share and match, connections, `AllowedSubject`) and pools; digest verification | `fleet/`, `fleetlink/`, `runtime/controlplane/fleetsync`; [ADR 0015](../../adr/0015-fleet-sync-watch-manifest-and-observation-streams.md) |
-| Fleet agent | Applies a snapshot and writes the release store | `operator/cmd/fleet-agent`, `releasestore/` |
+| Fleet agent | Applies a snapshot and writes the release store | `cmd/robotelos-fleet-agent`, `releasestore/` |
 | Release store | `compiled_releases`, `serving_releases`, `conversation_releases` in the data database | `db/data/migrations` (seven files) |
 | Runtime pools | `AgentRuntimePool` custom resource and the pool in the desired state | `operator/api/v1alpha1/types.go`, `fleet/types.go`; [ADR 0014](../../adr/0014-shared-runtime-pools-no-workload-per-agent.md) |
 | Data-plane roles | One binary with roles `gateway`, `engine` and the legacy `dispatch` (the default when no role is named) | `runtime/dataplane/roles.go` |
@@ -106,7 +106,7 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 | 3 | No capability resource, store, API, CLI kind or MCP tool; no capability list in the release; the catalog and its providers are compiled in | `runtime/dataplane/capabilities/registry.go`; `compile.go`; no capability table in `db/control/migrations` | [ADR 0019][adr19]; [PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md) |
 | 4 | No per-account execution policy | `engine_role.go` (`allowAll`) | [ADR 0019][adr19] |
 | 5 | No token count anywhere; interpreter, chooser and narrator calls are not Operations | `runtime/dataplane/models/telemetry.go`; `runtime/dataplane/engine/planning.go` | [`measurement-design.md`](../measurement-design.md); roadmap card D0 |
-| 6 | The strategy cannot be authored through the CLI manifest or the MCP tool | `runtime/cmd/robotelos/platformcmds.go`, `runtime/internal/mcpapi/agents.go` (no strategy key) | [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) |
+| 6 | The strategy cannot be authored through the CLI manifest or the MCP tool | `runtime/app/cli/platformcmds.go`, `runtime/internal/mcpapi/agents.go` (no strategy key) | [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) |
 | 7 | Visibility is not carried to the data plane; no agent directory | Section 3 | [ADR 0023][adr23]; ReAct plan slices 16a to 18 |
 | 8 | No connection table and no secret resolver in the data plane | Section 3 | [ADR 0024][adr24]; ReAct plan slices 13 and 14 |
 | 9 | The harness contract is unary; the message set `Model`, `Invoke`, `Emit`, `Yield` exists in documents only | `harness.proto` | [ADR 0021][adr21] |

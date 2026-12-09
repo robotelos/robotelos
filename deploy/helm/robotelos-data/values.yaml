@@ -3,7 +3,7 @@
 
 # Third-party image and pull policy of every pod.
 images:
-  postgres: postgres:17.6-alpine
+  postgres: postgres:19.0-alpine
   pullPolicy: IfNotPresent
 
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.

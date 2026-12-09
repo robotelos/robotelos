@@ -32,7 +32,7 @@ fault-artifacts/
 
 # Local credentials of the kind installation (scripts/k8s-install.sh)
 /.k8s-install/
-/runtime/cmd/robotelos/robotelos
+/cmd/robotelos/robotelos
 /dist/
 /site/go.mod
 /site/go.sum

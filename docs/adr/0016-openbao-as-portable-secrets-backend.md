@@ -82,3 +82,12 @@ Nothing in the repository depends on AWS yet. ADR 0005 itself puts the key autho
 6. **Intake reachability (decision 13):** browsers and CLIs must reach the engine-side intake of each fleet. Confirm that this is acceptable on the DT platform, where inbound paths may be restricted. If not, the sealed-envelope option under "Not chosen" returns.
 7. **Binding schema (decision 12):** the exact fields of the environment binding and how a locator is written per backend (AWS name, OpenBao path, file).
 8. **Short-lived scoped tokens (decision 16):** when, and for which providers, the engine stops proxying calls and issues them. ADR 0014 was only searched for secret mentions (none) and not read in full.
+
+## Amendment to decision 14 (2026-12-09, slice 3b; drafted for owner review)
+
+Not accepted; decision 14 is unchanged until the owner accepts this text. What slice 3b (robotelos/robotelos#193) built, read against the code on 2026-12-09:
+
+- **Revocation is an explicit state.** A person revokes one version of a secret in one environment through the control plane (`POST .../secrets/{id}/versions/{version_id}:revoke`, CLI `revoke secret`). The control plane keeps the revocation in an insert-only, grow-only table and delivers it by pull: the fleet snapshot carries the set `secret_revocations` to agents that declare `supports_secret_revocations`. The account sees one state per version and environment: `GRANTED`, `PENDING`, `REVOKED` (every fleet holding the version applied it) or `UNRESOLVED`.
+- **The status is reported, not assumed.** Each fleet reports `APPLIED` or `UNRESOLVED` per revoked version on the observation stream (kind `secret`) or by the unary `ReportSecrets` call. A fleet without a revoker database reports `UNRESOLVED`, never `APPLIED`. The report is per version, not per release as this decision first said; a per-release `SecretUnresolved` needs the engine resolver (design slice 2) and is not built.
+- **Measured propagation limit.** Measured in step J of the plan and recorded in `docs/architecture/design-secrets.md`, section "Revocation propagation (measured)". Until that section holds numbers, no limit is claimed.
+- **Decision 15 holds.** The Fleet Agent writes a revocation (a reference and a version id) through a database login that can only insert it; it never carries, receives or stores a credential value.

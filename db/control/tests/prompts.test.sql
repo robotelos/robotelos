@@ -181,7 +181,7 @@ SELECT throws_ok($$ DELETE FROM prompt_versions WHERE id = '00000000-0000-0000-0
   '55000', NULL, 'a version cannot be deleted while its prompt lives');
 SELECT set_config('robotelos.deleting_prompt', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM prompt_versions WHERE prompt_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a version that an agent version pins cannot be deleted, even with its prompt going');
+  '23001', NULL, 'a version that an agent version pins cannot be deleted, even with its prompt going');
 SELECT set_config('robotelos.deleting_prompt', '', true);
 
 -- Grants (the table privileges the application role has) -----------------------------------------------------
@@ -306,7 +306,7 @@ SELECT throws_ok($$ DELETE FROM prompt_versions WHERE id = '00000000-0000-0000-0
   '55000', NULL, 'the versions of another prompt are still protected');
 SELECT set_config('robotelos.deleting_prompt', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM prompt_versions WHERE prompt_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a prompt with a pinned version cannot be deleted');
+  '23001', NULL, 'a prompt with a pinned version cannot be deleted');
 SELECT set_config('robotelos.deleting_prompt', '', true);
 
 -- Account two sees nothing of account one.

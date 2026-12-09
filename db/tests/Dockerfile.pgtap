@@ -1,8 +1,10 @@
 # PostgreSQL with the pgTAP extension, for the database unit tests in this directory.
 # Built by the tests through Testcontainers; the base version follows the one the
 # other integration tests use.
-FROM postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+FROM postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
+# PG_MAJOR comes from the base image, so a major version bump of the FROM line
+# installs the matching pgTAP package from the PGDG repository without an edit here.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-17-pgtap \
+    && apt-get install -y --no-install-recommends "postgresql-${PG_MAJOR}-pgtap" \
     && rm -rf /var/lib/apt/lists/*

@@ -3,7 +3,7 @@ WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/controlplane ./cmd/robotelos-control-plane \
     && CGO_ENABLED=0 go build -trimpath -o /out/dataplane ./cmd/robotelos-data-plane \
-    && CGO_ENABLED=0 go build -trimpath -o /out/migrate ./runtime/cmd/migrate \
+    && CGO_ENABLED=0 go build -trimpath -o /out/migrate ./cmd/robotelos-migrate \
     && CGO_ENABLED=0 go build -trimpath -o /out/mcp ./cmd/robotelos-mcp-server
 # Third-party license texts and NOTICE files of what is linked into the binaries,
 # shipped in the image under /licenses (MIT, BSD and Apache-2.0 require them).

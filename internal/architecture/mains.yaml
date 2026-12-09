@@ -1,0 +1,37 @@
+# Directories with a Go `package main` that stay outside cmd/. Every other
+# main lives in cmd/<name>/ (one level under the top-level cmd/).
+# 2026-12-07: cmd/robotelos-load and cmd/voice-gateway keep their logic in main for now;
+# a follow-up moves it into an app package so each main is a thin composition root.
+tooling:
+  - path: apps/console
+    reason: Separate console application with its own build tags and release.
+  - path: harness/cmd/harness
+    reason: The harness runner, a separate component with its own contract; it imports harness/internal, which a main in the top-level cmd/ cannot.
+  - path: harness/cmd/harness-wasm
+    reason: WebAssembly build of the harness runner.
+  - path: operator/test/stubruntime
+    reason: Test stub of the runtime for operator tests.
+  - path: protocol/cmd/protocol-schema
+    reason: Schema generator for the protocol component.
+  - path: protocol/cmd/robotelos-chat
+    reason: Protocol chat client for manual checks.
+  - path: protocol/cmd/robotelos-mockserver
+    reason: Protocol mock server for tests.
+  - path: runtime/cmd/mcpmock
+    reason: Mock MCP server for tests.
+  - path: runtime/cmd/retention
+    reason: Retention job tool.
+  - path: runtime/cmd/robotelos-e2e
+    reason: End-to-end scenario runner.
+  - path: runtime/cmd/robotelos-eval
+    reason: Evaluation runner.
+  - path: scripts/buildversion
+    reason: Build tooling that prints the version.
+  - path: scripts/coveragegate
+    reason: Build tooling for the coverage gate.
+  - path: scripts/covermerge
+    reason: Build tooling that merges the coverage profiles of the CI shards.
+  - path: voice/cmd/voice-caller
+    reason: Voice test caller tool.
+  - path: voice/cmd/voice-fakeinference
+    reason: Fake inference server for voice tests.

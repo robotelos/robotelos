@@ -123,7 +123,7 @@ builds:
       - amd64
       - arm64
   - id: robotelos-migrate
-    main: ./runtime/cmd/migrate
+    main: ./cmd/robotelos-migrate
     binary: robotelos-migrate
     env:
       - CGO_ENABLED=0
@@ -143,7 +143,7 @@ builds:
       - amd64
       - arm64
   - id: robotelos-load
-    main: ./protocol/cmd/robotelos-load
+    main: ./cmd/robotelos-load
     binary: robotelos-load
     env:
       - CGO_ENABLED=0
