@@ -27,6 +27,7 @@ type cutter struct {
 	down  bool
 	drop  bool // the next client bytes reach the server, its answer never reaches the client
 	fired bool // the cut that follows a dropped answer is already scheduled
+	nconn int  // connections accepted so far
 }
 
 func newCutter(t *testing.T, upstream string) *cutter {
@@ -56,6 +57,7 @@ func newCutter(t *testing.T, upstream string) *cutter {
 				continue
 			}
 			c.conns = append(c.conns, in, out)
+			c.nconn++
 			c.mu.Unlock()
 			go func() { c.copyUp(out, in); _ = out.Close() }()
 			go func() { c.copyDown(in, out); _ = in.Close() }()
@@ -237,6 +239,8 @@ func TestAClosedClientDoesNotReconnect(t *testing.T) {
 func (c *cutter) dropNextResponse() { c.mu.Lock(); c.drop = true; c.mu.Unlock() }
 
 func (c *cutter) dropping() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.drop }
+
+func (c *cutter) accepted() int { c.mu.Lock(); defer c.mu.Unlock(); return c.nconn }
 
 // scheduleCut reports true once per armed drop: the caller then cuts after a pause.
 func (c *cutter) scheduleCut() bool {

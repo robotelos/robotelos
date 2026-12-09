@@ -101,9 +101,13 @@ func TestMarkHeardRetryAfterALostResponseIsStoredOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := cut.accepted()
 	cut.dropNextResponse()
 	if err := conv.MarkHeard(ctx(t), reply.EventID, protocol.HeardContent{Interrupted: true, PlayedMs: 5, TotalMs: 10}); err != nil {
 		t.Fatalf("MarkHeard after the lost response: %v", err)
+	}
+	if cut.accepted() <= before {
+		t.Fatalf("no new connection after the lost response (%d before, %d after): the retry was not exercised", before, cut.accepted())
 	}
 	// Give a second marker, if the retry had made one, time to arrive before counting.
 	n := 0
