@@ -605,7 +605,7 @@ array encoding and driver allocation overhead. The shared process budget
 does not divide capacity among producers.
 
 
-### Live delivery after a feed observes removal (issue #151, R2)
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 ### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
@@ -863,3 +863,88 @@ recovery before re-invitation and denial afterward. The same removal and exact
 self-leave checks run through the PostgreSQL integration path with its RLS
 application role. This slice does not define the remaining live-frame
 revocation propagation boundary.
+
+
+### 10.16 Cancel a blocked subscription write on local revocation (issue #151, R2)
+
+When a local feed applies a committed leave or removal, it marks that
+subscription terminal and cancels its subscription-scoped send context. Each
+stream frame push uses this context, so a transport write that is still
+blocked can stop, and later frame batches from the same detached catch-up batch
+are not admitted for feed-live subscriptions. Bindings must check the context
+after any writer mutex or queue wait and immediately before handing data to a
+non-cancellable transport operation; this final successful context check is
+the logical handoff point. The gRPC binding rechecks after acquiring its send
+mutex and before calling `SendMsg`. A write whose non-cancellable operation
+already began may still finish after revocation; the application cannot
+retract data already handed to the transport. The active session context
+remains available for the `resnapshot_required` notice, after which the
+subscription ends. Connection shutdown also cancels the scoped context through
+its session parent. This does not claim immediate revocation across nodes whose
+feed has not yet observed the journal change.
+
+A deterministic regression blocks the first transport send, applies a leave
+through the feed, then releases the writer. It asserts that a context-aware
+transport cancels that frame and sends only the resnapshot notice. A second
+case models a non-cancellable in-flight write: that handed-off frame may
+complete after removal, but no later frame from the batch is admitted and the
+resnapshot follows.
+The gRPC binding test cancels a send while it waits on the per-stream writer
+mutex and proves the frame never reaches `SendMsg`.
+If such a transport remains blocked, only that subscription's send goroutine
+can remain blocked; the feed lock is not held. The three server cases and the
+gRPC mutex case each passed 100 repetitions under the race detector.
+The feed tracks both live subscriptions and subscriptions catching up from a
+snapshot, so its observed leave cancels an unsent catch-up batch as well. It
+registers a non-stopped subscription even when its cached membership view says
+left: a rapid rejoin may already be committed but not yet observed by the
+feed. The authoritative pull view decides whether catch-up data is allowed,
+and the registration lets a later feed-observed leave fence that batch. A
+deterministic test gates the store view after membership and the batch have
+been read, commits a leave, applies it to the feed, then releases the view; the
+first transport push is the resnapshot notice. Another test starts from a
+stale leave projection, commits a rejoin, holds a catch-up view, then verifies a
+second leave cancels it. Pull-only subscriptions after feed acquisition
+failure or feed shutdown have no current feed observer and still rely on the
+next store view to detect removal. Multi-node revocation delay, that fallback
+timing, transport/session identity checks and the remaining R2 fault matrix
+are still open.
+
+
+### 10.17 Feed recovery and startup cancellation (issue #151, R3)
+
+A subscription releases a stopped feed and acquires the shared replacement
+before returning to journal catch-up. Subscribers continue from their own
+sent positions. A pull already waiting for new journal entries wakes when
+its feed ends, even for an idle conversation. Startup reads membership
+without holding the feed or registry lock and retries transient failures using the
+existing backoff. Each subscriber can cancel its wait for startup and release
+its reference independently. The feed continues for any remaining subscribers
+and follows the existing linger policy after the last release.
+
+### 10.18 PostgreSQL commit hint limits (issue #151, R5)
+
+A sender retains up to 1,024 exact heads waiting for SQL, coalescing
+successive heads of the same conversation. It detaches up to 128 hints
+per statement, including the turn signal and any reconciliation hints.
+PostgreSQL receives two array parameters regardless of the number of hints.
+Retry merges pending and in-flight hints without exceeding the pending
+limit or overwriting newer heads. Failed SQL sends retry with a capped delay
+from 250 ms to 2 s; a successful send resets the delay. Journal polling remains
+the fallback for lost or delayed notifications.
+
+A commit that cannot reserve an exact hint marks its shard for
+reconciliation. The sender retains at most one pending marker per
+configured shard. The listener wakes the active waiters of that shard
+without supplying a head, so they read the authoritative journal. The
+metric `robotelos.commit.hint.coalesced` counts exact hints converted to
+shard reconciliation. By default there are 64 shards, with a supported
+configuration range of 1 through 1,024.
+
+Reconciliation can wake idle conversations that share the shard. The
+current receiver scans the local waiter map when it handles a shard
+marker. This work occurs only under notification overflow or when an ID
+is too large for an exact notification. During a mixed-version rollout,
+older peers ignore shard markers and discover those commits through the
+existing polling fallback. Polling still covers a lost notification or
+a sender that stops after committing.

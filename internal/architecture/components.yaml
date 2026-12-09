@@ -59,7 +59,7 @@ components:
     mayImport: [protocol]
   - name: operator
     paths: [operator]
-    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore]
+    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
