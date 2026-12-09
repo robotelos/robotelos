@@ -1,6 +1,6 @@
 ---
 title: "Security"
-description: "Authentication, authorization, account isolation, limits and privacy requirements for MCoP servers and clients."
+description: "Authentication, authorization, account isolation, limits and privacy requirements for RoboCoP servers and clients."
 weight: 10
 ---
 

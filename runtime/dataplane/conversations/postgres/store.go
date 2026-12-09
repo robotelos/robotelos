@@ -207,6 +207,7 @@ func (s *Store) Close() error {
 type waiter struct {
 	ch   chan struct{}
 	head uint64 // written before ch is closed
+	refs int    // protected by Store.mu
 }
 
 func (s *Store) waiterFor(id string) *waiter {
@@ -217,7 +218,17 @@ func (s *Store) waiterFor(id string) *waiter {
 		w = &waiter{ch: make(chan struct{})}
 		s.wake[id] = w
 	}
+	w.refs++
 	return w
+}
+
+func (s *Store) releaseWaiter(id string, w *waiter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.refs--
+	if w.refs == 0 && s.wake[id] == w {
+		delete(s.wake, id)
+	}
 }
 
 // signal wakes the waiters of the conversation. head is the head the commit reached, or 0 when it
@@ -533,32 +544,33 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 	}
 	defer release()
 	for {
-		// Register before looking, so that a commit between the look and the
-		// wait is not missed.
-		w := s.waiterFor(id)
-		poll := s.pollNow(s.commitChannel(id)) // choose before the read, in case LISTEN is still being applied
-		head, err := s.head(ctx, id)
-		switch {
-		case err != nil:
+		ready, err := s.waitForJournal(ctx, id, after)
+		if ready || err != nil {
 			return err
-		case head > after:
-			return nil
 		}
-		t := time.NewTimer(poll)
-		select {
-		case <-w.ch:
-			t.Stop()
-			if w.head > after {
-				return nil // the commit said where the journal ends: no read needed
-			}
-			continue
-		case <-t.C:
-			s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		}
-		t.Stop()
+	}
+}
+
+// waitForJournal holds a reference from before the head read through the
+// wait. A timer or cancellation releases it even when nothing was signaled.
+func (s *Store) waitForJournal(ctx context.Context, id string, after uint64) (bool, error) {
+	w := s.waiterFor(id)
+	defer s.releaseWaiter(id, w)
+	poll := s.pollNow(s.commitChannel(id)) // choose before head read, including while LISTEN applies
+	head, err := s.head(ctx, id)
+	if err != nil || head > after {
+		return head > after, err
+	}
+	t := time.NewTimer(poll)
+	defer t.Stop()
+	select {
+	case <-w.ch:
+		return w.head > after, nil
+	case <-t.C:
+		s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
+		return false, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 }
 
@@ -816,8 +828,8 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 		    attempts = t.attempts + 1, updated_at = now()
 		FROM cand WHERE t.conversation_id = cand.conversation_id AND t.turn_id = cand.turn_id
 		RETURNING t.turn_id, t.conversation_id, t.kind, t.participant_id, t.agent_id, t.trigger_event_id,
-		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.created_at`,
-		owner, lease.Seconds()).Scan(&t.ID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.QueuedAt)
+		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.run_id, t.created_at`,
+		owner, lease.Seconds()).Scan(&t.ID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.RunID, &t.QueuedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1221,10 +1233,10 @@ func (r *rw) EnqueueTurn(t store.Turn) {
 		resume = string(raw)
 	}
 	res, err := r.q.ExecContext(r.ctx,
-		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject, run_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (conversation_id, trigger_event_id, kind, participant_id) DO NOTHING`,
-		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject)
+		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject, t.RunID)
 	if err != nil {
 		r.fail(fmt.Errorf("enqueue turn: %w", err))
 		return

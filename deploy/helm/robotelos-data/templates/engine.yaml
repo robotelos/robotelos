@@ -36,6 +36,7 @@ spec:
           env:
             - name: ENGINE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-url}}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: engine
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}

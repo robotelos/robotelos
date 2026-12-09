@@ -160,11 +160,6 @@ exceptions:
     to: runtime/internal/platform/netaddr
     reason: runtime/app/mcpserver/config.go parses listen addresses; the rest of rt-shared (persistence, migrate) stays forbidden for management clients
     since: "2026-12-04"
-  # rotateepoch.go is exempt from the management-clients Depguard rule.
-  - from: rt-cli
-    to: runtime/controlplane/fleetsync
-    reason: runtime/app/cli/rotateepoch.go is exempt from the management-clients rule in .golangci.yml; the CLI reaches the control-plane fleet sync directly (ADR 0011)
-    since: "2026-12-04"
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
   # dependency of its own, so these entry points and the CLI may import exactly this package of internal/.
   - from: fleet-agent-main

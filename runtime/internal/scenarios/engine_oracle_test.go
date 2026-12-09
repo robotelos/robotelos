@@ -81,11 +81,13 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'DISPATCHING' AND dispatch_epoch < 1`},
-		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest)", `
+		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, and /n with n a positive number without a leading zero when a superseding step released it)", `
 			SELECT o.run_id || '/' || o.op_key FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-			WHERE o.idempotency_key <> CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
-				THEN r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12)
-				ELSE o.run_id || '/' || o.op_key END`},
+			CROSS JOIN LATERAL (SELECT r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12) AS base) b
+			WHERE NOT CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
+				THEN o.idempotency_key = b.base
+					OR (starts_with(o.idempotency_key, b.base || '/') AND substr(o.idempotency_key, length(b.base) + 2) ~ '^[1-9][0-9]*$')
+				ELSE o.idempotency_key = o.run_id || '/' || o.op_key END`},
 		{"a fact comes from an Operation that did not succeed (or does not exist)", `
 			SELECT f.scope_id || '/' || f.key || ' from ' || f.source FROM robotelos_facts f
 			WHERE f.source LIKE 'run_%/%' AND NOT EXISTS (
@@ -269,6 +271,10 @@ func corruptCases() []struct{ name, sql, want string } {
 			WHERE (run_id, op_key) = (SELECT run_id, op_key FROM robotelos_engine_operations WHERE op_key LIKE 'c/%' ORDER BY op_key LIMIT 1)`, "did not succeed"},
 		{"a succeeded Operation never dispatched", `UPDATE robotelos_engine_operations SET attempt = 0 WHERE op_key LIKE 'c/%'`, "never dispatched"},
 		{"a wrong idempotency key", `UPDATE robotelos_engine_operations SET idempotency_key = 'x' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number of zero", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/0' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number with a leading zero", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/01' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number that is no number", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/x' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"two release numbers", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/1/2' WHERE op_key LIKE 'c/%'`, "idempotency key"},
 		{"a goal that is not achieved", `UPDATE robotelos_goals SET status = 'ACTIVE'`, "goal is not ACHIEVED"},
 		{"an Operation dispatching without an epoch", `UPDATE robotelos_engine_operations SET state = 'DISPATCHING', dispatch_epoch = 0, result_digest = NULL WHERE op_key LIKE 'c/%'`, "records no dispatching epoch"},
 		{"a plan without a goal", `UPDATE robotelos_engine_runs SET plan = NULL`, "without a plan"},
@@ -308,5 +314,24 @@ func TestEngineOracleNamesEveryCorruption(t *testing.T) {
 				t.Fatalf("after %q the oracle says %q, want a line containing %q", tc.name, v, tc.want)
 			}
 		})
+	}
+}
+
+// The key of a step that a superseding step released ends in /n, n a positive number: the oracle accepts that shape and no other.
+func TestEngineOracleAcceptsAReleasedKey(t *testing.T) {
+	r := newFaultRig(t, RestaurantCatalog())
+	r.run(r.engine("engine-1", r.engineDB(), engine.Hooks{}, r.rest))
+	r.waitStatus("COMPLETED")
+	r.stopEngines()
+	r.watcher.disable()
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/12' WHERE op_key LIKE 'c/%'`); err != nil {
+		t.Fatal(err)
+	}
+	v, err := engineViolations(r.ctx, r.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != 0 {
+		t.Fatalf("a released key /12 is refused: %s", strings.Join(v, "; "))
 	}
 }

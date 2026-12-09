@@ -1620,3 +1620,6 @@ html {
   @keyframes cn-dn-#{$i} { 0%, #{$s}% { top: 0; opacity: 0; } #{$s + 1}% { opacity: 1; } #{$s + 5}% { top: 22px; opacity: 1; } #{$s + 6}%, 100% { top: 22px; opacity: 0; } }
   @keyframes cn-up-#{$i} { 0%, #{$s + 5}% { top: 22px; opacity: 0; } #{$s + 6}% { opacity: 1; } #{$s + 11}% { top: 0; opacity: 1; } #{$s + 12}%, 100% { top: 0; opacity: 0; } }
 }
+
+// Shared playback bar of the guided sections (platform activities, three layers): same look as the story player.
+.story__player--shared { margin: 26px auto 18px; max-width: 1120px; }

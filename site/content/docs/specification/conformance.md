@@ -1,14 +1,14 @@
 ---
 title: "Conformance"
-description: "What a MCoP server must do to pass the Conformance SDK, how to run the suite against your own server, and which scenarios it checks."
+description: "What a RoboCoP server must do to pass the Conformance SDK, how to run the suite against your own server, and which scenarios it checks."
 weight: 12
 ---
 
 {{% alert title="For adapter authors" color="info" %}}
-Run the conformance suite against the server you build on. A client that passes the scenarios on this page behaves like every other client, and a server that passes them is a valid MCoP server.
+Run the conformance suite against the server you build on. A client that passes the scenarios on this page behaves like every other client, and a server that passes them is a valid RoboCoP server.
 {{% /alert %}}
 
-The Conformance SDK (`protocol/conformance`) is a suite that any MCoP server deployment can run. It talks to the server only through the public client SDK, so it checks what an application sees, not the internals.
+The Conformance SDK (`protocol/conformance`) is a suite that any RoboCoP server deployment can run. It talks to the server only through the public client SDK, so it checks what an application sees, not the internals.
 
 ## Server contract
 

@@ -7,7 +7,7 @@ Status when written: **design for agreement**, 2026-11-14. Nothing here is built
 (keep the in-house delivery layer) with a source-level reading of the upstream code, and proposes which patterns and which
 code to adopt so that Robotelos gets the scaling properties of these systems **without** taking on their message models.
 
-The rule for every proposal below: the MCoP wire protocol, the `store.Store` seam, the journal and the command model stay
+The rule for every proposal below: the RoboCoP wire protocol, the `store.Store` seam, the journal and the command model stay
 as they are. What changes is how a server process moves committed events and ephemeral frames to its own connections, and
 how background work is wrapped.
 
@@ -276,7 +276,7 @@ honors it.
 
 | Upstream piece | Why not |
 |---|---|
-| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | MCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
+| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | RoboCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
 | Centrifuge `PubSubSync` and periodic position checks | They repair loss and reordering in at-most-once pub/sub. Robotelos's contiguous sequence and journal make a gap check sufficient. |
 | Channel medium, map broker, delta compression, shared poll | Experimental or solving problems Robotelos does not have yet. |
 | Watermill `Message`, Publisher/Subscriber, topics, CQRS component | They would force Robotelos's commands, receipts and ledger into a broker model. |
@@ -558,6 +558,26 @@ that already reached the protocol engine can still commit, including after
 the relay times out while waiting for a receipt. A retry of the
 same command ID and payload recovers the original receipt from the journal.
 
+### PostgreSQL ephemeral producer limits (issue #151, R5)
+
+A PostgreSQL ephemeral bus admits up to 1,024 frames and 4 MiB of payload
+and channel bytes per producer process. The charge includes the active SQL
+batch. The sender writes at most 128 notifications per statement in
+admission order. When the budget fills, the arriving frame is dropped.
+Overflow increments a counter without producing a warning per frame.
+A failed SQL batch is dropped because ephemeral delivery is best effort.
+Shutdown closes admission and gives remaining queued frames one shared
+two-second drain deadline.
+
+Use `robotelos.ephemeral.bus.frames` and `robotelos.ephemeral.bus.bytes` to
+observe retained work, including the active batch. The counter
+`robotelos.ephemeral.bus.dropped` reports overflow, payload limits, SQL
+failure, and attempted or outstanding delivery during shutdown. The byte
+limit covers admitted payload and channel strings. Field sizes are checked
+before JSON serialization, and each bounded SQL batch has additional
+array encoding and driver allocation overhead. The shared process budget
+does not divide capacity among producers.
+
 
 ### Live delivery after a feed observes removal (issue #151, R2)
 
@@ -673,6 +693,67 @@ requests, observes the overflow close, then verifies that the admitted command
 committed and its receipt is recoverable while the queued command has no
 receipt.
 
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
+
+
+### Subscription generation lifetime (issue #151, R3)
+
+A successful replacement invalidates the previous generation before the server
+admits the subscribe reply. The replacement pump starts after reply admission.
+SSE replies and pushes take different paths and can reach the client in a
+different order. Unsubscribe invalidates the generation before replying.
+An ended pump retires only its own registry entry, so late cleanup cannot
+remove a replacement.
+
+Subscription pushes check generation cancellation before server admission.
+SSE also drops canceled pushes still in its stream queue and waits for the
+terminal resnapshot write before normal pump cleanup. gRPC checks the
+generation again after taking its write lock. WebSocket and other bindings
+without scoped admission keep admitted writes on the connection context so
+retiring one subscription cannot close the connection.
+
+A write that passed its final binding check can still finish. Presence
+renewal ownership and feed reacquisition after failure remain separate work.
+
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
+
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry. Polling remains channel-aware: a reader chooses its
+fallback interval before the head read, so a newly registered listener can use
+the short poll until its LISTEN is applied.
+
 ### 10.14 Receipt recovery after membership revocation (issue #151, R2)
 
 Command idempotency remains scoped to the sender and conversation, but a
@@ -680,6 +761,9 @@ previously accepted receipt does not bypass current membership authorization.
 Command retries check membership in the same serialized conversation
 transaction before returning a stored receipt or a digest conflict. `get_receipt`
 checks membership and reads the receipt from one read-only journal snapshot, so
+receipt recovery does not take the PostgreSQL writer lock or outlive the
+requesting connection.
+
 receipt recovery does not take the PostgreSQL writer lock. PostgreSQL scopes
 create receipts, which have no conversation membership yet, to the caller's
 account; the in-memory store is not a tenant-isolation test.
@@ -693,6 +777,9 @@ only while that leave event is the current membership projection, preserving
 retry behavior when its response is lost. A subsequent re-invitation replaces
 the projection and does not restore access to the prior receipt. A deterministic server test
 reproduces receipt retrieval and retry after removal, and verifies self-leave
+recovery before re-invitation and denial afterward. This slice does not define
+the remaining live-frame revocation propagation boundary.
+
 recovery before re-invitation and denial afterward. The same removal and exact
 self-leave checks run through the PostgreSQL integration path with its RLS
 application role. This slice does not define the remaining live-frame

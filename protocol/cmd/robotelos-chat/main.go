@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Command robotelos-chat is a minimal terminal client for the MCoP server: it
+// Command robotelos-chat is a minimal terminal client for the RoboCoP server: it
 // opens a direct conversation with the mock agent and prints what happens.
 package main
 

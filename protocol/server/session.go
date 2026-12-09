@@ -34,7 +34,7 @@ type session struct {
 	reqErr      string          // the error code of the request being handled, for metrics
 
 	mu   sync.Mutex
-	subs map[string]context.CancelFunc
+	subs map[string]*subscriptionGeneration
 
 	cancel    context.CancelFunc // ends the session
 	expMu     sync.Mutex
@@ -50,6 +50,11 @@ type session struct {
 	deliveryQueueBytes atomic.Int64
 	connID             string // names this connection in the presence table
 	clientKind         string
+}
+
+// A distinct generation lets cleanup from an older pump leave its replacement alone.
+type subscriptionGeneration struct {
+	cancel context.CancelFunc
 }
 
 // ErrDraining is returned by Serve once Drain was called: the server takes no
@@ -98,7 +103,7 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 	s.metrics.Count(ctx, s.metrics.Connections, 1, tr, attr(telemetry.KeyResult, "accepted"))
 	s.metrics.Gauge(ctx, s.metrics.ConnectionsActive, 1, tr)
 	defer s.metrics.Gauge(context.Background(), s.metrics.ConnectionsActive, -1, tr)
-	se := &session{s: s, conn: conn, p: p, ctx: ctx, transport: transportOf(ctx), connTrace: traceOfConn(ctx), subs: map[string]context.CancelFunc{}, connID: protocol.NewID("conn")}
+	se := &session{s: s, conn: conn, p: p, ctx: ctx, transport: transportOf(ctx), connTrace: traceOfConn(ctx), subs: map[string]*subscriptionGeneration{}, connID: protocol.NewID("conn")}
 	defer func() { _ = conn.Close() }()
 	key := principalKey(p)
 	if !s.principals.admit(key) {
@@ -239,11 +244,27 @@ func (se *session) serveWithInputPump(cancel context.CancelFunc) error {
 }
 
 func (se *session) send(v any) error {
+	return se.write(se.ctx, v, func(b []byte) error { return se.conn.Send(se.ctx, b) })
+}
+
+func (se *session) sendContext(ctx context.Context, v any, terminal bool) error {
+	if scoped, ok := se.conn.(transport.GenerationSender); ok {
+		return se.write(ctx, v, func(b []byte) error {
+			return scoped.SendGeneration(ctx, b, terminal)
+		})
+	}
+	return se.write(ctx, v, func(b []byte) error { return se.conn.Send(se.ctx, b) })
+}
+
+func (se *session) write(ctx context.Context, v any, send func([]byte) error) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
-	if err := se.conn.Send(se.ctx, b); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := send(b); err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
 	se.s.metrics.Count(se.ctx, se.s.metrics.TransportBytes, int64(len(b)), attr(telemetry.KeyTransport, se.transport), attr(telemetry.KeyDirection, "out"))
@@ -329,16 +350,19 @@ func (se *session) handle(raw []byte) error {
 	// a disconnect never cancels a command that is being committed.
 	merged := MergeTrace(env.Trace, se.connTrace)
 	spanAttrs := []attribute.KeyValue{telemetry.KeyOp.String(env.Op), telemetry.KeyParticipantID.String(se.p.ID), telemetry.KeyTransport.String(se.transport)}
+	var runID string // validated; "" if the request carried none
 	if merged != nil {
-		// The load run id goes on the request span only: not into attrs, which feeds the
-		// metrics, and not into a log field.
+		// The load run id goes on the request span and, through a private context key, on the
+		// turns the command queues: not into attrs, which feeds the metrics, and not into a log field.
 		if id, ok := runIDOf(merged.Baggage); ok {
+			runID = id
 			spanAttrs = append(spanAttrs, attribute.String(protocol.RunIDBaggageKey, id))
 		}
 	}
 	rctx, span := se.s.tracer.Start(withRemoteTrace(se.s.ctx, merged), "robotelos.request "+env.Op,
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(spanAttrs...))
+	rctx = withRunID(rctx, runID)
 	started := time.Now()
 	se.reqErr = ""
 	attrs := []attribute.KeyValue{attr(telemetry.KeyOp, env.Op)}
@@ -533,18 +557,12 @@ func (se *session) subscribe(env protocol.Envelope) error {
 			return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeLimitExceeded, Message: fmt.Sprintf("this connection already follows %d conversations; unsubscribe one first", limit)})
 		}
 	}
-	d, shared, err := se.s.snaps.do(se.ctx, in.ConversationID, func() (*snapRead, error) { return se.s.readSnap(se.s.ctx, in.ConversationID) })
+	s, convID := se.s, in.ConversationID
+	d, err := s.snaps.do(se.ctx, convID, func() (*snapRead, error) { return s.readSnap(s.ctx, convID) })
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}
 	res, start, refused := se.decideSubscribe(in, d)
-	if shared && (refused != nil || res.ResnapshotReason != "") {
-		// A refusal from a read that began before this request may be out of date: look again.
-		if d, err = se.s.readSnap(se.s.ctx, in.ConversationID); err != nil {
-			return se.reply(env.ID, nil, storeError(err))
-		}
-		res, start, refused = se.decideSubscribe(in, d)
-	}
 	if refused != nil {
 		return se.reply(env.ID, nil, storeError(refused))
 	}
@@ -554,6 +572,8 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	// The response goes out before the subscription starts pushing, so a
 	// client sees the snapshot before the frames after it. Frames after the
 	// snapshot cannot be missed: they are read from the journal by position.
+	// Retire the previous generation before admitting the replacement reply.
+	se.stopSub(in.ConversationID, nil)
 	if err := se.reply(env.ID, res, nil); err != nil {
 		return err
 	}
@@ -570,11 +590,12 @@ func (se *session) admitRequest(id string) bool {
 
 func (se *session) startSub(convID string, next uint64, upToDate bool) {
 	ctx, cancel := context.WithCancel(se.ctx)
+	generation := &subscriptionGeneration{cancel: cancel}
 	se.mu.Lock()
-	if old, ok := se.subs[convID]; ok {
-		old()
+	if old := se.subs[convID]; old != nil {
+		old.cancel()
 	}
-	se.subs[convID] = cancel
+	se.subs[convID] = generation
 	se.mu.Unlock()
 	se.s.metrics.Gauge(ctx, se.s.metrics.SubscriptionsActive, 1)
 	li := &listener{se: se, ctx: ctx}
@@ -583,8 +604,10 @@ func (se *session) startSub(convID string, next uint64, upToDate bool) {
 		go se.s.holdListener(ctx, se, convID)
 	}
 	go func() {
+		defer se.stopSub(convID, generation)
 		defer se.s.listeners.remove(convID, li)
 		defer se.s.metrics.Gauge(context.Background(), se.s.metrics.SubscriptionsActive, -1)
+		defer cancel()
 		newSubscription(se, convID, next, upToDate).run(ctx)
 	}()
 }
@@ -700,13 +723,23 @@ func (se *session) unsubscribe(env protocol.Envelope) error {
 	if !se.admitRequest(env.ID) {
 		return nil
 	}
-	se.mu.Lock()
-	if cancel, ok := se.subs[in.ConversationID]; ok {
-		cancel()
-		delete(se.subs, in.ConversationID)
-	}
-	se.mu.Unlock()
+	// The response goes out before the subscription starts pushing, so a
+	// client sees the snapshot before the frames after it. Frames after the
+	// snapshot cannot be missed: they are read from the journal by position.
+	// Retire the previous generation before admitting the replacement reply.
+	se.stopSub(in.ConversationID, nil)
 	return se.reply(env.ID, struct{}{}, nil)
+}
+
+// stopSub ends a generation. A nil expected value retires the current one,
+// as requested by unsubscribe or replacement.
+func (se *session) stopSub(convID string, expected *subscriptionGeneration) {
+	se.mu.Lock()
+	defer se.mu.Unlock()
+	if current := se.subs[convID]; current != nil && (expected == nil || current == expected) {
+		current.cancel()
+		delete(se.subs, convID)
+	}
 }
 
 // cleanKind keeps a client's self-declared kind to a short, plain label before it is
