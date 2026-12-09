@@ -605,7 +605,7 @@ array encoding and driver allocation overhead. The shared process budget
 does not divide capacity among producers.
 
 
-### Live delivery after a feed observes removal (issue #151, R2)
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 ### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
@@ -921,3 +921,30 @@ without holding the feed or registry lock and retries transient failures using t
 existing backoff. Each subscriber can cancel its wait for startup and release
 its reference independently. The feed continues for any remaining subscribers
 and follows the existing linger policy after the last release.
+
+### 10.18 PostgreSQL commit hint limits (issue #151, R5)
+
+A sender retains up to 1,024 exact heads waiting for SQL, coalescing
+successive heads of the same conversation. It detaches up to 128 hints
+per statement, including the turn signal and any reconciliation hints.
+PostgreSQL receives two array parameters regardless of the number of hints.
+Retry merges pending and in-flight hints without exceeding the pending
+limit or overwriting newer heads. Failed SQL sends retry with a capped delay
+from 250 ms to 2 s; a successful send resets the delay. Journal polling remains
+the fallback for lost or delayed notifications.
+
+A commit that cannot reserve an exact hint marks its shard for
+reconciliation. The sender retains at most one pending marker per
+configured shard. The listener wakes the active waiters of that shard
+without supplying a head, so they read the authoritative journal. The
+metric `robotelos.commit.hint.coalesced` counts exact hints converted to
+shard reconciliation. By default there are 64 shards, with a supported
+configuration range of 1 through 1,024.
+
+Reconciliation can wake idle conversations that share the shard. The
+current receiver scans the local waiter map when it handles a shard
+marker. This work occurs only under notification overflow or when an ID
+is too large for an exact notification. During a mixed-version rollout,
+older peers ignore shard markers and discover those commits through the
+existing polling fallback. Polling still covers a lost notification or
+a sender that stops after committing.

@@ -104,15 +104,16 @@ type Metrics struct {
 	Resnapshots     metric.Int64Counter
 	SessionsDrained metric.Int64Counter
 
-	StoreDuration  metric.Float64Histogram
-	StoreLockWait  metric.Float64Histogram
-	StoreErrors    metric.Int64Counter
-	ListenWakeups  metric.Int64Counter
-	PoolConns      metric.Int64ObservableGauge
-	PoolWaitTime   metric.Float64ObservableCounter
-	TurnQueueDepth metric.Int64ObservableGauge
-	TurnQueueAge   metric.Float64ObservableGauge
-	ApprovalsOpen  metric.Int64UpDownCounter
+	StoreDuration        metric.Float64Histogram
+	StoreLockWait        metric.Float64Histogram
+	StoreErrors          metric.Int64Counter
+	ListenWakeups        metric.Int64Counter
+	CommitHintsCoalesced metric.Int64Counter
+	PoolConns            metric.Int64ObservableGauge
+	PoolWaitTime         metric.Float64ObservableCounter
+	TurnQueueDepth       metric.Int64ObservableGauge
+	TurnQueueAge         metric.Float64ObservableGauge
+	ApprovalsOpen        metric.Int64UpDownCounter
 
 	TurnWait         metric.Float64Histogram
 	TurnDuration     metric.Float64Histogram
@@ -209,6 +210,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.StoreDuration = f64h("robotelos.store.operation.duration", "Duration of a store operation")
 	m.StoreLockWait = f64h("robotelos.store.lock.wait", "Time waiting for a conversation lock")
 	m.StoreErrors = i64c("robotelos.store.errors", "{error}", "Store failures by kind")
+	m.CommitHintsCoalesced = i64c("robotelos.commit.hint.coalesced", "{hint}", "Exact commit hints replaced by shard reconciliation on the notification limit")
 	m.ListenWakeups = i64c("robotelos.listen.wakeups", "{wakeup}", "Wake-ups of waiters by source")
 	m.PoolConns, e = m.meter.Int64ObservableGauge("db.client.connection.count", metric.WithUnit("{connection}"),
 		metric.WithDescription("Database connections by pool and state"))
