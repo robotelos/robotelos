@@ -185,7 +185,7 @@ SELECT throws_ok($$ DELETE FROM skill_versions WHERE id = '00000000-0000-0000-00
   '55000', NULL, 'a version cannot be deleted while its skill lives');
 SELECT set_config('robotelos.deleting_skill', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM skill_versions WHERE skill_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a version that an agent version pins cannot be deleted, even with its skill going');
+  '23001', NULL, 'a version that an agent version pins cannot be deleted, even with its skill going');
 SELECT set_config('robotelos.deleting_skill', '', true);
 
 -- Grants (the table privileges the application role has) -----------------------------------------------------
@@ -310,7 +310,7 @@ SELECT throws_ok($$ DELETE FROM skill_versions WHERE id = '00000000-0000-0000-00
   '55000', NULL, 'the versions of another skill are still protected');
 SELECT set_config('robotelos.deleting_skill', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM skill_versions WHERE skill_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a skill with a pinned version cannot be deleted');
+  '23001', NULL, 'a skill with a pinned version cannot be deleted');
 SELECT set_config('robotelos.deleting_skill', '', true);
 
 -- Account two sees nothing of account one.
