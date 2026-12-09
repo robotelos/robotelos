@@ -13,7 +13,7 @@ other through `LISTEN/NOTIFY` with a poll fallback.
 As a database owner (not the gateway's roles):
 
 ```sh
-ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=db/migrations:db/control/migrations go run ./runtime/cmd/migrate
+ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=db/migrations:db/control/migrations go run ./cmd/robotelos-migrate
 ```
 
 The migrations create the roles `robotelos_app` (bound by row level security) and

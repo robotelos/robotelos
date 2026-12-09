@@ -17,6 +17,6 @@ func testControlsCommand(cmd *cobra.Command) commandAction {
 	cmd.Flags().String("profile", "live", "live or scripted")
 	cmd.Flags().StringArray("control", nil, "a control to run; repeat for several (default all)")
 	return func(_ context.Context, _ []string, _, _ io.Writer) error {
-		return &exitError{Code: 2, Msg: "robotelos test controls needs a build with -tags devtools: go build -tags devtools ./runtime/cmd/robotelos"}
+		return &exitError{Code: 2, Msg: "robotelos test controls needs a build with -tags devtools: go build -tags devtools ./cmd/robotelos"}
 	}
 }

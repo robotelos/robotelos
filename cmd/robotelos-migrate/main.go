@@ -17,7 +17,7 @@ import (
 
 	"github.com/robotelos/robotelos/db"
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/internal/migratecmd"
+	"github.com/robotelos/robotelos/runtime/app/migratecmd"
 )
 
 func main() {

@@ -61,7 +61,7 @@ Install the toolchain with mise as above (natively on Windows), then from the re
 
 ```powershell
 ./scripts/check.ps1
-go build -o robotelos-controlplane.exe ./runtime/controlplane/cmd/controlplane
+go build -o robotelos-controlplane.exe ./cmd/robotelos-control-plane
 ```
 
 Substrate tests skip themselves without `ROBOTELOS_SUBSTRATE_ADDRESS`. For the cluster part, Docker Desktop and `kind` work on Windows directly.
@@ -203,7 +203,7 @@ export ROBOTELOS_SUBSTRATE_ATESPACE=robotelos-dev
 export ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE=ate-demo-counter
 export ROBOTELOS_SUBSTRATE_TEMPLATE_NAME=counter
 go test ./runtime/dataplane/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
-go run ./runtime/controlplane/cmd/controlplane
+go run ./cmd/robotelos-control-plane
 ```
 
 The integration test creates one actor named `robotelos-it-<hex>`, resumes and suspends it, and deletes it at cleanup. Unit tests (`make test`) use a fake control client and need no cluster.

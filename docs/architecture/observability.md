@@ -197,7 +197,7 @@ A `pgx.QueryTracer` of our own (`runtime/internal/obs`) makes a span per stateme
   `COPY`, which the code does not use.
 - Not traced: the dedicated `LISTEN` connections opened with `pgx.Connect` (`conversations/postgres/listener.go`,
   `dataplane/configprovider/pointer.go`).
-- **Gap:** the fleet agent (`operator/cmd/fleet-agent`, a separate module) cannot import `runtime/internal`, so the statements of
+- **Gap:** the fleet agent (`cmd/robotelos-fleet-agent`) cannot import `runtime/internal`, so the statements of
   its data database pool have no spans.
 
 ## Traces

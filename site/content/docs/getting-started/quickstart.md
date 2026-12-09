@@ -15,7 +15,7 @@ Clone the repository and build the two command-line programs:
 ```bash
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 ```
 

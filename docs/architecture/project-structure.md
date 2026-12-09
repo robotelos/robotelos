@@ -202,7 +202,7 @@ stream of ADR 0002 (`Model`, `Invoke`, `Emit`, `Yield`) is not built; ADR 0021 d
 | Package | Owns |
 |---|---|
 | `voice` | The core: speech of a person in a call to conversation messages and back. A client of the conversation protocol; no domain model. |
-| `gateway`, `cmd/voice-gateway` | The control API that starts a voice session, and its command. |
+| `gateway`, top-level `cmd/voice-gateway` | The control API that starts a voice session, and its command (the main sits in the top-level `cmd/`). |
 | `livekit`, `datalane`, `bridge` | The LiveKit transport, the protocol lane over LiveKit data packets, and the bridge to the Robotelos server. |
 | `agent`, `agent/grant`, `agent/agenttest` | The worker side of LiveKit's agent dispatch in Go, its one-conversation credential, and a fake server endpoint. |
 | `provider`, `inference`, `speaches` | Choice of the speech provider (`VOICE_PROVIDER`); LiveKit Inference client; Speaches or any OpenAI-compatible local speech server. |

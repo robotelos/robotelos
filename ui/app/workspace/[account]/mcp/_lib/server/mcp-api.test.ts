@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // What the client sends against the McpServers service (api/proto/robotelos/controlplane/v1/mcp_servers.proto), call by
-// call, as the CLI does (runtime/cmd/robotelos/mcpservercmds.go): a server is created with its first binding, the address
+// call, as the CLI does (runtime/app/cli/mcpservercmds.go): a server is created with its first binding, the address
 // and the health belong to the binding, the credential goes to the credential intake at the binding's reference.
 const controlApi = vi.fn();
 const putCredential = vi.fn();

@@ -18,14 +18,14 @@ An agent or a CI job runs the same commands as a person, but it cannot look at t
 Build the tool once and run the binary. `go run` hides the exit code behind 1.
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 OUT=$(mktemp -d)
 ./bin/robotelos-load -suite smoke -runs 6 -out "$OUT" 2> "$OUT/stderr.txt"
 echo $?
 ```
 
 ```powershell
-go build -buildvcs=true -o bin/robotelos-load.exe ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load.exe ./cmd/robotelos-load
 $out = Join-Path ([IO.Path]::GetTempPath()) "load-$([guid]::NewGuid())"
 .\bin\robotelos-load.exe -suite smoke -runs 6 -out $out 2> "$out.stderr.txt"
 $LASTEXITCODE
