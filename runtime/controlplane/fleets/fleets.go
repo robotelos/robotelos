@@ -247,7 +247,7 @@ func (s *Service) GrantAccount(ctx context.Context, a Admin, fleetID, accountID 
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO fleet_account_grants (fleet_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, fleetID, accountID)
 		if err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrInvalid, "the account does not exist")
 			}
 			return fmt.Errorf("grant account: %w", err)
