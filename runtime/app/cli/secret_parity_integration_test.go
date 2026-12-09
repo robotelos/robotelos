@@ -6,13 +6,11 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,24 +21,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
 )
-
-// lockedBuffer collects the logs of the server and of the MCP endpoint, which write from their own goroutines.
-type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p) //nolint:wrapcheck // a bytes.Buffer
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
-}
 
 // secretToolsAs opens an MCP session as user to an MCP endpoint whose secret tools call the real Secrets API.
 func secretToolsAs(t *testing.T, conn *grpc.ClientConn, user string, logger *slog.Logger) *mcp.ClientSession {
@@ -88,11 +68,12 @@ func stateOf(t *testing.T, raw []byte, versionID string) string {
 }
 
 // Issue 332: the MCP tools revoke a granted version and read its state, and show the same state the CLI shows. A member
-// without the manage permission is refused and writes nothing. No value of the secret is in a tool result, a log or an
-// audit record.
+// without the manage permission is refused and writes nothing. No value of the secret is in a tool result, a CLI output
+// or an audit or outbox record. Logs are not inspected: neither the Control API nor the MCP handler writes a line on this
+// path, so a log check would pass without checking anything. That the MCP tools cannot reach a value at all is pinned by
+// TestTheMCPSecretToolsLinkNoSecretStore in internal/architecture.
 func TestARevokeThroughMCPShowsTheSameStateAsTheCLIAndWritesNothingForAMemberWhoMayNotManage(t *testing.T) {
-	logs := &lockedBuffer{}
-	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	logger := slog.New(slog.DiscardHandler)
 	h := newCLIHarnessLogging(t, logger)
 	tn := h.s.NewTenant()
 	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
@@ -192,15 +173,12 @@ func TestARevokeThroughMCPShowsTheSameStateAsTheCLIAndWritesNothingForAMemberWho
 		t.Fatalf("the CLI text does not show V as %s:\n%s", short, cliText)
 	}
 
-	// Acceptance 4: the value is in no tool result, no CLI output, no log and no audit or outbox record. Nor is the grant.
+	// Acceptance 4: the value is in no tool result, no CLI output and no audit or outbox record. Nor is the grant.
 	for _, leak := range []string{marker, grant.GetToken()} {
 		for _, r := range append(results, cliJSON, cliText) {
 			if strings.Contains(r, leak) {
 				t.Errorf("an output holds a secret value or grant: %s", r)
 			}
-		}
-		if strings.Contains(logs.String(), leak) {
-			t.Error("the logs hold a secret value or grant")
 		}
 		if n := h.s.Env.Count(`SELECT count(*) FROM audit_events WHERE account_id = $1 AND audit_events::text LIKE '%' || $2 || '%'`, acct, leak); n != 0 {
 			t.Errorf("%d audit records hold a secret value or grant", n)
@@ -208,8 +186,5 @@ func TestARevokeThroughMCPShowsTheSameStateAsTheCLIAndWritesNothingForAMemberWho
 		if n := h.s.Env.Count(`SELECT count(*) FROM outbox_events WHERE account_id = $1 AND outbox_events::text LIKE '%' || $2 || '%'`, acct, leak); n != 0 {
 			t.Errorf("%d outbox records hold a secret value or grant", n)
 		}
-	}
-	if !strings.Contains(logs.String(), "level=") {
-		t.Log("no log line was written; the log check is vacuous for this run")
 	}
 }

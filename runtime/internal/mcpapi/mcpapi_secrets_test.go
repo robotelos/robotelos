@@ -240,6 +240,34 @@ func TestTheSecretToolsRefuseAReferenceInsteadOfAnID(t *testing.T) {
 	}
 }
 
+// A person may paste a secret value into the id field. The refusal must not hand it back: the input is in neither the
+// tool error nor any other part of the result, and the message still says which form the id takes.
+func TestTheSecretToolsDoNotEchoARefusedID(t *testing.T) {
+	const marker = "sk-pasted-value-not-for-a-tool-result"
+	h := newHarness(t)
+	for _, id := range []string{"secret://models/" + marker, marker + "/x"} {
+		for name, args := range map[string]map[string]any{
+			getSecretTool():    {"account_id": "a1", "id": id},
+			revokeSecretTool(): {"account_id": "a1", "id": id, "version_id": testSecretVersion},
+		} {
+			result := callSecretTool(t, h, h.token(nil), name, args)
+			if !result.IsError {
+				t.Fatalf("%s with a slash in the id = %+v, want a tool error", name, result)
+			}
+			raw, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), marker) {
+				t.Errorf("%s echoed the refused id: %s", name, raw)
+			}
+			if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "InvalidArgument") || !strings.Contains(text, "without a slash") {
+				t.Errorf("%s: text = %q, want an InvalidArgument that says the id is the id segment without a slash", name, text)
+			}
+		}
+	}
+}
+
 // No secret tool takes a value: the input schemas are the contract, and the server rejects an argument that is not in
 // them, so a model that tries to pass a value gets an error and the service never sees it.
 func TestNoSecretToolTakesACredentialValue(t *testing.T) {

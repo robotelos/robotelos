@@ -5,7 +5,6 @@ package mcpapi
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -39,10 +38,11 @@ type revokeSecretInput struct {
 	VersionID string `json:"version_id" jsonschema:"the id of the version to revoke, as get_secret lists it"`
 }
 
-// checkSecretID refuses a whole reference or a kind/id path before the service is reached, with the form to use.
+// checkSecretID refuses a whole reference or a kind/id path before the service is reached, with the form to use. The
+// message never repeats the input: a person may have pasted a secret value into the field.
 func checkSecretID(id string) error {
 	if id == "" || strings.Contains(id, "/") {
-		return status.Error(codes.InvalidArgument, fmt.Sprintf("%q is not the id of a secret; pass %s", id, secretIDUsage))
+		return status.Error(codes.InvalidArgument, "the id is not the id of a secret; pass the id segment without a slash: "+secretIDUsage)
 	}
 	return nil
 }
