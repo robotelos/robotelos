@@ -52,8 +52,9 @@ func interpretationSchema(dates, times bool) map[string]any {
 }
 
 // messageSchema is the JSON schema of what the narrator writes: a text and the assertions
-// it relies on.
-func messageSchema() map[string]any {
+// it relies on. kinds are the assertion kinds the facts of the call allow (narrator.AllowedAsserts),
+// in their fixed order, so that equal requests have equal schemas and digests.
+func messageSchema(kinds []string) map[string]any {
 	return map[string]any{
 		"type": "object", "required": []string{"text", "asserts"},
 		"properties": map[string]any{
@@ -61,7 +62,7 @@ func messageSchema() map[string]any {
 			"asserts": map[string]any{"type": "array", "items": map[string]any{
 				"type": "object", "required": []string{"kind", "fact"},
 				"properties": map[string]any{
-					"kind": map[string]any{"type": "string", "enum": []string{"REPLY", "WORK_ACCEPTED", "GOAL_ACHIEVED", "PROGRESS", "NEEDS_INPUT", "CANNOT_DO", "WORK_STOPPED", "ASKS_APPROVAL", "WORK_REVISED", "WORK_PAUSED", "WORK_RESUMED", "WORK_LIMIT", "WHICH_WORK", "CANCELLED", "NOTHING_TO_CANCEL"}},
+					"kind": map[string]any{"type": "string", "enum": kinds},
 					"fact": map[string]any{"type": "string"},
 				},
 			}},
