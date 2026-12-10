@@ -138,7 +138,10 @@ type Outcome string
 const (
 	Started   Outcome = "STARTED"   // an Operation exists and has not finished
 	Succeeded Outcome = "SUCCEEDED" // the Operation finished with a result
-	Failed    Outcome = "FAILED"    // the Operation finished without one
+	Failed    Outcome = "FAILED"    // the Operation finished without one, and it is not known that nothing was done
+	// Refused is a failure with evidence that nothing was done: the provider said NOT_APPLIED, or the
+	// person said no to the approval. Only a refusal hands a set of alternatives to its next branch.
+	Refused Outcome = "REFUSED"
 )
 
 // Intent asks the engine to start a capability for a leaf. The engine derives the
@@ -173,6 +176,9 @@ type Decision struct {
 	Awaits     []AwaitRequest
 	// Inputs are the steps that wait for the person's values. Nothing of them is sent, and nothing after them in a sequence starts.
 	Inputs []InputRequest
+	// Refused says, for a Failure, that it was a refusal with evidence that nothing was done. A
+	// Sequence passes it up, so that the Fallback of a set sees why its branch failed.
+	Refused bool
 }
 
 // InputRequest says that a step waits for values of the person. The engine has opened the question already, once for all the steps of the
@@ -204,6 +210,8 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 			return Decision{Status: Success}, nil
 		case Failed:
 			return Decision{Status: Failure}, nil
+		case Refused:
+			return Decision{Status: Failure, Refused: true}, nil
 		case Started:
 			return Decision{Status: Running, ActivePath: path}, nil
 		}
@@ -212,12 +220,14 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 		}}}, nil
 	case Await:
 		// The outcome of an approval: started means it is asked and unanswered, succeeded that the
-		// person said yes, failed that they said no, or that it lapsed or no longer fits.
+		// person said yes, refused that they said no, failed that it lapsed or no longer fits.
 		switch outcomes[key] {
 		case Succeeded:
 			return Decision{Status: Success}, nil
 		case Failed:
 			return Decision{Status: Failure}, nil
+		case Refused:
+			return Decision{Status: Failure, Refused: true}, nil
 		case Started:
 			return Decision{Status: Running, ActivePath: path}, nil
 		}
@@ -244,15 +254,16 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 		}
 		return Decision{Status: Success}, nil
 	case Fallback:
-		// A refused branch hands over to the next one. A branch that is running, or that has
-		// succeeded, ends the evaluation: nothing after it starts. The state is in the outcomes
-		// alone, as in a Sequence.
+		// A refused branch hands over to the next one. A branch that is running, that has
+		// succeeded, or that failed without being refused (issue #46: it may have done something),
+		// ends the evaluation: nothing after it starts. The state is in the outcomes alone, as in a
+		// Sequence.
 		for i, c := range n.Children {
 			d, err := eval(t, c, outcomes, path)
 			if err != nil {
 				return Decision{}, err
 			}
-			if d.Status == Failure {
+			if d.Status == Failure && d.Refused {
 				continue
 			}
 			for j := range d.Intents {
@@ -263,7 +274,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 			}
 			return d, nil
 		}
-		return Decision{Status: Failure}, nil
+		return Decision{Status: Failure, Refused: true}, nil
 	}
 	return Decision{}, fmt.Errorf("behavior: node %q has unknown kind %q", key, n.Kind)
 }

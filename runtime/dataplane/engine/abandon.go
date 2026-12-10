@@ -314,7 +314,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	if !found {
 		return e.pause(ctx, st, "unknown_outcome", fmt.Sprintf("the run was abandoned while the outcome of %s is unknown: a person has to decide", o.Key))
 	}
-	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil)
+	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil, "") // keeps an outcome code already stored
 }
 
 // lookUpEffect asks the provider once whether an Operation that may have taken effect did, for a
@@ -333,7 +333,7 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 	if !found {
 		return false, nil
 	}
-	return true, e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil)
+	return true, e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil, "")
 }
 
 // reportAbandoned tells the person what was stopped, what was done anyway, and what may have been
@@ -386,6 +386,24 @@ func (e *Engine) uncertainOf(st *runState) []map[string]any {
 	for _, o := range orderedOps(st) {
 		if o.Kind != "capability" || o.State != steps.StateUnknown || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
 			o.Capability == steps.CapSay {
+			continue
+		}
+		what := o.Capability
+		if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
+			what = def.Description
+		}
+		uncertain = append(uncertain, map[string]any{"what": what})
+	}
+	return uncertain
+}
+
+// unreadableOf lists the effects that may have been done and cannot be known (issue #46): the
+// Operations the provider reported done whose result could not be read. A plain UNKNOWN (a timeout,
+// a broken connection) is not listed.
+func (e *Engine) unreadableOf(st *runState) []map[string]any {
+	uncertain := []map[string]any{}
+	for _, o := range orderedOps(st) {
+		if o.Kind != "capability" || o.State != steps.StateUnknown || o.OutcomeCode != codeResultUnreadable {
 			continue
 		}
 		what := o.Capability
