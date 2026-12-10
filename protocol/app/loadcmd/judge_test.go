@@ -130,11 +130,11 @@ func newJudgeStack(t *testing.T) *judgeStack {
 var (
 	smallLoad       = fanoutLoad("3", "20", "2ms", 3, 1)
 	smokeFanoutLoad = fanoutLoad("2", "8", "100ms", 2, 3)
-	smokeIdleLoad   = loadtest.Load{Scenario: "idle", Params: map[string]string{"connections": "3", "hold": "20ms"}, Runs: 3, Transport: "ws"}
+	smokeIdleLoad   = loadtest.Load{Scenario: "idle", Params: map[string]string{"connections": "3", "hold": "20ms"}, Runs: 3, Transport: "ws", Agent: "mock"}
 )
 
 func fanoutLoad(followers, events, interval string, warmup, runs int) loadtest.Load {
-	return loadtest.Load{Scenario: "fanout", Params: map[string]string{"followers": followers, "events": events, "interval": interval}, Warmup: warmup, Runs: runs, Transport: "ws"}
+	return loadtest.Load{Scenario: "fanout", Params: map[string]string{"followers": followers, "events": events, "interval": interval}, Warmup: warmup, Runs: runs, Transport: "ws", Agent: "mock"}
 }
 
 func (s *judgeStack) baseline(t *testing.T, suite, caseName string, load loadtest.Load, most float64) {

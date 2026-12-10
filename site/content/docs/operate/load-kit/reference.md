@@ -34,6 +34,7 @@ This page lists exact facts. For how to use them, see the other pages of the [Lo
 | `-target` | empty | Name of a target of the target file. Flags override what it says. |
 | `-targets` | `ROBOTELOS_STRESS_TARGETS`, else `~/.robotelos/stress-targets.yaml` | The target file. Needs `-target`. |
 | `-environment` | empty | The environment the target is expected to be, for the record and the baseline. |
+| `-agent` | `mock` | The agent the conversations of a single run are created with. Another agent than `mock` needs `-url`, or `-targets` with `-target`. Refused with `-suite`. |
 | `-metrics-url` | empty | Prometheus endpoint of the server at `-url`. The change over the run goes into the result. |
 | `-pprof-url` | empty | Diagnostics listener of the server at `-url`. Its profiles go to `-pprof-dir`. |
 | `-pprof-dir` | empty | Directory for the profiles of the server at `-pprof-url`. |
@@ -58,12 +59,13 @@ This page lists exact facts. For how to use them, see the other pages of the [Lo
 | `-suite` | empty | `baseline` or `smoke`. Runs a fixed list of cases and writes its results to `-out`. |
 | `-runs` | `6` | Runs of each case of a suite. Only with `-suite`. Six is the least `benchstat` can give an interval for. |
 | `-judge` | `false` | Judge the run, or each case, by the queries of `-stress-dir` against its baseline. Needs `-url`, `-out`, a Grafana and an environment. |
-| `-stress-dir` | `stress` | Directory with `queries.json` and `baselines/<env>/<suite>/<case>.json`. Only with `-judge` or `-accept-baseline`. |
+| `-stress-dir` | `stress` | Directory with `queries.json` and `baselines/<env>/<suite>[/<agent>]/<case>.json` (the `<agent>` directory only for an agent other than `mock`). Only with `-judge` or `-accept-baseline`. |
 | `-accept-baseline` | `false` | Accept the baselines of the stored runs below the directories after the flags. Takes no other flag but `-stress-dir`. Asks no server. |
 
 Refusals, all exit 2:
 
 - `-runs` without `-suite`.
+- `-agent` with `-suite`, an `-agent` that is not a usable name, or an agent other than `mock` without `-url` or `-targets` with `-target`.
 - `-out` with an empty value.
 - `-stress-dir` without `-judge` or `-accept-baseline`.
 - `-suite` without `-out`, with `-runs` below 1, or with a flag the suite fixes: `-scenario`, `-followers`, `-conversations`, `-hold`, `-before`, `-during`, `-events`, `-warmup`, `-interval`, `-bench`, `-slo-p99`, `-cpuprofile`, `-mutexprofile`, `-memprofile`, `-pprof-url`, `-pprof-dir`, `-pprof-seconds`.
@@ -110,7 +112,8 @@ For each token, give `token-env` or `token-file`, not both.
 | `<out>/<run_id>/runs/repeat<k>.<n>.json` | A run made to confirm a slow timing. |
 | `<out>/report.md`, `all.txt`, `environment.txt`, `runs/<case>.<n>.json` | The files of a suite. |
 | `<stress-dir>/queries.json` | The fixed queries and the export interval. |
-| `<stress-dir>/baselines/<env>/<suite>/<case>.json` | A baseline. |
+| `<stress-dir>/baselines/<env>/<suite>/<case>.json` | A baseline of the `mock` agent. |
+| `<stress-dir>/baselines/<env>/<suite>/<agent>/<case>.json` | A baseline of another agent. |
 
 ## The run record
 
@@ -130,7 +133,7 @@ For each token, give `token-env` or `token-file`, not both.
 | `runner` | `id`, `kind` (`robotelos-load`), `location`. |
 | `cleanup` | `done`, `leftovers`, `data_left_on_disposable`. |
 | `seed`, `params` | The seed and the parameters of the scenario. |
-| `load` | `scenario`, `params`, `warmup`, `runs`, `transport`. A baseline is of one load. |
+| `load` | `scenario`, `params`, `warmup`, `runs`, `transport`, `agent`. A baseline is of one load. `agent` is always written; a record or baseline without it, written before it existed, is of `mock`. |
 | `objectives` | `applied`: the objectives of `-slo-p99`, each with `metric`, `op`, `quantile` and `max_ns`. |
 | `metrics` | One entry for the latency of the run: `name`, `op`, `unit`, `count`, `p50` to `p999`, `max`, `rate_per_s`, `outcomes` (`lost`, `duplicates`, `reordered`, `errors`) and `failures`. |
 | `queries` | The query results of a judged run. See below. |

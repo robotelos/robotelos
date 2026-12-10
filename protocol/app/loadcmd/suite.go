@@ -179,7 +179,7 @@ func runSuite(ctx context.Context, tg *target, cases []suiteCase, meta suiteMeta
 		runID := recordID(started, meta.suite, c.name)
 		var loadStart time.Time
 		var loadTook time.Duration
-		p := pendingRecord{record: newRecord(recordInfo{suite: meta.suite, caseName: c.name, scenario: c.scenario, transport: meta.transport, seed: meta.seed, conn: meta.conn, warmup: c.p.warmup, runs: meta.runs}, runID, started)}
+		p := pendingRecord{record: newRecord(recordInfo{suite: meta.suite, caseName: c.name, scenario: c.scenario, transport: meta.transport, seed: meta.seed, conn: meta.conn, warmup: c.p.warmup, runs: meta.runs, agent: c.p.agent}, runID, started)}
 		failure = func() error {
 			build, err := newScenario(c.scenario, c.p)
 			if err != nil {
@@ -323,6 +323,8 @@ func checkSuiteFlags(set map[string]bool, runs int, out string) error {
 		}
 	}
 	switch {
+	case set["agent"]:
+		return errors.New("-agent does not apply to -suite: a suite takes the agent of its cases, and the built-in suites run mock")
 	case len(ignored) > 0:
 		return fmt.Errorf("a suite fixes its own cases; these flags would be ignored: %s", strings.Join(ignored, " "))
 	case out == "":

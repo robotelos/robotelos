@@ -133,7 +133,9 @@ func (j *judging) judgeRecord(ctx context.Context, p *pendingRecord) error {
 	if !ok {
 		return errors.New("judge: no environment to take the baseline of")
 	}
-	base, err := loadtest.ReadBaseline(j.stressDir, env, r.Suite, r.BaselineCase())
+	// Every record of the tool states its load, with its agent.
+	id := loadtest.BaselineID{Environment: env, Suite: r.Suite, Case: r.BaselineCase(), Agent: loadtest.AgentOrMock(r.Load.Agent)}
+	base, err := loadtest.ReadBaselineOf(j.stressDir, id)
 	if err != nil {
 		return fmt.Errorf("judge: %w", err)
 	}
