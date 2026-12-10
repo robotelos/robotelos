@@ -7,6 +7,7 @@
 package operatorapp
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,25 +21,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/operator/api/v1alpha1"
 	"github.com/robotelos/robotelos/operator/internal/controller"
 )
 
-// Execute runs the application and returns its exit status.
+// Execute runs the application and returns its exit status: 0 after a clean stop and for --help, 1 when the
+// manager fails, 2 for a flag mistake or an invalid config.
 func Execute() int {
-	if err := run(os.Args[1:], os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "runtime-operator:", err)
-		return 1
-	}
-	return 0
+	return execute(os.Args[1:], os.Stdout, os.Stderr)
 }
 
-func run(args []string, logOut io.Writer) error {
-	cfg, err := parseConfig(args, os.Stderr)
-	if err != nil {
-		return err
-	}
+// execute is Execute with its arguments and streams injected. The manager logs to stderr.
+func execute(args []string, stdout, stderr io.Writer) int {
+	cmd := newCommand(func(cfg config) error { return run(cfg, stderr) })
+	// The manager stops on SIGINT and SIGTERM through ctrl.SetupSignalHandler in run, not through this context.
+	return clikit.Run(context.Background(), cmd, args, stdout, stderr)
+}
+
+// run starts the manager with a validated config and returns when it stops.
+func run(cfg config, logOut io.Writer) error {
 	// Logged before the Kubernetes configuration is looked up, so a start that fails there still says which build it was.
 	slog.New(slog.NewJSONHandler(logOut, nil)).Info("operator starting", version.Attrs()...)
 	ctrl.SetLogger(zap.New())
