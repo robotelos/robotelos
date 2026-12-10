@@ -83,7 +83,7 @@ Refusals, all exit 2:
 | `ROBOTELOS_GRAFANA_TOKEN` | The service account token of the Grafana at `-grafana-url`, when the target names no other source. The local judged stack needs none. |
 | `ROBOTELOS_STRESS_TARGETS` | The path of the target file. |
 
-The script `scripts/judged-stack.ps1` also reads `ROBOTELOS_POSTGRES_PORT`, `ROBOTELOS_GRAFANA_PORT`, `ROBOTELOS_OTLP_GRPC_PORT`, `ROBOTELOS_OTLP_HTTP_PORT`, `ROBOTELOS_JUDGED_HTTP_PORT` and `ROBOTELOS_JUDGED_GRPC_PORT`. Its parameters are `-Stop`, `-Project` (default `robotelos-judged`), `-Dir` (default `<temp>/robotelos-judged`) and `-StoreDelay`.
+The script `scripts/judged-stack.ps1` also reads `ROBOTELOS_POSTGRES_PORT`, `ROBOTELOS_GRAFANA_PORT`, `ROBOTELOS_OTLP_GRPC_PORT`, `ROBOTELOS_OTLP_HTTP_PORT`, `ROBOTELOS_JUDGED_HTTP_PORT` and `ROBOTELOS_JUDGED_GRPC_PORT`. Its parameters are `-Stop`, `-Project` (default `robotelos-judged`), `-Dir` (default `<temp>/robotelos-judged`), `-StoreDelay`, `-Agent` (`mock`, the default, or `goal`), and for `-Agent goal` `-OllamaUrl` (default `http://127.0.0.1:11434`), `-Interpreter` (default `qwen3:8b`) and `-Narrator` (default `gemma4:12b`); each of the last three, when not given, takes `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_INTERPRETER` or `ROBOTELOS_MODELS_NARRATOR` when set.
 
 ## Target file keys
 
