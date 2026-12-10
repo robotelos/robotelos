@@ -410,6 +410,8 @@ type agentFile struct {
 		RuntimeBehavior map[string]any `yaml:"runtimeBehavior"`
 		VoiceSettings   map[string]any `yaml:"voiceSettings"`
 	} `yaml:"spec"`
+	// Status is what `get agent -o yaml` writes for people to read; apply ignores it.
+	Status any `yaml:"status"`
 }
 
 func loadAgentFile(path string) (*agentFile, *controlplanev1.AgentSpec, error) {

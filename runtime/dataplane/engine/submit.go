@@ -38,6 +38,10 @@ type Request struct {
 	Strategy string `json:"strategy,omitempty"`
 	// History are the turns before the message that asked, oldest first. A ReAct model step is given them.
 	History []HistoryItem `json:"history,omitempty"`
+	// LineageRoot is the candidate lineage root of the conversation: the root its rollover chain shares (design-cancel-with-approval.md
+	// 3.6). It is only a candidate: Submit stores it on the first run of the conversation (empty selects the conversation id) and keeps
+	// the root of the conversation's runs after that. It is not part of the stored request; the engine reads the column.
+	LineageRoot string `json:"-"`
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
@@ -129,10 +133,23 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 			return "", false, err
 		}
 	}
+	// The lineage root of the conversation is decided once, under the lock above: a conversation that has a run keeps that run's root (a
+	// row without one counts as its own conversation), and only its first run takes the candidate. Two first requests that arrive
+	// together therefore store one root.
+	root, found, err := lineageRootTx(ctx, tx, r.AccountID, r.ConversationID)
+	if err != nil {
+		return "", false, err
+	}
+	if !found {
+		root = r.LineageRoot
+		if root == "" {
+			root = r.ConversationID
+		}
+	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, wake_at, traceparent)
-		VALUES ($1, $2, $3, $4, now(), $5)
-		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, string(body), obs.TraceparentOf(ctx))
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent)
+		VALUES ($1, $2, $3, $4, $5, now(), $6)
+		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx))
 	if err != nil {
 		return "", false, fmt.Errorf("engine: submit %s: %w", runID, err)
 	}
@@ -141,4 +158,34 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	n, _ := res.RowsAffected()
 	return runID, n > 0, nil
+}
+
+// LineageRoot returns the lineage root of the runs of a conversation, and false when the conversation has none. It connects as the
+// application role, bound to the account by row level security.
+func LineageRoot(ctx context.Context, db *sql.DB, account, conversation string) (string, bool, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", false, fmt.Errorf("engine: begin the read of the lineage root: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+		return "", false, fmt.Errorf("engine: set account: %w", err)
+	}
+	return lineageRootTx(ctx, tx, account, conversation)
+}
+
+// lineageRootTx is the root stored on the conversation's runs: the one of its oldest run, the conversation id for a row without one.
+func lineageRootTx(ctx context.Context, tx *sql.Tx, account, conversation string) (string, bool, error) {
+	var root string
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(lineage_root, conversation_id) FROM robotelos_engine_runs
+		 WHERE conversation_id = $1 AND account_id = $2
+		 ORDER BY created_at, run_id LIMIT 1`, conversation, account).Scan(&root)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("engine: read the lineage root of %s: %w", conversation, err)
+	}
+	return root, true, nil
 }
