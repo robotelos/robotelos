@@ -28,9 +28,9 @@ foreach ($command in $commands) {
         Write-Host '== go build cmd/* into dist/ with the computed version =='
         $fields = @{}
         foreach ($key in 'VERSION', 'COMMIT', 'TREE_STATE', 'DATE') {
-            $value = & $Go run ./scripts/buildversion -field $key
+            $value = & $Go run ./scripts/buildversion --field $key
             if ($LASTEXITCODE -ne 0) {
-                throw "buildversion -field $key failed with exit code $LASTEXITCODE"
+                throw "buildversion --field $key failed with exit code $LASTEXITCODE"
             }
             $fields[$key] = ($value | Out-String).Trim()
         }
