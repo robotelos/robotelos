@@ -388,6 +388,14 @@ func (s *ScriptedNarrator) FailFor(kind string) *ScriptedNarrator {
 	return s
 }
 
+// Heal ends FailFor for the given kind: the model can write such a message again.
+func (s *ScriptedNarrator) Heal(kind string) *ScriptedNarrator {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failKinds, kind)
+	return s
+}
+
 // Overclaim makes the first n calls claim that the goal is done whatever the facts say.
 func (s *ScriptedNarrator) Overclaim(n int) *ScriptedNarrator { s.overclaim = n; return s }
 
