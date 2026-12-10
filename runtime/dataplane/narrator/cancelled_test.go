@@ -61,3 +61,23 @@ func TestThePromptExplainsEveryKindOfAssertion(t *testing.T) {
 		t.Error("the prompt does not explain REPLY")
 	}
 }
+
+// A stop of work whose outcome was not known (robotelos/robotelos#291) lists that effect as uncertain: it may have happened, so the
+// report is never the fixed sentence that says nothing of it, and the prompt tells the model to say it may have been done.
+func TestAStopWithAnUncertainEffectHasNoFixedSentence(t *testing.T) {
+	uncertain := Fact{ID: "f2", Kind: KindWorkCancelled, Data: map[string]any{"objective": "book a table", "effects": []any{}, "uncertain": []any{map[string]any{"what": "table booked"}}}}
+	if text, ok := Fallback(uncertain); ok {
+		t.Errorf("a stop with an uncertain effect got the fixed sentence %q", text)
+	}
+	typed := Fact{ID: "f2", Kind: KindWorkCancelled, Data: map[string]any{"objective": "book a table", "effects": []map[string]any{}, "uncertain": []map[string]any{{"what": "table booked"}}}}
+	if text, ok := Fallback(typed); ok {
+		t.Errorf("a stop with an uncertain effect got the fixed sentence %q", text)
+	}
+	none := Fact{ID: "f2", Kind: KindWorkCancelled, Data: map[string]any{"objective": "book a table", "effects": []any{}, "uncertain": []any{}}}
+	if _, ok := Fallback(none); !ok {
+		t.Error("a stop with nothing done and nothing uncertain lost its fixed sentence")
+	}
+	if !strings.Contains(prompts.Narrator().Text, `"uncertain"`) {
+		t.Error("the narrator prompt does not say what \"uncertain\" means")
+	}
+}

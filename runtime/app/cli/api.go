@@ -32,10 +32,12 @@ type deps struct {
 	store       cliauth.Store
 	login       func(context.Context, cliauth.Config, io.Writer) (*oauth2.Token, error)
 	tokenSource func(context.Context, cliauth.Config, cliauth.Store, string) (oauth2.TokenSource, error)
+	// stdinIsTerminal says whether a person can answer a question on standard input; nil means no.
+	stdinIsTerminal func() bool
 }
 
 func defaultDeps() deps {
-	return deps{store: cliauth.NewKeyringStore(), login: cliauth.Login, tokenSource: cliauth.TokenSource}
+	return deps{store: cliauth.NewKeyringStore(), login: cliauth.Login, tokenSource: cliauth.TokenSource, stdinIsTerminal: stdinIsTerminal}
 }
 
 // tokenCreds sends the access token as a bearer credential on every call.

@@ -60,6 +60,9 @@ type Load struct {
 	Warmup    int               `json:"warmup"` // events before the measured ones; not in Params, which name benchmarks
 	Runs      int               `json:"runs"`
 	Transport string            `json:"transport"`
+	// Agent is the agent the conversations of the load were created with. A record or a baseline
+	// written before loads named their agent has none, which reads as the mock (AgentOrMock).
+	Agent string `json:"agent,omitempty"`
 }
 
 // GitInfo is the source the run was made from.

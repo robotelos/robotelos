@@ -12,7 +12,7 @@ import (
 // --version prints the build stamp line named robotelos-load, exits 0 and starts no run.
 func TestVersionFlagPrintsTheStamp(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := run([]string{"--version"}, &out, &errOut); code != 0 {
+	if code := execute([]string{"--version"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	if !strings.HasPrefix(out.String(), "robotelos-load ") || !strings.Contains(out.String(), "(commit ") {

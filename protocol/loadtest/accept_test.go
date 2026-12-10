@@ -34,7 +34,7 @@ func accepted(t *testing.T, runs []StoredRun) Baseline {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := BaselineID{Environment: "local", Suite: "fanout", Case: "fanout"}
+	id := BaselineID{Environment: "local", Suite: "fanout", Case: "fanout", Agent: "mock"}
 	b, ok := got[id]
 	if len(got) != 1 || !ok {
 		t.Fatalf("baselines %+v, want one of %+v", got, id)
@@ -87,7 +87,7 @@ func TestEachCaseAndEnvironmentGetsItsOwnBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []BaselineID{{"local", "fanout", "fanout"}, {"local", "fanout", "case-a"}, {"lab", "fanout", "fanout"}} {
+	for _, id := range []BaselineID{{"local", "fanout", "fanout", "mock"}, {"local", "fanout", "case-a", "mock"}, {"lab", "fanout", "fanout", "mock"}} {
 		if b := got[id]; b.Environment != id.Environment || b.Queries["events"].Series[""].N != 6 {
 			t.Errorf("%+v: %+v", id, b)
 		}

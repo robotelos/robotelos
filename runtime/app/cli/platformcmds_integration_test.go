@@ -61,6 +61,12 @@ type cliHarness struct {
 
 func newCLIHarness(t *testing.T) *cliHarness {
 	t.Helper()
+	return newCLIHarnessLogging(t, nil)
+}
+
+// newCLIHarnessLogging is newCLIHarness with the logs of the server written to logger; nil keeps the defaults.
+func newCLIHarnessLogging(t *testing.T, logger *slog.Logger) *cliHarness {
+	t.Helper()
 	s := stack.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
 	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
 	if err != nil {
@@ -74,8 +80,12 @@ func newCLIHarness(t *testing.T) *cliHarness {
 		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
 	}
 	accounts := &activeAccount{byUser: map[string]string{}}
-	server := apiserver.New(authenticate, accounts, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, CredentialLinks: s.Intake}.Register(server)
+	serverLog := logger
+	if serverLog == nil {
+		serverLog = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	server := apiserver.New(authenticate, accounts, serverLog)
+	platformapi.Services{Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, Fleets: fleetSvc, Models: s.Models, Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, CredentialLinks: s.Intake, Secrets: s.SecretVersions, IntakeGrants: s.IntakeGrants, Logger: logger}.Register(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +137,7 @@ func (h *cliHarness) runArgsIn(user string, stdin io.Reader, args ...string) (st
 	clients := platformClients{
 		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
 		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn), Fleets: controlplanev1.NewFleetsClient(conn),
-		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Getenv: func(k string) string { return h.env[k] },
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Getenv: func(k string) string { return h.env[k] },
 	}
 	if h.web != "" {
 		clients.Intake = newIntakeClient(&session{
@@ -507,7 +517,7 @@ func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.HasPrefix(strings.TrimSpace(link), "https://robotelos.test/api/v1/credential-links/") {
 		t.Fatalf("link = %q, %v", link, err)
 	}
-	if out, err := h.run(owner, "model delete "+acct+" "+created.ID+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete model gpt --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, created.SecretRef); ok {
@@ -644,7 +654,7 @@ func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
 	if out, err := h.run(owner, "mcp-server binding delete "+acct+" "+created.ID+" --environment stg --yes"); err != nil {
 		t.Fatalf("binding delete: %v\n%s", err, out)
 	}
-	if out, err := h.run(owner, "mcp-server delete "+acct+" "+created.ID+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete mcp-server mock --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, binding.SecretRef); ok {
@@ -747,7 +757,7 @@ func TestAPromptFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.Contains(copied, "greeter-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
-	if out, err := h.run(owner, "prompt delete "+acct+" "+id+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete prompt greeter --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if _, err := h.run(owner, "prompt show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
@@ -870,7 +880,7 @@ func TestASkillFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.Contains(copied, "refund-policy-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
-	if out, err := h.run(owner, "skill delete "+acct+" "+id+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete skill refund-policy --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if _, err := h.run(owner, "skill show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {

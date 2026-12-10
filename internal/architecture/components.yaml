@@ -67,8 +67,13 @@ components:
     paths: [db]
   - name: scripts
     paths: [scripts]
+    mayImport: [clikit]
   - name: internal
     paths: [internal]
+  # The shared base of the Cobra command-line tools (issue 337). It imports no component, so any component can use it.
+  - name: clikit
+    paths: [internal/clikit]
+    mayImport: []
   - name: fleet-agent-main
     paths: [cmd/robotelos-fleet-agent]
     mayImport: [operator]
@@ -166,7 +171,7 @@ exceptions:
     since: "2026-12-04"
   - from: load-main
     to: internal/version
-    reason: cmd/robotelos-load/run.go prints the build stamp for --version
+    reason: cmd/robotelos-load/main.go prints the build stamp for --version
     since: "2026-12-04"
   - from: operator-main
     to: internal/version
