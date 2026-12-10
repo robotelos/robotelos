@@ -152,7 +152,20 @@ type op struct {
 	Result                json.RawMessage
 	ResultDigest          string // as stored when the result was recorded
 	Error                 string
+	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
+	// codeResultUnreadable, or empty.
+	OutcomeCode string
 }
+
+// The closed set of outcome codes of an Operation (migration 20261210120000).
+const (
+	// codeNotApplied: the provider said that nothing was done. Only this refusal, and the person's no
+	// to an approval, hands a set of alternatives to its next branch.
+	codeNotApplied = "NOT_APPLIED"
+	// codeResultUnreadable: the provider said that it was done and the result cannot be read. The
+	// Operation is UNKNOWN: it is neither looked up nor sent again, and the run stops uncertain.
+	codeResultUnreadable = "RESULT_UNREADABLE"
+)
 
 type runState struct {
 	ID, Account, Conversation string
@@ -216,7 +229,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, '')
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -226,7 +239,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error); err != nil {
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
@@ -486,7 +499,12 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			case steps.StateSucceeded:
 				outcomes[nodeKey] = behavior.Succeeded
 			case steps.StateFailed:
-				outcomes[nodeKey] = behavior.Failed
+				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
+				if o.OutcomeCode == codeNotApplied {
+					outcomes[nodeKey] = behavior.Refused
+				} else {
+					outcomes[nodeKey] = behavior.Failed
+				}
 			default:
 				outcomes[nodeKey] = behavior.Started
 			}
@@ -959,10 +977,21 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 // epoch, against the attempt that produced it, and it bumps the run's fact sequence
 // so that any decision computed before it is discarded.
 func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, permanent bool) error {
-	state, errText := steps.StateSucceeded, ""
+	return e.recordOutcome(ctx, st, o, attempt, result, callErr, permanent, callErr != nil && permanent && errors.Is(callErr, ErrRefused))
+}
+
+// recordOutcome is record with the refusal said explicitly: a refusal (the provider said NOT_APPLIED,
+// or a legacy provider wrapped ErrRefused) is recorded with codeNotApplied. Not every permanent failure
+// is one: no provider, a model step sent to the planner, or a call that was never sent stay without
+// a code, and so do not hand a set of alternatives to its next branch.
+func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, permanent, refusal bool) error {
+	state, errText, code := steps.StateSucceeded, "", ""
 	switch {
 	case callErr != nil && permanent:
 		state, errText = steps.StateFailed, callErr.Error()
+		if refusal {
+			code = codeNotApplied
+		}
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
 		state, errText = steps.StateUnknown, callErr.Error()
@@ -971,13 +1000,19 @@ func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, re
 	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
 		var err error
 		if facts, err = factsFor(st.Plan, o, result); err != nil {
-			state, errText = steps.StateFailed, err.Error()
+			// The provider said it was done and the result cannot be read: the effect may exist, so
+			// this is not a failure. It is recorded UNKNOWN and returns; the next pass reads it fresh
+			// and stops the run uncertain (reconcile), without asking or sending again.
+			state, errText, code = steps.StateUnknown, err.Error(), codeResultUnreadable
 		}
 	}
-	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts)
+	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts, code)
 }
 
-func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+// recordTx writes an outcome. code is the outcome code; an empty code keeps the one already stored,
+// so a later settlement (an abandonment's lookup) does not erase the evidence. A result is stored
+// only for SUCCEEDED: an unreadable result is not kept, and has no digest.
+func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage, code string) error {
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
@@ -992,9 +1027,10 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_engine_operations
-		SET state = $4, result = $5, result_digest = NULLIF($6, ''), error = $7, updated_at = now()
+		SET state = $4, result = $5, result_digest = NULLIF($6, ''), error = $7,
+		    outcome_code = coalesce(NULLIF($8, ''), outcome_code), updated_at = now()
 		WHERE run_id = $1 AND op_key = $2 AND attempt = $3 AND state IN ('DISPATCHING', 'UNKNOWN')`,
-		st.ID, o.Key, attempt, state, resultArg, digest, errText)
+		st.ID, o.Key, attempt, state, resultArg, digest, errText, code)
 	if err != nil {
 		return fmt.Errorf("engine: record %s: %w", o.Key, err)
 	}
@@ -1091,6 +1127,12 @@ func promiseHolds(o taskplanner.Outcome, fields map[string]json.RawMessage) bool
 // the capability is retry-safe, the Operation is asked again under the same key. If
 // it has none and the capability is not retry-safe, only a person can decide.
 func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
+	if o.OutcomeCode == codeResultUnreadable {
+		// The provider said it was done and its result could not be read: it is neither looked up
+		// nor sent again. Only a person can decide; the stop is built from this fresh read.
+		_, err := e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("%s was reported done and its result cannot be read", o.Key), stopUncertain)
+		return err
+	}
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
 		return e.setState(ctx, st, o, steps.StateFailed, "no provider to ask for evidence")
@@ -1109,11 +1151,12 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			case steps.StateSucceeded:
 				facts, ferr := factsFor(st.Plan, o, result)
 				if ferr != nil {
-					return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
+					return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
 				}
-				return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 			case steps.StateFailed:
-				return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, reason, nil, nil)
+				// Evidence that nothing was done, found after a crash: it is the same refusal as at the call.
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, reason, nil, nil, codeNotApplied)
 			default:
 				if err := e.setState(ctx, st, o, steps.StateUnknown, reason); err != nil {
 					return err
@@ -1131,9 +1174,9 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if found {
 		facts, ferr := factsFor(st.Plan, o, result)
 		if ferr != nil {
-			return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
+			return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
 		}
-		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
+		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
 	if known && def.RetrySafe {

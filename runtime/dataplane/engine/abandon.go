@@ -281,7 +281,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	if !found {
 		return e.pause(ctx, st, "unknown_outcome", fmt.Sprintf("the run was abandoned while the outcome of %s is unknown: a person has to decide", o.Key))
 	}
-	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil)
+	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil, "") // keeps an outcome code already stored
 }
 
 // reportAbandoned tells the person what was stopped and what was done anyway.
@@ -322,6 +322,24 @@ func (e *Engine) effectsOf(st *runState) []map[string]any {
 		effects = append(effects, map[string]any{"what": what})
 	}
 	return effects
+}
+
+// uncertainOf lists the effects that may have been done and cannot be known (issue #46): the
+// Operations the provider reported done whose result could not be read. A plain UNKNOWN (a timeout,
+// a broken connection) is not listed.
+func (e *Engine) uncertainOf(st *runState) []map[string]any {
+	uncertain := []map[string]any{}
+	for _, o := range orderedOps(st) {
+		if o.Kind != "capability" || o.State != steps.StateUnknown || o.OutcomeCode != codeResultUnreadable {
+			continue
+		}
+		what := o.Capability
+		if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
+			what = def.Description
+		}
+		uncertain = append(uncertain, map[string]any{"what": what})
+	}
+	return uncertain
 }
 
 // reportInput builds the input of a conversation.post Operation from the person's words and one

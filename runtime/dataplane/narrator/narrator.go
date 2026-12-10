@@ -42,7 +42,7 @@ const (
 	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
-	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects"}
+	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"

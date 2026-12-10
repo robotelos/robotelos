@@ -35,7 +35,7 @@ func (e *Engine) sendMarked(ctx context.Context, st *runState, o op, attempt int
 	defer stopWatching()
 	result, refused, err := send(callCtx)
 	if ns, ok := errors.AsType[*notSent](err); ok {
-		return e.record(ctx, st, o, attempt, nil, ns.err, true)
+		return e.recordOutcome(ctx, st, o, attempt, nil, ns.err, true, false) // never sent: no refusal by a provider
 	}
 	refused = refused || (err != nil && errors.Is(err, ErrRefused))
 	switch {
