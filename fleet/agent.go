@@ -117,8 +117,17 @@ type Options struct {
 	// RevokePassBudget bounds one pass over the due revocation writes, however many there are, so a database that does
 	// not answer holds the agent loop for at most this long. The pass stops at the first write that runs out of it; the
 	// rest stay pending and UNRESOLVED and are tried again on their backoff. It defaults to HeartbeatEvery and is never
-	// longer: the agent says it is alive only between passes, and the control plane counts a fleet connected only while
-	// it heard from it recently (30 s), so one silent stretch stays at most a heartbeat interval plus one pass.
+	// longer. The control plane counts a fleet connected only while it heard from it recently (30 s), so the agent says it
+	// is alive on its observation stream right before a pass that writes, unless it sent anything within a tenth of
+	// HeartbeatEvery (the floor). The worst case in the idle loop: the agent sent something just under the floor before a
+	// pass, so the pass sends no heartbeat; the pass uses its whole budget; the next send comes at the next wake, which
+	// is at most min(HeartbeatEvery, WaitTimeout, the time until the next pending write is due) away, that time being the
+	// write's current backoff (RevokeMinBackoff, doubling up to RevokeMaxBackoff). The silence is then at most
+	// HeartbeatEvery/10 + RevokePassBudget + HeartbeatEvery, 21 s with the defaults. That wake sends when a write is due
+	// or when the budget plus the wait reach HeartbeatEvery. With a small budget and a wake shorter than HeartbeatEvery
+	// (WaitTimeout or the pool sampling interval below it), that wake can send nothing and the silence can approach
+	// HeartbeatEvery plus that wake, up to twice HeartbeatEvery. The apply in Reconcile and the sleep while the control
+	// plane is unreachable are not bounded by this.
 	RevokePassBudget time.Duration
 }
 
