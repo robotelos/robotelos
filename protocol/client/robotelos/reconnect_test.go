@@ -4,7 +4,6 @@
 package robotelos_test
 
 import (
-	"io"
 	"net"
 	"strings"
 	"sync"
@@ -26,6 +25,9 @@ type cutter struct {
 	mu    sync.Mutex
 	conns []net.Conn
 	down  bool
+	drop  bool // the next client bytes reach the server, its answer never reaches the client
+	fired bool // the cut that follows a dropped answer is already scheduled
+	nconn int  // connections accepted so far
 }
 
 func newCutter(t *testing.T, upstream string) *cutter {
@@ -55,9 +57,10 @@ func newCutter(t *testing.T, upstream string) *cutter {
 				continue
 			}
 			c.conns = append(c.conns, in, out)
+			c.nconn++
 			c.mu.Unlock()
-			go func() { _, _ = io.Copy(out, in); _ = out.Close() }()
-			go func() { _, _ = io.Copy(in, out); _ = in.Close() }()
+			go func() { c.copyUp(out, in); _ = out.Close() }()
+			go func() { c.copyDown(in, out); _ = in.Close() }()
 		}
 	}()
 	return c
@@ -227,5 +230,62 @@ func TestAClosedClientDoesNotReconnect(t *testing.T) {
 	_ = c.Close()
 	if err := conv.Send(ctx(t), "x"); err == nil {
 		t.Fatal("a closed client must not come back")
+	}
+}
+
+// dropNextResponse arms the cutter: the next bytes the client sends reach the server, the
+// server's answer is thrown away, and shortly after both sockets are closed. The client sees a
+// lost response for a command the server has already handled.
+func (c *cutter) dropNextResponse() { c.mu.Lock(); c.drop = true; c.mu.Unlock() }
+
+func (c *cutter) dropping() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.drop }
+
+func (c *cutter) accepted() int { c.mu.Lock(); defer c.mu.Unlock(); return c.nconn }
+
+// scheduleCut reports true once per armed drop: the caller then cuts after a pause.
+func (c *cutter) scheduleCut() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.drop || c.fired {
+		return false
+	}
+	c.fired = true
+	return true
+}
+
+// copyUp copies client bytes to the server; the first chunk sent while armed starts the cut.
+func (c *cutter) copyUp(dst, src net.Conn) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			_, _ = dst.Write(buf[:n])
+			if c.scheduleCut() {
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					c.mu.Lock()
+					c.drop, c.fired = false, false
+					c.mu.Unlock()
+					c.cut()
+				}()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// copyDown copies server bytes to the client and discards them while armed.
+func (c *cutter) copyDown(dst, src net.Conn) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 && !c.dropping() {
+			_, _ = dst.Write(buf[:n])
+		}
+		if err != nil {
+			return
+		}
 	}
 }

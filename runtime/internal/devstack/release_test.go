@@ -24,7 +24,7 @@ func TestAReleaseBuildRefusesTheGoalAgentBeforeAnythingStarts(t *testing.T) {
 	if err == nil {
 		t.Fatal("the goal agent was accepted in a release build")
 	}
-	for _, want := range []string{"ROBOTELOS_GATEWAY_AGENT", "-tags devtools", "./runtime/cmd/robotelos"} {
+	for _, want := range []string{"ROBOTELOS_GATEWAY_AGENT", "-tags devtools", "./cmd/robotelos"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal lacks %q: %v", want, err)
 		}

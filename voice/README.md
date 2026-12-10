@@ -19,7 +19,7 @@ The gateway uses the conversation protocol client to reach the data plane.
 | `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
 | `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
 | `voice/livekit` | the `Transport` on LiveKit (`server-sdk-go`): audio in and out as PCM, captions on the data channel | libopus, libsoxr (cgo) |
-| `voice/cmd/voice-gateway` | the command | the same |
+| `cmd/voice-gateway` | the command | the same |
 
 ## Tests
 

@@ -3,7 +3,7 @@
 
 # Third-party image and pull policy of every pod.
 images:
-  postgres: postgres:17.6-alpine
+  postgres: postgres:19.0-alpine
   pullPolicy: IfNotPresent
 
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
@@ -59,8 +59,13 @@ releaseStore:
   dev: false
   # A secret you create in this namespace (the chart holds none), keys: owner-password (of the development
   # PostgreSQL's owner, robotelos), owner-url (that owner on robotelos_data), writer-password, writer-url (the login
-  # robotelos_release_writer_login on robotelos_data).
+  # robotelos_release_writer_login on robotelos_data); with revoker also revoker-password and revoker-url (the login
+  # robotelos_fleet_revoker on robotelos_data).
   databaseSecret: robotelos-release-db
+  # With revoker (needs dev), the fleet agent writes the secret revocations of its snapshot into robotelos_data as a
+  # login of its own, robotelos_fleet_revoker (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker), never as the
+  # release writer. Off, it writes none and reports every revocation UNRESOLVED.
+  revoker: false
 
 # The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
 devDatabase:

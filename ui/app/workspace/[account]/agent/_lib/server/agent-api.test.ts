@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The client of the Agents service of the Platform API (api/proto/robotelos/controlplane/v1/platform.proto). Each test
 // states the exact request a function sends (method, path, query, JSON body), as the gateway takes it and as the CLI
-// sends it (runtime/cmd/robotelos/agentcmds.go), against a fetch that records what it was asked.
+// sends it (runtime/app/cli/agentcmds.go), against a fetch that records what it was asked.
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({

@@ -280,6 +280,24 @@ func textCommand(conversationID, commandID, text string) (protocol.Command, erro
 	}, nil
 }
 
+// MarkHeard records how much of the agent message eventID the sender heard (ADR 0038). The method
+// is always protocol.HeardMethodEstimate: a client reports its own playout counter, nothing else is
+// accepted. A repeat with the same commandID is idempotent.
+func (c *Client) MarkHeard(ctx context.Context, conversationID, commandID, eventID string, h protocol.HeardContent) (protocol.Receipt, error) {
+	h.Method = protocol.HeardMethodEstimate
+	content, err := json.Marshal(h)
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal mark_heard: %w", err)
+	}
+	target, err := json.Marshal(protocol.MarkHeardTarget{EventID: eventID})
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal target: %w", err)
+	}
+	return c.Command(ctx, protocol.Command{
+		CommandID: commandID, Type: protocol.CmdMarkHeard, ConversationID: conversationID, Target: target, Content: content,
+	})
+}
+
 // GetReceipt recovers the receipt of a command whose response was lost.
 func (c *Client) GetReceipt(ctx context.Context, cmd protocol.Command) (protocol.Receipt, error) {
 	var r protocol.Receipt

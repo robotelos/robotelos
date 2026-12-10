@@ -129,14 +129,17 @@ create_conversation_db_secret() { # kube context
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
 }
 # The fleet agent's data database (releaseStore.dev), on the same development PostgreSQL as the gateway's: in the nonprod
-# cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own.
+# cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own. The revoker login
+# (releaseStore.revoker, which `up` turns on) is the fleet agent's second login, robotelos_fleet_revoker, with a password
+# of its own per fleet: it writes the secret revocations of the fleet's snapshot and may do nothing else.
 create_release_db_secret() { # kube context, fleet
-  local owner writer host=robotelos-conversation-db
+  local owner writer revoker host=robotelos-conversation-db
   if [ "$2" = nonprod ]; then owner="$(credential conversation-db-owner)"; else owner="$(credential "release-db-$2-owner")"; fi
-  writer="$(credential "release-db-$2-writer")"
+  writer="$(credential "release-db-$2-writer")"; revoker="$(credential "release-db-$2-revoker")"
   kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-release-db \
     --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
     --from-literal=writer-password="${writer}" --from-literal=writer-url="postgres://robotelos_release_writer_login:${writer}@${host}:5432/robotelos_data?sslmode=disable" \
+    --from-literal=revoker-password="${revoker}" --from-literal=revoker-url="postgres://robotelos_fleet_revoker:${revoker}@${host}:5432/robotelos_data?sslmode=disable" \
     --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
 }
 hash_of() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
@@ -213,7 +216,7 @@ probe_models() {
   kubectl --context "${ctx_nonprod}" -n "${data_ns}" delete pod ollama-probe --ignore-not-found >/dev/null || return 1
   out="$(MSYS_NO_PATHCONV=1 kubectl --context "${ctx_nonprod}" -n "${data_ns}" run ollama-probe --rm -i --restart=Never --quiet \
     --pod-running-timeout=3m --overrides='{"spec":{"activeDeadlineSeconds":240,"automountServiceAccountToken":false}}' \
-    --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 10 -O - ${ollama_url}/api/tags")" || return 1
+    --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 10 -O - ${ollama_url}/api/tags")" || return 1
   grep -qF "\"name\":\"${engine_model}\"" <<<"${out}"
 }
 # The name of the engine's Deployment, empty where the engine is not installed.
@@ -349,7 +352,8 @@ up)
     kubectl --context "${ctx}" -n "${data_ns}" create secret generic robotelos-fleet-credential --from-file=credential="${state}/${fleet}.credential" --dry-run=client -o yaml | kubectl --context "${ctx}" apply -f - >/dev/null
     # Both fleets publish releases into a data database, which a canary needs.
     create_release_db_secret "${ctx}" "${fleet}"
-    release_store=(--set releaseStore.dev=true)
+    # The fleet agent writes the secret revocations of its snapshot as its own revoker login.
+    release_store=(--set releaseStore.dev=true --set releaseStore.revoker=true)
     # Without a gateway the development database takes its owner's password from the release store's secret.
     [ "${fleet}" = nonprod ] || release_store+=(--set devDatabase.ownerSecret=robotelos-release-db)
     gateway=()
@@ -444,6 +448,10 @@ verify)
     ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_release_writer', 'member') AND to_regclass('serving_releases') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_release_writer_login'")"
     [ "${ok}" = t ] || fail "${ctx}: robotelos_data has no release store, or its writer login is missing, superuser or bypasses row level security"
     pass "${ctx}: the fleet agent publishes into robotelos_data as a login that row level security binds"
+    case "${env}" in *ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE*) ;; *) fail "${ctx}: the fleet agent has no revoker login (releaseStore.revoker)";; esac
+    ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_secret_revoker', 'member') AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = pg_roles.oid AND r.rolname <> 'robotelos_secret_revoker') AND to_regclass('fleet_secret_revocations') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker'")"
+    [ "${ok}" = t ] || fail "${ctx}: the revoker login robotelos_fleet_revoker is missing, superuser, bypasses row level security, is a member of another role or robotelos_data has no fleet_secret_revocations"
+    pass "${ctx}: the fleet agent writes secret revocations as its own login that row level security binds"
   done
 
   engine="$(engine_deployment)"
@@ -468,11 +476,11 @@ verify)
   done
 
   say "network"
-  out="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" run net-probe --rm -i --restart=Never --quiet --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "pg_isready -h robotelos-postgres.${control_ns}.svc -p 5432 -t 3 || echo blocked" 2>&1 || true)"
+  out="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" run net-probe --rm -i --restart=Never --quiet --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "pg_isready -h robotelos-postgres.${control_ns}.svc -p 5432 -t 3 || echo blocked" 2>&1 || true)"
   case "${out}" in *"accepting connections"*) fail "a pod of ${data_ns} reaches the control plane's database";; esac
   pass "a pod in ${data_ns} cannot reach the database in ${control_ns}"
   gateway_probe() { # the app label of the probing pod, in the control plane namespace
-    kubectl --context "${ctx_nonprod}" -n "${control_ns}" run gw-probe --rm -i --restart=Never --quiet --labels="app=$1" --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 6 -O - http://robotelos-gateway.${data_ns}.svc:8787/healthz >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
+    kubectl --context "${ctx_nonprod}" -n "${control_ns}" run gw-probe --rm -i --restart=Never --quiet --labels="app=$1" --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; wget -q -T 6 -O - http://robotelos-gateway.${data_ns}.svc:8787/healthz >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
   }
   case "$(gateway_probe robotelos-ui)" in reached) ;; *) fail "the UI cannot reach the gateway";; esac
   case "$(gateway_probe something-else)" in blocked) ;; *) fail "a pod that is not the UI reaches the gateway";; esac
@@ -507,7 +515,7 @@ verify)
   node_ip="$(kubectl --context "${ctx_nonprod}" get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
   [ -n "${grafana_ip}" ] && [ -n "${otlp_ip}" ] && [ -n "${node_ip}" ] || fail "Grafana's addresses are unknown"
   port_probe() { # namespace, address, port
-    kubectl --context "${ctx_nonprod}" -n "$1" run obs-probe --rm -i --restart=Never --quiet --labels="app=something-else" --image=postgres:17.6-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; nc -w 6 $2 $3 </dev/null >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
+    kubectl --context "${ctx_nonprod}" -n "$1" run obs-probe --rm -i --restart=Never --quiet --labels="app=something-else" --image=postgres:19.0-alpine --image-pull-policy=IfNotPresent --command -- sh -c "sleep 3; nc -w 6 $2 $3 </dev/null >/dev/null 2>&1 && echo reached || echo blocked" 2>&1 | tail -1 || true
   }
   for ns in "${control_ns}" "${data_ns}"; do
     case "$(port_probe "${ns}" "${grafana_ip}" 3000)" in blocked) ;; *) fail "a pod of ${ns} reaches Grafana through its service";; esac

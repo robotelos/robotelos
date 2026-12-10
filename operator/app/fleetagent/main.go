@@ -145,10 +145,16 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return err
 		}
 	}
-	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger})
+	revoker, closeRevoker, err := newRevoker(ctx, cfg.revokerDatabaseURL)
 	if err != nil {
 		return err
 	}
-	logger.Info("fleet-agent running", "coordinator", cfg.address, "url", cfg.url, "transports", control.Transports(), "pools", infra != nil)
+	defer closeRevoker()
+	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger, SecretRevoker: revoker})
+	if err != nil {
+		return err
+	}
+	logger.Info("fleet-agent running", "coordinator", cfg.address, "url", cfg.url, "transports", control.Transports(), "pools", infra != nil,
+		"secret_revocations", revoker != nil)
 	return agent.Run(ctx)
 }

@@ -58,7 +58,7 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 | **Harness message set** | The four messages `Model`, `Invoke`, `Emit`, `Yield` of ADR 0002, spoken by the in-process step executor (ADR 0021). It is a message set, not the `harness/` runner. | Target. Not built. |
 | **Execution Provider** | The seam through which the engine runs a capability or tool call and later looks up its outcome. | Interface `engine.Provider` with `Invoke` and `Lookup` (`runtime/dataplane/engine/types.go`). ADR 0022 fixes this as one of two abstractions; no third is added. |
 | **Sandbox Provider** | The seam that gives a run an isolated place to execute code (ensure, resume, suspend, inspect, endpoint). | Interface `hosts.ExecutionHost` (`runtime/dataplane/internal/execution/hosts/contracts.go`), with the Agent Substrate adapter in `hosts/substrate`. ADR 0022. |
-| **Control plane / data plane** | Two programs (ADR 0011). The control plane holds definitions, versions, releases and rollouts; the data plane serves conversations and runs agents from compiled releases, with its own database (ADR 0013). | `runtime/controlplane/cmd/controlplane`, `runtime/dataplane/cmd/dataplane` (roles `gateway`, `engine`, `dispatch`); migration chains `db/control`, `db/data`, `db/migrations`. |
+| **Control plane / data plane** | Two programs (ADR 0011). The control plane holds definitions, versions, releases and rollouts; the data plane serves conversations and runs agents from compiled releases, with its own database (ADR 0013). | `cmd/robotelos-control-plane`, `cmd/robotelos-data-plane` (roles `gateway`, `engine`, `dispatch`); migration chains `db/control`, `db/data`, `db/migrations`. |
 
 ### 2.4 Words with more than one meaning
 

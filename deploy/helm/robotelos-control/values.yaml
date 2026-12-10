@@ -37,7 +37,7 @@ image:
 
 # Third-party image and the pull policy of every image.
 images:
-  postgres: postgres:17.6-alpine
+  postgres: postgres:19.0-alpine
   pullPolicy: IfNotPresent
 
 # PostgreSQL inside the cluster, for development and tests only. A real installation sets

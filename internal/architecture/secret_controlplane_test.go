@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,32 +17,99 @@ import (
 
 // The control plane and the CLI never touch a fleet's secret store (issue 193, item 14): no package under
 // runtime/controlplane or runtime/app/cli imports the store (runtime/internal/fleetsecrets) or the revocation write of the
-// fleet (secretrevoke), tests included, with and without the integration tag. A revocation reaches a fleet only as an entry
-// of its snapshot.
+// fleet (secretrevoke), with and without the integration tag. A revocation reaches a fleet only as an entry of its
+// snapshot. The walk lists every package with what it imports, what it links (Deps) and what its tests import, each on its
+// own, so an exception for one package's tests cannot let another package or a non-test file through.
 func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
-	banned := []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
-	// One token per import, "package=>import" (goList splits its output on white space).
-	format := `{{$p := .ImportPath}}{{$p}}=>self {{range .Imports}}{{$p}}=>{{.}} {{end}}{{range .TestImports}}{{$p}}=>{{.}} {{end}}{{range .XTestImports}}{{$p}}=>{{.}} {{end}}`
+	// One token per entry, "package=>kind=>import" (goList splits its output on white space).
+	format := `{{$p := .ImportPath}}{{$p}}=>self=> {{range .Imports}}{{$p}}=>import=>{{.}} {{end}}{{range .Deps}}{{$p}}=>dep=>{{.}} {{end}}{{range .TestImports}}{{$p}}=>test=>{{.}} {{end}}{{range .XTestImports}}{{$p}}=>test=>{{.}} {{end}}`
 	for _, tag := range []string{"", "integration"} {
 		tokens := goList(t, repoRoot(t), tag, "-mod=readonly", "-f", format, "./runtime/controlplane/...", "./runtime/app/cli/...")
-		packages := 0
-		for _, tok := range tokens {
-			pkg, imp, ok := strings.Cut(tok, "=>")
-			if !ok {
-				t.Fatalf("unexpected go list output %q", tok)
-			}
-			if imp == "self" {
-				packages++
-				continue
-			}
-			for _, b := range banned {
-				if imp == b || strings.HasPrefix(imp, b+"/") {
-					t.Errorf("tag %q: %s imports %s", tag, pkg, imp)
+		graph, err := parseImportGraph(tokens)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(graph) < 10 {
+			t.Fatalf("go list returned %d packages: the walk is broken", len(graph))
+		}
+		for _, v := range fleetSecretViolations(graph) {
+			t.Errorf("tag %q: %s", tag, v)
+		}
+	}
+}
+
+// fleetSecretBanned is what the control plane and the CLI never import.
+var fleetSecretBanned = []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
+
+// fleetSecretTestException is the one named exception: the TESTS of the end-to-end package, and nothing else of it, may
+// import both banned packages. Its tests run a real fleet next to the control plane: they open the fleet's store
+// (fleetsecrets) to show that a revoked version no longer opens, and they give the fleet agent the revoker production gives
+// it (secretrevoke.NewRevoker). Neither may reach a non-test file of the package, nor any other package, which is also why
+// TestTheControlPlaneAndTheCLILinkNoFleetSecretStore below has no exception.
+var fleetSecretTestException = map[string][]string{
+	modulePath + "runtime/controlplane/internal/e2e": {modulePath + "runtime/internal/fleetsecrets", secretRevokePkg},
+}
+
+// importGraph is, per package, what it imports ("import"), links ("dep") and imports in its tests ("test").
+type importGraph map[string]map[string][]string
+
+func parseImportGraph(tokens []string) (importGraph, error) {
+	g := importGraph{}
+	for _, tok := range tokens {
+		parts := strings.SplitN(tok, "=>", 3)
+		if len(parts) != 3 {
+			return nil, fmt.Errorf("unexpected go list output %q", tok)
+		}
+		pkg, kind, imp := parts[0], parts[1], parts[2]
+		if g[pkg] == nil {
+			g[pkg] = map[string][]string{}
+		}
+		if kind != "self" {
+			g[pkg][kind] = append(g[pkg][kind], imp)
+		}
+	}
+	return g, nil
+}
+
+// fleetSecretViolations lists every banned import of the graph that the exception does not name.
+func fleetSecretViolations(g importGraph) []string {
+	var out []string
+	for pkg, kinds := range g {
+		for _, kind := range []string{"import", "dep", "test"} {
+			for _, imp := range kinds[kind] {
+				for _, b := range fleetSecretBanned {
+					if imp != b && !strings.HasPrefix(imp, b+"/") {
+						continue
+					}
+					if kind == "test" && slices.Contains(fleetSecretTestException[pkg], imp) {
+						continue
+					}
+					out = append(out, fmt.Sprintf("%s %s %s", pkg, map[string]string{"import": "imports", "dep": "links", "test": "imports in a test"}[kind], imp))
 				}
 			}
 		}
-		if packages < 10 {
-			t.Fatalf("go list returned %d packages: the walk is broken", packages)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// The exception is exactly as wide as it is named: the end-to-end package's tests only, the two packages only.
+func TestTheFleetSecretExceptionIsNoWiderThanItsName(t *testing.T) {
+	e2e, store, cp := modulePath+"runtime/controlplane/internal/e2e", modulePath+"runtime/internal/fleetsecrets", modulePath+"runtime/controlplane/platformtest/stack"
+	for _, c := range []struct {
+		name  string
+		graph importGraph
+		want  int
+	}{
+		{"the e2e tests import both", importGraph{e2e: {"test": {store, secretRevokePkg}}}, 0},
+		{"a non-test file of the e2e package imports the store", importGraph{e2e: {"import": {store}}}, 1},
+		{"a non-test file of the e2e package links the revoker", importGraph{e2e: {"dep": {secretRevokePkg}}}, 1},
+		{"the e2e tests import a sub-package of the store", importGraph{e2e: {"test": {store + "/keyprovidertest"}}}, 1},
+		{"the tests of another package import the store", importGraph{cp: {"test": {store}}}, 1},
+		{"a non-test file of another package imports the revoker", importGraph{cp: {"import": {secretRevokePkg}}}, 1},
+	} {
+		if got := fleetSecretViolations(c.graph); len(got) != c.want {
+			t.Errorf("%s: %v, want %d violations", c.name, got, c.want)
 		}
 	}
 }

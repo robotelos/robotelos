@@ -64,12 +64,12 @@ items:
     name: "声明式的智能体、版本、发布和晋升"
     level: available
     note: "用 robotelos apply -f 管理 Agent、AgentRelease、AgentRollout、Evaluation、Environment；支持立即、金丝雀和蓝绿发布。停止一个环境通过显式字段 spec.revoked 实现，提供 revoke 动词、MCP 工具（revoke_agent_rollout）和界面中的“停止”按钮（issue #62）。删除已撤销的发布尚未实现（issue #63）。"
-    evidence: "runtime/cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
+    evidence: "cmd/robotelos, runtime/controlplane/{agents,deploy} runtime/controlplane/internal/reconcile"
   mcp-server:
     name: "作为 MCP 服务器的 Control API"
     level: available
     note: "经过认证的 MCP 服务器，覆盖部分 Control API 服务。"
-    evidence: "runtime/internal/mcpapi, runtime/cmd/mcp"
+    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry 链路追踪和指标"
     level: available
@@ -109,12 +109,12 @@ items:
     name: "Fleet Agent 与期望状态的 Fleet 同步"
     level: experimental
     note: "发布版本抵达每个 Fleet，并以摘要校验。在运行中的网关上提供服务将在后续实现。"
-    evidence: "fleet/, operator/cmd/fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
+    evidence: "fleet/, cmd/robotelos-fleet-agent, ROBOTELOS-AGENT-CURRENT-STATE.md 2.4 and 4 (gap 1)"
   runtime-pools:
     name: "Kubernetes 运行时池与 Operator"
     level: experimental
     note: "AgentRuntimePool 自定义资源和运行时 Operator。"
-    evidence: "operator/api/v1alpha1, operator/cmd/runtime-operator"
+    evidence: "operator/api/v1alpha1, cmd/robotelos-operator"
   substrate-host:
     name: "Agent Substrate 执行宿主适配器"
     level: experimental

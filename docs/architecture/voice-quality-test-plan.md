@@ -208,8 +208,8 @@ The current launcher uses LiveKit Cloud Inference. The [local voice implementati
 Build the production voice binaries on a host with the native media dependencies described in [the voice README](../../voice/README.md). Run the test on that host so the binaries and data plane share loopback. Export the LiveKit Cloud settings (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) and use Docker or set `ROBOTELOS_TEST_DATABASE_URL` for disposable PostgreSQL. Set the two binary paths to absolute paths.
 
 ```sh
-go -C voice build -tags voice_native -o /tmp/robotelos-voice-gateway ./cmd/voice-gateway
-go -C voice build -tags voice_native -o /tmp/robotelos-voice-caller ./cmd/voice-caller
+go build -tags voice_native -o /tmp/robotelos-voice-gateway ./cmd/voice-gateway
+go build -tags voice_native -o /tmp/robotelos-voice-caller ./voice/cmd/voice-caller
 ROBOTELOS_E2E_LIVE_VOICE=1 \
   ROBOTELOS_E2E_VOICE_GATEWAY_BIN=/tmp/robotelos-voice-gateway \
   ROBOTELOS_E2E_VOICE_CALLER_BIN=/tmp/robotelos-voice-caller \

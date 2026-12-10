@@ -81,7 +81,7 @@ try {
   Write-Host '== applying the migrations'
   $env:ROBOTELOS_DATABASE_URL = "postgres://robotelos:local-only@127.0.0.1:$postgresPort/robotelos?sslmode=disable"
   Push-Location $root
-  go run ./runtime/cmd/migrate up
+  go run ./cmd/robotelos-migrate up
   if ($LASTEXITCODE -ne 0) { throw 'migrations failed' }
   Get-Content -Raw deploy/dev/web-role.sql | docker @compose exec -T postgres psql -U robotelos -d robotelos -v ON_ERROR_STOP=1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'web roles failed' }

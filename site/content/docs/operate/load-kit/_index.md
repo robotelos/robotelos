@@ -14,7 +14,7 @@ Use it to check a change to the delivery path, to compare two builds, or to find
 
 `robotelos-load` is not shipped in a release. You run it from a clone of the repository:
 
-- The Go toolchain named in `go.mod`. Run it with `go run ./protocol/cmd/robotelos-load`, or build it with `go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
+- The Go toolchain named in `go.mod`. Run it with `go run ./cmd/robotelos-load`, or build it with `go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
 - For a judged run on the local stack: PowerShell 7 (`pwsh`) and Docker, to run `scripts/judged-stack.ps1`.
 - For a run against another server: its address, a bearer token for it, and (for a judged run) the address of the Grafana that holds its metrics.
 

@@ -5,9 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Using the Robotelos MCP server from Claude or Codex
 
-> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: `runtime/cmd/mcp`. The setup script and the server settings were not rerun.
+> Status: IMPLEMENTED | 2026-11-25 | Verified by existence: `cmd/robotelos-mcp-server`. The setup script and the server settings were not rerun.
 
-The MCP server (`runtime/cmd/mcp`) serves the Control API to MCP clients over streamable HTTP. It is an OAuth
+The MCP server (`cmd/robotelos-mcp-server`) serves the Control API to MCP clients over streamable HTTP. It is an OAuth
 **resource server**: an unauthenticated call gets `401` with a `resource_metadata` pointer, the metadata
 (`/.well-known/oauth-protected-resource`) names the authorization server, and the server verifies the access tokens that
 authorization server gives out (audience `robotelos-api`) and forwards the caller's own token to the Control API. Every tool

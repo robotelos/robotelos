@@ -1261,7 +1261,7 @@ func mapWriteError(err error, what string) error {
 	switch core.PgCode(err) {
 	case "23505":
 		return core.Errorf(core.ErrConflict, "%s already exists", what)
-	case "23503":
+	case "23503", "23001":
 		return core.Errorf(core.ErrInvalid, "%s refers to something that does not exist in this account", what)
 	case "23514", "22P02", "22023":
 		return core.Errorf(core.ErrInvalid, "%s is not valid: %v", what, err)

@@ -9,8 +9,11 @@
 package stack
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -25,17 +28,21 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/channels"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/prompts"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/reconcile"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretintake"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/secrets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
@@ -55,6 +62,14 @@ type Stack struct {
 	Skills  *skills.Service
 	Secrets *secretstore.File
 	Intake  *secretintake.Intake
+	// SecretVersions revokes secret versions and reads their state; IntakeGrants signs the grants a fleet's intake takes,
+	// with GrantKeys (a key generated for the test) and the issuer GrantIssuer, which is not the default one, so a test
+	// that verifies a grant must name it as the fleet's intake does. GrantKeys.JWKS() is what the control plane publishes.
+	SecretVersions *secrets.Service
+	IntakeGrants   *intakegrants.Service
+	GrantKeys      *signingkeys.Ring
+	// Log, when set before ServeAPI, receives the logs of the Platform API; nil discards them.
+	Log *slog.Logger
 	// McpServers calls McpMock, a real MCP server with deterministic tools, over the real client; the egress policy of
 	// the stack lets the control plane reach the loopback of the test, which production does not.
 	McpServers   *mcpservers.Service
@@ -102,8 +117,8 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := testSecrets(t)
-	ms, err := models.New(env.App, secrets)
+	store := testSecrets(t)
+	ms, err := models.New(env.App, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +136,7 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mcps, err := mcpservers.New(env.App, secrets, mcpclient.New(policy, mcpclient.DefaultLimits()))
+	mcps, err := mcpservers.New(env.App, store, mcpclient.New(policy, mcpclient.DefaultLimits()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,11 +154,21 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := secretintake.New(secretintake.Config{Pool: env.App, Store: secrets, Kinds: []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}, PublicURL: "https://robotelos.test"})
+	in, err := secretintake.New(secretintake.Config{Pool: env.App, Store: store, Kinds: []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}, PublicURL: "https://robotelos.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	*s = Stack{Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: secrets, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
+	credentialKinds := []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}
+	sv, err := secrets.New(env.App, models.CredentialKind{}, mcpservers.CredentialKind{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := grantKeys(t)
+	ig, err := intakegrants.New(intakegrants.Config{Pool: env.App, Signer: ring, Kinds: credentialKinds, Grant: []intakegrant.Option{intakegrant.WithIssuer(GrantIssuer)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*s = Stack{SecretVersions: sv, IntakeGrants: ig, GrantKeys: ring, Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: store, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
 	return s
 }
 
@@ -158,6 +183,24 @@ func (s *Stack) isPlatformAdmin(id string) bool {
 	s.adminMu.Lock()
 	defer s.adminMu.Unlock()
 	return s.platformAdmin != "" && id == s.platformAdmin
+}
+
+// GrantIssuer is the issuer of the stack's intake grants. It is not intakegrant.DefaultIssuer on purpose: a fleet's
+// intake accepts a grant only from the issuer it is configured with.
+const GrantIssuer = "robotelos-stack-test"
+
+// grantKeys is a signing key that exists for this test only.
+func grantKeys(tb testing.TB) *signingkeys.Ring {
+	tb.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	ring, err := signingkeys.New(key)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return ring
 }
 
 // testSecrets builds the development secret store over a key that exists for this test only.

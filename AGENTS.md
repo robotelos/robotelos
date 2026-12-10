@@ -41,6 +41,7 @@ Run from the repository root.
 ## Architecture
 
 - Greenfield Go. Do not add TypeScript API, schema or storage compatibility unless a requirement asks for it.
+- Main placement: deployable mains live only in `cmd/<name>/` (thin composition root; logic in an app package). Tooling mains are declared with a reason in `internal/architecture/mains.yaml`; `internal/architecture/mains_placement_test.go` enforces it. Add no new `package main` outside `cmd/` without a `mains.yaml` entry. A main in `cmd/` cannot import a component's `internal/`, so put its logic in a public package such as `runtime/app/<name>`.
 - One Go module at the root. Dependency direction is enforced by Go `internal/` visibility, Depguard in `.golangci.yml`, and `internal/architecture` tests. Desktop GUI and native voice builds have dedicated build tags.
 - The Harness contract is `api/proto/robotelos/harness/v1/harness.proto` (a prototype with `Start` and `Inspect`; the stream of ADR 0002 is not built; "Harness" means the `harness/` runner, see the glossary in `docs/architecture/README.md`). Never hand-edit generated code under `api/robotelos/harness/v1/`.
 - Robotelos owns Goals, Tasks, AgentExecutions, attempts and fencing, authorization, interaction state, effects, durable progress and customer-visible results.

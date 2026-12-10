@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // What the client sends, call by call, against the Models service (api/proto/robotelos/controlplane/v1/models.proto)
-// and as the CLI sends it (runtime/cmd/robotelos/modelcmds.go): the spec under "spec", the lock as expectedVersion
+// and as the CLI sends it (runtime/app/cli/modelcmds.go): the spec under "spec", the lock as expectedVersion
 // (or force), the list by page token, and no credential in the spec.
 const controlApi = vi.fn();
 const putCredential = vi.fn();
