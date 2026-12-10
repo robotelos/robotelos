@@ -20,7 +20,7 @@ go run ./cmd/robotelos dev up
 在第二个终端中，通过默认的传输方式 SSE 打开一个对话（客户端会读取 `dev up` 保存的令牌）：
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport sse
+go run ./protocol/cmd/robotelos-chat --transport sse
 ```
 
 输入一条消息，模拟智能体就会回复。输入以 `run ` 开头的消息，可以看到审批流程：
@@ -34,9 +34,9 @@ run ls -la
 试试其他传输方式和令牌：
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport ws                      # WebSocket
-go run ./protocol/cmd/robotelos-chat -transport grpc                    # gRPC
-go run ./protocol/cmd/robotelos-chat -token demo-bob                    # the second demo principal
+go run ./protocol/cmd/robotelos-chat --transport ws                     # WebSocket
+go run ./protocol/cmd/robotelos-chat --transport grpc                   # gRPC
+ROBOTELOS_TOKEN=demo-bob go run ./protocol/cmd/robotelos-chat           # the second demo principal
 ```
 
 ## 后续步骤

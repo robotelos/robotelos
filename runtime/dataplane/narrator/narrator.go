@@ -68,6 +68,13 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
+	// several do (data "bookings": the facts of each, never an id).
+	StopBookingUnknown   = "BOOKING_UNKNOWN"
+	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
+	// person asked for.
+	StopChanged = "CHANGED"
 )
 
 // Why a plan changed by itself: a closed set.
@@ -205,6 +212,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "", false
 	}
 	reason, _ := f.Data["reason"].(string)
+	if reason == StopChanged {
+		// A stop never leaves the person without a message (owner decision, issue 292): neutral words, no cause and no value, and nothing
+		// about what was done, because what took effect on the old value may no longer hold.
+		return "Something changed, and I could not plan the rest without leaving part of it out, so I stopped here.", true
+	}
 	effects, _ := f.Data["effects"].([]any)
 	done := ""
 	if len(effects) > 0 {
@@ -224,6 +236,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopBookingUnknown:
+		return "I did not do it: I found no booking that matches what you named." + done, true
+	case StopBookingAmbiguous:
+		return "I did not do it: more than one booking matches what you named." + done, true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }

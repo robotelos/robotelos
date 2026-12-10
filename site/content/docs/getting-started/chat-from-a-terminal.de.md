@@ -20,7 +20,7 @@ go run ./cmd/robotelos dev up
 Öffnen Sie in einem zweiten Terminal eine Unterhaltung über SSE, den Standardtransport (der Client liest das Token, das `dev up` gespeichert hat):
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport sse
+go run ./protocol/cmd/robotelos-chat --transport sse
 ```
 
 Geben Sie eine Nachricht ein, und der Mock-Agent antwortet. Geben Sie eine Nachricht ein, die mit `run ` beginnt, um eine Freigabe zu sehen:
@@ -34,9 +34,9 @@ Der Agent bittet um Freigabe, bevor er den Befehl „ausführt“. Beantworten S
 Probieren Sie die anderen Transporte und Tokens aus:
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport ws                      # WebSocket
-go run ./protocol/cmd/robotelos-chat -transport grpc                    # gRPC
-go run ./protocol/cmd/robotelos-chat -token demo-bob                    # the second demo principal
+go run ./protocol/cmd/robotelos-chat --transport ws                     # WebSocket
+go run ./protocol/cmd/robotelos-chat --transport grpc                   # gRPC
+ROBOTELOS_TOKEN=demo-bob go run ./protocol/cmd/robotelos-chat           # the second demo principal
 ```
 
 ## Nächste Schritte

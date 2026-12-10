@@ -531,6 +531,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	switch {
 	case len(d.Awaits) > 0:
+		if handled, done, err := e.checkBookingBeforeApproval(ctx, st, d.Awaits[0].NodeKey); handled {
+			return done, err
+		}
 		return true, e.openApproval(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
@@ -549,7 +552,18 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		if def, ok := e.byReference(in.Capability); ok {
+			// A step that names a booking by reference: the engine binds the id (resolve.go).
+			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
+				return done, err
+			}
+			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def)
+			if handled, done, rerr := e.bookingRefusal(ctx, st, key, err); handled {
+				return done, rerr
+			}
+		} else {
+			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
 			return e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes an earlier one has an unknown outcome")

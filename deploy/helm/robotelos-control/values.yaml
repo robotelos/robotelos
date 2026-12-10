@@ -114,6 +114,11 @@ controlAPI:
 # The namespace of the data plane whose gateway may fetch the conversation tokens' public key from here.
 gatewayNamespace: robotelos-data
 
+# The namespace of a data plane whose credential intake (robotelos-data, intake.enabled) may fetch the grants' public key
+# from the web port (8090) here, admitted by its pod label app: robotelos-intake. Empty: no rule. Only a fleet in this
+# cluster can use it. While webAPI.nodePortEnabled is true, port 8090 is open to everyone anyway.
+intakeNamespace: ""
+
 # The management MCP server for Claude and other MCP clients, served with TLS. publicURL is the address clients
 # use, without /mcp. The chart makes a certificate for localhost, 127.0.0.1 and the hosts listed here; a real
 # installation gives its own in existingTLSSecret (tls.crt, tls.key). Needs controlAPI.enabled; with your own Control
