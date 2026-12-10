@@ -57,6 +57,23 @@ func refusedAndPaused(t *testing.T) (*world, *talk, *pickyRestaurant, *obstest.O
 	return w, c, pk, o
 }
 
+// notRevisable takes the mark of robotelos/robotelos#293 off every run: a run paused before the mark existed (the migration has no
+// backfill) or for an operator is not revisable, and only a stop is about it.
+func (w *world) notRevisable() {
+	w.t.Helper()
+	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_runs SET revisable = false WHERE status = 'PAUSED'`); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// refusedAndPausedForAnOperator is refusedAndPaused with the run not revisable.
+func refusedAndPausedForAnOperator(t *testing.T) *world {
+	t.Helper()
+	w, _, _, _ := refusedAndPaused(t)
+	w.notRevisable()
+	return w
+}
+
 // (a, h) The table was refused and no alternative is left. The person says to cancel it: the goal is abandoned, the run ends as
 // cancelled, the person is told once, nothing is sent again, and the end is counted once.
 func TestAPausedRunThatWasRefusedCanBeCancelled(t *testing.T) {
@@ -95,10 +112,10 @@ func TestAPausedRunThatWasRefusedCanBeCancelled(t *testing.T) {
 	}
 }
 
-// (d, e) Nothing but a stop is about paused work: a change, a fact that changed, a wait or a go-on records nothing for it, and another
-// principal's stop is refused, as for running work.
+// (d, e) Nothing but a stop is about paused work that is not revisable: a change, a fact that changed, a wait or a go-on records nothing
+// for it, and another principal's stop is refused, as for running work.
 func TestPausedWorkTakesNoChangeAndNoOtherPersonsStop(t *testing.T) {
-	w, _, _, _ := refusedAndPaused(t)
+	w := refusedAndPausedForAnOperator(t)
 	app := w.appDB()
 	account, conversation := w.ids()
 	run := w.str(`SELECT run_id FROM robotelos_engine_runs`)
@@ -125,6 +142,51 @@ func TestPausedWorkTakesNoChangeAndNoOtherPersonsStop(t *testing.T) {
 	}
 	if got := w.str(`SELECT status FROM robotelos_engine_runs`); got != "PAUSED" {
 		t.Errorf("the run is %s, want PAUSED", got)
+	}
+}
+
+// The revisable counterpart (robotelos/robotelos#293): a run refused with evidence takes a change of its plan from the person who
+// started it, once; a fact that changed, a wait, a go-on and another principal's stop or change still record nothing for it. No engine
+// runs, so the change stays pending and the run stays paused.
+func TestRevisablePausedWorkTakesOnlyTheStartersChange(t *testing.T) {
+	w, _ := pausedWithoutEngine(t)
+	if got := w.revisableOf(); got != "true" {
+		t.Fatalf("a run refused with evidence is revisable: %s", got)
+	}
+	app := w.appDB()
+	account, conversation := w.ids()
+	run := w.str(`SELECT run_id FROM robotelos_engine_runs`)
+	if _, err := engine.RequestFactChange(w.ctx, app, engine.FactChange{AccountID: account, ConversationID: conversation, EventID: "evt_fact", Fact: "table.status", From: "a", To: "b"}); !errors.Is(err, engine.ErrNothingToChange) {
+		t.Errorf("a fact change of revisable paused work: %v, want ErrNothingToChange", err)
+	}
+	pr := engine.PauseRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_wait", Reason: "wait", By: w.starter()}
+	if _, err := engine.RequestSuspend(w.ctx, app, pr); err == nil {
+		t.Error("a wait was recorded for revisable paused work")
+	}
+	if _, err := engine.RequestResume(w.ctx, app, pr); err == nil {
+		t.Error("a go-on was recorded for revisable paused work")
+	}
+	if _, err := engine.RequestAbandon(w.ctx, app, engine.AbandonRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_bob", Reason: "stop", By: "par_bob"}); !errors.Is(err, engine.ErrNotYourWork) {
+		t.Errorf("another principal's stop: %v, want ErrNotYourWork", err)
+	}
+	if _, err := engine.RequestReplan(w.ctx, app, engine.ReplanRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_bob_change", Words: "try 20:00", By: "par_bob"}); !errors.Is(err, engine.ErrNotYourWork) {
+		t.Errorf("another principal's change: %v, want ErrNotYourWork", err)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_commands`); n != 0 {
+		t.Fatalf("%d commands were recorded before the starter's change, want none", n)
+	}
+	first, err := engine.RequestReplan(w.ctx, app, engine.ReplanRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_change", Words: "try 20:00", By: w.starter()})
+	if err != nil || !first.Created || first.RunID != run {
+		t.Fatalf("the starter's change of revisable paused work: %+v %v", first, err)
+	}
+	if _, err := engine.RequestReplan(w.ctx, app, engine.ReplanRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_change_again", Words: "try 21:00", By: w.starter(), RunID: run}); !errors.Is(err, engine.ErrNothingToChange) {
+		t.Errorf("a second change while the first is pending: %v, want ErrNothingToChange", err)
+	}
+	if got := w.str(`SELECT string_agg(kind || '/' || status, ',') FROM robotelos_engine_commands`); got != "REPLAN/PENDING" {
+		t.Errorf("commands %s, want one pending REPLAN", got)
+	}
+	if got := w.str(`SELECT status || '/' || revisable::text FROM robotelos_engine_runs`); got != "PAUSED/true" {
+		t.Errorf("the run is %s, want PAUSED/true until an engine takes the change up", got)
 	}
 }
 
@@ -275,6 +337,13 @@ func TestCancellingPausedWorkMakesRoomForANewRequest(t *testing.T) {
 		})
 	}
 	c.say(askTable, "too much open")
+	// While the five are revisable (robotelos/robotelos#293) the interpreter is told about them as open work, not as stopped work, and
+	// only about one: engine.OpenWork names the newest open run only.
+	if works, stopped := w.interp.OpenWorks(), w.interp.OpenStopped(); len(works) == 0 || len(stopped) == 0 || len(works[len(works)-1]) != 1 || len(stopped[len(stopped)-1]) != 0 {
+		t.Errorf("revisable paused work is one piece of open work and nothing stopped: works %v, stopped %v", works, stopped)
+	}
+	// Not revisable, as a run paused before the mark existed: only a stop is about them, and the interpreter is told about all five.
+	w.notRevisable()
 	c.send("Forget the first one")
 	c.hear("Stopped")
 	if seen := w.interp.OpenStopped(); len(seen) == 0 || len(seen[len(seen)-1]) != engine.MaxOpenGoals {
