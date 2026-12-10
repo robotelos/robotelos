@@ -5,6 +5,7 @@ package client
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -110,5 +111,91 @@ func TestProjectLeavesHeardMarkersOutOfTheMessages(t *testing.T) {
 	got := Project("conv_1", "par_alice", v)
 	if len(got.Messages) != 1 || got.Messages[0].EventID != msg.EventID {
 		t.Fatalf("messages: %+v", got.Messages)
+	}
+}
+
+func heardFixture(t *testing.T, markers ...protocol.Event) Conversation {
+	t.Helper()
+	var v protocol.View
+	msg := ev(protocol.TypeMessage, "par_agent", nil, protocol.MessageContent{Parts: []protocol.Part{protocol.TextPart("hello there")}, Agent: &protocol.AgentRef{AgentID: "a"}})
+	other := ev(protocol.TypeMessage, "par_agent", nil, protocol.MessageContent{Parts: []protocol.Part{protocol.TextPart("second")}, Agent: &protocol.AgentRef{AgentID: "a"}})
+	other.EventID = "evt_other"
+	events := []protocol.Event{msg, other}
+	events = append(events, markers...)
+	v.ApplySnapshot(protocol.Snapshot{Cursor: protocol.Cursor{Sequence: uint64(len(events))}, Timeline: protocol.TimelinePage{Events: events}})
+	return Project("conv_1", "par_alice", v)
+}
+
+func marker(id, sender, target string, h protocol.HeardContent) protocol.Event {
+	m := ev(protocol.TypeHeard, sender, nil, h)
+	m.EventID = id
+	m.Relations = []protocol.Relation{{EventID: target, RelType: protocol.RelAnnotation}}
+	return m
+}
+
+const msgID = "evt_" + protocol.TypeMessage + "par_agent"
+
+func TestProjectJoinsTheReadersOwnHeardMarker(t *testing.T) {
+	got := heardFixture(t, marker("h1", "par_alice", msgID, protocol.HeardContent{Interrupted: true, PlayedMs: 400, TotalMs: 900, HeardText: "hello", Method: protocol.HeardMethodEstimate}))
+	if len(got.Messages) != 2 {
+		t.Fatalf("messages: %+v", got.Messages)
+	}
+	m := got.Messages[0]
+	if !m.Interrupted || m.PlayedMs != 400 || m.TotalMs != 900 || m.HeardText != "hello" {
+		t.Fatalf("heard fields: %+v", m)
+	}
+	if o := got.Messages[1]; o.Interrupted || o.PlayedMs != 0 || o.TotalMs != 0 || o.HeardText != "" {
+		t.Fatalf("other message changed: %+v", o)
+	}
+}
+
+func TestProjectWithoutAMarkerHasZeroHeardFields(t *testing.T) {
+	got := heardFixture(t)
+	m := got.Messages[0]
+	if m.Interrupted || m.PlayedMs != 0 || m.TotalMs != 0 || m.HeardText != "" {
+		t.Fatalf("heard fields: %+v", m)
+	}
+	b, _ := json.Marshal(m)
+	for _, k := range []string{"interrupted", "playedMs", "totalMs", "heardText"} {
+		if strings.Contains(string(b), k) {
+			t.Fatalf("%s not omitted: %s", k, b)
+		}
+	}
+}
+
+func TestProjectIgnoresAnotherSendersHeardMarker(t *testing.T) {
+	got := heardFixture(t, marker("h1", "par_bob", msgID, protocol.HeardContent{PlayedMs: 400, TotalMs: 900, HeardText: "hello", Method: protocol.HeardMethodEstimate}))
+	if m := got.Messages[0]; m.PlayedMs != 0 || m.HeardText != "" {
+		t.Fatalf("another sender's marker applied: %+v", m)
+	}
+}
+
+func TestProjectTakesTheLaterOfTwoOwnMarkers(t *testing.T) {
+	first := marker("h9", "par_alice", msgID, protocol.HeardContent{PlayedMs: 700, TotalMs: 900, HeardText: "hello", Method: protocol.HeardMethodEstimate})
+	second := marker("h1", "par_alice", msgID, protocol.HeardContent{PlayedMs: 100, TotalMs: 900, HeardText: "he", Method: protocol.HeardMethodEstimate})
+	// Timeline order decides, not the event id: h1 comes second here and wins.
+	got := heardFixture(t, first, second)
+	if m := got.Messages[0]; m.PlayedMs != 100 || m.HeardText != "he" {
+		t.Fatalf("later marker lost: %+v", m)
+	}
+}
+
+func TestProjectIgnoresAnOrphanHeardMarker(t *testing.T) {
+	got := heardFixture(t, marker("h1", "par_alice", "evt_missing", protocol.HeardContent{PlayedMs: 400, TotalMs: 900, HeardText: "hello", Method: protocol.HeardMethodEstimate}))
+	if len(got.Messages) != 2 {
+		t.Fatalf("messages: %+v", got.Messages)
+	}
+	for _, m := range got.Messages {
+		if m.PlayedMs != 0 || m.HeardText != "" {
+			t.Fatalf("orphan marker applied: %+v", m)
+		}
+	}
+}
+
+func TestProjectIgnoresAHeardMarkerWithoutAnnotationRelation(t *testing.T) {
+	m := marker("h1", "par_alice", msgID, protocol.HeardContent{PlayedMs: 400, TotalMs: 900, Method: protocol.HeardMethodEstimate})
+	m.Relations[0].RelType = "robotelos.other"
+	if got := heardFixture(t, m); got.Messages[0].PlayedMs != 0 {
+		t.Fatalf("marker applied through another relation: %+v", got.Messages[0])
 	}
 }

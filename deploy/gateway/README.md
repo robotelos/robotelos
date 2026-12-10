@@ -1,6 +1,6 @@
 # Gateway deployment example
 
-The gateway is a role of the data plane server: this image runs `/dataplane` with
+The gateway is a role of the data plane server: the `robotelos-data-plane` image runs `/dataplane` with
 `ROBOTELOS_DATAPLANE_ROLES=gateway` (docs/adr/0011). The `ROBOTELOS_GATEWAY_*` variables
 below are unchanged.
 
@@ -116,10 +116,10 @@ code 2).
 
 ## 4. Run
 
-```sh
-docker build -f deploy/gateway/Dockerfile -t robotelos-gateway:dev .
-kubectl apply -f deploy/gateway/k8s/gateway.yaml
-```
+Install the gateway with the `robotelos-data` Helm chart: it runs the released `robotelos-data-plane` image with
+`ROBOTELOS_DATAPLANE_ROLES=gateway`. See "Independent application images" in
+[deploy/helm/README.md](../helm/README.md) for `gateway.enabled`, `gateway.externalConfig` and `gateway.envFrom`.
+The Dockerfile and the example manifests that used to live here were removed (ADR 0037, decision 16).
 
 ## The engine role
 

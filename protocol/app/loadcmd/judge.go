@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package loadcmd
 
 // Judging a run (-judge, docs/architecture/stress-test-plan.md, ST15b). Each case is timed so that
 // its window holds its load and nothing else:
