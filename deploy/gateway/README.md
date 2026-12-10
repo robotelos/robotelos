@@ -149,9 +149,11 @@ the database. The engine refuses to start on a database older than the code need
 `ROBOTELOS_DATAPLANE_ROLES=intake` runs the fleet's own credential intake (docs/architecture/design-secrets.md, section 4; issue 181). It serves
 `POST /v1/intake` on its own listener: `Authorization: Bearer <grant>`, `Content-Type: application/octet-stream` or `text/plain`, the raw value as the
 body (at most 64 KiB). The grant is the control plane's signed single-use grant; account, environment, secret and version come only from it. The
-answer is `{"has_credential":true,"version_id":"..."}`. Exposure (Service, Ingress, TLS, NetworkPolicy, CORS, rate limits) is not part of this role yet.
-The Helm chart `robotelos-data` runs no intake role: a deployment that wants one runs it by hand with the settings below
-(chart support is issue robotelos/robotelos#181).
+answer is `{"has_credential":true,"version_id":"..."}`. The listener is plain HTTP; CORS and rate limits are not part of this role.
+The Helm chart `robotelos-data` runs it with `intake.enabled` (off by default, development only, needs `releaseStore.dev`): a
+Deployment, a ClusterIP Service, an Ingress with TLS on `/v1/intake` and a network rule that admits only the ingress controller.
+See "The fleet's credential intake" in `deploy/helm/README.md` (issue robotelos/robotelos#181). Elsewhere, run it with the
+settings below.
 
 | Variable | Default | Meaning |
 |---|---|---|

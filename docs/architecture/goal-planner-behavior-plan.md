@@ -94,6 +94,7 @@ Package names follow `docs/architecture/project-structure.md`.
 - **Fact-driven re-evaluation:** a new fact that matches a Goal upserts one coalesced wakeup per Goal. The wakeup carries the `(revision, fact_seq)` it was created for and is dropped if stale (validator pattern). Re-evaluation is `Evaluate(criteria, snapshot)`, pure.
 - **Facts:** `robotelos_facts(scope_kind, scope_id, key, value, provenance, qualified_until, ...)`. Keep the TypeScript scopes as values of `scope_kind` (account, principal, goal, task, resource, interaction), not as separate tables.
 - **BLOCKED/FAILED rules** exactly as decided on 4 November.
+- **A revision the person did not ask for cannot drop a promised outcome** (issue 292, built): after a changed fact the revised plan must cover every outcome the goal promised and has not durably reached; otherwise the run pauses with a report and the goal stays `ACTIVE`. Only the person may drop part of a goal (`REPLAN`).
 - **Output:** a flat list of Tasks per Goal (created from admitted plans), Goal events for the conversation timeline through the existing protocol types, notification intents in the same transaction.
 
 ### 5.2 Task Planner (`runtime/internal/planning`)

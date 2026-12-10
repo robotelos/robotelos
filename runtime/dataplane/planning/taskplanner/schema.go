@@ -84,6 +84,12 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 		if req := requiredFields(ModelInputSchema(d)); len(req) > 0 {
 			stepRequired = append(stepRequired, "provenance")
 			stepProps = append(stepProps, kv{"provenance", provenanceSchema(req, dayValuedFields(d))})
+		} else if refs := ReferenceFields(d); len(refs) > 0 {
+			// A step that names a booking by reference labels the fields it fills, and a field it leaves out has no label: none is required.
+			prov := provenanceSchema(refs, dayValuedFields(d))
+			prov[1] = kv{"required", []string{}}
+			stepRequired = append(stepRequired, "provenance")
+			stepProps = append(stepProps, kv{"provenance", prov})
 		}
 		steps = append(steps, ordered{
 			{"type", "object"},
@@ -231,7 +237,8 @@ func daySchema() ordered {
 func dayValuedFields(def CapabilityDef) map[string]bool {
 	out := map[string]bool{}
 	props, _ := def.InputSchema["properties"].(map[string]any)
-	for _, f := range requiredFields(def.InputSchema) {
+	// A reference field that holds a day is worked out from its label as a required one is (references.go).
+	for _, f := range append(requiredFields(def.InputSchema), ReferenceFields(def)...) {
 		if format, _ := props[f].(map[string]any)["format"].(string); format == "date" || format == "local-date-time" {
 			out[f] = true
 		}

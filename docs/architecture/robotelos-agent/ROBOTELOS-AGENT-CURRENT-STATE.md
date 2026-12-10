@@ -82,6 +82,8 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Deterministic acceptance | Scenario and end-to-end suites with a scripted model on real PostgreSQL | `runtime/internal/scenarios`, `runtime/internal/evalkit/e2e` |
 | Live lane and evaluation | Component evaluations with datasets and baselines for qwen3:8b; live end-to-end runs | `runtime/internal/evalkit`, `runtime/internal/evalkit/evals`; ledger rows E07, E12, E19, E23, E24, L02 to L09 |
 
+- **A set of alternatives goes on only after a refusal with evidence** (issue #46, 2026-12-10): the provider's `NOT_APPLIED` or the person's no. A plain `FAILED`, an `UNKNOWN`, a lapsed approval and a result reported done that cannot be read do not hand over; the last stops the run as uncertain and the stop report lists it under `uncertain`. Evidence kept in `robotelos_engine_operations.outcome_code` (migration `20261210120000`). See `design-planner-fallback-ordering.md` section 4.
+
 ## 3. Built, but not wired into a running role
 
 These exist as code with tests and are used by no production path. They matter because the target depends on them.

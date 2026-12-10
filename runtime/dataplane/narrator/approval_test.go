@@ -79,3 +79,22 @@ func TestAnApprovalThatWasDeclinedOrLapsedIsSaidAsWhatItIs(t *testing.T) {
 		}
 	}
 }
+
+// A run that stopped because a changed fact left part of the goal unplannable is told even when no model can write the message (a stop
+// never leaves the person without one), in neutral words of the same family as the work.revised sentence: no cause, no value.
+func TestAStopForAChangedFactHasANeutralFixedSentence(t *testing.T) {
+	f := Fact{Kind: KindWorkStopped, Data: map[string]any{"reason": StopChanged, "effects": []any{map[string]any{"what": "Reserves a table."}}}}
+	text, ok := Fallback(f)
+	if !ok || text == "" {
+		t.Fatalf("a stop for a changed fact has a fixed sentence: %q", text)
+	}
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "changed") || !strings.Contains(lower, "stop") {
+		t.Errorf("it says that something changed and the work stopped: %q", text)
+	}
+	for _, bad := range []string{"wrong", "my side", "refused", "table", "taxi", "cancelled", "undone", "already been done"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("it names no cause, no value and nothing about what was done (%q): %q", bad, text)
+		}
+	}
+}

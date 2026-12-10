@@ -143,7 +143,7 @@ func TestAnAskThatSucceedsLaterMarksTheQuestionsOfItsRoundTold(t *testing.T) {
 	r.questionOfRound("w_later", "u", "OPEN", 2)
 	r.exec(`UPDATE robotelos_engine_waits SET untold_since = now(), untold_trigger = 'evt_1' WHERE run_id = $1`, r.runID)
 	st, o := r.report(reportOpenInput, steps.StateDispatching, 1)
-	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.untold("w_open"); got != "false:" {
@@ -164,7 +164,7 @@ func TestAnAskAgainMarksOnlyItsQuestion(t *testing.T) {
 		r.exec(`UPDATE robotelos_engine_waits SET untold_since = now() WHERE run_id = $1`, r.runID)
 		r.refusedAnswer("cmd_x", "w_a")
 		st, o := r.report("r/ask/again/x", steps.StateDispatching, 1)
-		if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil); err != nil {
+		if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.untold("w_a"); got != "false:" {
@@ -198,7 +198,7 @@ func TestAnAskThatFailsForGoodWhenRecordedMarksItsQuestionsUntold(t *testing.T) 
 	r.question("w_open", "s", "OPEN")
 	r.questionOfRound("w_later", "u", "OPEN", 2)
 	st, o := r.report(reportOpenInput, steps.StateDispatching, 1)
-	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateFailed, "bad input", nil, nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateFailed, "bad input", nil, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.untold("w_open"); got != "true:" {
@@ -214,7 +214,7 @@ func TestAReportThatIsNotAnAskLeavesTheQuestionUntold(t *testing.T) {
 	r.question("w_open", "s", "OPEN")
 	r.exec(`UPDATE robotelos_engine_waits SET untold_since = now() WHERE wait_id = 'w_open'`)
 	st, o := r.report("r/pause/1", steps.StateDispatching, 1)
-	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.untold("w_open"); got != "true:" {
@@ -292,7 +292,7 @@ func TestAChangeRefusalAskMarksOnlyItsQuestion(t *testing.T) {
 		r.question("w_b", "b", "OPEN")
 		r.exec(`UPDATE robotelos_engine_waits SET untold_since = now() WHERE run_id = $1`, r.runID)
 		st, o := r.report(key, steps.StateDispatching, 1)
-		if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil); err != nil {
+		if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.untold("w_a"); got != "false:" {
@@ -323,7 +323,7 @@ func TestAnAskWhoseScopeIsUnknownFailsSafe(t *testing.T) {
 			}
 			r.exec(`DELETE FROM robotelos_engine_operations WHERE run_id = $1`, r.runID)
 			st, o = r.report(key, steps.StateDispatching, 1)
-			if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil); err != nil {
+			if err := r.e.recordTx(r.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"event_id":"e"}`), nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			for _, w := range []string{"w_a", "w_b"} {

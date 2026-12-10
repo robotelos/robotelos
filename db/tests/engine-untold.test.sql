@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: a question that could not be told (docs/architecture/design-lost-question.md, L1b; migration 20261210110000). The engine
+-- pgTAP: a question that could not be told (docs/architecture/design-lost-question.md, L1b; migration 20261210130000). The engine
 -- sets untold_since when the report that asks gives up; the application clears it when the agent's reply asks the question, and records
 -- the message that did so in untold_trigger. Both columns are nullable and have no default. The application changes them only in its
 -- own account: the existing table grant and the account_isolation policy apply.

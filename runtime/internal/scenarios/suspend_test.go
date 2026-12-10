@@ -174,9 +174,10 @@ func TestGoingOnWhenNothingWaitsIsToldAndRecordsNothing(t *testing.T) {
 }
 
 // A fact that changes while the work waits is not lost and not answered with "nothing to change": the command stays pending, the run is
-// left alone (no busy loop), and after "go on" the plan is revised as it would have been.
+// left alone (no busy loop), and after "go on" the plan is revised as it would have been. The revision keeps the taxi: one that dropped it would
+// be refused (issue 292), which is not what this test is about.
 func TestAFactThatChangesWhileTheWorkWaitsIsAppliedAfterItGoesOn(t *testing.T) {
-	w, _ := factWorld(t, TableThenTaxi, LaterTable)
+	w, _ := factWorld(t, TableThenTaxi, LaterTableAndTaxi)
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.ask(askToGo, "yes or no")
 	w.eventually("the approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
@@ -198,6 +199,13 @@ func TestAFactThatChangesWhileTheWorkWaitsIsAppliedAfterItGoesOn(t *testing.T) {
 	}
 
 	if _, err := engine.RequestResume(context.Background(), app, w.pauseRequest("evt_go_on")); err != nil {
+		t.Fatal(err)
+	}
+	// The revision keeps a taxi, for the later table, and asks for its yes: the person says it, and the run completes as it would have.
+	w.eventually("the question for the new taxi after the resume", func() bool {
+		return w.str(`SELECT plan_revision FROM robotelos_engine_runs`) == "2" && w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.message' AND event::text LIKE '%yes or no%'`) == 2
+	})
+	if err := w.decide("APPROVE", "evt_yes"); err != nil {
 		t.Fatal(err)
 	}
 	w.eventually("the run to complete after the change was applied", func() bool {

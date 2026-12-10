@@ -53,10 +53,10 @@ Die mit `*` markierte Zeile ist die aktuelle Instanz.
 Verbinden Sie sich im zweiten Terminal mit dem Entwicklungstoken, das `dev up` gespeichert hat:
 
 ```bash
-./robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+./robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-Verwenden Sie in PowerShell stattdessen `--token (Get-Content ~\.robotelos\dev\token)`.
+Der Client liest dieses Token selbst aus `~/.robotelos/dev/token`. Für ein anderes Token setzen Sie es vorher: `export ROBOTELOS_TOKEN=...` (PowerShell: `$env:ROBOTELOS_TOKEN = '...'`).
 
 Geben Sie eine Nachricht ein, und der Mock-Agent antwortet. Geben Sie nun Folgendes ein:
 

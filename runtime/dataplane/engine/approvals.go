@@ -438,7 +438,11 @@ func approvalOutcomes(st *runState, tree behavior.Tree, out map[string]behavior.
 			out[key] = behavior.Started
 		case taskplanner.ApprovalApproved:
 			out[key] = behavior.Succeeded
+		case taskplanner.ApprovalRejected:
+			// The person said no: nothing was done, and a set of alternatives may go on.
+			out[key] = behavior.Refused
 		default:
+			// Lapsed, cancelled or superseded: no evidence of a no, so the set ends here (issue #46).
 			out[key] = behavior.Failed
 		}
 	}

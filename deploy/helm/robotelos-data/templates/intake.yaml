@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+{{- if .Values.intake.enabled }}
+{{- $i := .Values.intake }}
+{{- if not .Values.releaseStore.dev }}{{ fail "intake.enabled needs releaseStore.dev: the intake writes into the development data database, and the fleet agent's init container creates its login there" }}{{ end }}
+{{- if not $i.fleetID }}{{ fail "intake.fleetID is required with intake.enabled: this fleet's id, the UUID the control plane knows it by" }}{{ end }}
+{{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString $i.fleetID)) }}{{ fail "intake.fleetID must be a lower-case UUID: the fleet's database id, not its label" }}{{ end }}
+{{- if not (has $i.fleetClass (list "prod" "nonprod")) }}{{ fail "intake.fleetClass must be prod or nonprod" }}{{ end }}
+{{- if ne (toString $i.environment) "development" }}{{ fail "intake.environment must be development: the intake's file key provider is for development only, a production key provider (KMS) comes first" }}{{ end }}
+{{- $jwks := $i.jwksURL | default (printf "http://robotelos-controlplane.%s.svc:8090/.well-known/jwks.json" $i.controlPlaneNamespace) }}
+# The fleet's credential intake, for development only. It serves POST /v1/intake in plain HTTP on its port: TLS ends at the
+# ingress controller, and the hop from there to this pod is cleartext inside the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robotelos-intake
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: robotelos-intake}
+  template:
+    metadata:
+      labels: {app: robotelos-intake}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "robotelos.pullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # The fleet agent's writer-login init container creates the login after the migration; wait for it.
+        - name: wait-for-login
+          image: {{ .Values.images.postgres }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, -c, "until [ \"$(psql -X -At \"$INTAKE_URL\" -c \"SELECT pg_has_role(current_user, 'robotelos_secret_intake', 'member') AND to_regclass('fleet_secret_versions') IS NOT NULL\" 2>/dev/null)\" = t ]; do sleep 1; done"]
+          env:
+            - name: INTAKE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-url}}
+          securityContext:
+            # The postgres user of the postgres image.
+            runAsUser: 70
+            runAsGroup: 70
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: intake
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.dataPlane) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - {name: ROBOTELOS_DATAPLANE_ROLES, value: intake}
+            - {name: ROBOTELOS_ENVIRONMENT, value: development}
+            - {name: ROBOTELOS_INTAKE_ADDR, value: {{ printf ":%d" (int $i.port) | quote }}}
+            - {name: ROBOTELOS_INTAKE_JWKS_URL, value: {{ $jwks | quote }}}
+            - {name: ROBOTELOS_INTAKE_ISSUER, value: {{ $i.issuer | quote }}}
+            - {name: ROBOTELOS_INTAKE_FLEET_ID, value: {{ $i.fleetID | quote }}}
+            - {name: ROBOTELOS_INTAKE_FLEET_CLASS, value: {{ $i.fleetClass }}}
+            - {name: ROBOTELOS_INTAKE_KEY_FILE, value: /etc/robotelos/intake-key/master-key}
+            # The intake's own login, never the owner's.
+            - name: ROBOTELOS_INTAKE_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-url}}
+          ports:
+            - {name: http, containerPort: {{ int $i.port }}}
+          # The intake serves /v1/intake and nothing else: the probes only open a connection.
+          readinessProbe:
+            tcpSocket: {port: http}
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 10
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: intake-key, mountPath: /etc/robotelos/intake-key, readOnly: true}
+      volumes:
+        - name: intake-key
+          secret: {secretName: {{ $i.masterKeySecret }}, items: [{key: master-key, path: master-key}], defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: robotelos-intake
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {app: robotelos-intake}
+  ports:
+    - {name: http, port: {{ int $i.port }}, targetPort: http}
+---
+# The one way in: TLS at the ingress controller, the one path, an existing certificate Secret. A request in plain HTTP is
+# redirected by the controller (ingress-nginx does so by default when tls is set), but the grant in it has already travelled
+# in clear. Whether the controller logs the Authorization header is not verified.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: robotelos-intake
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+  {{- with $i.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ required "intake.ingress.className is required with intake.enabled" $i.ingress.className }}
+  tls:
+    - hosts: [{{ required "intake.ingress.host is required with intake.enabled" $i.ingress.host | quote }}]
+      secretName: {{ required "intake.ingress.tlsSecret is required with intake.enabled: an existing TLS Secret" $i.ingress.tlsSecret }}
+  rules:
+    - host: {{ $i.ingress.host | quote }}
+      http:
+        paths:
+          - path: /v1/intake
+            pathType: Exact
+            backend:
+              service:
+                name: robotelos-intake
+                port: {name: http}
+{{- end }}
