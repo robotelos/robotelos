@@ -171,7 +171,7 @@ Never read 0 as success unless you also read the printed summary. A run with a b
 robotelos-eval interpreter|narrator|planner|chooser --url URL --model NAME [--data FILE] [--set dev|held] [--k N] [--out FILE] [--baseline FILE]
 ```
 
-`--url` is the address of an Ollama server. Write a report with `--out` and compare a later run with `--baseline`. Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or an error. Tune on the dev set and judge on the held set.
+`--url` is the address of an Ollama server. Write a report with `--out` and compare a later run with `--baseline`. Flags take two dashes (`--url`), and the tool takes no positional arguments. `-h` or `--help` prints the help and exits 0. Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or an error. Tune on the dev set and judge on the held set.
 
 ## Next steps
 
