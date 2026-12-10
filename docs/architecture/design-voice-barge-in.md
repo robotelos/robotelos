@@ -224,9 +224,18 @@ Committed messages are shared with text clients, so they are never shortened. A 
 
 ### 4.2 Gateway
 
-`spoken` in `voice/bargein.go` gains the event ID. `playoutResult` in `voice/playout.go` gains the synthesized total. `heard_text`
-is the text length times `played_ms / total_ms`, less a safety margin, cut back to a word boundary. A failed marker send is logged and
-does not end the session, except as in 4.1 for a choice answer. (Names from the earlier plan; the exact fields were not re-read.)
+`spoken` in `voice/bargein.go` carries the event ID. `playoutResult` in `voice/playout.go` reports `played` and `total` per message
+(A3). `total` is only the audio synthesized so far, and an interrupt stops the synthesis, so the marker does not use it: A4a
+(`voice/heard.go`) estimates `total_ms` for the whole text at a fixed 15 characters per second (whitespace collapsed, never above the
+server's cap; to be calibrated on real audio). `played_ms` is the measured `played`, at most `total_ms`; it includes the silence that
+pads the last frame. `heard_text` is the longest prefix that ends at a word boundary within the share `(played - 300 ms) / total_ms`
+of the text: the 300 ms are the safety margin for that padding and for the listener's buffer, which the gateway does not see. A
+failed marker send is logged and does not end the session, except as in 4.1 for a choice answer.
+
+A4a sends a marker for a message interrupted while playing, for one dropped from the queue, and for a reply dropped unspoken because
+an interrupt passed the message it answers (all with `interrupted` true; the dropped ones with `played_ms` 0 and empty `heard_text`).
+Markers go out one at a time with a 2 s limit each. The person's next turn waits up to 2 s for the markers of every message cut
+before it, and turns keep their order. Markers for choice questions played in full are A4b.
 
 ### 4.3 Model context
 

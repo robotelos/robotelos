@@ -97,7 +97,7 @@ func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, ki
 		}
 	} else {
 		// The work the person's words can be about: a run that is going on, has a plan, and nobody has asked to stop or to change already.
-		item, err := resolveWork(ctx, tx, conversation, runID, func(w WorkItem) bool { return w.Status == "ACTIVE" && w.Planned })
+		item, err := resolveWork(ctx, tx, conversation, runID, replannable)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 			return ReplanReceipt{}, ErrNothingToChange
