@@ -58,17 +58,24 @@ func restaurantReserve() taskplanner.CapabilityDef {
 func restaurantCancel() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: RestaurantCancel, Version: "1",
-		Description: "For tests only: cancels a table that was reserved, by the reservation id that the reservation returned.",
+		Description: "For tests only: cancels a table that was reserved earlier. Name the booking only by what the person said about it: the restaurant, the day, the time, how many people. Leave out what they did not say; the system finds the booking.",
+		// The booking is named by reference (design-cancel-with-approval.md, 3.3): the engine binds the reservation id from the ledger and
+		// sends {"reservation_id": ...}; the model never writes it. Nothing is required, so a cancel with no reference is not asked back.
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false,
-			"required": []any{"reservation_id"},
 			"properties": map[string]any{
-				"reservation_id": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The id the reservation returned."},
+				"party_size":      map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people the booking is for, if the person said it."},
+				"time":            map[string]any{"type": "string", "format": "local-time", "description": "The time of the booking, HH:MM on the 24-hour clock, if the person said it."},
+				"date":            map[string]any{"type": "string", "format": "date", "description": "The day of the booking, YYYY-MM-DD, if the person named it."},
+				"restaurant_name": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The restaurant, as the person named it, if they did."},
 			},
 		},
 		Outputs: []string{"status", "reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome:    &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
-		Supersedes: []taskplanner.Supersede{{Capability: RestaurantReserve, Field: "reservation_id"}},
+		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		Supersedes: []taskplanner.Supersede{{
+			Capability: RestaurantReserve, Field: "reservation_id",
+			Reference: []string{"date", "party_size", "restaurant_name", "time"},
+		}},
 	}
 }
 

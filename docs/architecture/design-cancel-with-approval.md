@@ -1,6 +1,6 @@
 # Design: offering a cancel to the agent, with the person's yes
 
-> Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Nothing is built. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
+> Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Steps 1 and 2 of section 7 are built (3.6, and 3.3 for the test registry only); steps 3 to 6 are not. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
 
 ## 1. Why
 
@@ -37,11 +37,21 @@ The planner cannot supply the reservation id of an earlier booking: it sees only
 
 Proposal: the engine resolves the booking from the ledger. The cancel step carries a booking reference chosen from the person's words (restaurant, day, time). The engine lists the bookings of the account's conversation lineage that have a `SUCCEEDED` step of the declared superseded capability and no done superseding step, matches the reference, and binds the id itself:
 
-- exactly one match: the id is bound by the engine and the approval is opened for it;
+- exactly one match: the approval is opened (for a capability that needs one); the engine binds the id when the step is written, after the yes;
 - no match: refused with a reason ("I do not know this booking"), no approval is raised;
-- several matches: the person is asked which one, with the facts of each booking and never an id.
+- several matches: as built, refused like no match, with the facts of each booking and never an id, and no approval is raised; asking the person which one is a later step.
 
-This closes the invented id and the id of another account in one place, because only ids the ledger holds for this account can be bound. How the model hands over the reference (a typed input of the capability, as `InputTypes` does for other capabilities) is the first thing the build slice settles. The provider's own check stays on top and is not assumed.
+This closes the invented id and the id of another account in one place, because only ids the ledger holds for this account can be bound. The provider's own check stays on top and is not assumed.
+
+Built (step 2, section 7), for the test registry only (`RegistryWithTest`; the product catalog does not offer the cancel):
+
+- **Declaration.** `Supersede.Reference` lists the reference fields (`taskplanner/plan.go`). `restaurant.cancel` has four optional inputs (`date`, `time`, `party_size`, `restaurant_name`), nothing required and no `reservation_id`; the registry refuses a declaration by reference whose id field is an input the model could write, or whose reference field is not an input of both capabilities (`taskplanner/registry.go`).
+- **Grounding** (`taskplanner/references.go`), after `ApplyDays`, against the request with its answers. A day is the one its label names (`NamedDay`); a number must be shown in the request; a time must be shown by the words; a text needs a quote that is in the request. A field without a label, labelled `default`, or not grounded is dropped and does not filter. Any `reservation_id` the model wrote is dropped. A semantic-v1 proposal has no labels, so every reference field is dropped. The answer schema lets the model label reference fields (with a `day` for the date) without requiring them; the planner prompt (version 13) exempts them from the day rule.
+- **Resolution** (`engine/resolve.go`), scoped by account (both the run's and the operation's) and lineage root. Candidates are the `SUCCEEDED` reserve steps, one per reservation id, less those a `SUCCEEDED` superseding step ended. Only given fields filter; texts are compared trimmed and without case, against the reserve step's input. A matching booking with an open superseding step (`AUTHORIZED`, `DISPATCHING`, `UNKNOWN`, `FAILED`, or `CANCELLED` once sent) stops the run as an unknown outcome, the rule of `supersede.go`.
+- **Placement.** Before an approval is opened the booking is resolved as a read, so a refused reference raises no approval. The id is bound in the transaction that writes the Operation, under the lineage's supersede lock, by resolving again; the sent input is exactly `{"reservation_id": "<id>"}`.
+- **Refusal.** No match or several matches: no Operation is written, and the run stops with `BOOKING_UNKNOWN` or `BOOKING_AMBIGUOUS` and ends `CANCELLED`, so nothing holds back a later booking. For several, the narrator gets the facts of each booking (restaurant, day, time, party size, never the id) under `bookings` (narrator prompt version 15). Once a refusal is reported, the run is not resolved again, so a booking made afterwards is not cancelled by it.
+
+Not covered by this step: the "ask which one" route for several matches (the run stops instead, and the person asks again); whether a real provider normalises restaurant names the same way (unverified); the approval details projection (3.2, step 3).
 
 ### 3.4 After a no
 
@@ -92,10 +102,11 @@ The ui rows are marked "not traced" on purpose; they are not claims.
 ## 5. Gates before the cancel is offered
 
 1. The approval details show the booking, not the id (3.2), with a test.
-2. The cancel resolves the booking from the ledger, refuses an unknown reference and another account's booking, and asks which one when several match (3.3), with a test per case.
+2. The cancel resolves the booking from the ledger and refuses an unknown reference and another account's booking (3.3), with a test per case. As built, several matches are refused with the facts of each booking (`BOOKING_AMBIGUOUS`); the route that asks which one is a later step.
 3. Gap (a) is closed (3.7), with its failing test written first.
 4. A definitive refusal is recorded and does not block (3.8), and robotelos/robotelos#291 is built.
 5. Lineage scoping of ledger, key and lock is built (3.6), so a rollover cannot hide a cancel from the ledger.
+6. Before step 6 (section 7): the booking resolved when the approval is opened is pinned into the approval and bound unchanged after the yes (with step 3, 3.2), so the person says yes to the booking that is cancelled; as built, the bind resolves again after the yes. An empty or fully ungrounded reference (every reference field dropped) must not bind on its own in the product catalog; as built, it matches every booking of the lineage and binds the only one.
 
 ## 6. Tests (when built)
 
@@ -116,7 +127,7 @@ Each is written first and seen red.
 ## 7. Order of work
 
 1. Lineage root on the run, in the ledger query and in the lock (3.6). Built.
-2. Booking reference and ledger resolution (3.3).
+2. Booking reference and ledger resolution (3.3). Built, without the "ask which one" route.
 3. Details projection for a superseding step's approval (3.2).
 4. Refusal marker so a definitive refusal does not block (3.8).
 5. Dispatch re-check under the lineage lock, with the `CANCELLED` attempt 0 path (3.7).
@@ -142,4 +153,4 @@ Taken in the issue 300 session, following the maintainer's recommendations.
 3. The lineage root is written once on the engine run (one migration). As built (3.6): new runs get it from the nearest ancestor with runs; old rows are not backfilled and count as their own conversation, so a conversation that already rolled over keeps its old keys.
 4. A cancel by voice is not part of the first release. It is added after a confirmed yes, with the narrator repeating the booking and asking "Is that right?" before the engine records the approval. That is a narrator change, not an engine change. Text is in the first release.
 
-Still open for the build slices: how the model hands over the booking reference (3.3) and the exact refusal marker (3.8).
+Still open for the build slices: the exact refusal marker (3.8). How the model hands over the booking reference is settled and built (3.3, step 2).

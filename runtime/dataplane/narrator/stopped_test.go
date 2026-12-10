@@ -47,10 +47,12 @@ func TestAStoppedRunNeedsItsOwnFactToBeSaid(t *testing.T) {
 // sentence for the reason that says no more than the reason does.
 func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t *testing.T) {
 	for reason, want := range map[string][]string{
-		StopRefused:    {"refused", "nothing"},
-		StopUncertain:  {"not sure", "not repeat"},
-		StopNotAllowed: {"not allowed"},
-		StopInternal:   {"went wrong"},
+		StopRefused:          {"refused", "nothing"},
+		StopUncertain:        {"not sure", "not repeat"},
+		StopNotAllowed:       {"not allowed"},
+		StopInternal:         {"went wrong"},
+		StopBookingUnknown:   {"no booking", "did not"},
+		StopBookingAmbiguous: {"more than one booking", "did not"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
 		if !ok || text == "" {
