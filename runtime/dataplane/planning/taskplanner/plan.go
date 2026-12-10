@@ -333,7 +333,13 @@ func compact(raw json.RawMessage) json.RawMessage {
 
 // Supersede says that a capability puts an end to what another capability made. Field is the input of the superseding capability that carries
 // the identifier the superseded capability returned in the output of the same name (reservation_id): the cancel names the booking it cancels.
+//
+// Reference, when set, says that the superseding step names the resource by these inputs and not by the identifier (a cancel names the booking
+// by restaurant, day, time and party size): Field is then no input the model can write, and the engine binds it from the ledger, from the one
+// earlier SUCCEEDED step of Capability whose input has the values the step gives for the reference fields (design-cancel-with-approval.md,
+// 3.3). Each name is an input of both capabilities.
 type Supersede struct {
-	Capability string `json:"capability"`
-	Field      string `json:"field"`
+	Capability string   `json:"capability"`
+	Field      string   `json:"field"`
+	Reference  []string `json:"reference,omitempty"`
 }

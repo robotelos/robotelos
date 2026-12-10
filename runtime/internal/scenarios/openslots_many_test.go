@@ -305,9 +305,10 @@ func TestForgettingItWhileAQuestionIsOpenClosesTheQuestion(t *testing.T) {
 	}
 }
 
-// A report that no model can write is given up after a few tries, and the run is paused with the reason: it does not go on for ever, and it
-// does not keep the model busy so that another conversation's request waits (found with a real model: a stop report rejected on every try was
-// tried again every second, 126 times, and the next request never got its planner call).
+// A report that no model can write is given up after a few tries: it does not go on for ever, and it does not keep the model busy so that
+// another conversation's request waits (found with a real model: a stop report rejected on every try was tried again every second, 126 times,
+// and the next request never got its planner call). A report that asks does not pause the run (design-lost-question.md, L1b): the run
+// sleeps on its question, which is marked untold and stays listed, so that the person's next message carries it.
 func TestAReportThatCannotBeWrittenIsGivenUpAndDoesNotStarveOthers(t *testing.T) {
 	const first, second = "Book a table for two at 19:00", "Book a table for two at 19:00 please, tonight"
 	w := plannerWorld(t, GuessedParty, ReserveAnswer)
@@ -325,18 +326,36 @@ func TestAReportThatCannotBeWrittenIsGivenUpAndDoesNotStarveOthers(t *testing.T)
 	if n := w.count(`SELECT attempt FROM robotelos_engine_operations WHERE op_key = 'r/ask/open'`); n < 2 || n > engine.MaxReportAttempts {
 		t.Errorf("the report was tried %d times, want from 2 to %d", n, engine.MaxReportAttempts)
 	}
-	// The engine pauses the run in its next pass after the report failed: wait for it, do not look in the instant between.
-	w.eventually("the run to pause", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == 1
-	})
-	if got := w.str(`SELECT status || ':' || coalesce(pause_reason, '') FROM robotelos_engine_runs`); !strings.HasPrefix(got, "PAUSED:") || !strings.Contains(got, "given up after") {
-		t.Errorf("the run is %q, want it PAUSED with the reason that the report was given up: a report that cannot be made cannot be reported", got)
+	if got := w.str(`SELECT error FROM robotelos_engine_operations WHERE op_key = 'r/ask/open'`); !strings.Contains(got, "given up after") {
+		t.Errorf("the report failed with %q, want it given up", got)
 	}
-	if got := w.str(`SELECT revisable::text FROM robotelos_engine_runs WHERE status = 'PAUSED'`); got != "false" {
-		t.Errorf("a run paused because its report failed is for an operator, not revisable: %s", got)
-	}
+	w.wantUntold()
 
 	other := w.converse()
 	other.say(second, "Done:")
 	w.achieved()
+	// The first run still sleeps on its question: nothing paused it in the meantime, and nothing asked it twice.
+	w.wantUntold()
+}
+
+// wantUntold asserts the state of a question whose report gave up (L1b): the run is RUNNING, the question OPEN and untold, the agent
+// still lists it, and the engine made no second report that asks.
+func (w *world) wantUntold() {
+	w.t.Helper()
+	// Give the engine a few passes after the report failed: a run that is paused in one of them is caught.
+	time.Sleep(300 * time.Millisecond)
+	run := w.str(`SELECT run_id FROM robotelos_engine_operations WHERE op_key = 'r/ask/open'`)
+	if got := w.str(`SELECT status || ':' || coalesce(pause_reason, '') FROM robotelos_engine_runs WHERE run_id = $1`, run); got != "RUNNING:" {
+		w.t.Errorf("the run is %q, want it RUNNING: a question that could not be told is no reason to stop", got)
+	}
+	if got := w.str(`SELECT status || ':' || (untold_since IS NOT NULL)::text FROM robotelos_engine_waits WHERE run_id = $1 AND kind = 'INPUT'`, run); got != "OPEN:true" {
+		w.t.Errorf("the question is %q, want it OPEN and untold", got)
+	}
+	account, conversation := w.str(`SELECT account_id FROM robotelos_engine_runs WHERE run_id = $1`, run), w.str(`SELECT conversation_id FROM robotelos_engine_runs WHERE run_id = $1`, run)
+	if open, err := engine.OpenObligations(w.ctx, w.appDB(), account, conversation); err != nil || len(open) != 1 || open[0].UntoldSince.IsZero() {
+		w.t.Errorf("the agent sees %+v, %v; want the one question, untold", open, err)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1 AND op_key LIKE 'r/ask/%'`, run); n != 1 {
+		w.t.Errorf("%d reports that ask, want 1: the question is not asked again by the engine", n)
+	}
 }

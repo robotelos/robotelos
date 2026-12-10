@@ -61,7 +61,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 		// the gap between the last answer of an earlier round and the telling of the next (openNextRound renews it then).
 		id := taskWaitID(st.ID, step)
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', updated_at = now()
+			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key = $2 AND status = 'OPEN' AND wait_id <> $3`,
 			st.ID, step, id); err != nil {
 			return fmt.Errorf("engine: supersede the open question of %s: %w", step, err)
@@ -127,7 +127,7 @@ func (e *Engine) lapseInputs(ctx context.Context, st *runState) (bool, error) {
 	changed := false
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'EXPIRED', resolution = 'lapsed', updated_at = now()
+			UPDATE robotelos_engine_waits SET status = 'EXPIRED', resolution = 'lapsed', untold_since = NULL, updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND expires_at <= now()`, st.ID)
 		if err != nil {
 			return fmt.Errorf("engine: lapse the questions of %s: %w", st.ID, err)

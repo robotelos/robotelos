@@ -39,6 +39,10 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT r.run_id || '/' || o.op_key || ' is ' || o.state
 			FROM robotelos_engine_runs r JOIN robotelos_engine_operations o USING (run_id)
 			WHERE r.status = 'COMPLETED' AND o.state <> 'SUCCEEDED' AND o.op_key NOT LIKE 'p/%'
+			  -- except a report that asked and gave up: its question was told with a later turn and answered (design-lost-question.md, L1b),
+			  -- so no question of the run is still marked untold
+			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
+			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
 			  -- except a ReAct tool call that was settled without being sent: FAILED at attempt 0 with its refusal stored
 			  AND NOT (o.capability = 'mcp' AND o.state = 'FAILED' AND o.attempt = 0 AND o.result IS NOT NULL AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step

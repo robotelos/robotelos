@@ -123,5 +123,5 @@ if ($StoreDelay) {
 else { $out = 'stress-runs' }
 
 Write-Host "When the gateway has started, in another window from the repository root:"
-Write-Host "  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '$targets' -target judged-local -transport ws -suite smoke -out $out"
+Write-Host "  go run -buildvcs=true ./cmd/robotelos-load --judge --targets '$targets' --target judged-local --transport ws --suite smoke --out $out"
 & $exe

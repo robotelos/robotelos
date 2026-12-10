@@ -68,7 +68,7 @@ func OpenObligations(ctx context.Context, db *sql.DB, account, conversation stri
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT w.wait_id, w.task_key, w.version, w.payload::text, array_to_string(w.responders, ','), w.expires_at, w.status
+		SELECT w.wait_id, w.task_key, w.version, w.payload::text, array_to_string(w.responders, ','), w.expires_at, w.status, w.untold_since, w.untold_trigger
 		  FROM robotelos_engine_waits w
 		  JOIN robotelos_engine_runs r ON r.run_id = w.run_id AND r.status = 'RUNNING'
 		 WHERE w.conversation_id = $1 AND w.kind = 'INPUT' AND w.task_key <> '' AND w.status = 'OPEN' AND w.expires_at > now()
@@ -79,10 +79,14 @@ func OpenObligations(ctx context.Context, db *sql.DB, account, conversation stri
 	defer func() { _ = rows.Close() }()
 	var out []Obligation
 	for rows.Next() {
-		o, err := scanObligation(rows)
+		// Whether the question was told is read from its columns (untold.go), never from its payload.
+		var since sql.NullTime
+		var trigger sql.NullString
+		o, err := scanObligation(rows, &since, &trigger)
 		if err != nil {
 			return nil, err
 		}
+		o.untoldColumns(since, trigger)
 		out = append(out, o)
 	}
 	if err := rows.Err(); err != nil {
@@ -131,10 +135,11 @@ func labelObligations(ctx context.Context, tx *sql.Tx, conversation string, obli
 	return nil
 }
 
-func scanObligation(rows interface{ Scan(...any) error }) (Obligation, error) {
+// scanObligation reads the columns every read of a question selects first; extra takes the columns a caller selects after them.
+func scanObligation(rows interface{ Scan(...any) error }, extra ...any) (Obligation, error) {
 	var o Obligation
 	var payload, responders, status string
-	if err := rows.Scan(&o.ID, &o.Task, &o.Version, &payload, &responders, &o.ExpiresAt, &status); err != nil {
+	if err := rows.Scan(append([]any{&o.ID, &o.Task, &o.Version, &payload, &responders, &o.ExpiresAt, &status}, extra...)...); err != nil {
 		return Obligation{}, fmt.Errorf("engine: scan an obligation: %w", err)
 	}
 	o.Kind = ObligationInformation
@@ -478,8 +483,8 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 	lost := "" // why the question could not be resolved any more
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'ANSWERED', updated_at = now()
-			 WHERE wait_id = $1 AND status = 'OPEN' AND version = $2`, o.ID, o.Version)
+			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'ANSWERED', untold_since = NULL, updated_at = now()
+			 WHERE wait_id = $1 AND status = 'OPEN' AND version = $2`, o.ID, o.Version) // an answered question needs no telling (untold.go)
 		if err != nil {
 			return fmt.Errorf("engine: resolve the obligation %s: %w", o.ID, err)
 		}

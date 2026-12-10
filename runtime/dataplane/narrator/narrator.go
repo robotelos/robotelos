@@ -68,6 +68,10 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
+	// several do (data "bookings": the facts of each, never an id).
+	StopBookingUnknown   = "BOOKING_UNKNOWN"
+	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
@@ -237,6 +241,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopBookingUnknown:
+		return "I did not do it: I found no booking that matches what you named." + done, true
+	case StopBookingAmbiguous:
+		return "I did not do it: more than one booking matches what you named." + done, true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }

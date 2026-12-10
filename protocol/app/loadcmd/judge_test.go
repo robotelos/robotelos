@@ -157,7 +157,7 @@ func (s *judgeStack) baseline(t *testing.T, suite, caseName string, load loadtes
 
 func (s *judgeStack) run(ctx context.Context, c *fakeClock, out string, args ...string) (int, string) {
 	var stdout, stderr bytes.Buffer
-	args = append(args, "-judge", "-target", "lab", "-transport", "ws", "-out", out, "-stress-dir", s.stress)
+	args = append(args, "--judge", "--target", "lab", "--transport", "ws", "--out", out, "--stress-dir", s.stress)
 	code := runWith(ctx, c.clock(), args, &stdout, &stderr)
 	return code, stderr.String()
 }
@@ -165,7 +165,7 @@ func (s *judgeStack) run(ctx context.Context, c *fakeClock, out string, args ...
 func TestJudgeSaysWhatItNeeds(t *testing.T) {
 	s := newJudgeStack(t)
 	l := startServer(t, "judge-test-token")
-	all := []string{"-judge", "-transport", "ws", "-url", l.WebSocketURL, "-out", t.TempDir(), "-grafana-url", s.url, "-environment", "lab", "-stress-dir", s.stress}
+	all := []string{"--judge", "--transport", "ws", "--url", l.WebSocketURL, "--out", t.TempDir(), "--grafana-url", s.url, "--environment", "lab", "--stress-dir", s.stress}
 	without := func(flag string) []string {
 		var out []string
 		for i := 0; i < len(all); i++ {
@@ -177,16 +177,16 @@ func TestJudgeSaysWhatItNeeds(t *testing.T) {
 		}
 		return out
 	}
-	for _, flag := range []string{"-url", "-out", "-grafana-url", "-environment"} {
-		if code, text := runTool(append(without(flag), smallRun...)...); code != 2 || !strings.Contains(text, "-judge needs "+flag) {
+	for _, flag := range []string{"--url", "--out", "--grafana-url", "--environment"} {
+		if code, text := runTool(append(without(flag), smallRun...)...); code != 2 || !strings.Contains(text, "--judge needs "+flag) {
 			t.Errorf("without %s: exit %d: %s", flag, code, text)
 		}
 	}
-	if code, text := runTool(append(without("-stress-dir"), smallRun...)...); code != 2 || !strings.Contains(text, "queries.json") {
+	if code, text := runTool(append(without("--stress-dir"), smallRun...)...); code != 2 || !strings.Contains(text, "queries.json") {
 		t.Errorf("no queries: exit %d: %s", code, text)
 	}
-	if code, text := runTool(with("-stress-dir", s.stress)...); code != 2 || !strings.Contains(text, "-judge") {
-		t.Errorf("-stress-dir alone: exit %d: %s", code, text)
+	if code, text := runTool(with("--stress-dir", s.stress)...); code != 2 || !strings.Contains(text, "robotelos-load: --stress-dir belongs to --judge") {
+		t.Errorf("--stress-dir alone: exit %d: %s", code, text)
 	}
 }
 
@@ -227,7 +227,7 @@ func TestAJudgedSuiteComparesEachCaseWithItsBaselineAndKeepsThemApart(t *testing
 	s.baseline(t, "smoke", "idle-connections-3", smokeIdleLoad, 5)
 	c := &fakeClock{t: epoch}
 	out := t.TempDir()
-	code, text := s.run(context.Background(), c, out, "-suite", "smoke", "-runs", "3")
+	code, text := s.run(context.Background(), c, out, "--suite", "smoke", "--runs", "3")
 	verdicts := map[string]loadtest.Verdict{}
 	var windows []loadtest.Window
 	for _, r := range records(t, out) {
@@ -277,7 +277,7 @@ func TestACancelWhileWaitingLeavesNoCaseJudged(t *testing.T) {
 		}
 	}}
 	out := t.TempDir()
-	code, text := s.run(ctx, c, out, "-suite", "smoke", "-runs", "3")
+	code, text := s.run(ctx, c, out, "--suite", "smoke", "--runs", "3")
 	rs := records(t, out)
 	if code != 5 || len(rs) != 2 {
 		t.Fatalf("exit %d, %d records: %s", code, len(rs), text)

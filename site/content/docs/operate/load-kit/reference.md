@@ -5,7 +5,9 @@ description: "Every robotelos-load flag with its default, the environment variab
 weight: 7
 ---
 
-This page lists exact facts. For how to use them, see the other pages of the [Load Kit](/docs/operate/load-kit/). The flags are the output of `robotelos-load -h`. That command exits with 2.
+This page lists exact facts. For how to use them, see the other pages of the [Load Kit](/docs/operate/load-kit/). The flags are the output of `robotelos-load --help` (or `-h`), which prints to stdout and exits with 0.
+
+Every flag takes two dashes: `--scenario`, not `-scenario`. A long flag given with one dash is refused with exit 2 and a message that names the two-dash form. A run takes no positional argument: a stray one is refused with exit 2. Only `--accept-baseline` takes arguments, the directories of the runs, after all its flags. A usage mistake prints `robotelos-load: <reason>` and a hint to run `robotelos-load --help`.
 
 ## Flags
 
@@ -13,74 +15,74 @@ This page lists exact facts. For how to use them, see the other pages of the [Lo
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-scenario` | `fanout` | `fanout`, `many`, `idle` or `reconnect`. |
-| `-followers` | `10` | Connections that follow a conversation. For `idle`, the idle connections. For `many`, per conversation. |
-| `-conversations` | `10` | Conversations at once (`many`). |
-| `-hold` | `5s` | How long the connections idle before the probe (`idle`). |
-| `-before` | `20` | Events every follower has before the storm (`reconnect`). |
-| `-during` | `20` | Events sent while all followers are gone (`reconnect`). |
-| `-events` | `200` | Events in the measured phase. |
-| `-warmup` | `20` | Events before it, sent and checked but not measured. |
-| `-interval` | `10ms` | Time between two sends. |
-| `-drain` | `5s` | How long to wait for the last event at every follower. |
-| `-seed` | `1` | Seed recorded in the result. |
-| `-transport` | `pipe` | `pipe` (in process), `ws`, `grpc` or `sse`. |
+| `--scenario` | `fanout` | `fanout`, `many`, `idle` or `reconnect`. |
+| `--followers` | `10` | Connections that follow a conversation. For `idle`, the idle connections. For `many`, per conversation. |
+| `--conversations` | `10` | Conversations at once (`many`). |
+| `--hold` | `5s` | How long the connections idle before the probe (`idle`). |
+| `--before` | `20` | Events every follower has before the storm (`reconnect`). |
+| `--during` | `20` | Events sent while all followers are gone (`reconnect`). |
+| `--events` | `200` | Events in the measured phase. |
+| `--warmup` | `20` | Events before it, sent and checked but not measured. |
+| `--interval` | `10ms` | Time between two sends. |
+| `--drain` | `5s` | How long to wait for the last event at every follower. |
+| `--seed` | `1` | Seed recorded in the result. |
+| `--transport` | `pipe` | `pipe` (in process), `ws`, `grpc` or `sse`. |
 
 ### Target and server
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-url` | empty | Server to dial: a `ws` or `sse` URL, or a gRPC `host:port`. Empty starts a server in this process. The token is read from `ROBOTELOS_LOAD_TOKEN`. |
-| `-target` | empty | Name of a target of the target file. Flags override what it says. |
-| `-targets` | `ROBOTELOS_STRESS_TARGETS`, else `~/.robotelos/stress-targets.yaml` | The target file. Needs `-target`. |
-| `-environment` | empty | The environment the target is expected to be, for the record and the baseline. |
-| `-agent` | `mock` | The agent the conversations of a single run are created with. Another agent than `mock` needs `-url`, or `-targets` with `-target`. Refused with `-suite`. |
-| `-metrics-url` | empty | Prometheus endpoint of the server at `-url`. The change over the run goes into the result. |
-| `-pprof-url` | empty | Diagnostics listener of the server at `-url`. Its profiles go to `-pprof-dir`. |
-| `-pprof-dir` | empty | Directory for the profiles of the server at `-pprof-url`. |
-| `-pprof-seconds` | `10` | Length of the server CPU profile. Set it to about the measured phase. At least 1. |
-| `-grafana-url` | empty | Grafana to annotate with the start and end of the run. Off when empty. The token is read from `ROBOTELOS_GRAFANA_TOKEN`. |
+| `--url` | empty | Server to dial: a `ws` or `sse` URL, or a gRPC `host:port`. Empty starts a server in this process. The token is read from `ROBOTELOS_LOAD_TOKEN`. |
+| `--target` | empty | Name of a target of the target file. Flags override what it says. |
+| `--targets` | `ROBOTELOS_STRESS_TARGETS`, else `~/.robotelos/stress-targets.yaml` | The target file. Needs `--target`. |
+| `--environment` | empty | The environment the target is expected to be, for the record and the baseline. |
+| `--agent` | `mock` | The agent the conversations of a single run are created with. Another agent than `mock` needs `--url`, or `--targets` with `--target`. Refused with `--suite`. |
+| `--metrics-url` | empty | Prometheus endpoint of the server at `--url`. The change over the run goes into the result. |
+| `--pprof-url` | empty | Diagnostics listener of the server at `--url`. Its profiles go to `--pprof-dir`. |
+| `--pprof-dir` | empty | Directory for the profiles of the server at `--pprof-url`. |
+| `--pprof-seconds` | `10` | Length of the server CPU profile. Set it to about the measured phase. At least 1. |
+| `--grafana-url` | empty | Grafana to annotate with the start and end of the run. Off when empty. The token is read from `ROBOTELOS_GRAFANA_TOKEN`. |
 
 ### Output and objectives
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-out` | empty | Directory for run records and, for a suite, its results. The exit code is then that of the record. |
-| `-bench` | empty | Append the result as a Go benchmark line to this file, for `benchstat`. |
-| `-slo-p99` | `0` | Fail the run when p99 latency exceeds this. 0 means none. |
-| `-cpuprofile` | empty | Write a CPU profile of the run to this file. |
-| `-mutexprofile` | empty | Write a mutex contention profile of the run to this file. |
-| `-memprofile` | empty | Write a heap profile at the end of the run to this file. |
+| `--out` | empty | Directory for run records and, for a suite, its results. The exit code is then that of the record. |
+| `--bench` | empty | Append the result as a Go benchmark line to this file, for `benchstat`. |
+| `--slo-p99` | `0` | Fail the run when p99 latency exceeds this. 0 means none. |
+| `--cpuprofile` | empty | Write a CPU profile of the run to this file. |
+| `--mutexprofile` | empty | Write a mutex contention profile of the run to this file. |
+| `--memprofile` | empty | Write a heap profile at the end of the run to this file. |
 
 ### Suites, judging and baselines
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-suite` | empty | `baseline` or `smoke`. Runs a fixed list of cases and writes its results to `-out`. |
-| `-runs` | `6` | Runs of each case of a suite. Only with `-suite`. Six is the least `benchstat` can give an interval for. |
-| `-judge` | `false` | Judge the run, or each case, by the queries of `-stress-dir` against its baseline. Needs `-url`, `-out`, a Grafana and an environment. |
-| `-stress-dir` | `stress` | Directory with `queries.json` and `baselines/<env>/<suite>[/<agent>]/<case>.json` (the `<agent>` directory only for an agent other than `mock`). Only with `-judge` or `-accept-baseline`. |
-| `-accept-baseline` | `false` | Accept the baselines of the stored runs below the directories after the flags. Takes no other flag but `-stress-dir`. Asks no server. |
+| `--suite` | empty | `baseline` or `smoke`. Runs a fixed list of cases and writes its results to `--out`. |
+| `--runs` | `6` | Runs of each case of a suite. Only with `--suite`. Six is the least `benchstat` can give an interval for. |
+| `--judge` | `false` | Judge the run, or each case, by the queries of `--stress-dir` against its baseline. Needs `--url`, `--out`, a Grafana and an environment. |
+| `--stress-dir` | `stress` | Directory with `queries.json` and `baselines/<env>/<suite>[/<agent>]/<case>.json` (the `<agent>` directory only for an agent other than `mock`). Only with `--judge` or `--accept-baseline`. |
+| `--accept-baseline` | `false` | Accept the baselines of the stored runs below the directories after the flags. Takes no other flag but `--stress-dir`. Asks no server. |
 
 Refusals, all exit 2:
 
-- `-runs` without `-suite`.
-- `-agent` with `-suite`, an `-agent` that is not a usable name, or an agent other than `mock` without `-url` or `-targets` with `-target`.
-- `-out` with an empty value.
-- `-stress-dir` without `-judge` or `-accept-baseline`.
-- `-suite` without `-out`, with `-runs` below 1, or with a flag the suite fixes: `-scenario`, `-followers`, `-conversations`, `-hold`, `-before`, `-during`, `-events`, `-warmup`, `-interval`, `-bench`, `-slo-p99`, `-cpuprofile`, `-mutexprofile`, `-memprofile`, `-pprof-url`, `-pprof-dir`, `-pprof-seconds`.
-- `-metrics-url` or `-pprof-url` without `-url`. `-pprof-url` without `-pprof-dir`.
-- An unknown scenario, suite or transport, or `-url` with `-transport pipe`.
+- `--runs` without `--suite`.
+- `--agent` with `--suite`, an `--agent` that is not a usable name, or an agent other than `mock` without `--url` or `--targets` with `--target`.
+- `--out` with an empty value.
+- `--stress-dir` without `--judge` or `--accept-baseline`.
+- `--suite` without `--out`, with `--runs` below 1, or with a flag the suite fixes: `--scenario`, `--followers`, `--conversations`, `--hold`, `--before`, `--during`, `--events`, `--warmup`, `--interval`, `--bench`, `--slo-p99`, `--cpuprofile`, `--mutexprofile`, `--memprofile`, `--pprof-url`, `--pprof-dir`, `--pprof-seconds`.
+- `--metrics-url` or `--pprof-url` without `--url`. `--pprof-url` without `--pprof-dir`.
+- An unknown scenario, suite or transport, or `--url` with `--transport pipe`.
 - A token in plain text to a host that is not loopback.
-- A token of fewer than 8 bytes with `-out`.
-- `-judge` without `-url`, `-out`, a Grafana or an environment, or without a readable `queries.json`.
+- A token of fewer than 8 bytes with `--out`.
+- `--judge` without `--url`, `--out`, a Grafana or an environment, or without a readable `queries.json`.
 
 ## Environment variables
 
 | Variable | Used for |
 |---|---|
-| `ROBOTELOS_LOAD_TOKEN` | The bearer token of the server at `-url`, when the target names no other source. |
-| `ROBOTELOS_GRAFANA_TOKEN` | The service account token of the Grafana at `-grafana-url`, when the target names no other source. The local judged stack needs none. |
+| `ROBOTELOS_LOAD_TOKEN` | The bearer token of the server at `--url`, when the target names no other source. |
+| `ROBOTELOS_GRAFANA_TOKEN` | The service account token of the Grafana at `--grafana-url`, when the target names no other source. The local judged stack needs none. |
 | `ROBOTELOS_STRESS_TARGETS` | The path of the target file. |
 
 The script `scripts/judged-stack.ps1` also reads `ROBOTELOS_POSTGRES_PORT`, `ROBOTELOS_GRAFANA_PORT`, `ROBOTELOS_OTLP_GRPC_PORT`, `ROBOTELOS_OTLP_HTTP_PORT`, `ROBOTELOS_JUDGED_HTTP_PORT` and `ROBOTELOS_JUDGED_GRPC_PORT`. Its parameters are `-Stop`, `-Project` (default `robotelos-judged`), `-Dir` (default `<temp>/robotelos-judged`) and `-StoreDelay`.
@@ -134,7 +136,7 @@ For each token, give `token-env` or `token-file`, not both.
 | `cleanup` | `done`, `leftovers`, `data_left_on_disposable`. |
 | `seed`, `params` | The seed and the parameters of the scenario. |
 | `load` | `scenario`, `params`, `warmup`, `runs`, `transport`, `agent`. A baseline is of one load. `agent` is always written; a record or baseline without it, written before it existed, is of `mock`. |
-| `objectives` | `applied`: the objectives of `-slo-p99`, each with `metric`, `op`, `quantile` and `max_ns`. |
+| `objectives` | `applied`: the objectives of `--slo-p99`, each with `metric`, `op`, `quantile` and `max_ns`. |
 | `metrics` | One entry for the latency of the run: `name`, `op`, `unit`, `count`, `p50` to `p999`, `max`, `rate_per_s`, `outcomes` (`lost`, `duplicates`, `reordered`, `errors`) and `failures`. |
 | `queries` | The query results of a judged run. See below. |
 | `repetitions` | The further runs of a case made to confirm a slow timing. Each has a `window`, `metrics`, `generator`, `cancelled` and `error`. |

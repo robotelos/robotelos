@@ -57,3 +57,24 @@ func TestThePlannerPromptHasOneMarkedPlaceForTheCatalog(t *testing.T) {
 		}
 	}
 }
+
+// A cancel names the booking by what the person said (design-cancel-with-approval.md, 3.3): the planner is told that such a field is filled
+// only when the person named it, and that it never writes an id.
+func TestThePlannerPromptExemptsReferenceFieldsFromTheDayRule(t *testing.T) {
+	p := Planner()
+	for _, words := range []string{"names a booking made earlier", "never write an id"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the planner prompt does not say %q", words)
+		}
+	}
+}
+
+// A cancel that names no booking, or several, is told in the narrator's words, with the facts of the bookings and never an id.
+func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"BOOKING_UNKNOWN", "BOOKING_AMBIGUOUS", `"bookings"`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not explain %s", words)
+		}
+	}
+}
