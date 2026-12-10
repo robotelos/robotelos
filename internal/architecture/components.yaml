@@ -47,7 +47,7 @@ components:
     paths: [faultkit]
   - name: protocol
     paths: [protocol]
-    mayImport: [faultkit]
+    mayImport: [clikit, faultkit]
   - name: load-main
     paths: [cmd/robotelos-load]
     mayImport: [protocol]
