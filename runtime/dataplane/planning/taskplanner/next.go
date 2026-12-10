@@ -46,6 +46,9 @@ type Decision struct {
 	// written later, in the person's language.
 	Asks      []Ask
 	FromSlots bool
+	// Dropped lists, for NextFactRevision, every DROPPED_OUTCOME issue that one of the answers so far raised, whatever the decision is:
+	// a revision that ends without a plan after an outcome was left out stops the run (the engine), it does not leave it going.
+	Dropped []Issue
 }
 
 // NextPlanning decides from the answers of the planning calls so far, oldest first. It is a
@@ -117,7 +120,13 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 	if len(answers) == 0 {
 		return Decision{Kind: DecideStop, Reason: "no answer of the planner to decide on"}
 	}
-	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return decide(answers, reviseJudge(cat, w, old, kept, stale, false))
+}
+
+// reviseJudge judges one answer of a revision. With demand, the revision must keep every outcome the goal still promises
+// (DroppedOutcomes): only a revision caused by a changed fact sets it, never one the person asked for.
+func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand bool) func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
 		a, err := DecodeAnswer(raw)
 		if err != nil {
 			return nil, Decision{}, err
@@ -160,6 +169,11 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 			}
 			return ve.Issues, Decision{}, nil
 		}
+		if demand {
+			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
+				return issues, Decision{}, nil
+			}
+		}
 		fresh := rev.Proposal
 		fresh.Steps = nil
 		for _, s := range rev.Proposal.Steps {
@@ -175,7 +189,7 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 			return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true}, nil
 		}
 		return nil, Decision{Kind: DecidePlan, Proposal: rev.Proposal, Revision: rev}, nil
-	})
+	}
 }
 
 // judge decodes one answer and checks it. It returns the issues to give back, or the
