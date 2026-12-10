@@ -210,7 +210,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
-	if out.Cancel || out.Suspend || out.Resume {
+	// A stop, a wait or a go-on is told by the engine, also when it is asked which work it is about: such a turn carries no question.
+	wish := out.Cancel || out.Suspend || out.Resume
+	if wish {
 		act := interaction.ActCancelWork
 		switch {
 		case out.Cancel:
@@ -406,19 +408,43 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
-	if len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume {
+	asking := len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
+	if asking {
 		facts = append(facts, stillAsking(obligations)...)
 	}
+	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
+	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
+	// engine speaks after those, and the question is part of what it says or goes with the work.
+	untold := untoldObligations(obligations, last.EventID)
+	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
+	if carry && !asking {
+		facts = append(facts, stillAsking(untold)...)
+	}
 	a.interpreted(ctx, turnOutcome(out))
-	if out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) {
+	quiet := out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work)
+	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}
 
 	// 5. The reply is written by the narrator and checked against the facts. If the model
 	// is unavailable the turn fails; nothing is invented.
 	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	if err != nil && carry && ctx.Err() == nil {
+		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
+		// for the next turn. A turn that would have been silent without it stays silent.
+		carry = false
+		if quiet {
+			return protocol.AgentTurn{Silent: true}, nil
+		}
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior)})
+	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
+	}
+	// The reply asks the question: it is marked told, as close to the post as this turn comes (the server commits the reply after
+	// Reply returns). If that commit is lost, the same message is processed again and its reply asks again (Obligation.Untold).
+	if carry && asserts(msg, narrator.AssertNeedsInput, stillAskingID) {
+		a.markTold(ctx, account, untold, last.EventID)
 	}
 	return say(msg.Text), nil
 }

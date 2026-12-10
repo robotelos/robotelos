@@ -423,6 +423,11 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
 			}
+			if isAskReport(o.Key) {
+				// A question that could not be told is no reason to stop: the run sleeps on it, it is marked untold, and the person's next
+				// message carries it (untold.go); unanswered, it lapses as any question does.
+				continue
+			}
 			if strings.HasPrefix(o.Key, "r/") {
 				// A report that could not be made cannot be reported: the run stops, and the log says why.
 				return false, e.pause(ctx, st, "report_failed", fmt.Sprintf("operation %s failed: %s", o.Key, o.Error))
@@ -531,6 +536,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	switch {
 	case len(d.Awaits) > 0:
+		if handled, done, err := e.checkBookingBeforeApproval(ctx, st, d.Awaits[0].NodeKey); handled {
+			return done, err
+		}
 		return true, e.openApproval(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
@@ -549,7 +557,18 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		if def, ok := e.byReference(in.Capability); ok {
+			// A step that names a booking by reference: the engine binds the id (resolve.go).
+			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
+				return done, err
+			}
+			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def)
+			if handled, done, rerr := e.bookingRefusal(ctx, st, key, err); handled {
+				return done, rerr
+			}
+		} else {
+			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
 			return e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
@@ -898,6 +917,11 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.O
 		} else if n == 0 {
 			return errStale
 		}
+		// A report that asks and gives up leaves its questions untold, in this commit: the run sleeps on them, and the person's next
+		// message carries them (untold.go).
+		if state == steps.StateFailed && isAskReport(o.Key) {
+			return markUntold(ctx, tx, st.ID, o.Key)
+		}
 		return nil
 	})
 	if err == nil && (state == steps.StateFailed || state == steps.StateUnknown || state == steps.StateCancelled) {
@@ -1086,6 +1110,18 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 			DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, recorded_at = now()`,
 			st.Account, st.GoalID, name, string(v), st.ID+"/"+o.Key); err != nil {
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
+		}
+	}
+	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
+	if isAskReport(o.Key) && o.Capability == ReportCapability {
+		mark := markAskTold
+		if state == steps.StateFailed {
+			mark = markUntold
+		}
+		if state != steps.StateUnknown {
+			if err := mark(ctx, tx, st.ID, o.Key); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx,

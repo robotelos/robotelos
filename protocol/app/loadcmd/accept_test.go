@@ -126,15 +126,15 @@ func TestSixJudgedRunsBecomeABaselineThatTheNextRunPasses(t *testing.T) {
 		if code != 3 {
 			t.Fatalf("before a baseline: exit %d, %v", code, r.Reasons)
 		}
-		storeRecord(t, runs, r) // below one directory, as -out leaves them
+		storeRecord(t, runs, r) // below one directory, as --out leaves them
 	}
 	// A test binary records no commit, as a plain `go run` does.
-	code, text := runTool("-accept-baseline", "-stress-dir", s.stress, runs)
+	code, text := runTool("--accept-baseline", "--stress-dir", s.stress, runs)
 	if code != 1 || !strings.Contains(text, "records no commit") || len(baselineFiles(t, s.stress)) != 0 {
 		t.Errorf("records without a commit: exit %d, %v: %s", code, baselineFiles(t, s.stress), text)
 	}
 	setCommit(t, runs, "e84bd5ac")
-	code, text = runTool("-accept-baseline", "-stress-dir", s.stress, runs)
+	code, text = runTool("--accept-baseline", "--stress-dir", s.stress, runs)
 	want := []string{"baselines/lab/fanout/fanout.json"}
 	if code != 0 || !slices.Equal(baselineFiles(t, s.stress), want) || !strings.Contains(text, "fanout.json") {
 		t.Fatalf("exit %d, %v: %s", code, baselineFiles(t, s.stress), text)
@@ -148,7 +148,7 @@ func TestSixJudgedRunsBecomeABaselineThatTheNextRunPasses(t *testing.T) {
 	if code != 0 || r.Verdict != loadtest.VerdictPass {
 		t.Fatalf("with the baseline: exit %d, %s %v", code, r.Verdict, r.Reasons)
 	}
-	r, code = s.judgedRun(t, with("-events", "21")...)
+	r, code = s.judgedRun(t, with("--events", "21")...)
 	if code != 3 || r.Verdict != loadtest.VerdictIncomplete || !strings.Contains(strings.Join(r.Reasons, "\n"), "load") {
 		t.Fatalf("another load: exit %d, %s %v", code, r.Verdict, r.Reasons)
 	}
@@ -180,7 +180,7 @@ func TestARefusalWritesNoBaselineAtAll(t *testing.T) {
 		"no records":        {[]string{t.TempDir()}, "no run.json"},
 		"given twice":       {[]string{good, good}, "run id"},
 	} {
-		code, text := runTool(append([]string{"-accept-baseline", "-stress-dir", s.stress}, c.dirs...)...)
+		code, text := runTool(append([]string{"--accept-baseline", "--stress-dir", s.stress}, c.dirs...)...)
 		if code != 1 || !strings.Contains(text, c.want) {
 			t.Errorf("%s: exit %d: %s", name, code, text)
 		}
@@ -188,28 +188,34 @@ func TestARefusalWritesNoBaselineAtAll(t *testing.T) {
 			t.Errorf("%s: wrote %v", name, files)
 		}
 	}
-	if code, text := runTool("-accept-baseline", "-stress-dir", s.stress, good); code != 0 || len(baselineFiles(t, s.stress)) != 1 {
+	if code, text := runTool("--accept-baseline", "--stress-dir", s.stress, good); code != 0 || len(baselineFiles(t, s.stress)) != 1 {
 		t.Errorf("the good group alone: exit %d: %s", code, text)
 	}
-	if code, text := runTool("-accept-baseline", "-stress-dir", t.TempDir(), good); code != 1 || !strings.Contains(text, "queries.json") {
+	if code, text := runTool("--accept-baseline", "--stress-dir", t.TempDir(), good); code != 1 || !strings.Contains(text, "queries.json") {
 		t.Errorf("no queries: exit %d: %s", code, text)
 	}
 }
 
 func TestAcceptingRefusesRunFlags(t *testing.T) {
 	dir := t.TempDir()
-	for _, args := range [][]string{
-		{"-accept-baseline"},
-		{"-accept-baseline", "-judge", dir},
-		{"-accept-baseline", "-url", "ws://127.0.0.1:1", dir},
-		{"-accept-baseline", "-suite", "smoke", dir},
-		{"-accept-baseline", "-followers", "3", dir},
-		{"-accept-baseline", "-out", dir, dir},
-		{"-accept-baseline", "-target", "lab", dir},
-		{"-accept-baseline", dir, "-stress-dir", dir}, // a flag after a directory is not read as one
+	const runFlags = "robotelos-load: --accept-baseline reads stored runs; these flags belong to a run: "
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--accept-baseline"}, "robotelos-load: --accept-baseline needs the directories of the runs after the flags"},
+		{[]string{"--accept-baseline", "--judge", dir}, runFlags + "--judge\n"},
+		{[]string{"--accept-baseline", "--url", "ws://127.0.0.1:1", dir}, runFlags + "--url\n"},
+		{[]string{"--accept-baseline", "--suite", "smoke", dir}, runFlags + "--suite\n"},
+		{[]string{"--accept-baseline", "--followers", "3", dir}, runFlags + "--followers\n"},
+		{[]string{"--accept-baseline", "--out", dir, dir}, runFlags + "--out\n"},
+		{[]string{"--accept-baseline", "--target", "lab", "--judge", dir}, runFlags + "--judge --target\n"},
+		// a flag after a directory is not read as one
+		{[]string{"--accept-baseline", dir, "--stress-dir", dir}, "robotelos-load: --accept-baseline: give every flag before the first directory"},
+		{[]string{"--accept-baseline", dir, "--judge"}, "robotelos-load: --accept-baseline: give every flag before the first directory"},
 	} {
-		if code, text := runTool(args...); code != 2 || !strings.Contains(text, "-accept-baseline") {
-			t.Errorf("%v: exit %d: %s", args, code, text)
+		if code, text := runTool(c.args...); code != 2 || !strings.Contains(text, c.want) || !strings.Contains(text, "Run 'robotelos-load --help' for usage.") {
+			t.Errorf("%v: exit %d, want 2 and %q: %s", c.args, code, c.want, text)
 		}
 	}
 }
