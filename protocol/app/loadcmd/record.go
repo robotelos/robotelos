@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package loadcmd
 
 // The run record of robotelos-load (docs/architecture/stress-test-plan.md, 8.2): one for a single
 // run, one for each case of a suite.
