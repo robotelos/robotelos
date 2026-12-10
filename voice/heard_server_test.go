@@ -42,7 +42,7 @@ func TestTheServerTakesTheMarkerBeforeTheTurn(t *testing.T) {
 	env := protocoltest.Start(t)
 	late := &lateMarks{delay: 300 * time.Millisecond}
 	t.Cleanup(late.wg.Wait)
-	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, func(c transport.Conn) transport.Conn {
+	conv, err := dialAs(t, env, aliceCall, func(c transport.Conn) transport.Conn {
 		late.Conn = c
 		return late
 	}).Start(env.Context(), "mock", "Call")
@@ -126,7 +126,7 @@ func TestTheServerTakesTheMarkerOfAFullyPlayedQuestionBeforeTheAnswer(t *testing
 	env := protocoltest.Start(t)
 	late := &lateMarks{delay: 300 * time.Millisecond}
 	t.Cleanup(late.wg.Wait)
-	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, func(c transport.Conn) transport.Conn {
+	conv, err := dialAs(t, env, aliceCall, func(c transport.Conn) transport.Conn {
 		late.Conn = c
 		return late
 	}).Start(env.Context(), "mock", "Call")
