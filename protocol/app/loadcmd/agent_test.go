@@ -37,11 +37,11 @@ func agentServer(t *testing.T, token string) *serve.Listener {
 	return l
 }
 
-// A run without -agent is of the mock, and its run.json says so (Acceptance 4, 5).
+// A run without --agent is of the mock, and its run.json says so (Acceptance 4, 5).
 func TestARunWithoutTheAgentFlagNamesTheMock(t *testing.T) {
-	for _, args := range [][]string{with(), with("-agent", "mock")} {
+	for _, args := range [][]string{with(), with("--agent", "mock")} {
 		dir := t.TempDir()
-		code, text := runTool(append(args, "-out", dir)...)
+		code, text := runTool(append(args, "--out", dir)...)
 		r := oneRecord(t, dir)
 		if !passOrIncomplete(code) || r.Load == nil || r.Load.Agent != "mock" {
 			t.Fatalf("%v: exit %d, load %+v: %s", args, code, r.Load, text)
@@ -54,12 +54,12 @@ func TestARunWithoutTheAgentFlagNamesTheMock(t *testing.T) {
 	}
 }
 
-// -agent chooses the agent the conversations are created with (Acceptance 5).
+// --agent chooses the agent the conversations are created with (Acceptance 5).
 func TestTheAgentFlagChoosesTheAgentOfARun(t *testing.T) {
 	l := agentServer(t, "agent-token-1")
 	t.Setenv(tokenEnv, "agent-token-1")
 	dir := t.TempDir()
-	code, text := runTool(with("-transport", "ws", "-url", l.WebSocketURL, "-agent", "concierge", "-out", dir)...)
+	code, text := runTool(with("--transport", "ws", "--url", l.WebSocketURL, "--agent", "concierge", "--out", dir)...)
 	r := oneRecord(t, dir)
 	if !passOrIncomplete(code) || r.Error != "" || r.Load == nil || r.Load.Agent != "concierge" {
 		t.Fatalf("exit %d, error %q, load %+v: %s", code, r.Error, r.Load, text)
@@ -74,12 +74,12 @@ func TestTheAgentFlagIsCheckedAtStartup(t *testing.T) {
 		args []string
 		want string
 	}{
-		"not a path segment":  {with("-agent", "x.json"), "-agent"},
-		"empty":               {with("-agent", ""), "-agent"},
-		"no target":           {with("-agent", "concierge"), "agent concierge needs a target: use -url, or -targets with -target"},
-		"no target with -out": {with("-agent", "concierge", "-out", t.TempDir()), "agent concierge needs a target: use -url, or -targets with -target"},
-		"with a suite":        {[]string{"-suite", "smoke", "-out", t.TempDir(), "-agent", "concierge"}, "a suite takes the agent of its cases"},
-		"mock with a suite":   {[]string{"-suite", "smoke", "-out", t.TempDir(), "-agent", "mock"}, "a suite takes the agent of its cases"},
+		"not a path segment":   {with("--agent", "x.json"), `robotelos-load: --agent "x.json" is not a usable agent name`},
+		"empty":                {with("--agent", ""), `robotelos-load: --agent "" is not a usable agent name`},
+		"no target":            {with("--agent", "concierge"), "agent concierge needs a target: use --url, or --targets with --target"},
+		"no target with --out": {with("--agent", "concierge", "--out", t.TempDir()), "agent concierge needs a target: use --url, or --targets with --target"},
+		"with a suite":         {[]string{"--suite", "smoke", "--out", t.TempDir(), "--agent", "concierge"}, "a suite takes the agent of its cases"},
+		"mock with a suite":    {[]string{"--suite", "smoke", "--out", t.TempDir(), "--agent", "mock"}, "a suite takes the agent of its cases"},
 	} {
 		if code, text := runTool(c.args...); code != 2 || !strings.Contains(text, c.want) {
 			t.Errorf("%s: exit %d, want 2 and %q: %s", name, code, c.want, text)
@@ -165,13 +165,13 @@ func TestAJudgedRunIsComparedOnlyWithTheBaselineOfItsAgent(t *testing.T) {
 		}
 		return r, strings.Join(r.Reasons, "\n")
 	}
-	r, why := reasons(with("-agent", "concierge")...)
+	r, why := reasons(with("--agent", "concierge")...)
 	if r.Load.Agent != "concierge" || r.Verdict != loadtest.VerdictIncomplete || !strings.Contains(why, "no baseline for agent concierge in environment lab") {
 		t.Errorf("against the mock's baseline: %s %v", r.Verdict, r.Reasons)
 	}
 
 	s.agentBaseline(t, "fanout", "fanout", concierge, 5)
-	if r, _ := reasons(with("-agent", "concierge")...); len(r.Queries) != 1 || r.Queries[0].Baseline == nil {
+	if r, _ := reasons(with("--agent", "concierge")...); len(r.Queries) != 1 || r.Queries[0].Baseline == nil {
 		t.Errorf("not compared with its own baseline: %+v", r.Queries)
 	}
 
@@ -199,7 +199,7 @@ func TestARunOfAnAgentTheServerDoesNotHaveFails(t *testing.T) {
 	l := startServer(t, "agent-token-3") // the mock only
 	t.Setenv(tokenEnv, "agent-token-3")
 	dir := t.TempDir()
-	code, text := runTool(with("-transport", "ws", "-url", l.WebSocketURL, "-agent", "concierge", "-out", dir)...)
+	code, text := runTool(with("--transport", "ws", "--url", l.WebSocketURL, "--agent", "concierge", "--out", dir)...)
 	r := oneRecord(t, dir)
 	if code != loadtest.ExitTechnicalError || !strings.Contains(r.Error, `agent "concierge"`) || !strings.Contains(r.Error, "did not fall back to mock") || r.Load.Agent != "concierge" {
 		t.Errorf("exit %d, error %q, load %+v: %s", code, r.Error, r.Load, text)

@@ -35,7 +35,7 @@ func TestEveryRunIDIsAValidBaggageValue(t *testing.T) {
 		}
 	}
 
-	// The single scenario: -out set uses recordID, otherwise loadtest.NewRunID.
+	// The single scenario: --out set uses recordID, otherwise loadtest.NewRunID.
 	for _, scenario := range []string{"fanout", "many", "idle", "reconnect"} {
 		t.Run("scenario/"+scenario, func(t *testing.T) {
 			if _, err := newScenario(scenario, params{followers: 1, conversations: 1, events: 1, during: 1, interval: time.Millisecond}); err != nil && strings.Contains(err.Error(), "unknown scenario") {

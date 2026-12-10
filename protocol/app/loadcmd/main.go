@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/loadtest"
@@ -139,7 +140,7 @@ func openTarget(transportName, url, metricsURL, token string) (*target, int, err
 		return nil, 2, fmt.Errorf("unknown transport %q (known: pipe, ws, grpc, sse)", transportName)
 	}
 	if transportName == "pipe" && url != "" {
-		return nil, 2, errors.New("-url does not apply to the in-process pipe")
+		return nil, 2, errors.New("--url does not apply to the in-process pipe")
 	}
 
 	if url != "" { // an external server; the url is for the binding that was asked for
@@ -208,7 +209,7 @@ type params struct {
 	agent                                                    string // the agent of the conversations; "" is the mock
 }
 
-// runner is a scenario that can be run: the strategy behind -scenario.
+// runner is a scenario that can be run: the strategy behind --scenario.
 type runner interface {
 	Run(ctx context.Context) (loadtest.Result, error)
 }
@@ -224,28 +225,28 @@ func newScenario(name string, p params) (func(loadtest.Dialer) runner, error) {
 	}
 	switch name {
 	case "fanout":
-		if err := errors.Join(need(p.followers >= 1, "-followers must be at least 1"), need(p.events >= 1, "-events must be at least 1"), need(p.interval > 0, "-interval must be above 0")); err != nil {
+		if err := errors.Join(need(p.followers >= 1, "--followers must be at least 1"), need(p.events >= 1, "--events must be at least 1"), need(p.interval > 0, "--interval must be above 0")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
 			return loadtest.Fanout{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Followers: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "many":
-		if err := errors.Join(need(p.conversations >= 1, "-conversations must be at least 1"), need(p.followers >= 1, "-followers must be at least 1"), need(p.events >= 1, "-events must be at least 1"), need(p.interval > 0, "-interval must be above 0")); err != nil {
+		if err := errors.Join(need(p.conversations >= 1, "--conversations must be at least 1"), need(p.followers >= 1, "--followers must be at least 1"), need(p.events >= 1, "--events must be at least 1"), need(p.interval > 0, "--interval must be above 0")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
 			return loadtest.ManyConversations{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Conversations: p.conversations, FollowersPer: p.followers, Events: p.events, Warmup: p.warmup, Interval: p.interval, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "idle":
-		if err := errors.Join(need(p.followers >= 1, "-followers must be at least 1"), need(p.hold >= 0, "-hold cannot be negative")); err != nil {
+		if err := errors.Join(need(p.followers >= 1, "--followers must be at least 1"), need(p.hold >= 0, "--hold cannot be negative")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
 			return loadtest.Idle{Dial: d, AgentID: loadtest.AgentOrMock(p.agent), Connections: p.followers, Hold: p.hold, Drain: p.drain, Seed: p.seed}
 		}, nil
 	case "reconnect":
-		if err := errors.Join(need(p.followers >= 1, "-followers must be at least 1"), need(p.before >= 0, "-before cannot be negative"), need(p.during >= 1, "-during must be at least 1")); err != nil {
+		if err := errors.Join(need(p.followers >= 1, "--followers must be at least 1"), need(p.before >= 0, "--before cannot be negative"), need(p.during >= 1, "--during must be at least 1")); err != nil {
 			return nil, err
 		}
 		return func(d loadtest.Dialer) runner {
@@ -256,21 +257,18 @@ func newScenario(name string, p params) (func(loadtest.Dialer) runner, error) {
 }
 
 // checkRemoteFlags refuses the flags that observe a server in another process when there is none
-// to observe, or when they are incomplete. It returns the exit status, 0 for fine.
-func checkRemoteFlags(url, metricsURL, pprofURL, pprofDir string, pprofSeconds int, stderr io.Writer) int {
+// to observe, or when they are incomplete, as a usage mistake.
+func checkRemoteFlags(url, metricsURL, pprofURL, pprofDir string, pprofSeconds int) error {
 	if (metricsURL != "" || pprofURL != "") && url == "" {
-		say(stderr, "-metrics-url and -pprof-url observe the server at -url; a server the tool starts itself is read in process\n")
-		return 2
+		return clikit.Usagef("--metrics-url and --pprof-url observe the server at --url; a server the tool starts itself is read in process")
 	}
 	if pprofURL != "" && pprofDir == "" {
-		say(stderr, "-pprof-url needs -pprof-dir, where the profiles are written\n")
-		return 2
+		return clikit.Usagef("--pprof-url needs --pprof-dir, where the profiles are written")
 	}
 	if pprofURL != "" && pprofSeconds < 1 {
-		say(stderr, "-pprof-seconds must be at least 1\n")
-		return 2
+		return clikit.Usagef("--pprof-seconds must be at least 1")
 	}
-	return 0
+	return nil
 }
 
 // withRunID returns ctx with id as the baggage member the client sends with every request, next to
