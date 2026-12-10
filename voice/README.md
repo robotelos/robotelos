@@ -130,6 +130,22 @@ With barge-in the person can stop the agent's speech
 - While a choice is open, nothing is paused, interrupted or dropped.
 - `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
 
+Heard marker (ADR 0038 V3b, A4a; issue #198). With barge-in, the gateway tells the server how much the person heard of an agent
+message that it cut off: one that was interrupted while playing, and one dropped from the queue before any of it played. A message
+played in full gets none (choice questions played in full follow with A4b). The marker holds:
+
+- `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
+  server's cap. It is an estimate, because the interrupt stops the synthesis.
+- `played_ms`: what the playout counted as played, at most `total_ms`. It includes the silence that pads the last audio frame.
+- `heard_text`: the longest prefix of the text that ends at a word boundary and fits the played share, after 300 ms are taken off
+  for padding and the listener's buffer. Empty when less than that was played.
+- `interrupted` true, `method` `"estimate"`.
+
+Markers are sent one at a time, each with a 2 s limit. The person's next turn is sent only after the markers of every message cut
+before it were sent or failed, and waits 2 s at most; turns keep their order. A failed marker is logged and the turn still goes out,
+except a turn spoken while a choice is open whose question was cut and whose marker is not confirmed: that turn is dropped and
+logged (the agent asking again is not built yet). A reconnect between the marker and the turn can break their order.
+
 Known limits (design 3.8 and 3.9):
 
 - In the first 3 s of agent audio in a session, sound and speech neither pause audible speech nor interrupt. Typed text does.
