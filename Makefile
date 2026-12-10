@@ -91,6 +91,7 @@ release-scripts-test:
 	bash scripts/chart-registry-check_test.sh
 	bash scripts/snapshot-smoke_test.sh
 	bash scripts/install_test.sh
+	bash scripts/k8s-install_test.sh
 
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
 .PHONY: release-gate-test
