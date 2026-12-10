@@ -53,10 +53,10 @@ go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 在第二个终端中，使用 `dev up` 保存的开发令牌进行连接：
 
 ```bash
-./robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+./robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-在 PowerShell 中，请改用 `--token (Get-Content ~\.robotelos\dev\token)`。
+客户端会自动从 `~/.robotelos/dev/token` 读取该令牌。要使用其他令牌，请先设置：`export ROBOTELOS_TOKEN=...`（PowerShell：`$env:ROBOTELOS_TOKEN = '...'`）。
 
 输入一条消息，模拟智能体就会回复。再输入：
 

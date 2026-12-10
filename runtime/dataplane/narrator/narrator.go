@@ -72,6 +72,9 @@ const (
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
+	// person asked for.
+	StopChanged = "CHANGED"
 )
 
 // Why a plan changed by itself: a closed set.
@@ -209,6 +212,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "", false
 	}
 	reason, _ := f.Data["reason"].(string)
+	if reason == StopChanged {
+		// A stop never leaves the person without a message (owner decision, issue 292): neutral words, no cause and no value, and nothing
+		// about what was done, because what took effect on the old value may no longer hold.
+		return "Something changed, and I could not plan the rest without leaving part of it out, so I stopped here.", true
+	}
 	effects, _ := f.Data["effects"].([]any)
 	done := ""
 	if len(effects) > 0 {

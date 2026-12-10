@@ -21,6 +21,14 @@ spec:
       ports:
         - {port: 8090, protocol: TCP}
 {{- end }}
+{{- with .Values.intakeNamespace }}
+    # The fleet's credential intake fetches the public key that verifies its grants.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+          podSelector: {matchLabels: {app: robotelos-intake}}
+      ports:
+        - {port: 8090, protocol: TCP}
+{{- end }}
     - ports:
         - {port: 8443, protocol: TCP}
 {{- if .Values.ui.enabled }}

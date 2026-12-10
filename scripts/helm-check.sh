@@ -305,6 +305,91 @@ for k in ${rv_keys}; do
 done
 grep -qE -- '--set releaseStore\.revoker=true' "${install_script}" || fail "scripts/k8s-install.sh does not turn releaseStore.revoker on"
 pass "scripts/k8s-install.sh creates every key of robotelos-release-db the fleet agent reads with releaseStore.revoker, and turns it on"
+# The fleet's credential intake (issue 181, step 1): off by default, and then nothing of it renders. On, a Deployment of the
+# data plane image with the role intake, a ClusterIP Service, an Ingress with TLS on the one path, a login of its own made by
+# the fleet agent's last init container, and network rules that admit the intake port from the ingress controller alone.
+# Development only: the file key provider refuses any other ROBOTELOS_ENVIRONMENT, and so does the chart.
+for rendered in "${d}" "${rs}" "${rv}" "${gw}"; do
+  # helm names every template file in a "# Source:" comment, even one that renders nothing but its licence header.
+  has "$(grep -v '^# Source: ' <<<"${rendered}")" '[Ii]ntake' && fail "without intake.enabled the data plane chart renders a part of the intake"
+done
+pass "without intake.enabled nothing of the intake is rendered"
+intake_fleet=0b4f6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b # a test placeholder, not a real fleet
+in_args=("${rs_args[@]}" --set intake.enabled=true --set "intake.fleetID=${intake_fleet}")
+in="$(helm template robotelos-data "${data}" "${in_args[@]}")"
+indeploy="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/intake.yaml)"
+for want in '^kind: Deployment$' '^  name: robotelos-intake$' 'name: ROBOTELOS_DATAPLANE_ROLES, value: intake' \
+  'name: ROBOTELOS_ENVIRONMENT, value: development' "name: ROBOTELOS_INTAKE_FLEET_ID, value: \"${intake_fleet}\"" \
+  'name: ROBOTELOS_INTAKE_FLEET_CLASS, value: nonprod' \
+  'name: ROBOTELOS_INTAKE_JWKS_URL, value: "http://robotelos-controlplane\.robotelos-control\.svc:8090/\.well-known/jwks\.json"' \
+  'name: ROBOTELOS_INTAKE_ISSUER, value: "robotelos-control"' 'name: ROBOTELOS_INTAKE_ADDR, value: ":8789"' \
+  'name: ROBOTELOS_INTAKE_KEY_FILE, value: /etc/robotelos/intake-key/master-key' \
+  'valueFrom: \{secretKeyRef: \{name: robotelos-release-db, key: intake-url\}\}' \
+  'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\]' \
+  'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' 'runAsNonRoot: true' \
+  'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'drop: \[ALL\]' \
+  '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: nginx' 'path: /v1/intake' 'pathType: Exact' \
+  'secretName: robotelos-intake-tls' 'hosts: \["intake\.robotelos\.localhost"\]' 'host: "intake\.robotelos\.localhost"'; do
+  has "${indeploy}" "${want}" || fail "the intake is incomplete: no ${want}"
+done
+has "${indeploy}" '^  tls:$' || fail "the intake's Ingress has no tls"
+for not in owner-url owner-password writer-url revoker-url 'postgres://' httpGet; do
+  has "${indeploy}" "${not}" && fail "the intake's pod gets ${not}: only intake-url and a tcpSocket probe belong there"
+done
+for want in 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake' \
+  'ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' 'GRANT robotelos_secret_intake TO robotelos_fleet_intake' \
+  'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql' 'key: intake-password'; do
+  has "${in}" "${want}" || fail "with intake.enabled the fleet agent makes no intake login: no ${want}"
+done
+inagent="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/fleet-agent.yaml)"
+inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${inagent}" | tr '\n' ' ')"
+[ "${inits}" = "create-database migrate writer-login " ] || fail "with intake.enabled the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
+has "$(awk '/^        - name: agent$/{f=1} f' <<<"${inagent}")" 'intake' && fail "the fleet agent's own container gets a part of the intake"
+inpol="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/networkpolicy.yaml)"
+for want in '^  name: robotelos-data-ingress$' 'matchExpressions: \[\{key: app, operator: NotIn, values: \[robotelos-intake\]\}\]' \
+  '^  name: robotelos-intake-ingress$' 'podSelector: \{matchLabels: \{app: robotelos-intake\}\}' \
+  'namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: ingress-nginx\}\}' \
+  'podSelector: \{matchLabels: \{"app\.kubernetes\.io/name":"ingress-nginx"\}\}' '\{port: 8789, protocol: TCP\}'; do
+  has "${inpol}" "${want}" || fail "the intake's network rules are incomplete: no ${want}"
+done
+[ "$(grep -c '^kind: NetworkPolicy' <<<"${inpol}")" = 2 ] || fail "with intake.enabled the data chart does not render exactly two network policies"
+has "${in}" '^kind: Secret' && fail "with intake.enabled the data plane chart renders a Secret"
+has "${in}" '^kind: (ClusterRole|ClusterRoleBinding)$' && fail "with intake.enabled the data plane chart renders a cluster-wide role"
+has "${in}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "with intake.enabled a login is a superuser or bypasses row level security"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${in}" || fail "the intake does not render valid Kubernetes"
+helm lint "${data}" "${in_args[@]}" >/dev/null || fail "robotelos-data does not lint with intake.enabled"
+inrv="$(helm template robotelos-data "${data}" "${in_args[@]}" --set releaseStore.revoker=true -s templates/fleet-agent.yaml)"
+for want in 'revoker_password="\$REVOKER_PASSWORD" -f /sql/revoker-login\.sql' 'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql'; do
+  has "${inrv}" "${want}" || fail "the intake and the revoker together: the writer-login container lacks ${want}"
+done
+intake_refuses() { # message, helm template arguments...
+  local want="$1" out; shift
+  if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the intake renders although: ${want}"; fi
+  has "${out}" "${want}" || fail "the intake is refused without the message '${want}': ${out}"
+}
+intake_refuses 'intake.enabled needs releaseStore.dev' "${data_args[@]}" --set intake.enabled=true --set "intake.fleetID=${intake_fleet}"
+intake_refuses 'intake.fleetID is required' "${rs_args[@]}" --set intake.enabled=true
+intake_refuses 'intake.fleetID must be' "${rs_args[@]}" --set intake.enabled=true --set intake.fleetID=nonprod
+intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=production
+intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=test
+intake_refuses 'intake.fleetClass must be prod or nonprod' "${in_args[@]}" --set intake.fleetClass=dev
+pass "with intake.enabled the intake runs development-only with its own login, an Ingress with TLS and a port the ingress controller alone reaches"
+# The control plane's web port for the intake's JWKS: only with intakeNamespace, and then for the intake's label alone.
+has "${c}" 'robotelos-intake' && fail "without intakeNamespace the control plane chart admits the intake"
+web8090() { awk 'function flush() { if (r ~ /port: 8090/) printf "%s", r; r="" } /^ *#/ { next } /^    - (from|ports):/ { flush(); next } { r = r $0 "\n" } END { flush() }' <<<"$1"; }
+cpol="$(helm template robotelos-control "${control}" "${control_args[@]}" --set webAPI.nodePortEnabled=false --set intakeNamespace=robotelos-data \
+  --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787 -s templates/networkpolicy.yaml)"
+want_8090='        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
+          podSelector: {matchLabels: {app: robotelos-gateway}}
+      ports:
+        - {port: 8090, protocol: TCP}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
+          podSelector: {matchLabels: {app: robotelos-intake}}
+      ports:
+        - {port: 8090, protocol: TCP}'
+[ "$(web8090 "${cpol}")" = "${want_8090}" ] || fail "port 8090 is not admitted from the gateway and the intake alone: '$(web8090 "${cpol}")'"
+helm lint "${control}" "${control_args[@]}" --set webAPI.nodePortEnabled=false --set intakeNamespace=robotelos-data >/dev/null || fail "robotelos-control does not lint with intakeNamespace"
+pass "with intakeNamespace the control plane admits port 8090 from the intake's label, and without the NodePort from it and the gateway alone"
 both="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set releaseStore.dev=true)"
 [ "$(grep -cE '^kind: StatefulSet' <<<"${both}")" = 1 ] || fail "gateway and release store do not share one development PostgreSQL"
 for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversation-db, key: owner-password\}' \
@@ -647,6 +732,7 @@ images_all() { # registry, tag, helm template arguments for every render...
   check_images "data external gateway and engine" "$(helm template robotelos-data "${data}" "${ext_args[@]}" "$@")" "${reg}" "${tag}"
   check_images "data release store" "$(helm template robotelos-data "${data}" "${rs_args[@]}" "$@")" "${reg}" "${tag}"
   check_images "data released agents" "$(helm template robotelos-data "${data}" "${ra_args[@]}" "$@")" "${reg}" "${tag}"
+  check_images "data intake" "$(helm template robotelos-data "${data}" "${in_args[@]}" "$@")" "${reg}" "${tag}"
 }
 images_all ghcr.io/robotelos 0.0.0-dev
 pass "every image the charts own is ghcr.io/robotelos/<name>:0.0.0-dev (the chart's appVersion), in every render, with no old command override"

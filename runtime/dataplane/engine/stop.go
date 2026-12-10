@@ -25,6 +25,8 @@ const (
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
 	stopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
+	stopChanged = "CHANGED"
 )
 
 // stopReportRoot is the key prefix of the report of a stopped run. There is one per reason, so a
