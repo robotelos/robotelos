@@ -115,7 +115,6 @@ components:
       - runtime/internal/catalog
       - runtime/internal/controlagents
       - runtime/internal/capabilities/sandbox
-      - runtime/cmd/robotelos-e2e
       - cmd/robotelos
     mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-filelock, rt-shared]
   - name: rt-evalkit
@@ -141,6 +140,7 @@ components:
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
+      - runtime/cmd/robotelos-e2e
     mayImport: [clikit, db, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
