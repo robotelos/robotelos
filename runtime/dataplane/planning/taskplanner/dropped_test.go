@@ -6,8 +6,11 @@ package taskplanner
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 )
 
 // factRegistry has a table, a reminder, and two ways to get somewhere that serve the same purpose.
@@ -219,6 +222,97 @@ func TestADroppedOutcomeIsCarriedToTheDecisionThatEndsTheRevision(t *testing.T) 
 	if got := RaisedDroppedOutcomes(nil, reg, When{}, old, []string{"table"}, []string{"table"}); len(got) != 0 {
 		t.Errorf("no answer leaves nothing out: %+v", got)
 	}
+}
+
+// Without an answer there is nothing to decide on: the revision stops and nothing is reported as dropped.
+func TestAFactRevisionWithoutAnAnswerStops(t *testing.T) {
+	reg := factRegistry(t)
+	old := admitted(t, reg, tableThenTaxiOld)
+	d := NextFactRevision(nil, reg, When{}, old, []string{"table"}, []string{"table"})
+	if d.Kind != DecideStop || d.Reason == "" || len(d.Dropped) != 0 {
+		t.Errorf("no answer stops with a reason and drops nothing: %+v", d)
+	}
+}
+
+// An answer that cannot be read raises no issue of its own, and does not hide the outcome a later answer left out.
+func TestAnUnreadableAnswerDoesNotHideALaterDroppedOutcome(t *testing.T) {
+	reg := factRegistry(t)
+	old := admitted(t, reg, tableThenTaxiOld)
+	answers := []json.RawMessage{json.RawMessage(`not json`), revised(tableLater)}
+	if got := RaisedDroppedOutcomes(answers, reg, When{}, old, []string{"table"}, []string{"table"}); !reflect.DeepEqual(got, dropped("by_taxi", "taxi.book")) {
+		t.Errorf("the taxi the second answer left out is still reported: %+v", got)
+	}
+}
+
+// proposalOf is a revision that adds the given steps and promises the criteria of the given keys (copied from the criteria of old).
+func proposalOf(old Plan, steps []ProposedStep, promised map[string]string) Revision {
+	rev := Revision{}
+	rev.Proposal.Steps = steps
+	for _, s := range steps {
+		rev.Added = append(rev.Added, s.Key)
+	}
+	for _, c := range old.Goal.Criteria {
+		if k, ok := promised[c.Key]; ok {
+			c.Key = k
+			rev.Proposal.Goal.SuccessCriteria = append(rev.Proposal.Goal.SuccessCriteria, c)
+		}
+	}
+	return rev
+}
+
+// The edges of the check of the outcomes: what it does not judge, and what does not count as a cover.
+func TestDroppedOutcomesEdges(t *testing.T) {
+	reg := factRegistry(t)
+	old := admitted(t, reg, tableThenTaxiOld)
+
+	t.Run("nothing is demanded when every step is kept and none is stale", func(t *testing.T) {
+		rev := Revision{Kept: []string{"table", "by_taxi"}}
+		if got := DroppedOutcomes(old, rev, nil, reg); got != nil {
+			t.Errorf("no outcome is in question: %+v", got)
+		}
+	})
+
+	t.Run("a criterion no step promises is not judged", func(t *testing.T) {
+		// The old plan has a third criterion, "ghost", that no step owns; the revision covers the table and the taxi.
+		withGhost := old
+		i := slices.IndexFunc(old.Goal.Criteria, func(c goals.Criterion) bool { return c.Key == "table" })
+		ghost := old.Goal.Criteria[i]
+		ghost.Key = "ghost"
+		withGhost.Goal.Criteria = append(slices.Clone(old.Goal.Criteria), ghost)
+		rev := proposalOf(old,
+			[]ProposedStep{{Key: "table_later", Capability: "restaurant.book"}, {Key: "taxi_later", Capability: "taxi.book"}},
+			map[string]string{"table": "table_later", "by_taxi": "taxi_later"})
+		if got := DroppedOutcomes(withGhost, rev, []string{"table"}, reg); len(got) != 0 {
+			t.Errorf("the criterion without a step is not reported: %+v", got)
+		}
+	})
+
+	t.Run("an added step the revision does not promise covers nothing", func(t *testing.T) {
+		// taxi_later is added, but the goal of the revision has no criterion for it.
+		rev := proposalOf(old,
+			[]ProposedStep{{Key: "table_later", Capability: "restaurant.book"}, {Key: "taxi_later", Capability: "taxi.book"}},
+			map[string]string{"table": "table_later"})
+		if got := DroppedOutcomes(old, rev, []string{"table"}, reg); !reflect.DeepEqual(got, dropped("by_taxi", "taxi.book")) {
+			t.Errorf("a step without a promised outcome cannot stand for the taxi: %+v", got)
+		}
+	})
+
+	t.Run("a demanded capability the catalog does not know is covered only by itself", func(t *testing.T) {
+		taxi, _ := reg.Lookup("taxi.book")
+		table, _ := reg.Lookup("restaurant.book")
+		// bus.info has an outcome and serves transport, but taxi.book is gone from the catalog, so its purpose is unknown.
+		cat := mapCatalog{"restaurant.book": table, "bus.info": {ID: "bus.info", Serves: taxi.Serves, Outcome: &Outcome{Field: "status", Op: "exists"}}}
+		rev := proposalOf(old,
+			[]ProposedStep{{Key: "table_later", Capability: "restaurant.book"}, {Key: "bus", Capability: "bus.info"}},
+			map[string]string{"table": "table_later", "by_taxi": "bus"})
+		if got := DroppedOutcomes(old, rev, []string{"table"}, cat); !reflect.DeepEqual(got, dropped("by_taxi", "taxi.book")) {
+			t.Errorf("an unknown capability shares no purpose: %+v", got)
+		}
+		cat["taxi.book"] = taxi
+		if got := DroppedOutcomes(old, rev, []string{"table"}, cat); len(got) != 0 {
+			t.Errorf("once the catalog knows the taxi, the bus serves its purpose: %+v", got)
+		}
+	})
 }
 
 // mapCatalog is a catalog that does not check its entries, for a capability the registry would refuse.

@@ -6,6 +6,9 @@
 package scenarios
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -160,6 +163,55 @@ func TestAStopForADroppedOutcomeIsMadeOnceWhateverHappensToTheProcess(t *testing
 	stoppedForADroppedOutcome(t, w, nil)
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'r/stop/%'`); n != 1 {
 		t.Errorf("one stop report after the restart: %d", n)
+	}
+}
+
+// refusingPlanner is the scripted planner that refuses its n-th call (counting from 1), as a provider of the model that will not answer
+// does: the call is recorded as failed, without a retry.
+type refusingPlanner struct {
+	*ScriptedModel
+	n int
+}
+
+func (p refusingPlanner) Complete(ctx context.Context, req engine.ModelRequest) (json.RawMessage, error) {
+	answer, err := p.ScriptedModel.Complete(ctx, req)
+	if p.Calls() == p.n {
+		return nil, fmt.Errorf("the planner is not available: %w", engine.ErrRefused)
+	}
+	return answer, err
+}
+
+// The planner leaves the taxi out and then cannot be asked again: the run stops all the same, instead of the change being refused and
+// the run going on with the old plan and its taxi.
+func TestAChangedFactThatDropsAnOutcomeAndThenLosesThePlannerStopsTheRun(t *testing.T) {
+	w, _, _ := replanWorld(t, TableThenTaxi, LaterTable)
+	models := w.modelSet()
+	models.Planner = refusingPlanner{ScriptedModel: w.model, n: 3}
+	w.live = &models // the engine plans with the refusing planner; the agent keeps the scripted models it was made with
+	tableGone(t, w, engine.Hooks{})
+	stoppedForADroppedOutcome(t, w, nil)
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE op_key = 'mr1/2'`); got != "FAILED" {
+		t.Errorf("the second call of the revision failed: %s", got)
+	}
+}
+
+// The planner keeps the way there on foot after it left the taxi out, but walking stops being allowed for the account while it is asked
+// again (the catalog it was shown still had it): the revision is not admitted, and since an outcome was dropped on the way the run stops
+// instead of going on with the old plan.
+func TestAChangedFactWhoseRepairedPlanIsNotAllowedStopsTheRun(t *testing.T) {
+	w, walk, _ := replanWorld(t, TableThenTaxi, LaterTable, LaterTableOnFoot)
+	tableGone(t, w, engine.Hooks{AfterIntent: func(opKey string) error {
+		if opKey == "mr1/2" {
+			w.policy.Deny("route.walk")
+		}
+		return nil
+	}})
+	stoppedForADroppedOutcome(t, w, nil)
+	if n := w.model.Calls(); n != 3 {
+		t.Errorf("the planner was asked for the plan and twice for the revision: %d", n)
+	}
+	if n := walk.calls.Load(); n != 0 {
+		t.Errorf("the way on foot that is not allowed was never asked for: %d", n)
 	}
 }
 
