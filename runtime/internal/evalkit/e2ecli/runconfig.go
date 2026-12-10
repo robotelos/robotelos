@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/pflag"
+
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
@@ -312,7 +314,7 @@ func (rc runConfig) settings(dir string) ([]runSetting, error) {
 
 // applyRunConfig sets the flags the file names that the command line did not give; argument, then environment (for the fields that have
 // one), then the file, then the default. A value from the file counts as given afterwards.
-func applyRunConfig(fs runFlagSet, given func(string) bool, path string) error {
+func applyRunConfig(fs *pflag.FlagSet, path string) error {
 	rc, err := readRunConfig(path)
 	if err != nil {
 		return err
@@ -322,7 +324,7 @@ func applyRunConfig(fs runFlagSet, given func(string) bool, path string) error {
 		return fmt.Errorf("run config %s: %w", path, err)
 	}
 	for _, s := range list {
-		if given(s.flag) || (s.env != "" && os.Getenv(s.env) != "") {
+		if fs.Changed(s.flag) || (s.env != "" && os.Getenv(s.env) != "") {
 			continue
 		}
 		if err := fs.Set(s.flag, s.value); err != nil {
