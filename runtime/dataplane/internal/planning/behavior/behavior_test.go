@@ -66,3 +66,16 @@ func TestEvaluationIsPure(t *testing.T) {
 		t.Errorf("the same input gave %+v and %+v", a, b)
 	}
 }
+
+func TestARefusedLeafFailsTheSequenceAndSaysItWasRefused(t *testing.T) {
+	d, err := Next(Lower(twoStepPlan()), map[string]Outcome{"cap:first": Refused})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != Failure || !d.Refused || len(d.Intents) != 0 {
+		t.Fatalf("a refusal passes through the sequence as a refusal: %+v", d)
+	}
+	if d, _ = Next(Lower(twoStepPlan()), map[string]Outcome{"cap:first": Failed}); d.Refused {
+		t.Fatalf("a plain failure is no refusal: %+v", d)
+	}
+}

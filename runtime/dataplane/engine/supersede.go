@@ -136,8 +136,8 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 			case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
 				open[id] = true
 			case steps.StateFailed:
-				// A FAILED row does not tell a refusal from a result that was lost: the engine writes FAILED for both, and keeps no
-				// result. It blocks, as an outcome that is not known does, until a person looks.
+				// A FAILED row may be a refusal with evidence (outcome_code NOT_APPLIED) or a plain failure; this check does not
+				// read the code, so it keeps the safe reading. It blocks, as an outcome that is not known does, until a person looks.
 				open[id] = true
 			case steps.StateCancelled:
 				// Cancelled before it was ever sent (attempt 0): it did nothing, it neither blocks nor releases. Sent, it may have
