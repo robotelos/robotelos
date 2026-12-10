@@ -267,6 +267,13 @@ func changeScope(st *runState) (kept []string, stale, unchanged map[string]bool,
 // is settled first. A change that cannot be planned is refused, and the person is told.
 func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	cmd := st.Replan
+	// A revision that was stopped because it left out a promised outcome (decision A) is finished first, before anything else here can
+	// refuse it: a crash between the two decisions must not lead to a second report (refuseReplan).
+	if cmd.factChanged() {
+		if rep, ok := st.Ops[droppedStopKey(cmd)]; ok {
+			return e.finishDroppedStop(ctx, st, rep)
+		}
+	}
 	goal, err := goals.Load(ctx, e.cfg.DB, st.GoalID)
 	if err != nil {
 		return false, err
@@ -314,18 +321,6 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		}
 		return true, e.createOp(ctx, st, op{Key: replanKey(st) + "1", Kind: "model", Capability: "planner", Input: in})
 	}
-	for _, o := range calls {
-		switch o.State {
-		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
-			return true, e.advanceOp(ctx, st, o)
-		case steps.StateFailed, steps.StateCancelled:
-			return true, e.refuseReplan(ctx, st, "PLANNER_FAILED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
-		}
-	}
-	answers := make([]json.RawMessage, len(calls))
-	for i, c := range calls {
-		answers[i] = c.Result
-	}
 	var first planCall
 	if err := json.Unmarshal(calls[0].Input, &first); err != nil {
 		return false, e.pause(ctx, st, "plan_unreadable", "the recorded planning call of a revision cannot be read: "+err.Error())
@@ -337,7 +332,34 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		staleKeys = append(staleKeys, k)
 	}
 	sort.Strings(staleKeys)
-	d := taskplanner.NextRevisionStale(answers, seen, when, *st.Plan, kept, staleKeys)
+	answers := make([]json.RawMessage, len(calls))
+	for i, c := range calls {
+		answers[i] = c.Result
+	}
+	for i, o := range calls {
+		switch o.State {
+		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
+			return true, e.advanceOp(ctx, st, o)
+		case steps.StateFailed, steps.StateCancelled:
+			if cmd.factChanged() {
+				if dropped := taskplanner.RaisedDroppedOutcomes(answers[:i], seen, when, *st.Plan, kept, staleKeys); len(dropped) > 0 {
+					return true, e.stopDroppedOutcome(ctx, st, dropped)
+				}
+			}
+			return true, e.refuseReplan(ctx, st, "PLANNER_FAILED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
+		}
+	}
+	var d taskplanner.Decision
+	if cmd.factChanged() {
+		// A revision nobody asked for must keep every outcome the goal still promises; the person's own may drop one.
+		d = taskplanner.NextFactRevision(answers, seen, when, *st.Plan, kept, staleKeys)
+	} else {
+		d = taskplanner.NextRevisionStale(answers, seen, when, *st.Plan, kept, staleKeys)
+	}
+	// After an outcome was left out, a revision that ends without a plan stops the run instead of leaving it going with the old plan.
+	if d.Kind != taskplanner.DecidePlan && d.Kind != taskplanner.DecideAsk && cmd.factChanged() && len(d.Dropped) > 0 {
+		return true, e.stopDroppedOutcome(ctx, st, d.Dropped)
+	}
 	switch d.Kind {
 	case taskplanner.DecideAsk:
 		next := first
@@ -350,9 +372,12 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	case taskplanner.DecidePlan:
 		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
 		if err != nil {
+			if cmd.factChanged() && len(d.Dropped) > 0 {
+				return true, e.stopDroppedOutcome(ctx, st, d.Dropped)
+			}
 			return true, e.refuseReplan(ctx, st, "NOT_ALLOWED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 		}
-		return true, e.applyReplan(ctx, st, goal, plan, d.Revision)
+		return true, e.applyReplan(ctx, st, goal, plan, d.Revision, d.Dropped)
 	case taskplanner.DecideUnsupported:
 		return true, e.refuseReplan(ctx, st, "UNSUPPORTED", "plan.unsupported", map[string]any{"reason": d.Reason})
 	}
@@ -442,9 +467,12 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 // applyReplan switches the run to the revised plan, in one decision: the plan that is replaced is kept,
 // what was never sent is cancelled, the approval that waited is closed, the criteria of the Goal are the
 // ones the new plan promises, and the command is done. The Goal stays the same Goal.
-func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision) error {
+func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision, dropped []taskplanner.Issue) error {
 	revised, evs, err := goal.ReviseCriteria(plan.Goal.Criteria, time.Now().UTC())
 	if err != nil {
+		if st.Replan.factChanged() && len(dropped) > 0 {
+			return e.stopDroppedOutcome(ctx, st, dropped)
+		}
 		return e.refuseReplan(ctx, st, "GOAL_REFUSED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 	}
 	oldPlan, err := json.Marshal(st.Plan)
@@ -510,19 +538,8 @@ func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal,
 			return fmt.Errorf("engine: close the approval of the plan that is replaced: %w", err)
 		}
 		if st.Replan.factChanged() {
-			// What the source says is what is true now: the goal reads it, and a step that rested on the old
-			// value no longer counts as having what it promised.
-			value, err := json.Marshal(st.Replan.Fact.To)
-			if err != nil {
-				return fmt.Errorf("engine: encode the changed fact: %w", err)
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
-				VALUES ($1, 'goal', $2, $3, $4, $5)
-				ON CONFLICT (account_id, scope_kind, scope_id, key)
-				DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, recorded_at = now()`,
-				st.Account, st.GoalID, st.Replan.Fact.Fact, string(value), "observed/"+st.Replan.ID); err != nil {
-				return fmt.Errorf("engine: record the changed fact: %w", err)
+			if err := recordChangedFact(ctx, tx, st); err != nil {
+				return err
 			}
 		}
 		if report != nil {
