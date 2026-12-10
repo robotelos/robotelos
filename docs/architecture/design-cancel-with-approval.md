@@ -115,7 +115,7 @@ Each is written first and seen red.
 - A cancel asks first: no cancel is sent before a yes; after a no, no cancel is sent, the goal is abandoned and the booking stays.
 - The approval facts for a cancel contain the booking's restaurant, day, time and party size and not the reservation id.
 - A cancel naming a booking that no succeeded reserve step of this account's lineage has is refused, and no approval is raised.
-- A cancel that matches two bookings asks which one, shows facts and no id, and binds only the chosen one.
+- A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step.
 - A cancel of a booking made in another account's conversation is refused (same references, two accounts).
 - Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the run stops with a reason and the person can ask again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
 - Gap (b): a cancel refused by the provider with evidence of no effect does not block the next rebooking; an unmarked `FAILED` cancel blocks it until the stopped work is abandoned.

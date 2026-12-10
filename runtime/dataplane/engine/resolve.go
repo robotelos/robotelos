@@ -307,7 +307,7 @@ func (e *Engine) checkBookingBeforeApproval(ctx context.Context, st *runState, n
 	}
 	_, rerr := e.resolveBooking(ctx, e.cfg.DB, st, def, step.Input)
 	if errors.Is(rerr, errSupersedeUnknown) {
-		done, err := e.stopRun(ctx, st, "unknown_outcome", step.Key+" is held back: a step that supersedes the booking has an unknown outcome", stopUncertain)
+		done, err := e.stopUncertainRun(ctx, st, step.Key+" is held back: a step that supersedes the booking has an unknown outcome")
 		return true, done, err
 	}
 	if handled, done, err := e.bookingRefusal(ctx, st, step.Key, rerr); handled {
