@@ -93,6 +93,10 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 			if !contains(getKinds(), kind) {
 				t.Errorf("RPC %s maps to %q, but get does not know the kind %q", rpc, way, kind)
 			}
+		case "delete":
+			if _, ok := deleteKinds[kind]; !ok || !registered[verb] {
+				t.Errorf("RPC %s maps to %q, but delete does not know the kind %q", rpc, way, kind)
+			}
 		case "approve", "reject", "cancel":
 			if kind != "promotion" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered decision", rpc, way)

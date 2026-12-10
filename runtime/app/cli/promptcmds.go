@@ -6,7 +6,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -177,44 +176,6 @@ func buildPromptDuplicate(cmd *cobra.Command) argumentBuilder[platformInvocation
 	}
 }
 
-func buildPromptDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "prompt delete <account-id> <prompt-id> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the prompt and all its versions are deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting a prompt cannot be undone; repeat the command with --yes")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			expected := lock.named()
-			if expected == nil && !lock.force {
-				stored, err := c.Prompts.GetPrompt(ctx, &controlplanev1.GetPromptRequest{AccountId: positional[0], PromptId: positional[1]})
-				if err != nil {
-					return err
-				}
-				version := stored.GetVersion()
-				expected = &version
-			}
-			if _, err := c.Prompts.DeletePrompt(ctx, &controlplanev1.DeletePromptRequest{AccountId: positional[0], PromptId: positional[1], ExpectedVersion: expected, Force: lock.force}); err != nil {
-				return err
-			}
-			_, err := fmt.Fprintf(stdout, "deleted prompt %s\n", positional[1])
-			return err
-		}, nil
-	}
-}
-
 // readProtoJSONFile reads a protobuf message from a JSON file with the JSON names (displayName) or the proto names
 // (display_name). Unlike readJSONFile it refuses a key the message does not have, so a misspelled field is not
 // silently dropped.
@@ -229,13 +190,20 @@ func readProtoJSONFile(path string, into proto.Message) error {
 	return nil
 }
 
-// removedCommands makes `<noun> create` and `<noun> update` fail with a pointer to apply instead of a complaint about
-// the first flag of the old command. A flag error on the group itself is replaced only when the first word before the
-// flag was create or update; any other unknown flag stays an error. kind is the kind of the file that replaces them.
-func removedCommands(group *cobra.Command, noun, kind string) {
+// removedCommands makes `<noun> create`, `<noun> update` and `<noun> delete` fail with a pointer to apply or delete
+// instead of a complaint about the first flag of the old command. A flag error on the group itself is replaced only when
+// the first word before the flag was one of them; any other unknown flag stays an error. kind is the kind of the file
+// that replaces create and update, deleteKind the KIND of `robotelos delete KIND NAME`.
+func removedCommands(group *cobra.Command, noun, kind, deleteKind string) {
 	removed := func(cmd *cobra.Command, args []string) error {
-		if len(args) > 0 && (args[0] == "create" || args[0] == "update") {
+		if len(args) == 0 {
+			return nil
+		}
+		switch args[0] {
+		case "create", "update":
 			return fmt.Errorf("unknown command %q for %q: %ss are written by file; put the %s in a %s file and run \"robotelos apply -f FILE\"", args[0], cmd.CommandPath(), noun, noun, kind)
+		case "delete":
+			return fmt.Errorf("unknown command %q for %q: delete by name with \"robotelos delete %s NAME\"", args[0], cmd.CommandPath(), deleteKind)
 		}
 		return nil
 	}
