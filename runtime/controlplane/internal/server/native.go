@@ -95,8 +95,8 @@ func loadNativeConfig(getenv func(string) string) (nativeConfig, error) {
 }
 
 // startNativeAPI serves the Control API over gRPC for non-browser clients.
-// The returned function stops the server gracefully.
-func startNativeAPI(ctx context.Context, cfg accountsConfig, accountService *accounts.Service, authenticator *bearerauth.Authenticator, platform platformapi.Services, logger *slog.Logger) (func(), error) {
+// The caller stops the returned server (the accounts role's stop sequence bounds it).
+func startNativeAPI(ctx context.Context, cfg accountsConfig, accountService *accounts.Service, authenticator *bearerauth.Authenticator, platform platformapi.Services, logger *slog.Logger) (*grpc.Server, error) {
 	conversationTokens, err := conversationaccess.New(accountService, conversationaccess.Config{
 		Signer: cfg.conversationSigner(), Secret: cfg.protocolJWTSecret, Issuer: cfg.protocolJWTIssuer, Audience: cfg.protocolJWTAudience,
 	})
@@ -158,7 +158,7 @@ func startNativeAPI(ctx context.Context, cfg accountsConfig, accountService *acc
 			logger.Error("native API stopped unexpectedly", "error", err)
 		}
 	}()
-	return server.GracefulStop, nil
+	return server, nil
 }
 
 // loadDelegationRing reads the engines this Control API trusts to act for people: each with a key id, its Ed25519 public key

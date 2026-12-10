@@ -87,6 +87,21 @@ func TestShutdownBoundsRefuseABudgetOverTheGracePeriod(t *testing.T) {
 	}
 }
 
+// The executions role stops its gRPC server within a fixed 10 s and then closes: its budget counts both.
+func TestShutdownBoundsCountTheExecutionsRoleStop(t *testing.T) {
+	b, err := loadShutdownBounds(env(nil), []string{RoleExecutions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.roleBound(RoleExecutions), executionsGRPCBound+b.Close; got != want || executionsGRPCBound != 10*time.Second {
+		t.Fatalf("executions role bound = %s, want 10s plus the close bound (%s)", got, want)
+	}
+	// 10 + 5 + telemetry 5 + margin 10 = 30 fits 30 but not 29.
+	if _, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "29"}), []string{RoleExecutions}); err == nil {
+		t.Fatal("a grace period of 29s accepted the executions budget of 30s")
+	}
+}
+
 func TestBuildLoadsTheShutdownBoundsAndRefusesABadOne(t *testing.T) {
 	_, b, err := build(env(map[string]string{ShutdownTelemetryVar: "2s"}), quiet())
 	if err != nil || b.Telemetry != 2*time.Second {

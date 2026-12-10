@@ -66,8 +66,12 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	go func() { grpcServer.GracefulStop(); close(stopped) }()
 	select {
 	case <-stopped:
-	case <-time.After(10 * time.Second):
+	case <-time.After(executionsGRPCBound):
 		grpcServer.Stop()
 	}
 	return nil
 }
+
+// executionsGRPCBound is how long the executions role drains its gRPC server before it stops it hard. The shutdown
+// budget counts it (ShutdownBounds.roleBound).
+const executionsGRPCBound = 10 * time.Second

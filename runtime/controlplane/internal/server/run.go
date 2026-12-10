@@ -79,7 +79,7 @@ func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, Shutd
 			if err != nil {
 				return built{}, err
 			}
-			rs, err := buildRoles(names, value, logger)
+			rs, err := buildRoles(names, value, bounds, logger)
 			return built{rs, bounds}, err
 		})
 	if err != nil {
@@ -88,7 +88,7 @@ func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, Shutd
 	return b.roles, b.bounds, nil
 }
 
-func buildRoles(names []string, getenv func(string) string, logger *slog.Logger) ([]roles.Role, error) {
+func buildRoles(names []string, getenv func(string) string, bounds ShutdownBounds, logger *slog.Logger) ([]roles.Role, error) {
 	var (
 		rs        []roles.Role
 		addresses = map[string]string{} // HTTP listen address -> the role that uses it
@@ -110,19 +110,19 @@ func buildRoles(names []string, getenv func(string) string, logger *slog.Logger)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runAccounts(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runAccounts(ctx, cfg, bounds, logger) }})
 		case RoleReconciler:
 			cfg, err := loadReconcilerConfig(getenv)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runReconciler(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runReconciler(ctx, cfg, bounds, logger) }})
 		case RoleFleets:
 			cfg, err := loadFleetsConfig(getenv)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runFleets(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runFleets(ctx, cfg, bounds, logger) }})
 		case RoleExecutions:
 			cfg, err := config.LoadFrom(getenv)
 			if err == nil {

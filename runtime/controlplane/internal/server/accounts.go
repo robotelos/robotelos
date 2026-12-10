@@ -85,13 +85,16 @@ type accountsConfig struct {
 	pages *page.Codec
 }
 
-// runAccounts serves the Control API and the browser login until ctx ends.
-func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) error {
+// runAccounts serves the Control API and the browser login until ctx ends. Whatever path it returns by, one bounded stop
+// sequence stops what it started: the HTTP server, the native gRPC server, then the pools at once (roleStop).
+func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds, logger *slog.Logger) (err error) {
+	stop := newRoleStop(logger, bounds.Close)
+	defer func() { err = errors.Join(err, stop.run()) }()
 	pool, err := obs.NewPool(ctx, cfg.databaseURL, obs.Providers{})
 	if err != nil {
 		return fmt.Errorf("configure web database pool: %w", err)
 	}
-	defer pool.Close()
+	stop.closeStep("web database pool", pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("connect web database: %w", err)
 	}
@@ -123,7 +126,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	if err != nil {
 		return err
 	}
-	defer closePlatform()
+	stop.closeStep("control database pool", closePlatform)
 	// One verifier of bearer tokens serves the native gRPC API and the credential intake's HTTP routes.
 	var authenticator *bearerauth.Authenticator
 	var bearer func(context.Context, string) (apiidentity.Principal, error)
@@ -152,11 +155,11 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
 	if cfg.native.enabled() {
-		stopNative, err := startNativeAPI(ctx, cfg, accountService, authenticator, platform, logger)
+		native, err := startNativeAPI(ctx, cfg, accountService, authenticator, platform, logger)
 		if err != nil {
 			return err
 		}
-		defer stopNative()
+		stop.grpc("native gRPC", native, bounds.NativeGRPC)
 	}
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	defer stopCleanup()
@@ -179,6 +182,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	stop.httpServer("accounts HTTP", server, bounds.AccountsHTTP)
 	errorsCh := make(chan error, 1)
 	go func() {
 		logger.Info("accounts role listening", "address", cfg.address)
@@ -186,12 +190,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	}()
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown accounts role: %w", err)
-		}
-		return nil
+		return nil // the deferred stop sequence shuts the servers down within their bounds
 	case err := <-errorsCh:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil

@@ -116,6 +116,8 @@ func (b ShutdownBounds) roleBound(name string) time.Duration {
 		return b.AccountsHTTP + b.NativeGRPC + b.Close
 	case RoleFleets:
 		return b.FleetsGRPC + b.FleetsHTTP + b.Close
+	case RoleExecutions:
+		return executionsGRPCBound + b.Close
 	default:
 		return b.Close
 	}

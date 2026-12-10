@@ -154,10 +154,10 @@ func TestTheRolesFailAtStartupWhenTheirDatabaseIsUnreachable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	dead := "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"
-	if err := runReconciler(ctx, reconcilerConfig{databaseURL: dead, interval: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect control database") {
+	if err := runReconciler(ctx, reconcilerConfig{databaseURL: dead, interval: time.Second}, ShutdownBounds{Close: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect control database") {
 		t.Fatalf("runReconciler = %v", err)
 	}
-	if err := runFleets(ctx, fleetsConfig{address: "127.0.0.1:0", controlURL: dead, fleetURL: dead}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect") {
+	if err := runFleets(ctx, fleetsConfig{address: "127.0.0.1:0", controlURL: dead, fleetURL: dead}, ShutdownBounds{Close: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect") {
 		t.Fatalf("runFleets = %v", err)
 	}
 }

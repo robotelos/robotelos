@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// syncBuffer is a log sink that goroutines left behind may still write to while the test reads it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func capture() (*slog.Logger, *syncBuffer) {
+	buf := &syncBuffer{}
+	return slog.New(slog.NewTextHandler(buf, nil)), buf
+}
+
+// recorder notes the order of the stop steps.
+type recorder struct {
+	mu    sync.Mutex
+	steps []string
+}
+
+func (r *recorder) note(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.steps = append(r.steps, s)
+}
+
+func (r *recorder) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.steps, ",")
+}
+
+// fakeGRPC records its stop; hang makes it never drain.
+type fakeGRPC struct {
+	rec     *recorder
+	hang    chan struct{}
+	stopped bool
+}
+
+func (f *fakeGRPC) GracefulStop() {
+	f.rec.note("grpc")
+	if f.hang != nil {
+		<-f.hang
+	}
+}
+func (f *fakeGRPC) Stop() { f.stopped = true }
+
+// fakeHTTP records its shutdown.
+type fakeHTTP struct{ rec *recorder }
+
+func (f fakeHTTP) Shutdown(context.Context) error { f.rec.note("http"); return nil }
+func (f fakeHTTP) Close() error                   { return nil }
+
+func TestRoleStopRunsBeforeThenHTTPThenGRPCThenTheCloses(t *testing.T) {
+	rec := &recorder{}
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.closeStep("pool", func() { rec.note("close") })
+	stop.grpc("native gRPC", &fakeGRPC{rec: rec}, time.Second)
+	stop.httpServer("accounts HTTP", fakeHTTP{rec}, time.Second)
+	stop.before("gateway", func() { rec.note("before") })
+	if err := stop.run(); err != nil {
+		t.Fatalf("a clean stop = %v, want nil", err)
+	}
+	if got := rec.String(); got != "before,http,grpc,close" {
+		t.Fatalf("stop order %q, want before,http,grpc,close", got)
+	}
+	if logs.String() != "" {
+		t.Errorf("a clean stop logged %q", logs.String())
+	}
+}
+
+// A forced gRPC stop is logged by name and is no error: a watch stream lives as long as its agent.
+func TestRoleStopReturnsNilForAForcedGRPCStop(t *testing.T) {
+	logger, logs := capture()
+	f := &fakeGRPC{rec: &recorder{}, hang: make(chan struct{})}
+	t.Cleanup(func() { close(f.hang) })
+	stop := newRoleStop(logger, time.Second)
+	stop.grpc("fleets gRPC", f, 200*time.Millisecond)
+	if err := stop.run(); err != nil {
+		t.Fatalf("a forced gRPC stop = %v, want nil", err)
+	}
+	if !strings.Contains(logs.String(), "fleets gRPC") {
+		t.Errorf("log %q, want the forced step named", logs.String())
+	}
+}
+
+// An HTTP Shutdown that runs out of time is logged, the connections are cut, and the role fails.
+func TestRoleStopCutsAndFailsWhenTheHTTPShutdownExpires(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(listener) }()
+	conn := openHalfRequest(t, listener.Addr().String())
+
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.httpServer("accounts HTTP", srv, 200*time.Millisecond)
+	start := time.Now()
+	err = stop.run()
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("stop took %v, want about the 200ms bound", took)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "accounts HTTP") {
+		t.Fatalf("stop = %v, want a deadline error naming the HTTP step", err)
+	}
+	if !strings.Contains(logs.String(), "accounts HTTP") {
+		t.Errorf("log %q, want the timed-out step named", logs.String())
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) && !isReset(err) {
+		t.Errorf("read on the open connection = %v, want it cut by Close", err)
+	}
+}
+
+func TestRoleStopFailsWhenACloseIsAbandoned(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	logger, logs := capture()
+	stop := newRoleStop(logger, 100*time.Millisecond)
+	stop.closeStep("control database pool", func() { <-release })
+	stop.closeStep("fleet database pool", func() {})
+	err := stop.run()
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "control database pool") {
+		t.Fatalf("stop = %v, want the abandoned close named", err)
+	}
+	if strings.Contains(logs.String(), "fleet database pool") {
+		t.Errorf("log %q names a close that ended in time", logs.String())
+	}
+}
+
+// openHalfRequest opens a connection that sent part of a request, so the server counts it active and Shutdown waits.
+func openHalfRequest(t *testing.T, addr string) net.Conn {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.Write([]byte("GET /healthz HTTP/1.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // let the server read the first bytes and mark the connection active
+	return conn
+}
+
+func isReset(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && !op.Timeout()
+}
