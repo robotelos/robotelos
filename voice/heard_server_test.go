@@ -4,21 +4,48 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/protocoltest"
+	"github.com/robotelos/robotelos/protocol/transport"
 )
+
+// lateMarks hands a mark_heard frame to the server only after delay, without holding up the frames sent after it: only the session's
+// wait for the marker's receipt can then keep the turn behind it.
+type lateMarks struct {
+	transport.Conn
+	delay time.Duration
+	wg    sync.WaitGroup
+}
+
+func (c *lateMarks) Send(ctx context.Context, msg []byte) error {
+	if !bytes.Contains(msg, []byte(protocol.CmdMarkHeard)) {
+		return c.Conn.Send(ctx, msg)
+	}
+	c.wg.Go(func() {
+		time.Sleep(c.delay)
+		_ = c.Conn.Send(context.Background(), msg)
+	})
+	return nil
+}
 
 // (h): against the real in-process server, the marker of a cut message is accepted and is in the journal before the person's turn.
 func TestTheServerTakesTheMarkerBeforeTheTurn(t *testing.T) {
 	env := protocoltest.Start(t)
-	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, nil).Start(env.Context(), "mock", "Call")
+	late := &lateMarks{delay: 300 * time.Millisecond}
+	t.Cleanup(late.wg.Wait)
+	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, func(c transport.Conn) transport.Conn {
+		late.Conn = c
+		return late
+	}).Start(env.Context(), "mock", "Call")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -98,6 +98,7 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 		case !nowStale || keep:
 			return next, true, nil
 		case stale || choices == nil:
+			s.dropUnspoken(spoken{text: m.Text, eventID: m.EventID})
 			return spoken{}, false, nil
 		}
 		// An interrupt came after CatchUp was asked without a wait: ask again, with one.
@@ -151,6 +152,18 @@ func (s *Session) setChoices(open []robotelos.OpenChoice) bool {
 	}
 	s.trigger.choice(now, until)
 	return now.Before(until)
+}
+
+// dropUnspoken gives a message that is not spoken because an interrupt passed the message it replies to its heard marker, with nothing
+// played. It counts as cut by the latest interrupt, so a turn that ends after it waits for the marker.
+func (s *Session) dropUnspoken(m spoken) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.epoch == 0 { // not stale without an interrupt; kept for safety
+		return
+	}
+	m.epoch = s.epoch - 1
+	s.marks.cutUnstamped(m)
 }
 
 // stampEpoch marks a message that is about to be queued. stale reports that it answers a message an interrupt has passed; such a message

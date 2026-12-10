@@ -82,15 +82,35 @@ func (h *heardMarks) settled(m spoken, cut bool, played time.Duration) {
 	if h.open[m.epoch] <= 0 {
 		delete(h.open, m.epoch)
 	}
-	if cut && m.eventID != "" && h.indexLocked(m.eventID) < 0 {
-		h.rememberLocked(m.eventID)
-		h.queue = append(h.queue, markJob{eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played)})
-		select {
-		case h.wake <- struct{}{}:
-		default:
-		}
+	if cut {
+		h.queueLocked(m, played)
 	}
 	h.changedLocked()
+}
+
+// cutUnstamped gives a message that was dropped before it was stamped its marker, with nothing played; turns of an epoch after
+// m.epoch wait for it.
+func (h *heardMarks) cutUnstamped(m spoken) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.queueLocked(m, 0)
+	h.changedLocked()
+}
+
+// queueLocked queues the marker of a cut message with an event ID, once per ID.
+func (h *heardMarks) queueLocked(m spoken, played time.Duration) {
+	if m.eventID == "" || h.indexLocked(m.eventID) >= 0 {
+		return
+	}
+	h.rememberLocked(m.eventID)
+	h.queue = append(h.queue, markJob{eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played)})
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (h *heardMarks) rememberLocked(id string) {

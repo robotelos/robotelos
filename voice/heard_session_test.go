@@ -407,3 +407,35 @@ func TestSessionEndWhileMarkersWaitLeavesNothingRunning(t *testing.T) {
 		}
 	})
 }
+
+// A reply to a message from before the interrupt is dropped unspoken (admit): it gets a marker with nothing played, and the next turn
+// waits for that marker too (ADR 0038 M6; issue #198, acceptance 2).
+func TestAStaleReplyDroppedUnspokenIsMarkedBeforeTheTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, j := markRig(t)
+		j.configure(func(j *markJournal) { j.delay = 500 * time.Millisecond })
+		r.deliver(said("e1", "voice"))
+		r.playLong("ev1", longAnswer)
+		r.talkOver()
+		late := replyMessage("A late reply to the first message.", "e1")
+		late.EventID = "ev-late"
+		r.deliver(late)
+		r.noSynthesis()
+		sleep(3 * time.Second)
+		var order []string
+		for _, e := range j.journal() {
+			if e.mark {
+				order = append(order, "mark "+e.eventID)
+				if e.eventID == "ev-late" && (e.heard.PlayedMs != 0 || e.heard.HeardText != "" || !e.heard.Interrupted ||
+					e.heard.TotalMs != estimateTotal(late.Text)) {
+					t.Errorf("marker of the stale reply %+v, want nothing played", e.heard)
+				}
+			} else {
+				order = append(order, e.text)
+			}
+		}
+		if want := []string{"mark ev1", "mark ev-late", "please stop"}; !slices.Equal(order, want) {
+			t.Errorf("journal %q, want %q", order, want)
+		}
+	})
+}

@@ -131,8 +131,9 @@ With barge-in the person can stop the agent's speech
 - `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
 
 Heard marker (ADR 0038 V3b, A4a; issue #198). With barge-in, the gateway tells the server how much the person heard of an agent
-message that it cut off: one that was interrupted while playing, and one dropped from the queue before any of it played. A message
-played in full gets none (choice questions played in full follow with A4b). The marker holds:
+message that it cut off: one that was interrupted while playing, one dropped from the queue before any of it played, and a late reply
+that is not spoken because an interrupt passed the message it answers. A message played in full gets none (choice questions played
+in full follow with A4b). The marker holds:
 
 - `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
   server's cap. It is an estimate, because the interrupt stops the synthesis.
