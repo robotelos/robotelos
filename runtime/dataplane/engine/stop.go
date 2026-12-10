@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -22,11 +23,70 @@ const (
 	stopExpired    = "EXPIRED"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
+	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
+	stopUnmet = "UNMET"
 )
 
-// stopReportRoot is the key prefix of the report of a stopped run. There is one per reason, so a
-// run that stops for the same reason twice tells the person once.
+// stopReportRoot is the key prefix of the report of a stopped run. There is one per reason and plan
+// revision (stopReportKey), so a run that stops for the same reason twice under one plan tells the person once.
 const stopReportRoot = "r/stop/"
+
+// stopReportKey names the report of a stop: r/stop/<why> under the first plan, as before revisions existed, so the key of a report
+// already in the ledger does not change; r/stop/<why>/<rev> after the plan was revised, so a second refusal after a revision is
+// reported too (robotelos/robotelos#293). The limit: a report that was in flight across a deploy for a run that was already revised
+// gets a new key after the deploy and could be sent twice. Every key keeps the prefix stopReportRoot.
+func stopReportKey(st *runState, why string) string {
+	key := stopReportRoot + strings.ToLower(why)
+	if st.PlanRevision > 1 {
+		key += "/" + strconv.Itoa(st.PlanRevision)
+	}
+	return key
+}
+
+// revisableStop says whether a run that stops for this reason is revisable: it stopped for a business reason that a revised plan
+// could take up, and not for an operator (robotelos/robotelos#293). Nothing resumes from it yet. It holds only when all of these do:
+//   - the run is a goal_task run with a plan, and no stop of the person was applied to it;
+//   - the reason is a refusal (stopRefused) or criteria that were not met (stopUnmet); the pause code alone is not enough,
+//     because operation_failed is also raised as an internal stop;
+//   - the report of this stop was delivered (SUCCEEDED), so the mark is never set before the person was told;
+//   - every failed Operation that is not a progress line is a capability step of the plan (c/) that was refused with evidence that
+//     nothing was done (NOT_APPLIED), and a refusal has at least one of them; a failed plan is classed as a refusal even when its
+//     failed step has no such evidence, and that is not revisable;
+//   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt.
+func revisableStop(st *runState, why string) bool {
+	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact || st.Abandon != nil {
+		return false
+	}
+	if why != stopRefused && why != stopUnmet {
+		return false
+	}
+	if rep, ok := st.Ops[stopReportKey(st, why)]; !ok || rep.State != steps.StateSucceeded {
+		return false
+	}
+	refused := 0
+	for _, o := range st.Ops {
+		step := strings.HasPrefix(o.Key, "c/") && o.Kind == "capability"
+		switch o.State {
+		case steps.StateFailed:
+			if isProgress(o.Key) {
+				continue
+			}
+			if !step || o.OutcomeCode != codeNotApplied {
+				return false
+			}
+			refused++
+		case steps.StateUnknown, steps.StateDispatching:
+			if step {
+				return false
+			}
+		case steps.StateAuthorized:
+			if step && o.Attempt > 0 {
+				return false
+			}
+		}
+	}
+	return why == stopUnmet || refused > 0
+}
 
 // stop ends a run that cannot go on, and first tells the person. A run that pauses in silence is a
 // run the person waits for in vain: the report is an Operation like any other (an intent is
@@ -38,7 +98,7 @@ const stopReportRoot = "r/stop/"
 // It reports whether it did something: writing the report and delivering it are steps of the run,
 // the pause that follows is not.
 func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why string) (bool, error) {
-	key := stopReportRoot + strings.ToLower(why)
+	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	switch {
 	case !made:
@@ -58,5 +118,7 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}
-	return false, e.pause(ctx, st, code, reason)
+	// The mark is decided here, after the report: a report that failed is not SUCCEEDED, so the run is not revisable (and the step
+	// loop pauses it as report_failed first).
+	return false, e.pauseRun(ctx, st, code, reason, revisableStop(st, why))
 }

@@ -213,7 +213,7 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 		}
 		if wasPaused {
 			if _, err := tx.ExecContext(ctx, `
-				UPDATE robotelos_engine_runs SET status = 'RUNNING', wake_at = now(), pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+				UPDATE robotelos_engine_runs SET status = 'RUNNING', wake_at = now(), pause_reason = '', revisable = false WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
 				return fmt.Errorf("engine: take up %s to end it: %w", st.ID, err)
 			}
 		}

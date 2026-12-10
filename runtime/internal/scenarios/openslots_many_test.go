@@ -332,6 +332,9 @@ func TestAReportThatCannotBeWrittenIsGivenUpAndDoesNotStarveOthers(t *testing.T)
 	if got := w.str(`SELECT status || ':' || coalesce(pause_reason, '') FROM robotelos_engine_runs`); !strings.HasPrefix(got, "PAUSED:") || !strings.Contains(got, "given up after") {
 		t.Errorf("the run is %q, want it PAUSED with the reason that the report was given up: a report that cannot be made cannot be reported", got)
 	}
+	if got := w.str(`SELECT revisable::text FROM robotelos_engine_runs WHERE status = 'PAUSED'`); got != "false" {
+		t.Errorf("a run paused because its report failed is for an operator, not revisable: %s", got)
+	}
 
 	other := w.converse()
 	other.say(second, "Done:")

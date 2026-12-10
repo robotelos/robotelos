@@ -563,7 +563,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		ev := goals.Evaluate(goal.Criteria, facts)
 		achieved, evs, err := goal.Achieve(ev, time.Now().UTC())
 		if errors.Is(err, goals.ErrNotSatisfied) {
-			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopInternal)
+			// The steps were carried out and what the person asked for was not reached: its own reason (UNMET), not a fault of ours
+			// (robotelos/robotelos#293). A run caught mid-stop at a deploy with r/stop/internal reports once more under r/stop/unmet.
+			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopUnmet)
 		}
 		if err != nil {
 			return false, err
@@ -710,9 +712,17 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 // The code names why, in a word from a closed set, for the telemetry: the reason is for a person and
 // the log, and can hold a name or a value that the telemetry must not.
 func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) error {
-	e.log.Warn("run paused", "run", st.ID, "reason", reason)
+	return e.pauseRun(ctx, st, code, reason, false)
+}
+
+// pauseRun is pause with the mark of robotelos/robotelos#293: revisable says that the run stopped for a business reason a revised
+// plan could take up (revisableStop), and false that it is for an operator. Every pause writes the mark, in its own transaction, so
+// a run paused again for another reason never keeps an earlier true. Only stop passes true; every other pause (report_failed,
+// unknown_outcome, a stop of the person, a declined or expired approval) is pause and writes false.
+func (e *Engine) pauseRun(ctx context.Context, st *runState, code, reason string, revisable bool) error {
+	e.log.Warn("run paused", "run", st.ID, "reason", reason, "revisable", revisable)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL WHERE run_id = $1`, st.ID, reason)
+		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL, revisable = $3 WHERE run_id = $1`, st.ID, reason, revisable)
 		if err != nil {
 			return fmt.Errorf("engine: pause run %s: %w", st.ID, err)
 		}
@@ -724,6 +734,7 @@ func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) e
 			// After the commit, and not in stopReact: a stop that is retried is counted when it is paused.
 			e.tel.reactStop(ctx, stopMaxSteps)
 		}
+		e.tel.paused(ctx, revisable)
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String(code))
 	}
 	return err
@@ -1063,7 +1074,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		// A run that paused for lack of evidence about this effect can now be finished: the
 		// person is told what stayed, and the run ends.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '', revisable = false WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
 			return fmt.Errorf("engine: resume %s: %w", st.ID, err)
 		}
 	}

@@ -177,6 +177,9 @@ func checkUncertainStop(t *testing.T, w *world, p *evidenceRestaurantByParty) {
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'r/stop/uncertain'`); n != 1 {
 		t.Errorf("the run stopped as uncertain: %d", n)
 	}
+	if got := w.revisableOf(); got != "false" {
+		t.Errorf("a run with an outcome in doubt is not revisable: %s", got)
+	}
 	w.eventually("the stop report", func() bool { _, ok := w.uncertainOfStop(); return ok })
 	if list, _ := w.uncertainOfStop(); len(list) != 1 {
 		t.Errorf("the report names one uncertain effect: %v", list)
