@@ -303,10 +303,18 @@ func (a *Agent) forget(ctx context.Context, key string) {
 }
 
 // heartbeat tells the control plane the agent is alive when it has said nothing for a while.
-func (a *Agent) heartbeat() {
+func (a *Agent) heartbeat() { a.heartbeatAfter(a.opts.HeartbeatEvery) }
+
+// heartbeatBeforeWrite tells the control plane the agent is alive before a pass of writes that may use its whole
+// budget. It does not wait for the heartbeat interval, but it sends nothing when the agent sent anything within a tenth
+// of it, so writes that fail fast and come due again and again do not flood the stream.
+func (a *Agent) heartbeatBeforeWrite() { a.heartbeatAfter(a.opts.HeartbeatEvery / 10) }
+
+// heartbeatAfter sends a heartbeat on the observation stream when the agent has one and has sent nothing for minAge.
+func (a *Agent) heartbeatAfter(minAge time.Duration) {
 	a.st.mu.Lock()
 	defer a.st.mu.Unlock()
-	if a.st.sess == nil || time.Since(a.st.lastSend) < a.opts.HeartbeatEvery {
+	if a.st.sess == nil || time.Since(a.st.lastSend) < minAge {
 		return
 	}
 	select {

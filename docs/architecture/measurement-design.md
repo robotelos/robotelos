@@ -467,7 +467,7 @@ is evidence only when the count cannot say it (lock contention, scheduling, the 
 ## 3. The load test
 
 A load test is a program, not a benchmark: it needs its own clock discipline, its own correctness check, and its own result
-format. It lives in `cmd/robotelos-load` and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
+format. It lives in `protocol/app/loadcmd` (main: `cmd/robotelos-load`) and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
 gRPC) and is itself a test of the client.
 
 ### 3.1 Best practices it follows, and what each means here
@@ -655,7 +655,7 @@ All four were accepted as recommended (status of 2026-11-16 in section 4). The t
 1. **Histogram:** use `github.com/HdrHistogram/hdrhistogram-go` (MIT, on the allowed list, small and standard), or write about
    80 lines of log-bucket histogram ourselves. I recommend the library: it is the reference implementation, and the test in
    3.5 checks it anyway.
-2. **Location:** `cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
+2. **Location:** `protocol/app/loadcmd` with the main `cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
    its imports), or a separate module like `apps/console`. I recommend the root module.
 3. **CI smoke:** run the in-process `fanout` for a few seconds on every pull request, gating on correctness only. I recommend
    yes.

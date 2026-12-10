@@ -56,10 +56,10 @@ func TestBaselinesThatDifferOnlyInCaseAreNotWritten(t *testing.T) {
 	b := accepted(t, storedRuns(t, 6))
 	first := BaselineID{Environment: "a", Suite: "s", Case: "c"}
 	for name, other := range map[string][2]BaselineID{
-		"environment": {{"Lab", "s", "c"}, {"lab", "s", "c"}},
-		"suite":       {{"lab", "S", "c"}, {"lab", "s", "c"}},
-		"case":        {{"lab", "s", "C"}, {"lab", "s", "c"}},
-		"a directory": {{"Lab", "s", "c"}, {"lab", "s", "d"}},
+		"environment": {{"Lab", "s", "c", ""}, {"lab", "s", "c", ""}},
+		"suite":       {{"lab", "S", "c", ""}, {"lab", "s", "c", ""}},
+		"case":        {{"lab", "s", "C", ""}, {"lab", "s", "c", ""}},
+		"a directory": {{"Lab", "s", "c", ""}, {"lab", "s", "d", ""}},
 	} {
 		dir := t.TempDir()
 		paths, err := WriteBaselines(dir, map[BaselineID]Baseline{first: b, other[0]: b, other[1]: b})
@@ -79,9 +79,9 @@ func TestABaselineThatDiffersOnlyInCaseFromOneOnDiskIsNotWritten(t *testing.T) {
 		existing BaselineID
 		want     string
 	}{
-		"environment": {BaselineID{"Lab", "s", "other"}, "Lab"},
-		"suite":       {BaselineID{"lab", "S", "other"}, "S"},
-		"file":        {BaselineID{"lab", "s", "C"}, "C.json"},
+		"environment": {BaselineID{"Lab", "s", "other", ""}, "Lab"},
+		"suite":       {BaselineID{"lab", "S", "other", ""}, "S"},
+		"file":        {BaselineID{"lab", "s", "C", ""}, "C.json"},
 	} {
 		dir := t.TempDir()
 		if _, err := WriteBaselines(dir, map[BaselineID]Baseline{c.existing: b}); err != nil {

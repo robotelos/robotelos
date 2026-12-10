@@ -6,7 +6,7 @@ aliases:
   - /docs/guides/run-the-gateway/
 ---
 
-The gateway is the conversation protocol on PostgreSQL. Several replicas share one database, wake each other through `LISTEN/NOTIFY` (with a polling fallback), and claim agent turns under a lease. This guide runs one gateway against a local database. The [deployment example](https://github.com/robotelos/robotelos/tree/main/deploy/gateway) shows the Kubernetes manifests.
+The gateway is the conversation protocol on PostgreSQL. Several replicas share one database, wake each other through `LISTEN/NOTIFY` (with a polling fallback), and claim agent turns under a lease. This guide runs one gateway against a local database. The [Helm chart README](https://github.com/robotelos/robotelos/blob/main/deploy/helm/README.md) shows the Kubernetes install.
 
 ## Before you start
 
@@ -72,12 +72,17 @@ A turn that is not finished within `ROBOTELOS_GATEWAY_TURN_LEASE` (default 30 se
 
 ## Container and Kubernetes
 
+The gateway is a role of the data plane server. Install it with the `robotelos-data` Helm chart, which runs the released `robotelos-data-plane` image:
+
 ```bash
-docker build -f deploy/gateway/Dockerfile -t robotelos-gateway:dev .
-kubectl apply -f deploy/gateway/k8s/gateway.yaml
+helm install robotelos-data deploy/helm/robotelos-data \
+  --set gateway.enabled=true \
+  --set gateway.externalConfig=true \
+  --set 'gateway.envFrom[0].secretRef.name=gateway-settings' \
+  --set controlPlane.address=control.example:443
 ```
 
-The Kubernetes example is a starting point. Replace the placeholder secrets before you use it anywhere else.
+Here `gateway-settings` is a Secret you create with the variables of this guide, and `controlPlane.address` is the fleet endpoint of your control plane (the chart sets up a fleet agent, which needs it). With `gateway.externalConfig=true` the gateway reads its settings from `gateway.envFrom` and from `volumes` and `volumeMounts` for files such as the token file. The [Helm chart README](https://github.com/robotelos/robotelos/blob/main/deploy/helm/README.md) lists every value. Supply your own secrets; the chart holds none for an external configuration.
 
 ## Next steps
 

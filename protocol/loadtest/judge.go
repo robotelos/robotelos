@@ -238,10 +238,20 @@ type Baseline struct {
 	Queries     map[string]QueryBaseline `json:"queries"`
 }
 
-// sameLoad reports whether both state a load and it is the same one.
+// sameLoad reports whether both state a load and it is the same one. A load without an agent is
+// of the mock.
 func sameLoad(a, b *Load) bool {
 	return a != nil && b != nil && a.Scenario == b.Scenario && maps.Equal(a.Params, b.Params) &&
-		a.Warmup == b.Warmup && a.Runs == b.Runs && a.Transport == b.Transport
+		a.Warmup == b.Warmup && a.Runs == b.Runs && a.Transport == b.Transport &&
+		AgentOrMock(a.Agent) == AgentOrMock(b.Agent)
+}
+
+// agentOf is the agent of a load, the mock when it states none.
+func agentOf(l *Load) string {
+	if l == nil {
+		return MockAgent
+	}
+	return AgentOrMock(l.Agent)
 }
 
 // BaselineCase is the case a baseline of the run is filed under. A single run has none and is
@@ -374,12 +384,16 @@ func baselineSeries(q Query, r RunRecord, base *Baseline) (map[string]BaselineSt
 			return nil, fmt.Sprintf("not compared: expected environment %q, the target states %q", t.ExpectedEnvironment, t.StatedEnvironment)
 		}
 		return nil, "no environment stated"
+	case base == nil && agentOf(r.Load) != MockAgent:
+		return nil, fmt.Sprintf("no baseline for agent %s in environment %s", agentOf(r.Load), env)
 	case base == nil:
 		return nil, "no baseline for environment " + env
 	case base.Environment != env:
 		return nil, fmt.Sprintf("not compared: the baseline is of environment %q, the run of %q", base.Environment, env)
 	case base.Load == nil:
 		return nil, "not compared: the baseline states no load, accept it again"
+	case agentOf(base.Load) != agentOf(r.Load):
+		return nil, fmt.Sprintf("not compared: the baseline is of agent %s, the run of %s", agentOf(base.Load), agentOf(r.Load))
 	case !sameLoad(r.Load, base.Load):
 		return nil, "not compared: the load of the run differs from that of the baseline"
 	}

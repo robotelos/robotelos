@@ -210,39 +210,6 @@ func buildModelState(path string, call func(context.Context, platformClients, st
 	}
 }
 
-func buildModelDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "model delete <account-id> <model-id> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the model, all its versions and its credential are deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting a model cannot be undone; repeat the command with --yes, or archive the model instead")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			expected, err := lock.version(ctx, c, positional[0], positional[1])
-			if err != nil {
-				return err
-			}
-			if _, err := c.Models.DeleteModel(ctx, &controlplanev1.DeleteModelRequest{AccountId: positional[0], ModelId: positional[1], ExpectedVersion: expected, Force: lock.force}); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(stdout, "deleted model %s\n", positional[1])
-			return err
-		}, nil
-	}
-}
-
 // buildModelCredentialLink asks for a one-time link; the address alone goes to standard output, so a script or a person
 // can pass it on, and the rest to standard error.
 func buildModelCredentialLink(cmd *cobra.Command) argumentBuilder[platformInvocation] {
