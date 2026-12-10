@@ -172,10 +172,10 @@ else { $out = 'stress-runs' }
 
 Write-Host "When the gateway has started, in another window from the repository root:"
 if ($Agent -eq 'goal') {
-    # -agent is refused with -suite: the goal agent is judged one single run at a time.
-    Write-Host "  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '$targets' -target judged-local -transport ws -agent concierge -scenario fanout -out $out"
+    # --agent is refused with --suite: the goal agent is judged one single run at a time.
+    Write-Host "  go run -buildvcs=true ./cmd/robotelos-load --judge --targets '$targets' --target judged-local --transport ws --agent concierge --scenario fanout --out $out"
 }
 else {
-    Write-Host "  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '$targets' -target judged-local -transport ws -suite smoke -out $out"
+    Write-Host "  go run -buildvcs=true ./cmd/robotelos-load --judge --targets '$targets' --target judged-local --transport ws --suite smoke --out $out"
 }
 & $exe

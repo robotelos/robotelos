@@ -29,8 +29,8 @@ type WorkItem struct {
 	// second, and a ref is never given to another run. It is shown to the interpreter, never to the person.
 	Ref       string
 	Objective string // the goal's own words once there is a goal, the person's otherwise
-	// Status is ACTIVE, FINISHING (the goal is achieved and the run is telling the person), SUSPENDED (the person asked the work to wait), PLANNING (no goal yet) or PAUSED (the run waits for a person to
-	// decide: an outcome that is not known).
+	// Status is ACTIVE, FINISHING (the goal is achieved and the run is telling the person), SUSPENDED (the person asked the work to wait), PLANNING (no goal yet) or PAUSED (the run stopped by itself,
+	// after a refusal or an outcome that is not known, and its goal is not achieved: it can only be dropped, see abandonable).
 	Status string
 	// Planned says whether the run has a plan: only then its plan can be revised.
 	Planned bool
@@ -89,34 +89,63 @@ func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]Work
 		if w.Objective == "" {
 			w.Objective = objectiveOf([]byte(request))
 		}
-		switch {
-		case runStatus == runPaused:
-			w.Status = "PAUSED"
-		case goalStatus == "":
-			w.Status = "PLANNING"
-		case goalStatus == "SUSPENDED":
-			w.Status = "SUSPENDED"
-		case goalStatus == "ACHIEVED":
-			w.Status = "FINISHING"
-		default:
-			w.Status = "ACTIVE"
+		var open bool
+		if w.Status, open = itemStatus(runStatus, goalStatus); open {
+			out = append(out, w)
 		}
-		out = append(out, w)
 	}
 	return out, rows.Err()
 }
 
-// resolveWork picks the run a wish is about: the named one if it is open work of the conversation and passes the filter, the only one
-// that passes the filter if none is named, ErrAmbiguous if several do, and none (sql.ErrNoRows) if there is none. The filter says which
-// items the wish can be about (a stop: all; "wait": the active ones; "go on": the suspended ones).
+// itemStatus is the status of a work item from the status of its run and of its goal, and whether the item is open work at all. A run
+// that paused after its goal was achieved (its report could not be posted) is not: there is nothing left to stop, and the person is never
+// offered it.
+func itemStatus(run RunStatus, goal string) (status string, open bool) {
+	switch {
+	case run == runPaused && goal == "ACHIEVED":
+		return "", false
+	case run == runPaused:
+		return "PAUSED", true
+	case goal == "":
+		return "PLANNING", true
+	case goal == "SUSPENDED":
+		return "SUSPENDED", true
+	case goal == "ACHIEVED":
+		return "FINISHING", true
+	}
+	return "ACTIVE", true
+}
+
+// The filters of the wishes about work. Only a stop is about work that is PAUSED: work that stopped by itself is not changed, made to
+// wait or taken up again (robotelos/robotelos#293), but the person who started it can always drop it.
+
+// abandonable is the filter of a stop: every piece of open work, PAUSED work too.
+func abandonable(WorkItem) bool { return true }
+
+// replannable is the filter of a change of the plan or of its values: work that goes on and has a plan.
+func replannable(w WorkItem) bool { return w.Status == "ACTIVE" && w.Planned }
+
+// withStatus is the filter of a wait ("ACTIVE") and of a go-on ("SUSPENDED").
+func withStatus(status string) func(WorkItem) bool {
+	return func(w WorkItem) bool { return w.Status == status }
+}
+
+// resolveWork picks the run a wish is about from the open work of the conversation (pickWork).
 func resolveWork(ctx context.Context, tx *sql.Tx, conversation, named string, allowed func(WorkItem) bool) (WorkItem, error) {
 	items, err := openWorkItems(ctx, tx, conversation)
 	if err != nil {
 		return WorkItem{}, err
 	}
+	return pickWork(items, named, allowed)
+}
+
+// pickWork picks the run a wish is about: the named one if it is open work and passes the filter, the only one that passes the filter if
+// none is named, ErrAmbiguous if several do, and none (sql.ErrNoRows) if there is none. The filter says which items the wish can be about
+// (a stop: abandonable; "wait": the active ones; "go on": the suspended ones); of these filters only abandonable lets PAUSED work through.
+func pickWork(items []WorkItem, named string, allowed func(WorkItem) bool) (WorkItem, error) {
 	var candidates, finishing []WorkItem
 	for _, it := range items {
-		if !allowed(it) || it.Status == "PAUSED" {
+		if !allowed(it) {
 			continue
 		}
 		if it.Status == "FINISHING" {

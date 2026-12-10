@@ -47,7 +47,7 @@ components:
     paths: [faultkit]
   - name: protocol
     paths: [protocol]
-    mayImport: [faultkit]
+    mayImport: [clikit, faultkit]
   - name: load-main
     paths: [cmd/robotelos-load]
     mayImport: [protocol]
@@ -59,7 +59,7 @@ components:
     mayImport: [protocol]
   - name: operator
     paths: [operator]
-    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]
+    mayImport: [clikit, fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
@@ -67,8 +67,13 @@ components:
     paths: [db]
   - name: scripts
     paths: [scripts]
+    mayImport: [clikit]
   - name: internal
     paths: [internal]
+  # The shared base of the Cobra command-line tools (issue 337). It imports no component, so any component can use it.
+  - name: clikit
+    paths: [internal/clikit]
+    mayImport: []
   - name: fleet-agent-main
     paths: [cmd/robotelos-fleet-agent]
     mayImport: [operator]
@@ -79,7 +84,7 @@ components:
     paths:
       - runtime/controlplane
       - cmd/robotelos-control-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
+    mayImport: [api, clikit, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/dataplane
@@ -136,7 +141,7 @@ components:
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [db, rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [clikit, db, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest

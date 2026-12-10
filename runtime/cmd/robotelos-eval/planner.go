@@ -6,12 +6,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"sort"
 
+	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
@@ -26,10 +28,14 @@ func (p proposer) Generate(ctx context.Context, system, user string, schema json
 	return p.m.Propose(ctx, models.ProposeRequest{System: system, User: user, Schema: schema, Unwrap: taskplanner.AnswerKey})
 }
 
-// runPlanner measures the planner stage by stage on a live model.
-func runPlanner(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("planner", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+// newPlannerCommand measures the planner stage by stage on a live model.
+func newPlannerCommand(getenv func(string) string) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "planner",
+		Short: "Measure the planner stage by stage",
+		Args:  clikit.NoArgs,
+	}
+	fs := cmd.Flags()
 	var (
 		url      = fs.String("url", "", "address of the Ollama server")
 		model    = fs.String("model", "", "model name")
@@ -42,72 +48,61 @@ func runPlanner(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		tolFail  = fs.Int("tol-failed", 0, "allowed extra runs that fail any one grader")
 	)
 	pace := addPaceFlags(fs)
-	if err := fs.Parse(args[1:]); err != nil {
-		return 2
-	}
-	fail := func(format string, a ...any) int {
-		_, _ = fmt.Fprintf(stderr, "robotelos-eval: "+format+"\n", a...)
-		return 2
-	}
-	cfg, err := modelConfig(os.Getenv, *url, *model)
-	if err != nil {
-		return fail("%v", err)
-	}
-	if *set != "" && *set != evalkit.SetDev && *set != evalkit.SetHeld {
-		return fail("--set is dev, held or empty, not %q", *set)
-	}
-	raw, err := os.ReadFile(*data)
-	if err != nil {
-		return fail("read the dataset: %v", err)
-	}
-	all, err := evalkit.DecodePlannerCases(raw)
-	if err != nil {
-		return fail("%v", err)
-	}
-	cases := evalkit.SelectPlanner(all, *set)
-	if len(cases) == 0 {
-		return fail("the set %q has no cases", *set)
-	}
-	mm, err := models.Open(ctx, cfg)
-	if err != nil {
-		return fail("%v", err)
-	}
-	graders := evalkit.PlannerGraders()
-	report := evalkit.RunPlanner(ctx, pacedProposer{proposer{mm}, pace()}, evalkit.PlannerCatalog(), cases, evalkit.Options{K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
-	printPlannerReport(stdout, report, graders)
-	if *out != "" {
-		b, err := evalkit.EncodePlannerReport(report)
+	cmd.RunE = func(c *cobra.Command, _ []string) error {
+		ctx, stdout := c.Context(), c.OutOrStdout()
+		cfg, err := modelConfig(getenv, *url, *model)
 		if err != nil {
-			return fail("%v", err)
+			return fail("%w", err)
 		}
-		if err := os.WriteFile(*out, b, 0o644); err != nil {
-			return fail("write the report: %v", err)
+		if *set != "" && *set != evalkit.SetDev && *set != evalkit.SetHeld {
+			return fail("--set is dev, held or empty, not %q", *set)
 		}
+		raw, err := os.ReadFile(*data)
+		if err != nil {
+			return fail("read the dataset: %w", err)
+		}
+		all, err := evalkit.DecodePlannerCases(raw)
+		if err != nil {
+			return fail("%w", err)
+		}
+		cases := evalkit.SelectPlanner(all, *set)
+		if len(cases) == 0 {
+			return fail("the set %q has no cases", *set)
+		}
+		mm, err := models.Open(ctx, cfg)
+		if err != nil {
+			return fail("%w", err)
+		}
+		graders := evalkit.PlannerGraders()
+		report := evalkit.RunPlanner(ctx, pacedProposer{proposer{mm}, pace()}, evalkit.PlannerCatalog(), cases, evalkit.Options{K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
+		printPlannerReport(stdout, report, graders)
+		if *out != "" {
+			b, err := evalkit.EncodePlannerReport(report)
+			if err != nil {
+				return fail("%w", err)
+			}
+			if err := os.WriteFile(*out, b, 0o644); err != nil {
+				return fail("write the report: %w", err)
+			}
+		}
+		if *baseline == "" {
+			return nil
+		}
+		braw, err := os.ReadFile(*baseline)
+		if err != nil {
+			return fail("read the baseline: %w", err)
+		}
+		base, err := evalkit.DecodePlannerReport(braw)
+		if err != nil {
+			return fail("%w", err)
+		}
+		tol := evalkit.GraderTolerance{Failed: map[string]int{}, Unusable: *tolBad}
+		for _, g := range graders {
+			tol.Failed[g.Name()] = *tolFail
+		}
+		return reportRegressions(stdout, evalkit.ComparePlanner(base, report, tol))
 	}
-	if *baseline == "" {
-		return 0
-	}
-	braw, err := os.ReadFile(*baseline)
-	if err != nil {
-		return fail("read the baseline: %v", err)
-	}
-	base, err := evalkit.DecodePlannerReport(braw)
-	if err != nil {
-		return fail("%v", err)
-	}
-	tol := evalkit.GraderTolerance{Failed: map[string]int{}, Unusable: *tolBad}
-	for _, g := range graders {
-		tol.Failed[g.Name()] = *tolFail
-	}
-	regs := evalkit.ComparePlanner(base, report, tol)
-	if len(regs) == 0 {
-		_, _ = fmt.Fprintln(stdout, "no regression against the baseline")
-		return 0
-	}
-	for _, r := range regs {
-		_, _ = fmt.Fprintln(stdout, "REGRESSION: "+r)
-	}
-	return 1
+	return cmd
 }
 
 func printPlannerReport(w io.Writer, r evalkit.PlannerReport, graders []evalkit.PlannerGrader) {

@@ -165,34 +165,34 @@ fraction of a millisecond per statement, so `sec/op` is for comparison between c
 ## Load test (`robotelos-load`)
 
 ```bash
-go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench load.txt
+go run ./cmd/robotelos-load --followers 100 --events 300 --warmup 30 --interval 5ms --bench load.txt
 ```
 
 It starts a server in this process on the memstore, subscribes the followers to one conversation, sends numbered events at a
 fixed interval and writes a JSON result to stdout. Latency is taken from the **intended** send time, so a stalled command
-shows in the events behind it. Every follower must see every event once and in order. `-bench` appends one line in Go
+shows in the events behind it. Every follower must see every event once and in order. `--bench` appends one line in Go
 benchmark format, so that `benchstat` can compare runs: collect at least six runs per build and compare the two files.
 
 | Exit | Meaning |
 |---|---|
-| 0 | Clean run, objective met (`-slo-p99`, if given). A run whose generator fell behind its schedule also exits 0, with a warning and `"usable": false`: its numbers are inconclusive. |
+| 0 | Clean run, objective met (`--slo-p99`, if given). A run whose generator fell behind its schedule also exits 0, with a warning and `"usable": false`: its numbers are inconclusive. |
 | 1 | An event was lost, repeated or reordered, a connection failed, the objective was missed, or the run could not be carried out. |
 | 2 | Bad arguments. |
 
-These are the codes without `-out`; with it see "Records, targets and exit codes" below.
+These are the codes without `--out`; with it see "Records, targets and exit codes" below.
 
 ### Records, targets and exit codes
 
 `robotelos-load` is a developer tool: it has no parity in the CLI, MCP or UI.
 
-With `-out DIR` (relative to the working directory; a suite always needs it) the tool writes a run record per case, or one for a
+With `--out DIR` (relative to the working directory; a suite always needs it) the tool writes a run record per case, or one for a
 single run, as `DIR/<run_id>/` (`run.json`, `report.md`, `all.txt`, `runs/`), beside the suite's own files. The exit status is
 then that of the record, not the table above:
 
 | Exit | Record | Meaning |
 |---|---|---|
 | 0 | PASS | |
-| 1 | FAIL | An event was lost, repeated or reordered, an error was counted, or `-slo-p99` was missed. |
+| 1 | FAIL | An event was lost, repeated or reordered, an error was counted, or `--slo-p99` was missed. |
 | 2 | none | Bad arguments, including a token of under 8 bytes, which could not be redacted. |
 | 3 | INCOMPLETE | The generator fell behind (single run), a suite case has under 3 usable runs, or the cleanup of an external server is unknown. |
 | 4 | TECHNICAL_ERROR | The run could not be carried out. |
@@ -200,22 +200,22 @@ then that of the record, not the table above:
 
 A suite returns its worst case, in the order cancelled, FAIL, technical error, incomplete, pass.
 
-`-target NAME` reads a target from `~/.robotelos/stress-targets.yaml`, `ROBOTELOS_STRESS_TARGETS` or `-targets FILE`; the example is
+`--target NAME` reads a target from `~/.robotelos/stress-targets.yaml`, `ROBOTELOS_STRESS_TARGETS` or `--targets FILE`; the example is
 `stress/targets.example.yaml`. The file holds no secret, only names of variables and token files. Flags override the file; with
-another `-url` or `-grafana-url` than the file's, the token and `disposable` of the file are not used. Give the `-transport`
-that matches the url. `-environment NAME` says what the target is expected to be (`kind` is its own name) and overrides the
+another `--url` or `--grafana-url` than the file's, the token and `disposable` of the file are not used. Give the `--transport`
+that matches the url. `--environment NAME` says what the target is expected to be (`kind` is its own name) and overrides the
 file. `disposable: true` marks a throwaway server (local, kind): the run may leave its data there and still pass; it is refused
-for `dev`, `stg` and `prod`. Without it a run against `-url` is INCOMPLETE.
+for `dev`, `stg` and `prod`. Without it a run against `--url` is INCOMPLETE.
 
-A token goes over plain `http` or `ws` to a loopback address only, with or without `-out`; gRPC is plaintext, so a gRPC target
+A token goes over plain `http` or `ws` to a loopback address only, with or without `--out`; gRPC is plaintext, so a gRPC target
 with a token must be loopback.
 
 ### Judging a run
 
-`-judge` judges the run, or each case of a suite, by the queries of `stress/queries.json` and the baseline
+`--judge` judges the run, or each case of a suite, by the queries of `stress/queries.json` and the baseline
 `stress/baselines/<env>/<suite>[/<agent>]/<case>.json` (for a single run both names are the scenario; the `<agent>`
-directory is there only for an agent other than `mock`). It needs `-url`, `-out`, a
-Grafana (`-grafana-url` or the target file) and an environment (`-environment` or the target file). `-stress-dir` (default
+directory is there only for an agent other than `mock`). It needs `--url`, `--out`, a
+Grafana (`--grafana-url` or the target file) and an environment (`--environment` or the target file). `--stress-dir` (default
 `stress`, from the working directory) holds the queries and baselines. Without a baseline the verdict is INCOMPLETE (3) and
 the record still holds the values. A Grafana that cannot be asked is a technical error (4). The Grafana token comes from the
 target file's `token-env` or `token-file`, or `ROBOTELOS_GRAFANA_TOKEN`; the local stack needs none.
@@ -233,11 +233,11 @@ transport and suite. The earlier limit of 1 ms was close to normal timer jitter.
 development machine, single runs, 100 ms send interval, raw records not kept in the repository): on a quiet machine 3 of
 80 paced runs were above 1 ms (max 1.37 ms, median 0.67 ms); with other builds and tests running, 9 of 40 fanout runs were
 above 1 ms, 7 of them above 5 ms. Records judged under the 1 ms limit keep their recorded verdict: they are not judged
-again, so rerun them. 5 ms is half of the default `-interval` of 10 ms and a full interval in the documented 5 ms runs, so
+again, so rerun them. 5 ms is half of the default `--interval` of 10 ms and a full interval in the documented 5 ms runs, so
 at such rates "usable" is a weak claim.
 
 **Confirming a slow timing.** A timing query above its limit is not yet a FAIL. After all cases are judged, each case with such
-a timing is run twice more as a whole (warm-up, quiet, annotation, the same `-runs`, its own window), so a slow case adds at
+a timing is run twice more as a whole (warm-up, quiet, annotation, the same `--runs`, its own window), so a slow case adds at
 least 2 x 105 s. The timing is FAIL only when the median of the three values is above the same limit; otherwise it is PASS with
 the reason "above the limit once, not confirmed" and the three values. A count is never confirmed. Only the slow timings are
 re-judged; every other result keeps its first value.
@@ -250,8 +250,8 @@ re-judged; every other result keeps its first value.
   the verdict of the case, with the reason prefixed "repetition N:".
 - `run.json` holds `repetitions` (window, metrics, generator, cancelled, error) and `confirmation` (the repetition values and
   the median) on the query result; `value` stays that of the first run. The results of the repetitions are
-  `runs/repeat<k>.<n>.json` in the record. They are in no `all.txt`, `-bench` file or stdout output, so every case keeps its
-  number of benchmark samples. `-cpuprofile`, `-mutexprofile`, `-memprofile` and `-pprof-url` cover the first run only.
+  `runs/repeat<k>.<n>.json` in the record. They are in no `all.txt`, `--bench` file or stdout output, so every case keeps its
+  number of benchmark samples. `--cpuprofile`, `--mutexprofile`, `--memprofile` and `--pprof-url` cover the first run only.
 
 **Grafana links.** Every finding of a judged run, that is a result that is FAIL or NOT_JUDGED, gets links into the Grafana the
 run was judged with, over the window of the first run. PASS and NOT_APPLICABLE results get none. They are in `run.json`
@@ -289,8 +289,8 @@ Before any container starts, the script asks `<OllamaUrl>/api/tags` (default `ht
 not reachable or lacks the interpreter (default `qwen3:8b`) or the narrator (default `gemma4:12b`), naming the `ollama pull`
 to run. The gateway then serves the goal agent under the id `concierge` instead of the mock, with
 `ROBOTELOS_MODELS_PROVIDER=ollama`; leftover `ROBOTELOS_MODELS_AZURE_*` and `ROBOTELOS_MODELS_DIGEST_KEY` values are removed
-from the script's process. Only the gateway role runs: the interpreter and narrator work inside its turn. Runs the goal agent submits to the engine are not executed, because no engine role runs here; the load run measures the conversation turns, not those runs. Because `-agent` is
-refused with `-suite`, the printed command is a single run (`-agent concierge -scenario fanout`), not the smoke suite.
+from the script's process. Only the gateway role runs: the interpreter and narrator work inside its turn. Runs the goal agent submits to the engine are not executed, because no engine role runs here; the load run measures the conversation turns, not those runs. Because `--agent` is
+refused with `--suite`, the printed command is a single run (`--agent concierge --scenario fanout`), not the smoke suite.
 `fanout` sends many messages and each may queue a goal turn on Ollama, so start with a short run (small `-events` and
 `-warmup`). The goal agent reads `-OllamaUrl`, `-Interpreter` and `-Narrator` when given, else `ROBOTELOS_MODELS_OLLAMA_URL`,
 `ROBOTELOS_MODELS_INTERPRETER` and `ROBOTELOS_MODELS_NARRATOR` when set, else the defaults. The
@@ -307,29 +307,29 @@ The script then builds the gateway with `-tags devtools` and sets `ROBOTELOS_DEV
 recorded duration of the operation, and a cancelled wait counts as a store error of kind `other`. A release build has no code
 for it and ignores the variable. Without `-StoreDelay` the script builds as before and clears the variable.
 
-**Give slowed runs their own `-out` directory** (`stress-runs-slowed`, which git ignores and the script prints), never one whose runs
-become a baseline, nor one below it: `-accept-baseline` reads every `run.json` below its directories, and a record does not say
+**Give slowed runs their own `--out` directory** (`stress-runs-slowed`, which git ignores and the script prints), never one whose runs
+become a baseline, nor one below it: `--accept-baseline` reads every `run.json` below its directories, and a record does not say
 that its server was slowed.
 
-**Accepting a baseline.** Run the same case six times or more, each as a **separate invocation** with `-judge` (`-runs 6` of a
+**Accepting a baseline.** Run the same case six times or more, each as a **separate invocation** with `--judge` (`--runs 6` of a
 suite gives one record per case, not six). Before there is a baseline each run is INCOMPLETE; that is expected. Then:
 
 ```bash
-robotelos-load -accept-baseline stress-runs          # every flag before the directories; add -stress-dir if it is not ./stress
+robotelos-load --accept-baseline stress-runs          # every flag before the directories; add --stress-dir if it is not ./stress
 ```
 
 It reads every `run.json` below the directories, asks no server, groups the records by environment, suite, case and agent, and writes
 `<stress-dir>/baselines/<env>/<suite>[/<agent>]/<case>.json`: per query and label set the median, minimum, maximum and number of runs,
-with the query hash, the commit and the load. Review and commit the files like code. It takes no flag but `-stress-dir`.
+with the query hash, the commit and the load. Review and commit the files like code. It takes no flag but `--stress-dir`.
 Exit status: 0 written, 1 refused (or not readable or writable), 2 bad arguments.
 
-The **load** is part of a baseline: scenario, scenario parameters, warm-up, `-runs` of the suite (1 for a single run),
-transport and agent; not `-drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE. A record or
+The **load** is part of a baseline: scenario, scenario parameters, warm-up, `--runs` of the suite (1 for a single run),
+transport and agent; not `--drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE. A record or
 baseline written before loads named their agent has no `agent` and reads as `mock`.
 
-**Agent.** A single run creates its conversations with `-agent NAME` (default `mock`). An agent other than `mock` needs `-url`
-or `-targets` with `-target`, because the server the tool starts itself has only the mock; a server that does not know the agent fails the
-run, which never falls back to `mock`. `-agent` is refused with `-suite`: a suite takes the agent of its cases, and the built-in suites run `mock`. The baseline of
+**Agent.** A single run creates its conversations with `--agent NAME` (default `mock`). An agent other than `mock` needs `--url`
+or `--targets` with `--target`, because the server the tool starts itself has only the mock; a server that does not know the agent fails the
+run, which never falls back to `mock`. `--agent` is refused with `--suite`: a suite takes the agent of its cases, and the built-in suites run `mock`. The baseline of
 an agent other than `mock` is its own file in an `<agent>` directory beside the files of the mock, so a run of one agent is
 never compared with the baseline of another. The name is 1 to 64 of `A-Z a-z 0-9 _ -`, dots only inside, not ending in
 `.json` and not a Windows device name.
@@ -375,18 +375,18 @@ Known gaps:
 
 ### Scenarios, bindings and what a result holds
 
-| `-scenario` | Shape | Flags | What it shows |
+| `--scenario` | Shape | Flags | What it shows |
 |---|---|---|---|
-| `fanout` | one conversation, N followers, one sender at a fixed rate | `-followers -events -warmup -interval` | The cost of one event per subscriber; delivery latency. |
-| `many` | C conversations at once, each with its own sender and followers | `-conversations -followers -events -interval` | What the server pays for the number of conversations. |
-| `idle` | N connections subscribed and silent for `-hold`, then one probe event | `-followers -hold` | Whether idle connections survive (a drop is an error), and the cost of idling in the server numbers. |
-| `reconnect` | every follower drops at once and returns with its old view; `-during` events were sent while they were gone | `-followers -before -during` | The catch-up time, resumed or by snapshot; the check is on each follower's final view. |
+| `fanout` | one conversation, N followers, one sender at a fixed rate | `--followers --events --warmup --interval` | The cost of one event per subscriber; delivery latency. |
+| `many` | C conversations at once, each with its own sender and followers | `--conversations --followers --events --interval` | What the server pays for the number of conversations. |
+| `idle` | N connections subscribed and silent for `--hold`, then one probe event | `--followers --hold` | Whether idle connections survive (a drop is an error), and the cost of idling in the server numbers. |
+| `reconnect` | every follower drops at once and returns with its old view; `--during` events were sent while they were gone | `--followers --before --during` | The catch-up time, resumed or by snapshot; the check is on each follower's final view. |
 
-`-transport` is `pipe` (in process, default), `ws`, `grpc` or `sse`. Without `-url` the tool starts a server on loopback for
-the chosen binding. With `-url` it dials a deployed server and reads the bearer token from `ROBOTELOS_LOAD_TOKEN`, never from a
+`--transport` is `pipe` (in process, default), `ws`, `grpc` or `sse`. Without `--url` the tool starts a server on loopback for
+the chosen binding. With `--url` it dials a deployed server and reads the bearer token from `ROBOTELOS_LOAD_TOKEN`, never from a
 flag. A result also holds `server` (what the server counted over the whole run, in the names of the dashboard; only for a
 server the tool started) and `process` (cpu time of the run, goroutines and heap at its end; for an external server this is
-the generator's own cost). `-cpuprofile`, `-mutexprofile` and `-memprofile` write pprof files; with a server in the process they
+the generator's own cost). `--cpuprofile`, `--mutexprofile` and `--memprofile` write pprof files; with a server in the process they
 cover generator and server together, so read the server's part with `go tool pprof -focus=protocol/server`.
 
 One run of each on the Windows development machine, 100 followers and 300 events at 5 ms unless noted. **These are single
@@ -420,13 +420,13 @@ does not drift.
 Before the change, from the repository root (`bench/` is ignored by git):
 
 ```bash
-mkdir -p bench && for i in 1 2 3 4 5 6; do go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt > /dev/null; done
+mkdir -p bench && for i in 1 2 3 4 5 6; do go run ./cmd/robotelos-load --followers 100 --events 300 --warmup 30 --interval 5ms --bench bench/before.txt > /dev/null; done
 ```
 
 On Windows without a Unix shell:
 
 ```powershell
-New-Item -ItemType Directory -Force bench | Out-Null; 1..6 | ForEach-Object { go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt | Out-Null }
+New-Item -ItemType Directory -Force bench | Out-Null; 1..6 | ForEach-Object { go run ./cmd/robotelos-load --followers 100 --events 300 --warmup 30 --interval 5ms --bench bench/before.txt | Out-Null }
 ```
 
 Make the change, then run the same command with `bench/after.txt`, and compare:
@@ -445,7 +445,7 @@ Rules for reading it:
 - **Run `before` and `after` one right after the other**, and change one thing between them. The runs of one side follow each
   other, so a drift of the machine (heat, another process, a growing database) lands on the side that ran second. If the
   two sides disagree with what the count gate says, suspect the drift first and swap the order of the two sides.
-- **Keep the flags identical**, the seed included. Do not compare a `-followers 100` run with a `-followers 200` run.
+- **Keep the flags identical**, the seed included. Do not compare a `--followers 100` run with a `--followers 200` run.
 - **A Windows run is indicative.** Record a number in this document only when it comes from the dedicated Linux host and
   its runs were usable.
 
@@ -478,14 +478,14 @@ go build -o robotelos-load ./cmd/robotelos-load
 A token is not sent in plain text to another host (see "Records, targets and exit codes"), and the gRPC binding of the
 generator is plaintext. So from another machine, forward the gateway's ports to the generator's loopback first (SSH tunnel, as
 for the diagnostics listener), or use `wss` or `https` for `ws` and `sse`. Each suite also writes one run record per case and
-exits with the code of its worst case; without a disposable target a run against `-url` is INCOMPLETE (3).
+exits with the code of its worst case; without a disposable target a run against `--url` is INCOMPLETE (3).
 
 ```bash
-./robotelos-load -suite baseline -runs 6 -transport ws -url ws://127.0.0.1:8787/v1/ws -metrics-url http://127.0.0.1:9464/metrics -out bench/baseline-ws
+./robotelos-load --suite baseline --runs 6 --transport ws --url ws://127.0.0.1:8787/v1/ws --metrics-url http://127.0.0.1:9464/metrics --out bench/baseline-ws
 ```
 
 ```bash
-./robotelos-load -suite baseline -runs 6 -transport grpc -url 127.0.0.1:8788 -metrics-url http://127.0.0.1:9464/metrics -out bench/baseline-grpc
+./robotelos-load --suite baseline --runs 6 --transport grpc --url 127.0.0.1:8788 --metrics-url http://127.0.0.1:9464/metrics --out bench/baseline-grpc
 ```
 
 Each suite runs the cases of `suiteCases("baseline")`: `fanout` with 1, 10, 100 and 1000 followers, `many` with 10 and 100
@@ -503,13 +503,13 @@ alone hold 30 s per run, six minutes for both sizes. A suite writes:
 What counts and what does not:
 
 - **Only the status `ok` gets a number in this document.** `inconclusive` means fewer than three usable runs, usually because
-  the generator fell behind its schedule: lower the rate (`-interval` is fixed by the suite, so run that case alone with a
+  the generator fell behind its schedule: lower the rate (`--interval` is fixed by the suite, so run that case alone with a
   longer interval) or give the generator its own machine. `FAILED` means an event was lost, repeated or reordered, or a
   connection failed; that is a finding, not a result to tune away.
 - **Server numbers are in the exporter's names**, for example `robotelos_stream_frames_total`, and cover the whole run including
   set-up and drain. Divide by the events sent to get a cost per event. For PostgreSQL statements use the database's own counters
   (`pg_stat_statements`) over the same window.
-- **A profile** of one case: run that scenario alone with `-pprof-url http://127.0.0.1:6060 -pprof-dir DIR -pprof-seconds N`,
+- **A profile** of one case: run that scenario alone with `--pprof-url http://127.0.0.1:6060 --pprof-dir DIR --pprof-seconds N`,
   where N is about the length of the measured phase.
 
 To compare two builds, run the suite for each on the same host, one after the other, and compare the two `all.txt` files:

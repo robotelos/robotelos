@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -29,7 +28,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 )
 
 func main() {
@@ -161,7 +163,7 @@ func totalFloor(config []byte) (int, error) {
 func moduleName() (string, error) {
 	raw, err := os.ReadFile("go.mod")
 	if err != nil {
-		return "", fmt.Errorf("read go.mod (run from the module root, or pass -module): %w", err)
+		return "", fmt.Errorf("read go.mod (run from the module root, or pass --module): %w", err)
 	}
 	for l := range strings.SplitSeq(string(raw), "\n") {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "module "); ok {
@@ -171,31 +173,43 @@ func moduleName() (string, error) {
 	return "", errors.New("go.mod has no module line")
 }
 
+// run is main with its arguments and streams injected; it returns the exit status: 0 when every shard and the total
+// pass, 1 when a check fails or cannot run, 2 for wrong usage.
 func run(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("coveragegate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	tool := flags.String("tool", "", "the go-test-coverage command, with its own arguments (required)")
-	profile := flags.String("profile", "cover.out", "the coverage profile")
-	config := flags.String("config", ".testcoverage.yml", "the go-test-coverage configuration")
-	module := flags.String("module", "", "the module path (default: from go.mod)")
-	shards := flags.Int("shards", 0, "how many shards to cut the profile into (0: as many as needed for -packages-per-shard)")
+	return clikit.Run(context.Background(), newCommand(), args, stdout, stderr)
+}
+
+// newCommand builds the coveragegate command.
+func newCommand() *cobra.Command {
+	cmd := clikit.New("coveragegate --tool COMMAND [flags]", "Check a coverage profile against its floors, in shards")
+	cmd.Long = `Check a Go coverage profile against the floors of a go-test-coverage configuration.
+
+The profile is cut into shards by package, go-test-coverage checks each shard with the total floor switched off,
+and coveragegate checks threshold.total of the configuration on the sum of the shards. A package is never split, so
+the result is that of a single run, while the memory of one run of the tool stays bounded. Every shard is checked
+even when one fails, so one run shows every problem.`
+	cmd.Example = `  coveragegate --tool "go-test-coverage" --profile cover.out --config .testcoverage.yml
+  coveragegate --tool "go run github.com/vladopajic/go-test-coverage/v2@v2.23.0" --packages-per-shard 4`
+	flags := cmd.Flags()
+	tool := flags.String("tool", "", "the go-test-coverage command, with its own arguments, split at spaces (required)")
+	profile := flags.String("profile", "cover.out", "the coverage profile to check")
+	config := flags.String("config", ".testcoverage.yml", "the go-test-coverage configuration with the floors")
+	module := flags.String("module", "", "the module path of the profile (default: the module of go.mod in the current directory)")
+	shards := flags.Int("shards", 0, "how many shards to cut the profile into (0: as many as --packages-per-shard needs)")
 	perShard := flags.Int("packages-per-shard", 8, "at most this many packages in a shard, which bounds the memory of the tool")
-	if err := flags.Parse(args); err != nil {
-		return 2
+	_ = cmd.MarkFlagRequired("tool") // fails only for a flag that does not exist
+	cmd.Args = clikit.NoArgs
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if strings.TrimSpace(*tool) == "" {
+			return clikit.Usagef("--tool must name a command")
+		}
+		return gate(cmd.Context(), *tool, *profile, *config, *module, *shards, *perShard, cmd.OutOrStdout(), cmd.ErrOrStderr())
 	}
-	if strings.TrimSpace(*tool) == "" {
-		_, _ = fmt.Fprintln(stderr, "coveragegate: -tool is required")
-		return 2
-	}
-	if err := gate(*tool, *profile, *config, *module, *shards, *perShard, stdout, stderr); err != nil {
-		_, _ = fmt.Fprintln(stderr, "coveragegate:", err)
-		return 1
-	}
-	return 0
+	return cmd
 }
 
 // gate runs the tool on every shard and checks the total floor on the sum.
-func gate(tool, profilePath, configPath, module string, n, perShard int, stdout, stderr io.Writer) error {
+func gate(ctx context.Context, tool, profilePath, configPath, module string, n, perShard int, stdout, stderr io.Writer) error {
 	if module == "" {
 		var err error
 		if module, err = moduleName(); err != nil {
@@ -243,7 +257,7 @@ func gate(tool, profilePath, configPath, module string, n, perShard int, stdout,
 		}
 		_, _ = fmt.Fprintf(stdout, "== coverage shard %d of %d: %d packages\n", i+1, len(parts), len(part.Packages))
 		var report bytes.Buffer
-		cmd := exec.CommandContext(context.Background(), command[0], append(slices.Clone(command[1:]), "--config", configPath, "--profile", path, "--threshold-total", "0")...) //nolint:gosec // the command is the caller's own
+		cmd := exec.CommandContext(ctx, command[0], append(slices.Clone(command[1:]), "--config", configPath, "--profile", path, "--threshold-total", "0")...) //nolint:gosec // the command is the caller's own
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, &report), io.MultiWriter(stderr, &report)
 		runErr := cmd.Run()
 		c, t, parseErr := parseTotal(report.String())

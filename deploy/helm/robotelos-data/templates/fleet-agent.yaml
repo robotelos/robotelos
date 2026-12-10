@@ -27,6 +27,15 @@ data:
     ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'revoker_password';
     GRANT robotelos_secret_revoker TO robotelos_fleet_revoker;
   {{- end }}
+  {{- if .Values.intake.enabled }}
+  # The login of the fleet's credential intake (templates/intake.yaml): it may only do what robotelos_secret_intake may
+  # (INSERT into fleet_secret_versions, SELECT on fleet_secret_revocations, bound by row level security).
+  intake-login.sql: |
+    SELECT 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_intake') \gexec
+    ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'intake_password';
+    GRANT robotelos_secret_intake TO robotelos_fleet_intake;
+  {{- end }}
 ---
 {{- end }}
 apiVersion: apps/v1
@@ -75,11 +84,14 @@ spec:
         - name: writer-login
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- $logins := `psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql` }}
           {{- if .Values.releaseStore.revoker }}
-          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql']
-          {{- else }}
-          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql']
+          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql` $logins }}
           {{- end }}
+          {{- if .Values.intake.enabled }}
+          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v intake_password="$INTAKE_PASSWORD" -f /sql/intake-login.sql` $logins }}
+          {{- end }}
+          command: [sh, -c, {{ $logins | squote }}]
           env:
             - name: OWNER_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
@@ -88,6 +100,10 @@ spec:
             {{- if .Values.releaseStore.revoker }}
             - name: REVOKER_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: revoker-password}}
+            {{- end }}
+            {{- if .Values.intake.enabled }}
+            - name: INTAKE_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-password}}
             {{- end }}
           volumeMounts:
             - {name: release-db-sql, mountPath: /sql, readOnly: true}

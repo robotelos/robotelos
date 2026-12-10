@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/spf13/pflag"
+
+	"github.com/robotelos/robotelos/internal/clikit"
+	"github.com/robotelos/robotelos/internal/repo"
+	"github.com/robotelos/robotelos/runtime/dataplane/models"
+)
+
+// execEnv runs the command with env as its whole environment and returns the exit status and
+// both streams apart.
+func execEnv(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code = clikit.Run(context.Background(), newCommand(envOf(env)), args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func dataset(t *testing.T, name string) string {
+	t.Helper()
+	return repo.Path(t, "runtime", "internal", "evalkit", "testdata", name)
+}
+
+// Every target keeps its flags and their defaults; the three that call a model often also take
+// the pace flags.
+func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
+	common := map[string]string{"url": "", "model": "", "set": "", "k": "1", "out": ""}
+	pace := map[string]string{"pause": "0s", "retry-wait": "0s"}
+	graded := map[string]string{"baseline": "", "tol-unusable": "0", "tol-failed": "0"}
+	want := map[string]map[string]string{
+		"interpreter": {
+			"data": "runtime/internal/evalkit/testdata/interpreter.json", "attempts": "1", "prompt-file": "", "baseline": "",
+			"tol-exact": "0", "tol-false-work": "0", "tol-missed-work": "0", "tol-unusable": "0",
+		},
+		"narrator": {"data": "runtime/internal/evalkit/testdata/narrator.json"},
+		"planner":  {"data": "runtime/internal/evalkit/testdata/planner.json"},
+		"chooser":  {"data": "runtime/internal/evalkit/testdata/chooser.json"},
+	}
+	merge := func(dst map[string]string, srcs ...map[string]string) {
+		for _, s := range srcs {
+			maps.Copy(dst, s)
+		}
+	}
+	merge(want["interpreter"], common, pace)
+	merge(want["narrator"], common, pace, graded)
+	merge(want["planner"], common, pace, graded)
+	merge(want["chooser"], common)
+
+	root := newCommand(envOf(nil))
+	for target, flags := range want {
+		cmd, _, err := root.Find([]string{target})
+		if err != nil || cmd.Name() != target {
+			t.Fatalf("no target %s: %v", target, err)
+		}
+		n := 0
+		cmd.Flags().VisitAll(func(f *pflag.Flag) {
+			n++
+			def, ok := flags[f.Name]
+			if !ok {
+				t.Errorf("%s: unexpected flag --%s", target, f.Name)
+			} else if f.DefValue != def {
+				t.Errorf("%s: --%s defaults to %q, want %q", target, f.Name, f.DefValue, def)
+			}
+			if f.Shorthand != "" {
+				t.Errorf("%s: --%s has a one-letter form -%s", target, f.Name, f.Shorthand)
+			}
+		})
+		if n != len(flags) {
+			t.Errorf("%s has %d flags, want %d", target, n, len(flags))
+		}
+	}
+}
+
+func TestHelpIsPrintedToStandardOutputAndExitsZero(t *testing.T) {
+	for _, args := range [][]string{{"-h"}, {"--help"}, {"interpreter", "-h"}, {"narrator", "--help"}, {"planner", "-h"}, {"chooser", "--help"}} {
+		code, stdout, stderr := execEnv(t, nil, args...)
+		if code != 0 || stderr != "" || !strings.Contains(stdout, "Usage:") {
+			t.Errorf("%v: exit %d, stderr %q, stdout:\n%s", args, code, stderr, stdout)
+		}
+		if len(args) == 2 && (!strings.Contains(stdout, "--url") || !strings.Contains(stdout, "--model")) {
+			t.Errorf("%v: the help of a target lists its flags:\n%s", args, stdout)
+		}
+	}
+	if _, stdout, _ := execEnv(t, nil, "--help"); !strings.Contains(stdout, "Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or an error.") {
+		t.Errorf("the help names the exit codes:\n%s", stdout)
+	}
+}
+
+// A usage mistake exits 2, says what is wrong after the name of the command and points to the
+// help of the command it reached.
+func TestUsageMistakesNameTheProblemAndPointToTheHelp(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args       []string
+		msg, usage string
+	}{
+		"no target":              {nil, "robotelos-eval: name a target: " + usageLine, "robotelos-eval"},
+		"unknown target":         {[]string{"judge"}, `robotelos-eval: unknown command "judge" for "robotelos-eval"`, "robotelos-eval"},
+		"single-dash long flag":  {[]string{"interpreter", "-url", "http://x"}, "robotelos-eval: unknown shorthand flag: 'u' in -url", "robotelos-eval interpreter"},
+		"unknown flag":           {[]string{"chooser", "--tol-failed", "1"}, "robotelos-eval: unknown flag: --tol-failed", "robotelos-eval chooser"},
+		"bad flag value":         {[]string{"planner", "--k", "many"}, `robotelos-eval: invalid argument "many" for "--k"`, "robotelos-eval planner"},
+		"positional argument":    {[]string{"narrator", "--url", "http://x", "--model", "m", "extra"}, `robotelos-eval: unexpected argument "extra"`, "robotelos-eval narrator"},
+		"positional on the root": {[]string{"interpreter", "chooser"}, `robotelos-eval: unexpected argument "chooser"`, "robotelos-eval interpreter"},
+	} {
+		code, stdout, stderr := execEnv(t, nil, tc.args...)
+		hint := "Run '" + tc.usage + " --help' for usage.\n"
+		if code != clikit.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, tc.msg) || !strings.HasSuffix(stderr, "\n"+hint) {
+			t.Errorf("%s: exit %d, want 2 with %q and %q; stdout %q, stderr:\n%s", name, code, tc.msg, hint, stdout, stderr)
+		}
+	}
+}
+
+// An error of a run exits 2 like a usage mistake, not 1, which is reserved for a regression;
+// clikit prints the same hint after it.
+func TestAnErrorOfARunExitsTwoWithItsMessageAndTheHint(t *testing.T) {
+	code, _, stderr := execEnv(t, nil, "interpreter", "--url", "http://x", "--model", "m", "--data", "nope.json")
+	if code != 2 || !strings.HasPrefix(stderr, "robotelos-eval: read the dataset: ") ||
+		!strings.HasSuffix(stderr, "\nRun 'robotelos-eval interpreter --help' for usage.\n") {
+		t.Errorf("exit %d, stderr:\n%s", code, stderr)
+	}
+	code, _, stderr = execEnv(t, nil, "chooser", "--url", "http://x")
+	if code != 2 || !strings.HasPrefix(stderr, "robotelos-eval: --model is required") {
+		t.Errorf("exit %d, stderr:\n%s", code, stderr)
+	}
+}
+
+// A regression exits 1 and prints nothing on standard error: the regressions are on standard output.
+func TestARegressionExitsOneAndPrintsNoErrorOrHint(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(chat)
+	url := server(t, &ans)
+	base := filepath.Join(t.TempDir(), "base.json")
+	common := []string{"interpreter", "--url", url, "--model", "fake", "--data", dataset(t, "interpreter.json"), "--set", "dev"}
+	if code, _, stderr := execEnv(t, nil, append(common, "--out", base)...); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, stderr)
+	}
+	ans.Store(work)
+	code, stdout, stderr := execEnv(t, nil, append(common, "--baseline", base)...)
+	if code != clikit.ExitFailure || stderr != "" || !strings.Contains(stdout, "REGRESSION: ") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
+	}
+}
+
+// --url wins over the environment, and an empty --url falls back to it.
+func TestTheURLFlagWinsOverTheEnvironmentAndAnEmptyOneFallsBackToIt(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"ref":"g1"}`)
+	url := server(t, &ans)
+	args := []string{"chooser", "--model", "fake", "--data", dataset(t, "chooser.json"), "--set", "dev"}
+
+	// The variable names a server that does not exist; the flag must be used.
+	if code, _, stderr := execEnv(t, map[string]string{models.EnvOllamaURL: "http://127.0.0.1:1"}, append(args, "--url", url)...); code != 0 {
+		t.Errorf("the flag must win over %s, exit %d:\n%s", models.EnvOllamaURL, code, stderr)
+	}
+	code, stdout, stderr := execEnv(t, map[string]string{models.EnvOllamaURL: url}, append(args, "--url", "")...)
+	if code != 0 || !strings.Contains(stdout, "unusable 0") {
+		t.Errorf("an empty --url must fall back to %s, exit %d:\n%s%s", models.EnvOllamaURL, code, stdout, stderr)
+	}
+}
+
+// The chooser target runs the cases, prints its numbers and writes the report.
+func TestTheChooserTargetCountsItsChoicesAndWritesTheReport(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"ref":"g1"}`) // always the first piece of work: right for some cases, wrong for others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "chooser.json")
+	code, stdout, stderr := execEnv(t, nil, "chooser", "--url", url, "--model", "fake", "--data", dataset(t, "chooser.json"), "--set", "dev", "--k", "2", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"chooser, model fake", `set "dev", k=2`, "wrong work", "unusable 0", "differs: want"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	code, _, stderr = execEnv(t, nil, "chooser", "--url", url, "--model", "fake", "--data", dataset(t, "chooser.json"), "--set", "nope")
+	if code != 2 || !strings.Contains(stderr, `the set "nope" has no cases`) {
+		t.Errorf("a set without cases, exit %d:\n%s", code, stderr)
+	}
+}

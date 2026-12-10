@@ -78,7 +78,7 @@ mode_release() {
   esac
   local out version commit tree_state date tags exact=""
   # shellcheck disable=SC2086
-  out="$($BUILDVERSION -tag "v$want")" || die "buildversion refused the tag v$want (it must exist and point at HEAD)"
+  out="$($BUILDVERSION --tag "v$want")" || die "buildversion refused the tag v$want (it must exist and point at HEAD)"
   version="$(bv_field VERSION "$out")"
   commit="$(bv_field COMMIT "$out")"
   tree_state="$(bv_field TREE_STATE "$out")"

@@ -18,7 +18,7 @@ const targetsEnv = "ROBOTELOS_STRESS_TARGETS"
 
 // connection is where a run goes and what it says about it: the flags over the target file.
 type connection struct {
-	name         string // the -target, empty without one
+	name         string // the --target, empty without one
 	url          string
 	token        string // empty for a server the tool starts itself
 	environment  string
@@ -44,7 +44,7 @@ func resolveConnection(f connectionFlags) (connection, error) {
 			return connection{}, err
 		}
 	case f.set["targets"] || f.set["target"]:
-		return connection{}, errors.New("-targets needs -target, the name of a target of the file")
+		return connection{}, errors.New("--targets needs --target, the name of a target of the file")
 	}
 	c := connection{name: f.target, url: entry.URL, environment: entry.Environment, grafanaURL: entry.Grafana.URL}
 	own, ownGrafana := f.target != "", f.target != ""
@@ -56,7 +56,7 @@ func resolveConnection(f connectionFlags) (connection, error) {
 	}
 	if f.set["environment"] {
 		if !loadtest.ValidEnvironmentName(f.environment) {
-			return connection{}, errors.New("-environment is not a name usable as one path segment")
+			return connection{}, errors.New("--environment is not a name usable as one path segment")
 		}
 		c.environment = f.environment
 	}
@@ -82,7 +82,7 @@ func resolveConnection(f connectionFlags) (connection, error) {
 			return connection{}, err
 		}
 		if c.token == "" {
-			return connection{}, fmt.Errorf("set %s to the bearer token of the server at -url", env)
+			return connection{}, fmt.Errorf("set %s to the bearer token of the server at --url", env)
 		}
 	}
 	if c.grafanaURL != "" {

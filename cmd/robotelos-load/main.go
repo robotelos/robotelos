@@ -11,13 +11,16 @@
 // reported as not usable for a comparison (a warning and "usable": false) but does not fail:
 // its numbers are inconclusive, not wrong.
 //
-// With -out (and so with -suite) the run is recorded (run.json, report.md, all.txt) and the exit
+// With --out (and so with --suite) the run is recorded (run.json, report.md, all.txt) and the exit
 // status is that of the record: 0 pass, 1 fail, 3 incomplete, 4 technical error, 5 cancelled.
-// With -judge (which needs -url, -out, a Grafana and an environment) each recorded run is also
-// judged by the queries of -stress-dir, asked of Prometheus through Grafana; see judge.go.
-// With -accept-baseline the arguments are directories of stored runs, whose baselines are written to
-// -stress-dir; no server is asked; see accept.go.
+// With --judge (which needs --url, --out, a Grafana and an environment) each recorded run is also
+// judged by the queries of --stress-dir, asked of Prometheus through Grafana; see judge.go.
+// With --accept-baseline the arguments are directories of stored runs, whose baselines are written to
+// --stress-dir; no server is asked; see accept.go.
 // (judge.go and accept.go are in protocol/app/loadcmd.)
+//
+// Every flag takes two dashes (--scenario, not -scenario); a stray positional argument is refused
+// (exit 2); -h or --help prints the help and exits 0; --version prints the build stamp.
 //
 // It is a developer tool: it has no parity in the CLI, MCP or UI.
 package main

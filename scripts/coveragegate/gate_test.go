@@ -232,8 +232,8 @@ func gateEnv(t *testing.T, floor int) []string {
 		t.Fatal(err)
 	}
 	return []string{
-		"-tool", exe + " -test.run=^TestFakeTool$ --",
-		"-profile", profilePath, "-config", configPath, "-module", testModule, "-shards", "3",
+		"--tool", exe + " -test.run=^TestFakeTool$ --",
+		"--profile", profilePath, "--config", configPath, "--module", testModule, "--shards", "3",
 	}
 }
 
@@ -294,7 +294,7 @@ func TestRunFailsWhenTheToolProducesNoTotal(t *testing.T) {
 // With one shard the gate is the plain tool run: the same numbers.
 func TestRunWithOneShardMatchesTheWholeProfile(t *testing.T) {
 	args := gateEnv(t, 50)
-	args = append(args, "-shards", "1") // the last flag wins
+	args = append(args, "--shards", "1") // the last flag wins
 	status, out := runGate(args)
 	m := totalLine.FindStringSubmatch(out)
 	if status != 0 || m == nil || m[1] != "1" || m[3] != "6" || m[4] != "11" {
@@ -303,14 +303,25 @@ func TestRunWithOneShardMatchesTheWholeProfile(t *testing.T) {
 }
 
 func TestRunRejectsBadArguments(t *testing.T) {
-	for name, args := range map[string][]string{
-		"no tool":         {"-profile", "x", "-config", "y"},
-		"unknown flag":    {"-nope"},
-		"missing profile": {"-tool", "true", "-profile", filepath.Join(t.TempDir(), "missing"), "-config", "y", "-module", testModule},
+	for name, tt := range map[string]struct {
+		args []string
+		want int
+	}{
+		"no tool":            {[]string{"--profile", "x", "--config", "y"}, 2},
+		"a blank tool":       {[]string{"--tool", " ", "--profile", "x"}, 2},
+		"unknown flag":       {[]string{"--nope"}, 2},
+		"old single dash":    {[]string{"-tool", "true"}, 2},
+		"a positional":       {[]string{"--tool", "true", "extra"}, 2},
+		"a non-number shard": {[]string{"--tool", "true", "--shards", "many"}, 2},
+		"missing profile":    {[]string{"--tool", "true", "--profile", filepath.Join(t.TempDir(), "missing"), "--config", "y", "--module", testModule}, 1},
 	} {
-		if status, out := runGate(args); status == 0 {
-			t.Errorf("%s: status 0, want a failure:\n%s", name, out)
+		if status, out := runGate(tt.args); status != tt.want || !strings.Contains(out, "coveragegate: ") {
+			t.Errorf("%s: status %d, want %d:\n%s", name, status, tt.want, out)
 		}
+	}
+	var out, errOut bytes.Buffer
+	if status := run([]string{"--help"}, &out, &errOut); status != 0 || errOut.Len() != 0 || !strings.Contains(out.String(), "--packages-per-shard int") {
+		t.Fatalf("--help: status %d stdout %q stderr %q", status, out.String(), errOut.String())
 	}
 }
 
@@ -328,7 +339,7 @@ func TestShardCountBoundsThePackagesPerShard(t *testing.T) {
 
 func TestRunCutsShardsBySizeWhenNoCountIsGiven(t *testing.T) {
 	args := gateEnv(t, 50)
-	args = append(args, "-shards", "0", "-packages-per-shard", "2") // 4 packages, 2 per shard
+	args = append(args, "--shards", "0", "--packages-per-shard", "2") // 4 packages, 2 per shard
 	status, out := runGate(args)
 	m := totalLine.FindStringSubmatch(out)
 	if status != 0 || len(m) < 5 || m[1] != "2" || m[3] != "6" || m[4] != "11" {

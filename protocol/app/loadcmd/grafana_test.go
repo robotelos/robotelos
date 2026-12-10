@@ -37,17 +37,17 @@ func newAnnotations(t *testing.T, status int) *annotations {
 	return a
 }
 
-// With -grafana-url a run and a suite are marked at their start and end; the token comes from the
+// With --grafana-url a run and a suite are marked at their start and end; the token comes from the
 // environment and is printed nowhere.
 func TestGrafanaAnnotationsMarkTheRun(t *testing.T) {
 	t.Setenv("ROBOTELOS_GRAFANA_TOKEN", "glsa_secret")
 	for suite, args := range map[string][]string{
 		"fanout": smallRun,
-		"smoke":  {"-suite", "smoke", "-runs", "3", "-out", t.TempDir()},
+		"smoke":  {"--suite", "smoke", "--runs", "3", "--out", t.TempDir()},
 	} {
 		a := newAnnotations(t, http.StatusOK)
 		var out, errb bytes.Buffer
-		if code := run(append(slices.Clone(args), "-grafana-url", a.srv.URL), &out, &errb); code != 0 && (suite != "smoke" || code != 3) {
+		if code := run(append(slices.Clone(args), "--grafana-url", a.srv.URL), &out, &errb); code != 0 && (suite != "smoke" || code != 3) {
 			t.Fatalf("%s: exit %d: %s", suite, code, errb.String())
 		}
 		if want := map[string]int{"fanout": 2, "smoke": 8}[suite]; len(a.got) != want || !slices.Contains(a.got[0], "phase:start") || !slices.Contains(a.got[1], "phase:end") {
@@ -72,7 +72,7 @@ func TestGrafanaAnnotationsMarkTheRun(t *testing.T) {
 func TestARefusedStartAnnotationEndsTheRunBeforeItStarts(t *testing.T) {
 	a := newAnnotations(t, http.StatusForbidden)
 	var out, errb bytes.Buffer
-	if code := run(append(slices.Clone(smallRun), "-grafana-url", a.srv.URL), &out, &errb); code != 1 {
+	if code := run(append(slices.Clone(smallRun), "--grafana-url", a.srv.URL), &out, &errb); code != 1 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	if out.Len() != 0 || len(a.got) != 1 || !strings.Contains(errb.String(), "annotation") {
@@ -80,7 +80,7 @@ func TestARefusedStartAnnotationEndsTheRunBeforeItStarts(t *testing.T) {
 	}
 }
 
-// The target of an annotation is a host, never a credential that was part of the -url.
+// The target of an annotation is a host, never a credential that was part of the --url.
 func TestTheTargetOfAnAnnotationHoldsNoCredential(t *testing.T) {
 	for address, want := range map[string]string{
 		"":                                      "in-process",

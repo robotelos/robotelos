@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
-// The one metric of a load run, which -slo-p99 limits.
+// The one metric of a load run, which --slo-p99 limits.
 const metricName, metricOp = "latency", "delivery"
 
 // recordID names a record. The random end keeps two runs of one second apart.
