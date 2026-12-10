@@ -94,7 +94,7 @@ Secrets are generated on the first run and kept in `~/.robotelos/dev/state.json`
 Try it with a client that accepts the token:
 
 ```bash
-robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
 Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url` (or `--database-url-file`, or `ROBOTELOS_DEV_DATABASE_URL`, never `ROBOTELOS_DATABASE_URL`; the flag value is visible in process lists), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again.
