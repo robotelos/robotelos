@@ -50,8 +50,10 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	rep, made := st.Ops[key]
 	switch {
 	case !made:
-		data := map[string]any{"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
-			"uncertain": e.unreadableOf(st)}
+		data := map[string]any{
+			"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
+			"uncertain": e.unreadableOf(st),
+		}
 		maps.Copy(data, extra)
 		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", data)
 		if err != nil {
