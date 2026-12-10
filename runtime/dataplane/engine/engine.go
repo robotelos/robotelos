@@ -538,7 +538,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
-			return e.stopRun(ctx, st, "unknown_outcome", key+" is held back: a step that supersedes an earlier one has an unknown outcome", stopUncertain)
+			return e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
 		}
 		return true, err
 	case d.Status == behavior.Success:
@@ -1130,7 +1130,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if o.OutcomeCode == codeResultUnreadable {
 		// The provider said it was done and its result could not be read: it is neither looked up
 		// nor sent again. Only a person can decide; the stop is built from this fresh read.
-		_, err := e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("%s was reported done and its result cannot be read", o.Key), stopUncertain)
+		_, err := e.stopUncertainRun(ctx, st, o.Key+" was reported done and its result cannot be read")
 		return err
 	}
 	p, ok := e.cfg.Providers[o.Capability]
@@ -1161,7 +1161,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 				if err := e.setState(ctx, st, o, steps.StateUnknown, reason); err != nil {
 					return err
 				}
-				_, err := e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and the provider has no conclusive evidence", o.Key), stopUncertain)
+				_, err := e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and the provider has no conclusive evidence", o.Key))
 				return err
 			}
 		}
@@ -1185,7 +1185,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		}
 		return e.setState(ctx, st, o, steps.StateAuthorized, "")
 	}
-	_, err = e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and it cannot safely be repeated", o.Key), stopUncertain)
+	_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and it cannot safely be repeated", o.Key))
 	return err
 }
 
