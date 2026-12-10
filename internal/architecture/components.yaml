@@ -141,7 +141,7 @@ components:
       - runtime/internal/mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
-    mayImport: [db, rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [clikit, db, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
