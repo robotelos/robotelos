@@ -507,7 +507,7 @@ func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.HasPrefix(strings.TrimSpace(link), "https://robotelos.test/api/v1/credential-links/") {
 		t.Fatalf("link = %q, %v", link, err)
 	}
-	if out, err := h.run(owner, "model delete "+acct+" "+created.ID+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete model gpt --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, created.SecretRef); ok {
@@ -644,7 +644,7 @@ func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
 	if out, err := h.run(owner, "mcp-server binding delete "+acct+" "+created.ID+" --environment stg --yes"); err != nil {
 		t.Fatalf("binding delete: %v\n%s", err, out)
 	}
-	if out, err := h.run(owner, "mcp-server delete "+acct+" "+created.ID+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete mcp-server mock --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if ok, _ := h.s.Secrets.Has(h.s.Env.Ctx(), acct, binding.SecretRef); ok {
@@ -747,7 +747,7 @@ func TestAPromptFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.Contains(copied, "greeter-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
-	if out, err := h.run(owner, "prompt delete "+acct+" "+id+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete prompt greeter --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if _, err := h.run(owner, "prompt show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
@@ -870,7 +870,7 @@ func TestASkillFromTheCommandLine(t *testing.T) {
 	if err != nil || !strings.Contains(copied, "refund-policy-2") {
 		t.Fatalf("duplicate = %v\n%s", err, copied)
 	}
-	if out, err := h.run(owner, "skill delete "+acct+" "+id+" --yes"); err != nil {
+	if out, err := h.run(owner, "delete skill refund-policy --yes --account "+acct); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 	if _, err := h.run(owner, "skill show "+acct+" "+id); err == nil || !strings.Contains(err.Error(), "NotFound") {
