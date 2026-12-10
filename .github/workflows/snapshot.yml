@@ -10,9 +10,10 @@
 #
 # BUILT, NEVER RUN. UNVERIFIED until the first run (a workflow_dispatch on main after the pull request merges): the login
 # to ghcr.io with the workflow token (plan R8.3), keyless cosign signatures (R8.2), the push of GoReleaser's local
-# per-architecture tags, `helm push` of a version with +, and anonymous pulls (the packages are private until the owner
+# per-architecture tags and anonymous pulls (the packages are private until the owner
 # makes them public, MAINTAINERS.md; the job verify fails until then, and that is expected). The helm on ubuntu-latest is
-# not pinned. Every action is pinned by commit; the comment names the version.
+# not pinned. (`helm push` of a version with + is verified: it stores the tag with _; MAINTAINERS.md, and the CI job
+# chart-registry.) Every action is pinned by commit; the comment names the version.
 name: snapshot
 
 on:
