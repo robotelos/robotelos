@@ -45,26 +45,27 @@ func Execute() int {
 		slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("telemetry cannot start", "error", err)
 		return 2
 	}
-	code := run(ctx, tel.Logger)
-	// Flush last, so the final spans and logs of the shutdown are delivered.
-	fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	code, flush := run(ctx, tel.Logger)
+	// Flush last, so the final spans and logs of the shutdown are delivered, within ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT.
+	fctx, cancel := context.WithTimeout(context.Background(), flush)
 	defer cancel()
 	_ = tel.Shutdown(fctx)
 	return code
 }
 
-func run(ctx context.Context, logger *slog.Logger) int {
+// run returns the exit status and the bound of the telemetry flush that follows.
+func run(ctx context.Context, logger *slog.Logger) (int, time.Duration) {
 	logger.Info("control plane starting", version.Attrs()...)
-	err := server.Run(ctx, os.Getenv, logger)
+	flush, err := server.Run(ctx, os.Getenv, logger)
 	var ce *server.ConfigError
 	switch {
 	case err == nil:
-		return 0
+		return 0, flush
 	case errors.As(err, &ce):
 		logger.Error("control plane cannot start", "error", err)
-		return 2
+		return 2, flush
 	default:
 		logger.Error("control plane stopped", "error", err)
-		return 1
+		return 1, flush
 	}
 }

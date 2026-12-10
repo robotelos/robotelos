@@ -720,4 +720,35 @@ deployments_of() { grep -c '^kind: Deployment' <<<"$1" || true; }
 [ "$(deployments_of "${d}")" -ge 1 ] && [ "$(count_of "${d}" 60)" -eq "$(deployments_of "${d}")" ] || fail "robotelos-data: every rendered Deployment must set terminationGracePeriodSeconds: 60 (it has $(deployments_of "${d}") deployments, $(count_of "${d}" 60) set it)"
 pass "the control plane and data plane pods set terminationGracePeriodSeconds above their shutdown bounds"
 
+
+# Shutdown bounds of the control plane (issue #216): every bound and the grace period reach the process as env vars, and the
+# longest role (its bounds added up; the roles stop in parallel) plus the telemetry flush and the fixed 10 s margin of the
+# process fit the grace period. The process refuses to start otherwise; this catches a chart default that would.
+env_of() { grep -E "name: $2, value:" <<<"$1" | sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' | head -n1; }
+ms_of() { # a Go duration of the form <n>s or <n>ms -> milliseconds
+  case "$1" in *ms) echo "${1%ms}" ;; *s) echo "$(( ${1%s} * 1000 ))" ;; *) fail "shutdown bound $1 is not of the form <n>s or <n>ms" ;; esac
+}
+shutdown_budget() { # label, rendered
+  local r="$2" v name; declare -A b
+  for name in ACCOUNTS_HTTP NATIVE_GRPC CLOSE FLEETS_GRPC FLEETS_HTTP TELEMETRY; do
+    v="$(env_of "${r}" "ROBOTELOS_SHUTDOWN_${name}_TIMEOUT")"
+    [ -n "${v}" ] || fail "$1: the control plane gets no ROBOTELOS_SHUTDOWN_${name}_TIMEOUT"
+    b[${name}]="$(ms_of "${v}")"
+  done
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the control plane gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  local accounts=$(( b[ACCOUNTS_HTTP] + b[NATIVE_GRPC] + b[CLOSE] )) fleets=$(( b[FLEETS_GRPC] + b[FLEETS_HTTP] + b[CLOSE] ))
+  local longest=$(( accounts > fleets ? accounts : fleets ))
+  echo $(( longest + b[TELEMETRY] + 10000 )) $(( grace * 1000 ))
+}
+read -r need have <<<"$(shutdown_budget "robotelos-control" "${c}")"
+[ "${need}" -le "${have}" ] || fail "robotelos-control: the shutdown bounds need ${need} ms, more than the grace period of ${have} ms"
+[ "${need}" -eq 40000 ] && [ "${have}" -eq 45000 ] || fail "robotelos-control: the default shutdown budget is ${need} of ${have} ms, want the approved 40000 of 45000"
+read -r need have <<<"$(shutdown_budget "raised" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.fleetsHTTPTimeout=20s --set terminationGracePeriodSeconds=55)")"
+[ "${need}" -eq 50000 ] && [ "${have}" -eq 55000 ] || fail "raised: the values do not reach the env vars (${need} of ${have} ms, want 50000 of 55000)"
+read -r need have <<<"$(shutdown_budget "too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.accountsHTTPTimeout=30s)")"
+[ "${need}" -gt "${have}" ] || fail "too long: a budget of ${need} ms over ${have} ms is not detected"
+pass "the control plane gets every shutdown bound and the grace period, and the default budget of 40 s fits 45 s"
+
 echo "all chart checks passed"

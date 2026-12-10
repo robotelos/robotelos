@@ -101,6 +101,14 @@ spec:
             - {name: ROBOTELOS_FLEET_GRPC_ADDR, value: ":8443"}
             - {name: ROBOTELOS_FLEET_GRPC_TLS_CERT_FILE, value: /etc/robotelos/fleet-tls/tls.crt}
             - {name: ROBOTELOS_FLEET_GRPC_TLS_KEY_FILE, value: /etc/robotelos/fleet-tls/tls.key}
+            # The shutdown bounds and the grace period they must fit; the process checks the budget at start.
+            - {name: ROBOTELOS_SHUTDOWN_ACCOUNTS_HTTP_TIMEOUT, value: {{ .Values.shutdown.accountsHTTPTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_NATIVE_GRPC_TIMEOUT, value: {{ .Values.shutdown.nativeGRPCTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_CLOSE_TIMEOUT, value: {{ .Values.shutdown.closeTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_FLEETS_GRPC_TIMEOUT, value: {{ .Values.shutdown.fleetsGRPCTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_FLEETS_HTTP_TIMEOUT, value: {{ .Values.shutdown.fleetsHTTPTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ .Values.shutdown.telemetryTimeout | quote }}}
+            - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ .Values.terminationGracePeriodSeconds | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
             - {name: ROBOTELOS_CONTROLPLANE_DIAG_ADDR, value: "127.0.0.1:6060"}

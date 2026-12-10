@@ -49,7 +49,7 @@ func TestExecutionsRoleWithoutADatabaseServesLivenessOnly(t *testing.T) {
 	addr := freeAddr(t)
 	runCtx, stop := context.WithCancel(t.Context())
 	errc := make(chan error, 1)
-	go func() { errc <- Run(runCtx, env(map[string]string{"ROBOTELOS_HTTP_ADDR": addr}), quiet()) }()
+	go func() { errc <- runErr(Run(runCtx, env(map[string]string{"ROBOTELOS_HTTP_ADDR": addr}), quiet())) }()
 	waitFor(t, "http://"+addr+"/healthz")
 	stop()
 	select {
