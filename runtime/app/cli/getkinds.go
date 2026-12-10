@@ -146,16 +146,29 @@ func (k *resourceKind) read(ctx context.Context, c platformClients, acct, name, 
 
 // writeResourceDocs writes one document per resource, separated by ---.
 func writeResourceDocs(ctx context.Context, stdout io.Writer, items []resourceItem) error {
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
+	docs, names := make([]any, 0, len(items)), make([]string, 0, len(items))
 	for _, it := range items {
 		doc, err := it.document(ctx)
 		if err != nil {
 			return err
 		}
+		docs, names = append(docs, doc), append(names, it.name)
+	}
+	return writeYAMLDocs(stdout, names, docs)
+}
+
+// writeYAMLDocs encodes every document, separated by ---, and writes them only when all of them encoded. names[i] is the
+// name of the resource of docs[i], for the error; the document number stands in where no name is given.
+func writeYAMLDocs(stdout io.Writer, names []string, docs []any) error {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	for i, doc := range docs {
 		if err := enc.Encode(doc); err != nil {
-			return fmt.Errorf("encode %s as yaml: %w", it.name, err)
+			if i < len(names) && names[i] != "" {
+				return fmt.Errorf("encode %q as yaml: %w", names[i], err)
+			}
+			return fmt.Errorf("encode document %d as yaml: %w", i+1, err)
 		}
 	}
 	if err := enc.Close(); err != nil {
