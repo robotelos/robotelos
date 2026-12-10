@@ -79,7 +79,8 @@ func NextPlanningFor(answers []json.RawMessage, cat Catalog, w When) Decision {
 		if err != nil {
 			return Decision{Kind: DecideStop, Reason: "the answer is not a proposal: " + err.Error()}
 		}
-		return Decision{Kind: DecideLegacy, Proposal: p}
+		// A proposal has no labels: a step that names a booking by reference keeps nothing the model wrote for it (references.go).
+		return Decision{Kind: DecideLegacy, Proposal: StripReferences(p, cat)}
 	}
 	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) { return judge(raw, cat, w, retried) })
 }
@@ -136,6 +137,8 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		}
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -205,6 +208,8 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	case StatusPlan:
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}

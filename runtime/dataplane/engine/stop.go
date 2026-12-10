@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -20,6 +21,10 @@ const (
 	stopInternal   = "INTERNAL"
 	stopDeclined   = "DECLINED"
 	stopExpired    = "EXPIRED"
+	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
+	// The run ends CANCELLED, so that nothing holds back a booking after it.
+	stopBookingUnknown   = "BOOKING_UNKNOWN"
+	stopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
 )
@@ -38,14 +43,21 @@ const stopReportRoot = "r/stop/"
 // It reports whether it did something: writing the report and delivering it are steps of the run,
 // the pause that follows is not.
 func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why string) (bool, error) {
+	return e.stopWith(ctx, st, code, reason, why, nil)
+}
+
+// stopWith is stop with more data for the report (the facts of the bookings a reference matched).
+func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why string, extra map[string]any) (bool, error) {
 	key := stopReportRoot + strings.ToLower(why)
 	rep, made := st.Ops[key]
 	switch {
 	case !made:
-		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", map[string]any{
+		data := map[string]any{
 			"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
 			"uncertain": e.unreadableOf(st),
-		})
+		}
+		maps.Copy(data, extra)
+		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", data)
 		if err != nil {
 			return false, err
 		}
@@ -54,7 +66,7 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired {
+	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous {
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}
