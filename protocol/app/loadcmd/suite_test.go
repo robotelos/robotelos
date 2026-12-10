@@ -155,7 +155,7 @@ func TestMedian(t *testing.T) {
 func TestRunSuiteWritesTheFiles(t *testing.T) {
 	dir := t.TempDir()
 	var out, errb bytes.Buffer
-	if code := run([]string{"-suite", "smoke", "-runs", "2", "-out", dir}, &out, &errb); code != 3 { // under three runs cannot say
+	if code := run([]string{"--suite", "smoke", "--runs", "2", "--out", dir}, &out, &errb); code != 3 { // under three runs cannot say
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	cases, _ := suiteCases("smoke", 1, 5*time.Second)
@@ -190,19 +190,22 @@ func TestRunSuiteWritesTheFiles(t *testing.T) {
 
 func TestRunSuiteRefusesWhatItWouldIgnore(t *testing.T) {
 	dir := t.TempDir()
-	for name, args := range map[string][]string{
-		"no out directory":           {"-suite", "smoke"},
-		"zero runs":                  {"-suite", "smoke", "-out", dir, "-runs", "0"},
-		"unknown suite":              {"-suite", "nope", "-out", dir},
-		"a scenario flag is ignored": {"-suite", "smoke", "-out", dir, "-followers", "5"},
-		"a scenario name is ignored": {"-suite", "smoke", "-out", dir, "-scenario", "idle"},
-		"an objective is ignored":    {"-suite", "smoke", "-out", dir, "-slo-p99", "1s"},
-		"a profile flag is ignored":  {"-suite", "smoke", "-out", dir, "-cpuprofile", filepath.Join(dir, "c.pprof")},
-		"runs without a suite":       {"-runs", "3"},
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no out directory":           {[]string{"--suite", "smoke"}, "--suite needs --out"},
+		"zero runs":                  {[]string{"--suite", "smoke", "--out", dir, "--runs", "0"}, "--runs must be at least 1"},
+		"unknown suite":              {[]string{"--suite", "nope", "--out", dir}, `unknown suite "nope"`},
+		"a scenario flag is ignored": {[]string{"--suite", "smoke", "--out", dir, "--followers", "5"}, "would be ignored: --followers"},
+		"a scenario name is ignored": {[]string{"--suite", "smoke", "--out", dir, "--scenario", "idle"}, "would be ignored: --scenario"},
+		"an objective is ignored":    {[]string{"--suite", "smoke", "--out", dir, "--slo-p99", "1s"}, "would be ignored: --slo-p99"},
+		"a profile flag is ignored":  {[]string{"--suite", "smoke", "--out", dir, "--cpuprofile", filepath.Join(dir, "c.pprof")}, "would be ignored: --cpuprofile"},
+		"runs without a suite":       {[]string{"--runs", "3"}, "--runs belongs to --suite"},
 	} {
 		var out, errb bytes.Buffer
-		if code := run(args, &out, &errb); code != 2 {
-			t.Errorf("%s: exit %d, want 2: %s", name, code, errb.String())
+		if code := run(c.args, &out, &errb); code != 2 || !strings.Contains(errb.String(), c.want) {
+			t.Errorf("%s: exit %d, want 2 and %q: %s", name, code, c.want, errb.String())
 		}
 	}
 }
@@ -214,7 +217,7 @@ func TestRunSuiteEndsEarlyAndSaysSo(t *testing.T) {
 	t.Setenv(tokenEnv, "wrong-token")
 	dir := t.TempDir()
 	var out, errb bytes.Buffer
-	args := []string{"-suite", "smoke", "-runs", "2", "-out", dir, "-transport", "ws", "-url", l.WebSocketURL}
+	args := []string{"--suite", "smoke", "--runs", "2", "--out", dir, "--transport", "ws", "--url", l.WebSocketURL}
 	if code := run(args, &out, &errb); code != 4 {
 		t.Fatalf("exit %d, want 4: %s", code, errb.String())
 	}
@@ -233,7 +236,7 @@ func TestRunSuiteFailsOnAnUnwritableDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"-suite", "smoke", "-runs", "1", "-out", filepath.Join(bad, "sub")}, &out, &errb); code != 4 {
+	if code := run([]string{"--suite", "smoke", "--runs", "1", "--out", filepath.Join(bad, "sub")}, &out, &errb); code != 4 {
 		t.Fatalf("exit %d, want 4: %s", code, errb.String())
 	}
 }
@@ -242,7 +245,7 @@ func TestRunSuiteFailsOnAnUnwritableDirectory(t *testing.T) {
 func TestRunSuiteKeepsTheServerNumbersOfEachRun(t *testing.T) {
 	dir := t.TempDir()
 	var out, errb bytes.Buffer
-	if code := run([]string{"-suite", "smoke", "-runs", "1", "-out", dir}, &out, &errb); code != 3 { // under three runs cannot say
+	if code := run([]string{"--suite", "smoke", "--runs", "1", "--out", dir}, &out, &errb); code != 3 { // under three runs cannot say
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "runs", "fanout-followers-2.1.json"))

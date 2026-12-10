@@ -54,7 +54,7 @@ Git ignores `bin/`, so the output does not dirty the tree. Build instead of usin
 The command prints nothing. Confirm that the stamp holds the commit and no `-dirty`:
 
 ```bash
-./bin/robotelos-load -scenario fanout -followers 1 -events 5 -warmup 1 | grep '"commit"'
+./bin/robotelos-load --scenario fanout --followers 1 --events 5 --warmup 1 | grep '"commit"'
 ```
 
 ```text
@@ -68,7 +68,7 @@ In PowerShell, run `.\bin\robotelos-load.exe ... | Select-String '"commit"'`. Th
 ## Step 3: A first smoke run
 
 ```bash
-./bin/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5
+./bin/robotelos-load --scenario fanout --followers 3 --events 20 --warmup 5
 echo $?
 ```
 
@@ -108,15 +108,15 @@ The last output line is the exit code:
 
 ## Step 4: Keep the run as a record
 
-Add `-out`. Write into `stress-runs`, which git ignores. Never write output into the repository root or into another directory that git does not ignore: an untracked file there would make the tree dirty.
+Add `--out`. Write into `stress-runs`, which git ignores. Never write output into the repository root or into another directory that git does not ignore: an untracked file there would make the tree dirty.
 
 ```bash
-./bin/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 -out stress-runs/first > /dev/null
+./bin/robotelos-load --scenario fanout --followers 3 --events 20 --warmup 5 --out stress-runs/first > /dev/null
 echo $?
 ```
 
 ```powershell
-.\bin\robotelos-load.exe -scenario fanout -followers 3 -events 20 -warmup 5 -out stress-runs\first > $null
+.\bin\robotelos-load.exe --scenario fanout --followers 3 --events 20 --warmup 5 --out stress-runs\first > $null
 $LASTEXITCODE
 ```
 
@@ -143,13 +143,13 @@ Open `report.md`. It starts with a table that shows the commit, the environment,
 
 ## Step 5: Run the four scenarios
 
-Each scenario is a different shape of load. With `-transport ws` and no `-url`, the tool starts a WebSocket server on `127.0.0.1` in its own process. That needs no token.
+Each scenario is a different shape of load. With `--transport ws` and no `--url`, the tool starts a WebSocket server on `127.0.0.1` in its own process. That needs no token.
 
 ```bash
-./bin/robotelos-load -transport ws -scenario fanout -followers 3 -events 20 -warmup 5
-./bin/robotelos-load -transport ws -scenario many -conversations 2 -followers 2 -events 20
-./bin/robotelos-load -transport ws -scenario idle -followers 3 -hold 1s
-./bin/robotelos-load -transport ws -scenario reconnect -followers 2
+./bin/robotelos-load --transport ws --scenario fanout --followers 3 --events 20 --warmup 5
+./bin/robotelos-load --transport ws --scenario many --conversations 2 --followers 2 --events 20
+./bin/robotelos-load --transport ws --scenario idle --followers 3 --hold 1s
+./bin/robotelos-load --transport ws --scenario reconnect --followers 2
 ```
 
 Each prints a JSON document like the one in step 3. The `scenario` field says `fanout`, `many-conversations`, `idle` and `reconnect-storm`. For `idle` the document reports one probe event, and for `reconnect` the catch-up of the followers after they came back.
@@ -158,10 +158,10 @@ Each prints a JSON document like the one in step 3. The `scenario` field says `f
 
 ## Step 6: Run the smoke suite
 
-A suite runs a fixed list of cases, six runs each, and writes everything to `-out`.
+A suite runs a fixed list of cases, six runs each, and writes everything to `--out`.
 
 ```bash
-./bin/robotelos-load -suite smoke -out stress-runs/smoke > /dev/null
+./bin/robotelos-load --suite smoke --out stress-runs/smoke > /dev/null
 echo $?
 ```
 
@@ -203,27 +203,27 @@ When the stack is ready, the script prints the command for the second terminal:
 
 ```text
 When the gateway has started, in another window from the repository root:
-  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '<temp>/robotelos-judged/targets.yaml' -target judged-local -transport ws -suite smoke -out stress-runs
+  go run -buildvcs=true ./cmd/robotelos-load --judge --targets '<temp>/robotelos-judged/targets.yaml' --target judged-local --transport ws --suite smoke --out stress-runs
 ```
 
 Copy the path of the target file from your own output. It names a target `judged-local` with the gateway address, the token file, the Grafana address of the stack and the environment `local`. The target is marked `disposable`, so a run is allowed to leave data in it. Use the binary from step 2 instead of `go run`, as the next steps do.
 
-**Check before you go on:** the script printed the `-judge` command, and the Grafana of the stack answers at `http://127.0.0.1:3330`.
+**Check before you go on:** the script printed the `--judge` command, and the Grafana of the stack answers at `http://127.0.0.1:3330`.
 
 ## Step 8: Record the baseline
 
-A judged run compares the server's own metrics with a baseline. Before a baseline exists, every judged run is INCOMPLETE (exit 3), so you record one first. A baseline needs at least 6 runs of each case, and each run is a separate `-judge` invocation of the suite. A suite's `-runs 6` gives one record per case, not six.
+A judged run compares the server's own metrics with a baseline. Before a baseline exists, every judged run is INCOMPLETE (exit 3), so you record one first. A baseline needs at least 6 runs of each case, and each run is a separate `--judge` invocation of the suite. A suite's `--runs 6` gives one record per case, not six.
 
 {{% alert title="This takes time" color="info" %}}
 Each case of a judged run takes at least 105 s: 30 s quiet, a window of at least 60 s, 15 s quiet. The smoke suite has 4 cases, so one invocation takes about 7 minutes or more. Six invocations take 42 minutes or more. Do not shorten the pauses: the queries need the exports of the server in the window.
 {{% /alert %}}
 
-The `-judge` command needs everything it is refused without: the server address (`-url`, or a target that has one), `-out`, a Grafana address (`-grafana-url`, or the target's) and an environment (`-environment`, or the target's). Naming the generated target gives it all of them. In the second terminal, replace the placeholder with the path your script printed:
+The `--judge` command needs everything it is refused without: the server address (`--url`, or a target that has one), `--out`, a Grafana address (`--grafana-url`, or the target's) and an environment (`--environment`, or the target's). Naming the generated target gives it all of them. In the second terminal, replace the placeholder with the path your script printed:
 
 ```bash
 for i in 1 2 3 4 5 6; do
-  ./bin/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local \
-    -transport ws -suite smoke -out stress-runs/judged/r$i
+  ./bin/robotelos-load --judge --targets /path/to/targets.yaml --target judged-local \
+    --transport ws --suite smoke --out stress-runs/judged/r$i
   code=$?
   if [ "$code" -ne 3 ]; then echo "run $i ended with exit code $code" >&2; break; fi
 done
@@ -231,8 +231,8 @@ done
 
 ```powershell
 foreach ($i in 1..6) {
-  .\bin\robotelos-load.exe -judge -targets C:\path\to\targets.yaml -target judged-local `
-    -transport ws -suite smoke -out stress-runs\judged\r$i
+  .\bin\robotelos-load.exe --judge --targets C:\path\to\targets.yaml --target judged-local `
+    --transport ws --suite smoke --out stress-runs\judged\r$i
   if ($LASTEXITCODE -ne 3) { throw "run $i ended with exit code $LASTEXITCODE" }
 }
 ```
@@ -242,8 +242,8 @@ The loop must not stop on exit code 3, the code for INCOMPLETE. Expect exit 3 at
 If you want to name the pieces yourself instead of a target file, the same command reads:
 
 ```bash
-./bin/robotelos-load -judge -url ws://127.0.0.1:8797/v1/ws -grafana-url http://127.0.0.1:3330 \
-  -environment local -transport ws -suite smoke -out stress-runs/judged/r1
+./bin/robotelos-load --judge --url ws://127.0.0.1:8797/v1/ws --grafana-url http://127.0.0.1:3330 \
+  --environment local --transport ws --suite smoke --out stress-runs/judged/r1
 ```
 
 That form needs the token in `ROBOTELOS_LOAD_TOKEN`, and without a target file the target is not marked `disposable`. Prefer the target file.
@@ -253,11 +253,11 @@ The six output directories go below `stress-runs/judged/`. Keep them apart from 
 Now accept the baseline. Every flag goes before the first directory:
 
 ```bash
-./bin/robotelos-load -accept-baseline stress-runs/judged/r1 stress-runs/judged/r2 stress-runs/judged/r3 stress-runs/judged/r4 stress-runs/judged/r5 stress-runs/judged/r6
+./bin/robotelos-load --accept-baseline stress-runs/judged/r1 stress-runs/judged/r2 stress-runs/judged/r3 stress-runs/judged/r4 stress-runs/judged/r5 stress-runs/judged/r6
 ```
 
 ```powershell
-.\bin\robotelos-load.exe -accept-baseline (1..6 | ForEach-Object { "stress-runs\judged\r$_" })
+.\bin\robotelos-load.exe --accept-baseline (1..6 | ForEach-Object { "stress-runs\judged\r$_" })
 ```
 
 The command asks no server. It prints one line per file:
@@ -269,7 +269,7 @@ baseline written: stress/baselines/local/smoke/idle-connections-3.json
 baseline written: stress/baselines/local/smoke/reconnect-followers-2.json
 ```
 
-The files land in `stress/baselines/<environment>/<suite>/<case>.json`; these runs use the `mock` agent. A baseline of another agent lands in its own directory, `stress/baselines/<environment>/<suite>/<agent>/<case>.json`. Pass `-stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
+The files land in `stress/baselines/<environment>/<suite>/<case>.json`; these runs use the `mock` agent. A baseline of another agent lands in its own directory, `stress/baselines/<environment>/<suite>/<agent>/<case>.json`. Pass `--stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
 
 **Check before you go on:** four `baseline written:` lines, exit code 0.
 
@@ -278,14 +278,14 @@ The files land in `stress/baselines/<environment>/<suite>/<case>.json`; these ru
 Run the same command once, with the same suite, transport and environment, and its own output directory:
 
 ```bash
-./bin/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local \
-  -transport ws -suite smoke -out stress-runs/judged/verdict
+./bin/robotelos-load --judge --targets /path/to/targets.yaml --target judged-local \
+  --transport ws --suite smoke --out stress-runs/judged/verdict
 echo $?
 ```
 
 ```powershell
-.\bin\robotelos-load.exe -judge -targets C:\path\to\targets.yaml -target judged-local `
-  -transport ws -suite smoke -out stress-runs\judged\verdict
+.\bin\robotelos-load.exe --judge --targets C:\path\to\targets.yaml --target judged-local `
+  --transport ws --suite smoke --out stress-runs\judged\verdict
 $LASTEXITCODE
 ```
 
@@ -347,9 +347,9 @@ The baseline files in `stress/baselines/` stay. Review them and commit them like
 | What you see | What to do |
 |---|---|
 | `go run` prints `exit status 1` | Build the binary (step 2) and read the real exit code. |
-| `usable: false` and a `WARNING` line | The generator fell behind its schedule. Use a longer `-interval` or fewer followers, close other programs, and run again. |
+| `usable: false` and a `WARNING` line | The generator fell behind its schedule. Use a longer `--interval` or fewer followers, close other programs, and run again. |
 | `lost`, `duplicates` or `reordered` above 0, verdict FAIL | A defect in the delivery path. Run once more to see if it repeats, then look at the code. Do not change the rate to hide it. |
-| Exit 2 with a `-url` and a message that names `ROBOTELOS_LOAD_TOKEN` | Set `ROBOTELOS_LOAD_TOKEN`, or use the target file of the stack. A `ws` run with no `-url` needs none. |
+| Exit 2 with a `--url` and a message that names `ROBOTELOS_LOAD_TOKEN` | Set `ROBOTELOS_LOAD_TOKEN`, or use the target file of the stack. A `ws` run with no `--url` needs none. |
 | INCOMPLETE, exit 3, `no baseline for environment ...` | Expected before step 8. Record a baseline for this environment, suite and case. |
 | INCOMPLETE, `the cleanup was not done` | The target is not marked `disposable`. Use the target file of the stack. |
 | INCOMPLETE, `not compared: the load of the run differs ...` | Use the same suite, transport and runs as the baseline. |

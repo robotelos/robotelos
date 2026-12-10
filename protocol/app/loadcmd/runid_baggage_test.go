@@ -30,7 +30,7 @@ func useRecorder(t *testing.T) *tracetest.SpanRecorder {
 	return rec
 }
 
-// pipeTarget is an in-process server on the pipe, as a run without -url measures.
+// pipeTarget is an in-process server on the pipe, as a run without --url measures.
 func pipeTarget(t *testing.T) *target {
 	t.Helper()
 	tg, code, err := openTarget("pipe", "", "", "")
