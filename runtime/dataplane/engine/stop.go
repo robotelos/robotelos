@@ -42,7 +42,7 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 	case !made:
 		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", map[string]any{
 			"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
-			"uncertain": e.uncertainOf(st),
+			"uncertain": e.unreadableOf(st),
 		})
 		if err != nil {
 			return false, err

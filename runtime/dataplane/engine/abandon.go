@@ -61,8 +61,9 @@ func commandID(r AbandonRequest) string {
 }
 
 // RequestAbandon records the wish. It does not change a run: the engine, which owns the progress
-// of the run, decides what it means. The target is the run of the conversation that is working
-// and has not been asked to stop already. It connects as the application role, bound to the
+// of the run, decides what it means. The target is the run of the conversation that is working,
+// or that stopped by itself (PAUSED, robotelos/robotelos#291), and has not been asked to stop
+// already; the engine takes a paused run up again only to end it. It connects as the application role, bound to the
 // account by row level security.
 func RequestAbandon(ctx context.Context, db *sql.DB, r AbandonRequest) (AbandonReceipt, error) {
 	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" {
@@ -89,7 +90,7 @@ func RequestAbandon(ctx context.Context, db *sql.DB, r AbandonRequest) (AbandonR
 	case !errors.Is(err, sql.ErrNoRows):
 		return AbandonReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, func(WorkItem) bool { return true })
+	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, abandonable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return AbandonReceipt{}, ErrNothingToCancel
@@ -128,6 +129,9 @@ func objectiveOf(request []byte) string {
 // abandonCmd is the command of a run that the engine has not finished with.
 type abandonCmd struct {
 	ID, Reason, Status string
+	// WasPaused says that the run was PAUSED when the engine applied the command: a person had
+	// already been told that it stopped, and an effect whose outcome is not known stays UNKNOWN.
+	WasPaused bool
 }
 
 // abandoning carries out a command to stop the run. It comes before everything else a run does:
@@ -142,7 +146,10 @@ func (e *Engine) abandoning(ctx context.Context, st *runState) (bool, error) {
 // applyAbandon decides what the command means for this run, in one decision: a run whose goal is
 // already finished is too late to stop and the command is rejected; otherwise the goal is
 // abandoned and every Operation that was never sent is cancelled. What may have been sent is
-// left alone: its outcome is settled by evidence (settleAbandoned).
+// left alone: its outcome is settled by evidence (settleAbandoned). A run that is PAUSED is taken
+// up again only to end it, and the command keeps that it was (was_paused): the state of the run
+// when the command is applied counts, not when it was recorded. A paused run that is too late to
+// stop stays paused, and nothing is reported: the person was told when it stopped.
 func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 	cmd := st.Abandon
 	var goal *goals.Goal
@@ -167,11 +174,15 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 			return fmt.Errorf("engine: abandon the goal: %w", err)
 		}
 	}
+	wasPaused := st.Status == runPaused
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		if tooLate {
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE robotelos_engine_commands SET status = 'REJECTED', outcome = 'ALREADY_DONE', updated_at = now() WHERE command_id = $1`, cmd.ID); err != nil {
 				return fmt.Errorf("engine: reject the command %s: %w", cmd.ID, err)
+			}
+			if wasPaused {
+				return nil
 			}
 			in, err := e.reportInput(st, "r/cancel/"+cmd.ID, cmd.Reason, "work.none", map[string]any{"reason": "ALREADY_DONE"})
 			if err != nil {
@@ -195,8 +206,16 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 			return fmt.Errorf("engine: close the approvals and the questions of a run that was stopped: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_commands SET status = 'APPLIED', outcome = 'ABANDONED', updated_at = now() WHERE command_id = $1`, cmd.ID); err != nil {
+			UPDATE robotelos_engine_commands SET status = 'APPLIED', outcome = 'ABANDONED', updated_at = now(),
+			       payload = CASE WHEN $2 THEN (payload::jsonb || '{"was_paused": true}'::jsonb)::json ELSE payload END
+			 WHERE command_id = $1`, cmd.ID, wasPaused); err != nil {
 			return fmt.Errorf("engine: apply the command %s: %w", cmd.ID, err)
+		}
+		if wasPaused {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE robotelos_engine_runs SET status = 'RUNNING', wake_at = now(), pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+				return fmt.Errorf("engine: take up %s to end it: %w", st.ID, err)
+			}
 		}
 		return nil
 	})
@@ -218,8 +237,14 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 // effect stayed. If there is no evidence, a person has to decide: the run pauses, as always. When
 // everything is settled the person is told what was stopped and what was done anyway, and the
 // run ends as cancelled.
+//
+// A run that was PAUSED when the command was applied does not pause again for lack of evidence: an
+// effect whose outcome is not known is looked up once, before the report is made, and stays
+// UNKNOWN if nothing is found (ADR 0002, decision 7); the report says it may have happened.
 func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error) {
 	reportKey := "r/abandon/" + st.Abandon.ID
+	_, reported := st.Ops[reportKey]
+	var unknown []op
 	for _, o := range orderedOps(st) {
 		if o.Key == reportKey {
 			continue
@@ -239,14 +264,22 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 				return true, e.setState(ctx, st, o, steps.StateCancelled, "the run was abandoned")
 			case o.State != steps.StateUnknown:
 				return true, e.setState(ctx, st, o, steps.StateUnknown, "")
+			case st.Abandon.WasPaused:
+				unknown = append(unknown, o) // looked up after everything else is settled, and only before the report
+				continue
 			}
 			return true, e.settleEffect(ctx, st, o)
 		}
 	}
-	rep, ok := st.Ops[reportKey]
-	if !ok {
+	if !reported {
+		for _, o := range unknown {
+			if found, err := e.lookUpEffect(ctx, st, o); found || err != nil {
+				return true, err
+			}
+		}
 		return e.reportAbandoned(ctx, st, reportKey)
 	}
+	rep := st.Ops[reportKey]
 	switch rep.State {
 	case steps.StateSucceeded:
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {
@@ -284,9 +317,31 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	return e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil, "") // keeps an outcome code already stored
 }
 
-// reportAbandoned tells the person what was stopped and what was done anyway.
+// lookUpEffect asks the provider once whether an Operation that may have taken effect did, for a
+// run that was paused when it was stopped. Evidence is recorded as a late result without facts;
+// without evidence the Operation stays UNKNOWN and found is false.
+func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, error) {
+	p, ok := e.cfg.Providers[o.Capability]
+	if !ok {
+		return false, nil
+	}
+	attempt := max(o.Attempt, 1)
+	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
+	if err != nil {
+		return false, fmt.Errorf("engine: look up %s: %w", o.Key, err)
+	}
+	if !found {
+		return false, nil
+	}
+	return true, e.recordTx(ctx, st, o, attempt, steps.StateSucceeded, "", result, nil, "")
+}
+
+// reportAbandoned tells the person what was stopped, what was done anyway, and what may have been
+// done (an effect whose outcome is not known).
 func (e *Engine) reportAbandoned(ctx context.Context, st *runState, key string) (bool, error) {
-	in, err := e.reportInput(st, key, st.Abandon.Reason, "work.cancelled", map[string]any{"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st)})
+	in, err := e.reportInput(st, key, st.Abandon.Reason, "work.cancelled", map[string]any{
+		"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st), "uncertain": e.uncertainOf(st),
+	})
 	if err != nil {
 		return false, err
 	}
@@ -324,10 +379,28 @@ func (e *Engine) effectsOf(st *runState) []map[string]any {
 	return effects
 }
 
-// uncertainOf lists the effects that may have been done and cannot be known (issue #46): the
+// uncertainOf lists, in the words of the capabilities, the effects whose outcome is not known: the
+// Operations left UNKNOWN. The person must be told that these may have happened.
+func (e *Engine) uncertainOf(st *runState) []map[string]any {
+	uncertain := []map[string]any{}
+	for _, o := range orderedOps(st) {
+		if o.Kind != "capability" || o.State != steps.StateUnknown || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
+			o.Capability == steps.CapSay {
+			continue
+		}
+		what := o.Capability
+		if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
+			what = def.Description
+		}
+		uncertain = append(uncertain, map[string]any{"what": what})
+	}
+	return uncertain
+}
+
+// unreadableOf lists the effects that may have been done and cannot be known (issue #46): the
 // Operations the provider reported done whose result could not be read. A plain UNKNOWN (a timeout,
 // a broken connection) is not listed.
-func (e *Engine) uncertainOf(st *runState) []map[string]any {
+func (e *Engine) unreadableOf(st *runState) []map[string]any {
 	uncertain := []map[string]any{}
 	for _, o := range orderedOps(st) {
 		if o.Kind != "capability" || o.State != steps.StateUnknown || o.OutcomeCode != codeResultUnreadable {
@@ -369,9 +442,9 @@ func mustJSON(v any) []byte {
 func (e *Engine) loadAbandon(ctx context.Context, runID string) (*abandonCmd, error) {
 	var c abandonCmd
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, reason, status FROM robotelos_engine_commands
+		SELECT command_id, reason, status, coalesce((payload::jsonb ->> 'was_paused')::boolean, false) FROM robotelos_engine_commands
 		 WHERE run_id = $1 AND kind = 'ABANDON' AND status IN ('PENDING', 'APPLIED')
-		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status)
+		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status, &c.WasPaused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

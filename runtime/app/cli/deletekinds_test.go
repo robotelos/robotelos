@@ -57,9 +57,10 @@ func versionConflict(current string) error {
 	return st.Err()
 }
 
-func (s *storePrompts) DeletePrompt(_ context.Context, r *controlplanev1.DeletePromptRequest) (*emptypb.Empty, error) {
+func (s *storePrompts) DeletePrompt(ctx context.Context, r *controlplanev1.DeletePromptRequest) (*emptypb.Empty, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.noteDeadline(ctx, "DeletePrompt")
 	s.calls = append(s.calls, "DeletePrompt")
 	var err error
 	s.prompts, err = storeRemove(s.prompts, r.GetPromptId(), r.ExpectedVersion, s.fail["DeletePrompt"])
@@ -241,6 +242,44 @@ func TestDeleteAsksOnATerminalAndOnlyYesDeletes(t *testing.T) {
 		if out != want || fixtures[0].count() != left {
 			t.Errorf("answer %q: stdout %q and %d stored, want %q and %d", answer, out, fixtures[0].count(), want, left)
 		}
+	}
+}
+
+// slowAnswer is a terminal whose user answers after a pause.
+type slowAnswer struct {
+	pause  time.Duration
+	answer string
+	done   bool
+}
+
+func (r *slowAnswer) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, io.EOF
+	}
+	time.Sleep(r.pause)
+	r.done = true
+	return copy(p, r.answer), nil
+}
+
+// The time a person takes to answer is not part of the 30 s limit of a command: the delete runs in a session of its
+// own, whose deadline lies later than the one of the lookup by about the time the answer took.
+func TestDeleteAnswerTimeIsNotPartOfTheCommandDeadline(t *testing.T) {
+	e := newCLIEnv(t)
+	terminal(e)
+	prompts := newStorePrompts(t, e)
+	prompts.seed("greeter", "team", "Hi")
+	const pause = 600 * time.Millisecond
+	if _, _, err := e.runDelete(t.Context(), &slowAnswer{pause: pause, answer: "y\n"}, "delete", "prompt", "greeter", "--account", "a1"); err != nil {
+		t.Fatal(err)
+	}
+	prompts.mu.Lock()
+	defer prompts.mu.Unlock()
+	lookup, remove := prompts.deadlines["ListPrompts"], prompts.deadlines["DeletePrompt"]
+	if lookup.IsZero() || remove.IsZero() {
+		t.Fatalf("deadlines %v, want one for the lookup and one for the delete", prompts.deadlines)
+	}
+	if gap := remove.Sub(lookup); gap < pause-100*time.Millisecond {
+		t.Errorf("the delete deadline lies %v after the lookup deadline, want about the %v the answer took", gap, pause)
 	}
 }
 

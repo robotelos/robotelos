@@ -189,6 +189,8 @@ type ScriptedInterpreter struct {
 	approvals [][]string
 	// works is what each call was told is being worked on.
 	works [][]string
+	// stopped is what each call was told stopped by itself and can only be dropped.
+	stopped [][]string
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
@@ -261,6 +263,7 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	s.open = append(s.open, req.OpenInput)
 	s.approvals = append(s.approvals, req.OpenApproval)
 	s.works = append(s.works, req.OpenWork)
+	s.stopped = append(s.stopped, req.OpenStopped)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
 	if s.fail[req.TurnText] > 0 {
@@ -279,6 +282,13 @@ func (s *ScriptedInterpreter) OpenWorks() [][]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]string(nil), s.works...)
+}
+
+// OpenStopped is, for every call in order, what the interpreter was told stopped by itself.
+func (s *ScriptedInterpreter) OpenStopped() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.stopped...)
 }
 
 // OpenApprovals is, for every call in order, what the interpreter was told the person is asked to
@@ -441,6 +451,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		text := "Stopped: " + obj + "."
 		if effects, _ := wc.Data["effects"].([]any); len(effects) > 0 {
 			text += " Already done: it took effect before I could stop it."
+		}
+		if uncertain, _ := wc.Data["uncertain"].([]any); len(uncertain) > 0 {
+			text += " May have been done: I do not know whether it went through, and I will not repeat it."
 		}
 		return answer(text, narrator.AssertCancelled, wc.ID), nil
 	}

@@ -39,7 +39,8 @@ type recordInfo struct {
 	scenario                   string
 	seed                       uint64
 	conn                       connection
-	warmup, runs               int // as asked for
+	warmup, runs               int    // as asked for
+	agent                      string // "" is the mock
 }
 
 // newRecord is the envelope of a record. The generator is not usable and the cleanup not done
@@ -82,7 +83,7 @@ func newRecord(i recordInfo, runID string, started time.Time) loadtest.RunRecord
 		warmup = i.warmup
 	}
 	return loadtest.RunRecord{
-		Load:  &loadtest.Load{Scenario: i.scenario, Warmup: warmup, Runs: i.runs, Transport: i.transport},
+		Load:  &loadtest.Load{Scenario: i.scenario, Warmup: warmup, Runs: i.runs, Transport: i.transport, Agent: loadtest.AgentOrMock(i.agent)},
 		RunID: runID, Suite: i.suite, Case: i.caseName, Scenario: i.scenario, Category: "load", Plane: "data", StartedAt: started,
 		Git: loadtest.GitInfo{Commit: commit, Dirty: dirty}, Build: build,
 		Environment: loadtest.RunEnvironment{
