@@ -360,7 +360,7 @@ func TestASuiteThatEndsEarlyConfirmsNothing(t *testing.T) {
 func TestAcceptingNamesWhatWasAboveItsLimitOnce(t *testing.T) {
 	s := newJudgeStack(t)
 	s.timing(t)
-	r, _ := s.usableRun(t, smallRun...)
+	r, _ := s.judgedRun(t, smallRun...)
 	r.Git.Commit = "e84bd5ac" // a test binary records none
 	i := slices.IndexFunc(r.Queries, func(q loadtest.QueryResult) bool { return q.Query == "lag" })
 	runs := t.TempDir()

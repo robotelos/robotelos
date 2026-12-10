@@ -18,20 +18,52 @@ import (
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
-// usableRun runs the real judged path until the generator keeps its schedule, which a loaded
-// test machine may not do at once: such a run is neither accepted nor passed.
-func (s *judgeStack) usableRun(t *testing.T, args ...string) (loadtest.RunRecord, int) {
+// judgedRun runs the real judged path once and returns its record judged again as if the
+// generator had kept its schedule, with the exit code of that verdict. A loaded test machine
+// may not keep the schedule, and such a run is neither accepted nor passed. Before forcing it,
+// judgedRun checks that the tool set the usable flag of the record and of each repetition from
+// the schedule lag it recorded; the lag rule itself has its own tests
+// (TestUsableRunAllowsAScheduleLagOfUpTo5ms and those of protocol/loadtest). Only the usability
+// changes: every other reason stays in the verdict.
+func (s *judgeStack) judgedRun(t *testing.T, args ...string) (loadtest.RunRecord, int) {
 	t.Helper()
-	for range 50 {
-		dir := t.TempDir()
-		code, text := s.run(context.Background(), &fakeClock{t: epoch}, dir, args...)
-		if r := oneRecord(t, dir); r.Generator.Usable {
-			return r, code
-		}
-		t.Logf("generator not usable, again: %s", text)
+	dir := t.TempDir()
+	code, text := s.run(context.Background(), &fakeClock{t: epoch}, dir, args...)
+	r := oneRecord(t, dir)
+	if code != r.ExitCode() {
+		t.Fatalf("exit %d, but the record says %s (exit %d): %s", code, r.Verdict, r.ExitCode(), text)
 	}
-	t.Fatal("the generator was not usable in 50 runs")
-	return loadtest.RunRecord{}, 0
+	if r.Error == "" && !r.Cancelled {
+		checkUsableFromLag(t, "the run", r.Generator)
+	}
+	for _, rep := range r.Repetitions {
+		if rep.Error == "" && !rep.Cancelled {
+			checkUsableFromLag(t, "a repetition", rep.Generator)
+		}
+	}
+	r.Generator.Usable = true
+	for i := range r.Repetitions {
+		r.Repetitions[i].Generator.Usable = true
+	}
+	r = r.Judged()
+	return r, r.ExitCode()
+}
+
+// checkUsableFromLag fails unless the usable flag the tool wrote follows the schedule-lag rule.
+func checkUsableFromLag(t *testing.T, what string, g loadtest.Generator) {
+	t.Helper()
+	if want := g.MaxScheduleLag <= loadtest.MaxUsableScheduleLag; g.Usable != want {
+		t.Fatalf("%s: usable %v with a schedule lag of %v, want %v", what, g.Usable, g.MaxScheduleLag, want)
+	}
+}
+
+func TestAUsableGeneratorHidesNoFailure(t *testing.T) {
+	s := newJudgeStack(t)
+	s.baseline(t, "fanout", "fanout", smallLoad, 4) // the stack answers 5
+	r, code := s.judgedRun(t, smallRun...)
+	if code != loadtest.ExitFail || r.Verdict != loadtest.VerdictFail {
+		t.Fatalf("above the baseline: exit %d, %s %v", code, r.Verdict, r.Reasons)
+	}
 }
 
 func storeRecord(t *testing.T, dir string, r loadtest.RunRecord) {
@@ -90,7 +122,7 @@ func TestSixJudgedRunsBecomeABaselineThatTheNextRunPasses(t *testing.T) {
 	s := newJudgeStack(t)
 	runs := t.TempDir()
 	for range 6 {
-		r, code := s.usableRun(t, smallRun...)
+		r, code := s.judgedRun(t, smallRun...)
 		if code != 3 {
 			t.Fatalf("before a baseline: exit %d, %v", code, r.Reasons)
 		}
@@ -112,11 +144,11 @@ func TestSixJudgedRunsBecomeABaselineThatTheNextRunPasses(t *testing.T) {
 		t.Fatalf("%+v %v", b, err)
 	}
 
-	r, code := s.usableRun(t, smallRun...)
+	r, code := s.judgedRun(t, smallRun...)
 	if code != 0 || r.Verdict != loadtest.VerdictPass {
 		t.Fatalf("with the baseline: exit %d, %s %v", code, r.Verdict, r.Reasons)
 	}
-	r, code = s.usableRun(t, with("-events", "21")...)
+	r, code = s.judgedRun(t, with("-events", "21")...)
 	if code != 3 || r.Verdict != loadtest.VerdictIncomplete || !strings.Contains(strings.Join(r.Reasons, "\n"), "load") {
 		t.Fatalf("another load: exit %d, %s %v", code, r.Verdict, r.Reasons)
 	}
@@ -125,7 +157,7 @@ func TestSixJudgedRunsBecomeABaselineThatTheNextRunPasses(t *testing.T) {
 func TestARefusalWritesNoBaselineAtAll(t *testing.T) {
 	s := newJudgeStack(t)
 	good, short, broken := t.TempDir(), t.TempDir(), t.TempDir()
-	r, _ := s.usableRun(t, smallRun...)
+	r, _ := s.judgedRun(t, smallRun...)
 	r.Git.Commit = "e84bd5ac" // a test binary records none
 	for i := range 6 {
 		r.Case, r.RunID = "good", "good"+strconv.Itoa(i)
