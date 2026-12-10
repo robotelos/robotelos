@@ -36,12 +36,45 @@ func TestEstimateHeard(t *testing.T) {
 		"whole text, spaces kept":   {text: "One  two\nthree", played: 10 * time.Second, total: rateMs(13), playedMs: rateMs(13), heardText: "One two three"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := estimateHeard(tc.text, tc.played)
+			h := estimateHeard(tc.text, tc.played, false)
 			if h.TotalMs != tc.total || h.PlayedMs != tc.playedMs || h.HeardText != tc.heardText {
 				t.Errorf("%+v, want total %d played %d heard %q", h, tc.total, tc.playedMs, tc.heardText)
 			}
 			if !h.Interrupted || h.Method != protocol.HeardMethodEstimate {
 				t.Errorf("%+v, want interrupted and method estimate", h)
+			}
+			checkHeardRules(t, tc.text, h)
+		})
+	}
+}
+
+// A message played in full (A4b: a choice question) is heard whole: not interrupted, the whole text, played_ms as measured within
+// total_ms. Nothing measured stays nothing.
+func TestEstimateHeardOfAFullPlay(t *testing.T) {
+	const greeting = "Hello there, how are you today?" // 31 runes
+	for name, tc := range map[string]struct {
+		text      string
+		played    time.Duration
+		total     int
+		playedMs  int
+		heardText string
+	}{
+		"played in full":           {text: greeting, played: 1300 * time.Millisecond, total: rateMs(31), playedMs: 1300, heardText: greeting},
+		"played above total":       {text: greeting, played: 10 * time.Second, total: rateMs(31), playedMs: rateMs(31), heardText: greeting},
+		"under a millisecond":      {text: greeting, played: 500 * time.Microsecond, total: rateMs(31), playedMs: 1, heardText: greeting},
+		"no audio":                 {text: greeting, played: 0, total: rateMs(31), playedMs: 0, heardText: ""},
+		"negative played":          {text: greeting, played: -time.Second, total: rateMs(31), playedMs: 0, heardText: ""},
+		"blank text":               {text: "  ", played: time.Second, total: 0, playedMs: 0, heardText: ""},
+		"whitespace collapsed":     {text: "One  two\nthree", played: 600 * time.Millisecond, total: rateMs(13), playedMs: 600, heardText: "One two three"},
+		"within the safety margin": {text: greeting, played: heardMargin, total: rateMs(31), playedMs: 300, heardText: greeting},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := estimateHeard(tc.text, tc.played, true)
+			if h.TotalMs != tc.total || h.PlayedMs != tc.playedMs || h.HeardText != tc.heardText {
+				t.Errorf("%+v, want total %d played %d heard %q", h, tc.total, tc.playedMs, tc.heardText)
+			}
+			if h.Interrupted || h.Method != protocol.HeardMethodEstimate {
+				t.Errorf("%+v, want not interrupted and method estimate", h)
 			}
 			checkHeardRules(t, tc.text, h)
 		})
@@ -57,7 +90,8 @@ func TestEstimateHeardAlwaysPassesTheServerChecks(t *testing.T) {
 	}
 	for _, text := range texts {
 		for played := -100 * time.Millisecond; played <= 20*time.Second; played += 37 * time.Millisecond {
-			checkHeardRules(t, text, estimateHeard(text, played))
+			checkHeardRules(t, text, estimateHeard(text, played, false))
+			checkHeardRules(t, text, estimateHeard(text, played, true))
 		}
 	}
 }

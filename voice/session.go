@@ -30,12 +30,15 @@ type Conversation interface {
 var _ Conversation = (*robotelos.Conversation)(nil)
 
 // ChoiceReporter is optionally implemented by a Conversation that knows which choices the person can still answer; *robotelos.Conversation
-// implements it. A session with barge-in calls both from the goroutine that calls Next, at every message. While a choice is open the
-// agent's speech is neither paused nor interrupted. Without it the session knows of no choice.
+// implements it. A session with barge-in calls both from the goroutine that calls Next, at every message, and OpenChoices also from the
+// goroutine that forwards the person's turns, before each turn. While a choice is open the agent's speech is neither paused nor
+// interrupted. Without it the session knows of no choice.
 type ChoiceReporter interface {
-	// CatchUp takes what the server has sent, waiting up to wait for it; robotelos.ErrNotCaughtUp means that was not enough.
+	// CatchUp takes what the server has sent, waiting up to wait for it; robotelos.ErrNotCaughtUp means that was not enough. It is
+	// called only from the goroutine that calls Next.
 	CatchUp(ctx context.Context, wait time.Duration) error
-	// OpenChoices lists the choices the person may still answer, as far as what was taken says.
+	// OpenChoices lists the choices the person may still answer, as far as what was taken says. It must be safe to call while Next or
+	// CatchUp runs on another goroutine, and must not wait for I/O.
 	OpenChoices() []robotelos.OpenChoice
 }
 
@@ -66,6 +69,7 @@ type Session struct {
 	// captioned after an interrupt, and an open choice stops all of this (see admit and ChoiceReporter).
 	BargeIn bool
 
+	choicesMu    sync.Mutex // serializes reading and setting the open choices (refreshChoices); taken before mu
 	mu           sync.Mutex // see bargein.go
 	epoch        uint64
 	po           *playout      // nil without barge-in
@@ -75,8 +79,9 @@ type Session struct {
 	own          []ownMessage // the person's latest messages, with barge-in
 	marks        *heardMarks  // nil without barge-in
 	questions    []openQuestion
-	lastTurn     chan struct{} // closed when the latest turn is forwarded, with barge-in
-	afterStamp   func()        // test hook
+	choices      ChoiceReporter // with barge-in, when the conversation reports choices
+	lastTurn     chan struct{}  // closed when the latest turn is forwarded, with barge-in
+	afterStamp   func()         // test hook
 	// beforeInterrupt is a test hook between the trigger's decision on a transcript and the interrupt.
 	beforeInterrupt func()
 }
@@ -162,8 +167,9 @@ func (s *Session) Run(ctx context.Context) error {
 		po := newPlayout(s.Transport)
 		trigger = newBargeTrigger(po, s.Timeline, log)
 		marks := newHeardMarks(s.Conversation, log)
+		choices, _ := s.Conversation.(ChoiceReporter)
 		s.mu.Lock()
-		s.po, s.queued, s.trigger, s.marks = po, speak, trigger, marks
+		s.po, s.queued, s.trigger, s.marks, s.choices = po, speak, trigger, marks, choices
 		s.mu.Unlock()
 		played = make(chan awaited, speakQueue)
 		wg.Go(func() { po.run(ctx) })
