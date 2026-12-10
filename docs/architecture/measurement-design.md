@@ -152,7 +152,7 @@ TARGET (defaults E-Q2 and card D0 of the consolidation, 2026-11-25). Nothing in 
 
 | Measure | Definition | Source today | Instrument or field to add |
 |---|---|---|---|
-| Model calls of a planning, by stage | select, plan, repair, revise | ledger keys `s1`, `m1`, `m2` and `m3`, `mr<rev>/<n>` (VERIFIED, A.2.3) | `robotelos.plan.calls`, counter, unit `{call}`, attributes `robotelos.kind` (select, plan, repair, revise), `robotelos.result` |
+| Model calls of a planning, by stage | select, plan, repair, revise | ledger keys `s1`, `m1`, `m2` and `m3`, `mr<rev>/<commandID>/<n>` (VERIFIED, A.2.3; command id added by #293) | `robotelos.plan.calls`, counter, unit `{call}`, attributes `robotelos.kind` (select, plan, repair, revise), `robotelos.result` |
 | Plan validity | plans adopted on the first call over plannings | evalkit graders `first-try` and `admitted`; `robotelos.plan.rejected{robotelos.reason}` (VERIFIED; may count twice after a restart, per its description) | `robotelos.plan.attempts`, histogram, unit `{call}`, attributes `robotelos.outcome` (adopted, clarify, unsupported, gave_up), `robotelos.kind` (plan, revise). The first bucket is the first-try rate; repairs per planning are the rest |
 | Duration of a planning | time from the first planning call to the decision | none | `robotelos.plan.duration`, histogram, unit `s`, attributes `robotelos.outcome`, `robotelos.kind` |
 | What became of a value | values the model wrote that were kept, asked about, offered as a guess, or dropped | evalkit grader `no-invented-value`; `ClassifySlotsFor` (`ri/planning/taskplanner/grounding.go:28`) decides it and counts nothing | `robotelos.plan.values`, counter, unit `{value}`, attribute `robotelos.outcome` (filled, asked, confirmed_guess, dropped) |

@@ -120,12 +120,13 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 	if len(answers) == 0 {
 		return Decision{Kind: DecideStop, Reason: "no answer of the planner to decide on"}
 	}
-	return decide(answers, reviseJudge(cat, w, old, kept, stale, false))
+	return decide(answers, reviseJudge(cat, w, old, kept, stale, false, nil))
 }
 
 // reviseJudge judges one answer of a revision. With demand, the revision must keep every outcome the goal still promises
-// (DroppedOutcomes): only a revision caused by a changed fact sets it, never one the person asked for.
-func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand bool) func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+// (DroppedOutcomes): only a revision caused by a changed fact sets it, never one the person asked for. A revision whose new action steps
+// only repeat one of refused is a fault (RepeatsRefusal), judged after the outcomes so that a dropped outcome is not hidden by it.
+func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand bool, refused []RefusedStep) func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
 	return func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
 		a, err := DecodeAnswer(raw)
 		if err != nil {
@@ -173,6 +174,9 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
 				return issues, Decision{}, nil
 			}
+		}
+		if issues := RepeatsRefusal(rev, cat, refused); len(issues) > 0 {
+			return issues, Decision{}, nil
 		}
 		fresh := rev.Proposal
 		fresh.Steps = nil
