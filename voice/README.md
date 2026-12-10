@@ -130,30 +130,43 @@ With barge-in the person can stop the agent's speech
 - While a choice is open, nothing is paused, interrupted or dropped.
 - `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
 
-Heard marker (ADR 0038 V3b, A4a; issue #198). With barge-in, the gateway tells the server how much the person heard of an agent
-message that it cut off: one that was interrupted while playing, one dropped from the queue before any of it played, and a late reply
-that is not spoken because an interrupt passed the message it answers. A message played in full gets none (choice questions played
-in full follow with A4b). The marker holds:
+Heard marker (ADR 0038 V3b, A4a and A4b; issue #198). With barge-in, the gateway tells the server how much the person heard of an
+agent message that it cut off: one that was interrupted while playing, one dropped from the queue before any of it played, a late
+reply that is not spoken because an interrupt passed the message it answers, and one whose speech failed part way (the voice service
+or the call returned an error). A choice question played in full gets a marker too, so that the server can later take a spoken answer
+only to a question that was heard. Any other message played in full gets none. The marker holds:
 
 - `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
   server's cap. It is an estimate, because the interrupt stops the synthesis.
-- `played_ms`: what the playout counted as played, at most `total_ms`. It includes the silence that pads the last audio frame.
-- `heard_text`: the longest prefix of the text that ends at a word boundary and fits the played share, after 300 ms are taken off
-  for padding and the listener's buffer. Empty when less than that was played.
-- `interrupted` true, `method` `"estimate"`.
+- `played_ms`: what the playout counted as played, at most `total_ms`. It includes the silence that pads the last audio frame. For a
+  question played in full it is above 0 when any audio was played, and can stay below `total_ms` when the audio was shorter than
+  the estimate.
+- `heard_text`: for a message cut off, the longest prefix of the text that ends at a word boundary and fits the played share, after
+  300 ms are taken off for padding and the listener's buffer, and empty when less than that was played. For a question played in
+  full, the whole text (whitespace collapsed).
+- `interrupted`: true for a message cut off, false for a question played in full. `method` is `"estimate"`.
 
-Markers are sent one at a time, each with a 2 s limit. The person's next turn is sent only after the markers of every message cut
-before it were sent or failed, and waits 2 s at most; turns keep their order. A failed marker is logged and the turn still goes out,
-except a turn spoken while a choice is open whose question was cut and whose marker is not confirmed: that turn is dropped and
-logged (the agent asking again is not built yet). A reconnect between the marker and the turn can break their order.
+A question counts as played in full only when the voice service finished without an error and the call played all of its audio. The
+gateway knows a question by the open choices. It reads them at every message and again before it sends each turn. When a question
+becomes known only after it was played, its marker is sent then. Each message gets one marker at most.
+
+Markers are sent one at a time, each with a 2 s limit. Before the person's next turn is sent, the gateway waits for two things. First,
+the markers of every message cut before the turn must be sent or failed. Second, while a choice is open whose question this session is
+still playing, or whose marker is still on its way, that question must end and its marker must be sent. Both waits share one limit of
+2 s, and turns keep their order. A failed marker is logged and the turn still goes out, with one exception. If a choice is open, this
+session spoke its question, and the question is still playing or its marker is not confirmed, the turn is dropped and logged (the
+agent asking again is not built yet). A failed marker is not sent again: when the marker of a question played in full fails once, every
+spoken turn is dropped until that choice is answered elsewhere or expires. A choice whose question this session never spoke does not
+hold a turn. A reconnect between the marker and the turn can break their order.
 
 Known limits (design 3.8 and 3.9):
 
 - In the first 3 s of agent audio in a session, sound and speech neither pause audible speech nor interrupt. Typed text does.
 - Echo handling is the browser's only and not verified; an agent that hears itself would pause itself.
-- A choice can be missed: a question may be paused if its choice has not arrived when it is read, and nothing tells the server
-  that a question was not heard. Choices are read at messages only, so an answered choice with no following message stays
-  open until it expires (one without expiry, until a later message).
+- A choice can be missed: a question may be paused if its choice has not arrived when it is read. Choices are read at messages
+  and before each turn, so an answered choice with neither a following message nor a turn stays open until it expires (one without
+  expiry, until a later message or turn). An answer is held for a question only if the question's choice has arrived by the time
+  the turn is sent.
 - While message intake is stalled (a blocked transport, or 33 unplayed messages), typed text is not read. While the client
   library reconnects or takes a new snapshot, no further message is read.
 - A reply to a message older than the last 256 of the person's own is spoken.
