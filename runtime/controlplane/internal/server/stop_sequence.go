@@ -49,7 +49,9 @@ func newRoleStop(logger *slog.Logger, closeBound time.Duration) *roleStop {
 }
 
 // before registers a step that must end before the HTTP servers shut down, such as a loopback server whose open streams
-// would otherwise hold an HTTP request, and so the Shutdown, open. It runs within the bound of the first HTTP server.
+// would otherwise hold an HTTP request, and so the Shutdown, open. It shares one deadline with the Shutdown of the first
+// HTTP server, the bound roleBound counts for that server, so the time it takes is taken from that Shutdown. Without
+// an HTTP server it runs under the close bound.
 func (s *roleStop) before(name string, run func()) {
 	s.beforeSteps = append(s.beforeSteps, shutdown.Step{Name: name, Run: run})
 }
@@ -72,17 +74,16 @@ func (s *roleStop) closeStep(name string, run func()) {
 // so a forced stop is the normal end of a rollout.
 func (s *roleStop) run() error {
 	var errs []error
-	if len(s.beforeSteps) > 0 {
-		bound := s.closeBound
-		if len(s.https) > 0 {
-			bound = s.https[0].bound
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), bound)
+	if len(s.beforeSteps) > 0 && len(s.https) == 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), s.closeBound)
 		errs = append(errs, shutdown.CloseAll(ctx, s.logger, s.beforeSteps...))
 		cancel()
 	}
-	for _, h := range s.https {
+	for i, h := range s.https {
 		ctx, cancel := context.WithTimeout(context.Background(), h.bound)
+		if i == 0 && len(s.beforeSteps) > 0 {
+			errs = append(errs, shutdown.CloseAll(ctx, s.logger, s.beforeSteps...))
+		}
 		err := h.server.Shutdown(ctx)
 		cancel()
 		if err != nil {

@@ -31,6 +31,8 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	if err != nil {
 		return err
 	}
+	// The store closes without a deadline: this role does not take bounds.Close, although roleBound counts that bound
+	// for it. The budget is therefore an allowance this role does not enforce for its close (issue #216).
 	defer func() { _ = store.Close() }()
 	service, err := executions.New(store, nil, "local-development", logger)
 	if err != nil {

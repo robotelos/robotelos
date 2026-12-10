@@ -812,14 +812,15 @@ pass "the control plane and data plane pods set terminationGracePeriodSeconds ab
 # process fit the grace period. The process refuses to start otherwise; this catches a chart default that would.
 env_of() { grep -E "name: $2, value:" <<<"$1" | sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' | head -n1; }
 ms_of() { # a Go duration of the form <n>s or <n>ms -> milliseconds
-  case "$1" in *ms) echo "${1%ms}" ;; *s) echo "$(( ${1%s} * 1000 ))" ;; *) fail "shutdown bound $1 is not of the form <n>s or <n>ms" ;; esac
+  [[ "$1" =~ ^[0-9]+(ms|s)$ ]] || fail "shutdown bound \"$1\" is not a whole number of seconds or milliseconds such as 10s or 500ms; the process takes any Go duration, but this check reads only <n>s and <n>ms, so write the value that way"
+  case "$1" in *ms) echo "$(( 10#${1%ms} ))" ;; *) echo "$(( 10#${1%s} * 1000 ))" ;; esac
 }
 shutdown_budget() { # label, rendered
   local r="$2" v name; declare -A b
   for name in ACCOUNTS_HTTP NATIVE_GRPC CLOSE FLEETS_GRPC FLEETS_HTTP TELEMETRY; do
     v="$(env_of "${r}" "ROBOTELOS_SHUTDOWN_${name}_TIMEOUT")"
     [ -n "${v}" ] || fail "$1: the control plane gets no ROBOTELOS_SHUTDOWN_${name}_TIMEOUT"
-    b[${name}]="$(ms_of "${v}")"
+    b[${name}]="$(ms_of "${v}")" || exit 1 # the subshell of $(...) does not inherit set -e
   done
   local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
   [ -n "${grace}" ] || fail "$1: the control plane gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
@@ -828,13 +829,21 @@ shutdown_budget() { # label, rendered
   local longest=$(( accounts > fleets ? accounts : fleets ))
   echo $(( longest + b[TELEMETRY] + 10000 )) $(( grace * 1000 ))
 }
-read -r need have <<<"$(shutdown_budget "robotelos-control" "${c}")"
+budget="$(shutdown_budget "robotelos-control" "${c}")"; read -r need have <<<"${budget}"
 [ "${need}" -le "${have}" ] || fail "robotelos-control: the shutdown bounds need ${need} ms, more than the grace period of ${have} ms"
 [ "${need}" -eq 40000 ] && [ "${have}" -eq 45000 ] || fail "robotelos-control: the default shutdown budget is ${need} of ${have} ms, want the approved 40000 of 45000"
-read -r need have <<<"$(shutdown_budget "raised" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.fleetsHTTPTimeout=20s --set terminationGracePeriodSeconds=55)")"
+budget="$(shutdown_budget "raised" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.fleetsHTTPTimeout=20s --set terminationGracePeriodSeconds=55)")"; read -r need have <<<"${budget}"
 [ "${need}" -eq 50000 ] && [ "${have}" -eq 55000 ] || fail "raised: the values do not reach the env vars (${need} of ${have} ms, want 50000 of 55000)"
-read -r need have <<<"$(shutdown_budget "too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.accountsHTTPTimeout=30s)")"
+budget="$(shutdown_budget "too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.accountsHTTPTimeout=30s)")"; read -r need have <<<"${budget}"
 [ "${need}" -gt "${have}" ] || fail "too long: a budget of ${need} ms over ${have} ms is not detected"
 pass "the control plane gets every shutdown bound and the grace period, and the default budget of 40 s fits 45 s"
+( set +e; out="$(shutdown_budget "fractional" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.closeTimeout=1.5s)" 2>&1)"; [ $? -ne 0 ] && grep -q "shutdown bound \"1.5s\" is not a whole number" <<<"${out}" ) || fail "a fractional shutdown bound is not refused with a clear message"
+pass "a shutdown bound the check cannot read (1.5s) is refused with a clear message"
+
+# Probes of the control plane (issue #216): readiness turns 503 once the accounts role stops, liveness stays /healthz so a
+# stopping pod is not restarted.
+grep -A1 -E "^ +readinessProbe:" <<<"${c}" | grep -q "httpGet: {path: /readyz, port: web}" || fail "robotelos-control: the readiness probe is not /readyz"
+grep -A1 -E "^ +livenessProbe:" <<<"${c}" | grep -q "httpGet: {path: /healthz, port: web}" || fail "robotelos-control: the liveness probe is not /healthz"
+pass "the control plane probes readiness on /readyz and liveness on /healthz"
 
 echo "all chart checks passed"

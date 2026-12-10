@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -177,4 +178,45 @@ func openHalfRequest(t *testing.T, addr string) net.Conn {
 func isReset(err error) bool {
 	var op *net.OpError
 	return errors.As(err, &op) && !op.Timeout()
+}
+
+// slowHTTP holds its Shutdown until the deadline, as a server with a request that does not end.
+type slowHTTP struct{}
+
+func (slowHTTP) Shutdown(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+func (slowHTTP) Close() error                       { return nil }
+
+// The step before the HTTP servers and the first HTTP Shutdown share one deadline, so the role stops within the bound
+// that roleBound counts for that server, not within two of them.
+func TestRoleStopGivesTheBeforeStepAndTheFirstHTTPShutdownOneDeadline(t *testing.T) {
+	logger, _ := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.before("fleet HTTP gateway", func() { time.Sleep(400 * time.Millisecond) })
+	stop.httpServer("fleets HTTP", slowHTTP{}, 600*time.Millisecond)
+	start := time.Now()
+	err := stop.run()
+	if took := time.Since(start); took > 850*time.Millisecond {
+		t.Fatalf("stop took %v, want the before step and the Shutdown within the one 600ms bound", took)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "fleets HTTP") {
+		t.Fatalf("stop = %v, want the expired HTTP shutdown named", err)
+	}
+}
+
+// Readiness is 200 while the role runs and 503 as soon as its context ends; the HTTP Shutdown comes after.
+func TestReadinessAnswersNotReadyOnceTheRoleContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	handler := readiness(ctx)
+	answer := func() int {
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", http.NoBody))
+		return rec.Code
+	}
+	if got := answer(); got != http.StatusOK {
+		t.Fatalf("readiness while running = %d, want 200", got)
+	}
+	cancel()
+	if got := answer(); got != http.StatusServiceUnavailable {
+		t.Fatalf("readiness after the context ended = %d, want 503", got)
+	}
 }

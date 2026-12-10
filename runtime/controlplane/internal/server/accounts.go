@@ -173,10 +173,12 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 		// The public keys that verify conversation tokens: a gateway or fleet needs nothing else. No authentication, no secret.
 		mux.Handle("/.well-known/jwks.json", cfg.tokenSigner.Handler())
 	}
+	// Liveness stays 200 through the stop: a failing liveness probe would restart the pod in the middle of it.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("GET /readyz", readiness(ctx))
 	server := &http.Server{
 		Addr: cfg.address, Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -196,6 +198,20 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 			return nil
 		}
 		return fmt.Errorf("serve accounts role: %w", err)
+	}
+}
+
+// readiness answers the readiness probe: 200 while the role runs, 503 from the moment its context ends. The stop sequence
+// runs after that, so the load balancer takes the pod out of rotation while the requests in flight finish.
+func readiness(ctx context.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if ctx.Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("stopping\n"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
 	}
 }
 

@@ -132,8 +132,9 @@ spec:
             {{- if .Values.controlAPI.enabled }}
             - {name: api, containerPort: 8444}
             {{- end }}
+          # Readiness turns 503 once the accounts role begins to stop; liveness stays 200 so a stopping pod is not restarted.
           readinessProbe:
-            httpGet: {path: /healthz, port: web}
+            httpGet: {path: /readyz, port: web}
           livenessProbe:
             httpGet: {path: /healthz, port: web}
             initialDelaySeconds: 10

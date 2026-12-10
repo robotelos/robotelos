@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,3 +142,28 @@ func TestRunReturnsTheTelemetryBound(t *testing.T) {
 
 // runErr drops the flush bound of Run for tests that only want its error.
 func runErr(_ time.Duration, err error) error { return err }
+
+// A normal stop returns the configured telemetry bound, for the flush that follows it.
+func TestRunReturnsTheConfiguredTelemetryBoundOnANormalStop(t *testing.T) {
+	addr := freeAddr(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	type result struct {
+		flush time.Duration
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		flush, err := Run(ctx, env(map[string]string{"ROBOTELOS_HTTP_ADDR": addr, ShutdownTelemetryVar: "3s"}), quiet())
+		done <- result{flush, err}
+	}()
+	waitFor(t, "http://"+addr+"/healthz")
+	cancel()
+	select {
+	case r := <-done:
+		if r.err != nil || r.flush != 3*time.Second {
+			t.Fatalf("Run = %v, %v; want the configured 3s and no error", r.flush, r.err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+}
