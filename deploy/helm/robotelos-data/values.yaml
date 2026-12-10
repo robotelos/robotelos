@@ -67,6 +67,44 @@ releaseStore:
   # release writer. Off, it writes none and reports every revocation UNRESOLVED.
   revoker: false
 
+# The fleet's own credential intake (ROBOTELOS_DATAPLANE_ROLES=intake; docs/architecture/design-secrets.md, slice 1b-2;
+# deploy/gateway/README.md, "The intake role"). DEVELOPMENT ONLY: its key provider is a master key in a file, which the
+# process accepts only with ROBOTELOS_ENVIRONMENT=development, and a production key provider (KMS) comes first. Needs
+# releaseStore.dev: the fleet agent's writer-login init container also creates the intake's login
+# robotelos_fleet_intake (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake) in robotelos_data, with the keys
+# intake-password and intake-url of releaseStore.databaseSecret; the intake's pod gets intake-url only. The chart renders no
+# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The defaults
+# below fit a local kind cluster with ingress-nginx; other environments override them.
+intake:
+  enabled: false
+  # This fleet's id: the UUID the control plane knows the fleet by (lower case), not the label `fleet` above. Required.
+  fleetID: ""
+  # prod (serves the environment prod) or nonprod (serves dev and stg).
+  fleetClass: nonprod
+  # The control plane's published keys. Empty: the control plane Service on its web port, in controlPlaneNamespace of
+  # this cluster. That works only for a fleet in the control plane's cluster; another cluster sets a URL it can reach.
+  jwksURL: ""
+  controlPlaneNamespace: robotelos-control
+  # The issuer of the control plane's grants: robotelos-control is what the chart robotelos-control sets.
+  issuer: robotelos-control
+  # ROBOTELOS_ENVIRONMENT of the intake. The chart refuses anything but development.
+  environment: development
+  # The intake's port, plain HTTP inside the cluster: TLS ends at the ingress controller.
+  port: 8789
+  # A Secret you create in this namespace, key master-key: the base64 32-byte master key, mounted as a file.
+  masterKeySecret: robotelos-intake-key
+  ingress:
+    className: nginx
+    host: intake.robotelos.localhost
+    # A Secret of type kubernetes.io/tls you create in this namespace; the chart never creates it.
+    tlsSecret: robotelos-intake-tls
+    annotations: {}
+    # The ingress controller's pods: the only ones the network rule admits to the intake port.
+    controller:
+      namespace: ingress-nginx
+      podLabels:
+        app.kubernetes.io/name: ingress-nginx
+
 # The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
 devDatabase:
   # The Secret whose owner-password initialises PostgreSQL. Defaults to the development Gateway's
