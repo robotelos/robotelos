@@ -342,8 +342,11 @@ func stillAsking(obligations []engine.Obligation) []narrator.Fact {
 	if len(asks) == 0 {
 		return nil
 	}
-	return []narrator.Fact{{ID: "n2", Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": asks}}}
+	return []narrator.Fact{{ID: stillAskingID, Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": asks}}}
 }
+
+// stillAskingID is the id of the fact stillAsking writes.
+const stillAskingID = "n2"
 
 // offeredName finds the offered value that a name points at. The name is exact, or it is a step and a field where the field is the same and
 // the step's name is part of the other's key ("taxi.time" for "book_taxi.time"): a model reads the value as it is described and does not

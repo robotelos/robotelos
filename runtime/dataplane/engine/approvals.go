@@ -554,7 +554,7 @@ func (e *Engine) endCancelled(ctx context.Context, tx *sql.Tx, st *runState, g *
 		return fmt.Errorf("engine: cancel what was never sent: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_waits SET status = 'CANCELLED', updated_at = now() WHERE run_id = $1 AND kind IN ('APPROVAL', 'INPUT') AND status = 'OPEN'`, st.ID); err != nil {
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', untold_since = NULL, updated_at = now() WHERE run_id = $1 AND kind IN ('APPROVAL', 'INPUT') AND status = 'OPEN'`, st.ID); err != nil {
 		return fmt.Errorf("engine: close the approvals and the questions: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'CANCELLED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {

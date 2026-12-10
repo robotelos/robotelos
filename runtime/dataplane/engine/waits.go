@@ -133,7 +133,7 @@ func CancelWait(ctx context.Context, db *sql.DB, account, waitID string) error {
 		return fmt.Errorf("engine: set account: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'replaced by another request', updated_at = now()
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'replaced by another request', untold_since = NULL, updated_at = now()
 		 WHERE wait_id = $1 AND status = 'OPEN'`, waitID); err != nil {
 		return fmt.Errorf("engine: cancel the question %s: %w", waitID, err)
 	}
@@ -159,7 +159,7 @@ func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, pa
 	}
 	id := waitID(st.ID)
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', updated_at = now()
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
 		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND wait_id <> $2`, st.Conversation, id); err != nil {
 		return fmt.Errorf("engine: supersede the open question: %w", err)
 	}
