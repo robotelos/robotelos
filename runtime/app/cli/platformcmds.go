@@ -171,6 +171,9 @@ var platformCommandForMethod = map[string]string{
 	"VoiceCatalog/ListVoiceCatalog":             "voice-catalog list",
 	"VoiceCatalog/SetVoiceCuration":             "voice-catalog curate",
 	"VoiceCatalog/SyncVoiceCatalog":             "voice-catalog sync",
+	// The Secrets service, except IssueSecretIntakeGrant: no request or response carries a value.
+	"Secrets/GetSecret":           "get secret",
+	"Secrets/RevokeSecretVersion": "revoke secret",
 }
 
 // platformCommands are the commands of the lifecycle API. Desired state has one way in and one way
