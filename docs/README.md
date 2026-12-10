@@ -204,12 +204,13 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-keep-after-refusal.md](architecture/design-keep-after-refusal.md) | DRAFT (issues 39 and 41) | A refused answer drops only the refused values; the narrator is told what was kept |
 | [design-lost-question.md](architecture/design-lost-question.md) | DRAFT (issues 38 and 40) | Paths on which an open question is lost, and how each is closed |
 | [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
-| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47) | Order and handover of fallback choices |
+| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43) | Day and time of one local-date-time field given in two messages |
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
+| [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
 

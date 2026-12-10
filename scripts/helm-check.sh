@@ -51,7 +51,7 @@ check_images() { # label, rendered, registry, tag ("" for any) -> exits through 
 }
 # The checker itself: it must reject what it claims to reject.
 for bad in 'ghcr.io/robotelos/robotelos-x' 'ghcr.io/robotelos/robotelos-x:dev' 'ghcr.io/robotelos/robotelos-x:e2e' \
-  'ghcr.io/robotelos/robotelos-x:latest' 'robotelos/robotelos-x:1.0.0' 'robotelos-runtime:dev'; do
+  'ghcr.io/robotelos/robotelos-x:latest' 'robotelos/robotelos-x:1.0.0' 'robotelos-x:dev'; do
   (check_images self "        - image: \"${bad}\"" ghcr.io/robotelos "") >/dev/null 2>&1 && fail "the image check accepts ${bad}"
 done
 (check_images self '        - image: "ghcr.io/robotelos/robotelos-x:0.0.0-dev"' ghcr.io/robotelos "0.0.0-dev") >/dev/null 2>&1 || fail "the image check rejects the placeholder tag 0.0.0-dev"
@@ -294,6 +294,17 @@ kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rv}" || 
 if out="$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.revoker=true 2>&1)"; then fail "releaseStore.revoker renders without releaseStore.dev"; fi
 has "${out}" 'releaseStore.revoker needs releaseStore.dev' || fail "releaseStore.revoker without releaseStore.dev is refused without its message: ${out}"
 pass "releaseStore.revoker adds the fleet agent's own revoker login, and nothing of it renders without it"
+# The local installation (scripts/k8s-install.sh) turns the revoker on, so its secret robotelos-release-db must hold
+# every key the fleet agent reads from it then, and the install must pass releaseStore.revoker=true.
+rv_keys="$( { grep -oE 'name: robotelos-release-db, key: [a-z-]+' <<<"${rv}" | sed -E 's/.*key: //'
+  grep -E 'secretName: robotelos-release-db' <<<"${rv}" | grep -oE 'key: [a-z-]+' | sed -E 's/key: //'; } | sort -u)"
+[ -n "${rv_keys}" ] || fail "the revoker render reads no key of robotelos-release-db"
+install_script="${root}/scripts/k8s-install.sh"
+for k in ${rv_keys}; do
+  grep -qE -- "--from-literal=${k}=" "${install_script}" || fail "scripts/k8s-install.sh creates robotelos-release-db without the key ${k}"
+done
+grep -qE -- '--set releaseStore\.revoker=true' "${install_script}" || fail "scripts/k8s-install.sh does not turn releaseStore.revoker on"
+pass "scripts/k8s-install.sh creates every key of robotelos-release-db the fleet agent reads with releaseStore.revoker, and turns it on"
 both="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set releaseStore.dev=true)"
 [ "$(grep -cE '^kind: StatefulSet' <<<"${both}")" = 1 ] || fail "gateway and release store do not share one development PostgreSQL"
 for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversation-db, key: owner-password\}' \

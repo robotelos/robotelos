@@ -72,6 +72,8 @@ type chanConversation struct{ msgs chan client.Message }
 
 func (chanConversation) Send(context.Context, string, ...robotelos.SendOption) error { return nil }
 
+func (chanConversation) MarkHeard(context.Context, string, protocol.HeardContent) error { return nil }
+
 func (c chanConversation) Next(ctx context.Context) (client.Message, error) {
 	select {
 	case m := <-c.msgs:

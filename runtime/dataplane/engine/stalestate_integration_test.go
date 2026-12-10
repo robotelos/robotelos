@@ -139,7 +139,7 @@ func (r *staleRig) loadAsB() (runState, op) {
 // recordAsA is engine A's late result: recorded whatever the epoch, against its attempt.
 func (r *staleRig) recordAsA(st runState, o op) {
 	r.t.Helper()
-	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, ""); err != nil {
 		r.t.Fatalf("record A's result: %v", err)
 	}
 }

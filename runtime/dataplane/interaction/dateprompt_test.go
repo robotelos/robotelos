@@ -11,13 +11,15 @@ import (
 	"testing"
 )
 
-// The SHA-256 of the system prompts that are compared byte for byte. The first two are of interpreter prompt version 17, taken from
-// `git show 34c1f6d2:runtime/internal/prompts/files/interpreter.md` (text after the header, trimmed; "cut" ends before <date_fields>).
-// The third is of the whole text of version 18 with its one date section.
+// The SHA-256 of the system prompts that are sent, compared byte for byte, for the current interpreter prompt (version 19, which added rule
+// 11a and a sentence to CANCEL_WORK about work that stopped by itself, robotelos/robotelos#291). shaDateAndPlain is the prompt for a date
+// asked beside a value without a format (the date section of version 17, kept as <date_fields_mixed>), shaNoDate the prompt with the date
+// part cut, shaOnlyDates the prompt for a question whose values are all dates (the date section of version 18). Any change of the prompt
+// text changes them: take them again from the failing test, and say in the commit which version they are of.
 const (
-	sha17Full = "f185409ca62dfa84b612bd693da60d3e32a2fa135c65c47a78f32f52a01a6747"
-	sha17Cut  = "5535957f63a636d908e4a7f468ade84e9096e5536b630f394d9b8259d5748905"
-	sha18All  = "573ed7e004addb14944bab52a99ef7f3a3427d49d8213f21cdc89d2f7a1428ca"
+	shaDateAndPlain = "3e293aa96d8f27f0f48cb59fb1e9896faae770127dfa0c87e40e7bdb940b10a5"
+	shaNoDate       = "0ee7501c0286a800f2a00762e3a7912ae1637182801bfff054f504e2823b0606"
+	shaOnlyDates    = "fb130f5beadfc2bb466f7bb77640b2e603c4795124aff9ade1c7acd1b4786215"
 )
 
 func sentPrompt(t *testing.T, open Open) string {
@@ -39,13 +41,13 @@ func TestTheDateSectionIsChosenByWhatIsAsked(t *testing.T) {
 		open Open
 		sha  string
 	}{
-		"one date":                       {Open{Fields: []OpenField{date}}, sha18All},
-		"only dates, with a known value": {Open{Fields: []OpenField{at, date}, Known: known}, sha18All},
-		"a date and a plain value":       {Open{Fields: []OpenField{date, plain}}, sha17Full},
-		"several tasks":                  {Open{Fields: []OpenField{at, date, plain}, Known: known}, sha17Full},
-		"the plain value first":          {Open{Fields: []OpenField{plain, at}}, sha17Full},
-		"nothing asked":                  {Open{}, sha17Cut},
-		"no date, with a known value":    {Open{Fields: []OpenField{plain}, Known: known}, sha17Cut},
+		"one date":                       {Open{Fields: []OpenField{date}}, shaOnlyDates},
+		"only dates, with a known value": {Open{Fields: []OpenField{at, date}, Known: known}, shaOnlyDates},
+		"a date and a plain value":       {Open{Fields: []OpenField{date, plain}}, shaDateAndPlain},
+		"several tasks":                  {Open{Fields: []OpenField{at, date, plain}, Known: known}, shaDateAndPlain},
+		"the plain value first":          {Open{Fields: []OpenField{plain, at}}, shaDateAndPlain},
+		"nothing asked":                  {Open{}, shaNoDate},
+		"no date, with a known value":    {Open{Fields: []OpenField{plain}, Known: known}, shaNoDate},
 	} {
 		got := sentPrompt(t, tc.open)
 		sum := sha256.Sum256([]byte(got))

@@ -164,7 +164,7 @@ func waitUntilBlocked(t *testing.T, r *staleRig) {
 func (r *staleRig) recordAsync(st runState, o op) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil)
+		done <- r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, "")
 	}()
 	return done
 }
@@ -213,7 +213,7 @@ func TestRecordGivesUpWithALockTimeoutAndLeavesTheOperationDispatching(t *testin
 	st, o := r.loadAsB()
 	withBound(t, r, 200*time.Millisecond)
 	holdTx(t, r.admin, `SELECT 1 FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE`, r.runID)
-	err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil)
+	err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, "")
 	if !errors.Is(err, pglock.ErrLockTimeout) {
 		t.Fatalf("err = %v, want ErrLockTimeout", err)
 	}
@@ -229,7 +229,7 @@ func TestRecordCommitsOnALaterAttemptAfterATransientHold(t *testing.T) {
 	withBound(t, r, 400*time.Millisecond)
 	release := holdTx(t, r.admin, `SELECT 1 FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE`, r.runID)
 	time.AfterFunc(600*time.Millisecond, release)
-	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, ""); err != nil {
 		t.Fatalf("recordTx: %v", err)
 	}
 	if got := r.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = '` + staleKey + `'`); got != "SUCCEEDED" {

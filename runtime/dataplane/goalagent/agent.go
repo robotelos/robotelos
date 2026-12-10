@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -50,6 +51,11 @@ type Agent struct {
 	Telemetry obs.Providers
 	// Now is the clock of an answer, from which "tomorrow" is counted; nil selects time.Now.
 	Now func() time.Time
+	// Log records why a lineage root fell back to the conversation's own id; nil selects slog.Default().
+	Log *slog.Logger
+
+	// lineage reads the rollover chain for the lineage root; nil selects the conversation store and the engine runs. Tests set it.
+	lineage lineageReader
 
 	once sync.Once
 	inst *instruments
@@ -75,7 +81,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 
 	// 0b. A question of the assistant that is still open changes what a short turn means ("ok",
 	// "at 19:00"), so it is looked up first, and the cheap router stays out of the way.
-	account, origin, err := a.origin(ctx, last.ConversationID)
+	account, origin, predecessor, err := a.origin(ctx, last.ConversationID)
 	if err != nil {
 		return protocol.AgentTurn{}, err
 	}
@@ -125,10 +131,23 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
 
+	// 0f. Work that stopped by itself (a refusal, an outcome that is not known): the person can only drop it, and the interpreter is told
+	// about it so that "cancel the reservation" can be about it.
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
+	}
+	var stopped []string
+	for _, it := range items {
+		if it.Status == "PAUSED" {
+			stopped = append(stopped, it.Objective)
+		}
+	}
+
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
 	var in interaction.Interpretation
-	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
 		if r.Disposition == interaction.Silent {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
@@ -153,6 +172,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if paused != nil {
 			wait.Paused = []string{paused.Objective}
 		}
+		wait.Stopped = stopped
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
 		var err error
@@ -347,6 +367,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// The answer is planned together with the request it answers. A question that was
 		// closed in the meantime (answered, replaced, lapsed) leaves the words as a request of
 		// their own: the planner will ask again if they are not enough.
+		// No lineage root is looked for: the question belongs to a run of this conversation, whose stored root the engine keeps.
 		_, _, err := engine.SubmitAnswer(ctx, a.DB, *open, req)
 		switch {
 		case err == nil:
@@ -361,6 +382,13 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		out.Work = true // nothing was asked: the words are a request, and the planner asks if they are not enough
 	}
 	if out.Work {
+		// The lineage root is looked for only when a run is submitted (design-cancel-with-approval.md 3.6), and before the question is
+		// closed: a failed read fails the turn and leaves the question open.
+		root, err := lineageRoot(ctx, a.lineageReader(), a.log(), account, last.ConversationID, predecessor)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		req.LineageRoot = root
 		// Someone who asks for something else is not answering: the question lapses.
 		if open != nil && !out.Answer {
 			if err := engine.CancelWait(ctx, a.DB, account, open.ID); err != nil {
@@ -452,7 +480,21 @@ func originOf(c protocol.ConversationContent, subject string) engine.Origin {
 	return engine.Origin{Channel: c.Channel, CallerClass: c.CallerClass, Labels: c.Labels, Subject: subject}
 }
 
-func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, err error) {
+func (a *Agent) lineageReader() lineageReader {
+	if a.lineage != nil {
+		return a.lineage
+	}
+	return storeLineage{conversations: a.Conversations, db: a.DB}
+}
+
+func (a *Agent) log() *slog.Logger {
+	if a.Log != nil {
+		return a.Log
+	}
+	return slog.Default()
+}
+
+func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, predecessor string, err error) {
 	err = a.Conversations.View(ctx, conversationID, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
@@ -462,16 +504,16 @@ func (a *Agent) origin(ctx context.Context, conversationID string) (account stri
 		if err := json.Unmarshal(ev.Event.Content, &c); err != nil {
 			return fmt.Errorf("read the conversation event: %w", err)
 		}
-		account, origin = c.HomeAccount, originOf(c, "")
+		account, origin, predecessor = c.HomeAccount, originOf(c, ""), c.Predecessor
 		return nil
 	})
 	if err != nil {
-		return "", engine.Origin{}, fmt.Errorf("goalagent: read the account of %s: %w", conversationID, err)
+		return "", engine.Origin{}, "", fmt.Errorf("goalagent: read the account of %s: %w", conversationID, err)
 	}
 	if account == "" {
-		return "", engine.Origin{}, fmt.Errorf("goalagent: %s has no home account", conversationID)
+		return "", engine.Origin{}, "", fmt.Errorf("goalagent: %s has no home account", conversationID)
 	}
-	return account, origin, nil
+	return account, origin, predecessor, nil
 }
 
 // Acknowledge implements server.Acknowledger: the narrator words the reply to an answer
@@ -557,7 +599,8 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	var candidates []interaction.Candidate
 	byRef := map[string]engine.WorkItem{}
 	for _, it := range items {
-		if it.Status == "PAUSED" {
+		// Work that stopped by itself can only be dropped (robotelos/robotelos#291): it is a candidate for a stop and for nothing else.
+		if it.Status == "PAUSED" && act != interaction.ActCancelWork {
 			continue
 		}
 		if only != nil && !only[it.RunID] {

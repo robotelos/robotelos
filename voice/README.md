@@ -19,7 +19,7 @@ The gateway uses the conversation protocol client to reach the data plane.
 | `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
 | `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
 | `voice/livekit` | the `Transport` on LiveKit (`server-sdk-go`): audio in and out as PCM, captions on the data channel | libopus, libsoxr (cgo) |
-| `cmd/voice-gateway` | the command | the same |
+| `voice/app/gatewaycmd`, `cmd/voice-gateway` | the command logic (tag `voice_native`) and its thin main | the same |
 
 ## Tests
 
@@ -79,7 +79,7 @@ Tests against the real services skip themselves without credentials:
 
 Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `LIVEKIT_PUBLIC_URL`,
 `LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
-`BARGE_IN` (`on` or `off`, default `off`) (see `cmd/voice-gateway/main.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+`BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
 
 ## Local speech with Speaches
 
@@ -129,6 +129,23 @@ With barge-in the person can stop the agent's speech
 - A late reply to a message from before an interrupt is captioned only.
 - While a choice is open, nothing is paused, interrupted or dropped.
 - `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
+
+Heard marker (ADR 0038 V3b, A4a; issue #198). With barge-in, the gateway tells the server how much the person heard of an agent
+message that it cut off: one that was interrupted while playing, one dropped from the queue before any of it played, and a late reply
+that is not spoken because an interrupt passed the message it answers. A message played in full gets none (choice questions played
+in full follow with A4b). The marker holds:
+
+- `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
+  server's cap. It is an estimate, because the interrupt stops the synthesis.
+- `played_ms`: what the playout counted as played, at most `total_ms`. It includes the silence that pads the last audio frame.
+- `heard_text`: the longest prefix of the text that ends at a word boundary and fits the played share, after 300 ms are taken off
+  for padding and the listener's buffer. Empty when less than that was played.
+- `interrupted` true, `method` `"estimate"`.
+
+Markers are sent one at a time, each with a 2 s limit. The person's next turn is sent only after the markers of every message cut
+before it were sent or failed, and waits 2 s at most; turns keep their order. A failed marker is logged and the turn still goes out,
+except a turn spoken while a choice is open whose question was cut and whose marker is not confirmed: that turn is dropped and
+logged (the agent asking again is not built yet). A reconnect between the marker and the turn can break their order.
 
 Known limits (design 3.8 and 3.9):
 

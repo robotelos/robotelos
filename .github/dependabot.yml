@@ -38,10 +38,8 @@ updates:
     directories:
       - /db/tests
       - /deploy/app
-      - /deploy/gateway
       - /deploy/harness
       - /deploy/release
-      - /deploy/runtime
       - /operator
       - /ui
       - /voice

@@ -1172,6 +1172,34 @@ func (r *rw) events(query string, args ...any) []store.StoredEvent {
 	return out
 }
 
+// Event implements store.Reader. A failed read goes to the transaction's sticky error, as in
+// HasEvent, and is never reported as "not found".
+func (r *rw) Event(eventID string) (store.StoredEvent, bool) {
+	out := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_id = $2 AND retention_class = $3 AND partition_month = $4::date`,
+		r.conv, eventID, r.place.class, r.place.month)
+	if len(out) == 0 {
+		return store.StoredEvent{}, false
+	}
+	return out[0], true
+}
+
+// HeardMarkers implements store.Reader. The event column is json, not jsonb, so the query
+// filters by event_type and the relation is matched in Go. No index covers event_type for
+// timeline events, so it scans the conversation timeline: the cost grows with the conversation.
+func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
+	rows := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_type = $2 AND retention_class = $3 AND partition_month = $4::date
+		ORDER BY seq`, r.conv, protocol.TypeHeard, r.place.class, r.place.month)
+	var all []store.StoredEvent
+	for _, st := range rows {
+		if store.IsHeardMarkerOf(st.Event, messageEventID) {
+			all = append(all, st)
+		}
+	}
+	return store.LatestPerSender(all)
+}
+
 func (r *rw) Range(after uint64, limit int) []store.StoredEvent {
 	if limit <= 0 {
 		return nil

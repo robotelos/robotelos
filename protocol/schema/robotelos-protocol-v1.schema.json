@@ -80,6 +80,9 @@
         "robotelos.create_conversation": {
           "$ref": "#/$defs/CreateConversationContent"
         },
+        "robotelos.mark_heard": {
+          "$ref": "#/$defs/HeardContent"
+        },
         "robotelos.submit_message": {
           "$ref": "#/$defs/SubmitMessageContent"
         },
@@ -90,6 +93,9 @@
       "x-robotelos-target-by-type": {
         "robotelos.answer_obligation": {
           "$ref": "#/$defs/AnswerObligationTarget"
+        },
+        "robotelos.mark_heard": {
+          "$ref": "#/$defs/MarkHeardTarget"
         },
         "robotelos.update_participant": {
           "$ref": "#/$defs/UpdateParticipantTarget"
@@ -312,6 +318,9 @@
       "x-robotelos-content-by-type": {
         "robotelos.conversation": {
           "$ref": "#/$defs/ConversationContent"
+        },
+        "robotelos.heard": {
+          "$ref": "#/$defs/HeardContent"
         },
         "robotelos.message": {
           "$ref": "#/$defs/MessageContent"
@@ -600,6 +609,34 @@
       ],
       "type": "object"
     },
+    "HeardContent": {
+      "additionalProperties": false,
+      "properties": {
+        "heard_text": {
+          "type": "string"
+        },
+        "interrupted": {
+          "type": "boolean"
+        },
+        "method": {
+          "type": "string"
+        },
+        "played_ms": {
+          "type": "integer"
+        },
+        "total_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "interrupted",
+        "played_ms",
+        "total_ms",
+        "heard_text",
+        "method"
+      ],
+      "type": "object"
+    },
     "InitializeRequest": {
       "additionalProperties": false,
       "properties": {
@@ -761,6 +798,18 @@
         "capabilities",
         "agreed",
         "downgrades"
+      ],
+      "type": "object"
+    },
+    "MarkHeardTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id"
       ],
       "type": "object"
     },

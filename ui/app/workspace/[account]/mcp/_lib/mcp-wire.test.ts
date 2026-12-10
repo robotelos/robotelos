@@ -8,6 +8,7 @@ import {
   type ApiMcpServer,
   type ApiMcpTool,
   type ApiMcpToolCall,
+  bindingSecrets,
   classifyRefusal,
   primaryBinding,
   selectServers,
@@ -222,6 +223,23 @@ describe('the binding a page shows', () => {
     expect(primaryBinding([dev, all])).toBe(all);
     expect(primaryBinding([dev])).toBe(dev);
     expect(primaryBinding([])).toBeUndefined();
+  });
+});
+
+describe('the credentials of the bindings', () => {
+  it('names one secret per binding by the binding id, labelled with its environment', () => {
+    const out = bindingSecrets([
+      binding({ id: 'b-all', environment: 'all', secretRef: 'secret://mcp-bindings/b-all' }),
+      binding({ id: 'b-dev', environment: 'dev', secretRef: 'secret://mcp-bindings/b-dev' }),
+    ]);
+    expect(out).toEqual([
+      { id: 'b-all', label: 'Binding: all environments' },
+      { id: 'b-dev', label: 'Binding: dev' },
+    ]);
+  });
+
+  it('leaves out a binding without a reference of its kind', () => {
+    expect(bindingSecrets([binding({ id: 'b1', secretRef: undefined }), binding({ id: 'b2', secretRef: 'secret://models/b2' })])).toEqual([]);
   });
 });
 

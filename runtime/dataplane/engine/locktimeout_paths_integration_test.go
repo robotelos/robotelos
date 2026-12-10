@@ -96,7 +96,7 @@ func TestRecordReturnsWhenTheContextEndsDuringTheBackoff(t *testing.T) {
 	defer cancel()
 	ctx := &cancelInBackoff{Context: parent, cancel: cancel, attempts: 2}
 	recordOnceCalls.Store(0)
-	err := r.e.recordTx(ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil)
+	err := r.e.recordTx(ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

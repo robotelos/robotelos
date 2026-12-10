@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 )
@@ -20,7 +21,13 @@ import (
 type Conversation interface {
 	Send(ctx context.Context, text string, opts ...robotelos.SendOption) error
 	Next(ctx context.Context) (client.Message, error)
+	// MarkHeard records how much of the agent message eventID the person heard (ADR 0038). A session with barge-in calls it for every
+	// message it cut off, from one goroutine (see heardMarks).
+	MarkHeard(ctx context.Context, eventID string, h protocol.HeardContent) error
 }
+
+// The gateway hands the client's conversation to the session as it is.
+var _ Conversation = (*robotelos.Conversation)(nil)
 
 // ChoiceReporter is optionally implemented by a Conversation that knows which choices the person can still answer; *robotelos.Conversation
 // implements it. A session with barge-in calls both from the goroutine that calls Next, at every message. While a choice is open the
@@ -66,7 +73,10 @@ type Session struct {
 	queued       chan spoken
 	cancelSpeech context.CancelFunc
 	own          []ownMessage // the person's latest messages, with barge-in
-	afterStamp   func()       // test hook
+	marks        *heardMarks  // nil without barge-in
+	questions    []openQuestion
+	lastTurn     chan struct{} // closed when the latest turn is forwarded, with barge-in
+	afterStamp   func()        // test hook
 	// beforeInterrupt is a test hook between the trigger's decision on a transcript and the interrupt.
 	beforeInterrupt func()
 }
@@ -151,11 +161,13 @@ func (s *Session) Run(ctx context.Context) error {
 	if s.BargeIn {
 		po := newPlayout(s.Transport)
 		trigger = newBargeTrigger(po, s.Timeline, log)
+		marks := newHeardMarks(s.Conversation, log)
 		s.mu.Lock()
-		s.po, s.queued, s.trigger = po, speak, trigger
+		s.po, s.queued, s.trigger, s.marks = po, speak, trigger, marks
 		s.mu.Unlock()
 		played = make(chan awaited, speakQueue)
 		wg.Go(func() { po.run(ctx) })
+		wg.Go(func() { marks.run(ctx) })
 		wg.Go(func() { s.recordPlayback(ctx, played, log) })
 		wg.Go(func() { watchSpeech(ctx, trigger, stt) })
 	}
@@ -199,9 +211,7 @@ func (s *Session) Run(ctx context.Context) error {
 	turns := &TurnBuilder{Quiet: s.Quiet, OnTurn: func(text string) {
 		s.Timeline.TurnSent()
 		log.Info("voice: sending the turn", "chars", len(text))
-		if err := s.Conversation.Send(ctx, text); err != nil && ctx.Err() == nil {
-			log.Warn("voice: the turn could not be sent", "error", err)
-		}
+		s.forwardTurn(ctx, text, log)
 	}}
 	defer turns.Stop()
 	wg.Go(func() {

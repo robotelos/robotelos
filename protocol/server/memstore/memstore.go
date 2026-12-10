@@ -26,7 +26,7 @@ type slot struct{ typ, key string }
 type conv struct {
 	mu      sync.RWMutex
 	events  []store.StoredEvent
-	ids     map[string]struct{}
+	ids     map[string]int // event id to its index in events
 	members map[string]store.Member
 	latest  map[slot]int // index in events of the newest event of a state slot
 	pending map[string]store.PendingApproval
@@ -36,7 +36,7 @@ type conv struct {
 
 func newConv() *conv {
 	return &conv{
-		ids:     map[string]struct{}{},
+		ids:     map[string]int{},
 		members: map[string]store.Member{},
 		latest:  map[slot]int{},
 		pending: map[string]store.PendingApproval{},
@@ -345,6 +345,24 @@ func (r reader) HasEvent(id string) bool {
 	return ok
 }
 
+func (r reader) Event(id string) (store.StoredEvent, bool) {
+	i, ok := r.c.ids[id]
+	if !ok {
+		return store.StoredEvent{}, false
+	}
+	return r.c.events[i], true
+}
+
+func (r reader) HeardMarkers(messageID string) []store.StoredEvent {
+	var all []store.StoredEvent
+	for _, st := range r.c.events {
+		if store.IsHeardMarkerOf(st.Event, messageID) {
+			all = append(all, st)
+		}
+	}
+	return store.LatestPerSender(all)
+}
+
 func (r reader) Range(after uint64, limit int) []store.StoredEvent {
 	n := uint64(len(r.c.events))
 	if limit <= 0 || after >= n {
@@ -469,7 +487,7 @@ func (t *tx) Append(origin, commandID string, events []protocol.Event) ([]store.
 		st := store.StoredEvent{Seq: uint64(len(c.events)) + 1, Event: e, Origin: origin, CommandID: commandID}
 		idx := len(c.events)
 		c.events = append(c.events, st)
-		c.ids[e.EventID] = struct{}{}
+		c.ids[e.EventID] = idx
 		t.undo = append(t.undo, func() { delete(c.ids, e.EventID) })
 		if e.StateKey != nil {
 			k := slot{e.Type, *e.StateKey}
