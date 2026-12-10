@@ -15,7 +15,7 @@ This page takes you from a clone of the repository to a first result in a few mi
 ## Run it
 
 ```bash
-go run ./protocol/cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5
+go run ./cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5
 ```
 
 The tool starts a server on an in-memory store, with a mock agent that never answers. It opens one conversation, subscribes 3 followers, sends 5 warm-up events and then 20 measured events 10 ms apart. It prints one JSON document to stdout.
@@ -101,7 +101,7 @@ The latency is taken from the intended send time, so a stalled command shows in 
 `go run` does not pass the exit code of the program on. It exits with 1 for every failure and prints `exit status N`. To read the real code, build the tool once and run the binary (`bin/` is ignored by git):
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 ./bin/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 > result.json
 echo $?
 ```
@@ -121,7 +121,7 @@ A run whose generator fell behind its schedule still exits 0. It prints a `WARNI
 Add `-out DIR` to keep the run as a record:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 -out stress-runs
+go run ./cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 -out stress-runs
 ```
 
 `DIR` is relative to your working directory. The tool creates it. Stdout still holds the JSON result. On stderr it prints one line with the verdict and the directory of the record:
@@ -149,7 +149,7 @@ Git ignores `stress-runs/` and `stress-runs-slowed/`. Any other directory name i
 Add `-transport ws`, `grpc` or `sse` to measure that binding. With no `-url` the tool starts a server on `127.0.0.1` for it:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -transport ws -followers 3 -events 20 -warmup 5
+go run ./cmd/robotelos-load -transport ws -followers 3 -events 20 -warmup 5
 ```
 
 ## Next steps

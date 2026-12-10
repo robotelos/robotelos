@@ -22,7 +22,7 @@ endif
 # program is checked right after $(shell): a make without .SHELLSTATUS (before 4.2) stops here instead of
 # building with an empty version. The program prints its own message on stderr, which $(shell) does not capture.
 BUILDVERSION ?= $(GO) run ./scripts/buildversion
-BUILDVERSION_OUT = $(eval BUILDVERSION_OUT := $(shell $(BUILDVERSION) -format make)$(if $(filter 0,$(.SHELLSTATUS)),,$(error the version computation failed (the message of the program is above, if it printed one), or this make is older than 4.2 and has no .SHELLSTATUS: install GNU Make 4.2 or newer)))$(BUILDVERSION_OUT)
+BUILDVERSION_OUT = $(eval BUILDVERSION_OUT := $(shell $(BUILDVERSION) --format make)$(if $(filter 0,$(.SHELLSTATUS)),,$(error the version computation failed (the message of the program is above, if it printed one), or this make is older than 4.2 and has no .SHELLSTATUS: install GNU Make 4.2 or newer)))$(BUILDVERSION_OUT)
 buildversion_get = $(patsubst $(1)=%,%,$(filter $(1)=%,$(BUILDVERSION_OUT)))
 comma := ,
 VERSION = $(call buildversion_get,VERSION)
@@ -146,7 +146,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/dataplane/internal/intake -v
+	$(GO) test -tags=integration -count=1 ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/dataplane/internal/intake -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -404,7 +404,7 @@ COVERAGE_PACKAGES_PER_SHARD ?= 8
 coverage:
 	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
 	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
-	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
+	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 # CI runs the same tests as `coverage` in COVERAGE_SHARDS parallel jobs (ci.yml, coverage-tests) and checks the
 # floors once on the merged result (coverage-gate). coverage-tests runs the packages of shard COVERAGE_SHARD
@@ -425,9 +425,9 @@ coverage-tests:
 # counts of a block that several shards measured), runs the tests that `coverage` runs without the integration
 # tag, and checks the floors.
 coverage-gate:
-	$(GO) run ./scripts/covermerge -o cover.out $(COVERAGE_DIR)*/cover.out
+	$(GO) run ./scripts/covermerge --output cover.out $(COVERAGE_DIR)*/cover.out
 	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
-	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate -tool "$(GO_TEST_COVERAGE)" -profile cover.out -config .testcoverage.yml -packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
+	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 coverage-shard-test:
 	bash scripts/coverage-shard_test.sh

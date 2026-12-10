@@ -29,10 +29,10 @@ if [ "${#clusters[@]}" -eq 0 ]; then clusters=("${default_clusters[@]}"); fi
 need() { command -v "$1" >/dev/null || { echo "missing required tool: $1" >&2; exit 1; }; }
 
 # build_image compiles a static linux binary and wraps it in an image; it is loaded into each cluster.
-build_image() { # name, package
-  local name="$1" pkg="$2" out="${root}/operator/.e2e-build"
+build_image() { # name, package, build directory (the package is relative to it)
+  local name="$1" pkg="$2" dir="$3" out="${root}/operator/.e2e-build"
   mkdir -p "${out}"
-  (cd "${root}/operator" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath -o "${out}/${name}" "${pkg}")
+  (cd "${dir}" && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath -o "${out}/${name}" "${pkg}")
   docker build -q -f "${root}/operator/Dockerfile.e2e" --build-arg "BIN=.e2e-build/${name}" -t "${name}:e2e" "${root}/operator" >/dev/null
 }
 
@@ -58,9 +58,9 @@ up)
   # the tests and this script always name the context they use.
   previous="$(kubectl config current-context 2>/dev/null || true)"
   trap 'if [ -n "${previous}" ]; then kubectl config use-context "${previous}" >/dev/null 2>&1 || true; fi' EXIT
-  build_image robotelos-runtime-operator ./cmd/runtime-operator
-  build_image robotelos-stub-runtime ./test/stubruntime
-  build_image robotelos-fleet-agent ./cmd/fleet-agent
+  build_image robotelos-runtime-operator ./cmd/robotelos-operator "${root}"
+  build_image robotelos-stub-runtime ./test/stubruntime "${root}/operator"
+  build_image robotelos-fleet-agent ./cmd/robotelos-fleet-agent "${root}"
   for c in "${clusters[@]}"; do install_into "${c}"; done
   "$0" env
   ;;

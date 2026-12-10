@@ -55,7 +55,7 @@ Split a role into its own deployment only when one of the four questions above s
 
 ## What this changes in the repository
 
-- Built as decided in ADR 0011: `runtime/controlplane/cmd/controlplane` is the control plane server (roles `accounts` and `executions`), `runtime/dataplane/cmd/dataplane` the data plane server (roles `gateway` and `engine`), `runtime/cmd/migrate` stays, and the
+- Built as decided in ADR 0011: `cmd/robotelos-control-plane` is the control plane server (roles `accounts` and `executions`), `cmd/robotelos-data-plane` the data plane server (roles `gateway` and `engine`), `cmd/robotelos-migrate` (moved from `runtime/cmd/migrate` on 2026-12-07) stays, and the
   gateway is a role of the data plane (see `deploy/gateway/README.md`).
 - One `cmd/robotelos` entry point (or a thin `cmd` per role while the binary is being introduced) and one image.
 - `harness` stays a separate binary and image because it runs in a different place and under a different trust level.

@@ -286,39 +286,6 @@ func buildMcpServerUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation
 	}
 }
 
-func buildMcpServerDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "mcp-server delete <account-id> <server-id> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the server, its bindings, its tools and their credentials are deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting an MCP server cannot be undone (archive it to keep its history); repeat the command with --yes")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			expected, err := mcpServerVersion(ctx, c, &lock, positional[0], positional[1])
-			if err != nil {
-				return err
-			}
-			if _, err := c.McpServers.DeleteMcpServer(ctx, &controlplanev1.DeleteMcpServerRequest{AccountId: positional[0], ServerId: positional[1], ExpectedVersion: expected, Force: lock.force}); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(stdout, "deleted MCP server %s\n", positional[1])
-			return err
-		}, nil
-	}
-}
-
 func buildMcpServerSyncTools(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	var environment string
 	output := commandOutput(cmd, "mcp-server sync-tools <account-id> <server-id> [--environment ENV] [-o text|json]", 2)

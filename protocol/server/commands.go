@@ -130,7 +130,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -181,6 +181,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.answerObligation(ctx, tx, p, cmd)
 		case protocol.CmdUpdateParticipant:
 			rcp, err = s.updateParticipant(ctx, tx, p, cmd)
+		case protocol.CmdMarkHeard:
+			rcp, err = s.markHeard(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -376,6 +378,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 		return bad(protocol.CodeInvalidCommand, "too many relations")
 	}
 	for _, rel := range in.Relations {
+		if rel.RelType == protocol.RelAnnotation {
+			return bad(protocol.CodeInvalidCommand, "the relation "+protocol.RelAnnotation+" is written by the server only")
+		}
 		if !r.HasEvent(rel.EventID) || rel.RelType == "" {
 			return bad(protocol.CodeInvalidCommand, "a relation must reference an earlier event of this conversation")
 		}

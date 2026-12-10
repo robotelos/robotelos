@@ -475,7 +475,7 @@ func (s *Service) DeletePersonalAccount(ctx context.Context, userID, confirmEmai
 		return ErrIdentityDeletionNotConfigured
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM robotelos_users WHERE user_id = $1`, userID); err != nil {
-		if core.PgCode(err) == "23503" {
+		if core.IsForeignKeyViolation(err) {
 			return ErrDeleteBlockedByOwnedResource
 		}
 		return fmt.Errorf("delete robotelos user: %w", err)

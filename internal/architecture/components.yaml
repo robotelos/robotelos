@@ -49,17 +49,17 @@ components:
     paths: [protocol]
     mayImport: [faultkit]
   - name: load-main
-    paths: [protocol/cmd/robotelos-load]
+    paths: [cmd/robotelos-load]
     mayImport: [protocol]
   - name: harness
     paths: [harness]
     mayImport: [api]
   - name: voice
-    paths: [voice]
+    paths: [voice, cmd/voice-gateway]
     mayImport: [protocol]
   - name: operator
     paths: [operator]
-    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore]
+    mayImport: [fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
@@ -67,8 +67,13 @@ components:
     paths: [db]
   - name: scripts
     paths: [scripts]
+    mayImport: [clikit]
   - name: internal
     paths: [internal]
+  # The shared base of the Cobra command-line tools (issue 337). It imports no component, so any component can use it.
+  - name: clikit
+    paths: [internal/clikit]
+    mayImport: []
   - name: fleet-agent-main
     paths: [cmd/robotelos-fleet-agent]
     mayImport: [operator]
@@ -110,7 +115,6 @@ components:
       - runtime/internal/catalog
       - runtime/internal/controlagents
       - runtime/internal/capabilities/sandbox
-      - runtime/cmd/robotelos
       - runtime/cmd/robotelos-e2e
       - cmd/robotelos
     mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-filelock, rt-shared]
@@ -126,14 +130,13 @@ components:
     paths:
       - runtime/internal/mcpapi
       - runtime/app/mcpserver
-      - runtime/cmd/mcp
       - cmd/robotelos-mcp-server
     mayImport: [api, client, internal]
   - name: rt-tools
     paths:
       - runtime/cmd/mcpmock
-      - runtime/cmd/migrate
-      - runtime/internal/migratecmd
+      - cmd/robotelos-migrate
+      - runtime/app/migratecmd
       - runtime/cmd/retention
       - runtime/internal/mcpmock
       - runtime/internal/retention
@@ -168,7 +171,7 @@ exceptions:
     since: "2026-12-04"
   - from: load-main
     to: internal/version
-    reason: protocol/cmd/robotelos-load/run.go prints the build stamp for --version
+    reason: cmd/robotelos-load/main.go prints the build stamp for --version
     since: "2026-12-04"
   - from: operator-main
     to: internal/version
@@ -180,7 +183,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version
-    reason: runtime/cmd/migrate/main.go prints the build stamp for --version
+    reason: cmd/robotelos-migrate/main.go prints the build stamp for --version
     since: "2026-12-04"
   - from: rt-evalkit
     to: internal/version

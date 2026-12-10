@@ -95,6 +95,11 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	if err := o.admitsPart(answer, time.Now()); err != nil {
 		return nil, err
 	}
+	// After admitsPart, so that a question that was closed or lapsed is still refused as such. Read apart from the lock of the question:
+	// the application role may not lock a run.
+	if err := answerableRun(ctx, tx, runID); err != nil {
+		return nil, err
+	}
 	// An answer that waits for the engine is for this version of the question: a new version would make it stale.
 	var pending bool
 	if err := tx.QueryRowContext(ctx, `

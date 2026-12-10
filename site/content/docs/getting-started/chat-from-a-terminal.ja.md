@@ -14,7 +14,7 @@ aliases:
 モックエージェント付きのローカルスタックを起動します。PostgreSQL のために Docker が必要です。
 
 ```bash
-go run ./runtime/cmd/robotelos dev up
+go run ./cmd/robotelos dev up
 ```
 
 2 つ目のターミナルで、既定のトランスポートである SSE を使って会話を開きます(クライアントは `dev up` が保存したトークンを読み取ります)。

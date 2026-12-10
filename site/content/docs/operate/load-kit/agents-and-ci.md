@@ -18,14 +18,14 @@ An agent or a CI job runs the same commands as a person, but it cannot look at t
 Build the tool once and run the binary. `go run` hides the exit code behind 1.
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 OUT=$(mktemp -d)
 ./bin/robotelos-load -suite smoke -runs 6 -out "$OUT" 2> "$OUT/stderr.txt"
 echo $?
 ```
 
 ```powershell
-go build -buildvcs=true -o bin/robotelos-load.exe ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load.exe ./cmd/robotelos-load
 $out = Join-Path ([IO.Path]::GetTempPath()) "load-$([guid]::NewGuid())"
 .\bin\robotelos-load.exe -suite smoke -runs 6 -out $out 2> "$out.stderr.txt"
 $LASTEXITCODE
@@ -73,7 +73,7 @@ For a single run without `-out`, stdout is one JSON document, and `usable` and `
 - **Tokens.** Pass them in environment variables (`ROBOTELOS_LOAD_TOKEN`, `ROBOTELOS_GRAFANA_TOKEN`, or the variable a target names), or in a token file outside the repository. Never use a flag or a command line, and never put one in a target file. The tool refuses unknown keys in the target file. It redacts declared tokens from the record, but only tokens it knows about.
 - **Real hosts.** Your copy of the target file (`~/.robotelos/stress-targets.yaml`) stays out of the repository. Use only `127.0.0.1` and `*.example.invalid` in anything you commit.
 - **Run output.** A run directory holds the host name of the generator, the CPU, the commit and the address of the target. `stress-runs/` and `stress-runs-slowed/` are ignored by git. Keep any other output directory out of a commit too.
-- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load, no host.
+- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` (for an agent other than `mock`, `stress/baselines/<env>/<suite>/<agent>/<case>.json`) is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load with its agent, no host.
 
 Do not publish a real `report.md` or `run.json` on a page, in an issue or in a pull request description without removing the host and target details. Examples in documentation use invented values.
 

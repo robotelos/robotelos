@@ -4,7 +4,7 @@ PostgreSQL schema, migrations and database unit tests.
 
 ## Migrations (`migrations/`)
 
-PostgreSQL has transactional DDL but **no migration system of its own**: it does not remember which scripts ran. (The one built-in versioning concept is for extensions, `CREATE EXTENSION ... VERSION` and `ALTER EXTENSION ... UPDATE`.) Supabase adds a convention on top: timestamped files, a CLI that applies them and a table that records them. We use the same idea with a small runner of our own, `runtime/internal/migrate`, run by `runtime/cmd/migrate`:
+PostgreSQL has transactional DDL but **no migration system of its own**: it does not remember which scripts ran. (The one built-in versioning concept is for extensions, `CREATE EXTENSION ... VERSION` and `ALTER EXTENSION ... UPDATE`.) Supabase adds a convention on top: timestamped files, a CLI that applies them and a table that records them. We use the same idea with a small runner of our own, `runtime/internal/migrate`, run by `cmd/robotelos-migrate`:
 
 - Files are named `YYYYMMDDHHMMSS_what_it_does.sql`, a UTC timestamp, as Supabase does (`20261113120000_durable_dispatch.sql`). The timestamp is the version; two files with one version, or a name that does not fit, are refused. Timestamps keep two branches that each add a migration from picking the same number.
 - The runner records each applied version with a checksum in `robotelos_schema_migrations`. **Do not edit an applied migration**: a changed file fails with an error, so add a new one. (Two one-time exceptions were made before the first release; see the end of the baseline section below. Before the first release nothing was deployed, so the first four were renamed to timestamps; that was the last rename. A database that applied the old `NNNN_` names must be recreated, because the runner sees the new versions as unapplied.)
@@ -68,7 +68,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 
 ### Commands
 
-The `robotelos` CLI (`runtime/cmd/robotelos`) runs them. Build it with `go build -o robotelos ./runtime/cmd/robotelos` or run it with `go run ./runtime/cmd/robotelos`.
+The `robotelos` CLI (`cmd/robotelos`) runs them. Build it with `go build -o robotelos ./cmd/robotelos` or run it with `go run ./cmd/robotelos`.
 
 ```bash
 robotelos-migrate new engine create_employees  # empty file: <chain>/<UTC timestamp>_create_employees.sql

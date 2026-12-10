@@ -24,8 +24,9 @@ var errSupersedeUnknown = errors.New("engine: a step that supersedes this one ha
 
 // releasedKey is what is added to the key of a capability step (idemKeyFor) when an earlier step with the same name and input made a
 // resource that a step of a superseding capability, done since, ended: "" for none, otherwise "/<n>" with n the number of distinct resources
-// released. It reads the ledger of the conversation, across runs, in the transaction of the decision that makes the Operation, and only
-// rows of the run's account.
+// released. It reads the ledger of the conversation's lineage (the segments of a rollover share one root, runState.Lineage; a row without
+// a root counts as its own conversation), across runs, in the transaction of the decision that makes the Operation, and only rows of the
+// run's account.
 //
 // A superseding step that is not done and not refused (AUTHORIZED, DISPATCHING, UNKNOWN) for a resource that is not released yet gives
 // errSupersedeUnknown: the caller stops the run as for any outcome that is not known.
@@ -40,8 +41,8 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	}
 	// A step that supersedes and a step that is superseded are decided one after the other in a conversation: the cancel that committed is
 	// seen by the rebooking, or the rebooking is keyed before the cancel exists. The lock ends with the transaction. The run row is locked
-	// first by commit, so two runs cannot wait for each other.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/"+st.Account+"/"+st.Conversation); err != nil {
+	// first by commit, so two runs cannot wait for each other. The lock is the lineage's, so it holds across a rollover.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/"+st.Account+"/"+st.lineage()); err != nil {
 		return "", fmt.Errorf("lock the conversation: %w", err)
 	}
 	if len(supers) == 0 {
@@ -59,9 +60,9 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	rows, err := tx.QueryContext(ctx, `
 		SELECT o.created_at, o.result::text
 		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-		WHERE r.conversation_id = $1 AND r.account_id = $2 AND o.account_id = $2
+		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
 		  AND o.op_key = $3 AND o.requested_digest = $4 AND o.capability = $5 AND o.state = 'SUCCEEDED' AND o.run_id <> $6
-		ORDER BY o.created_at, o.run_id`, st.Conversation, st.Account, o.Key, o.Digest, o.Capability, st.ID)
+		ORDER BY o.created_at, o.run_id`, st.lineage(), st.Account, o.Key, o.Digest, o.Capability, st.ID)
 	if err != nil {
 		return "", fmt.Errorf("read the earlier steps: %w", err)
 	}
@@ -97,8 +98,8 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	rows, err = tx.QueryContext(ctx, `
 		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text
 		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-		WHERE r.conversation_id = $1 AND r.account_id = $2 AND o.account_id = $2 AND o.kind = 'capability' AND o.capability = ANY($3)`,
-		st.Conversation, st.Account, supersederIDs(supers))
+		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2 AND o.kind = 'capability' AND o.capability = ANY($3)`,
+		st.lineage(), st.Account, supersederIDs(supers))
 	if err != nil {
 		return "", fmt.Errorf("read the superseding steps: %w", err)
 	}

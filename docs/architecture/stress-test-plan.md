@@ -214,7 +214,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
   skills and MCP servers; it requires no 5xx. It is not a fuzz target and covers 4 of 19 services.
 - Paging under writes: `TestRowsCreatedAndDeletedWhilePagingNeverRepeatARow` (`platformapi/lists_integration_test.go:485`) changes
   rows between two pages of one list, in a fixed order. No concurrent writer, one list of twelve.
-- Data plane: `protocol/loadtest` and `protocol/cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
+- Data plane: `protocol/loadtest` and `cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
   `many`, `idle`, `reconnect`; bindings `pipe`, `ws`, `grpc`, `sse`; open-model sender with intended send times; a sequence check per
   follower; suites `baseline` and `smoke`; server metrics and profiles of a server in another process. Not built: `slow-consumer-mix`,
   `token-churn`. No scenario replays a `command_id`, none runs for a set duration, none dials the lane. The interleaved runner (M4)
@@ -769,6 +769,9 @@ that exist (`loadtest.Result`, benchmark lines) stay as they are and are referre
   (medians over the usable runs, faults over all), not one for the suite; a single run with `-out` writes one. The record names
   the case (`case`). `target.stated_environment` is only what a server states; what the user says is
   `target.expected_environment`. On a disposable target `cleanup.data_left_on_disposable` says that data stayed.
+- **The agent of the load.** `load.agent` names the agent the conversations were created with (`mock` unless `-agent` names
+  another). `robotelos-load` always writes it; a record or baseline written before it existed has none, which reads as `mock`.
+  The agent is part of the load that a baseline must match.
 - **Where the types live.** In `protocol/loadtest`, next to `Result`: the runtime may import the protocol and not the other way
   round, and both planes' runners must write the same record.
 - **Closed-loop numbers.** The records of the existing control plane load and soak tests hold closed-loop numbers (a worker sends
@@ -974,7 +977,11 @@ exist yet.
   needs it, and it needs those two files only (`protocol/discovery.go`, the gateway settings), not the rest of the branch.
 - No job directory contract, upload, stored target, worker, schedule or machine token: all proposed there and none built. A
   remote stress run works with a file, variables and a timer until they are.
-- No model in the loop: every stress run uses the mock agent or a scripted one, so a run costs nothing and is deterministic.
+- No model in the loop by default: a stress run uses the mock agent or a scripted one, so it costs nothing and is
+  deterministic. A run against a real model (`robotelos-load -agent NAME` against a server that hosts that agent) is allowed
+  only as a case of its own: its baseline is its own file in an `<agent>` directory, and it is never compared with a baseline
+  of the mock. Each run record names its agent (`load.agent`, 8.2). The production class rule of 7.6 ("No model in the loop
+  anywhere") is unchanged.
 
 The seam, if the platform changes shape: the run directory and `robotelos.stressrun/1`. Whatever stores results later reads that.
 
@@ -1279,7 +1286,10 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
     successful poll (labelling empty claims is a possible later change). The p99 timing `store-operation-p99` is unchanged:
     it measures how long an operation takes, not how often it runs, and still covers `claim_turn`.
   - A query lists `except_scenarios` (delivery lag with `idle`), checked against the scenario names and not part of the hash.
-  - A single run is judged as suite and case `<scenario>`: `stress/baselines/<env>/<scenario>/<scenario>.json`.
+  - A single run is judged as suite and case `<scenario>`: `stress/baselines/<env>/<scenario>/<scenario>.json`. In general
+    the baseline is `stress/baselines/<env>/<suite>[/<agent>]/<case>.json`; the `<agent>` directory is there only for an
+    agent other than `mock` (issue 321), so the files of the mock keep their place. The agent is part of the load: a run of
+    one agent is not compared with the baseline of another (`INCOMPLETE`).
   - A judged run only reads baselines (3a writes them). A cancel marks every record not yet judged as cancelled.
   - Local stack and usage: `benchmarks.md`, "Judging a run".
   - Known gaps: a server restart under OTLP starts new series (another `instance`), which `resets()` does not see, so

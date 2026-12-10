@@ -607,7 +607,7 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, id string, opts 
 			return fmt.Errorf("mark the skill as being deleted: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM skill_versions WHERE skill_id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrFailedPrecondition, "an agent release uses this skill: remove it from the agent first")
 			}
 			return fmt.Errorf("delete skill versions: %w", err)

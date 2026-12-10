@@ -165,7 +165,7 @@ fraction of a millisecond per statement, so `sec/op` is for comparison between c
 ## Load test (`robotelos-load`)
 
 ```bash
-go run ./protocol/cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench load.txt
+go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench load.txt
 ```
 
 It starts a server in this process on the memstore, subscribes the followers to one conversation, sends numbered events at a
@@ -213,7 +213,8 @@ with a token must be loopback.
 ### Judging a run
 
 `-judge` judges the run, or each case of a suite, by the queries of `stress/queries.json` and the baseline
-`stress/baselines/<env>/<suite>/<case>.json` (for a single run both names are the scenario). It needs `-url`, `-out`, a
+`stress/baselines/<env>/<suite>[/<agent>]/<case>.json` (for a single run both names are the scenario; the `<agent>`
+directory is there only for an agent other than `mock`). It needs `-url`, `-out`, a
 Grafana (`-grafana-url` or the target file) and an environment (`-environment` or the target file). `-stress-dir` (default
 `stress`, from the working directory) holds the queries and baselines. Without a baseline the verdict is INCOMPLETE (3) and
 the record still holds the values. A Grafana that cannot be asked is a technical error (4). The Grafana token comes from the
@@ -300,13 +301,21 @@ suite gives one record per case, not six). Before there is a baseline each run i
 robotelos-load -accept-baseline stress-runs          # every flag before the directories; add -stress-dir if it is not ./stress
 ```
 
-It reads every `run.json` below the directories, asks no server, groups the records by environment, suite and case, and writes
-`<stress-dir>/baselines/<env>/<suite>/<case>.json`: per query and label set the median, minimum, maximum and number of runs,
+It reads every `run.json` below the directories, asks no server, groups the records by environment, suite, case and agent, and writes
+`<stress-dir>/baselines/<env>/<suite>[/<agent>]/<case>.json`: per query and label set the median, minimum, maximum and number of runs,
 with the query hash, the commit and the load. Review and commit the files like code. It takes no flag but `-stress-dir`.
 Exit status: 0 written, 1 refused (or not readable or writable), 2 bad arguments.
 
-The **load** is part of a baseline: scenario, scenario parameters, warm-up, `-runs` of the suite (1 for a single run) and
-transport; not `-drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE.
+The **load** is part of a baseline: scenario, scenario parameters, warm-up, `-runs` of the suite (1 for a single run),
+transport and agent; not `-drain` or the seed. A run of another load, or a baseline without one, is INCOMPLETE. A record or
+baseline written before loads named their agent has no `agent` and reads as `mock`.
+
+**Agent.** A single run creates its conversations with `-agent NAME` (default `mock`). An agent other than `mock` needs `-url`
+or `-targets` with `-target`, because the server the tool starts itself has only the mock; a server that does not know the agent fails the
+run, which never falls back to `mock`. `-agent` is refused with `-suite`: a suite takes the agent of its cases, and the built-in suites run `mock`. The baseline of
+an agent other than `mock` is its own file in an `<agent>` directory beside the files of the mock, so a run of one agent is
+never compared with the baseline of another. The name is 1 to 64 of `A-Z a-z 0-9 _ -`, dots only inside, not ending in
+`.json` and not a Windows device name.
 
 When anything is refused, **no** file is written, and every refusal is printed with the path of the record:
 
@@ -333,8 +342,8 @@ prints a note naming each such record and query.
 baseline and are refused: delete the old baseline file, run the six invocations again, and accept those. The same applies
 after a series has disappeared on purpose.
 
-Run the tool for runs that become a baseline with commit information: `go run -buildvcs=true ./protocol/cmd/robotelos-load ...`
-(what `judged-stack.ps1` prints), or build it with `go build ./protocol/cmd/robotelos-load`. A plain `go run` records no commit,
+Run the tool for runs that become a baseline with commit information: `go run -buildvcs=true ./cmd/robotelos-load ...`
+(what `judged-stack.ps1` prints), or build it with `go build ./cmd/robotelos-load`. A plain `go run` records no commit,
 and such a record is refused.
 
 Before writing, accepting also refuses baseline paths that differ only in case, from each other or from a file or directory
@@ -394,13 +403,13 @@ does not drift.
 Before the change, from the repository root (`bench/` is ignored by git):
 
 ```bash
-mkdir -p bench && for i in 1 2 3 4 5 6; do go run ./protocol/cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt > /dev/null; done
+mkdir -p bench && for i in 1 2 3 4 5 6; do go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt > /dev/null; done
 ```
 
 On Windows without a Unix shell:
 
 ```powershell
-New-Item -ItemType Directory -Force bench | Out-Null; 1..6 | ForEach-Object { go run ./protocol/cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt | Out-Null }
+New-Item -ItemType Directory -Force bench | Out-Null; 1..6 | ForEach-Object { go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt | Out-Null }
 ```
 
 Make the change, then run the same command with `bench/after.txt`, and compare:
@@ -426,8 +435,8 @@ Rules for reading it:
 ### Recording the baseline on a Linux host (M5)
 
 Everything the run needs is built; the run itself is for a dedicated Linux host with nothing else on it, a PostgreSQL
-instance and a data plane server with the gateway role (`runtime/dataplane/cmd/dataplane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
-`db/AGENTS.md` and `runtime/cmd/migrate`; **this recipe starts from a working gateway, and the whole path was not run on a
+instance and a data plane server with the gateway role (`cmd/robotelos-data-plane`, `ROBOTELOS_DATAPLANE_ROLES=gateway`). Setting up the database roles and migrations is described in
+`db/AGENTS.md` and `cmd/robotelos-migrate`; **this recipe starts from a working gateway, and the whole path was not run on a
 Linux host when it was written.** What was tested is each piece: the suite against a server in the same process over all
 three bindings, the metrics reader and the profile fetch against fake endpoints, and the diagnostics listener inside a gateway
 on a real PostgreSQL.
@@ -446,7 +455,7 @@ Put the token of the gateway in `ROBOTELOS_LOAD_TOKEN` from the environment of t
 generator machine, one suite per binding:
 
 ```bash
-go build -o robotelos-load ./protocol/cmd/robotelos-load
+go build -o robotelos-load ./cmd/robotelos-load
 ```
 
 A token is not sent in plain text to another host (see "Records, targets and exit codes"), and the gRPC binding of the

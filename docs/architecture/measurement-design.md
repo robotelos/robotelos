@@ -95,7 +95,7 @@ Checked on 2026-11-25 by reading files; nothing was run. Paths are relative to t
 | A12 | Cassette `ri/evals/cassette.go`, wrappers `RecordedInterpreter` and `RecordedNarrator` (`ri/evals/wrappers.go`) | Records and replays model calls by task, prompt reference and request | library | a JSON file | replay is deterministic | Used only by `ri/evals/evals_test.go` (search of `runtime/`): no lane uses it |
 | A13 | Telemetry: `ri/obs`, `ri/obs/obstest` | 17 instrument names in `ri/engine/telemetry.go:44-57`, `ri/goalagent/telemetry.go:30-33`, `ri/models/telemetry.go:34-35`, `ri/inspect/inspect.go:193`. A metric attribute must be one of the nine keys of `obs.Allowed` (`ri/obs/obs.go:88-91`) | `TestARunLeavesSpansAndMetricsAndNoContent` (`ri/scenarios/telemetry_test.go:42`), as A6 | in memory in tests; OTLP in a deployment | deterministic | See A.2. `make test-telemetry` (`Makefile:138`) is a different test: the gateway's telemetry reaching a Grafana stack |
 | A14 | Scripted model server `ri/models/modelstest` | Counts the calls it was asked, as interpreter, planner and narrator (`modelstest.go:35-45`) | used by A6 and the stack tests | n/a | deterministic | A selection call is answered (`Script.Selector`, `modelstest.go:29-31`) and not counted on its own: `Counts()` returns three numbers (`:41`) |
-| A15 | Delivery path: benchmarks and `robotelos-load` | Part G and [benchmarks.md](benchmarks.md) | `make bench-save`, `make bench-compare` (`Makefile:235,240`); `go run ./protocol/cmd/robotelos-load …` | `bench/` (ignored by git, `.gitignore:13`); JSON and benchmark lines | counts deterministic, times noisy | Transport and store only. The only `func Benchmark` under `runtime/` are in `ri/conversations/postgres/delivery_bench_integration_test.go` and `ri/controlplane/e2e/perf_test.go`: none covers the engine, the planner or a model path. `make test-load` (`Makefile:82`) is a load test of the control plane, not `robotelos-load` |
+| A15 | Delivery path: benchmarks and `robotelos-load` | Part G and [benchmarks.md](benchmarks.md) | `make bench-save`, `make bench-compare` (`Makefile:235,240`); `go run ./cmd/robotelos-load …` | `bench/` (ignored by git, `.gitignore:13`); JSON and benchmark lines | counts deterministic, times noisy | Transport and store only. The only `func Benchmark` under `runtime/` are in `ri/conversations/postgres/delivery_bench_integration_test.go` and `ri/controlplane/e2e/perf_test.go`: none covers the engine, the planner or a model path. `make test-load` (`Makefile:82`) is a load test of the control plane, not `robotelos-load` |
 | A16 | Fault tests `ri/scenarios/fault_test.go`, engine oracle `ri/scenarios/engine_oracle_test.go` | Crashes, fencing, lost acknowledgements | `make test-faults` (`Makefile:101`) | an artifacts directory | deterministic | About durability, not about the model |
 | A17 | Wrong-on-purpose agents `ri/controlagents` (`robotelos test controls`) | Whether a spec can tell a correct agent from four broken ones | devtools build only (ledger E19b) | a report per cell | deterministic | Owned by the eval platform work |
 
@@ -435,7 +435,7 @@ Each has a recommendation. Until the owner answers, the placeholder in the text 
 
 ## Part G. The delivery path
 
-Sections 2 to 9 are the first version of this document: how a change to the delivery path (transports, store, feed) shows that it made things better, and which design patterns the candidates in `feature-candidates.md` use. They build on `benchmarks.md` (what exists today) and `realtime-delivery-design.md` (the feed, F2 and F3). The section numbers are unchanged. Changed on 2026-11-25, and nothing else: the four kinds of evidence lost their labels L1 to L4 (finding A.2.10, here and in the Level column of section 5); `robotelos-load` is no longer called new in the table of section 2; section 3.4 says that it speaks of the delivery path only; section 7 says that its four decisions were taken; one outdated note in section 8 was corrected. The status in section 4 was checked against the code: `protocol/loadtest`, `protocol/cmd/robotelos-load` (flags `-transport`, `-metrics-url`, `-pprof-url`, `-pprof-dir`, `-suite`, `-runs`) and `protocol/server/diag` exist; `scripts/load-compare.ps1` (M4) does not.
+Sections 2 to 9 are the first version of this document: how a change to the delivery path (transports, store, feed) shows that it made things better, and which design patterns the candidates in `feature-candidates.md` use. They build on `benchmarks.md` (what exists today) and `realtime-delivery-design.md` (the feed, F2 and F3). The section numbers are unchanged. Changed on 2026-11-25, and nothing else: the four kinds of evidence lost their labels L1 to L4 (finding A.2.10, here and in the Level column of section 5); `robotelos-load` is no longer called new in the table of section 2; section 3.4 says that it speaks of the delivery path only; section 7 says that its four decisions were taken; one outdated note in section 8 was corrected. The status in section 4 was checked against the code: `protocol/loadtest`, `cmd/robotelos-load` (flags `-transport`, `-metrics-url`, `-pprof-url`, `-pprof-dir`, `-suite`, `-runs`) and `protocol/server/diag` exist; `scripts/load-compare.ps1` (M4) does not.
 
 ## 2. Four levels of evidence
 
@@ -467,7 +467,7 @@ is evidence only when the count cannot say it (lock contention, scheduling, the 
 ## 3. The load test
 
 A load test is a program, not a benchmark: it needs its own clock discipline, its own correctness check, and its own result
-format. It lives in `protocol/cmd/robotelos-load` and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
+format. It lives in `protocol/app/loadcmd` (main: `cmd/robotelos-load`) and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
 gRPC) and is itself a test of the client.
 
 ### 3.1 Best practices it follows, and what each means here
@@ -655,7 +655,7 @@ All four were accepted as recommended (status of 2026-11-16 in section 4). The t
 1. **Histogram:** use `github.com/HdrHistogram/hdrhistogram-go` (MIT, on the allowed list, small and standard), or write about
    80 lines of log-bucket histogram ourselves. I recommend the library: it is the reference implementation, and the test in
    3.5 checks it anyway.
-2. **Location:** `protocol/cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
+2. **Location:** `protocol/app/loadcmd` with the main `cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
    its imports), or a separate module like `apps/console`. I recommend the root module.
 3. **CI smoke:** run the in-process `fanout` for a few seconds on every pull request, gating on correctness only. I recommend
    yes.

@@ -129,7 +129,7 @@ func (s *server) baseURL() (string, error) {
 func startContainer(ctx context.Context) (string, func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	container, err := postgrescontainer.Run(ctx, "postgres:17.6-alpine",
+	container, err := postgrescontainer.Run(ctx, "postgres:19.0-alpine",
 		postgrescontainer.WithDatabase("robotelos_test"),
 		postgrescontainer.WithUsername("robotelos_test"),
 		postgrescontainer.WithPassword("robotelos_test"),

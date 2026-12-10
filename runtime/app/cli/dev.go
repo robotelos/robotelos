@@ -46,7 +46,7 @@ Files of the stack (config/, logs/, run/, credentials/) are in the state directo
 NOBYPASSRLS login URLs, never the owner URL. This CLI links no server code.
 
 The goal agent (ROBOTELOS_GATEWAY_AGENT=goal, with the models of ROBOTELOS_MODELS_*) and the sandbox providers it books into are
-development tools: they need a binary built with "go build -tags devtools ./runtime/cmd/robotelos". A release build refuses the goal agent
+development tools: they need a binary built with "go build -tags devtools ./cmd/robotelos". A release build refuses the goal agent
 and serves the mock agent only. With the goal agent, up runs the engine in the data plane and the sandbox in this process; every booking can be
 read back at <sandbox>/v1/effects (robotelos-e2e --effects-url), and the gateway serves the inspection at the --http address (--inspect-url).
 `

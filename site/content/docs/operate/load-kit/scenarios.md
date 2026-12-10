@@ -34,10 +34,10 @@ The `scenario` in the result file says `many-conversations` and `reconnect-storm
 Examples:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -scenario fanout -followers 100 -events 300 -warmup 30 -interval 5ms
-go run ./protocol/cmd/robotelos-load -scenario many -conversations 50 -followers 2 -events 100 -interval 10ms
-go run ./protocol/cmd/robotelos-load -scenario idle -followers 500 -hold 3s
-go run ./protocol/cmd/robotelos-load -scenario reconnect -followers 200 -before 20 -during 50
+go run ./cmd/robotelos-load -scenario fanout -followers 100 -events 300 -warmup 30 -interval 5ms
+go run ./cmd/robotelos-load -scenario many -conversations 50 -followers 2 -events 100 -interval 10ms
+go run ./cmd/robotelos-load -scenario idle -followers 500 -hold 3s
+go run ./cmd/robotelos-load -scenario reconnect -followers 200 -before 20 -during 50
 ```
 
 A bad size is refused before any server starts, with exit 2: `-followers`, `-events` and `-conversations` must be at least 1, `-interval` above 0, `-during` at least 1, `-before` and `-hold` not negative.
@@ -67,12 +67,12 @@ With `-url` the tool dials a server that is already running. It reads the bearer
 
 ```bash
 read -rs ROBOTELOS_LOAD_TOKEN && export ROBOTELOS_LOAD_TOKEN
-go run ./protocol/cmd/robotelos-load -transport ws -url ws://127.0.0.1:8787/v1/ws -followers 10 -events 100
+go run ./cmd/robotelos-load -transport ws -url ws://127.0.0.1:8787/v1/ws -followers 10 -events 100
 ```
 
 ```powershell
 $env:ROBOTELOS_LOAD_TOKEN = Read-Host -MaskInput "Token"
-go run ./protocol/cmd/robotelos-load -transport ws -url ws://127.0.0.1:8787/v1/ws -followers 10 -events 100
+go run ./cmd/robotelos-load -transport ws -url ws://127.0.0.1:8787/v1/ws -followers 10 -events 100
 ```
 
 Rules, all checked by the tool:
@@ -97,7 +97,7 @@ For the generator's own profile use `-cpuprofile`, `-mutexprofile` and `-memprof
 `-bench FILE` appends one line in Go benchmark format per run. Run each side at least six times, one right after the other, with identical flags, then compare the files with `benchstat`. A difference counts only with a p-value below 0.05, and `~` means no difference you can tell from noise. The full procedure is in `docs/architecture/benchmarks.md` in the repository.
 
 ```bash
-for i in 1 2 3 4 5 6; do go run ./protocol/cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt > /dev/null; done
+for i in 1 2 3 4 5 6; do go run ./cmd/robotelos-load -followers 100 -events 300 -warmup 30 -interval 5ms -bench bench/before.txt > /dev/null; done
 ```
 
 ## Suites
@@ -110,7 +110,7 @@ A suite runs a fixed list of cases, each `-runs` times (default 6), and writes t
 | `baseline` (10) | `fanout-followers-1`, `-10`, `-100`, `-1000`. `many-conversations-10`, `-100`. `idle-connections-100`, `-1000` (held 30 s each run). `reconnect-followers-100`, `-1000`. |
 
 ```bash
-go run ./protocol/cmd/robotelos-load -suite smoke -runs 3 -out stress-runs/smoke
+go run ./cmd/robotelos-load -suite smoke -runs 3 -out stress-runs/smoke
 ```
 
 A suite writes `report.md` (one row per case), `all.txt`, `environment.txt` and `runs/<case>.<n>.json` into `-out`, and one run record per case in its own `<run_id>/` directory. A case needs at least 3 usable runs before it gets a number. Its exit code is that of its worst case. See [Read the results](/docs/operate/load-kit/reading-results/).

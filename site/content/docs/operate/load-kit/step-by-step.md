@@ -39,7 +39,7 @@ The tree must be clean now, before the build in step 2. The tool does not look a
 ## Step 2: Build the binary
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 ```
 
 ```powershell
@@ -203,7 +203,7 @@ When the stack is ready, the script prints the command for the second terminal:
 
 ```text
 When the gateway has started, in another window from the repository root:
-  go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets '<temp>/robotelos-judged/targets.yaml' -target judged-local -transport ws -suite smoke -out stress-runs
+  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '<temp>/robotelos-judged/targets.yaml' -target judged-local -transport ws -suite smoke -out stress-runs
 ```
 
 Copy the path of the target file from your own output. It names a target `judged-local` with the gateway address, the token file, the Grafana address of the stack and the environment `local`. The target is marked `disposable`, so a run is allowed to leave data in it. Use the binary from step 2 instead of `go run`, as the next steps do.
@@ -269,7 +269,7 @@ baseline written: stress/baselines/local/smoke/idle-connections-3.json
 baseline written: stress/baselines/local/smoke/reconnect-followers-2.json
 ```
 
-The files land in `stress/baselines/<environment>/<suite>/<case>.json`. Pass `-stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
+The files land in `stress/baselines/<environment>/<suite>/<case>.json`; these runs use the `mock` agent. A baseline of another agent lands in its own directory, `stress/baselines/<environment>/<suite>/<agent>/<case>.json`. Pass `-stress-dir DIR` to use another directory. For each query and series a file holds the median, minimum and maximum over the six runs. Git does not ignore `stress/baselines/`: the files are untracked, and they make the tree dirty (see step 9). If anything is refused, nothing is written, and each refusal names the record. [Judged runs and baselines](/docs/operate/load-kit/judged-runs/#accept-a-baseline) lists the common causes, among them a dirty build, a missing commit, and fewer than 6 records of a case.
 
 **Check before you go on:** four `baseline written:` lines, exit code 0.
 

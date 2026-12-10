@@ -167,7 +167,7 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 | `mockagent` | Deterministic agent for tests and demos. |
 | `schema` | JSON Schema of the wire types, generated from the Go types and checked by a test. |
 | `telemetry` | OpenTelemetry instruments and attribute names (API only). |
-| `cmd/robotelos-chat`, `cmd/robotelos-load`, `cmd/robotelos-mockserver`, `cmd/protocol-schema` | Terminal client, load driver, in-memory test server, schema writer. |
+| `cmd/robotelos-chat`, `cmd/robotelos-load` (logic in `protocol/app/loadcmd`), `cmd/robotelos-mockserver`, `cmd/protocol-schema` | Terminal client, load driver, in-memory test server, schema writer. |
 
 ## 6. `harness/`
 
@@ -202,7 +202,7 @@ stream of ADR 0002 (`Model`, `Invoke`, `Emit`, `Yield`) is not built; ADR 0021 d
 | Package | Owns |
 |---|---|
 | `voice` | The core: speech of a person in a call to conversation messages and back. A client of the conversation protocol; no domain model. |
-| `gateway`, `cmd/voice-gateway` | The control API that starts a voice session, and its command. |
+| `gateway`, `app/gatewaycmd`, top-level `cmd/voice-gateway` | The control API that starts a voice session, and its command (logic in `app/gatewaycmd`, the thin main in the top-level `cmd/`). |
 | `livekit`, `datalane`, `bridge` | The LiveKit transport, the protocol lane over LiveKit data packets, and the bridge to the Robotelos server. |
 | `agent`, `agent/grant`, `agent/agenttest` | The worker side of LiveKit's agent dispatch in Go, its one-conversation credential, and a fake server endpoint. |
 | `provider`, `inference`, `speaches` | Choice of the speech provider (`VOICE_PROVIDER`); LiveKit Inference client; Speaches or any OpenAI-compatible local speech server. |

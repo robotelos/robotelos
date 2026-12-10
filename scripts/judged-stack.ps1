@@ -63,12 +63,12 @@ Check 'docker compose up'
 Push-Location $root
 try {
     $env:ROBOTELOS_DATABASE_URL = "postgres://robotelos:local-only@127.0.0.1:$pg/robotelos?sslmode=disable"
-    & go run ./runtime/cmd/migrate
+    & go run ./cmd/robotelos-migrate
     Check 'migrate'
     Remove-Item Env:ROBOTELOS_DATABASE_URL
     $tags = @()
     if ($StoreDelay) { $tags = @('-tags', 'devtools') }
-    & go build @tags -o $exe ./runtime/dataplane/cmd/dataplane
+    & go build @tags -o $exe ./cmd/robotelos-data-plane
     Check 'go build'
 }
 finally { Pop-Location }
@@ -123,5 +123,5 @@ if ($StoreDelay) {
 else { $out = 'stress-runs' }
 
 Write-Host "When the gateway has started, in another window from the repository root:"
-Write-Host "  go run -buildvcs=true ./protocol/cmd/robotelos-load -judge -targets '$targets' -target judged-local -transport ws -suite smoke -out $out"
+Write-Host "  go run -buildvcs=true ./cmd/robotelos-load -judge -targets '$targets' -target judged-local -transport ws -suite smoke -out $out"
 & $exe

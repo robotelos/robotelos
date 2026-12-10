@@ -162,6 +162,15 @@ type Reader interface {
 	Members() map[string]Member
 	// HasEvent reports whether an event of this conversation has this id.
 	HasEvent(eventID string) bool
+	// Event returns the event of this conversation with this id. An event of another
+	// conversation is not found. A failed read is an error of the transaction, never a
+	// silent "not found".
+	Event(eventID string) (StoredEvent, bool)
+	// HeardMarkers returns the robotelos.heard events related to a message by
+	// robotelos.annotation: the latest of every sender (the one with the highest sequence),
+	// in sequence order. The memory store scans every event of the conversation and PostgreSQL has
+	// no event_type index for timeline events, so the cost grows with the length of the conversation.
+	HeardMarkers(messageEventID string) []StoredEvent
 	// Range returns up to limit events with a sequence greater than after, in order.
 	Range(after uint64, limit int) []StoredEvent
 	// State returns the newest event of every (type, state_key) slot, in sequence order.

@@ -168,6 +168,34 @@ var needs = map[string][]string{
 	AssertWhichWork:       {KindWhichWork},
 }
 
+// assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
+// listed in it, because the order of a map is not fixed and the list becomes part of a request.
+var assertOrder = []string{
+	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
+	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel,
+}
+
+// AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
+// whatever the order of the facts. A kind is allowed when at least one fact is of a kind it needs. No
+// facts, or facts of no known kind, allow nothing. Decode still checks every assertion against its fact.
+func AllowedAsserts(facts []Fact) []string {
+	present := make(map[string]bool, len(facts))
+	for _, f := range facts {
+		present[f.Kind] = true
+	}
+	allowed := []string{}
+	for _, kind := range assertOrder {
+		for _, k := range needs[kind] {
+			if present[k] {
+				allowed = append(allowed, kind)
+				break
+			}
+		}
+	}
+	return allowed
+}
+
 // StoppedFallback is the sentence for a run that stopped, for when the model cannot write the
 // message: the person is told, in fixed words, no more than the reason says. It is English because
 // nothing here knows the person's language; it is the last resort, not the way the message is
@@ -332,6 +360,9 @@ type Narrator struct {
 func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	if len(in.Facts) == 0 {
 		return Message{}, fmt.Errorf("%w: no facts", ErrRejected)
+	}
+	if len(AllowedAsserts(in.Facts)) == 0 {
+		return Message{}, fmt.Errorf("%w: the facts allow no kind of assertion", ErrRejected)
 	}
 	prompt := n.Prompt
 	if prompt.ID == "" {

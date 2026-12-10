@@ -22,7 +22,7 @@ Pass a string prefix for unique element ids.
   </div>
   <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code>git clone {{ site.Params.github_repo }}.git
 cd robotelos
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 
 ./robotelos dev doctor   # checks Docker, ports and configuration

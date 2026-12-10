@@ -450,7 +450,7 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, id string, opts 
 		}
 		for _, st := range steps {
 			if _, err := tx.Exec(ctx, st.sql, id); err != nil {
-				if core.PgCode(err) == "23503" && st.pinned != "" {
+				if core.IsForeignKeyViolation(err) && st.pinned != "" {
 					return core.Errorf(core.ErrFailedPrecondition, "%s", st.pinned)
 				}
 				return fmt.Errorf("%s: %w", st.what, err)
