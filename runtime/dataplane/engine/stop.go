@@ -5,10 +5,13 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
 // Why a run stopped by itself, as the person is told. The words are the narrator's
@@ -44,7 +47,7 @@ func stopReportKey(st *runState, why string) string {
 }
 
 // revisableStop says whether a run that stops for this reason is revisable: it stopped for a business reason that a revised plan
-// could take up, and not for an operator (robotelos/robotelos#293). Nothing resumes from it yet. It holds only when all of these do:
+// could take up, and not for an operator (robotelos/robotelos#293). The person who started it can resume it by a change of its plan (step). It holds only when all of these do:
 //   - the run is a goal_task run with a plan, and no stop of the person was applied to it;
 //   - the reason is a refusal (stopRefused) or criteria that were not met (stopUnmet); the pause code alone is not enough,
 //     because operation_failed is also raised as an internal stop;
@@ -52,10 +55,21 @@ func stopReportKey(st *runState, why string) string {
 //   - every failed Operation that is not a progress line is a capability step of the plan (c/) that was refused with evidence that
 //     nothing was done (NOT_APPLIED), and a refusal has at least one of them; a failed plan is classed as a refusal even when its
 //     failed step has no such evidence, and that is not revisable;
-//   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt.
+//   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt;
+//   - no question (INPUT) or approval of the run is open: the questions of a plan are opened when the plan is adopted, the person cannot
+//     answer a paused run (OpenObligations reads RUNNING runs only), and a resumed run would end at once when the question lapsed
+//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal.
 func revisableStop(st *runState, why string) bool {
 	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact || st.Abandon != nil {
 		return false
+	}
+	if len(st.OpenInputs) > 0 {
+		return false
+	}
+	for _, a := range st.Approvals {
+		if a.Status == waitOpen {
+			return false
+		}
 	}
 	if why != stopRefused && why != stopUnmet {
 		return false
@@ -121,4 +135,32 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 	// The mark is decided here, after the report: a report that failed is not SUCCEEDED, so the run is not revisable (and the step
 	// loop pauses it as report_failed first).
 	return false, e.pauseRun(ctx, st, code, reason, revisableStop(st, why))
+}
+
+// resumeForChange takes up a run that stopped revisable because the person who started it asked for a change of its plan
+// (robotelos/robotelos#293). It is one decision, fenced by the epoch, the progress version and the fact sequence: the run is RUNNING
+// again and no longer revisable, and the change is then planned by replanning as for a run that never stopped. A refusal of the change
+// stops the run again through stop, with the same report key while the plan revision did not advance, so the person is not told twice.
+//
+// A change of a fact (FACT_CHANGED) that reached the run just before it paused is dismissed in silence, as dismissChange does, and the
+// run stays paused and revisable: refuseReplan would leave a report in a PAUSED run that is never sent, and a pending fact would make
+// every later change of the person be refused as one already pending.
+func (e *Engine) resumeForChange(ctx context.Context, st *runState) error {
+	if st.Replan.factChanged() {
+		return e.dismissChange(ctx, st, "PAUSED")
+	}
+	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE robotelos_engine_runs SET status = 'RUNNING', revisable = false, pause_reason = '', wake_at = now()
+			 WHERE run_id = $1 AND status = 'PAUSED' AND revisable`, st.ID); err != nil {
+			return fmt.Errorf("engine: take up run %s for a change: %w", st.ID, err)
+		}
+		return nil
+	})
+	if err == nil {
+		e.log.Info("run taken up for a change", "run", st.ID, "command", st.Replan.ID)
+		// The documented span event of a command (docs/architecture/observability.md), with an outcome of its own: no new event name.
+		event(ctx, "robotelos.command.applied", obs.KeyKind.String(st.Replan.kindLabel()), obs.KeyOutcome.String("resumed"))
+	}
+	return err
 }

@@ -96,8 +96,9 @@ func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, ki
 			return ReplanReceipt{}, fmt.Errorf("engine: find the work of %s: %w", conversation, err)
 		}
 	} else {
-		// The work the person's words can be about: a run that is going on, has a plan, and nobody has asked to stop or to change already.
-		item, err := resolveWork(ctx, tx, conversation, runID, replannable)
+		// The work the person's words can be about: a run that is going on, or stopped revisable, has a plan, and nobody has asked to stop or
+		// to change already.
+		item, err := resolveWork(ctx, tx, conversation, runID, WorkItem.Amendable)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 			return ReplanReceipt{}, ErrNothingToChange
@@ -138,8 +139,8 @@ type Work struct {
 	Objective string // what the goal is, in the words of the plan
 }
 
-// OpenWork returns the work of the conversation that has a plan, is going on and has not been asked to
-// stop or change already, or nil. It connects as the application role, bound to the account by row
+// OpenWork returns the work of the conversation that has a plan, is going on (or stopped revisable, robotelos/robotelos#293: a change
+// of its plan takes it up again) and has not been asked to stop or change already, or nil. It connects as the application role, bound to the account by row
 // level security.
 func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*Work, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -153,7 +154,7 @@ func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*W
 	var w Work
 	err = tx.QueryRowContext(ctx, `
 		SELECT r.run_id, g.objective FROM robotelos_engine_runs r JOIN robotelos_goals g ON g.goal_id = r.goal_id
-		 WHERE r.conversation_id = $1 AND r.status = 'RUNNING' AND r.plan IS NOT NULL AND g.status = 'ACTIVE'
+		 WHERE r.conversation_id = $1 AND (r.status = 'RUNNING' OR (r.status = 'PAUSED' AND r.revisable)) AND r.plan IS NOT NULL AND g.status = 'ACTIVE'
 		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND c.kind IN ('ABANDON', 'REPLAN', 'FACT_CHANGED'))
 		 ORDER BY r.created_at DESC LIMIT 1`, conversation).Scan(&w.RunID, &w.Objective)
 	if errors.Is(err, sql.ErrNoRows) {
