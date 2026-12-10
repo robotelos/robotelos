@@ -31,6 +31,15 @@ The worker is also tested against a real `livekit-server` in a container with te
 cd voice; go test -tags=integration -count=1 ./agent -run LiveKitServer
 ```
 
+On Windows, `go test` builds the test program into a new temporary folder on every run, so Windows Firewall asks
+for permission again each time (the tests join a room, which opens UDP sockets). This script builds the programs
+of `agent` and `datalane` once into `%LOCALAPPDATA%\robotelos\testbin` and runs them from there. Allow each program
+once and the prompts stop:
+
+```sh
+pwsh voice/scripts/integration.ps1
+```
+
 The LiveKit parts need cgo and run in a container. This runs everything, including an end to end test with a real
 `livekit-server` (a person joins the room, speaks, hears the agent and reads the captions):
 
