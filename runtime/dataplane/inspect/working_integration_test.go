@@ -71,7 +71,17 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 			command(c, id, "REPLAN", "PENDING")
 		}},
 		{"an applied command", 0, func(c string) { command(c, run(c, "RUNNING", none, none), "ABANDON", "APPLIED") }},
-		{"a command of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "PENDING") }},
+		// The engine takes a paused run up only to apply a stop the person asked for (robotelos/robotelos#291), and not before the pause
+		// after a failed try.
+		{"a stop of a paused run", 1, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "PENDING") }},
+		{"a stop of a paused run that waits after a failed try", 0, func(c string) { command(c, run(c, "PAUSED", none, later), "ABANDON", "PENDING") }},
+		{"another command of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "REPLAN", "PENDING") }},
+		{"an applied stop of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "APPLIED") }},
+		{"a second stop of a paused run whose first was applied", 0, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			command(c, id, "ABANDON", "APPLIED")
+			command(c, id, "ABANDON", "PENDING")
+		}},
 		{"a command of a finished run", 0, func(c string) { command(c, run(c, "COMPLETED", none, none), "ABANDON", "PENDING") }},
 		{"a replan of a suspended goal", 0, func(c string) {
 			id := run(c, "RUNNING", none, none)
