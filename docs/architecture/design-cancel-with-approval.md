@@ -53,7 +53,13 @@ The person who started the run decides the approval (`ErrNotYourWork`). For a ca
 
 ### 3.6 Key and ledger across a rollover
 
-Scope the ledger, the key and the lock by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is. A successor conversation that already exists gets keys with its predecessor's root once it is built, so one rebooking after that point may be keyed differently from before. The result would be a repeated booking request, not a lost one. A run records its lineage root when it is created, found by following `Predecessor` links (usually zero to three hops, no change to the protocol). The root is stored once, as one column on the engine run with a migration (decision 3, section 9). A backfill of the conversation id would contradict the root found by following links for a conversation that already rolled over, so the column is filled by following the links.
+Built (step 1, section 7). The ledger, the key and the lock are scoped by a lineage root id instead of the conversation id. For a conversation that never rolled over, the root is the conversation id, so every stored key stays as it is.
+
+- The root is the nullable column `lineage_root` on `robotelos_engine_runs` (migration `20261210100000`). There is no backfill and no `Predecessor` walk over old rows: readers take `COALESCE(lineage_root, conversation_id)`, so a row of an older binary or from before the migration counts as its own conversation. A conversation that rolled over before the column existed therefore keeps its old keys.
+- The goal agent finds a candidate root only when it submits a run for new work, and only when the conversation event has a `Predecessor`; it does so before it closes an open question, so a failed read leaves the question open. It follows the links one step at a time and adopts the root of the nearest ancestor that has runs; if none has, the first segment's id. Every ancestor must have the same home account. A cycle, more than 64 hops, a missing segment or a foreign account falls back to the conversation's own id, with a logged reason; a failed read fails the turn.
+- An answer to an open question is submitted without a candidate: the question belongs to a run of the conversation, and the engine keeps that run's stored root.
+- The engine stores the root under the `goals/` lock of the submit: a conversation that has a run keeps that run's root, and only its first run takes the candidate (the conversation id when empty). Two first requests that arrive together store one root.
+- The supersede lock is `supersede/<account>/<root>`; the ledger queries filter on the root and the account.
 
 ### 3.7 Gap (a): a rebooking that relies on the booking during the question
 
@@ -109,7 +115,7 @@ Each is written first and seen red.
 
 ## 7. Order of work
 
-1. Lineage root on the run, in the ledger query and in the lock (3.6).
+1. Lineage root on the run, in the ledger query and in the lock (3.6). Built.
 2. Booking reference and ledger resolution (3.3).
 3. Details projection for a superseding step's approval (3.2).
 4. Refusal marker so a definitive refusal does not block (3.8).
@@ -133,7 +139,7 @@ Taken in the issue 300 session, following the maintainer's recommendations.
 
 1. A booking made in a shared conversation may be cancelled only by the person who started the run that made it, as for every approval. A wider role is a later, deliberate addition.
 2. Gap (a): the cancel stops when another step relied on the booking during the question (3.7). Serialising goals that touch a supersede pair is not built now; it can be added if the stop turns out to be frequent.
-3. The lineage root is written once on the engine run (one migration), filled by following the `Predecessor` links, also for conversations that already rolled over. How many such conversations exist is checked in the migration slice.
+3. The lineage root is written once on the engine run (one migration). As built (3.6): new runs get it from the nearest ancestor with runs; old rows are not backfilled and count as their own conversation, so a conversation that already rolled over keeps its old keys.
 4. A cancel by voice is not part of the first release. It is added after a confirmed yes, with the narrator repeating the booking and asking "Is that right?" before the engine records the approval. That is a narrator change, not an engine change. Text is in the first release.
 
 Still open for the build slices: how the model hands over the booking reference (3.3) and the exact refusal marker (3.8).

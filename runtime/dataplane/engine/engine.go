@@ -163,6 +163,9 @@ type runState struct {
 	Status                    RunStatus
 	Epoch, Progress, FactSeq  int64
 	Ops                       map[string]op
+	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
+	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
+	Lineage string
 	// Abandon is the person's command to stop the run, while the engine is not finished with it.
 	Abandon *abandonCmd
 	// Approvals are the approvals the run asked for, by the node of the tree that waits for them,
@@ -192,9 +195,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var goal sql.NullString
 	var plan []byte
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
@@ -763,12 +766,23 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 // for the same thing again in a new run, the provider sees the key it already knows and does not book twice. The digest of the input
 // that is sent is part of the key, because a step may take a value from an earlier step that is another in a later run: a changed
 // input is another booking. Any other Operation (a model call, the report) belongs to its run.
+//
+// The conversation part is the lineage root (runState.Lineage), so the segments of a rollover share it; without a rollover the root is the
+// conversation id, and the key is the one it always was.
 func idemKeyFor(st *runState, opKey, digest string) string {
 	if st.Conversation != "" && strings.HasPrefix(opKey, "c/") {
 		hex12 := strings.TrimPrefix(digest, "sha256:")
-		return st.Conversation + "/" + opKey + "/" + hex12[:min(12, len(hex12))]
+		return st.lineage() + "/" + opKey + "/" + hex12[:min(12, len(hex12))]
 	}
 	return st.ID + "/" + opKey
+}
+
+// lineage is the lineage root of the run's conversation: the stored root, or the conversation id for a run that has none.
+func (st *runState) lineage() string {
+	if st.Lineage != "" {
+		return st.Lineage
+	}
+	return st.Conversation
 }
 
 // insertOp writes the intent of an Operation, in the transaction of the decision that makes it.
