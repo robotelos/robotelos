@@ -14,7 +14,7 @@ import (
 )
 
 // grafanaTokenEnv names the variable that holds the service account token of the Grafana at
-// -grafana-url. Like the server token it is never a flag. A local stack needs none.
+// --grafana-url. Like the server token it is never a flag. A local stack needs none.
 const grafanaTokenEnv = "ROBOTELOS_GRAFANA_TOKEN"
 
 // markRun writes the start annotation of a run at the Grafana of the connection and returns the
@@ -37,7 +37,7 @@ func markRun(ctx context.Context, conn connection, runID, suite string, stderr i
 	}, nil
 }
 
-// targetName is the -url of a run without anything that could be a credential.
+// targetName is the --url of a run without anything that could be a credential.
 func targetName(address string) string {
 	if address == "" {
 		return "in-process"

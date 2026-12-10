@@ -87,7 +87,7 @@ func TestUsableRunAllowsAScheduleLagOfUpTo5ms(t *testing.T) {
 
 func TestASingleRunWritesARecord(t *testing.T) {
 	dir := t.TempDir()
-	code, text := runTool(with("-out", dir, "-slo-p99", "1m")...)
+	code, text := runTool(with("--out", dir, "--slo-p99", "1m")...)
 	r := oneRecord(t, dir)
 	if !passOrIncomplete(code) || code != r.ExitCode() {
 		t.Fatalf("exit %d, record %s %v: %s", code, r.Verdict, r.Reasons, text)
@@ -110,7 +110,7 @@ func TestASingleRunWritesARecord(t *testing.T) {
 	}
 
 	dir = t.TempDir()
-	if code, text := runTool(with("-out", dir, "-slo-p99", "1ns")...); code != 1 || oneRecord(t, dir).Verdict != loadtest.VerdictFail {
+	if code, text := runTool(with("--out", dir, "--slo-p99", "1ns")...); code != 1 || oneRecord(t, dir).Verdict != loadtest.VerdictFail {
 		t.Fatalf("a missed objective: exit %d: %s", code, text)
 	}
 }
@@ -118,7 +118,7 @@ func TestASingleRunWritesARecord(t *testing.T) {
 func TestOutIsRelativeToTheWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
-	if code, text := runTool(with("-out", "results")...); !passOrIncomplete(code) {
+	if code, text := runTool(with("--out", "results")...); !passOrIncomplete(code) {
 		t.Fatalf("exit %d: %s", code, text)
 	}
 	oneRecord(t, filepath.Join(dir, "results"))
@@ -127,7 +127,7 @@ func TestOutIsRelativeToTheWorkingDirectory(t *testing.T) {
 func TestASuiteWritesARecordPerCaseBesideItsFiles(t *testing.T) {
 	dir := t.TempDir()
 	a := newAnnotations(t, http.StatusOK)
-	code, text := runTool("-suite", "smoke", "-runs", "3", "-out", dir, "-grafana-url", a.srv.URL)
+	code, text := runTool("--suite", "smoke", "--runs", "3", "--out", dir, "--grafana-url", a.srv.URL)
 	if !passOrIncomplete(code) {
 		t.Fatalf("exit %d: %s", code, text)
 	}
@@ -166,7 +166,7 @@ func TestASuiteWritesARecordPerCaseBesideItsFiles(t *testing.T) {
 
 // Fewer than three usable runs of a case cannot say.
 func TestASuiteCaseWithTooFewRunsIsINCOMPLETE(t *testing.T) {
-	if code, text := runTool("-suite", "smoke", "-runs", "2", "-out", t.TempDir()); code != 3 {
+	if code, text := runTool("--suite", "smoke", "--runs", "2", "--out", t.TempDir()); code != 3 {
 		t.Fatalf("exit %d, want 3: %s", code, text)
 	}
 }
@@ -176,7 +176,7 @@ func TestAnExternalServerNeedsADisposableTargetToPass(t *testing.T) {
 	l := startServer(t, "target-token-1")
 	t.Setenv(tokenEnv, "target-token-1")
 	dir := t.TempDir()
-	code, text := runTool(with("-transport", "ws", "-out", dir, "-environment", "perf-7", "-url", l.WebSocketURL)...)
+	code, text := runTool(with("--transport", "ws", "--out", dir, "--environment", "perf-7", "--url", l.WebSocketURL)...)
 	r := oneRecord(t, dir)
 	if code != 3 || r.Cleanup.Done || r.Target.Class != "" || r.Target.ExpectedEnvironment != "perf-7" || r.Target.StatedEnvironment != "" {
 		t.Fatalf("exit %d %+v %+v: %s", code, r.Target, r.Cleanup, text)
@@ -189,7 +189,7 @@ func TestAnExternalServerNeedsADisposableTargetToPass(t *testing.T) {
 	targetsFile(t, "targets:\n  k:\n    environment: kind\n    url: "+l.WebSocketURL+"\n    token-env: MY_TARGET_TOKEN\n    disposable: true\n"+
 		"    grafana:\n      url: "+a.srv.URL+"\n      token-env: MY_GRAFANA_TOKEN\n")
 	dir = t.TempDir()
-	code, text = runTool(with("-transport", "ws", "-out", dir, "-target", "k")...)
+	code, text = runTool(with("--transport", "ws", "--out", dir, "--target", "k")...)
 	r = oneRecord(t, dir)
 	if !passOrIncomplete(code) || !r.Cleanup.Done || !r.Cleanup.DataLeftOnDisposable || r.Target.Name != "k" || r.Target.ExpectedEnvironment != "kind" {
 		t.Fatalf("exit %d %+v %+v: %s", code, r.Target, r.Cleanup, text)
@@ -197,31 +197,35 @@ func TestAnExternalServerNeedsADisposableTargetToPass(t *testing.T) {
 	if len(a.auth) != 2 || a.auth[0] != "Bearer grafana-token-1" {
 		t.Errorf("grafana of the target: %v", a.auth)
 	}
-	// -environment overrides the file, and dev, stg and prod are never disposable
+	// --environment overrides the file, and dev, stg and prod are never disposable
 	for _, env := range []string{"dev", "STG", "Prod"} {
-		if code, text := runTool("-target", "k", "-transport", "ws", "-environment", env); code != 2 {
+		if code, text := runTool("--target", "k", "--transport", "ws", "--environment", env); code != 2 || !strings.Contains(text, "cannot be disposable") {
 			t.Errorf("%s: exit %d: %s", env, code, text)
 		}
 	}
 	// the token and the statement of the file are of the file's server only
-	if code, text := runTool("-target", "k", "-transport", "ws", "-url", "ws://127.0.0.1:1/v1/ws"); code != 2 || !strings.Contains(text, tokenEnv) {
+	if code, text := runTool("--target", "k", "--transport", "ws", "--url", "ws://127.0.0.1:1/v1/ws"); code != 2 || !strings.Contains(text, tokenEnv) {
 		t.Errorf("another url: exit %d: %s", code, text)
 	}
 }
 
 func TestBadTargetAndEnvironmentArguments(t *testing.T) {
 	targetsFile(t, "targets:\n  k: {environment: kind}\n  f: {url: 'ws://127.0.0.1:1/v1/ws', token-file: /no/such/file}\n")
-	for name, args := range map[string][]string{
-		"unknown target":         {"-target", "nope"},
-		"a target without a url": {"-target", "k"},
-		"a missing token file":   {"-target", "f", "-transport", "ws"},
-		"a missing target file":  {"-target", "k", "-targets", filepath.Join(t.TempDir(), "none.yaml")},
-		"targets without target": {"-targets", "x.yaml"},
-		"an unsafe environment":  {"-environment", "../x"},
-		"an empty out":           {"-out", ""},
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown target":         {[]string{"--target", "nope"}, `unknown target "nope"`},
+		"a target without a url": {[]string{"--target", "k"}, `target "k" has no url`},
+		"a missing token file":   {[]string{"--target", "f", "--transport", "ws"}, "token file"},
+		"a missing target file":  {[]string{"--target", "k", "--targets", filepath.Join(t.TempDir(), "none.yaml")}, "none.yaml"},
+		"targets without target": {[]string{"--targets", "x.yaml"}, "robotelos-load: --targets needs --target"},
+		"an unsafe environment":  {[]string{"--environment", "../x"}, "robotelos-load: --environment is not a name usable as one path segment"},
+		"an empty out":           {[]string{"--out", ""}, "robotelos-load: --out needs a directory"},
+		"an empty out with =":    {[]string{"--out="}, "robotelos-load: --out needs a directory"},
 	} {
-		if code, text := runTool(with(args...)...); code != 2 {
-			t.Errorf("%s: exit %d: %s", name, code, text)
+		if code, text := runTool(with(c.args...)...); code != 2 || !strings.Contains(text, c.want) {
+			t.Errorf("%s: exit %d, want 2 and %q: %s", name, code, c.want, text)
 		}
 	}
 }
@@ -229,7 +233,7 @@ func TestBadTargetAndEnvironmentArguments(t *testing.T) {
 func TestATokenIsNotSentInPlainToAnotherHost(t *testing.T) {
 	t.Setenv(tokenEnv, "target-token-1")
 	for tr, address := range map[string]string{"ws": "ws://example.invalid/v1/ws", "sse": "http://example.invalid", "grpc": "example.invalid:443"} {
-		code, text := runTool(with("-transport", tr, "-url", address)...)
+		code, text := runTool(with("--transport", tr, "--url", address)...)
 		if code != 2 || !strings.Contains(text, "loopback") || strings.Contains(text, "target-token-1") {
 			t.Errorf("%s: exit %d: %s", tr, code, text)
 		}
@@ -268,9 +272,9 @@ func TestNoTokenAppearsInAnyWrittenFile(t *testing.T) {
 	t.Setenv(grafanaTokenEnv, grafanaToken)
 	// a url that repeats the tokens, so that they have a way into the files
 	url := l.WebSocketURL + "?a=" + serverToken + "&b=" + grafanaToken
-	for _, mode := range [][]string{smallRun, {"-suite", "smoke", "-runs", "1"}} {
+	for _, mode := range [][]string{smallRun, {"--suite", "smoke", "--runs", "1"}} {
 		dir := t.TempDir()
-		args := append(slices.Clone(mode), "-transport", "ws", "-url", url, "-grafana-url", a.srv.URL, "-out", dir)
+		args := append(slices.Clone(mode), "--transport", "ws", "--url", url, "--grafana-url", a.srv.URL, "--out", dir)
 		if code, text := runTool(args...); code != 3 {
 			t.Errorf("exit %d: %s", code, text)
 		}
@@ -283,14 +287,14 @@ func TestAShortTokenIsRefusedWithOut(t *testing.T) {
 	l := startServer(t, "short")
 	t.Setenv(tokenEnv, "short")
 	dir := t.TempDir()
-	args := with("-transport", "ws", "-url", l.WebSocketURL)
-	code, text := runTool(append(slices.Clone(args), "-out", dir)...)
+	args := with("--transport", "ws", "--url", l.WebSocketURL)
+	code, text := runTool(append(slices.Clone(args), "--out", dir)...)
 	entries, _ := os.ReadDir(dir)
 	if code != 2 || !strings.Contains(text, "too short") || len(entries) != 0 {
 		t.Fatalf("exit %d, %d entries: %s", code, len(entries), text)
 	}
 	if code, text := runTool(args...); code != 0 {
-		t.Fatalf("without -out nothing changes: exit %d: %s", code, text)
+		t.Fatalf("without --out nothing changes: exit %d: %s", code, text)
 	}
 }
 
@@ -298,13 +302,13 @@ func TestARunThatCannotBeCarriedOutHasARecord(t *testing.T) {
 	l := startServer(t, "right-token")
 	t.Setenv(tokenEnv, "wrong-token")
 	dir := t.TempDir()
-	code, text := runTool(with("-transport", "ws", "-url", l.WebSocketURL, "-out", dir)...)
+	code, text := runTool(with("--transport", "ws", "--url", l.WebSocketURL, "--out", dir)...)
 	if r := oneRecord(t, dir); code != 4 || r.Verdict != loadtest.VerdictTechnicalError || r.Error == "" {
 		t.Fatalf("exit %d %s %q: %s", code, r.Verdict, r.Error, text)
 	}
 	a := newAnnotations(t, http.StatusForbidden)
 	dir = t.TempDir()
-	if code, text := runTool(with("-grafana-url", a.srv.URL, "-out", dir)...); code != 4 || oneRecord(t, dir).Error == "" {
+	if code, text := runTool(with("--grafana-url", a.srv.URL, "--out", dir)...); code != 4 || oneRecord(t, dir).Error == "" {
 		t.Fatalf("a refused annotation: exit %d: %s", code, text)
 	}
 }

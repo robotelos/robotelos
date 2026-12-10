@@ -3,7 +3,7 @@
 
 package loadcmd
 
-// -accept-baseline: the baselines of stored runs. It reads and writes files and nothing else.
+// --accept-baseline: the baselines of stored runs. It reads and writes files and nothing else.
 
 import (
 	"errors"
@@ -16,42 +16,40 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
 const acceptFlag = "accept-baseline"
 
-// runAccept accepts the baselines of every run.json below dirs. It returns the exit status:
-// 0 written, 1 refused or not readable or writable, 2 bad arguments.
-func runAccept(set map[string]bool, stressDir string, dirs []string, stderr io.Writer) int {
+// runAccept accepts the baselines of every run.json below dirs. A bad argument is a usage mistake
+// (exit 2); a refusal, or a file that is not readable or writable, is reported and exits 1.
+func runAccept(set map[string]bool, stressDir string, dirs []string, stderr io.Writer) error {
 	var other []string
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		if name != acceptFlag && name != "stress-dir" {
-			other = append(other, "-"+name)
+			other = append(other, "--"+name)
 		}
 	}
 	switch {
 	case len(other) > 0:
-		say(stderr, "-accept-baseline reads stored runs; these flags belong to a run: %s\n", strings.Join(other, " "))
-		return 2
+		return clikit.Usagef("--accept-baseline reads stored runs; these flags belong to a run: %s", strings.Join(other, " "))
 	case len(dirs) == 0:
-		say(stderr, "-accept-baseline needs the directories of the runs after the flags\n")
-		return 2
+		return clikit.Usagef("--accept-baseline needs the directories of the runs after the flags")
 	case slices.ContainsFunc(dirs, func(d string) bool { return strings.HasPrefix(d, "-") }):
-		say(stderr, "-accept-baseline: give every flag before the first directory\n")
-		return 2
+		return clikit.Usagef("--accept-baseline: give every flag before the first directory")
 	}
 	if err := accept(stressDir, dirs, stderr); err != nil {
 		say(stderr, "%v\n", err)
-		return 1
+		return exitStatus(1)
 	}
-	return 0
+	return nil
 }
 
 func accept(stressDir string, dirs []string, stderr io.Writer) error {
 	set, err := readQueries(stressDir)
 	if err != nil {
-		return fmt.Errorf("-accept-baseline: %w", err)
+		return fmt.Errorf("--accept-baseline: %w", err)
 	}
 	runs, err := storedRuns(dirs)
 	if err != nil {
@@ -119,7 +117,7 @@ func storedRuns(dirs []string) ([]loadtest.StoredRun, error) {
 func readQueries(stressDir string) (loadtest.QuerySet, error) {
 	data, err := os.ReadFile(filepath.Join(stressDir, "queries.json"))
 	if err != nil {
-		return loadtest.QuerySet{}, fmt.Errorf("needs queries.json in -stress-dir: %w", err)
+		return loadtest.QuerySet{}, fmt.Errorf("needs queries.json in --stress-dir: %w", err)
 	}
 	set, err := loadtest.LoadQueries(data)
 	if err != nil {
