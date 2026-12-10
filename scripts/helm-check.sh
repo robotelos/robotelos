@@ -51,7 +51,7 @@ check_images() { # label, rendered, registry, tag ("" for any) -> exits through 
 }
 # The checker itself: it must reject what it claims to reject.
 for bad in 'ghcr.io/robotelos/robotelos-x' 'ghcr.io/robotelos/robotelos-x:dev' 'ghcr.io/robotelos/robotelos-x:e2e' \
-  'ghcr.io/robotelos/robotelos-x:latest' 'robotelos/robotelos-x:1.0.0' 'robotelos-runtime:dev'; do
+  'ghcr.io/robotelos/robotelos-x:latest' 'robotelos/robotelos-x:1.0.0' 'robotelos-x:dev'; do
   (check_images self "        - image: \"${bad}\"" ghcr.io/robotelos "") >/dev/null 2>&1 && fail "the image check accepts ${bad}"
 done
 (check_images self '        - image: "ghcr.io/robotelos/robotelos-x:0.0.0-dev"' ghcr.io/robotelos "0.0.0-dev") >/dev/null 2>&1 || fail "the image check rejects the placeholder tag 0.0.0-dev"
