@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -262,7 +263,7 @@ func TestAChoiceWithoutAQuestionRefusesASpokenAnswerAndTakesATypedOne(t *testing
 		cur, _ := tx.Latest(protocol.TypeObligation, r.obl)
 		var oc protocol.ObligationContent
 		if err := json.Unmarshal(cur.Event.Content, &oc); err != nil {
-			return err
+			return fmt.Errorf("read the choice: %w", err)
 		}
 		if oc.QuestionEventID == "" {
 			t.Fatal("the choice names no question to remove")
