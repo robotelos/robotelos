@@ -10,29 +10,36 @@ import (
 	"testing"
 )
 
+func runMain(args ...string) (code int, stdout, stderr string) {
+	var out, errOut bytes.Buffer
+	code = run(context.Background(), args, func(string) string { return "" }, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
 func TestVersionFlagPrintsTheVersionAndNeedsNoDatabase(t *testing.T) {
-	var out bytes.Buffer
-	handled, err := execute(context.Background(), []string{"--version"}, func(string) string { return "" }, &out)
-	if !handled || err != nil || !strings.HasPrefix(out.String(), "robotelos-migrate ") {
-		t.Fatalf("handled = %v, err = %v, out = %q", handled, err, out.String())
+	code, out, errOut := runMain("--version")
+	if code != 0 || errOut != "" || !strings.HasPrefix(out, "robotelos-migrate ") {
+		t.Fatalf("code = %d, out = %q, stderr = %q", code, out, errOut)
 	}
 }
 
-func TestVersionAfterASubcommandIsNotTheVersionFlag(t *testing.T) {
-	var out bytes.Buffer
-	handled, err := execute(context.Background(), []string{"status", "--version"}, func(string) string { return "" }, &out)
-	if handled || err == nil {
-		t.Fatalf("status --version: handled = %v, err = %v", handled, err)
-	}
-	if strings.Contains(out.String(), "robotelos-migrate ") {
-		t.Fatalf("printed a version: %q", out.String())
+func TestVersionAfterASubcommandIsAnUnknownFlag(t *testing.T) {
+	code, out, errOut := runMain("status", "--version")
+	if code != 2 || out != "" || !strings.Contains(errOut, "unknown flag: --version") {
+		t.Fatalf("status --version: code = %d, out = %q, stderr = %q", code, out, errOut)
 	}
 }
 
 func TestNoArgumentIsUpAndStillNeedsTheDatabaseURL(t *testing.T) {
-	var out bytes.Buffer
-	handled, err := execute(context.Background(), nil, func(string) string { return "" }, &out)
-	if handled || err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DATABASE_URL is required") {
-		t.Fatalf("handled = %v, err = %v", handled, err)
+	code, out, errOut := runMain()
+	if code != 2 || out != "" || !strings.HasPrefix(errOut, "robotelos-migrate: ROBOTELOS_DATABASE_URL is required") {
+		t.Fatalf("code = %d, out = %q, stderr = %q", code, out, errOut)
+	}
+}
+
+func TestHelpGoesToStdoutAndExitsZero(t *testing.T) {
+	code, out, errOut := runMain("--help")
+	if code != 0 || errOut != "" || !strings.Contains(out, "ROBOTELOS_DATABASE_URL") {
+		t.Fatalf("code = %d, out = %q, stderr = %q", code, out, errOut)
 	}
 }

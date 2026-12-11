@@ -49,8 +49,11 @@ func TestUpDataFromAnEmptyDirectoryAppliesOnlyTheDataChainToItsLedger(t *testing
 func TestNoArgumentAppliesEngineAndControlFromTheEmbeddedCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	vars := dbVars(t)
-	if out, err := runErr(t, vars, "up", "--dry-run"); err == nil || !strings.Contains(err.Error(), "online migration") {
-		t.Fatalf("up --dry-run = %q, %v; want the online-migration limitation", out, err)
+	// With no subcommand the command is up and takes its flags.
+	for _, args := range [][]string{{"up", "--dry-run"}, {"--dry-run"}} {
+		if out, err := runErr(t, vars, args...); err == nil || !strings.Contains(err.Error(), "online migration") || !strings.Contains(err.Error(), "exit status 1") {
+			t.Fatalf("%v = %q, %v; want the online-migration limitation", args, out, err)
+		}
 	}
 	conn := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
 	var exists bool
@@ -70,9 +73,11 @@ func TestNoArgumentAppliesEngineAndControlFromTheEmbeddedCopy(t *testing.T) {
 	if err != nil || strings.Contains(out, "pending") || !strings.Contains(out, "applied") {
 		t.Fatalf("status = %q, %v", out, err)
 	}
-	out, err = runErr(t, vars, "status", "-o", "json")
-	if err != nil || !strings.Contains(out, `"orphans": []`) {
-		t.Fatalf("status -o json = %q, %v", out, err)
+	for _, args := range [][]string{{"status", "-o", "json"}, {"status", "--output", "json"}} {
+		out, err = runErr(t, vars, args...)
+		if err != nil || !strings.Contains(out, `"orphans": []`) {
+			t.Fatalf("%v = %q, %v", args, out, err)
+		}
 	}
 }
 
