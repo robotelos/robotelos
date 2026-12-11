@@ -18,8 +18,9 @@ import (
 // The speaking of a session with barge-in (docs/architecture/design-voice-barge-in.md, 3.1 and 3.4): each message is synthesized into the
 // playout without waiting for its playback, and can be interrupted until it is played out.
 //
-// Session.mu makes an interrupt one step against the taking over of a message. Locks are taken in the order Session.mu, then playout.out or
-// bargeTrigger.mu, then playout.mu; nothing in the playout or the trigger takes Session.mu, and the trigger does not take playout.out.
+// Session.mu makes an interrupt one step against the taking over of a message. Locks are taken in the order Session.choicesMu, then
+// Session.mu, then playout.out, bargeTrigger.mu or heardMarks.mu, then playout.mu; nothing in the playout, the trigger or the markers takes
+// Session.mu, and the trigger does not take playout.out.
 
 // speakQueue bounds the messages that wait to be synthesized, and those synthesized whose playback is not yet recorded.
 const speakQueue = 32
@@ -37,6 +38,7 @@ type awaited struct {
 	message     *playoutMessage
 	next        spoken
 	interrupted bool // an interrupt cancelled its synthesis
+	failed      bool // its synthesis ended with an error: it was not spoken to its end
 }
 
 // openQuestion is the question message of an open choice, and until when the choice is open.
@@ -66,6 +68,12 @@ const (
 // It is called from the goroutine that reads the conversation.
 func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceReporter, m client.Message, log *slog.Logger) (next spoken, say bool, err error) {
 	agent := !m.Mine && m.Type == protocol.TypeMessage && m.Text != ""
+	if agent {
+		// Speaking from now on, before its choice can be read: an answer to it waits for its marker (forwardTurn).
+		s.mu.Lock()
+		s.marks.reading(m.EventID)
+		s.mu.Unlock()
+	}
 	for {
 		stale := agent && s.isStale(m.ReplyTo)
 		late, choiceOpen := false, false
@@ -79,7 +87,7 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 			} else if err != nil {
 				return spoken{}, false, err
 			}
-			choiceOpen = s.setChoices(choices.OpenChoices())
+			choiceOpen = s.refreshChoices(choices)
 		}
 		if m.Mine && t != nil {
 			// Typed text interrupts, before it is remembered: its own reply is spoken.
@@ -131,13 +139,15 @@ func (s *Session) staleLocked(replyTo string) bool {
 }
 
 // setChoices tells the trigger until when a choice is open and reports whether one is open now. Under mu, so that an interrupt is either
-// done before or sees it. It keeps the question messages of the choices for the turns (see heldQuestion).
+// done before or sees it. It keeps the question messages of the choices for the turns (see forwardTurn) and tells the markers.
+// Call it through refreshChoices.
 func (s *Session) setChoices(open []robotelos.OpenChoice) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	var until time.Time
 	s.questions = s.questions[:0]
+	var ids []string
 	for _, c := range open {
 		expires := c.ExpiresAt
 		if expires.IsZero() {
@@ -148,10 +158,21 @@ func (s *Session) setChoices(open []robotelos.OpenChoice) bool {
 		}
 		if c.QuestionEventID != "" {
 			s.questions = append(s.questions, openQuestion{eventID: c.QuestionEventID, until: expires})
+			ids = append(ids, c.QuestionEventID)
 		}
 	}
+	s.marks.questionsOpen(ids)
 	s.trigger.choice(now, until)
 	return now.Before(until)
+}
+
+// refreshChoices reads the open choices and sets them, both under choicesMu. The conversation's goroutine (admit) and the turns
+// (forwardTurn) both read them, and an older snapshot set after a newer one could close a choice that is open. OpenChoices does no I/O,
+// so nothing waits long for choicesMu.
+func (s *Session) refreshChoices(choices ChoiceReporter) bool {
+	s.choicesMu.Lock()
+	defer s.choicesMu.Unlock()
+	return s.setChoices(choices.OpenChoices())
 }
 
 // dropUnspoken gives a message that is not spoken because an interrupt passed the message it replies to its heard marker, with nothing
@@ -160,6 +181,7 @@ func (s *Session) dropUnspoken(m spoken) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.epoch == 0 { // not stale without an interrupt; kept for safety
+		s.marks.notSpoken(m.eventID)
 		return
 	}
 	m.epoch = s.epoch - 1
@@ -204,7 +226,7 @@ drain:
 		select {
 		case m := <-s.queued:
 			s.Timeline.playedOut(m.turn, 0, true)
-			s.marks.settled(m, true, 0)
+			s.marks.settled(m, endedCut, 0)
 		default:
 			break drain
 		}
@@ -221,12 +243,12 @@ func (s *Session) takeOver(ctx context.Context, next spoken) (msgCtx context.Con
 	defer s.mu.Unlock()
 	if next.epoch != s.epoch {
 		s.Timeline.playedOut(next.turn, 0, true)
-		s.marks.settled(next, true, 0)
+		s.marks.settled(next, endedCut, 0)
 		return nil, nil, nil, false
 	}
 	m, err := s.po.begin()
 	if err != nil { // errPlayoutStopped: the session is ending
-		s.marks.settled(next, false, 0)
+		s.marks.settled(next, endedQuietly, 0)
 		return nil, nil, nil, false
 	}
 	m.setTurn(next.turn)
@@ -266,9 +288,9 @@ func (s *Session) speakBuffered(ctx context.Context, next spoken, played chan<- 
 		log.Info("voice: spoke", "took", time.Since(started).Round(time.Millisecond).String())
 	}
 	select {
-	case played <- awaited{message: m, next: next, interrupted: interrupted}:
+	case played <- awaited{message: m, next: next, interrupted: interrupted, failed: err != nil}:
 	case <-ctx.Done():
-		s.marks.settled(next, false, 0)
+		s.marks.settled(next, endedQuietly, 0)
 	}
 }
 
@@ -303,9 +325,17 @@ func (s *Session) recordPlayback(ctx context.Context, played <-chan awaited, log
 			res := a.message.result()
 			discarded := res.outcome == playoutDiscarded
 			s.Timeline.playedOut(a.next.turn, res.played, discarded)
-			// A synthesis cut before its first audio can end before the discard and count as played: the interrupt cut it all the same.
-			// played includes the padding of the last frame; see heardMargin.
-			s.marks.settled(a.next, discarded || a.interrupted, res.played)
+			// Played in full only when the synthesis ended well and the playout played it out. A synthesis cut before its first audio can
+			// end before the discard and count as played: the interrupt cut it all the same. A failed synthesis or playback is cut too,
+			// with what was played. played includes the padding of the last frame; see heardMargin.
+			how := endedCut
+			switch {
+			case res.outcome == playoutRunEnded:
+				how = endedQuietly
+			case res.outcome == playoutPlayed && !a.interrupted && !a.failed:
+				how = endedInFull
+			}
+			s.marks.settled(a.next, how, res.played)
 			if res.outcome == playoutFailed {
 				log.Warn("voice: the agent's message could not be played", "error", res.err)
 			}

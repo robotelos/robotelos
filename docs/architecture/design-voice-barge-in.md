@@ -235,7 +235,19 @@ failed marker send is logged and does not end the session, except as in 4.1 for 
 A4a sends a marker for a message interrupted while playing, for one dropped from the queue, and for a reply dropped unspoken because
 an interrupt passed the message it answers (all with `interrupted` true; the dropped ones with `played_ms` 0 and empty `heard_text`).
 Markers go out one at a time with a 2 s limit each. The person's next turn waits up to 2 s for the markers of every message cut
-before it, and turns keep their order. Markers for choice questions played in full are A4b.
+before it, and turns keep their order.
+
+A4b adds the marker for a choice question played in full: `interrupted` false, `heard_text` the whole text, `played_ms` the measured
+time (above 0 when any audio played, at most `total_ms`, and below it when the audio was shorter than the estimate). A message counts
+as played in full only when its synthesis ended without an error and the playout played it out. A failed synthesis or playback gives
+a cut marker with what was played, whether or not the message is a question. The gateway knows a question from the open choices. It
+reads them at every message and again before each turn, and one mutex keeps an older reading from replacing a newer one. A question
+that becomes known after it was played gets its marker then (the gateway remembers the last 256 messages played in full). Every
+message gets one marker at most. A message counts as speaking from the moment it is read until it is settled. Before a turn is sent
+it waits for the markers cut before it and for every open question this session is speaking or marking, both within one 2 s limit.
+After that limit, a turn while such a question is still speaking, or its marker is not confirmed, is dropped and logged as in 4.1. A
+question this session never spoke holds nothing. A failed marker is not retried, so after one failure for a question played in full
+spoken turns are dropped until the choice ends.
 
 ### 4.3 Model context
 

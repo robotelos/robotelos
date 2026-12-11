@@ -160,7 +160,7 @@ func TestAnInterruptSendsOneMarkerBeforeTheTurn(t *testing.T) {
 		if h.PlayedMs < 1000 || h.PlayedMs > 1700 {
 			t.Errorf("played %d ms, want what the call played before the interrupt", h.PlayedMs)
 		}
-		if want := estimateHeard(longAnswer, time.Duration(h.PlayedMs)*time.Millisecond).HeardText; h.HeardText == "" || h.HeardText != want {
+		if want := estimateHeard(longAnswer, time.Duration(h.PlayedMs)*time.Millisecond, false).HeardText; h.HeardText == "" || h.HeardText != want {
 			t.Errorf("heard %q, want %q", h.HeardText, want)
 		}
 		if p := r.log.problems(); p != "" {
