@@ -295,14 +295,15 @@ func TestAFailedMarkerIsLoggedAndTheTurnIsSent(t *testing.T) {
 	})
 }
 
-// (e): an answer to a choice whose question was cut goes out only when the question's marker was sent.
+// (e) and issue #432, acceptance 2: an answer to a choice whose question was cut goes out when the question's marker was sent, and
+// also when it failed, logged by the question id: the server judges whether the question was heard.
 func TestAnAnswerToACutQuestionNeedsItsMarker(t *testing.T) {
 	for name, tc := range map[string]struct {
 		markErr error
-		sent    bool
+		logged  bool
 	}{
-		"marker sent":   {sent: true},
-		"marker failed": {markErr: errors.New("the server said no")},
+		"marker sent":   {},
+		"marker failed": {markErr: errors.New("the server said no"), logged: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -313,11 +314,11 @@ func TestAnAnswerToACutQuestionNeedsItsMarker(t *testing.T) {
 				j.openQuestion("ev-q")
 				r.deliver(client.Message{Type: protocol.TypeObligation}) // the choice arrives
 				sleep(DefaultQuiet + 100*time.Millisecond)
-				if s := j.sends(); (len(s) == 1) != tc.sent {
-					t.Fatalf("turns %+v, want sent %v", s, tc.sent)
+				if s := j.sends(); len(s) != 1 {
+					t.Fatalf("turns %+v, want the answer sent", s)
 				}
-				if !tc.sent && !strings.Contains(r.log.problems(), "ev-q") {
-					t.Errorf("the held answer was not logged: %q", r.log.problems())
+				if tc.logged && !strings.Contains(r.log.problems(), "turn is sent although") {
+					t.Errorf("the answer sent without its question's marker was not logged: %q", r.log.problems())
 				}
 				r.deliver(agentSaid("ev3", "Still here."))
 				r.speak("Still here.", tagged(3, testFrame)) // the session goes on
@@ -346,7 +347,8 @@ func TestAnAnswerToAQuestionThatWasNotCutIsSent(t *testing.T) {
 	}
 }
 
-// (e): a marker that does not come back holds the turn for 2 s at most; an answer to its question is then held back.
+// (e) and issue #432, acceptance 1: a marker that does not come back holds the turn for 2 s at most; then the turn is sent, also an
+// answer to the marker's question, which is logged by the question id.
 func TestAStuckMarkerHoldsTheTurnForTwoSecondsAtMost(t *testing.T) {
 	for name, choice := range map[string]bool{"plain turn": false, "choice answer": true} {
 		t.Run(name, func(t *testing.T) {
@@ -365,11 +367,8 @@ func TestAStuckMarkerHoldsTheTurnForTwoSecondsAtMost(t *testing.T) {
 				}
 				sleep(5 * time.Second)
 				s := j.sends()
-				if choice {
-					if len(s) != 0 || !strings.Contains(r.log.problems(), "ev1") {
-						t.Errorf("turns %+v, want the answer held and logged: %q", s, r.log.problems())
-					}
-					return
+				if choice && !strings.Contains(r.log.problems(), "ev1") {
+					t.Errorf("the answer sent without its question's marker was not logged: %q", r.log.problems())
 				}
 				if len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet+heardWait {
 					t.Errorf("turns %+v, want one sent 2 s after the turn ended (%v)", s, heard.Add(DefaultQuiet+heardWait))
