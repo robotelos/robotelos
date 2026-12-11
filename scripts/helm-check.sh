@@ -333,11 +333,18 @@ for want in '^kind: Deployment$' '^  name: robotelos-intake$' 'name: ROBOTELOS_D
   'valueFrom: \{secretKeyRef: \{name: robotelos-release-db, key: intake-url\}\}' \
   'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\], defaultMode: 0440\}$' \
   'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' \
-  '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: nginx' 'path: /v1/intake' 'pathType: Exact' \
+  '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: traefik' 'path: /v1/intake' 'pathType: Exact' \
   'secretName: robotelos-intake-tls' 'hosts: \["intake\.robotelos\.localhost"\]' 'host: "intake\.robotelos\.localhost"'; do
   has "${indeploy}" "${want}" || fail "the intake is incomplete: no ${want}"
 done
 has "${indeploy}" '^  tls:$' || fail "the intake's Ingress has no tls"
+# The defaults follow the run on kind with Traefik (issue 181): the Ingress binds Traefik's websecure entry point alone, with
+# TLS, so Traefik's web entry point answers 404 for the intake (one run on kind, issue 181); a grant sent in plain HTTP has
+# already travelled in clear. Nothing of the archived ingress-nginx is left.
+for want in '^    traefik\.ingress\.kubernetes\.io/router\.entrypoints: websecure$' '^    traefik\.ingress\.kubernetes\.io/router\.tls: "true"$'; do
+  has "${indeploy}" "${want}" || fail "the intake's Ingress lacks the annotation ${want}"
+done
+has "${in}" 'nginx' && fail "the intake still renders a part of ingress-nginx"
 # Hardening, per place: the pod runs as non-root under the runtime's seccomp profile, and each of its containers has a
 # read-only root file system, no privilege escalation and no capabilities.
 podsec="$(awk '/^      securityContext:$/{f=1;next} f && /^      [^ ]/{f=0} f' <<<"${indeploy}")"
@@ -389,8 +396,8 @@ has "$(awk '/^        - name: agent$/{f=1} f' <<<"${inagent}")" 'intake' && fail
 inpol="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/networkpolicy.yaml)"
 for want in '^  name: robotelos-data-ingress$' 'matchExpressions: \[\{key: app, operator: NotIn, values: \[robotelos-intake\]\}\]' \
   '^  name: robotelos-intake-ingress$' 'podSelector: \{matchLabels: \{app: robotelos-intake\}\}' \
-  'namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: ingress-nginx\}\}' \
-  'podSelector: \{matchLabels: \{"app\.kubernetes\.io/component":"controller","app\.kubernetes\.io/name":"ingress-nginx"\}\}' \
+  '^        - namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: traefik\}\}$' \
+  '^          podSelector: \{matchLabels: \{"app\.kubernetes\.io/name":"traefik"\}\}$' \
   '\{port: 8789, protocol: TCP\}'; do
   has "${inpol}" "${want}" || fail "the intake's network rules are incomplete: no ${want}"
 done
@@ -418,7 +425,7 @@ intake_refuses 'intake.fleetClass must be prod or nonprod' "${in_args[@]}" --set
 # namespace, and helm's required lets an empty map through.
 # helm merges a user's {} into the defaults, so the map gets empty when each default key is set to null.
 no_labels="${pkgdir}/no-labels.yaml"
-printf '%s\n' 'intake: {ingress: {controller: {podLabels: {app.kubernetes.io/name: null, app.kubernetes.io/component: null}}}}' >"${no_labels}"
+printf '%s\n' 'intake: {ingress: {controller: {podLabels: {app.kubernetes.io/name: null}}}}' >"${no_labels}"
 intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" -f "${no_labels}"
 intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" --set intake.ingress.controller.podLabels=null
 intake_refuses 'intake.ingress.controller.namespace is required' "${in_args[@]}" --set intake.ingress.controller.namespace=
@@ -432,6 +439,32 @@ intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=0
 intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=-1
 intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=65536
 intake_refuses 'intake.controlPlaneNamespace is required without intake.jwksURL' "${in_args[@]}" --set intake.controlPlaneNamespace=
+# Another controller replaces the Traefik defaults: helm merges maps, so it sets each Traefik key to null, both annotations
+# and the label, and names its own class, namespace and label. Then neither the intake's Ingress nor its network rule
+# (comments aside) says traefik.
+other_ctl="${pkgdir}/other-controller.yaml"
+cat >"${other_ctl}" <<'YAML'
+intake:
+  ingress:
+    className: other-class
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: null
+      traefik.ingress.kubernetes.io/router.tls: null
+    controller:
+      namespace: other-ingress
+      podLabels:
+        app.kubernetes.io/name: null
+        example.test/controller: other
+YAML
+other_ing="$(helm template x "${data}" "${in_args[@]}" -f "${other_ctl}" -s templates/intake.yaml | awk '/^---/{f=0} /^kind: Ingress$/{f=1} f' | grep -v '^ *#')"
+other_pol="$(helm template x "${data}" "${in_args[@]}" -f "${other_ctl}" -s templates/networkpolicy.yaml | awk '/^---/{f=0} /^  name: robotelos-intake-ingress$/{f=1} f' | grep -v '^ *#')"
+has "${other_ing}" 'ingressClassName: other-class' || fail "another controller's class is not the intake's: '${other_ing}'"
+has "${other_ing}" '^  annotations:' && fail "the Traefik annotations stay on the intake's Ingress after another controller nulls them: '${other_ing}'"
+has "${other_pol}" '^        - namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: other-ingress\}\}$' || fail "another controller's namespace is not admitted: '${other_pol}'"
+has "${other_pol}" '^          podSelector: \{matchLabels: \{"example\.test/controller":"other"\}\}$' || fail "another controller's labels are not exactly its own: '${other_pol}'"
+for part in "${other_ing}" "${other_pol}"; do
+  grep -qi 'traefik' <<<"${part}" && fail "another controller's intake still says traefik: '${part}'"
+done
 # With its own JWKS URL the intake needs no control plane namespace.
 jwks_own="$(helm template x "${data}" "${in_args[@]}" --set intake.controlPlaneNamespace= --set intake.jwksURL=https://cp.example.test/.well-known/jwks.json -s templates/intake.yaml)" \
   || fail "the intake with its own jwksURL is refused without a control plane namespace"
