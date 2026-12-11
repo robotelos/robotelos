@@ -188,7 +188,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			}
 			receipt, err := engine.AnswerObligation(ctx, a.DB, engine.ObligationAnswerRequest{
 				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
-				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Changes: raw, Now: a.Now,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Changes: raw, Words: firstText(last), Now: a.Now,
 			})
 			changes = nil // they travel with the first answer and are made once
 			switch {
@@ -216,7 +216,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		if len(answer) > 0 {
 			kept, all, err = engine.KeepPartial(ctx, a.DB, engine.PartialAnswerRequest{
 				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
-				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Now: a.Now,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Words: firstText(last), Now: a.Now,
 			})
 			if err != nil && notTaken(err) {
 				// The question moved on or is not the person's: what is still asked is what the question asks now, if anything.

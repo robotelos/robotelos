@@ -1,6 +1,6 @@
 # Design: no booking at a time nobody said
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. **The record of the booking itself (card `task_748f7f61`) was not available: the id is in no file of this checkout, and the dev database was not read.** The cause below is established as a path the code leaves open, not as the path this run took.
+> Status: DRAFT for agreement; the answer side (section 4, "Answers"; issue 42) IMPLEMENTED 2026-12-11 | 2026-12-03 | The planner side is issue 36 (closed). The rest of this status line is the state of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. **The record of the booking itself (card `task_748f7f61`) was not available: the id is in no file of this checkout, and the dev database was not read.** The cause below is established as a path the code leaves open, not as the path this run took.
 
 ## 1. Why
 
@@ -36,7 +36,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 - `taskplanner/grounding.go`: `timeFields(def)` (format `local-time`, and the time half of `local-date-time`); in `ClassifySlotsFor`, a filled time field with a source other than `default` that fails `timeShown(value, request, dayQuote)` becomes `SlotLowConfidence`. `dayFields` gains `local-date-time` for the quote rule. No change to the answer format and none to the prompt.
 - The existing path does the rest: `planAsks` turns the slot into a `CONFIRM` ask with the value (`slots.go:146-147`, `taskplanner/next.go:228-231`), the engine opens the question, the narrator asks.
 - Revisions use the same check with the request of the revision (`next.go:174`).
-- Answers: `ObligationAnswerRequest` and `PartialAnswerRequest` get `Words`, the text of the message (the engine already takes the person's words for a replan, `goalagent/agent.go:312-314`). `composeDates` returns doubt for a time not shown in `Words` (`dateanswer.go:37-69`); `applyAnswerCommand` already marks the step for confirmation on doubt (`engine/answers.go:432-436`). A kept time stores whether it was shown, so the doubt survives until the question completes. A command recorded without `Words` (older gateway) is judged as today.
+- Answers (IMPLEMENTED, issue 42): `ObligationAnswerRequest` and `PartialAnswerRequest` have `Words`, the text of the message; `goalagent` fills them from the message (`firstText`), and the ANSWER command stores them (`words`, absent when empty). The command id does not change. `composeDates` returns doubt for a time that `taskplanner.TimeShown` does not find in `Words` (`Obligation.timeInDoubt` in `engine/dateanswer.go`); `applyAnswerCommand` marks the step for confirmation on doubt (`if doubt && !step.Approval`), so the step waits for a yes that names the composed value. The rule runs for every format that holds a time: a `local-time` string, a `local-date-time` string or day-and-time object, and a `date-time` string. A zoned `date-time` is never a clock value for `TimeShown` and is always asked back. The time of the guess on offer (a `CONFIRM` ask's `Assumed`) needs no words, since a yes turns into the guess; only its time part is compared, seconds dropped, so "yes, but Saturday" keeps the guessed time on another day. A kept value stores `unshown: true` when its time was not shown (`keptValue.Unshown`, omitted when false); when the question completes, a kept time is judged by that flag, never by the words of the completing message. A command recorded without `Words` (older gateway), and a value kept before the flag existed, are judged as before: no time doubt.
 - Telemetry: `robotelos.planner.time_equals_clock` through the existing instruments.
 - First step of the build, before any code: read the planning Operation of the card's run and note the label and quote of `time`. If the time was not the model's, this design is wrong and is revised.
 
@@ -46,6 +46,8 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 - A wrong day with a real quote: unchanged, see `DESIGN-TYPED-DATE-ANSWERS.md`.
 - Free text and names. Only numbers, days and now times are held to the request.
 - Hiding the minute of the clock from the planner. It is needed for "in two hours", and a prompt change needs its own measurement.
+- A time in a change given beside an answer (`Changes`, "step.field", `changeTexts` in `goalagent/obligations.go`) and a value changed through `ChangeableValues`: only its day is judged (`changedDaysInDoubt`); its time is not held to the words. Not part of issue 42.
+- Whether the "shown" flag of a kept time survives a correction of the kept value: issue 44.
 
 ## 6. Parity (CLI, MCP, UI)
 
@@ -72,6 +74,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 ## 9. Risks
 
 - More questions: every worded time is confirmed. Measured as above.
+- Measured on the answer side (issue 42): of the existing scenarios, one needed an extra yes. It said its time in German ("morgen um 9 Uhr"), which the English-only marker rule does not read; its input is now English. German times are asked back, as on the planner side.
 - A request full of other numbers can show the hour by accident ("for 7 people" and a made-up 19:00). The check lowers the rate and does not reach zero; the counter and the live run show what is left.
 - An older gateway sends no `Words`: answers are judged as today until both sides are deployed.
 

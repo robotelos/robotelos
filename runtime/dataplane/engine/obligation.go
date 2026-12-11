@@ -112,6 +112,9 @@ type ObligationAnswer struct {
 	Version      int
 	Responder    string
 	Values       map[string]json.RawMessage
+	// Words are the words of the message that gave the values, against which a time of day is judged (timeInDoubt). Empty judges no time:
+	// a command recorded before the words were kept, or a value that is not from a message.
+	Words string
 }
 
 // Accept says whether the answer may advance the work: it is for this obligation in its current version, the obligation is
