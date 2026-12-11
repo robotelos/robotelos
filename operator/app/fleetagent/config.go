@@ -10,6 +10,7 @@ import (
 	neturl "net/url"
 	"strings"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 )
@@ -101,6 +102,11 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 		if !strings.HasPrefix(cfg.dataDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.dataDatabaseURL, "postgresql://") {
 			return config{}, errors.New("ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE must hold a postgres:// URL")
 		}
+		bounded, err := pgdsn.DSNFromEnv(getenv, cfg.dataDatabaseURL)
+		if err != nil {
+			return config{}, err
+		}
+		cfg.dataDatabaseURL = bounded
 	}
 	if revokerFile := value("ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE"); revokerFile != "" {
 		raw, err := readFile(revokerFile)

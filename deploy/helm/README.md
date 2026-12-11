@@ -299,28 +299,64 @@ What the chart renders:
   revoker's passwords are still passed with `-v` too. The
   intake's pod gets only the key `intake-url` of `releaseStore.databaseSecret`, never the owner's URL. The intake checks the login
   at start and refuses a superuser, a login that bypasses row level security, or one with more than its rights.
-- An Ingress (`intake.ingress`: class `nginx`, host `intake.robotelos.localhost`, TLS from the Secret `robotelos-intake-tls`) on
-  the path `/v1/intake` (`Exact`).
+- An Ingress (`intake.ingress`: class `traefik`, host `intake.robotelos.localhost`, TLS from the Secret `robotelos-intake-tls`)
+  on the path `/v1/intake` (`Exact`), with the annotations `traefik.ingress.kubernetes.io/router.entrypoints: websecure` and
+  `traefik.ingress.kubernetes.io/router.tls: "true"`, so it binds only Traefik's `websecure` entry point.
 - Network rules: the namespace-wide rule `robotelos-data-ingress` no longer selects the intake's pod, and `robotelos-intake-ingress`
-  admits the intake port from the ingress controller's pods alone (`intake.ingress.controller`: namespace `ingress-nginx`, labels
-  `app.kubernetes.io/name: ingress-nginx` and `app.kubernetes.io/component: controller`, the controller pods' labels in
-  ingress-nginx's kind manifest; the chart ships no controller). An empty label map is refused: it would admit every pod of
-  that namespace. Your `podLabels` **merge** with these defaults (helm merges maps): `podLabels: {app.kubernetes.io/name:
-  traefik}` keeps `app.kubernetes.io/component: controller`, so the rule admits only pods with both labels: none of a
-  controller whose pods lack that label, and the intake gets no traffic. To
-  replace the labels, set each default key you do not want to `null`, for example
-  `podLabels: {app.kubernetes.io/name: traefik, app.kubernetes.io/component: null}`.
+  admits the intake port from the ingress controller's pods alone (`intake.ingress.controller`: namespace `traefik`, label
+  `app.kubernetes.io/name: traefik`; Traefik's pods carry no component label; the chart ships no controller). An empty label
+  map is refused: it would admit every pod of that namespace.
+- Another controller: helm **merges** maps, so your `annotations` and `podLabels` keep the Traefik keys unless you set each of
+  them to `null`. Without that, the Ingress keeps the Traefik annotations and the rule demands `app.kubernetes.io/name: traefik`
+  as well as your label, so it admits no pod of your controller and the intake gets no traffic. For example:
+  `annotations: {traefik.ingress.kubernetes.io/router.entrypoints: null, traefik.ingress.kubernetes.io/router.tls: null}` and
+  `podLabels: {app.kubernetes.io/name: null, example.test/controller: other}`, with your own `className` and
+  `controller.namespace`.
 
 The chart renders no Secret. Create first, in the data namespace: the keys `intake-password` and `intake-url` (the login
 `robotelos_fleet_intake` on `robotelos_data`) in `robotelos-release-db`; the Secret `robotelos-intake-key` with the key
 `master-key` (a base64 32-byte key, mounted as a file); and the TLS Secret `robotelos-intake-tls`. `scripts/k8s-install.sh`
-does none of this yet, and the kind clusters it creates have no ingress controller. The defaults (class `nginx`, namespace
-`ingress-nginx`, the controller labels above) are for a local kind cluster with ingress-nginx installed from its kind
-manifest, and for no other controller. The upstream repository `kubernetes/ingress-nginx` is archived (GitHub shows it
-archived; its last push was 2026-03-23). That setup has **not been run**: the intake is checked by
-`scripts/helm-check.sh` (`helm template`, `helm lint`, kubeconform) only, and its login once against a local PostgreSQL
-container. The intake is for development only, so another development cluster overrides class, host, TLS Secret and
-controller namespace and labels.
+does none of this yet, and the kind clusters it creates have no ingress controller. The intake is for development only, so
+another development cluster overrides class, annotations, host, TLS Secret and controller namespace and labels.
+
+#### The intake behind Traefik on kind
+
+The defaults (class `traefik`, the two annotations, namespace `traefik`, the label above) are for Traefik on a local kind
+cluster, installed like this (Traefik chart 43.2.0, Traefik v3.8.1):
+
+```sh
+helm repo add traefik https://traefik.github.io/charts
+helm install traefik traefik/traefik --version 43.2.0 -n traefik --create-namespace --set providers.kubernetesCRD.enabled=false --set 'providers.kubernetesIngress.namespaces={robotelos-data}' --set rbac.namespaced=false --set service.spec.type=ClusterIP --set ingressClass.name=traefik --set ingressClass.isDefaultClass=false
+```
+
+ingress-nginx, the earlier default, is archived upstream. On kind the intake is reached through
+`kubectl port-forward svc/traefik` in the namespace `traefik`: the kind clusters map no ports 80 or 443, and kind cannot add
+ports to a running cluster.
+
+**The RBAC pitfall.** With `rbac.namespaced=true`, Traefik ignores every Ingress that sets `spec.ingressClassName`; the Traefik
+chart's own `values.yaml` says so in its note on `rbac.namespaced` (chart 43.2.0: "Traefik cannot read `IngressClass`, so
+Ingresses with `spec.ingressClassName` are ignored"). This chart requires `ingressClassName`, so the install uses
+`rbac.namespaced=false`, a ClusterRole, and that ClusterRole lets Traefik read every Secret in the cluster. Narrow it by hand
+after the install: remove the `secrets` rule from the ClusterRole `traefik-traefik` and add a Role and RoleBinding in
+`robotelos-data` that let the ServiceAccount `traefik` in the namespace `traefik` get, list and watch Secrets there alone
+(both names as `helm template` renders chart 43.2.0 with the install above). The narrowing relies on
+`providers.kubernetesIngress.namespaces={robotelos-data}` in the install, which limits Traefik's Ingress provider to
+`robotelos-data`; no check exercises the narrowing. This is outside Helm: an upgrade of Traefik resets the
+ClusterRole, so narrow it again after each one. Even narrowed, Traefik still reads every Secret in `robotelos-data`, including
+the intake's master key (`robotelos-intake-key`) and the owner keys of the release database (`robotelos-release-db`).
+
+The upstream alternative, `rbac.namespaced=true` with `rbac.secretResourceNames` (Traefik reads only the named Secrets) and
+the annotation `kubernetes.io/ingress.class: traefik` instead of a class, is blocked by the required `ingressClassName`. It is
+an unproven follow-up and not built.
+
+Evidence: this setup ran once, on 2026-12-11, on a local kind cluster (issue robotelos/robotelos#181, comments of
+that day): the intake took a value with a grant, refused a replay, a tampered grant, no grant and an old grant, answered 503 with
+unreachable keys, and the network rule admitted a pod labelled `app.kubernetes.io/name=traefik` in `traefik` and no other test
+pod. No reviewer has accepted that run or its script, which is not in this repository. Not shown by it: whether Traefik logs
+the `Authorization` header with access logs on (they were off), a run on Linux, the rule for port 8090 (below), and the login
+of `robotelos_fleet_intake` over pgx beyond the intake's own use. Besides that
+run, the chart is checked by `scripts/helm-check.sh` (`helm template`, `helm lint`, kubeconform), and the intake's login once
+against a local PostgreSQL container.
 
 Settings: `intake.fleetID` is the fleet's database id (a lower-case UUID), not the label `fleet`; there is no default.
 `intake.fleetClass` is `nonprod` (dev and stg) or `prod`. `intake.issuer` is `robotelos-control`, what the control plane chart
@@ -329,13 +365,14 @@ signs with. The JWKS URL (`intake.jwksURL`) defaults to the control plane Servic
 the control plane's cluster: the prod kind cluster has no control plane Service, and a fleet elsewhere sets a URL it can reach.
 The control plane chart admits that port from the intake's pod label when `intakeNamespace` is set (empty: no rule).
 
-Limits (not verified on a cluster; issue robotelos/robotelos#181):
+Limits (issue robotelos/robotelos#181; one run on kind, not accepted by a reviewer):
 
 - **TLS ends at the ingress controller.** The hop from the controller to the intake's pod is cleartext inside the cluster; TLS
-  to the pod is a later step. A plain HTTP request to the Ingress is redirected (ingress-nginx does so by default when `tls`
-  is set), but the grant in it has then already travelled in clear.
-- Whether the ingress controller logs the `Authorization` header (the grant) is **not verified**. A grant is single use and
-  lives at most 10 minutes.
+  to the pod is a later step. With the default annotations the Ingress binds only Traefik's `websecure` entry point, and in
+  the run Traefik's `web` port answered 404 for the intake. A grant sent in plain HTTP has then already travelled in clear: a
+  404 does not undo that.
+- Whether the ingress controller logs the `Authorization` header (the grant) is **not verified**: access logs were off in the
+  run. A grant is single use and lives at most 10 minutes.
 - **"Only the intake's label" on port 8090 is not provable on kind as installed:** `webAPI.nodePortEnabled` defaults to true
   and opens 8090 to everyone, and `scripts/k8s-install.sh` does not turn it off.
 - The network rules take effect only where the cluster's network plugin enforces NetworkPolicy. The intake's pod has no egress

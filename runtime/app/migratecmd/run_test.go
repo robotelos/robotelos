@@ -143,3 +143,17 @@ func TestNewNeedsAChainOrADirectoryAndAValidName(t *testing.T) {
 		t.Fatal("a chain name with the variable was accepted")
 	}
 }
+
+func TestAnInvalidLockTimeoutFailsBeforeTheDatabaseIsTouched(t *testing.T) {
+	// No database URL is set: an error about the bound, not about the URL, proves nothing else ran first.
+	for _, args := range [][]string{
+		{"up", "--lock-timeout", "0"},
+		{"up", "--dry-run", "--lock-timeout", "0s"},
+		{"repair", "--status", "applied", "--yes", "--lock-timeout", "-1s", "20261118090000"},
+	} {
+		_, err := runErr(t, nil, args...)
+		if err == nil || !strings.Contains(err.Error(), "lock timeout") || strings.Contains(err.Error(), "ROBOTELOS_DATABASE_URL") {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+	}
+}

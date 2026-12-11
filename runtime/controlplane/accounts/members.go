@@ -40,7 +40,7 @@ type AccountMembers struct {
 // MembersByAccountID loads members and, when authorized, pending invitations
 // for a team account using its stable ID and transaction-local RLS context.
 func (s *Service) MembersByAccountID(ctx context.Context, userID, accountID string) (AccountMembers, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return AccountMembers{}, fmt.Errorf("begin account members query: %w", err)
 	}
@@ -129,7 +129,7 @@ func (s *Service) MembersByAccountID(ctx context.Context, userID, accountID stri
 // RevokeInvitation revokes one pending invitation if the caller has the
 // existing invites.manage role permission for its account.
 func (s *Service) RevokeInvitation(ctx context.Context, userID, accountID, invitationID string) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin invitation revocation: %w", err)
 	}

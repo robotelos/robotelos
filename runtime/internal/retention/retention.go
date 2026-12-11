@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Config tunes the purger. Zero values select the defaults.
@@ -262,15 +264,37 @@ func (p *Purger) purgeOne(ctx context.Context, id string) (bool, error) {
 func (p *Purger) sweep(ctx context.Context, what, query string, ttl time.Duration) (int64, error) {
 	var total int64
 	for range 20 {
-		res, err := p.db.ExecContext(ctx, query, ttl.Seconds(), p.cfg.BatchSize)
+		n, err := p.sweepBatch(ctx, query, ttl)
 		if err != nil {
 			return total, fmt.Errorf("retention: sweep %s: %w", what, err)
 		}
-		n, _ := res.RowsAffected()
 		total += n
 		if n < int64(p.cfg.BatchSize) {
 			break
 		}
 	}
 	return total, nil
+}
+
+// sweepBatch runs one batch in its own transaction with a bounded lock wait. A row another
+// session holds makes the batch fail with a classified lock timeout (pglock.ErrLockTimeout)
+// within the bound; the sweep does not wait for it and the next pass retries.
+func (p *Purger) sweepBatch(ctx context.Context, query string, ttl time.Duration) (int64, error) {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := pglock.SetLockTimeoutSQL(ctx, tx, p.cfg.LockTimeout); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, query, ttl.Seconds(), p.cfg.BatchSize)
+	if err != nil {
+		return 0, pglock.Classify(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }

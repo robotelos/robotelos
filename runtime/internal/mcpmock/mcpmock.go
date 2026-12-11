@@ -18,9 +18,15 @@
 // Advance), a second tool answers with the event's fixture instead of its base answer, while the first tool keeps
 // its answers. The event state lives in the instance, which serves one handler.
 //
-// The parts that belong to later slices of issue #296 (a fixture table and reader backed by the database, and the
-// shared dinner run on top of it) and others (the fake OAuth and OIDC providers) are added here when those slices
-// arrive.
+// The seams are pluggable: a Fixtures may also be an AnswerStore (it then keeps the lost answers per idempotency key
+// and decides whether a repeat is the same request), an EffectObserver (it sees every call before it is counted as
+// an effect, and its error fails the call) and a ToolValidator (it checks the declared tools). Without its own
+// AnswerStore a handler keeps the keys in memory. EventFixtures forwards all three to its base. Each store or
+// observer serves one account. A store backed by the database follows in a later slice of issue #296.
+//
+// The parts that belong to later slices of issue #296 (a fixture table, reader and answer store backed by the
+// database, and the shared dinner run on top of it) and others (the fake OAuth and OIDC providers) are added here
+// when those slices arrive.
 package mcpmock
 
 import (

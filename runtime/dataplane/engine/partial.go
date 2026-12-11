@@ -15,6 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // An answer that gives some of the values a question asks, and not all of them, is kept on the open question, and only the rest is
@@ -118,7 +119,7 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		return nil, nil, ErrNothingToAnswer
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
+		return nil, nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, pglock.Classify(err))
 	}
 	o.Resolved = status != waitOpen
 	if responders != "" {
@@ -302,7 +303,7 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string
 		return o, nil
 	}
 	if err != nil {
-		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, err)
+		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, pglock.Classify(err))
 	}
 	if err := writeKept(ctx, tx, o.ID, payload, left, leftParts); err != nil {
 		return o, err
