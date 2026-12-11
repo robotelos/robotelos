@@ -189,6 +189,10 @@ exceptions:
     to: internal/version
     reason: runtime/internal/evalkit/trials reports the build stamp
     since: "2026-12-04"
+  - from: voice
+    to: internal/version
+    reason: cmd/voice-gateway/main.go refuses arguments and answers --version and --help through version.ServerMain (issue 337)
+    since: "2026-12-11"
   # e2ecli imports catalog and catalog imports evals, so rt-cli and rt-evalkit depend on each other. There is no Go import
   # cycle. catalog stays in rt-cli for now; resolve this in a later step of the repository structure plan.
   - from: rt-evalkit
