@@ -235,7 +235,10 @@ func (r *bargeRig) speak(text string, pcm []int16) {
 	synctest.Wait()
 }
 
-func TestSessionWithoutBargeInSpeaksAsBefore(t *testing.T) {
+// Without barge-in the speech goes through the playout too (issue #381), so that what was played is counted. What matters is kept: one
+// synthesis at a time, nothing cancelled or dropped, every message completely and in order. The call now gets paced frames of 20 ms,
+// the last of a message padded with silence, instead of the chunks of the synthesis as they came.
+func TestSessionWithoutBargeInSpeaksEverythingInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newBargeRig(t, false)
 		r.say("one", "two", "three")
@@ -256,14 +259,15 @@ func TestSessionWithoutBargeInSpeaksAsBefore(t *testing.T) {
 		}
 		second.finish <- nil
 		r.speak("three", tagged(3, 900))
-		var sizes []int
+		sleep(time.Second)
 		for _, w := range r.call.written() {
-			sizes = append(sizes, len(w.pcm))
+			if len(w.pcm) != testFrame {
+				t.Fatalf("a write of %d samples, want frames of %d", len(w.pcm), testFrame)
+			}
 		}
-		if !slices.Equal(sizes, []int{700, 100, 900}) {
-			t.Errorf("writes of %v samples, want the chunks of the synthesis unchanged", sizes)
-		}
-		if !slices.Equal(r.call.samples(), slices.Concat(tagged(1, 700), tagged(2, 100), tagged(3, 900))) {
+		want := slices.Concat(tagged(1, 700), tagged(0, 2*testFrame-700), tagged(2, 100), tagged(0, testFrame-100), tagged(3, 900),
+			tagged(0, 2*testFrame-900))
+		if !slices.Equal(r.call.samples(), want) {
 			t.Error("the spoken audio is not every message completely and in order")
 		}
 		if n := r.call.interrupted(); n != 0 {
