@@ -63,6 +63,32 @@ To remove the containers, their data, the gateway process and the generated file
 pwsh scripts/judged-stack.ps1 -Stop
 ```
 
+### The goal agent with a local Ollama
+
+The stack serves the mock agent unless you ask for the goal agent:
+
+```powershell
+pwsh scripts/judged-stack.ps1 -Agent goal
+```
+
+This needs a running Ollama with two models: the interpreter (default `qwen3:8b`, `-Interpreter`) and the narrator (default `gemma4:12b`, `-Narrator`), at `-OllamaUrl` (default `http://127.0.0.1:11434`). A parameter you do not give takes `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_INTERPRETER` or `ROBOTELOS_MODELS_NARRATOR` from your environment when set. Before any container starts, the script asks Ollama for its model list. It stops if Ollama is not reachable, or names each missing model with the `ollama pull` command to run.
+
+The gateway then serves the goal agent under the id `concierge` instead of the mock, and uses only the local Ollama: model settings for another provider left in your shell are removed from the script's process.
+
+`--agent` cannot be combined with `--suite`, so the script prints a single run instead of the smoke suite:
+
+```powershell
+go run -buildvcs=true ./cmd/robotelos-load --judge --targets '<temp>/robotelos-judged/targets.yaml' --target judged-local --transport ws --agent concierge --scenario fanout --out stress-runs
+```
+
+`fanout` sends many messages, and each one may queue a goal turn on Ollama, so start with a short run (small `-events` and `-warmup`) before a full one.
+
+The baseline of this agent is its own file, beside the mock's. The models dashboard in Grafana only fills when the goal agent runs: the mock calls no model.
+
+{{% alert title="Not run for this page" color="warning" %}}
+The goal agent on the judged stack was not run with a real Ollama to write this section.
+{{% /alert %}}
+
 ## The target file
 
 A target file says where a server is and which variable or file holds its token. It holds no secret. Copy `stress/targets.example.yaml` to `~/.robotelos/stress-targets.yaml`, or name the file with `--targets` or `ROBOTELOS_STRESS_TARGETS`, and pick a target with `--target NAME`. The copy is not committed.

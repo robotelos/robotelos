@@ -24,10 +24,10 @@ go version
 git status --short
 ```
 
-`go.mod` names the version: `go 1.27.0` with `toolchain go1.27.4`. A newer `go` command downloads the toolchain it needs. Expected output:
+`go.mod` names the version: `go 1.27.0` with `toolchain go1.27.5`. A newer `go` command downloads the toolchain it needs. Expected output:
 
 ```text
-go version go1.27.4 linux/amd64
+go version go1.27.5 linux/amd64
 ```
 
 `git status --short` prints nothing.

@@ -11,7 +11,7 @@ The gateway is the conversation protocol on PostgreSQL. Several replicas share o
 ## Before you start
 
 - PostgreSQL 17 (the version the integration tests use).
-- Go 1.27.4.
+- Go 1.27.5.
 - The repository checked out.
 
 ## 1. Create the database and migrate it
