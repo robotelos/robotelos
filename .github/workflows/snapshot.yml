@@ -20,9 +20,10 @@
 # the rolling pre-release `snapshot`; the nightly schedule also creates one dated pre-release `<version with + as ->`.
 # A workflow_dispatch run publishes no archives (images and charts as above). The job verify-release downloads the
 # rolling assets without a token and checks their sha256 (scripts/snapshot-release-verify.sh). BUILT, NEVER RUN.
-# UNVERIFIED until the token test of the pull request for #311 has run (result is in the PR text): whether the workflow
-# token may create non-v tags and releases under the repository's rulesets. UNVERIFIED until the first run on main:
-# whether GitHub keeps the + of the version in the asset names; the signature identity of
+# VERIFIED on 2026-12-11 in the pull request for #311 (a throwaway workflow, run 48778042130, gh 2.106.0 on ubuntu-26.04):
+# the workflow token with contents: write creates and deletes a non-v pre-release and its tag and creates the same tag
+# again; a + in an asset name is kept (the download answers 200 with + and with %2B); gh prints "release not found" and
+# "HTTP 404" for something absent. UNVERIFIED until the first run on main: the signature identity of
 # checksums.txt (snapshot.yml@refs/heads/main, which the installers do not accept); the delete-then-create window of
 # `snapshot` (a download gives 404 for a moment, and every push sends a release notification).
 # A run whose commit is no longer the head of main publishes nothing (scripts/snapshot-release.sh), as intended for the
@@ -197,7 +198,7 @@ jobs:
         with:
           name: snapshot-checksums-bundle
           path: dist
-      # UNVERIFIED: whether the workflow token may create the non-v tags and the releases under the rulesets.
+      # Verified in the pull request for #311 (run 48778042130): the workflow token may create and delete non-v tags and pre-releases.
       - name: Publish the pre-releases
         id: prerelease
         env:

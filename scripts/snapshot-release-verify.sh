@@ -14,9 +14,10 @@
 # the release is the one of this snapshot. Needs curl and sha256sum or shasum. Tested by
 # scripts/snapshot-release-verify_test.sh (make release-scripts-test).
 #
-# UNVERIFIED until the first run on main: whether GitHub keeps the + of the snapshot version in the asset names (the
-# archive names contain it, for example robotelos_0.1.1-dev.12+abc1234_linux_amd64.tar.gz). The URL writes + as %2B. If
-# GitHub renames the assets, the downloads fail here, and that is the signal.
+# Verified on 2026-12-11 (a throwaway workflow in the pull request for #311, run 48778042130): GitHub keeps the + of the
+# snapshot version in the asset names (for example robotelos_0.1.1-dev.12+abc1234_linux_amd64.tar.gz); the download answers
+# 200 with + and with %2B in the URL. The URL here writes + as %2B. If GitHub ever renames the assets, the downloads fail
+# here, and that is the signal.
 set -euo pipefail
 
 die() {
