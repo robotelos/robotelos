@@ -1172,6 +1172,12 @@ func (r *rw) Event(eventID string) (store.StoredEvent, bool) {
 // filters by event_type and the relation is matched in Go. No index covers event_type for
 // timeline events, so it scans the conversation timeline: the cost grows with the conversation.
 func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
+	return store.LatestPerSender(r.HeardMarkersOf(messageEventID))
+}
+
+// HeardMarkersOf implements store.Reader: the query of HeardMarkers, with the same scope
+// (conversation, retention class, partition month), and every marker kept.
+func (r *rw) HeardMarkersOf(messageEventID string) []store.StoredEvent {
 	rows := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
 		WHERE conversation_id = $1 AND event_type = $2 AND retention_class = $3 AND partition_month = $4::date
 		ORDER BY seq`, r.conv, protocol.TypeHeard, r.place.class, r.place.month)
@@ -1181,7 +1187,7 @@ func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
 			all = append(all, st)
 		}
 	}
-	return store.LatestPerSender(all)
+	return all
 }
 
 func (r *rw) Range(after uint64, limit int) []store.StoredEvent {

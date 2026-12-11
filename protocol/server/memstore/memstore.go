@@ -354,13 +354,17 @@ func (r reader) Event(id string) (store.StoredEvent, bool) {
 }
 
 func (r reader) HeardMarkers(messageID string) []store.StoredEvent {
+	return store.LatestPerSender(r.HeardMarkersOf(messageID))
+}
+
+func (r reader) HeardMarkersOf(messageID string) []store.StoredEvent {
 	var all []store.StoredEvent
 	for _, st := range r.c.events {
 		if store.IsHeardMarkerOf(st.Event, messageID) {
 			all = append(all, st)
 		}
 	}
-	return store.LatestPerSender(all)
+	return all
 }
 
 func (r reader) Range(after uint64, limit int) []store.StoredEvent {

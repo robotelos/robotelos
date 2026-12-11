@@ -102,6 +102,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"timeline tail and the older marker", testTimelineTail},
 		{"an event is found by id in its own conversation only", testEventLookup},
 		{"heard markers: the latest per sender, in sequence order", testHeardMarkers},
+		{"heard markers of a message: every marker of every sender, in sequence order", testHeardMarkersOf},
 		{"pending approvals are transactional", testPending},
 		{"a queued turn is claimed once and completed by its owner", testTurnLifecycle},
 		{"a turn queued by a rolled-back transaction does not exist", testTurnQueuedInRollback},
@@ -632,6 +633,65 @@ func testHeardMarkers(t *testing.T, s store.Store) {
 		}
 		return nil
 	})
+}
+
+// HeardMarkersOf keeps every marker, so a later marker with played_ms 0 does not hide an earlier
+// one of the same sender with played_ms above 0 (ADR 0038 M4, M8).
+func testHeardMarkersOf(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_ho")
+	a, b := message("conv_ho", "par_agent", "first"), message("conv_ho", "par_agent", "second")
+	played, silent := heard("conv_ho", "par_owner", a.EventID, 400), heard("conv_ho", "par_owner", a.EventID, 0)
+	other := heard("conv_ho", "par_other", a.EventID, 200)
+	mb := heard("conv_ho", "par_owner", b.EventID, 50)
+	wrongRel := heard("conv_ho", "par_owner", a.EventID, 999)
+	wrongRel.Relations[0].RelType = protocol.RelReply
+	err := s.Update(ctx(t), "conv_ho", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{a, b, played, mb, other, wrongRel, silent})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A marker of another conversation that names the same event id is not counted.
+	Seed(t, s, "conv_ho2")
+	err = s.Update(ctx(t), "conv_ho2", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{heard("conv_ho2", "par_owner", a.EventID, 1)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.View(ctx(t), "conv_ho", func(r store.Reader) error {
+		got := r.HeardMarkersOf(a.EventID)
+		want := []string{played.EventID, other.EventID, silent.EventID}
+		if len(got) != len(want) {
+			t.Fatalf("markers of a: %+v, want %v", got, want)
+		}
+		for i, st := range got {
+			if st.Event.EventID != want[i] || (i > 0 && got[i-1].Seq >= st.Seq) {
+				t.Fatalf("markers of a, at %d: %+v, want %v in sequence order", i, got, want)
+			}
+		}
+		var hc protocol.HeardContent
+		if err := json.Unmarshal(got[0].Event.Content, &hc); err != nil || hc.PlayedMs != 400 {
+			t.Errorf("the first marker lost its content: %+v (%v)", hc, err)
+		}
+		if got := r.HeardMarkersOf(b.EventID); len(got) != 1 || got[0].Event.EventID != mb.EventID {
+			t.Errorf("markers of b: %+v", got)
+		}
+		if got := r.HeardMarkersOf("evt_nope"); len(got) != 0 {
+			t.Errorf("markers of an unknown message: %+v", got)
+		}
+		// HeardMarkers keeps its reduction: the latest of every sender.
+		if got := r.HeardMarkers(a.EventID); len(got) != 2 || got[0].Event.EventID != other.EventID || got[1].Event.EventID != silent.EventID {
+			t.Errorf("HeardMarkers changed: %+v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testPending(t *testing.T, s store.Store) {

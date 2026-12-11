@@ -148,15 +148,16 @@ func TestFaultScenarios(t *testing.T) {
 	faulttest.Run(t, func() store.Store { return newSchemaStore(t, base) })
 }
 
-// A database error inside Event or HeardMarkers fails the transaction. It is never read as "not
+// A database error inside Event, HeardMarkers or HeardMarkersOf fails the transaction. It is never read as "not
 // found", because a server that took it for that would refuse a valid marker as an unknown target
 // and, worse, a caller that treats "no marker" as permission would be wrong.
 func TestReaderErrorsFailTheTransactionInsteadOfReadingAsNotFound(t *testing.T) {
 	st := newSchema(t, baseURL(t)).newStore(t)
 	storetest.Seed(t, st, "conv_err")
 	for name, read := range map[string]func(store.Reader){
-		"Event":        func(r store.Reader) { _, _ = r.Event("evt_any") },
-		"HeardMarkers": func(r store.Reader) { _ = r.HeardMarkers("evt_any") },
+		"Event":          func(r store.Reader) { _, _ = r.Event("evt_any") },
+		"HeardMarkers":   func(r store.Reader) { _ = r.HeardMarkers("evt_any") },
+		"HeardMarkersOf": func(r store.Reader) { _ = r.HeardMarkersOf("evt_any") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(store.WithAccount(context.Background(), storetest.Account))
