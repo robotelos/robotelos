@@ -29,8 +29,20 @@ data:
   {{- end }}
   {{- if .Values.intake.enabled }}
   # The login of the fleet's credential intake (templates/intake.yaml): it may only do what robotelos_secret_intake may
-  # (INSERT into fleet_secret_versions, SELECT on fleet_secret_revocations, bound by row level security).
+  # (INSERT into fleet_secret_versions, SELECT on fleet_secret_revocations, bound by row level security). Its password comes
+  # from psql's environment, not from an argument. Unset or empty (a secretKeyRef to an empty key sets it empty), the guard
+  # raises an error before CREATE ROLE and ALTER ROLE: ON_ERROR_STOP makes psql exit non-zero (\quit would exit 0).
   intake-login.sql: |
+    \getenv intake_password INTAKE_PASSWORD
+    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
+    \if :{?intake_password}
+    SELECT :'intake_password' = '' AS intake_password_empty \gset
+    \else
+    \set intake_password_empty true
+    \endif
+    \if :intake_password_empty
+    DO $$BEGIN RAISE EXCEPTION 'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'; END$$;
+    \endif
     SELECT 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake'
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_intake') \gexec
     ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'intake_password';
@@ -89,7 +101,8 @@ spec:
           {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql` $logins }}
           {{- end }}
           {{- if .Values.intake.enabled }}
-          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v intake_password="$INTAKE_PASSWORD" -f /sql/intake-login.sql` $logins }}
+          {{- /* The intake's password stays in the environment: intake-login.sql reads it with \getenv. */}}
+          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -f /sql/intake-login.sql` $logins }}
           {{- end }}
           command: [sh, -c, {{ $logins | squote }}]
           env:

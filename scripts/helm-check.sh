@@ -262,6 +262,10 @@ done
 has "${agent}" 'ROBOTELOS_FLEET_RELEASE_DIR' && fail "the fleet agent has both a release directory and a data database"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${agent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
+# The writer-login command, exactly: every development install runs it, so a change for an optional login must leave it alone.
+login_cmd() { grep -E '^          command: \[sh, -c, .*/sql/writer-login\.sql' <<<"$1" || true; }
+want_login="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql']"
+[ "$(login_cmd "${agent}")" = "${want_login}" ] || fail "the writer-login command changed: '$(login_cmd "${agent}")'"
 db="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/conversation-db.yaml)"
 has "${db}" 'secretKeyRef: \{name: my-owner-secret, key: owner-password\}' || fail "the development database ignores devDatabase.ownerSecret"
 for want in 'name: robotelos-conversation-db' \
@@ -289,6 +293,8 @@ for want in 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS I
   '\{key: revoker-url, path: revoker-url\}' 'key: revoker-password'; do
   has "${rv}" "${want}" || fail "with releaseStore.revoker the fleet agent has no revoker login: no ${want}"
 done
+want_login_rv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql']"
+[ "$(login_cmd "${rv}")" = "${want_login_rv}" ] || fail "the writer-login command with the revoker changed: '$(login_cmd "${rv}")'"
 has "${rv}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the revoker login is a superuser or bypasses row level security"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rv}" || fail "the revoker login does not render valid Kubernetes"
 if out="$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.revoker=true 2>&1)"; then fail "releaseStore.revoker renders without releaseStore.dev"; fi
@@ -325,23 +331,58 @@ for want in '^kind: Deployment$' '^  name: robotelos-intake$' 'name: ROBOTELOS_D
   'name: ROBOTELOS_INTAKE_ISSUER, value: "robotelos-control"' 'name: ROBOTELOS_INTAKE_ADDR, value: ":8789"' \
   'name: ROBOTELOS_INTAKE_KEY_FILE, value: /etc/robotelos/intake-key/master-key' \
   'valueFrom: \{secretKeyRef: \{name: robotelos-release-db, key: intake-url\}\}' \
-  'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\]' \
-  'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' 'runAsNonRoot: true' \
-  'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'drop: \[ALL\]' \
+  'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\], defaultMode: 0440\}$' \
+  'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' \
   '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: nginx' 'path: /v1/intake' 'pathType: Exact' \
   'secretName: robotelos-intake-tls' 'hosts: \["intake\.robotelos\.localhost"\]' 'host: "intake\.robotelos\.localhost"'; do
   has "${indeploy}" "${want}" || fail "the intake is incomplete: no ${want}"
 done
 has "${indeploy}" '^  tls:$' || fail "the intake's Ingress has no tls"
+# Hardening, per place: the pod runs as non-root under the runtime's seccomp profile, and each of its containers has a
+# read-only root file system, no privilege escalation and no capabilities.
+podsec="$(awk '/^      securityContext:$/{f=1;next} f && /^      [^ ]/{f=0} f' <<<"${indeploy}")"
+for want in '^        runAsNonRoot: true$' '^        runAsUser: 65532$' '^        fsGroup: 65532$' '^        seccompProfile: \{type: RuntimeDefault\}$'; do
+  has "${podsec}" "${want}" || fail "the intake's pod security context lacks ${want}: '${podsec}'"
+done
+container_of() { # name, rendered -> the container's lines
+  awk -v n="        - name: $1" '$0 == n {f=1; print; next} f && (/^        - name: / || /^      [^ ]/) {f=0} f' <<<"$2"
+}
+for c_name in wait-for-login intake; do
+  csec="$(container_of "${c_name}" "${indeploy}" | awk '/^          securityContext:$/{f=1;next} f && /^          [^ ]/{f=0} f')"
+  for want in '^            readOnlyRootFilesystem: true$' '^            allowPrivilegeEscalation: false$' '^            capabilities: \{drop: \[ALL\]\}$'; do
+    has "${csec}" "${want}" || fail "the intake's container ${c_name} lacks ${want}"
+  done
+  has "${csec}" 'runAsUser: 0$|privileged: true|runAsNonRoot: false' && fail "the intake's container ${c_name} runs as root or privileged"
+done
 for not in owner-url owner-password writer-url revoker-url 'postgres://' httpGet; do
   has "${indeploy}" "${not}" && fail "the intake's pod gets ${not}: only intake-url and a tcpSocket probe belong there"
 done
 for want in 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake' \
   'ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' 'GRANT robotelos_secret_intake TO robotelos_fleet_intake' \
-  'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql' 'key: intake-password'; do
+  '^    \\getenv intake_password INTAKE_PASSWORD$' "PASSWORD :'intake_password';" 'key: intake-password'; do
   has "${in}" "${want}" || fail "with intake.enabled the fleet agent makes no intake login: no ${want}"
 done
+# An unset or empty INTAKE_PASSWORD (a secretKeyRef to an empty key sets it empty) fails the init container before the role
+# is created or its password changed: psql's \quit would exit 0, so the guard raises an error that ON_ERROR_STOP turns into
+# a non-zero exit. The intake-login.sql lines up to CREATE ROLE, exactly.
+intake_sql_head="$(awk '/^  intake-login\.sql: \|$/{f=1;next} f && /^    SELECT .CREATE ROLE robotelos_fleet_intake /{exit} f' <<<"${in}")"
+want_intake_sql_head='    \getenv intake_password INTAKE_PASSWORD
+    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
+    \if :{?intake_password}
+    SELECT :'"'"'intake_password'"'"' = '"'"''"'"' AS intake_password_empty \gset
+    \else
+    \set intake_password_empty true
+    \endif
+    \if :intake_password_empty
+    DO $$BEGIN RAISE EXCEPTION '"'"'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'"'"'; END$$;
+    \endif'
+[ "${intake_sql_head}" = "${want_intake_sql_head}" ] || fail "intake-login.sql does not start with the empty-password guard before CREATE ROLE: '${intake_sql_head}'"
 inagent="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/fleet-agent.yaml)"
+# The intake's password reaches psql through its environment (\getenv in the SQL), never as an argument: a process's
+# arguments are readable by every user of its node, its environment by its own user only.
+want_login_in="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
+[ "$(login_cmd "${inagent}")" = "${want_login_in}" ] || fail "with intake.enabled the writer-login command is '$(login_cmd "${inagent}")'"
+has "${in}" 'INTAKE_PASSWORD"|intake_password=' && fail "with intake.enabled the intake's password is a psql argument"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${inagent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "with intake.enabled the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
 has "$(awk '/^        - name: agent$/{f=1} f' <<<"${inagent}")" 'intake' && fail "the fleet agent's own container gets a part of the intake"
@@ -349,7 +390,8 @@ inpol="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/net
 for want in '^  name: robotelos-data-ingress$' 'matchExpressions: \[\{key: app, operator: NotIn, values: \[robotelos-intake\]\}\]' \
   '^  name: robotelos-intake-ingress$' 'podSelector: \{matchLabels: \{app: robotelos-intake\}\}' \
   'namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: ingress-nginx\}\}' \
-  'podSelector: \{matchLabels: \{"app\.kubernetes\.io/name":"ingress-nginx"\}\}' '\{port: 8789, protocol: TCP\}'; do
+  'podSelector: \{matchLabels: \{"app\.kubernetes\.io/component":"controller","app\.kubernetes\.io/name":"ingress-nginx"\}\}' \
+  '\{port: 8789, protocol: TCP\}'; do
   has "${inpol}" "${want}" || fail "the intake's network rules are incomplete: no ${want}"
 done
 [ "$(grep -c '^kind: NetworkPolicy' <<<"${inpol}")" = 2 ] || fail "with intake.enabled the data chart does not render exactly two network policies"
@@ -359,9 +401,8 @@ has "${in}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "with intake.enabled a login
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${in}" || fail "the intake does not render valid Kubernetes"
 helm lint "${data}" "${in_args[@]}" >/dev/null || fail "robotelos-data does not lint with intake.enabled"
 inrv="$(helm template robotelos-data "${data}" "${in_args[@]}" --set releaseStore.revoker=true -s templates/fleet-agent.yaml)"
-for want in 'revoker_password="\$REVOKER_PASSWORD" -f /sql/revoker-login\.sql' 'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql'; do
-  has "${inrv}" "${want}" || fail "the intake and the revoker together: the writer-login container lacks ${want}"
-done
+want_login_inrv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
+[ "$(login_cmd "${inrv}")" = "${want_login_inrv}" ] || fail "the intake and the revoker together: the writer-login command is '$(login_cmd "${inrv}")'"
 intake_refuses() { # message, helm template arguments...
   local want="$1" out; shift
   if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the intake renders although: ${want}"; fi
@@ -373,6 +414,28 @@ intake_refuses 'intake.fleetID must be' "${rs_args[@]}" --set intake.enabled=tru
 intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=production
 intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=test
 intake_refuses 'intake.fleetClass must be prod or nonprod' "${in_args[@]}" --set intake.fleetClass=dev
+# An empty value fails the render, not the pod: an empty controller label map would admit every pod of the controller's
+# namespace, and helm's required lets an empty map through.
+# helm merges a user's {} into the defaults, so the map gets empty when each default key is set to null.
+no_labels="${pkgdir}/no-labels.yaml"
+printf '%s\n' 'intake: {ingress: {controller: {podLabels: {app.kubernetes.io/name: null, app.kubernetes.io/component: null}}}}' >"${no_labels}"
+intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" -f "${no_labels}"
+intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" --set intake.ingress.controller.podLabels=null
+intake_refuses 'intake.ingress.controller.namespace is required' "${in_args[@]}" --set intake.ingress.controller.namespace=
+intake_refuses 'intake.ingress.className is required' "${in_args[@]}" --set intake.ingress.className=
+intake_refuses 'intake.ingress.host is required' "${in_args[@]}" --set intake.ingress.host=
+intake_refuses 'intake.ingress.tlsSecret is required' "${in_args[@]}" --set intake.ingress.tlsSecret=
+intake_refuses 'intake.masterKeySecret is required' "${in_args[@]}" --set intake.masterKeySecret=
+intake_refuses 'intake.issuer is required' "${in_args[@]}" --set intake.issuer=
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=0
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=-1
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=65536
+intake_refuses 'intake.controlPlaneNamespace is required without intake.jwksURL' "${in_args[@]}" --set intake.controlPlaneNamespace=
+# With its own JWKS URL the intake needs no control plane namespace.
+jwks_own="$(helm template x "${data}" "${in_args[@]}" --set intake.controlPlaneNamespace= --set intake.jwksURL=https://cp.example.test/.well-known/jwks.json -s templates/intake.yaml)" \
+  || fail "the intake with its own jwksURL is refused without a control plane namespace"
+has "${jwks_own}" 'name: ROBOTELOS_INTAKE_JWKS_URL, value: "https://cp\.example\.test/\.well-known/jwks\.json"' || fail "the intake ignores intake.jwksURL"
 pass "with intake.enabled the intake runs development-only with its own login, an Ingress with TLS and a port the ingress controller alone reaches"
 # The control plane's web port for the intake's JWKS: only with intakeNamespace, and then for the intake's label alone.
 has "${c}" 'robotelos-intake' && fail "without intakeNamespace the control plane chart admits the intake"

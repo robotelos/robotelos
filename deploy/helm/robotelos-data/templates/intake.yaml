@@ -6,7 +6,12 @@
 {{- if not $i.fleetID }}{{ fail "intake.fleetID is required with intake.enabled: this fleet's id, the UUID the control plane knows it by" }}{{ end }}
 {{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString $i.fleetID)) }}{{ fail "intake.fleetID must be a lower-case UUID: the fleet's database id, not its label" }}{{ end }}
 {{- if not (has $i.fleetClass (list "prod" "nonprod")) }}{{ fail "intake.fleetClass must be prod or nonprod" }}{{ end }}
-{{- if ne (toString $i.environment) "development" }}{{ fail "intake.environment must be development: the intake's file key provider is for development only, a production key provider (KMS) comes first" }}{{ end }}
+{{- if ne (toString $i.environment) "development" }}{{ fail "intake.environment must be development: the intake's file key provider accepts development or test, the chart development alone; a production key provider (KMS) comes first" }}{{ end }}
+{{- /* An empty value fails here, at render, not later in the pod. */}}
+{{- if and (not $i.jwksURL) (not $i.controlPlaneNamespace) }}{{ fail "intake.controlPlaneNamespace is required without intake.jwksURL: the namespace of the control plane Service whose keys the intake fetches" }}{{ end }}
+{{- if not $i.issuer }}{{ fail "intake.issuer is required with intake.enabled: the issuer of the control plane's grants" }}{{ end }}
+{{- if not $i.masterKeySecret }}{{ fail "intake.masterKeySecret is required with intake.enabled: the Secret with the key master-key" }}{{ end }}
+{{- if or (not $i.port) (lt (int $i.port) 1) (gt (int $i.port) 65535) }}{{ fail "intake.port is required with intake.enabled: a TCP port from 1 to 65535" }}{{ end }}
 {{- $jwks := $i.jwksURL | default (printf "http://robotelos-controlplane.%s.svc:8090/.well-known/jwks.json" $i.controlPlaneNamespace) }}
 # The fleet's credential intake, for development only. It serves POST /v1/intake in plain HTTP on its port: TLS ends at the
 # ingress controller, and the hop from there to this pod is cleartext inside the cluster.
