@@ -11,7 +11,7 @@ The word "SDK" has several meanings in this repository; [`sdk-strategy.md`](sdk-
 
 ## 1. Modules
 
-The repository has one committed Go module at the root, pinned to Go 1.27.4.
+The repository has one committed Go module at the root, pinned to Go 1.27.5.
 The headless console and non-native voice packages participate in the normal Go gate.
 `console` enables the Wails GUI and `voice_native` enables LiveKit media commands.
 The Hugo build stages its pinned module files under `site/` while Hugo runs.
