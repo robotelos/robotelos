@@ -872,9 +872,10 @@ func TestASkillFromTheCommandLine(t *testing.T) {
 	if _, err := h.run(owner, "skill show "+acct+" "+personal.ID); err == nil || !strings.Contains(err.Error(), "NotFound") {
 		t.Fatalf("another member's show of a personal skill = %v, want NotFound", err)
 	}
-	// The owner's file of the same name is another skill: the personal one is not theirs to see.
-	if other := applySkillJSON(t, h, owner, acct, skillDoc("notes", "", "", "theirs", "")); other.ID == personal.ID || other.Scope != "team" {
-		t.Fatalf("other = %+v", other)
+	// A skill name is unique in the account (#227): the owner's team file of the same name is refused with the service's
+	// conflict text, though the personal skill is not theirs to see.
+	if out, err := h.runArgs(owner, "apply", "-f", writeRaw(t, "skill.yaml", skillDoc("notes", "", "", "theirs", "")), "--account", acct); err == nil || !strings.Contains(err.Error(), "a skill with this name already exists") {
+		t.Fatalf("a team skill of another member's personal name = %v\n%s", err, out)
 	}
 	copied, err := h.run(owner, "skill duplicate "+acct+" "+id)
 	if err != nil || !strings.Contains(copied, "refund-policy-2") {
