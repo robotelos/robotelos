@@ -25,6 +25,8 @@ const (
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
 	stopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// stopBookingChanged: the booking pinned when the person was asked can no longer be cancelled as asked (resolve.go, bindPinned).
+	stopBookingChanged = "BOOKING_CHANGED"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
 )
@@ -66,7 +68,7 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous {
+	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged {
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}

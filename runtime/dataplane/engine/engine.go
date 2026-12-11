@@ -531,10 +531,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	switch {
 	case len(d.Awaits) > 0:
-		if handled, done, err := e.checkBookingBeforeApproval(ctx, st, d.Awaits[0].NodeKey); handled {
-			return done, err
-		}
-		return true, e.openApproval(ctx, st, d.Awaits[0])
+		return e.askAbout(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
 		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
@@ -557,7 +554,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
 				return done, err
 			}
-			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def)
+			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def, in.StepKey)
 			if handled, done, rerr := e.bookingRefusal(ctx, st, key, err); handled {
 				return done, rerr
 			}
