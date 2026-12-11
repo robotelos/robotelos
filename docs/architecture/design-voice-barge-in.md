@@ -227,7 +227,8 @@ Committed messages are shared with text clients, so they are never shortened. A 
   transaction (spoken trigger, open, unexpired, raised by this agent, speaker is a responder, current version, at most two re-asks,
   question not heard before and older than the message, words present, nothing else in the turn) and writes the question and version + 1
   of the same obligation (same options, new `question_event_id`, new expiry, surface revision = version), or nothing. It counts
-  `robotelos.approvals.reasked` by outcome after the commit. An answer to the old version is `STALE`. `superseded` keeps its
+  `robotelos.approvals.reasked` by outcome after the commit. No shipped agent asks again yet (the mock agent and the goal agent do not
+  use `UnheardChoices`). An answer to the old version is `STALE`. `superseded` keeps its
   meaning of the proposal, section 14.
 - Order at the gateway: marker first, then the person's utterance, on one connection. If the marker send fails, the utterance is
   not forwarded as an answer and the agent asks again.
@@ -274,7 +275,7 @@ in the playout when the session ends gets its marker after the session's gorouti
 limit for all of them (the conversation is closed only after `Run` returns); a marker that times out is logged and is not a marker of a
 question heard in full. Messages that never reached the playout get none. The gateway's `Close` tells every session to end at once
 and waits within one stop timeout. An answer the gateway drops because its question's marker was not confirmed is still not asked again:
-the gateway still drops it at `voice/marks.go:354` (A7b, not built). The server side of the re-ask (A7a) is built.
+the gateway still drops it at `voice/marks.go:354` (A7b, not built). The server side of the re-ask (A7a) is built; no shipped agent uses it yet.
 
 ### 4.3 Model context
 
