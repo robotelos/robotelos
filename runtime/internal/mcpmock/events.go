@@ -108,7 +108,7 @@ func newEventState(ev Event) (*eventState, error) {
 	}
 	st := &eventState{Event: ev, anyInput: len(bytes.TrimSpace(ev.Input)) == 0}
 	if !st.anyInput {
-		canonical, err := canonicalJSON(ev.Input)
+		canonical, err := CanonicalInput(ev.Input)
 		if err != nil {
 			return nil, fmt.Errorf("mcpmock: event %q: input: %w", ev.Name, err)
 		}

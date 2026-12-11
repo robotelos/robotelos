@@ -190,8 +190,11 @@ const (
 // cancelled with the call. A Dropped error does not change what the owner returns: after an applied and counted
 // effect the answer is lost as the fixture says (a protocol error would claim that nothing happened), and an owner
 // that fails anyway carries the Dropped error in its protocol error. The store keeps the state of the key after a
-// failed Dropped. An error of Lookup or Claim fails the call with a protocol error and makes the caller no owner,
-// so the store must not leave a key half claimed when it reports one.
+// failed Dropped. An error of Lookup or Claim fails the call with a protocol error and makes the caller no owner.
+// The in-memory store never leaves a key half claimed when it reports one. A store backed by the database cannot
+// promise that: a Claim error after its statement was sent is ambiguous, and the key may have been claimed without an
+// owner that applies the call or calls Dropped. Such a store recovers the key by a lease, and the replay then answers
+// with the stored answer without an effect.
 type AnswerStore interface {
 	Lookup(ctx context.Context, c Call, canonicalInput string) (StoredAnswer, ClaimResult, error)
 	Claim(ctx context.Context, c Call, canonicalInput string, a StoredAnswer) (StoredAnswer, ClaimResult, error)

@@ -75,8 +75,17 @@ Housekeeping, so the names say what the tests are:
   The seams of the mock are pluggable: a fixture table may also keep the lost answers per idempotency key and decide
   whether a repeat is the same request (`AnswerStore`), see every call before it counts as an effect (`EffectObserver`,
   whose error fails the call without an effect) and check the declared tools (`ToolValidator`); `EventFixtures` forwards
-  them to its base, and a table without its own store keeps the keys in memory. The store backed by the database follows
-  in a later slice of #296. (Added 2026-12-11.)
+  them to its base, and a table without its own store keeps the keys in memory. (Added 2026-12-11.)
+  The store backed by the database (`runtime/internal/mcpmock/pgfixtures`) implements all of them for one account over the
+  control tables `mcp_mock_fixtures`, `mcp_mock_events` and `mcp_mock_lost_answers`, as a login that is a member of
+  `robotelos_mcpmock` (not a superuser, not `BYPASSRLS`) with `robotelos.account_id` set on every connection. The binary
+  `runtime/cmd/mcpmock` uses it when `MCP_MOCK_DATABASE_URL` and `MCP_MOCK_ACCOUNT` are both set (one alone is an error;
+  neither keeps the in-memory default tools) and reads the account's tools once at start, so a tool seeded later needs a
+  restart. Inputs are compared as jsonb there, so `1`, `1.0` and `1e0` are the same input (the in-memory table keeps
+  numbers as written). Event counts and lost answers persist across restarts. A replay waits until the owner released the
+  key or the claim is older than a lease (30 s by the database clock), which recovers a crashed owner or an ambiguous
+  claim without a second effect. Seeding is SQL only for now; there is no UI or CLI for these tables yet. The shared
+  dinner run is the remaining part of #296. (Added 2026-12-11.)
 - The word "e2e" is reserved for the suite in section 3. The Playwright tests of the console and the LiveKit call test keep
   their own place as UI and media tests and are not part of the pyramid's end-to-end layer.
 
