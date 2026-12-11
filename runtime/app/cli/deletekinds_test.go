@@ -149,8 +149,6 @@ func (e *cliEnv) runDelete(ctx context.Context, stdin io.Reader, args ...string)
 	return out.String(), errOut.String(), err
 }
 
-func terminal(e *cliEnv) { e.deps.stdinIsTerminal = func() bool { return true } }
-
 // ---- tests ---------------------------------------------------------------------------------------------------
 
 func TestDeleteWithYesDeletesEachKindAndPrintsOneLine(t *testing.T) {
@@ -183,64 +181,70 @@ func TestDeleteSendsTheStoredVersion(t *testing.T) {
 	}
 }
 
-func TestDeleteWithoutYesOnANonTerminalRefusesAndChangesNothing(t *testing.T) {
+// A piped answer is read like one typed on a terminal: `echo y | robotelos delete KIND NAME` deletes each kind.
+func TestDeleteReadsAPipedAnswerForEachKind(t *testing.T) {
 	e := newCLIEnv(t)
-	e.deps.stdinIsTerminal = func() bool { return false }
 	for _, f := range deleteFixtures(t, e) {
 		out, errOut, err := e.runDelete(t.Context(), strings.NewReader("y\n"), "delete", f.kind, f.name, "--account", "a1")
-		if err == nil || !strings.Contains(err.Error(), "--yes") {
-			t.Errorf("delete %s without --yes: err = %v, want a refusal that names --yes", f.kind, err)
+		if err != nil {
+			t.Fatalf("delete %s with a piped y: %v", f.kind, err)
 		}
-		if out != "" || strings.Contains(errOut, "[y/N]") {
-			t.Errorf("delete %s: stdout %q stderr %q, want no question and no result", f.kind, out, errOut)
+		if want := f.kind + "/" + f.name + " deleted\n"; out != want {
+			t.Errorf("delete %s: stdout %q, want %q", f.kind, out, want)
 		}
-		if f.count() != 1 {
-			t.Errorf("delete %s without --yes removed the resource", f.kind)
+		if want := "delete " + f.kind + "/" + f.name + "? This cannot be undone. [y/N] "; errOut != want {
+			t.Errorf("delete %s: stderr %q, want the question %q", f.kind, errOut, want)
+		}
+		if f.count() != 0 {
+			t.Errorf("delete %s with a piped y left the resource", f.kind)
 		}
 	}
 }
 
-func TestDeleteWithoutATerminalCheckRefuses(t *testing.T) {
-	e := newCLIEnv(t) // deps without stdinIsTerminal: no terminal
-	deleteFixtures(t, e)
-	if _, _, err := e.runDelete(t.Context(), strings.NewReader("y\n"), "delete", "prompt", "greeter", "--account", "a1"); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Errorf("err = %v, want a refusal that names --yes", err)
-	}
-}
-
-func TestDeleteAsksOnATerminalAndOnlyYesDeletes(t *testing.T) {
+func TestDeleteAsksAndOnlyYesDeletes(t *testing.T) {
+	const question = "delete prompt/greeter? This cannot be undone. [y/N] "
 	for _, c := range []struct {
-		answer  string
-		deleted bool
+		answer string
+		result string // "deleted", "declined" (an explicit no, exit 0) or "unanswered" (nothing read, an error)
 	}{
-		{"n\n", false},
-		{"\n", false},
-		{"", false},
-		{"no\n", false},
-		{"maybe\n", false},
-		{"yess\n", false},
-		{"y\n", true},
-		{"YES\n", true},
-		{" Yes \r\n", true},
-		{"Y", true},
+		{"n\n", "declined"},
+		{"no\n", "declined"},
+		{"maybe\n", "declined"},
+		{"yess\n", "declined"},
+		{"yep\n", "declined"},
+		{"\n", "unanswered"},
+		{"", "unanswered"},
+		{"  \r\n", "unanswered"},
+		{"y\n", "deleted"},
+		{"YES\n", "deleted"},
+		{" Yes \r\n", "deleted"},
+		{"Y", "deleted"},
 	} {
-		answer, deleted := c.answer, c.deleted
+		answer, result := c.answer, c.result
 		e := newCLIEnv(t)
-		terminal(e)
 		fixtures := deleteFixtures(t, e)
 		out, errOut, err := e.runDelete(t.Context(), strings.NewReader(answer), "delete", "prompt", "greeter", "--account", "a1")
-		if err != nil {
-			t.Fatalf("answer %q: %v", answer, err)
+		if errOut != question {
+			t.Errorf("answer %q: stderr %q, want the question %q", answer, errOut, question)
 		}
-		if want := "delete prompt/greeter? This cannot be undone. [y/N] "; errOut != want {
-			t.Errorf("answer %q: stderr %q, want the question %q", answer, errOut, want)
+		wantOut, left := "", 1
+		switch result {
+		case "deleted":
+			wantOut, left = "prompt/greeter deleted\n", 0
+		case "declined":
+			wantOut = "prompt/greeter not deleted\n"
 		}
-		want, left := "prompt/greeter not deleted\n", 1
-		if deleted {
-			want, left = "prompt/greeter deleted\n", 0
+		if out != wantOut || fixtures[0].count() != left {
+			t.Errorf("answer %q: stdout %q and %d stored, want %q and %d", answer, out, fixtures[0].count(), wantOut, left)
 		}
-		if out != want || fixtures[0].count() != left {
-			t.Errorf("answer %q: stdout %q and %d stored, want %q and %d", answer, out, fixtures[0].count(), want, left)
+		if result == "unanswered" {
+			for _, want := range []string{"nothing was deleted", "no answer", "--yes"} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("answer %q: err = %v, want one that says %q", answer, err, want)
+				}
+			}
+		} else if err != nil {
+			t.Errorf("answer %q: %v", answer, err)
 		}
 	}
 }
@@ -265,7 +269,6 @@ func (r *slowAnswer) Read(p []byte) (int, error) {
 // own, whose deadline lies later than the one of the lookup by about the time the answer took.
 func TestDeleteAnswerTimeIsNotPartOfTheCommandDeadline(t *testing.T) {
 	e := newCLIEnv(t)
-	terminal(e)
 	prompts := newStorePrompts(t, e)
 	prompts.seed("greeter", "team", "Hi")
 	const pause = 600 * time.Millisecond
@@ -285,7 +288,6 @@ func TestDeleteAnswerTimeIsNotPartOfTheCommandDeadline(t *testing.T) {
 
 func TestDeleteQuestionEndsWithTheCommandContext(t *testing.T) {
 	e := newCLIEnv(t)
-	terminal(e)
 	fixtures := deleteFixtures(t, e)
 	stdin, writer := io.Pipe() // a terminal on which nobody answers
 	t.Cleanup(func() { _ = writer.Close() })
@@ -436,7 +438,8 @@ func TestTheDeleteInvocationRefusesWithoutYes(t *testing.T) {
 	if !ok {
 		t.Fatal("delete is not a platform command")
 	}
-	if _, err := buildPlatformForTest(spec, rest); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Errorf("err = %v, want a refusal that names --yes", err)
+	_, err := buildPlatformForTest(spec, rest)
+	if err == nil || !strings.Contains(err.Error(), "--yes") || strings.Contains(err.Error(), "terminal") {
+		t.Errorf("err = %v, want a refusal that names --yes and does not talk of a terminal", err)
 	}
 }
