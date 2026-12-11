@@ -4,6 +4,7 @@
 package prompts
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -79,12 +80,26 @@ func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 	}
 }
 
+// A refused cancellation (design-cancel-with-approval.md, 3.8) has its own words, which come before "nothing was done", and the prompt
+// version moved with them.
+func TestTheNarratorPromptTellsARefusedCancellation(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"cancel_refused"`, "not carried out", "not released", "do not say that nothing was done", "the booking still exists"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 21 {
+		t.Errorf("the narrator prompt version is %q, want 21 or later", p.Version)
+	}
+}
+
 // A question that keeps values the person gave lists them under kept (issue 41): the narrator is told not to ask for them again, and
 // to say a kept day in the person's words and never in the form the contract keeps it.
 func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
 	p := Narrator()
-	if p.Version != "20" {
-		t.Errorf("narrator version %s, want 20", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 20 {
+		t.Errorf("the narrator prompt version is %q, want 20 or later", p.Version)
 	}
 	for _, words := range []string{`"kept"`, "do not ask for it again", "never as 2026-12-04"} {
 		if !strings.Contains(p.Text, words) {
