@@ -3,9 +3,12 @@
 
 // Package mcpmock is a small, real MCP server with deterministic tools. The end to end stack points MCP server
 // rows at it, and the tests of the client in package mcpclient call it, so what they exercise is the protocol and
-// not a double of it. It is the Go home of the mock server of the prototype (apps/mcp-mock-server); the parts that
-// belong to later slices (fixtures served from the database, the fake OAuth and OIDC providers) are added here
-// when those slices arrive.
+// not a double of it. It is the Go home of the mock server of the prototype (apps/mcp-mock-server). Next to its six
+// default tools it serves declared fixture tools (NewServerWith, HandlerWith, CountingHandlerWith) whose answers
+// come from a Fixtures table; MemoryFixtures keeps that table in memory. The parts that belong to later slices of
+// issue #296 (a lost answer under one idempotency key, an event that flips a second tool, a fixture reader backed by the
+// database) and others (the fake OAuth and OIDC providers) are added
+// here when those slices arrive.
 package mcpmock
 
 import (
@@ -89,9 +92,12 @@ func Handler() http.Handler {
 // CountingHandler is Handler with a count, per tool name, of the tools/call requests that reached the server.
 // The count function is safe for concurrent use.
 func CountingHandler() (http.Handler, func(tool string) int) {
+	return counting(NewServer())
+}
+
+func counting(server *mcp.Server) (http.Handler, func(tool string) int) {
 	var mu sync.Mutex
 	calls := map[string]int{}
-	server := NewServer()
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
