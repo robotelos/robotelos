@@ -99,12 +99,25 @@ func CountingHandlerWith(fixtures Fixtures, tools []string) (http.Handler, func(
 	return handler, counts.Calls, nil
 }
 
-// fixtureServer answers the fixture tools of one server. drops is nil when the server cannot lose an answer.
+// effectObserver is implemented by a Fixtures that wants to see every applied call (EventFixtures).
+type effectObserver interface {
+	observeEffect(c Call)
+}
+
+// toolValidator is implemented by a Fixtures that checks the declared tools of the server being built. It runs
+// after the tool names passed their own checks and may bind the Fixtures to that server.
+type toolValidator interface {
+	validateTools(tools []string) error
+}
+
+// fixtureServer answers the fixture tools of one server. drops is nil when the server cannot lose an answer;
+// observer is nil when the fixtures do not observe applied calls.
 type fixtureServer struct {
 	fixtures Fixtures
 	counts   *Counts
 	drops    *drops
 	lost     lostAnswers
+	observer effectObserver
 }
 
 func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drops) (*mcp.Server, error) {
@@ -124,7 +137,13 @@ func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drop
 		}
 		seen[name] = true
 	}
+	if v, ok := fixtures.(toolValidator); ok {
+		if err := v.validateTools(tools); err != nil {
+			return nil, fmt.Errorf("mcpmock: %w", err)
+		}
+	}
 	fs := &fixtureServer{fixtures: fixtures, counts: counts, drops: d}
+	fs.observer, _ = fixtures.(effectObserver)
 	server := NewServer()
 	for _, name := range tools {
 		server.AddTool(&mcp.Tool{Name: name, Description: "Answered from fixtures.", InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -151,7 +170,8 @@ func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 				return repeat(ctx, e, tool, canonical)
 			}
 		}
-		fixture, ok, err := s.fixtures.Match(ctx, Call{Tool: tool, Input: input, Key: key})
+		c := Call{Tool: tool, Input: input, Key: key}
+		fixture, ok, err := s.fixtures.Match(ctx, c)
 		switch {
 		case err != nil:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
@@ -160,17 +180,17 @@ func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 		}
 		switch fixture.Behavior {
 		case Result:
-			s.counts.addEffect(tool)
+			s.applied(c)
 			return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
 		case Refusal:
 			reason := fixture.Text
 			if reason == "" {
 				reason = RefusalText
 			}
-			s.counts.addEffect(tool)
+			s.applied(c)
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: reason}}}, nil
 		case LostAnswer:
-			return s.lostAnswer(ctx, req, tool, key, canonical, fixture)
+			return s.lostAnswer(ctx, req, c, canonical, fixture)
 		default:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown fixture behavior %q for tool %q", fixture.Behavior, tool)}
 		}
@@ -179,7 +199,8 @@ func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 
 // lostAnswer applies a LostAnswer fixture: the first call under a key stores the answer, counts the effect and
 // flags its answer for dropping; a concurrent call under the same key waits for that answer instead.
-func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest, tool, key, canonical string, fixture Fixture) (*mcp.CallToolResult, error) {
+func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest, c Call, canonical string, fixture Fixture) (*mcp.CallToolResult, error) {
+	tool, key := c.Tool, c.Key
 	var token string
 	if req.Extra != nil && req.Extra.Header != nil {
 		token = req.Extra.Header.Get(dropTokenHeader)
@@ -195,10 +216,18 @@ func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest
 		return repeat(ctx, e, tool, canonical)
 	}
 	e.text, e.isError = fixture.Text, fixture.IsError
-	s.counts.addEffect(tool)
+	s.applied(c)
 	close(e.done)
 	s.drops.flag(token)
 	return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
+}
+
+// applied counts an applied call in Counts.Effects and shows it to the observer of the fixtures, if any.
+func (s *fixtureServer) applied(c Call) {
+	s.counts.addEffect(c.Tool)
+	if s.observer != nil {
+		s.observer.observeEffect(c)
+	}
 }
 
 // canonicalOrRaw is the canonical form of an input, or its raw bytes when it is not valid JSON.
