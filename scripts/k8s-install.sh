@@ -21,13 +21,15 @@
 #   scripts/k8s-install.sh verify    check the installation (separation, fleets connected, network)
 #   scripts/k8s-install.sh grant     give both fleets to every account (development: accounts are created at sign-in)
 #   scripts/k8s-install.sh status    pods of both clusters
+#   scripts/k8s-install.sh revoke-check  revoke a secret version end to end and check it (see the function revoke_check)
 #   scripts/k8s-install.sh down      delete both clusters and the local credentials
 #
 # The images are the ones of the release, built locally: run `make release-snapshot` first (it builds the six images
 # ghcr.io/robotelos/<name>:<tag>-<arch> for the tag of `make release-env-print`, IMAGE_TAG_1; the tag follows the commit
 # and the dirty state of the tree). `up` tags each as ghcr.io/robotelos/<name>:<tag>, loads it into the clusters and installs
-# both charts with image.tag=<tag>, so the charts name exactly what a published installation names. Only the UI image is
-# built here, because the release publishes none (the chart's ui.enabled is set true for this installation).
+# both charts with image.tag=<tag>, so the charts name exactly what a published installation names. A seventh image,
+# ghcr.io/robotelos/robotelos-ui:<tag>, is built here, because the release publishes none (the chart's ui.enabled is set
+# true for this installation), and loaded into the nonprod cluster only.
 # ROBOTELOS_VERSION (for example 0.0.0-dev.61+ac78b8b): install the PUBLISHED charts and images of that version from
 # ghcr.io/robotelos instead (no build, no load; the kind nodes pull them). The release publishes no UI image yet, so that
 # installation has no UI. Needs only docker, kind, kubectl, helm, openssl and curl.
@@ -35,7 +37,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-state="${root}/.k8s-install"
+# ROBOTELOS_K8S_INSTALL_STATE: where the local credentials and CA files are kept (default .k8s-install; the tests set it).
+state="${ROBOTELOS_K8S_INSTALL_STATE:-${root}/.k8s-install}"
 nonprod=robotelos-install-nonprod
 prod=robotelos-install-prod
 ctx_nonprod="kind-${nonprod}"
@@ -223,6 +226,299 @@ probe_models() {
 engine_deployment() { kubectl --context "${ctx_nonprod}" -n "${data_ns}" get deploy robotelos-engine --ignore-not-found -o name; }
 
 psql_owner() { kubectl --context "${ctx_nonprod}" -n "${control_ns}" exec robotelos-postgres-0 -- psql -X -At -U robotelos robotelos "$@"; }
+
+# ---- revoke-check ---------------------------------------------------------------------------------------------------
+# Revokes one version of a secret end to end on the installed clusters (issue 335) and checks what that run can show:
+# the control plane records the revocation (secret_revocations, outbox_events secret.revoked, audit_events secret.revoke),
+# the fleet agent writes it into its data database (fleet_secret_revocations) as its revoker login and reports it, the
+# control plane marks it APPLIED (secret_version_states), and `get secret` shows REVOKED within the timeout. The model and
+# its version live in a TEAM account that alex creates for the run (a unique name; every run leaves one team account
+# behind). Negative (acceptance 4 of issue 335): sam asks to revoke the version three times and is refused each time with
+# the exact message of the server, and nothing is written: as a non-member of the team, from his own account (not
+# found), and as a member with the role reporter, which does not hold models.manage.
+# Not provable here: that a fleet refuses to resolve the value and that no value reaches a log, because no value ever
+# reaches the fleet (the intake is not installed on kind). The in-process test runtime/controlplane/internal/e2e
+# (secret_revocation_test.go, build tag integration) proves those.
+# How it signs in: the dev users alex@example.test (owner) and sam@example.test of the imported realm, by a password grant
+# of the client robotelos-cli, which allows none. The run allows it through Keycloak's admin API for as long as it takes
+# the two tokens, then turns it off again and checks it is off; an EXIT trap does the same on any failure and fails loudly
+# if Keycloak still allows it. Tokens stay in shell variables and reach curl, buf and the CLI only on stdin or in the
+# environment of the CLI process (the context names the variable with --token-env), never as an argument.
+# ROBOTELOS_REVOKE_ALEX_PASSWORD, ROBOTELOS_REVOKE_SAM_PASSWORD: the passwords (default: the realm file the chart imports).
+# ROBOTELOS_REVOKE_TIMEOUT: seconds until REVOKED (default 120). ROBOTELOS_REVOKE_POLL_INTERVAL: seconds between reads (2).
+# The tokens are taken once and never again (a new one would reopen password grants), so they must outlive the poll: the
+# realm file sets no accessTokenLifespan, so an access token lives Keycloak's default of 300 s, and the run fails before
+# the revoke when the time since the tokens were taken plus ROBOTELOS_REVOKE_TIMEOUT reaches that.
+# ROBOTELOS_REVOKE_FLEET: nonprod (environment dev, the default) or prod (environment prod, the prod cluster).
+# ROBOTELOS_CLI: the robotelos binary (default robotelos on PATH). Needs kubectl, curl, buf and the CLI; .k8s-install from up.
+realm_file="${root}/deploy/helm/robotelos-control/files/robotelos-realm.json"
+revoke_cli="${ROBOTELOS_CLI:-robotelos}"
+revoke_token_env=ROBOTELOS_REVOKE_CHECK_TOKEN
+# Keycloak's default access token lifespan in seconds; the realm file (realm_file) sets no accessTokenLifespan.
+revoke_token_lifetime=300
+uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+kc_cli_uuid=""
+kc_changed=""
+revoke_tmp=""
+
+# A value inside a double-quoted string of a curl config.
+curl_quote() { local v="${1//\\/\\\\}"; printf '%s' "${v//\"/\\\"}"; }
+# The password of a seed user in the realm file the chart imports.
+realm_password() { # user
+  awk -v u="\"username\": \"$1\"" 'index($0, u) {f=1} f && /"value":/ {sub(/.*"value":[[:space:]]*"/, ""); sub(/".*$/, ""); print; exit}' "${realm_file}"
+}
+kc_find_cli_client() { # admin token -> the id of the client robotelos-cli
+  printf '%s\n' "header = \"Authorization: Bearer $1\"" "url = \"${keycloak_url}/admin/realms/robotelos/clients?clientId=robotelos-cli\"" |
+    curl -K - -sS --max-time 20 | grep -o '"id":"[^"]*"' | head -n 1 | sed 's/^"id":"\(.*\)"$/\1/'
+}
+kc_set_direct() { # admin token, true|false -> the HTTP status (204 when Keycloak took it)
+  printf '%s\n' "header = \"Authorization: Bearer $1\"" 'header = "Content-Type: application/json"' 'request = "PUT"' \
+    "url = \"${keycloak_url}/admin/realms/robotelos/clients/${kc_cli_uuid}\"" \
+    "data = \"{\\\"clientId\\\":\\\"robotelos-cli\\\",\\\"directAccessGrantsEnabled\\\":$2}\"" |
+    curl -K - -sS --max-time 20 -o /dev/null -w '%{http_code}'
+}
+kc_direct_state() { # admin token -> true or false, as Keycloak holds it now
+  printf '%s\n' "header = \"Authorization: Bearer $1\"" "url = \"${keycloak_url}/admin/realms/robotelos/clients/${kc_cli_uuid}\"" |
+    curl -K - -sS --max-time 20 | grep -o '"directAccessGrantsEnabled":[a-z]*' | head -n 1 | sed 's/.*://'
+}
+user_token() { # user, password -> an access token of the client robotelos-cli
+  printf '%s\n' "url = \"${keycloak_url}/realms/robotelos/protocol/openid-connect/token\"" 'data-urlencode = "grant_type=password"' \
+    'data-urlencode = "client_id=robotelos-cli"' "data-urlencode = \"username=$1\"" "data-urlencode = \"password=$(curl_quote "$2")\"" |
+    curl -K - -sS --max-time 20 | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+}
+# Turns password grants of robotelos-cli off again and reads them back; 0 when they are off or were never turned on.
+revoke_restore_keycloak() {
+  [ -n "${kc_changed}" ] || return 0
+  local token
+  for _ in 1 2 3; do
+    token="$(keycloak_admin_token || true)"
+    if [ -n "${token}" ] && [ "$(kc_set_direct "${token}" false || true)" = 204 ] && [ "$(kc_direct_state "${token}" || true)" = false ]; then
+      kc_changed=""
+      pass "password grants of the client robotelos-cli are off again"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+revoke_cleanup() {
+  local rc=$?
+  # Nothing may interrupt the restore: a second Ctrl-C or TERM while Keycloak is put back is ignored, not obeyed.
+  trap '' INT TERM
+  trap - EXIT
+  [ -z "${revoke_tmp}" ] || rm -rf "${revoke_tmp}"
+  if ! revoke_restore_keycloak; then
+    echo "FAIL: directAccessGrantsEnabled is still on for the client robotelos-cli of realm robotelos (${keycloak_url}): turn it off in Keycloak's admin console now" >&2
+    rc=1
+  fi
+  [ "${rc}" = 0 ] || echo "revoke-check: FAIL" >&2
+  exit "${rc}"
+}
+# INT or TERM: say so, ignore further signals, and leave through the EXIT trap, which restores Keycloak and reads it back.
+revoke_interrupted() { # exit code (130 for INT, 143 for TERM)
+  trap '' INT TERM
+  echo "revoke-check: interrupted: turning password grants of robotelos-cli off again before exiting" >&2
+  exit "$1"
+}
+# The robotelos CLI as the user of the token, which only this process's environment carries.
+cli_as() { # token, args...
+  local token="$1"; shift
+  ROBOTELOS_REVOKE_CHECK_TOKEN="${token}" "${revoke_cli}" "$@"
+}
+# One call of the native Control API (gRPC, TLS); the bearer header and the JSON body go to buf on stdin.
+control_api() { # token, Service/Method, JSON body -> the JSON answer
+  printf 'Authorization: Bearer %s\n\n%s\n' "$1" "$3" |
+    buf curl --schema "${root}/api/proto" --protocol grpc --cacert "${state}/api-ca.crt" -H @- -d @- \
+      "https://127.0.0.1:${api_port}/robotelos.controlplane.v1.$2"
+}
+# Takes the two tokens and anything shaped like a JWT out of a text (a CLI error) before it is printed.
+redact_tokens() { # text
+  local s="$1"
+  [ -z "${alex:-}" ] || s="${s//"${alex}"/<token>}"
+  [ -z "${sam:-}" ] || s="${s//"${sam}"/<token>}"
+  printf '%s' "${s}" | sed -E 's/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*/<token>/g'
+}
+json_field() { sed -n "s/.*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1; } # name, JSON on stdin -> the first string value
+psql_fleet() { kubectl --context "$1" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "$2"; }
+
+revoke_check() {
+  need kubectl; need curl; need buf; need awk; need "${revoke_cli}"
+  local timeout="${ROBOTELOS_REVOKE_TIMEOUT:-120}" interval="${ROBOTELOS_REVOKE_POLL_INTERVAL:-2}" fleet="${ROBOTELOS_REVOKE_FLEET:-nonprod}"
+  local env fleet_ctx alex_pw sam_pw admin alex sam alex_acct sam_acct team team_name invite accepted model model_id fleet_id version out seen deadline
+  local revocations audits events applied fleet_rows audits0 events0 sam_revocations0 sam_audits0 sam_events0 tokens_at got cli_err=""
+  case "${timeout}${interval}" in *[!0-9]*) fail "ROBOTELOS_REVOKE_TIMEOUT and ROBOTELOS_REVOKE_POLL_INTERVAL are whole seconds";; esac
+  case "${fleet}" in nonprod) env=dev; fleet_ctx="${ctx_nonprod}";; prod) env=prod; fleet_ctx="${ctx_prod}";; *) fail "ROBOTELOS_REVOKE_FLEET is nonprod or prod, not ${fleet}";; esac
+  [ -s "${state}/api-ca.crt" ] || fail "there is no ${state}/api-ca.crt: run scripts/k8s-install.sh up first"
+  alex_pw="${ROBOTELOS_REVOKE_ALEX_PASSWORD:-$(realm_password alex@example.test)}"
+  sam_pw="${ROBOTELOS_REVOKE_SAM_PASSWORD:-$(realm_password sam@example.test)}"
+  [ -n "${alex_pw}" ] && [ -n "${sam_pw}" ] || fail "no password of alex@example.test or sam@example.test in ${realm_file}"
+  trap revoke_cleanup EXIT
+  trap 'revoke_interrupted 130' INT
+  trap 'revoke_interrupted 143' TERM
+  revoke_tmp="$(mktemp -d)"
+  export ROBOTELOS_CONFIG="${revoke_tmp}/config"
+
+  say "sign-in: password grants of robotelos-cli, on only while the tokens are taken (${keycloak_url})"
+  admin="$(keycloak_admin_token || true)"
+  [ -n "${admin}" ] || fail "Keycloak (${keycloak_url}) gave no admin token"
+  kc_cli_uuid="$(kc_find_cli_client "${admin}" || true)"
+  [ -n "${kc_cli_uuid}" ] || fail "Keycloak has no client robotelos-cli in realm robotelos"
+  kc_changed=1
+  [ "$(kc_set_direct "${admin}" true || true)" = 204 ] || fail "Keycloak did not allow password grants of robotelos-cli"
+  tokens_at="${SECONDS}" # before the first token is asked for, so the tokens' age is never underestimated
+  alex="$(user_token alex@example.test "${alex_pw}" || true)"
+  [ -n "${alex}" ] || fail "no token for alex@example.test"
+  sam="$(user_token sam@example.test "${sam_pw}" || true)"
+  [ -n "${sam}" ] || fail "no token for sam@example.test"
+  revoke_restore_keycloak || fail "directAccessGrantsEnabled is still on for robotelos-cli after the tokens were taken"
+  "${revoke_cli}" context set revoke-check --api "127.0.0.1:${api_port}" --ca-file "${state}/api-ca.crt" --token-env "${revoke_token_env}" --use >/dev/null \
+    || fail "robotelos context set failed"
+  pass "tokens of alex@example.test and sam@example.test (kept in this shell only)"
+
+  say "a team account of alex, a model in it, granted to the ${fleet} fleet for ${env}"
+  # The first call of each user makes the user and the personal account.
+  alex_acct="$(control_api "${alex}" Accounts/GetCurrentUser '{}' | json_field activeAccountId || true)"
+  sam_acct="$(control_api "${sam}" Accounts/GetCurrentUser '{}' | json_field activeAccountId || true)"
+  [[ "${alex_acct}" =~ ${uuid_re} ]] && [[ "${sam_acct}" =~ ${uuid_re} ]] || fail "alex or sam has no active account"
+  [ "${alex_acct}" != "${sam_acct}" ] || fail "alex and sam share an account: the negative cases would prove nothing"
+  # A new team account per run (accounts are not deleted here: each run leaves one behind); alex is its owner.
+  team_name="revoke-check-$(date +%s)-${RANDOM}"
+  team="$(cli_as "${alex}" account create "${team_name}" -o json | json_field id || true)"
+  [[ "${team}" =~ ${uuid_re} ]] || fail "robotelos account create ${team_name} gave no account id"
+  [ "${team}" != "${alex_acct}" ] && [ "${team}" != "${sam_acct}" ] || fail "the team account ${team} is a personal account"
+  # The fleets for the new team account only, now, not by waiting for the chart's job (which grants every account). The
+  # id is a uuid (checked above, and again here, right before it goes into the SQL text).
+  [[ "${team}" =~ ${uuid_re} ]] || fail "the team account id is not a uuid"
+  psql_owner -c "INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT f.id, '${team}'::uuid FROM fleets f ON CONFLICT DO NOTHING" >/dev/null \
+    || fail "could not grant the fleets to the team account ${team}"
+  model="revoke-check-$(date +%s)"
+  printf '%s\n' 'apiVersion: robotelos.io/v1' 'kind: Model' 'metadata:' "  name: ${model}" 'spec:' '  type: chat' '  provider: openai' \
+    '  providerModelId: gpt-4.1' '  authStrategy: api_key' >"${revoke_tmp}/model.yaml"
+  cli_as "${alex}" apply -f "${revoke_tmp}/model.yaml" --account "${team}" >/dev/null || fail "robotelos apply of the model ${model} in ${team} failed"
+  model_id="$(cli_as "${alex}" get model "${model}" --account "${team}" -o json | json_field id || true)"
+  [[ "${model_id}" =~ ^[A-Za-z0-9-]{1,128}$ ]] || fail "the model ${model} has no id"
+  fleet_id="$(cli_as "${alex}" get fleets --account "${team}" -o json | tr -d '\n' | grep -o "\"id\":[[:space:]]*\"[^\"]*\",[[:space:]]*\"name\":[[:space:]]*\"${fleet}\"" | json_field id || true)"
+  [[ "${fleet_id}" =~ ${uuid_re} ]] || fail "the team account ${team} has no fleet ${fleet}"
+  # Only the version id is taken from the answer; the grant's token passes through the pipe and is never kept.
+  version="$(control_api "${alex}" Secrets/IssueSecretIntakeGrant \
+    "{\"accountId\": \"${team}\", \"fleetId\": \"${fleet_id}\", \"environment\": \"${env}\", \"secretRef\": \"secret://models/${model_id}\"}" |
+    json_field versionId || true)"
+  [[ "${version}" =~ ${uuid_re} ]] || fail "the intake grant for secret://models/${model_id} gave no version"
+  pass "team ${team_name} (${team}), model ${model} (${model_id}), version ${version} granted to fleet ${fleet} for ${env} (no value: the intake is not installed)"
+
+  local where="account_id = '${team}' AND version_id = '${version}'"
+  count_control() { psql_owner -c "$1" || echo error; }
+  # The counts a refusal must leave alone, in the team account and in sam's own account (sam asks in both).
+  q_audits() { echo "SELECT count(*) FROM audit_events WHERE account_id = '$1' AND action = 'secret.revoke'"; }
+  q_events() { echo "SELECT count(*) FROM outbox_events WHERE account_id = '$1' AND event_type = 'secret.revoked'"; }
+  q_revocations() { echo "SELECT count(*) FROM secret_revocations WHERE account_id = '$1'"; }
+  audits0="$(count_control "$(q_audits "${team}")")"
+  events0="$(count_control "$(q_events "${team}")")"
+  sam_revocations0="$(count_control "$(q_revocations "${sam_acct}")")"
+  sam_audits0="$(count_control "$(q_audits "${sam_acct}")")"
+  sam_events0="$(count_control "$(q_events "${sam_acct}")")"
+  [[ "${audits0}" =~ ^[0-9]+$ ]] && [[ "${events0}" =~ ^[0-9]+$ ]] || fail "could not count the team account's audit entries and events"
+  [[ "${sam_revocations0}" =~ ^[0-9]+$ ]] && [[ "${sam_audits0}" =~ ^[0-9]+$ ]] && [[ "${sam_events0}" =~ ^[0-9]+$ ]] \
+    || fail "could not count sam's own account's revocations, audit entries and events"
+  unchanged() { # who, what, query, want
+    local now; now="$(count_control "$3")"
+    [ "${now}" = "$4" ] || fail "$1 wrote although refused: $2 went from $4 to ${now}"
+  }
+  nothing_written() { # who was refused
+    unchanged "$1" "secret_revocations of the team's version" "SELECT count(*) FROM secret_revocations WHERE ${where}" 0
+    unchanged "$1" "audit_events secret.revoke of the team account" "$(q_audits "${team}")" "${audits0}"
+    unchanged "$1" "outbox_events secret.revoked of the team account" "$(q_events "${team}")" "${events0}"
+    unchanged "$1" "secret_revocations of sam's own account" "$(q_revocations "${sam_acct}")" "${sam_revocations0}"
+    unchanged "$1" "audit_events secret.revoke of sam's own account" "$(q_audits "${sam_acct}")" "${sam_audits0}"
+    unchanged "$1" "outbox_events secret.revoked of sam's own account" "$(q_events "${sam_acct}")" "${sam_events0}"
+  }
+  # refused WANT who args...: the CLI must fail and print exactly WANT (the CLI prints "robotelos: " CODE ": " message).
+  refused() {
+    local want="$1" who="$2"; shift 2
+    if out="$(cli_as "$@" 2>&1)"; then fail "${who} revoked the version; want '${want}': ${out}"; fi
+    case "${out}" in *"${want}"*) ;; *) fail "${who} was refused, but not with '${want}': ${out}";; esac
+    nothing_written "${who}"
+    pass "${who}: refused with '${want}'; no revocation, audit entry or event in the team account or sam's own"
+  }
+
+  say "negative: sam asks to revoke the team's version"
+  # The texts are the server's: core.Errorf (runtime/controlplane/core/core.go:38-40) writes "<kind>: <message>",
+  #   return fmt.Errorf("%w: %s", kind, fmt.Sprintf(format, args...))
+  # toStatus (runtime/controlplane/platformapi/platformapi.go:230-235) passes err.Error() as the status message,
+  #   return status.Error(codes.NotFound, err.Error()) ... return status.Error(codes.PermissionDenied, err.Error())
+  # and the CLI prints "<code>: <message>" (apiError, runtime/app/cli/api.go:127). Secrets/RevokeSecretVersion is in no
+  # API-token scope (api/scopes), so the CLI sends the identity token and the membership is looked up in the database.
+  # Non-member: secrets.Revoke (runtime/controlplane/internal/secrets/secrets.go:108) checks membership first, core.Require:
+  #   return Errorf(ErrForbidden, "the caller is not a member of this account")
+  refused "PermissionDenied: forbidden: the caller is not a member of this account" "sam (not a member of the team)" \
+    "${sam}" revoke secret "${model_id}" "${version}" --account "${team}"
+  # His own account holds no such version: secrets.go:96, var errNoVersion = core.Errorf(core.ErrNotFound, "no version of this secret has this id")
+  refused "NotFound: not found: no version of this secret has this id" "sam (in his own account)" \
+    "${sam}" revoke secret "${model_id}" "${version}" --account "${sam_acct}"
+
+  # The invitation token is printed once by `account invite`: it goes from the pipe into this variable and nowhere else,
+  # and reaches the API only in the body on buf's stdin (invitation accept would take it as an argument).
+  invite="$(cli_as "${alex}" account invite "${team}" --email sam@example.test --role reporter -o json 2>/dev/null | json_field token || true)"
+  # base64url of random bytes (accounts/invitations.go:64); the length is checked apart (some regex engines stop at {,255}).
+  [[ "${invite}" =~ ^[A-Za-z0-9_-]+$ ]] && [ "${#invite}" -ge 16 ] && [ "${#invite}" -le 512 ] || fail "robotelos account invite of sam@example.test as reporter gave no invitation token"
+  # AcceptInvitation checks that the invitation's email is the caller's verified one (accounts/invitations.go:182).
+  accepted="$(control_api "${sam}" Accounts/AcceptInvitation "{\"token\": \"${invite}\"}" 2>/dev/null | json_field id || true)"
+  invite=""
+  [ "${accepted}" = "${team}" ] || fail "sam could not accept the invitation to the team account ${team}"
+  pass "sam accepted the invitation to the team as reporter"
+  # Reporter: a member (agents.read), but only owner and maintainer hold models.manage (db/control/migrations/
+  # 20261118320000_models.sql:26), which models.CredentialKind.Permission requires (runtime/controlplane/models/credential.go:25).
+  # core.Require (runtime/controlplane/core/core.go:215-217):
+  #   return Errorf(ErrForbidden, "the caller's role (%s) does not hold the permission %s", role, perm)
+  refused "PermissionDenied: forbidden: the caller's role (reporter) does not hold the permission models.manage" "sam (reporter of the team)" \
+    "${sam}" revoke secret "${model_id}" "${version}" --account "${team}"
+
+  say "alex (owner of the team) revokes the version with the robotelos CLI"
+  # The poll uses alex's token until the deadline, and no new token is taken: fail now, before anything is revoked, if
+  # the token would expire before the poll ends.
+  [ $((SECONDS - tokens_at + timeout)) -lt "${revoke_token_lifetime}" ] \
+    || fail "the tokens were taken $((SECONDS - tokens_at)) s ago; with ROBOTELOS_REVOKE_TIMEOUT=${timeout} the poll would outlast the access tokens (${revoke_token_lifetime} s, Keycloak's default: the realm file sets no accessTokenLifespan); lower ROBOTELOS_REVOKE_TIMEOUT"
+  out="$(cli_as "${alex}" revoke secret "${model_id}" "${version}" --account "${team}")" || fail "robotelos revoke secret failed"
+  case "${out}" in *"${version}"*) ;; *) fail "robotelos revoke secret did not name the version: ${out}";; esac
+  deadline=$((SECONDS + timeout))
+  while :; do
+    seen=""
+    if got="$(cli_as "${alex}" get secret "${model_id}" --account "${team}" 2>&1)"; then
+      seen="$(printf '%s\n' "${got}" | awk -v v="${version}" -v e="${env}" '$1 == v && $2 == e {print $3}')"
+    else
+      cli_err="$(redact_tokens "$(printf '%s\n' "${got}" | tail -n 3)")"
+    fi
+    [ "${seen}" != REVOKED ] || break
+    [ "${SECONDS}" -lt "${deadline}" ] || fail "version ${version} is not REVOKED within ${timeout} s (last state: ${seen:-none}; last CLI error: ${cli_err:-none}); the fleet agent's log: kubectl --context ${fleet_ctx} -n ${data_ns} logs deploy/robotelos-fleet-agent"
+    sleep "${interval}"
+  done
+  pass "get secret shows the version REVOKED within ${timeout} s"
+
+  say "what the databases hold (counts only)"
+  revocations="$(count_control "SELECT count(*) FROM secret_revocations WHERE ${where}")"
+  audits="$(count_control "SELECT count(*) FROM audit_events WHERE account_id = '${team}' AND action = 'secret.revoke'")"
+  events="$(count_control "SELECT count(*) FROM outbox_events WHERE account_id = '${team}' AND event_type = 'secret.revoked'")"
+  applied="$(count_control "SELECT count(*) FROM secret_version_states WHERE ${where} AND fleet_id = '${fleet_id}' AND state = 'APPLIED'")"
+  fleet_rows="$(psql_fleet "${fleet_ctx}" "SELECT count(*) FROM fleet_secret_revocations WHERE ${where}" || echo error)"
+  [ "${revocations}" = 1 ] || fail "secret_revocations holds ${revocations} rows of the version, want 1"
+  [ "${audits}" = $((audits0 + 1)) ] || fail "audit_events secret.revoke went from ${audits0} to ${audits}, want one more"
+  [ "${events}" = $((events0 + 1)) ] || fail "outbox_events secret.revoked went from ${events0} to ${events}, want one more"
+  [ "${applied}" = 1 ] || fail "secret_version_states has ${applied} APPLIED rows of the version for fleet ${fleet}, want 1"
+  [ "${fleet_rows}" = 1 ] || fail "fleet_secret_revocations in ${fleet_ctx} holds ${fleet_rows} rows of the version, want 1"
+  pass "control plane: 1 revocation, 1 more audit entry and outbox event, the fleet's state APPLIED; fleet ${fleet}: 1 revocation row"
+
+  say "revoke-check: PASS"
+  echo "proven:      a revoke by the team's owner through the Control API (CLI) is recorded, audited and published; the ${fleet}"
+  echo "             fleet agent wrote the revocation into its data database as its revoker login and reported it APPLIED;"
+  echo "             get secret shows REVOKED"
+  echo "negative:    the server refuses, with its exact message, and writes no revocation, audit entry or event, when a user"
+  echo "             is not a member of the account (PermissionDenied), asks in his own account, which has no such version"
+  echo "             (NotFound), or is a member whose role (reporter) lacks models.manage (PermissionDenied)"
+  echo "left behind: the team account ${team_name} (${team}), with sam as reporter"
+  echo "NOT provable on this cluster: that the fleet refuses to resolve the value, and that no value reaches a log (no value"
+  echo "             reaches the fleet: the intake is not installed on kind). runtime/controlplane/internal/e2e proves those in process."
+  echo "verified so far against stubs only (scripts/k8s-install_test.sh) until a live run on the kind clusters confirms it"
+}
 
 case "${1:-}" in
 up)
@@ -448,7 +744,7 @@ verify)
     ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_release_writer', 'member') AND to_regclass('serving_releases') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_release_writer_login'")"
     [ "${ok}" = t ] || fail "${ctx}: robotelos_data has no release store, or its writer login is missing, superuser or bypasses row level security"
     pass "${ctx}: the fleet agent publishes into robotelos_data as a login that row level security binds"
-    case "${env}" in *ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE*) ;; *) fail "${ctx}: the fleet agent has no revoker login (releaseStore.revoker)";; esac
+    case "${env}" in *ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE*) ;; *) fail "${ctx}: the fleet agent has no revoker login robotelos_fleet_revoker (releaseStore.revoker is off)";; esac
     ok="$(kubectl --context "${ctx}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_secret_revoker', 'member') AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE m.member = pg_roles.oid AND r.rolname <> 'robotelos_secret_revoker') AND to_regclass('fleet_secret_revocations') IS NOT NULL FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker'")"
     [ "${ok}" = t ] || fail "${ctx}: the revoker login robotelos_fleet_revoker is missing, superuser, bypasses row level security, is a member of another role or robotelos_data has no fleet_secret_revocations"
     pass "${ctx}: the fleet agent writes secret revocations as its own login that row level security binds"
@@ -612,11 +908,14 @@ status)
     echo "  ${pair##*:}: $(kubectl --context "${ctx_nonprod}" -n "${pair%%:*}" get deploy "${pair##*:}" -o jsonpath='{.spec.template.spec.containers[*].name}')"
   done
   ;;
+revoke-check)
+  revoke_check
+  ;;
 down)
   need kind
   kind delete cluster --name "${nonprod}"; kind delete cluster --name "${prod}"; rm -rf "${state}"
   ;;
 *)
-  echo "usage: $0 up|verify|grant|status|down" >&2; exit 2
+  echo "usage: $0 up|verify|grant|status|revoke-check|down" >&2; exit 2
   ;;
 esac

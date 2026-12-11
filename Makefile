@@ -93,6 +93,7 @@ release-scripts-test:
 	bash scripts/snapshot-release_test.sh
 	bash scripts/snapshot-release-verify_test.sh
 	bash scripts/install_test.sh
+	bash scripts/k8s-install_test.sh
 
 # The test of the pull request issue-link check (scripts/check-pr-issue-link.sh). Needs bash.
 .PHONY: pr-issue-link-test
