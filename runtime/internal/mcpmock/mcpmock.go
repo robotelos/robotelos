@@ -12,7 +12,7 @@
 // under the same idempotency key (the _meta field IdempotencyKeyMeta), tool and input gets the stored first answer
 // without a second effect; Counts tells calls from effects. The state of the keys lives in each handler, in memory.
 // Known gap: package mcpclient classifies such a transport break after the connect as ErrRefused, which the
-// capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result.
+// capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result (robotelos/robotelos#405).
 //
 // The parts that belong to later slices of issue #296 (an event that flips a second tool, a fixture reader backed
 // by the database) and others (the fake OAuth and OIDC providers) are added here when those slices arrive.
