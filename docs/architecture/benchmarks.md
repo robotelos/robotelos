@@ -279,6 +279,23 @@ It starts PostgreSQL and the pinned `grafana/otel-lgtm` (Compose project `robote
 the mock agent, `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`,
 `OTEL_METRIC_EXPORT_INTERVAL=5000` and a generated token file. It prints the `robotelos-load` command to run in a second window.
 
+**The goal agent with a local Ollama** (opt-in; the default stays the mock):
+
+```powershell
+powershell -NoProfile -File scripts/judged-stack.ps1 -Agent goal   # -OllamaUrl, -Interpreter, -Narrator change the defaults
+```
+
+Before any container starts, the script asks `<OllamaUrl>/api/tags` (default `http://127.0.0.1:11434`) and stops if Ollama is
+not reachable or lacks the interpreter (default `qwen3:8b`) or the narrator (default `gemma4:12b`), naming the `ollama pull`
+to run. The gateway then serves the goal agent under the id `concierge` instead of the mock, with
+`ROBOTELOS_MODELS_PROVIDER=ollama`; leftover `ROBOTELOS_MODELS_AZURE_*` and `ROBOTELOS_MODELS_DIGEST_KEY` values are removed
+from the script's process. Only the gateway role runs: the interpreter and narrator work inside its turn. Runs the goal agent submits to the engine are not executed, because no engine role runs here; the load run measures the conversation turns, not those runs. Because `--agent` is
+refused with `--suite`, the printed command is a single run (`--agent concierge --scenario fanout`), not the smoke suite.
+`fanout` sends many messages and each may queue a goal turn on Ollama, so start with a short run (small `-events` and
+`-warmup`). The goal agent reads `-OllamaUrl`, `-Interpreter` and `-Narrator` when given, else `ROBOTELOS_MODELS_OLLAMA_URL`,
+`ROBOTELOS_MODELS_INTERPRETER` and `ROBOTELOS_MODELS_NARRATOR` when set, else the defaults. The
+models dashboard only fills with this agent; with the mock no model is called.
+
 **Slowing one store operation on purpose**, to see that a regression is found:
 
 ```powershell
