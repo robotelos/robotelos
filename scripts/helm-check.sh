@@ -869,4 +869,74 @@ deployments_of() { grep -c '^kind: Deployment' <<<"$1" || true; }
 [ "$(deployments_of "${d}")" -ge 1 ] && [ "$(count_of "${d}" 60)" -eq "$(deployments_of "${d}")" ] || fail "robotelos-data: every rendered Deployment must set terminationGracePeriodSeconds: 60 (it has $(deployments_of "${d}") deployments, $(count_of "${d}" 60) set it)"
 pass "the control plane and data plane pods set terminationGracePeriodSeconds above their shutdown bounds"
 
+
+# Shutdown bounds of the control plane (issue #216): every bound and the grace period reach the process as env vars, and the
+# longest role (its bounds added up; the roles stop in parallel) plus the telemetry flush and the fixed 10 s margin of the
+# process fit the grace period. The process refuses to start otherwise; this catches a chart default that would.
+env_of() { grep -E "name: $2, value:" <<<"$1" | sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' | head -n1; }
+ms_of() { # a Go duration of the form <n>s or <n>ms -> milliseconds
+  [[ "$1" =~ ^[0-9]+(ms|s)$ ]] || fail "shutdown bound \"$1\" is not a whole number of seconds or milliseconds such as 10s or 500ms; the process takes any Go duration, but this check reads only <n>s and <n>ms, so write the value that way"
+  case "$1" in *ms) echo "$(( 10#${1%ms} ))" ;; *) echo "$(( 10#${1%s} * 1000 ))" ;; esac
+}
+shutdown_budget() { # label, rendered
+  # Every ROBOTELOS_SHUTDOWN_* env var the template renders, by name; an unknown one fails, so a new bound is not ignored.
+  local r="$2" n v line; declare -A b
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      ACCOUNTS_HTTP_TIMEOUT|NATIVE_GRPC_TIMEOUT|CLOSE_TIMEOUT|FLEETS_GRPC_TIMEOUT|FLEETS_HTTP_TIMEOUT|TELEMETRY_TIMEOUT|READINESS_DELAY) ;;
+      *) fail "$1: the control plane gets ROBOTELOS_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${b[${n}]+set}" ] || fail "$1: ROBOTELOS_SHUTDOWN_${n} is rendered twice"
+    # 0 turns the readiness delay off (the process takes it, and exempts it from the 100ms minimum).
+    if [ "${n}" = READINESS_DELAY ] && [ "${v}" = 0 ]; then b[${n}]=0; continue; fi
+    b[${n}]="$(ms_of "${v}")" || exit 1 # the subshell of $(...) does not inherit set -e
+  done < <(grep -E 'name: ROBOTELOS_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  for n in ACCOUNTS_HTTP_TIMEOUT NATIVE_GRPC_TIMEOUT CLOSE_TIMEOUT FLEETS_GRPC_TIMEOUT FLEETS_HTTP_TIMEOUT TELEMETRY_TIMEOUT READINESS_DELAY; do
+    [ -n "${b[${n}]+set}" ] || fail "$1: the control plane gets no ROBOTELOS_SHUTDOWN_${n}"
+  done
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the control plane gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  # The readiness delay runs before the accounts HTTP Shutdown, so it counts for accounts only.
+  local accounts=$(( b[READINESS_DELAY] + b[ACCOUNTS_HTTP_TIMEOUT] + b[NATIVE_GRPC_TIMEOUT] + b[CLOSE_TIMEOUT] ))
+  local fleets=$(( b[FLEETS_GRPC_TIMEOUT] + b[FLEETS_HTTP_TIMEOUT] + b[CLOSE_TIMEOUT] ))
+  local longest=$(( accounts > fleets ? accounts : fleets ))
+  echo $(( longest + b[TELEMETRY_TIMEOUT] + 10000 )) $(( grace * 1000 ))
+}
+# The default: accounts 3+10+8+5 = 26 s (fleets 25 s), telemetry 5 s, margin 10 s: 41 of 45 s.
+budget="$(shutdown_budget "robotelos-control" "${c}")"; read -r need have <<<"${budget}"
+[ "${need}" -le "${have}" ] || fail "robotelos-control: the shutdown bounds need ${need} ms, more than the grace period of ${have} ms"
+[ "${need}" -eq 41000 ] && [ "${have}" -eq 45000 ] || fail "robotelos-control: the default shutdown budget is ${need} of ${have} ms, want the approved 41000 of 45000"
+[ "$(env_of "${c}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 3s ] || fail "robotelos-control: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${c}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want the chart default 3s"
+budget="$(shutdown_budget "raised" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.fleetsHTTPTimeout=20s --set terminationGracePeriodSeconds=55)")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 50000 ] && [ "${have}" -eq 55000 ] || fail "raised: the values do not reach the env vars (${need} of ${have} ms, want 50000 of 55000)"
+budget="$(shutdown_budget "too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.accountsHTTPTimeout=30s)")"; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "too long: a budget of ${need} ms over ${have} ms is not detected"
+# The delay alone can push the budget over: 20s makes accounts 43 s, so 58 of 45.
+budget="$(shutdown_budget "delay too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=20s)")"; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "delay too long: a budget of ${need} ms over ${have} ms is not detected"
+pass "the control plane gets every shutdown bound and the grace period, and the default budget of 41 s fits 45 s"
+# The readiness delay reaches the process as given: an override (a template that hard-codes 3s fails here) and 0, which
+# turns the pause off and must not become the default (Helm's `default` treats 0 as unset).
+delay_set="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=5s)"
+[ "$(env_of "${delay_set}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 5s ] || fail "readinessDelay=5s: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${delay_set}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want 5s"
+budget="$(shutdown_budget "delay 5s" "${delay_set}")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 43000 ] || fail "readinessDelay=5s: the budget is ${need} ms, want 43000 (accounts 5+10+8+5, telemetry 5, margin 10)"
+delay_off="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=0)"
+[ "$(env_of "${delay_off}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 0 ] || fail "readinessDelay=0: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${delay_off}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want 0 (the pause off, not the default)"
+budget="$(shutdown_budget "delay 0" "${delay_off}")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 40000 ] || fail "readinessDelay=0: the budget is ${need} ms, want 40000 (fleets 10+10+5 is then the longest role, telemetry 5, margin 10)"
+( set +e; out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=null 2>&1)"; [ $? -ne 0 ] && grep -q "shutdown.readinessDelay must be set" <<<"${out}" ) || fail "an unset shutdown.readinessDelay renders instead of failing"
+pass "shutdown.readinessDelay reaches the process as given: 5s renders a 43 s budget, 0 renders 0 (40 s), unset fails"
+( set +e; out="$(shutdown_budget "fractional" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.closeTimeout=1.5s)" 2>&1)"; [ $? -ne 0 ] && grep -q "shutdown bound \"1.5s\" is not a whole number" <<<"${out}" ) || fail "a fractional shutdown bound is not refused with a clear message"
+pass "a shutdown bound the check cannot read (1.5s) is refused with a clear message"
+
+# Probes of the control plane (issue #216): readiness turns 503 once the accounts role stops, liveness stays /healthz so a
+# stopping pod is not restarted.
+grep -A1 -E "^ +readinessProbe:" <<<"${c}" | grep -q "httpGet: {path: /readyz, port: web}" || fail "robotelos-control: the readiness probe is not /readyz"
+grep -A1 -E "^ +livenessProbe:" <<<"${c}" | grep -q "httpGet: {path: /healthz, port: web}" || fail "robotelos-control: the liveness probe is not /healthz"
+pass "the control plane probes readiness on /readyz and liveness on /healthz"
+
 echo "all chart checks passed"

@@ -101,6 +101,16 @@ spec:
             - {name: ROBOTELOS_FLEET_GRPC_ADDR, value: ":8443"}
             - {name: ROBOTELOS_FLEET_GRPC_TLS_CERT_FILE, value: /etc/robotelos/fleet-tls/tls.crt}
             - {name: ROBOTELOS_FLEET_GRPC_TLS_KEY_FILE, value: /etc/robotelos/fleet-tls/tls.key}
+            # The shutdown bounds and the grace period they must fit; the process checks the budget at start.
+            - {name: ROBOTELOS_SHUTDOWN_ACCOUNTS_HTTP_TIMEOUT, value: {{ .Values.shutdown.accountsHTTPTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_NATIVE_GRPC_TIMEOUT, value: {{ .Values.shutdown.nativeGRPCTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_CLOSE_TIMEOUT, value: {{ .Values.shutdown.closeTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_FLEETS_GRPC_TIMEOUT, value: {{ .Values.shutdown.fleetsGRPCTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_FLEETS_HTTP_TIMEOUT, value: {{ .Values.shutdown.fleetsHTTPTimeout | quote }}}
+            - {name: ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ .Values.shutdown.telemetryTimeout | quote }}}
+            {{- /* No `default` here: 0 turns the pause off, and `default` would treat 0 as unset. */}}
+            - {name: ROBOTELOS_SHUTDOWN_READINESS_DELAY, value: {{ required "shutdown.readinessDelay must be set (a Go duration such as 3s, or 0 to turn the pause off)" .Values.shutdown.readinessDelay | quote }}}
+            - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ .Values.terminationGracePeriodSeconds | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
             - {name: ROBOTELOS_CONTROLPLANE_DIAG_ADDR, value: "127.0.0.1:6060"}
@@ -124,8 +134,9 @@ spec:
             {{- if .Values.controlAPI.enabled }}
             - {name: api, containerPort: 8444}
             {{- end }}
+          # Readiness turns 503 once the accounts role begins to stop; liveness stays 200 so a stopping pod is not restarted.
           readinessProbe:
-            httpGet: {path: /healthz, port: web}
+            httpGet: {path: /readyz, port: web}
           livenessProbe:
             httpGet: {path: /healthz, port: web}
             initialDelaySeconds: 10

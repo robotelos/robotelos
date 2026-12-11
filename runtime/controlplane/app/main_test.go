@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/internal/version"
 )
@@ -27,7 +28,7 @@ func TestRunLogsTheBuildAtStart(t *testing.T) {
 	t.Cleanup(func() { version.Version, version.Commit = ov, oc })
 	t.Setenv("ROBOTELOS_CONTROLPLANE_ROLES", "unknown-role")
 	var buf bytes.Buffer
-	if got := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil))); got != 2 {
+	if got, _ := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil))); got != 2 {
 		t.Fatalf("run() = %d, want configuration failure (2)", got)
 	}
 	first, _, _ := strings.Cut(buf.String(), "\n")
@@ -37,5 +38,30 @@ func TestRunLogsTheBuildAtStart(t *testing.T) {
 	}
 	if rec["version"] != "7.8.9" || rec["commit"] != "0123456789abcdef" {
 		t.Fatalf("the first log line %v lacks the version and the commit", rec)
+	}
+}
+
+// The telemetry flush bound reaches Execute: the 5s default when the configuration fails.
+func TestRunReturnsTheDefaultFlushBoundOnAConfigurationFailure(t *testing.T) {
+	t.Setenv("ROBOTELOS_CONTROLPLANE_ROLES", "executions")
+	t.Setenv("ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT", "0s")
+	code, flush := run(t.Context(), slog.New(slog.DiscardHandler))
+	if code != 2 || flush != 5*time.Second {
+		t.Fatalf("run() = %d, %v; want 2 and the 5s default", code, flush)
+	}
+}
+
+// A role that fails while running ends the run with 1 and logs why: here the reconciler cannot reach its database.
+func TestRunExitsOneWhenARoleFails(t *testing.T) {
+	t.Setenv("ROBOTELOS_CONTROLPLANE_ROLES", "reconciler")
+	// Port 1 on loopback refuses the connection; no database is needed.
+	t.Setenv("ROBOTELOS_CONTROL_DATABASE_URL", "postgres://robotelos:unused@127.0.0.1:1/robotelos?sslmode=disable&connect_timeout=5")
+	var buf bytes.Buffer
+	code, _ := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil)))
+	if code != 1 {
+		t.Fatalf("run() = %d, want a role failure (1); log %q", code, buf.String())
+	}
+	if !strings.Contains(buf.String(), "control plane stopped") || !strings.Contains(buf.String(), "connect control database") {
+		t.Fatalf("log %q, want the failure logged with its cause", buf.String())
 	}
 }

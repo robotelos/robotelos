@@ -4,9 +4,27 @@
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
 imagePullSecrets: []
 
-# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must exceed the
-# largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
+# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must cover the
+# largest shutdown bound of a role plus the 5 s telemetry flush and a fixed 10 s margin
+# (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
 terminationGracePeriodSeconds: 45
+
+# The shutdown bounds of the control plane process (Go durations; issue #216). The chart passes each to the process, and
+# terminationGracePeriodSeconds as ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS. The process refuses to start when a bound
+# is under 100ms or when the longest role (its bounds added up), the telemetry flush and a fixed 10 s margin exceed
+# terminationGracePeriodSeconds. Defaults: accounts 3+10+8+5 (readiness delay included), fleets 10+10+5, telemetry 5,
+# margin 10: 41 of 45.
+shutdown:
+  # ROBOTELOS_SHUTDOWN_READINESS_DELAY: the drain pause of the accounts role. From SIGTERM it answers /readyz with 503 and
+  # keeps serving for this long before its HTTP Shutdown starts, so probes and load balancers can stop sending to the pod
+  # while requests still succeed. 0 turns it off (exempt from the 100ms minimum). It counts for the accounts budget only.
+  readinessDelay: 3s
+  accountsHTTPTimeout: 10s   # ROBOTELOS_SHUTDOWN_ACCOUNTS_HTTP_TIMEOUT
+  nativeGRPCTimeout: 8s      # ROBOTELOS_SHUTDOWN_NATIVE_GRPC_TIMEOUT: graceful stop of the native gRPC API, then a hard stop
+  closeTimeout: 5s           # ROBOTELOS_SHUTDOWN_CLOSE_TIMEOUT: one deadline per role for all its closes
+  fleetsGRPCTimeout: 10s     # ROBOTELOS_SHUTDOWN_FLEETS_GRPC_TIMEOUT: graceful stop of the fleet gRPC endpoint, then a hard stop
+  fleetsHTTPTimeout: 10s     # ROBOTELOS_SHUTDOWN_FLEETS_HTTP_TIMEOUT
+  telemetryTimeout: 5s       # ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT: the flush of traces, metrics and logs
 
 # The images this chart owns. The release images have a fixed entrypoint, so nothing here sets a command: the process
 # is configured by its environment. One helper (robotelos.image) builds every reference:

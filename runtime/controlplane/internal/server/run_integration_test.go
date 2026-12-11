@@ -50,6 +50,8 @@ func webEnv(t *testing.T, roles, webAddr, dbURL string) map[string]string {
 		"ROBOTELOS_WEB_OIDC_CLIENT_SECRET": "secret",
 		"ROBOTELOS_WEB_OIDC_REDIRECT_URL":  "http://127.0.0.1:3000/auth/callback",
 		"ROBOTELOS_WEB_COOKIE_SECURE":      "false",
+		// No drain pause: the tests that stop a role through its context time the stop against the other bounds.
+		ShutdownReadinessDelayVar: "0s",
 	}
 }
 
@@ -57,7 +59,7 @@ func start(t *testing.T, env map[string]string) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	errc := make(chan error, 1)
-	go func() { errc <- Run(ctx, func(k string) string { return env[k] }, quiet()) }()
+	go func() { errc <- runErr(Run(ctx, func(k string) string { return env[k] }, quiet())) }()
 	return func() error {
 		cancel()
 		select {
@@ -163,7 +165,7 @@ func TestControlPlaneStopsTheExecutionsRoleWhenAccountsFails(t *testing.T) {
 	env := webEnv(t, "accounts,executions", freeAddr(t), "postgres://nobody@127.0.0.1:1/none?connect_timeout=2")
 	env["ROBOTELOS_HTTP_ADDR"] = exec
 	errc := make(chan error, 1)
-	go func() { errc <- Run(t.Context(), func(k string) string { return env[k] }, quiet()) }()
+	go func() { errc <- runErr(Run(t.Context(), func(k string) string { return env[k] }, quiet())) }()
 	select {
 	case err := <-errc:
 		if err == nil || !strings.Contains(err.Error(), "accounts") {
@@ -194,7 +196,7 @@ func dialUp(t *testing.T, addr string) {
 func runOnce(t *testing.T, env map[string]string) error {
 	t.Helper()
 	errc := make(chan error, 1)
-	go func() { errc <- Run(t.Context(), func(k string) string { return env[k] }, quiet()) }()
+	go func() { errc <- runErr(Run(t.Context(), func(k string) string { return env[k] }, quiet())) }()
 	select {
 	case err := <-errc:
 		return err

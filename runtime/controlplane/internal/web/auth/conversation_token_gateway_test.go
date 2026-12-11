@@ -57,7 +57,7 @@ func tokenGateway(t *testing.T, secret []byte) (http.Handler, string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	handler, err := newControlGateway(ctx, sessions, false, server, logger)
+	handler, err := newControlGateway(ctx, ctx, sessions, false, server, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
