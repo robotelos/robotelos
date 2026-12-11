@@ -90,6 +90,8 @@ release-scripts-test:
 	bash scripts/snapshot-charts_test.sh
 	bash scripts/chart-registry-check_test.sh
 	bash scripts/snapshot-smoke_test.sh
+	bash scripts/snapshot-release_test.sh
+	bash scripts/snapshot-release-verify_test.sh
 	bash scripts/install_test.sh
 
 # The test of the pull request issue-link check (scripts/check-pr-issue-link.sh). Needs bash.

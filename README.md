@@ -183,7 +183,17 @@ ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up
 ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
 ```
 
-The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI snapshot archives are attached to each snapshot run as workflow artifacts. `scripts/k8s-install.sh down` removes everything.
+The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI and server archives of a snapshot are public GitHub pre-releases: `snapshot` is replaced on every push to `main`, and the nightly run adds a dated one tagged with the version, `+` written as `-` (for example `0.1.1-dev.12-abc1234`). Neither is ever marked latest. Download and check one without a login and without Go (BUILT, NEVER RUN until the first run on `main`; whether GitHub keeps the `+` in the file name is unverified):
+
+```bash
+base=https://github.com/robotelos/robotelos/releases/download/snapshot
+curl -fsSLO "$base/checksums.txt"
+name="$(awk '$2 ~ /^robotelos_.*_linux_amd64\.tar\.gz$/ {print $2}' checksums.txt)"
+curl -fsSL -o "$name" "$base/${name//+/%2B}"
+grep "  $name$" checksums.txt | sha256sum -c -
+```
+
+The signature bundle `checksums.txt.sigstore.json` is signed by `snapshot.yml`, not by the release workflow, so the installers do not accept it. `scripts/k8s-install.sh down` removes everything.
 
 ## Try the web application locally
 
