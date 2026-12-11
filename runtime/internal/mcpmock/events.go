@@ -41,8 +41,13 @@ type Event struct {
 // An EventFixtures serves one handler: the constructor of the first handler that declares its tools binds it, a
 // second binding is refused, and Match fails while it is unbound. Its state lives in the instance and is safe for
 // concurrent use.
+//
+// It forwards the seams of its base: it is always an AnswerStore, which uses the base's store when the base has one
+// and an in-memory store of the instance otherwise; the base's ToolValidator runs before the events are checked and
+// bound, and the base's EffectObserver before a call counts towards the events.
 type EventFixtures struct {
-	base Fixtures
+	base   Fixtures
+	memory *memoryAnswers
 
 	mu      sync.Mutex
 	bound   bool
@@ -66,7 +71,7 @@ func NewEventFixtures(base Fixtures, events []Event) (*EventFixtures, error) {
 	if base == nil {
 		return nil, errors.New("mcpmock: base fixtures are nil")
 	}
-	ef := &EventFixtures{base: base, byName: map[string]*eventState{}, byFlips: map[string]*eventState{}}
+	ef := &EventFixtures{base: base, memory: newMemoryAnswers(), byName: map[string]*eventState{}, byFlips: map[string]*eventState{}}
 	for _, ev := range events {
 		st, err := newEventState(ev)
 		if err != nil {
@@ -159,8 +164,14 @@ func (e *EventFixtures) Advance(name string) error {
 	return nil
 }
 
-// observeEffect counts an applied call towards the events of its tool.
-func (e *EventFixtures) observeEffect(c Call) {
+// ObserveEffect implements EffectObserver: the base observes the call first, if it observes calls, and only when it
+// accepts it does the call count towards the events of its tool.
+func (e *EventFixtures) ObserveEffect(ctx context.Context, c Call) error {
+	if o, ok := e.base.(EffectObserver); ok {
+		if err := o.ObserveEffect(ctx, c); err != nil {
+			return fmt.Errorf("mcpmock: base fixtures: %w", err)
+		}
+	}
 	canonical := canonicalOrRaw(c.Input)
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -173,10 +184,17 @@ func (e *EventFixtures) observeEffect(c Call) {
 			st.fired = true
 		}
 	}
+	return nil
 }
 
-// validateTools checks that every event names declared tools and binds the instance to the handler being built.
-func (e *EventFixtures) validateTools(tools []string) error {
+// ValidateTools implements ToolValidator: the base validates the tools first, if it validates them; then every event
+// must name declared tools, and the instance binds to the handler being built.
+func (e *EventFixtures) ValidateTools(tools []string) error {
+	if v, ok := e.base.(ToolValidator); ok {
+		if err := v.ValidateTools(tools); err != nil {
+			return fmt.Errorf("base fixtures: %w", err)
+		}
+	}
 	for _, st := range e.events {
 		for _, name := range []string{st.Tool, st.Flips} {
 			if !slices.Contains(tools, name) {
@@ -190,5 +208,39 @@ func (e *EventFixtures) validateTools(tools []string) error {
 		return errors.New("event fixtures are already bound to a handler")
 	}
 	e.bound = true
+	return nil
+}
+
+// answers is the AnswerStore of the base when it has one, else the in-memory store of the instance.
+func (e *EventFixtures) answers() AnswerStore {
+	if s, ok := e.base.(AnswerStore); ok {
+		return s
+	}
+	return e.memory
+}
+
+// Lookup implements AnswerStore by forwarding to the base's store, or to the instance's in-memory store.
+func (e *EventFixtures) Lookup(ctx context.Context, c Call, canonicalInput string) (StoredAnswer, ClaimResult, error) {
+	a, r, err := e.answers().Lookup(ctx, c, canonicalInput)
+	if err != nil {
+		return a, r, fmt.Errorf("mcpmock: lookup: %w", err)
+	}
+	return a, r, nil
+}
+
+// Claim implements AnswerStore by forwarding to the base's store, or to the instance's in-memory store.
+func (e *EventFixtures) Claim(ctx context.Context, c Call, canonicalInput string, a StoredAnswer) (StoredAnswer, ClaimResult, error) {
+	stored, r, err := e.answers().Claim(ctx, c, canonicalInput, a)
+	if err != nil {
+		return stored, r, fmt.Errorf("mcpmock: claim: %w", err)
+	}
+	return stored, r, nil
+}
+
+// Dropped implements AnswerStore by forwarding to the base's store, or to the instance's in-memory store.
+func (e *EventFixtures) Dropped(ctx context.Context, key string) error {
+	if err := e.answers().Dropped(ctx, key); err != nil {
+		return fmt.Errorf("mcpmock: dropped: %w", err)
+	}
 	return nil
 }

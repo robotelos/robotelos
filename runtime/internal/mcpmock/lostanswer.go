@@ -147,54 +147,148 @@ func (d *dropWriter) Flush() {
 	}
 }
 
-// lostAnswers keeps, per idempotency key, the call a LostAnswer fixture applied and its answer.
-type lostAnswers struct {
+// StoredAnswer is the answer an AnswerStore keeps for an idempotency key: the tool and the canonical input of the
+// call that claimed the key, and the answer of its LostAnswer fixture.
+type StoredAnswer struct {
+	Tool    string
+	Input   string
+	Text    string
+	IsError bool
+}
+
+// ClaimResult is what an AnswerStore found for an idempotency key.
+type ClaimResult int
+
+const (
+	// NotStored means the key has no answer yet. Only Lookup reports it.
+	NotStored ClaimResult = iota + 1
+	// Owner means the caller's Claim stored its answer, so the caller applies the call. Only Claim reports it.
+	Owner
+	// Replay means the key holds the answer of the same request (same tool, same input), which is returned.
+	Replay
+	// Mismatch means the key holds the answer of another tool or another input.
+	Mismatch
+)
+
+// AnswerStore keeps the answers of LostAnswer fixtures per idempotency key. FixtureHandler uses the Fixtures as its
+// AnswerStore when it implements one, and an in-memory store of the handler otherwise. One store serves one account:
+// the methods carry no account, so a store shared by accounts must be scoped by its constructor.
+//
+// The store decides whether a call is the same request as the one stored: the in-memory store compares the canonical
+// input strings, a store backed by the database may compare the inputs as jsonb. A key reused with another tool or
+// input is Mismatch, which the server answers with the protocol error idempotency_key_reused_with_other_input.
+//
+// Lookup runs before the fixture is matched for every call with a key: NotStored lets the call go on; Replay and
+// Mismatch answer it. Claim runs for a LostAnswer fixture: Owner elects the caller, which applies the call; Replay
+// and Mismatch answer it like Lookup. Replay may only be reported once the owner of the key called Dropped, so a
+// replay never overtakes the effect; a store waits for it (honouring ctx) or reports an error.
+//
+// The server calls Dropped(ctx, key) on every exit of an owner, whatever its outcome, meaning "the owner is done,
+// replays may answer", so a store that gates replays on it releases the key on every normal exit. A failed Dropped, or a crash between Claim and Dropped, leaves such a key blocked: the store then needs its own recovery rule (for example a lease or a timeout). This includes an owner whose
+// EffectObserver failed after its Claim: that call fails with a protocol error and is not counted as an effect, the
+// claim stays, and a repeat replays the stored answer without an effect. Dropped runs with a context that is not
+// cancelled with the call. A Dropped error does not change what the owner returns: after an applied and counted
+// effect the answer is lost as the fixture says (a protocol error would claim that nothing happened), and an owner
+// that fails anyway carries the Dropped error in its protocol error. The store keeps the state of the key after a
+// failed Dropped. An error of Lookup or Claim fails the call with a protocol error and makes the caller no owner,
+// so the store must not leave a key half claimed when it reports one.
+type AnswerStore interface {
+	Lookup(ctx context.Context, c Call, canonicalInput string) (StoredAnswer, ClaimResult, error)
+	Claim(ctx context.Context, c Call, canonicalInput string, a StoredAnswer) (StoredAnswer, ClaimResult, error)
+	Dropped(ctx context.Context, key string) error
+}
+
+// memoryAnswers is the in-memory AnswerStore: single flight per key, a caller that is not the owner waits until the
+// owner called Dropped.
+type memoryAnswers struct {
 	mu    sync.Mutex
-	byKey map[string]*lostEntry
+	byKey map[string]*memoryAnswer
 }
 
-type lostEntry struct {
-	tool  string
-	input string
-	done  chan struct{}
-	// text and isError are written before done is closed and read after.
-	text    string
-	isError bool
+type memoryAnswer struct {
+	answer StoredAnswer
+	done   chan struct{}
+	closed bool // guarded by memoryAnswers.mu
 }
 
-func (l *lostAnswers) lookup(key string) *lostEntry {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.byKey[key]
+func newMemoryAnswers() *memoryAnswers {
+	return &memoryAnswers{byKey: map[string]*memoryAnswer{}}
 }
 
-// claim returns the entry of the key, and whether the caller created it and so applies the call.
-func (l *lostAnswers) claim(key, tool, input string) (*lostEntry, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if e := l.byKey[key]; e != nil {
-		return e, false
+// Lookup implements AnswerStore.
+func (m *memoryAnswers) Lookup(ctx context.Context, c Call, canonicalInput string) (StoredAnswer, ClaimResult, error) {
+	m.mu.Lock()
+	e := m.byKey[c.Key]
+	m.mu.Unlock()
+	if e == nil {
+		return StoredAnswer{}, NotStored, nil
 	}
-	if l.byKey == nil {
-		l.byKey = map[string]*lostEntry{}
-	}
-	e := &lostEntry{tool: tool, input: input, done: make(chan struct{})}
-	l.byKey[key] = e
-	return e, true
+	return e.await(ctx, c.Tool, canonicalInput)
 }
 
-// repeat answers a call under a key already used: with the stored answer when the call is the same request, and
-// with a protocol error otherwise.
-func repeat(ctx context.Context, e *lostEntry, tool, input string) (*mcp.CallToolResult, error) {
-	if e.tool != tool || e.input != input {
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("idempotency_key_reused_with_other_input: tool %q input %s", tool, digest([]byte(input)))}
+// Claim implements AnswerStore.
+func (m *memoryAnswers) Claim(ctx context.Context, c Call, canonicalInput string, a StoredAnswer) (StoredAnswer, ClaimResult, error) {
+	m.mu.Lock()
+	e := m.byKey[c.Key]
+	if e == nil {
+		m.byKey[c.Key] = &memoryAnswer{answer: a, done: make(chan struct{})}
+		m.mu.Unlock()
+		return a, Owner, nil
+	}
+	m.mu.Unlock()
+	return e.await(ctx, c.Tool, canonicalInput)
+}
+
+// Dropped implements AnswerStore. A second call for a key does nothing; an unknown key is an error.
+func (m *memoryAnswers) Dropped(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.byKey[key]
+	if e == nil {
+		return fmt.Errorf("mcpmock: idempotency key %q was never claimed", key)
+	}
+	if !e.closed {
+		e.closed = true
+		close(e.done)
+	}
+	return nil
+}
+
+// await answers a call under a stored key: Mismatch at once for another tool or input, else Replay once the owner
+// is done. The answer is written before the entry is published and never changed.
+func (e *memoryAnswer) await(ctx context.Context, tool, canonicalInput string) (StoredAnswer, ClaimResult, error) {
+	if e.answer.Tool != tool || e.answer.Input != canonicalInput {
+		return StoredAnswer{}, Mismatch, nil
 	}
 	select {
 	case <-e.done:
+		return e.answer, Replay, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return StoredAnswer{}, 0, fmt.Errorf("mcpmock: waiting for the answer of the key: %w", ctx.Err())
 	}
-	return &mcp.CallToolResult{IsError: e.isError, Content: []mcp.Content{&mcp.TextContent{Text: e.text}}}, nil
+}
+
+// repeat answers a call from what the store found under its key: the stored answer for Replay, the protocol error
+// idempotency_key_reused_with_other_input for Mismatch. A store error is a protocol error, except that a call whose
+// context ended returns that context's error.
+func repeat(ctx context.Context, tool, canonicalInput string, a StoredAnswer, r ClaimResult, err error) (*mcp.CallToolResult, error) {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, ctx.Err()
+	case err != nil:
+		return nil, storeError(tool, err)
+	case r == Replay:
+		return &mcp.CallToolResult{IsError: a.IsError, Content: []mcp.Content{&mcp.TextContent{Text: a.Text}}}, nil
+	case r == Mismatch:
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("idempotency_key_reused_with_other_input: tool %q input %s", tool, digest([]byte(canonicalInput)))}
+	default:
+		return nil, storeError(tool, fmt.Errorf("unexpected claim result %d", r))
+	}
+}
+
+// storeError is the protocol error of a failed AnswerStore.
+func storeError(tool string, err error) error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("answer_store_failed: tool %q: %v", tool, err)}
 }
 
 // idempotencyKey reads the key from _meta: empty when absent, an error when it is not a string.

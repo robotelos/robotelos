@@ -72,6 +72,11 @@ Housekeeping, so the names say what the tests are:
   tool keeps its answers ("cancelled after 2 calls"). A repeat under a stored idempotency key and a protocol error do not
   count; an input the table does not know still fails with `fixture_not_found`. The fixture table and reader backed by the
   database and the shared dinner run are the remaining parts of #296. (Added 2026-12-11.)
+  The seams of the mock are pluggable: a fixture table may also keep the lost answers per idempotency key and decide
+  whether a repeat is the same request (`AnswerStore`), see every call before it counts as an effect (`EffectObserver`,
+  whose error fails the call without an effect) and check the declared tools (`ToolValidator`); `EventFixtures` forwards
+  them to its base, and a table without its own store keeps the keys in memory. The store backed by the database follows
+  in a later slice of #296. (Added 2026-12-11.)
 - The word "e2e" is reserved for the suite in section 3. The Playwright tests of the console and the LiveKit call test keep
   their own place as UI and media tests and are not part of the pyramid's end-to-end layer.
 
