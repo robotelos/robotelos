@@ -33,6 +33,45 @@ type keptValue struct {
 	Trigger string          `json:"trigger"`
 }
 
+// KeptField is one value an open question keeps, as whoever shows the question is given it: the field, what it means, and the value in
+// the form the capability's contract takes (a day as 2026-12-04, a time as 20:00), not as the model wrote it.
+type KeptField struct {
+	Field, Description, Value string
+}
+
+// Kept lists the values the question keeps, in the order the question asks them. Each value is composed from what was kept and the
+// instant it was said, as take does when the question is answered, so a day said in words is the day that was meant. A value that cannot
+// be composed is left out, never shown as it was written; a question that keeps no contract keeps nothing.
+func (o Obligation) Kept() []KeptField {
+	if o.Schema == nil || len(o.kept) == 0 {
+		return nil
+	}
+	var out []KeptField
+	for _, ask := range o.asked {
+		k, ok := o.kept[ask.Field]
+		if !ok {
+			continue
+		}
+		one := o
+		one.Asks = []taskplanner.Ask{ask}
+		def := taskplanner.CapabilityDef{ID: ask.Capability, InputSchema: o.Schema}
+		composed, _, err := composeDates(one, ObligationAnswer{Values: map[string]json.RawMessage{ask.Field: k.Value}}, def, k.At)
+		if err != nil {
+			continue
+		}
+		raw := typed(o.Schema, ask.Field, composed.Values[ask.Field])
+		value := string(raw)
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			value = s
+		} else if len(raw) == 0 || raw[0] == '{' || raw[0] == '[' {
+			continue // not composed into a value of the contract: it is not shown as it was written
+		}
+		out = append(out, KeptField{Field: ask.Field, Description: ask.Description, Value: value})
+	}
+	return out
+}
+
 // PartialAnswerRequest is a part of an answer, as the application hands it over.
 type PartialAnswerRequest struct {
 	AccountID, ConversationID, TriggerEventID string
@@ -48,18 +87,19 @@ type PartialAnswerRequest struct {
 // that would not be taken when the question is answered is not kept and stays asked. The question must be the conversation's, open, in
 // the version named and not lapsed, and the person one who may answer it. A kept field is no longer asked, so no later message
 // overwrites it. Nothing is kept while an answer waits for the engine's decision. A message that is delivered twice reports what it
-// kept the first time.
-func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]string, error) {
+// kept the first time. Unless it fails, it also returns everything the question keeps afterwards (Kept), read from the row it holds,
+// also when this message kept nothing.
+func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]string, []KeptField, error) {
 	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.ObligationID == "" || r.By == "" {
-		return nil, errors.New("engine: an answer needs account, conversation, message, obligation and the person who answers")
+		return nil, nil, errors.New("engine: an answer needs account, conversation, message, obligation and the person who answers")
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("engine: begin the partial answer: %w", err)
+		return nil, nil, fmt.Errorf("engine: begin the partial answer: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, r.AccountID); err != nil {
-		return nil, fmt.Errorf("engine: set account: %w", err)
+		return nil, nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	o := Obligation{ID: r.ObligationID, Kind: ObligationInformation}
 	var payload, responders, status, runID string
@@ -69,17 +109,17 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		 WHERE wait_id = $1 AND conversation_id = $2 AND kind = 'INPUT' AND task_key <> '' FOR UPDATE`, r.ObligationID, r.ConversationID).
 		Scan(&o.Version, &payload, &responders, &o.ExpiresAt, &status, &runID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNothingToAnswer
+		return nil, nil, ErrNothingToAnswer
 	}
 	if err != nil {
-		return nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
+		return nil, nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
 	}
 	o.Resolved = status != waitOpen
 	if responders != "" {
 		o.Responders = strings.Split(responders, ",")
 	}
 	if err := o.readPayload(payload); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var before []string
 	for field, k := range o.kept {
@@ -89,26 +129,26 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	}
 	if len(before) > 0 {
 		slices.Sort(before)
-		return before, nil // kept before
+		return before, o.Kept(), nil // kept before
 	}
 	answer := ObligationAnswer{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values}
 	if err := o.admitsPart(answer, time.Now()); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// After admitsPart, so that a question that was closed or lapsed is still refused as such. Read apart from the lock of the question:
 	// the application role may not lock a run.
 	if err := answerableRun(ctx, tx, runID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// An answer that waits for the engine is for this version of the question: a new version would make it stale.
 	var pending bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM robotelos_engine_commands WHERE run_id = $1 AND kind = 'ANSWER' AND status = 'PENDING' AND subject = $2)`,
 		runID, r.ObligationID).Scan(&pending); err != nil {
-		return nil, fmt.Errorf("engine: look for an answer to %s: %w", r.ObligationID, err)
+		return nil, nil, fmt.Errorf("engine: look for an answer to %s: %w", r.ObligationID, err)
 	}
 	if pending {
-		return nil, nil
+		return nil, o.Kept(), nil
 	}
 	now := time.Now
 	if r.Now != nil {
@@ -128,16 +168,16 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		kept = append(kept, ask.Field)
 	}
 	if len(kept) == 0 {
-		return nil, nil
+		return nil, o.Kept(), nil
 	}
 	if err := writeKept(ctx, tx, o.ID, payload, o.kept); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("engine: commit the partial answer: %w", err)
+		return nil, nil, fmt.Errorf("engine: commit the partial answer: %w", err)
 	}
 	slices.Sort(kept)
-	return kept, nil
+	return kept, o.Kept(), nil
 }
 
 // admitsPart is Accept for a part of an answer: the values are some of the asked fields, at least one and not all.

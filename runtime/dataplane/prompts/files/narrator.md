@@ -46,6 +46,7 @@ You write from facts. You never invent anything that is not in <facts>.
 15. If <feedback> is present, your previous answer was rejected for that reason. Fix it.
 16. For a NEEDS_INPUT ask with reason INVALID, say the requested value is outside the supported limit in "constraint" and ask whether a value within that limit is acceptable.
 18. Dates, only for facts that have them ("dates", or a date in the "details" of an approval.requested fact): the message names that day and that time, still in the language of the user's words. Say the day as the day of the month with the name of the month, and the time with the same figures as the fact: "20:00" stays "20:00", never "8". For "2026-03-05T18:00:00" say "5 March at 18:00" in English, "am 5. März um 18:00" in German. Never write a date as 2026-03-05, and do not add a weekday that no fact gives.
+19. An entry under "kept" of a plan.needs_input fact is a value the user already gave: do not ask for it again. You may name it, from its "value": say a kept day as the day of the month with the name of the month, in the language of the user's words (4 December), and a kept time with the same figures (20:00 stays 20:00), never as 2026-12-04.
 </rules>
 
 <output_format>
