@@ -11,7 +11,7 @@ weight: 1
 | 想要做的事 | 你需要 |
 |---|---|
 | 用 `robotelos dev` 运行本地实例 | Go 1.27 和正在运行的 Docker 引擎。`robotelos dev doctor` 会检查机器 |
-| 从源码构建 | `go.mod` 中固定的 Go 工具链，当前为 `go1.27.4`。`GOTOOLCHAIN` 保持默认值时，Go 1.21 或更新版本会自动下载固定的工具链 |
+| 从源码构建 | `go.mod` 中固定的 Go 工具链，当前为 `go1.27.5`。`GOTOOLCHAIN` 保持默认值时，Go 1.21 或更新版本会自动下载固定的工具链 |
 | 自行运行网关 | PostgreSQL、两个数据库角色（应用角色和工作进程角色）以及一个令牌文件。参见[运行网关](/docs/deploy/run-the-gateway/) |
 | 安装到 Kubernetes | 引导式双集群试用需要 Docker、`kind`、`kubectl` 和 `helm`；自行安装则需要 Kubernetes 集群、OIDC 提供方和 PostgreSQL。参见 [Fleet（运行时集群）](/docs/concepts/fleets/) |
 | 开发控制台或文档 | Node.js，以及本站使用的 Hugo 和 Dart Sass。参见[参与贡献](/docs/project/contributing/) |
@@ -29,7 +29,7 @@ weight: 1
 
 | 领域 | 测试环境 | 说明 |
 |---|---|---|
-| 构建、单元测试和集成测试 | CI 中的 Linux（Ubuntu），Go 1.27.4 | CI 矩阵中唯一的操作系统 |
+| 构建、单元测试和集成测试 | CI 中的 Linux（Ubuntu），Go 1.27.5 | CI 矩阵中唯一的操作系统 |
 | macOS 和 Windows | 维护者在使用，未纳入 CI | 快速入门给出了 Windows 命令。在这些系统上出现失败，请视为缺陷并报告 |
 | PostgreSQL | 集成测试使用 17.6；`robotelos dev` 容器使用 16 | 网关需要行级安全，并在启动时检查 |
 | Kubernetes | 安装和故障测试使用 `kind` 集群 | 目前还没有 Kubernetes 版本支持矩阵 |
