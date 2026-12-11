@@ -58,9 +58,33 @@ type rerunStore struct {
 	*memstore.Store
 	armed  atomic.Bool
 	reruns atomic.Int32
+	// failAppend, when above 0, makes the failAppend-th Append from now fail once with errAppend.
+	failAppend atomic.Int32
+}
+
+var errAppend = errors.New("injected: append failed")
+
+// failingTx fails the Append its store was told to fail.
+type failingTx struct {
+	store.Tx
+	st *rerunStore
+}
+
+func (f failingTx) Append(origin, commandID string, events []protocol.Event) ([]store.StoredEvent, error) {
+	if n := f.st.failAppend.Load(); n > 0 {
+		f.st.failAppend.Store(n - 1)
+		if n == 1 {
+			return nil, errAppend
+		}
+	}
+	return f.Tx.Append(origin, commandID, events)
 }
 
 func (r *rerunStore) Update(ctx context.Context, id string, fn func(store.Tx) error) error {
+	if r.failAppend.Load() > 0 {
+		inner := fn
+		fn = func(tx store.Tx) error { return inner(failingTx{Tx: tx, st: r}) }
+	}
 	if r.armed.Load() {
 		err := r.Store.Update(ctx, id, func(tx store.Tx) error {
 			if err := fn(tx); err != nil {

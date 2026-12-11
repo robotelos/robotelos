@@ -127,6 +127,42 @@ type reaskRig struct {
 	agent *reasker
 	mu    sync.Mutex
 	clock time.Time
+	// another obligation a case targets, its conversation when not the rig's, and its state before
+	other       string
+	otherConv   string
+	otherBefore protocol.ObligationContent
+}
+
+func reaskOf(obligationID string, version int) protocol.AgentTurn {
+	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("Again: " + reaskQuestion)}, Reask: &protocol.ReaskRequest{ObligationID: obligationID, Version: version}}
+}
+
+// obligationOfKind returns the id of an obligation of this kind other than skip, or "".
+func obligationOfKind(rd store.Reader, kind, skip string) string {
+	for _, se := range rd.State() {
+		var oc protocol.ObligationContent
+		if se.Event.Type == protocol.TypeObligation && *se.Event.StateKey != skip && json.Unmarshal(se.Event.Content, &oc) == nil && oc.Kind == kind {
+			return *se.Event.StateKey
+		}
+	}
+	return ""
+}
+
+func (r *reaskRig) obligationOf(conv, id string) protocol.ObligationContent {
+	var oc protocol.ObligationContent
+	_ = r.st.View(context.Background(), conv, func(rd store.Reader) error {
+		se, _ := rd.Latest(protocol.TypeObligation, id)
+		return json.Unmarshal(se.Event.Content, &oc)
+	})
+	return oc
+}
+
+func (r *reaskRig) waitIn(conv string, cond func(store.Reader) bool) {
+	r.t.Helper()
+	saved := r.conv
+	r.conv = conv
+	defer func() { r.conv = saved }()
+	r.waitFor(cond)
 }
 
 // newReaskRig is the bind rig with the reasking agent, one worker (turns run one after another) and
@@ -434,6 +470,7 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 		listed        bool // the agent saw the choice as unheard
 		prepare       func(r *reaskRig) *client.Client
 		turn          func(r *reaskRig) protocol.AgentTurn
+		check         func(t *testing.T, r *reaskRig)
 	}{
 		{name: "heard", outcome: "rejected_heard", prepare: func(r *reaskRig) *client.Client {
 			r.mark(r.obligation().QuestionEventID, 500)
@@ -485,6 +522,52 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			turn.Silent = true
 			return turn
 		}},
+		{name: "an unknown obligation", outcome: "rejected_closed", listed: true, turn: func(r *reaskRig) protocol.AgentTurn {
+			return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("Again: " + reaskQuestion)}, Reask: &protocol.ReaskRequest{ObligationID: "obl_nope", Version: 1}}
+		}},
+		{name: "a choice of another conversation", outcome: "rejected_closed", listed: true, prepare: func(r *reaskRig) *client.Client {
+			rc, err := r.voice.CreateConversation(context.Background(), "create-2", "mock", "other")
+			if err != nil || rc.ConversationID == "" {
+				r.t.Fatalf("create: %+v %v", rc, err)
+			}
+			r.otherConv = rc.ConversationID
+			if rc, err := r.voice.SendText(context.Background(), r.otherConv, protocol.NewID("cmd"), "pick"); err != nil || rc.Disposition != protocol.Accepted {
+				r.t.Fatalf("pick: %+v %v", rc, err)
+			}
+			r.waitIn(r.otherConv, func(rd store.Reader) bool {
+				r.other = obligationOfKind(rd, protocol.ObligationKindChoice, "")
+				return r.other != ""
+			})
+			return r.voice
+		}, turn: func(r *reaskRig) protocol.AgentTurn { return reaskOf(r.other, 1) }, check: func(t *testing.T, r *reaskRig) {
+			if oc := r.obligationOf(r.otherConv, r.other); oc.Version != 1 || protocol.MessageText(oc.Prompt) != reaskQuestion {
+				t.Errorf("the other conversation's choice changed: %+v", oc)
+			}
+		}},
+		{name: "an approval of this agent", outcome: "rejected_closed", listed: true, prepare: func(r *reaskRig) *client.Client {
+			r.say(r.voice, "approve-me")
+			r.waitFor(func(rd store.Reader) bool {
+				r.other = obligationOfKind(rd, protocol.ObligationKindApproval, "")
+				return r.other != ""
+			})
+			r.otherBefore = r.obligationOf(r.conv, r.other)
+			return r.voice
+		}, turn: func(r *reaskRig) protocol.AgentTurn { return reaskOf(r.other, 1) }, check: func(t *testing.T, r *reaskRig) {
+			oc := r.obligationOf(r.conv, r.other)
+			b, _ := json.Marshal(oc)
+			was, _ := json.Marshal(r.otherBefore)
+			if string(b) != string(was) || oc.Kind != protocol.ObligationKindApproval || oc.Version != 1 {
+				t.Errorf("the approval changed: %s, was %s", b, was)
+			}
+			var sc protocol.SurfaceContent
+			_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+				se, _ := rd.Latest(protocol.TypeSurface, "srf_"+r.other)
+				return json.Unmarshal(se.Event.Content, &sc)
+			})
+			if sc.Revision != 1 || strings.Contains(protocol.MessageText(sc.Fallback), "Again") || !strings.Contains(protocol.MessageText(sc.Fallback), "Approval required") {
+				t.Errorf("the approval's surface changed: %+v", sc)
+			}
+		}},
 		{name: "with an outcome", outcome: "rejected_combined", listed: true, turn: func(r *reaskRig) protocol.AgentTurn {
 			turn := reaskAt(r.bindRefusalRig, cur(r), "Again: "+reaskQuestion)
 			turn.Outcome = "succeeded"
@@ -527,6 +610,9 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			}
 			if n := r.failuresNow(); n != 0 {
 				t.Errorf("%d failed turns", n)
+			}
+			if tc.check != nil {
+				tc.check(t, r)
 			}
 			r.wantReasks(map[string]int64{tc.outcome: 1})
 		})
@@ -688,6 +774,101 @@ func TestAReaskInTheThirdCallFailsTheTurn(t *testing.T) {
 	}
 	if got := r.refused(); got["not_heard"] != 1 {
 		t.Errorf("refusals %v", got)
+	}
+	r.wantReasks(map[string]int64{"rejected_version": 1})
+}
+
+// Two unheard choices are listed in the order of their ids, not in the order their state was last
+// written.
+func TestUnheardChoicesAreListedInTheOrderOfTheirIDs(t *testing.T) {
+	r := newReaskRig(t)
+	first := r.obl
+	r.say(r.voice, "pick")
+	var second string
+	r.waitFor(func(rd store.Reader) bool {
+		second = obligationOfKind(rd, protocol.ObligationKindChoice, first)
+		return second != ""
+	})
+	r.rewrite(func(*protocol.ObligationContent) {}) // the first choice's state is now written after the second's
+	if first >= second {
+		t.Fatalf("ids %s %s are not in raise order", first, second)
+	}
+	r.agent.set(once("again", func() protocol.AgentTurn {
+		return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You said: again")}}
+	}))
+	r.say(r.voice, "again")
+	r.waitReplies(1)
+	got := r.agent.callsFor("again")
+	if len(got) != 1 || len(got[0].unheard) != 2 || got[0].unheard[0].ObligationID != first || got[0].unheard[1].ObligationID != second {
+		t.Fatalf("calls %+v, want %s then %s", got, first, second)
+	}
+}
+
+func TestATriggerThatIsNotInTheJournalListsNoUnheardChoice(t *testing.T) {
+	r := newReaskRig(t)
+	agent := r.obligation().RaisedBy
+	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+		if got := r.srv.unheardChoicesFor(rd, agent, protocol.Event{EventID: "evt_missing", Sender: testPrincipal.ID}); got != nil {
+			t.Errorf("unheard %+v", got)
+		}
+		return nil
+	})
+}
+
+// A store failure while the re-ask is written rolls everything back and is not counted: the turn is
+// run again after its lease, and the re-ask is written and counted once.
+func TestAStoreFailureWhileAReaskIsWrittenLeavesNothingAndTheTurnRunsAgain(t *testing.T) {
+	for name, at := range map[string]int32{"the question": 1, "the obligation": 2} {
+		t.Run(name, func(t *testing.T) {
+			r := &reaskRig{agent: &reasker{}, clock: time.Now()}
+			r.bindRefusalRig = newChoiceRig(t, r.agent, func(c *Config) { c.Workers, c.Now, c.TurnLease = 1, r.now, 300*time.Millisecond })
+			var armed atomic.Bool
+			r.agent.set(func(ctx context.Context, said string) (protocol.AgentTurn, bool) {
+				if said == "again" && !armed.Swap(true) {
+					r.st.failAppend.Store(at) // the next transaction is the commit of this turn
+				}
+				return protocol.AgentTurn{}, false
+			})
+			r.say(r.voice, "again")
+			r.waitAgent("Again: ", 1)
+			if !strings.Contains(r.logs.String(), errAppend.Error()) {
+				t.Errorf("the failure was not logged:\n%s", r.logs.String())
+			}
+			if got := r.agent.callsFor("again"); len(got) != 2 {
+				t.Errorf("%d calls, want the failed one and the retry", len(got))
+			}
+			if oc := r.obligation(); oc.Version != 2 || r.agentCount("Again: ") != 1 {
+				t.Errorf("version %d, questions %d", oc.Version, r.agentCount("Again: "))
+			}
+			r.wantReasks(map[string]int64{"reasked": 1})
+		})
+	}
+}
+
+// A server that stops during the further call commits nothing: the turn is left to its next owner.
+func TestAServerThatStopsDuringTheFurtherCallCommitsNothing(t *testing.T) {
+	r := newReaskRig(t)
+	inFurther := make(chan struct{})
+	var n atomic.Int32
+	r.agent.set(func(ctx context.Context, said string) (protocol.AgentTurn, bool) {
+		if said != "again" {
+			return protocol.AgentTurn{}, false
+		}
+		if n.Add(1) == 1 {
+			return reaskAt(r.bindRefusalRig, 7, "Again: "+reaskQuestion), true
+		}
+		close(inFurther)
+		<-ctx.Done()
+		return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You said: again")}}, true
+	})
+	r.say(r.voice, "again")
+	<-inFurther
+	r.srv.Close()
+	if n := r.agentCount("You said: "); n != 0 || r.failuresNow() != 0 {
+		t.Errorf("a stopped server committed: %d replies, %d failures", n, r.failuresNow())
+	}
+	if oc := r.obligation(); oc.Version != 1 {
+		t.Errorf("version %d", oc.Version)
 	}
 	r.wantReasks(map[string]int64{"rejected_version": 1})
 }
