@@ -65,6 +65,10 @@ func composeDates(o Obligation, a ObligationAnswer, def taskplanner.CapabilityDe
 			continue
 		}
 		doubt = doubt || dayInDoubt(said, o.knownDay(ask), def)
+		// A kept time is judged by the words that gave it, as recorded when it was kept.
+		if p := o.parts[ask.Field]; p.Unshown && answeredTime(format, raw) == "" {
+			doubt = true
+		}
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return ObligationAnswer{}, false, fmt.Errorf("encode the date of %q: %w", ask.Field, err)
@@ -206,7 +210,8 @@ func namedPlanDays(w taskplanner.When, answer json.RawMessage) map[string]string
 	return out
 }
 
-// composeDate writes out one value, or says why it cannot be. said is the day the answer itself gave; it is empty for a time alone.
+// composeDate writes out one value, or says why it cannot be. said is the day the person said: in the answer, or a day kept before
+// (parts); it is empty for a time alone that the known day completes.
 func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, at time.Time) (value, said, why string) {
 	var spoken spokenWhen
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -214,17 +219,26 @@ func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, 
 	if err := dec.Decode(&spoken); err != nil {
 		return "", "", "the value is not a day and a time"
 	}
+	// A half kept before (dayparts.go) gives what the answer does not: the time as it was kept, the day counted from the instant it was said.
+	clock := spoken.Time
+	if clock == "" && format == "local-date-time" {
+		clock = o.parts[ask.Field].Time
+	}
 	switch {
 	case format == "date" && spoken.Time != "":
 		return "", "", "a date has no time"
-	case format == "local-date-time" && spoken.Time == "":
+	case format == "local-date-time" && clock == "":
 		return "", "", "a time is needed"
-	case spoken.Time != "":
-		if _, err := time.Parse("15:04", spoken.Time); err != nil || len(spoken.Time) != len("15:04") {
+	case clock != "":
+		if !isClock(clock) {
 			return "", "", "the time must be HH:MM"
 		}
 	}
 	var day string
+	kept, keptOK := o.keptDay(ask)
+	if !keptOK && spoken.Day == nil {
+		return "", "", "the day cannot be worked out"
+	}
 	if spoken.Day != nil {
 		loc, err := time.LoadLocation(o.Zone)
 		if err != nil || o.Zone == "" || at.IsZero() {
@@ -235,13 +249,16 @@ func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, 
 			return "", "", "the day is not a real or unambiguous day"
 		}
 		said = day
+	} else if kept != "" {
+		// A kept day is a day the person said, and wins over the known one; it is no known day, against which it would never be in doubt.
+		day, said = kept, kept
 	} else if day = o.knownDay(ask); day == "" {
 		return "", "", "a day is needed"
 	}
 	if format == "date" {
 		return day, said, ""
 	}
-	return day + "T" + spoken.Time + ":00", said, ""
+	return day + "T" + clock + ":00", said, ""
 }
 
 // knownDay is the day the person need not say again: the date of the guess that is on offer, or the day the person had named when the

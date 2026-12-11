@@ -166,13 +166,15 @@ func (o *Obligation) readPayload(payload string) error {
 		// OtherDays is absent in a question opened before it was kept: no day is known for a change then.
 		OtherDays map[string]string    `json:"otherDays"`
 		Given     map[string]keptValue `json:"given"`
+		// Parts are the halves of a date-and-time field kept before the field was complete (dayparts.go). Such a field is still asked.
+		Parts map[string]partValue `json:"parts"`
 	}
 	if err := json.Unmarshal([]byte(payload), &p); err != nil {
 		return fmt.Errorf("engine: the asks of %s cannot be read: %w", o.ID, err)
 	}
 	o.Asks, o.Zone, o.Days, o.Schema, o.OtherDays = p.Ask, p.Zone, p.Days, p.Schema, p.OtherDays
 	// The stored asks stay whole (partial.go): what is still open is computed here.
-	o.asked, o.kept = p.Ask, p.Given
+	o.asked, o.kept, o.parts = p.Ask, p.Given, p.Parts
 	if len(p.Given) > 0 {
 		o.Asks = slices.DeleteFunc(slices.Clone(p.Ask), func(a taskplanner.Ask) bool {
 			_, given := p.Given[a.Field]
@@ -393,8 +395,8 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 				return err
 			}
 			again := asked
-			if asked != nil && mendable(outcome) && len(asked.kept) > 0 {
-				restored, err := restoreKept(ctx, tx, *asked, refusedFields(faults))
+			if asked != nil && mendable(outcome) && (len(asked.kept) > 0 || len(asked.parts) > 0) {
+				restored, err := restoreKept(ctx, tx, *asked, refusedFields(faults), body.Values)
 				if err != nil {
 					return err
 				}
