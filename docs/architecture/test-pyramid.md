@@ -60,6 +60,12 @@ Housekeeping, so the names say what the tests are:
   result), and a call without a fixture fails as a protocol error (`fixture_not_found`), so a test sees a gap in its fixtures
   instead of a made-up answer. The table is in memory today (`MemoryFixtures`, issue #296); a reader backed by the database
   comes in a later slice. (Added 2026-12-11.)
+  A third behaviour, a lost answer (`LostAnswer`, served by `FixtureHandler` on `/mcp` only), applies the call once and
+  aborts the connection before its answer is sent, so the client sees a transport error without a result; a repeat with the
+  same idempotency key (`_meta["io.robotelos/idempotency-key"]`), tool and input gets the stored first answer and causes no
+  second effect. A call without a key, or a key reused with another tool or input, is a protocol error. `Counts` tells the
+  received calls from the applied effects, so a test can show that a retry did not act twice. The client classifies the
+  lost answer as a refusal today, not as an unknown outcome; that gap is open (robotelos/robotelos#405). (Added 2026-12-11.)
 - The word "e2e" is reserved for the suite in section 3. The Playwright tests of the console and the LiveKit call test keep
   their own place as UI and media tests and are not part of the pyramid's end-to-end layer.
 

@@ -583,7 +583,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
-			return e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
+			return e.stopHeld(ctx, st, key, err, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
 		}
 		return true, err
 	case d.Status == behavior.Success:
@@ -617,6 +617,10 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			code, why = "approval_expired", stopExpired
 		case "OTHER":
 			code, why = "approval_closed", stopInternal
+		}
+		if why == stopRefused && e.ownCancelRefused(st) {
+			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
+			return e.stopWith(ctx, st, code, failedSteps(st), why, map[string]any{cancelRefusedKey: true})
 		}
 		return e.stop(ctx, st, code, failedSteps(st), why)
 	}
