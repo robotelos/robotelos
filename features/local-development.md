@@ -215,7 +215,7 @@ No HTTP handler uses the provider yet; the control plane only dials Substrate at
 - Go module: `go.ate.dev/substrate v1.0.0-rc.1` (see `runtime/go.mod`).
 - Substrate checkout used for API review: `~/projects/substrate` in WSL. Record its revision with `git -C ~/projects/substrate rev-parse HEAD` and keep it in step with the module version.
 - kind: `v0.33.0` in `mise.toml`, the version Substrate's `hack/tools/kind` pins.
-- Go: `go` in `mise.toml`, equal to the `toolchain` of `go.mod` (`go1.27.4`). Change both together.
+- Go: `go` in `mise.toml`, equal to the `toolchain` of `go.mod` (`go1.27.5`). Change both together.
 
 ## Known gaps
 

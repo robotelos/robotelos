@@ -106,7 +106,7 @@ func (e *Engine) createReactOp(ctx context.Context, st *runState, o op, decision
 // by a report that an earlier claim sent. A crash or a retry between sending the report and the
 // pause therefore records the stop a second time.
 func (e *Engine) stopReact(ctx context.Context, st *runState, code, reason, why string) (bool, error) {
-	key := stopReportRoot + strings.ToLower(why)
+	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	again := made && rep.DispatchEpoch != st.Epoch &&
 		rep.State != steps.StateAuthorized && rep.State != steps.StateDispatching && rep.State != steps.StateUnknown
