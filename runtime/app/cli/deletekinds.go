@@ -9,12 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,8 +22,8 @@ import (
 
 // `robotelos delete KIND NAME` deletes one of the four kinds `apply -f` writes: Prompt, Model, Skill and McpServer. It
 // finds the resource by its exact name as get does, reads the stored version and sends it as the precondition, so a
-// resource that moved in between is refused by the server. A deletion cannot be undone: on a terminal the command asks
-// first; elsewhere it needs --yes.
+// resource that moved in between is refused by the server. A deletion cannot be undone: the command asks
+// first and reads the answer from standard input, a terminal or a pipe, unless --yes is given.
 
 const deleteUsage = "usage: robotelos delete KIND NAME [--yes] [--ignore-not-found] [--scope S] [--account ID]"
 
@@ -124,11 +122,11 @@ type deleteFlags struct {
 func newDeleteFlags(cmd *cobra.Command) *deleteFlags {
 	setCommandUsage(cmd, "delete KIND NAME [--yes] [--ignore-not-found] [--scope S] [--account ID]")
 	cmd.Short = "Delete a prompt, model, skill or MCP server by name"
-	cmd.Long = cmd.Short + ".\n\nA deletion cannot be undone. On a terminal the command asks first; elsewhere it needs --yes.\n" +
+	cmd.Long = cmd.Short + ".\n\nA deletion cannot be undone. It asks first and reads the answer from standard input (a terminal or a pipe); --yes skips the question.\n" +
 		"Archive a model or an MCP server instead to keep it. KIND is prompt, model, skill or mcp-server."
 	f := &deleteFlags{cmd: cmd}
 	flags := cmd.Flags()
-	flags.BoolVar(&f.yes, "yes", false, "delete without asking; needed when standard input is not a terminal")
+	flags.BoolVar(&f.yes, "yes", false, "delete without asking")
 	flags.BoolVar(&f.ignoreNotFound, "ignore-not-found", false, "a name that does not exist is not an error: nothing is deleted")
 	flags.StringVar(&f.account, "account", "", accountUsage)
 	flags.StringVar(&f.scope, "scope", "", "the scope of a prompt or skill: team or personal; needed when a name is in both")
@@ -230,9 +228,9 @@ func (r *deleteRequest) deleteFailed(err error, read int32) error {
 	return fmt.Errorf("delete %s: %w", r.ref(), err)
 }
 
-// errDeleteNeedsYes is a delete without --yes that has nobody to ask.
+// errDeleteNeedsYes is a delete without --yes in an invocation that cannot ask.
 func errDeleteNeedsYes(ref string) error {
-	return fmt.Errorf("deleting %s cannot be undone and standard input is not a terminal to ask; repeat the command with --yes", ref)
+	return fmt.Errorf("deleting %s cannot be undone and this invocation cannot ask; repeat the command with --yes", ref)
 }
 
 // buildDelete is the delete of the command table, one invocation in one session. It has nobody to ask, so it refuses
@@ -263,9 +261,6 @@ func bindDelete(cmd *cobra.Command, getenv func(string) string, explicit *string
 		if r.yes {
 			return runPlatformCommand(ctx, r.both(), out, getenv, *explicit, d)
 		}
-		if d.stdinIsTerminal == nil || !d.stdinIsTerminal() {
-			return errDeleteNeedsYes(r.ref())
-		}
 		var p *pendingDelete
 		if err := runPlatformCommand(ctx, r.lookup(&p), out, getenv, *explicit, d); err != nil || p == nil {
 			return err
@@ -282,31 +277,34 @@ func bindDelete(cmd *cobra.Command, getenv func(string) string, explicit *string
 	})
 }
 
-// confirm asks the question on errOut and reads one line. Only y or yes, in any case, is a yes; an empty line or the
-// end of the input is a no. The read runs aside, so the end of ctx (Ctrl-C) ends the wait even while the read blocks;
-// the reader then stays blocked until the process exits, which is harmless for a command that is about to end.
+// errNoAnswer is a question that got an empty line or the end of the input: nothing was said, so nothing is deleted,
+// and the command fails so that a script with a closed standard input does not look successful.
+var errNoAnswer = errors.New("no answer was given; repeat with --yes to skip the question")
+
+// confirm asks the question on errOut and reads one line. Only y or yes, in any case, is a yes; any other text is a
+// no. An empty line or the end of the input without text is no answer at all and gives errNoAnswer. The read runs
+// aside, so the end of ctx (Ctrl-C) ends the wait even while the read blocks; the reader then stays blocked until the
+// process exits, which is harmless for a command that is about to end. A script whose standard input stays open and
+// silent waits here until Ctrl-C.
 func confirm(ctx context.Context, in io.Reader, errOut io.Writer, question string) (bool, error) {
 	if _, err := io.WriteString(errOut, question); err != nil {
 		return false, fmt.Errorf("ask: %w", err)
 	}
 	answer := make(chan string, 1)
 	go func() {
-		line, _ := bufio.NewReader(in).ReadString('\n') // a read error is the end of the input: no
+		line, _ := bufio.NewReader(in).ReadString('\n') // a read error is the end of the input
 		answer <- line
 	}()
 	select {
 	case <-ctx.Done():
 		return false, fmt.Errorf("no answer: %w", ctx.Err())
 	case line := <-answer:
-		switch strings.ToLower(strings.TrimSpace(line)) {
+		switch text := strings.ToLower(strings.TrimSpace(line)); text {
+		case "":
+			return false, errNoAnswer
 		case "y", "yes":
 			return true, nil
 		}
 		return false, nil
 	}
-}
-
-// stdinIsTerminal says whether standard input is a terminal a person can answer on.
-func stdinIsTerminal() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) //nolint:gosec // a file descriptor fits an int
 }
