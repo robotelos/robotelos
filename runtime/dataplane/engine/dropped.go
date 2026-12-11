@@ -149,7 +149,8 @@ func (e *Engine) finishDroppedStop(ctx context.Context, st *runState, rep op) (b
 			UPDATE robotelos_engine_commands SET status = 'REJECTED', outcome = 'DROPPED_OUTCOME', updated_at = now() WHERE command_id = $1`, st.Replan.ID); err != nil {
 			return fmt.Errorf("engine: refuse the command %s: %w", st.Replan.ID, err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL WHERE run_id = $1`, st.ID, reason); err != nil {
+		// The stop of a dropped outcome is for a person to decide: never revisable (robotelos/robotelos#293).
+		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL, revisable = false WHERE run_id = $1`, st.ID, reason); err != nil {
 			return fmt.Errorf("engine: pause run %s: %w", st.ID, err)
 		}
 		return nil
@@ -158,6 +159,7 @@ func (e *Engine) finishDroppedStop(ctx context.Context, st *runState, rep op) (b
 		e.tel.replan(ctx, "rejected", st.Replan.kindLabel())
 		event(ctx, "robotelos.command.applied", obs.KeyKind.String(st.Replan.kindLabel()), obs.KeyOutcome.String("rejected"))
 		e.runEnded(ctx, st, "paused")
+		e.tel.paused(ctx, false)
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String("dropped_outcome"))
 	}
 	return true, err

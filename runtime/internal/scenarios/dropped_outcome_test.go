@@ -56,6 +56,9 @@ func stoppedForADroppedOutcome(t *testing.T, w *world, o *obstest.Observer) {
 	if got := w.str(`SELECT coalesce(pause_reason, '') FROM robotelos_engine_runs`); got == "" {
 		t.Error("a paused run says why")
 	}
+	if got := w.revisableOf(); got != "false" {
+		t.Errorf("a dropped outcome is for a person, not revisable: %s", got)
+	}
 	if got := w.str(`SELECT value::text FROM robotelos_facts WHERE key = 'table.status'`); got != `"cancelled"` {
 		t.Errorf("the fact is what the source said it is now: %s", got)
 	}

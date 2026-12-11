@@ -70,6 +70,7 @@ const (
 	KeyProvider   = attribute.Key("robotelos.model.provider") // ollama, azure
 	KeyTokenType  = attribute.Key("gen_ai.token.type")        // input, output
 	KeyToolKind   = attribute.Key("robotelos.tool.kind")      // the kind of a pinned tool: mcp
+	KeyClass      = attribute.Key("robotelos.pause.class")    // revisable, operator: who a paused run waits for
 
 	KeyToolName       = attribute.Key("gen_ai.tool.name") // the name of a pinned tool: unbounded, so not on a metric
 	KeyRunID          = attribute.Key("robotelos.run.id")
@@ -94,6 +95,7 @@ const (
 var Allowed = map[attribute.Key]bool{
 	KeyCapability: true, KeyRole: true, KeyOutcome: true, KeyState: true, KeyKind: true,
 	KeyResult: true, KeyReason: true, KeyErrorType: true, KeyProvider: true, KeyTokenType: true, KeyToolKind: true,
+	KeyClass: true,
 }
 
 var propagator = propagation.TraceContext{}
