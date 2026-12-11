@@ -53,6 +53,7 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 		StopInternal:         {"went wrong"},
 		StopBookingUnknown:   {"no booking", "did not"},
 		StopBookingAmbiguous: {"more than one booking", "did not"},
+		StopUnmet:            {"did what was planned", "did not reach"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
 		if !ok || text == "" {
@@ -76,6 +77,15 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 	text, _ := StoppedFallback(stopped(StopRefused, map[string]any{"what": "Reserves a table"})[1])
 	if !strings.Contains(text, "already") || strings.Contains(strings.ToLower(text), "nothing is") {
 		t.Errorf("an effect that took place is said and \"nothing\" is not: %q", text)
+	}
+	// Criteria that were not met are neither a refusal nor a fault of ours (robotelos/robotelos#293), with or without effects.
+	for _, effects := range [][]any{nil, {map[string]any{"what": "Reserves a table"}}} {
+		text, _ := StoppedFallback(stopped(StopUnmet, effects...)[1])
+		for _, bad := range []string{"refused", "failed", "went wrong"} {
+			if strings.Contains(strings.ToLower(text), bad) {
+				t.Errorf("UNMET: %q must not say %q", text, bad)
+			}
+		}
 	}
 	if _, ok := StoppedFallback(Fact{Kind: KindWorkNone}); ok {
 		t.Error("only a stopped fact has a sentence")

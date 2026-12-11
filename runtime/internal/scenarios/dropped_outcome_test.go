@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,9 @@ func stoppedForADroppedOutcome(t *testing.T, w *world, o *obstest.Observer) {
 	}
 	if got := w.str(`SELECT coalesce(pause_reason, '') FROM robotelos_engine_runs`); got == "" {
 		t.Error("a paused run says why")
+	}
+	if got := w.revisableOf(); got != "false" {
+		t.Errorf("a dropped outcome is for a person, not revisable: %s", got)
 	}
 	if got := w.str(`SELECT value::text FROM robotelos_facts WHERE key = 'table.status'`); got != `"cancelled"` {
 		t.Errorf("the fact is what the source said it is now: %s", got)
@@ -101,7 +105,7 @@ func TestAChangedFactThatKeepsDroppingTheTaxiStopsTheRunAndTellsThePerson(t *tes
 	if n := w.model.Calls(); n != 3 {
 		t.Errorf("the planner was asked for the plan and twice for the revision: %d", n)
 	}
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'mr1/2' AND input::text LIKE '%DROPPED_OUTCOME%' AND input::text LIKE '%outcomes.by_taxi%'`); n != 1 {
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'mr1/cmd_%/2' AND input::text LIKE '%DROPPED_OUTCOME%' AND input::text LIKE '%outcomes.by_taxi%'`); n != 1 {
 		t.Errorf("the second call names the outcome that was dropped: %d", n)
 	}
 	_ = w.decide("APPROVE", "evt_late_yes")
@@ -190,7 +194,7 @@ func TestAChangedFactThatDropsAnOutcomeAndThenLosesThePlannerStopsTheRun(t *test
 	w.live = &models // the engine plans with the refusing planner; the agent keeps the scripted models it was made with
 	tableGone(t, w, engine.Hooks{})
 	stoppedForADroppedOutcome(t, w, nil)
-	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE op_key = 'mr1/2'`); got != "FAILED" {
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE op_key LIKE 'mr1/cmd_%/2'`); got != "FAILED" {
 		t.Errorf("the second call of the revision failed: %s", got)
 	}
 }
@@ -201,7 +205,7 @@ func TestAChangedFactThatDropsAnOutcomeAndThenLosesThePlannerStopsTheRun(t *test
 func TestAChangedFactWhoseRepairedPlanIsNotAllowedStopsTheRun(t *testing.T) {
 	w, walk, _ := replanWorld(t, TableThenTaxi, LaterTable, LaterTableOnFoot)
 	tableGone(t, w, engine.Hooks{AfterIntent: func(opKey string) error {
-		if opKey == "mr1/2" {
+		if strings.HasPrefix(opKey, "mr1/cmd_") && strings.HasSuffix(opKey, "/2") {
 			w.policy.Deny("route.walk")
 		}
 		return nil

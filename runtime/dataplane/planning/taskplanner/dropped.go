@@ -16,18 +16,13 @@ import (
 // raised, so that the engine can stop the run when the revision ends without a plan. A revision the person asked for (NextRevisionStale,
 // NextRevisionFor) is never checked: the person may drop part of the goal.
 func NextFactRevision(answers []json.RawMessage, cat Catalog, w When, old Plan, kept, stale []string) Decision {
-	if len(answers) == 0 {
-		return Decision{Kind: DecideStop, Reason: "no answer of the planner to decide on"}
-	}
-	d := decide(answers, reviseJudge(cat, w, old, kept, stale, true))
-	d.Dropped = RaisedDroppedOutcomes(answers, cat, w, old, kept, stale)
-	return d
+	return NextFactRevisionRefused(answers, cat, w, old, kept, stale, nil)
 }
 
 // RaisedDroppedOutcomes lists the DROPPED_OUTCOME issues that the answers of a fact-change revision raised, each once, in the order they
 // were first raised. It is a pure function of the answers.
 func RaisedDroppedOutcomes(answers []json.RawMessage, cat Catalog, w When, old Plan, kept, stale []string) []Issue {
-	judgeOne := reviseJudge(cat, w, old, kept, stale, true)
+	judgeOne := reviseJudge(cat, w, old, kept, stale, true, nil)
 	var out []Issue
 	for i, raw := range answers {
 		issues, _, err := judgeOne(raw, i > 0)

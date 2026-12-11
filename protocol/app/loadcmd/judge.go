@@ -3,7 +3,7 @@
 
 package loadcmd
 
-// Judging a run (-judge, docs/architecture/stress-test-plan.md, ST15b). Each case is timed so that
+// Judging a run (--judge, docs/architecture/stress-test-plan.md, ST15b). Each case is timed so that
 // its window holds its load and nothing else:
 //
 //	warm-up | quiet 2E | S load ... W | quiet E | T: the next case, or the queries
@@ -54,16 +54,16 @@ type judging struct {
 	clock     clock
 }
 
-// newJudging checks what -judge needs, before anything runs.
+// newJudging checks what --judge needs, before anything runs.
 func newJudging(conn connection, out, stressDir string, clk clock) (*judging, error) {
-	for _, need := range [][2]string{{"-url", conn.url}, {"-out", out}, {"-grafana-url", conn.grafanaURL}, {"-environment", conn.environment}} {
+	for _, need := range [][2]string{{"--url", conn.url}, {"--out", out}, {"--grafana-url", conn.grafanaURL}, {"--environment", conn.environment}} {
 		if need[1] == "" {
-			return nil, fmt.Errorf("-judge needs %s (a -target may give the url, the Grafana and the environment)", need[0])
+			return nil, fmt.Errorf("--judge needs %s (a --target may give the url, the Grafana and the environment)", need[0])
 		}
 	}
 	set, err := readQueries(stressDir)
 	if err != nil {
-		return nil, fmt.Errorf("-judge: %w", err)
+		return nil, fmt.Errorf("--judge: %w", err)
 	}
 	return &judging{set: set, grafana: loadtest.Grafana{URL: conn.grafanaURL, Token: conn.grafanaToken}, stressDir: stressDir, clock: clk}, nil
 }

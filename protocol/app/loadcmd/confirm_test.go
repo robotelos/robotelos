@@ -127,9 +127,9 @@ func TestASlowTimingOfASingleRunIsConfirmedByTwoMoreRunsOfIt(t *testing.T) {
 	t.Cleanup(p.Close)
 	out, c := t.TempDir(), &fakeClock{t: epoch}
 	bench := filepath.Join(t.TempDir(), "bench.txt")
-	args := with("-bench", bench, "-cpuprofile", filepath.Join(t.TempDir(), "cpu.pprof"), "-pprof-url", p.URL, "-pprof-dir", t.TempDir(), "-pprof-seconds", "1")
+	args := with("--bench", bench, "--cpuprofile", filepath.Join(t.TempDir(), "cpu.pprof"), "--pprof-url", p.URL, "--pprof-dir", t.TempDir(), "--pprof-seconds", "1")
 	var stdout, stderr bytes.Buffer
-	args = append(args, "-judge", "-target", "lab", "-transport", "ws", "-out", out, "-stress-dir", s.stress)
+	args = append(args, "--judge", "--target", "lab", "--transport", "ws", "--out", out, "--stress-dir", s.stress)
 	code := runWith(context.Background(), c.clock(), args, &stdout, &stderr)
 	text := stderr.String()
 	r := oneRecord(t, out)
@@ -164,7 +164,7 @@ func TestASlowTimingOfASingleRunIsConfirmedByTwoMoreRunsOfIt(t *testing.T) {
 		t.Errorf("%d benchmark lines in the record", n)
 	}
 	if n := benchLines(t, bench); n != 1 {
-		t.Errorf("%d benchmark lines in -bench", n)
+		t.Errorf("%d benchmark lines in --bench", n)
 	}
 	if n := strings.Count(stdout.String(), `"scenario"`); n != 1 {
 		t.Errorf("%d results on stdout", n)
@@ -282,7 +282,7 @@ func caseRecords(t *testing.T, out string) map[string]loadtest.RunRecord {
 func TestASuiteRepeatsOnlyTheSlowCaseAndKeepsItsBenchmarkSamples(t *testing.T) {
 	s := slowSuite(t, "9", "5", "5", "5", "9", "9")
 	out, c := t.TempDir(), &fakeClock{t: epoch}
-	code, text := s.run(context.Background(), c, out, "-suite", "smoke", "-runs", "3")
+	code, text := s.run(context.Background(), c, out, "--suite", "smoke", "--runs", "3")
 	rs := caseRecords(t, out)
 	slow := rs["fanout-followers-2"]
 	if code != 1 || slow.Verdict != loadtest.VerdictFail || len(slow.Repetitions) != 2 {
@@ -320,7 +320,7 @@ func TestARepetitionThatFailsStopsTheConfirmationsAndWritesEveryRecord(t *testin
 		}
 	}
 	out := t.TempDir()
-	code, text := s.run(context.Background(), c, out, "-suite", "smoke", "-runs", "3")
+	code, text := s.run(context.Background(), c, out, "--suite", "smoke", "--runs", "3")
 	rs := caseRecords(t, out)
 	if code != 4 || len(rs) != 4 || len(s.askedFor("l")) != 4 {
 		t.Fatalf("exit %d, %d records, asked %d times: %s", code, len(rs), len(s.askedFor("l")), text)
@@ -345,7 +345,7 @@ func TestASuiteThatEndsEarlyConfirmsNothing(t *testing.T) {
 		}
 	}
 	out := t.TempDir()
-	code, text := s.run(context.Background(), c, out, "-suite", "smoke", "-runs", "3")
+	code, text := s.run(context.Background(), c, out, "--suite", "smoke", "--runs", "3")
 	rs := caseRecords(t, out)
 	if code != 4 || len(rs) != 2 || len(s.askedFor("l")) != 1 || len(c.sleeps) != 3 {
 		t.Fatalf("exit %d, %d records, asked %d times, %d sleeps: %s", code, len(rs), len(s.askedFor("l")), len(c.sleeps), text)
@@ -373,7 +373,7 @@ func TestAcceptingNamesWhatWasAboveItsLimitOnce(t *testing.T) {
 		}
 		storeRecord(t, runs, r)
 	}
-	code, text := runTool("-accept-baseline", "-stress-dir", s.stress, runs)
+	code, text := runTool("--accept-baseline", "--stress-dir", s.stress, runs)
 	if code != 0 || !strings.Contains(text, "above its limit once") || !strings.Contains(text, filepath.Join("run2", "run.json")) ||
 		!strings.Contains(text, "lag") || strings.Contains(text, "run3") {
 		t.Fatalf("exit %d: %s", code, text)

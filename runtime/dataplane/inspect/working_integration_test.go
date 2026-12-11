@@ -76,6 +76,27 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 		{"a stop of a paused run", 1, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "PENDING") }},
 		{"a stop of a paused run that waits after a failed try", 0, func(c string) { command(c, run(c, "PAUSED", none, later), "ABANDON", "PENDING") }},
 		{"another command of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "REPLAN", "PENDING") }},
+		// A revisable paused run is claimed for a change of its plan or of a fact (robotelos/robotelos#293), not before the pause after a failed try.
+		{"a change of a revisable paused run", 1, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "PENDING")
+		}},
+		{"a fact change of a revisable paused run", 1, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "FACT_CHANGED", "PENDING")
+		}},
+		{"a change of a revisable paused run that waits after a failed try", 0, func(c string) {
+			id := run(c, "PAUSED", none, later)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "PENDING")
+		}},
+		{"an applied change of a revisable paused run", 0, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "APPLIED")
+		}},
 		{"an applied stop of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "APPLIED") }},
 		{"a second stop of a paused run whose first was applied", 0, func(c string) {
 			id := run(c, "PAUSED", none, none)

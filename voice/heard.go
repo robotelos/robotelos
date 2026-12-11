@@ -25,10 +25,22 @@ const (
 // estimateHeard is the marker of a message with text of which played was heard before it was cut off. Whitespace is collapsed as the
 // server does before it counts runes. total_ms never exceeds the server's cap, played_ms is within [0, total_ms], and heard_text is the
 // longest word-boundary prefix within the played share less heardMargin. method is set here as well, although the client sets it too.
-func estimateHeard(text string, played time.Duration) protocol.HeardContent {
+//
+// full is a message played out in full (A4b: a choice question): it is not interrupted, heard_text is the whole text, and played_ms is
+// the measured time within total_ms, at least 1 when any audio was played. The audio can be shorter than the rate's estimate, so
+// played_ms may stay below total_ms. A message without audio or without words keeps played_ms 0 and an empty heard_text.
+func estimateHeard(text string, played time.Duration, full bool) protocol.HeardContent {
 	flat := strings.Join(strings.Fields(text), " ")
 	runes := utf8.RuneCountInString(flat)
 	total := min((runes*1000+speakingRate-1)/speakingRate, protocol.HeardTotalCapMs(text))
+	if full {
+		h := protocol.HeardContent{TotalMs: total, Method: protocol.HeardMethodEstimate}
+		if played > 0 && total > 0 {
+			h.PlayedMs = min(max(int(played.Milliseconds()), 1), total)
+			h.HeardText = flat
+		}
+		return h
+	}
 	return protocol.HeardContent{
 		Interrupted: true,
 		PlayedMs:    min(max(int(played.Milliseconds()), 0), total),

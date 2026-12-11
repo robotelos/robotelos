@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/protocol/loadtest"
 )
 
@@ -319,43 +320,40 @@ func checkSuiteFlags(set map[string]bool, runs int, out string) error {
 		"bench", "slo-p99", "cpuprofile", "mutexprofile", "memprofile", "pprof-url", "pprof-dir", "pprof-seconds",
 	} {
 		if set[f] {
-			ignored = append(ignored, "-"+f)
+			ignored = append(ignored, "--"+f)
 		}
 	}
 	switch {
 	case set["agent"]:
-		return errors.New("-agent does not apply to -suite: a suite takes the agent of its cases, and the built-in suites run mock")
+		return errors.New("--agent does not apply to --suite: a suite takes the agent of its cases, and the built-in suites run mock")
 	case len(ignored) > 0:
 		return fmt.Errorf("a suite fixes its own cases; these flags would be ignored: %s", strings.Join(ignored, " "))
 	case out == "":
-		return errors.New("-suite needs -out, the directory for the results")
+		return errors.New("--suite needs --out, the directory for the results")
 	case runs < 1:
-		return errors.New("-runs must be at least 1")
+		return errors.New("--runs must be at least 1")
 	}
 	return nil
 }
 
-// runSuiteCommand is the -suite mode of the command: it checks the flags, opens the target and
-// runs the suite. It returns the exit status.
-func runSuiteCommand(ctx context.Context, suite string, runs int, out string, set map[string]bool, transportName string, conn connection, metricsURL string, drain time.Duration, seed uint64, j *judging, stderr io.Writer) int {
+// runSuiteCommand is the --suite mode of the command: it checks the flags, opens the target and
+// runs the suite. A bad argument is a usage mistake; the exit status of the suite is an ExitError.
+func runSuiteCommand(ctx context.Context, suite string, runs int, out string, set map[string]bool, transportName string, conn connection, metricsURL string, drain time.Duration, seed uint64, j *judging, stderr io.Writer) error {
 	if err := checkSuiteFlags(set, runs, out); err != nil {
-		say(stderr, "%v\n", err)
-		return 2
+		return clikit.Usage(err)
 	}
 	cases, err := suiteCases(suite, seed, drain)
 	if err != nil {
-		say(stderr, "%v\n", err)
-		return 2
+		return clikit.Usage(err)
 	}
-	if code := checkRemoteFlags(conn.url, metricsURL, "", "", 0, stderr); code != 0 {
-		return code
+	if err := checkRemoteFlags(conn.url, metricsURL, "", "", 0); err != nil {
+		return err
 	}
 	tg, code, err := openTarget(transportName, conn.url, metricsURL, conn.token)
 	if err != nil {
-		say(stderr, "%v\n", err)
-		return code
+		return targetError(code, err, stderr)
 	}
 	defer tg.close()
 	meta := suiteMeta{suite: suite, transport: transportName, conn: conn, seed: seed, runs: runs, started: time.Now(), judge: j}
-	return runSuite(ctx, tg, cases, meta, out, stderr)
+	return exitStatus(runSuite(ctx, tg, cases, meta, out, stderr))
 }
