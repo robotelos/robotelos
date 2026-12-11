@@ -6,97 +6,16 @@ package migratecmd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"path/filepath"
 	"text/tabwriter"
 	"time"
 
-	"github.com/spf13/pflag"
-
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
-
-const usage = `robotelos-migrate applies the SQL migrations to PostgreSQL.
-
-Usage:
-  robotelos-migrate up [CHAIN] [--dry-run] [--lock-timeout DURATION]
-  robotelos-migrate status [CHAIN] [-o text|json]
-  robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION [--lock-timeout DURATION]
-  robotelos-migrate new (CHAIN | --dir DIR) NAME
-  robotelos-migrate roles [--wait DURATION] --role LOGIN=GROUP ...
-  robotelos-migrate --version
-
-CHAIN is engine, control or data; all three are embedded in the binary, so the command works from any
-directory. Without a CHAIN, up, status and repair use the engine chain and the control chain together (one
-database). The data chain shares version numbers with the control chain, so it has a database of its own.
-With no subcommand the command is "up".
-
---lock-timeout (default 60s) bounds how long a migration statement waits for a lock another session holds; a longer
-wait fails with a lock timeout and the migration is not recorded. Waiting for the migration lock itself, behind
-another migrator, is bounded only by the 2 minute command timeout.
-
-roles waits until PostgreSQL accepts connections, then creates each LOGIN role (NOLOGIN groups come from the
-migrations) with LOGIN NOSUPERUSER NOBYPASSRLS and makes it a member of GROUP. A password is never read from
-the command line: it comes from ROBOTELOS_ROLE_PASSWORD_<LOGIN in upper case>, or from the file named LOGIN in the
-directory --password-dir.
-
-Environment:
-  ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)
-  ROBOTELOS_MIGRATIONS_DIR   read the migrations from this directory or path list on disk instead of the embedded
-                             chains (the Helm charts set it); not allowed together with a CHAIN
-`
-
-// lockTimeoutFlag registers --lock-timeout (the bound on every lock wait of the migration SQL) on a flag set.
-func lockTimeoutFlag(f *pflag.FlagSet) *time.Duration {
-	return f.Duration("lock-timeout", migrate.DefaultLockTimeout, "longest a migration statement waits for a lock held by another session; waiting for the migration lock itself is bounded by the 2 minute command timeout")
-}
-
-// migrationTimeout bounds one migrate command, as the earlier migrate command did.
-const migrationTimeout = 2 * time.Minute
-
-// Env is what the command reads from its surroundings, so that tests can replace it.
-type Env struct {
-	Getenv func(string) string
-	Stdout io.Writer
-	Stderr io.Writer
-	FS     fs.FS // the embedded chains: db.Migrations
-	Now    func() time.Time
-}
-
-// Run executes one robotelos-migrate command line (without the program name and without --version,
-// which the entry point handles).
-func Run(ctx context.Context, args []string, env Env) error {
-	sub := "up"
-	if len(args) > 0 && (args[0] == "" || args[0][0] != '-') {
-		sub, args = args[0], args[1:]
-	}
-	switch sub {
-	case "up":
-		return runUp(ctx, args, env)
-	case "status":
-		return runStatus(ctx, args, env)
-	case "repair":
-		return runRepair(ctx, args, env)
-	case "new":
-		return runNew(args, env)
-	case "roles":
-		return runRoles(ctx, args, env)
-	case "help":
-		_, err := io.WriteString(env.Stdout, usage)
-		return err
-	}
-	return fmt.Errorf("unknown command %q; run robotelos-migrate help", sub)
-}
-
-func newFlags(name string) *pflag.FlagSet {
-	f := pflag.NewFlagSet(name, pflag.ContinueOnError)
-	f.SetOutput(io.Discard)
-	return f
-}
 
 // chainArg is the optional chain name of up, status and repair.
 func chainArg(positional []string) (string, []string) {
@@ -120,15 +39,43 @@ func isVersion(s string) bool {
 	return true
 }
 
-// open reads the chain and opens the database. The caller closes the store and calls cancel.
+// checkChain refuses, as a usage error, a chain name that is unknown or given together with ROBOTELOS_MIGRATIONS_DIR.
+// resolveChain checks the same; this check comes first so that the mistake exits 2.
+func checkChain(env Env, chain string) error {
+	if chain == "" {
+		return nil
+	}
+	if env.Getenv(dirEnv) != "" {
+		return clikit.Usagef("give a chain name (%s) or %s, not both", chain, dirEnv)
+	}
+	if _, ok := chainDirs[chain]; !ok {
+		return clikit.Usagef("unknown chain %s: use engine, control or data", chain)
+	}
+	return nil
+}
+
+// databaseURL returns ROBOTELOS_DATABASE_URL; a missing one is a configuration mistake (exit 2).
+func databaseURL(env Env) (string, error) {
+	url := env.Getenv("ROBOTELOS_DATABASE_URL")
+	if url == "" {
+		return "", clikit.Usagef("ROBOTELOS_DATABASE_URL is required")
+	}
+	return url, nil
+}
+
+// open checks the chain and the URL, reads the chain and opens the database. The caller closes the store and calls
+// cancel.
 func open(ctx context.Context, env Env, chain string) (*database, []migrate.Migration, context.Context, context.CancelFunc, error) {
-	migrations, err := resolveChain(env.FS, chain, env.Getenv(dirEnv))
+	if err := checkChain(env, chain); err != nil {
+		return nil, nil, ctx, func() {}, err
+	}
+	url, err := databaseURL(env)
 	if err != nil {
 		return nil, nil, ctx, func() {}, err
 	}
-	url := env.Getenv("ROBOTELOS_DATABASE_URL")
-	if url == "" {
-		return nil, nil, ctx, func() {}, errors.New("ROBOTELOS_DATABASE_URL is required")
+	migrations, err := resolveChain(env.FS, chain, env.Getenv(dirEnv))
+	if err != nil {
+		return nil, nil, ctx, func() {}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
 	store, err := openDatabase(ctx, url)
@@ -139,19 +86,9 @@ func open(ctx context.Context, env Env, chain string) (*database, []migrate.Migr
 	return store, migrations, ctx, cancel, nil
 }
 
-func runUp(ctx context.Context, args []string, env Env) error {
-	flags := newFlags("up")
-	dryRun := flags.Bool("dry-run", false, "run the pending migrations in a transaction and roll back, to check them against the database")
-	lockTimeout := lockTimeoutFlag(flags)
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if err := pglock.ValidateBound(*lockTimeout); err != nil {
-		return err
-	}
-	chain, rest := chainArg(flags.Args())
-	if len(rest) != 0 {
-		return errors.New("usage: robotelos-migrate up [engine|control|data] [--dry-run]")
+func runUp(ctx context.Context, env Env, chain string, dryRun bool, lockTimeout time.Duration) error {
+	if err := pglock.ValidateBound(lockTimeout); err != nil {
+		return clikit.Usage(err)
 	}
 	store, migrations, ctx, cancel, err := open(ctx, env, chain)
 	if err != nil {
@@ -173,11 +110,11 @@ func runUp(ctx context.Context, args []string, env Env) error {
 	if err := refuseMixedLedger(env.FS, env.Getenv(dirEnv) == "", migrations, before); err != nil {
 		return err
 	}
-	if *dryRun {
-		return dryRunReport(ctx, store, before, pending, env.Stdout, migrate.WithLockTimeout(*lockTimeout))
+	if dryRun {
+		return dryRunReport(ctx, store, before, pending, env.Stdout, migrate.WithLockTimeout(lockTimeout))
 	}
 	// Apply runs even with nothing pending: it is the step that refuses a file edited after it was applied.
-	if err := store.ApplyMigrations(ctx, migrations, migrate.WithLockTimeout(*lockTimeout)); err != nil {
+	if err := store.ApplyMigrations(ctx, migrations, migrate.WithLockTimeout(lockTimeout)); err != nil {
 		return err
 	}
 	if len(pending) == 0 {
@@ -222,20 +159,11 @@ type statusJSON struct {
 	Orphans []string          `json:"orphans"`
 }
 
-func runStatus(ctx context.Context, args []string, env Env) error {
-	flags := newFlags("status")
-	format := flags.StringP("o", "o", "text", "output format: text or json")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	switch *format {
+func runStatus(ctx context.Context, env Env, chain, format string) error {
+	switch format {
 	case "", "text", "json":
 	default:
-		return fmt.Errorf("unknown output format %q; use text or json", *format)
-	}
-	chain, rest := chainArg(flags.Args())
-	if len(rest) != 0 {
-		return errors.New("usage: robotelos-migrate status [engine|control|data] [-o text|json]")
+		return clikit.Usagef("unknown output format %q; use text or json", format)
 	}
 	store, migrations, ctx, cancel, err := open(ctx, env, chain)
 	if err != nil {
@@ -247,7 +175,7 @@ func runStatus(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	if *format == "json" {
+	if format == "json" {
 		out := statusJSON{Entries: []statusEntryJSON{}, Orphans: []string{}}
 		for _, e := range report.Entries {
 			out.Entries = append(out.Entries, statusEntryJSON{Version: e.Version, File: e.Name, State: string(e.State)})
@@ -273,28 +201,16 @@ func runStatus(ctx context.Context, args []string, env Env) error {
 
 // runRepair records a migration as applied, or forgets a record, without running its SQL.
 // It refuses until the command is confirmed with --yes, and it never rewrites a checksum.
-func runRepair(ctx context.Context, args []string, env Env) error {
-	flags := newFlags("repair")
-	status := flags.String("status", "", "applied (record a migration that the schema already has) or reverted (forget a record, so up applies it again)")
-	confirmed := flags.Bool("yes", false, "confirm: repair records or forgets a migration without running its SQL or checking the schema")
-	lockTimeout := lockTimeoutFlag(flags)
-	if err := flags.Parse(args); err != nil {
-		return err
+func runRepair(ctx context.Context, env Env, chain, version, status string, confirmed bool, lockTimeout time.Duration) error {
+	if err := pglock.ValidateBound(lockTimeout); err != nil {
+		return clikit.Usage(err)
 	}
-	if err := pglock.ValidateBound(*lockTimeout); err != nil {
-		return err
-	}
-	chain, rest := chainArg(flags.Args())
-	if len(rest) != 1 {
-		return errors.New("usage: robotelos-migrate repair [engine|control|data] --status applied|reverted --yes VERSION")
-	}
-	repairStatus, err := migrate.ParseRepairStatus(*status)
+	repairStatus, err := migrate.ParseRepairStatus(status)
 	if err != nil {
-		return err
+		return clikit.Usage(err)
 	}
-	version := rest[0]
-	if !*confirmed {
-		return fmt.Errorf("repair %s %s is not confirmed: repair changes the version table without running the migration's SQL or checking the schema. Re-run with --yes to confirm", repairStatus, version)
+	if !confirmed {
+		return clikit.Usagef("repair %s %s is not confirmed: repair changes the version table without running the migration's SQL or checking the schema. Re-run with --yes to confirm", repairStatus, version)
 	}
 	store, migrations, ctx, cancel, err := open(ctx, env, chain)
 	if err != nil {
@@ -302,7 +218,7 @@ func runRepair(ctx context.Context, args []string, env Env) error {
 	}
 	defer cancel()
 	defer func() { _ = store.Close() }()
-	if err := store.Repair(ctx, migrations, version, repairStatus, migrate.WithLockTimeout(*lockTimeout)); err != nil {
+	if err := store.Repair(ctx, migrations, version, repairStatus, migrate.WithLockTimeout(lockTimeout)); err != nil {
 		return err
 	}
 	if repairStatus == migrate.RepairApplied {
@@ -315,28 +231,21 @@ func runRepair(ctx context.Context, args []string, env Env) error {
 
 // runNew writes an empty migration file. It works on the source tree, so the chain name means a directory
 // relative to the working directory (the repository root); --dir names another one.
-func runNew(args []string, env Env) error {
-	flags := newFlags("new")
-	dir := flags.String("dir", "", "migrations directory of the chain")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	rest := flags.Args()
+// args is NAME or CHAIN NAME; the command's Args validator has checked that there are one or two.
+func runNew(env Env, dir string, args []string) error {
+	rest := args
 	chain := ""
 	if len(rest) == 2 {
 		chain, rest = rest[0], rest[1:]
 	}
-	if len(rest) != 1 {
-		return errors.New("usage: robotelos-migrate new (engine|control|data | --dir DIR) NAME, for example create_employees")
+	if chain != "" && (dir != "" || env.Getenv(dirEnv) != "") {
+		return clikit.Usagef("give a chain name (%s) or --dir/%s, not both", chain, dirEnv)
 	}
-	if chain != "" && (*dir != "" || env.Getenv(dirEnv) != "") {
-		return fmt.Errorf("give a chain name (%s) or --dir/%s, not both", chain, dirEnv)
-	}
-	target := *dir
+	target := dir
 	if chain != "" {
 		c, ok := chainDirs[chain]
 		if !ok {
-			return errors.New("unknown chain " + chain + ": use engine, control or data")
+			return clikit.Usagef("unknown chain %s: use engine, control or data", chain)
 		}
 		target = filepath.FromSlash(c.disk)
 	}
@@ -344,7 +253,7 @@ func runNew(args []string, env Env) error {
 		target = env.Getenv(dirEnv)
 	}
 	if target == "" || len(filepath.SplitList(target)) != 1 {
-		return errors.New("name the chain the new migration belongs to: engine, control or data (or --dir DIR with one directory)")
+		return clikit.Usagef("name the chain the new migration belongs to: engine, control or data (or --dir DIR with one directory)")
 	}
 	path, err := migrate.Create(target, rest[0], env.Now())
 	if err != nil {

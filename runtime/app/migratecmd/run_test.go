@@ -6,6 +6,7 @@ package migratecmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,20 +16,33 @@ import (
 	"github.com/robotelos/robotelos/db"
 )
 
-func testEnv(vars map[string]string) (Env, *bytes.Buffer) {
-	out := &bytes.Buffer{}
-	return Env{
-		Getenv: func(k string) string { return vars[k] },
-		Stdout: out, Stderr: &bytes.Buffer{}, FS: db.Migrations,
-		Now: func() time.Time { return time.Date(2026, 12, 4, 10, 11, 12, 0, time.UTC) },
-	}, out
+// result is one command line run in process: the exit status and both streams.
+type result struct {
+	code           int
+	stdout, stderr string
 }
 
+func runCLI(t *testing.T, vars map[string]string, args ...string) result {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code := Run(context.Background(), args, Env{
+		Getenv: func(k string) string { return vars[k] },
+		Stdout: &out, Stderr: &errOut, FS: db.Migrations,
+		Now: func() time.Time { return time.Date(2026, 12, 4, 10, 11, 12, 0, time.UTC) },
+	})
+	return result{code: code, stdout: out.String(), stderr: errOut.String()}
+}
+
+// runErr runs a command line and returns its standard output, and for a non-zero exit status an error that holds
+// the status, standard error and standard output (where the JSON failure line is), so a test finds the message
+// wherever the command reported it.
 func runErr(t *testing.T, vars map[string]string, args ...string) (string, error) {
 	t.Helper()
-	env, out := testEnv(vars)
-	err := Run(context.Background(), args, env)
-	return out.String(), err
+	r := runCLI(t, vars, args...)
+	if r.code == 0 {
+		return r.stdout, nil
+	}
+	return r.stdout, fmt.Errorf("exit status %d: %s%s", r.code, r.stderr, r.stdout)
 }
 
 func TestWithoutArgumentsTheCommandIsUpAndNeedsTheDatabaseURL(t *testing.T) {

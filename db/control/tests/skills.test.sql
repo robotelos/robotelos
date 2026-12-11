@@ -9,14 +9,14 @@
 --     gone, because permissive policies are OR-ed and would void the rest,
 --   * a personal skill, and with it every one of its versions, is seen and changed by its owner only; the other
 --     members of the account see nothing of it, and cannot tell that it exists,
---   * a name is unique among the team skills of an account and among the personal skills of one owner,
+--   * a name is unique in its account, team and personal alike (migration 20261211090508),
 --   * only a role that holds skills.manage writes, and only in its own account; every role reads,
 --   * a version cannot be edited, cannot be deleted while its skill lives, and cannot be deleted at all while an agent
 --     version pins it.
 
 BEGIN;
 
-SELECT plan(83);
+SELECT plan(85);
 
 -- Structure --------------------------------------------------------------------------------------
 
@@ -156,7 +156,7 @@ SELECT throws_ok(
   $$ UPDATE skills SET current_version_id = '00000000-0000-0000-0000-0000000000d2' WHERE id = '00000000-0000-0000-0000-0000000000c1' $$,
   '23503', NULL, 'a skill cannot point at a version of another account');
 
--- Names are unique per scope --------------------------------------------------------------------------------
+-- Names are unique per account, team and personal alike ----------------------------------------------------------
 
 SELECT throws_ok(
   $$ INSERT INTO skills (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter') $$,
@@ -164,18 +164,25 @@ SELECT throws_ok(
 SELECT lives_ok(
   $$ INSERT INTO skills (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b2', 'greeter') $$,
   'another account may use the name');
-SELECT lives_ok(
-  $$ INSERT INTO skills (account_id, name, scope, owner_user_id)
-     VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
-  'a personal skill may share the name of a team skill');
 SELECT throws_ok(
   $$ INSERT INTO skills (account_id, name, scope, owner_user_id)
      VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
-  '23505', NULL, 'a personal skill name is unique for its owner');
+  '23505', NULL, 'a personal skill cannot take the name of a team skill');
 SELECT lives_ok(
   $$ INSERT INTO skills (account_id, name, scope, owner_user_id)
-     VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a7') $$,
-  'another owner may use the same personal name');
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
+  'a personal skill with a free name is written');
+SELECT throws_ok(
+  $$ INSERT INTO skills (account_id, name, scope, owner_user_id)
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
+  '23505', NULL, 'a personal skill name is unique for its owner');
+SELECT throws_ok(
+  $$ INSERT INTO skills (account_id, name, scope, owner_user_id)
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a7') $$,
+  '23505', NULL, 'another member cannot take the name of a personal skill');
+SELECT throws_ok(
+  $$ INSERT INTO skills (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter') $$,
+  '23505', NULL, 'a team skill cannot take the name of a personal skill');
 
 -- Immutability ------------------------------------------------------------------------------------------
 

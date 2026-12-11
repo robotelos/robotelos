@@ -36,14 +36,23 @@ func TestNamesAtTheirLimitsAreStoredOrRefusedAsInvalidAndNeverAsAnInternalError(
 	}
 }
 
-func TestScopesKeepTheirOwnNamesAndTheirOwnersApart(t *testing.T) {
+func TestScopesShareOneSpaceOfNamesAndKeepTheirOwnersApart(t *testing.T) {
 	f := newFixture(t)
 	team := f.create(t, f.owner, spec("greeter"))
 	mine := spec("greeter")
 	mine.Scope = "personal"
-	own := f.create(t, f.developer, mine)    // the same name in another scope is not taken
-	other := f.create(t, f.developer2, mine) // and every member has their own personal names
+	// The name of a team prompt is taken for every personal prompt of the account (#227).
 	if _, err := f.svc.Create(f.env.Ctx(), f.developer, mine); !errors.Is(err, prompts.ErrNameTaken) {
+		t.Fatalf("a personal prompt of a team prompt's name = %v, want ErrNameTaken", err)
+	}
+	mine.Name = "my-greeter"
+	own := f.create(t, f.developer, mine)
+	if _, err := f.svc.Create(f.env.Ctx(), f.developer2, mine); !errors.Is(err, prompts.ErrNameTaken) {
+		t.Fatalf("another member's personal prompt of that name = %v, want ErrNameTaken", err)
+	}
+	mine.Name = "their-greeter"
+	other := f.create(t, f.developer2, mine)
+	if _, err := f.svc.Create(f.env.Ctx(), f.developer2, mine); !errors.Is(err, prompts.ErrNameTaken) {
 		t.Fatalf("a second personal prompt of that name of the same member = %v, want ErrNameTaken", err)
 	}
 	if own.OwnerUserID != f.developer.UserID || other.OwnerUserID != f.developer2.UserID || team.OwnerUserID != "" {
