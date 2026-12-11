@@ -46,6 +46,9 @@ type Decision struct {
 	// written later, in the person's language.
 	Asks      []Ask
 	FromSlots bool
+	// Dropped lists, for NextFactRevision, every DROPPED_OUTCOME issue that one of the answers so far raised, whatever the decision is:
+	// a revision that ends without a plan after an outcome was left out stops the run (the engine), it does not leave it going.
+	Dropped []Issue
 }
 
 // NextPlanning decides from the answers of the planning calls so far, oldest first. It is a
@@ -76,7 +79,8 @@ func NextPlanningFor(answers []json.RawMessage, cat Catalog, w When) Decision {
 		if err != nil {
 			return Decision{Kind: DecideStop, Reason: "the answer is not a proposal: " + err.Error()}
 		}
-		return Decision{Kind: DecideLegacy, Proposal: p}
+		// A proposal has no labels: a step that names a booking by reference keeps nothing the model wrote for it (references.go).
+		return Decision{Kind: DecideLegacy, Proposal: StripReferences(p, cat)}
 	}
 	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) { return judge(raw, cat, w, retried) })
 }
@@ -117,7 +121,14 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 	if len(answers) == 0 {
 		return Decision{Kind: DecideStop, Reason: "no answer of the planner to decide on"}
 	}
-	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return decide(answers, reviseJudge(cat, w, old, kept, stale, false, nil))
+}
+
+// reviseJudge judges one answer of a revision. With demand, the revision must keep every outcome the goal still promises
+// (DroppedOutcomes): only a revision caused by a changed fact sets it, never one the person asked for. A revision whose new action steps
+// only repeat one of refused is a fault (RepeatsRefusal), judged after the outcomes so that a dropped outcome is not hidden by it.
+func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand bool, refused []RefusedStep) func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
 		a, err := DecodeAnswer(raw)
 		if err != nil {
 			return nil, Decision{}, err
@@ -127,6 +138,8 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 		}
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -160,6 +173,14 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 			}
 			return ve.Issues, Decision{}, nil
 		}
+		if demand {
+			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
+				return issues, Decision{}, nil
+			}
+		}
+		if issues := RepeatsRefusal(rev, cat, refused); len(issues) > 0 {
+			return issues, Decision{}, nil
+		}
 		fresh := rev.Proposal
 		fresh.Steps = nil
 		for _, s := range rev.Proposal.Steps {
@@ -175,7 +196,7 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 			return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true}, nil
 		}
 		return nil, Decision{Kind: DecidePlan, Proposal: rev.Proposal, Revision: rev}, nil
-	})
+	}
 }
 
 // judge decodes one answer and checks it. It returns the issues to give back, or the
@@ -191,6 +212,8 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	case StatusPlan:
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}

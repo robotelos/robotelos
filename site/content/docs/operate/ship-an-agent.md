@@ -49,12 +49,12 @@ kind: Agent
 metadata:
   name: support
 spec:
-  model: <model version id>
-  prompt: <prompt version id>
+  model: main
+  prompt: support-prompt
   maxSteps: 20
 ```
 
-The model, prompt, tools and skills are referred to by their own version ids, so an agent always points at exact, unchanging parts.
+`model` and `prompt` are names. `apply` resolves each to the id of the current version and stores that id, so an agent always points at exact, unchanging parts; write a version id instead to pin one yourself.
 
 ```bash
 robotelos apply -f support.yaml

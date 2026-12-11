@@ -61,7 +61,7 @@ Install the toolchain with mise as above (natively on Windows), then from the re
 
 ```powershell
 ./scripts/check.ps1
-go build -o robotelos-controlplane.exe ./runtime/controlplane/cmd/controlplane
+go build -o robotelos-controlplane.exe ./cmd/robotelos-control-plane
 ```
 
 Substrate tests skip themselves without `ROBOTELOS_SUBSTRATE_ADDRESS`. For the cluster part, Docker Desktop and `kind` work on Windows directly.
@@ -93,7 +93,7 @@ Substrate actor. Stop both WSL port-forward commands with Ctrl+C afterward.
 
 ## Integration tests with a real PostgreSQL
 
-The PostgreSQL tests (`-tags=integration`) use **Testcontainers**: they start a throwaway `postgres:17.6-alpine` container, so a container engine must be running.
+The PostgreSQL tests (`-tags=integration`) use **Testcontainers**: they start a throwaway `postgres:19.0-alpine` container, so a container engine must be running.
 
 ```sh
 make test-integration
@@ -105,9 +105,9 @@ make test-integration
 
 ## Recreate old development databases (clean migration baseline, 2026-12-02)
 
-The database migrations were rewritten once with the Robotelos names, and the run-time rename migrations were deleted (see `db/README.md`). An existing development database, Compose volume or kind cluster must be recreated. A database created before the migration comments were reworded is refused by the checksum; delete the `robotelos-postgres` volume and start again. A database that carries an older journal table is not refused: the runner builds the new objects next to the old ones, so the result is wrong without an error. Use `docker compose down -v` for the Compose stack, or delete and recreate the kind cluster. Export any local data you want to keep first; nothing migrates it.
+The database migrations were rewritten once with the Robotelos names, and the run-time rename migrations were deleted (see `db/README.md`). An existing development database, Compose volume or kind cluster must be recreated. A database created before the migration comments were reworded is refused by the checksum; delete the `robotelos-pgdata` volume and start again. A database that carries an older journal table is not refused: the runner builds the new objects next to the old ones, so the result is wrong without an error. Use `docker compose down -v` for the Compose stack, or delete and recreate the kind cluster. Export any local data you want to keep first; nothing migrates it.
 
-The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes. It does not attach volumes of earlier development setups automatically; those volumes remain on disk.
+The Compose stack uses the `robotelos-pgdata` and `robotelos-keycloak` volumes. It does not attach volumes of earlier development setups automatically; those volumes remain on disk. The PostgreSQL 17 stack used the `robotelos-postgres` volume, which PostgreSQL 19 cannot open: the new stack starts with an empty database, and `docker volume rm <project>_robotelos-postgres` removes the old one.
 
 ### Released agents in the kind install
 
@@ -118,7 +118,7 @@ The Compose stack uses the `robotelos-postgres` and `robotelos-keycloak` volumes
 See also `db/README.md` for the migration rules and the roles.
 
 SQL-level guarantees (keys, uniqueness, column types, indexes, storage options, and later row level security) are tested with **pgTAP** in `db/tests/*.test.sql`.
-`make test-integration` runs them: the test builds a plain `postgres:17.6` image with the pgTAP package from `db/tests/Dockerfile.pgtap` (the first build takes about a
+`make test-integration` runs them: the test builds a plain `postgres:19.0` image with the pgTAP package from `db/tests/Dockerfile.pgtap` (the first build takes about a
 minute, Docker caches it afterwards), starts it with Testcontainers, applies every migration **twice** in a private schema (the DDL must be idempotent) and runs each file.
 There is no `pg_prove`: the Go test reads the TAP lines itself and fails when a file has no plan, ran no tests, or ran fewer tests than it planned. To use your own database,
 set `ROBOTELOS_TEST_PGTAP_DATABASE_URL` to one where `CREATE EXTENSION pgtap` works. Write a new test as `db/tests/<name>.test.sql` with `BEGIN; SELECT plan(n); ... SELECT * FROM finish(); ROLLBACK;`.
@@ -203,7 +203,7 @@ export ROBOTELOS_SUBSTRATE_ATESPACE=robotelos-dev
 export ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE=ate-demo-counter
 export ROBOTELOS_SUBSTRATE_TEMPLATE_NAME=counter
 go test ./runtime/dataplane/internal/execution/hosts/substrate -run TestSubstrateLifecycle -v
-go run ./runtime/controlplane/cmd/controlplane
+go run ./cmd/robotelos-control-plane
 ```
 
 The integration test creates one actor named `robotelos-it-<hex>`, resumes and suspends it, and deletes it at cleanup. Unit tests (`make test`) use a fake control client and need no cluster.
@@ -215,7 +215,7 @@ No HTTP handler uses the provider yet; the control plane only dials Substrate at
 - Go module: `go.ate.dev/substrate v1.0.0-rc.1` (see `runtime/go.mod`).
 - Substrate checkout used for API review: `~/projects/substrate` in WSL. Record its revision with `git -C ~/projects/substrate rev-parse HEAD` and keep it in step with the module version.
 - kind: `v0.33.0` in `mise.toml`, the version Substrate's `hack/tools/kind` pins.
-- Go: `go` in `mise.toml`, equal to the `toolchain` of `go.mod` (`go1.27.4`). Change both together.
+- Go: `go` in `mise.toml`, equal to the `toolchain` of `go.mod` (`go1.27.5`). Change both together.
 
 ## Known gaps
 
@@ -242,6 +242,92 @@ kind clusters; the admin API calls and the sign-in were exercised against stand-
 `ROBOTELOS_VERSION=<chart version> scripts/k8s-install.sh up` installs the published charts (`oci://ghcr.io/robotelos/charts`)
 and the published images (`ghcr.io/robotelos`) on the two kind clusters instead of building them. Versions of snapshots start
 with `0.0.0-dev` (for example `0.0.0-dev.66+40b7c85`). No UI is installed, because none is published yet. Without the variable,
-`make release-snapshot` builds the six images locally and `up` installs those. Run `down` before switching between the two
+`up` installs seven images of our own, all with the same tag (`IMAGE_TAG_1` of `make release-env-print`):
+
+- the six that `make release-snapshot` builds (`.goreleaser.yaml`): `robotelos-control-plane`, `robotelos-data-plane`,
+  `robotelos-fleet-agent`, `robotelos-operator`, `robotelos-mcp-server` and `robotelos-migrate`, under `ghcr.io/robotelos/`.
+  `up` tags each without its architecture suffix and loads all six into both clusters;
+- `ghcr.io/robotelos/robotelos-ui`, which `up` builds itself from `ui/Dockerfile` (the release publishes no UI image) and
+  loads into the nonprod cluster only, because `up` sets `ui.enabled=true` on the control plane chart.
+
+The nodes pull the third-party images themselves: `postgres:19.0-alpine` (both charts), `quay.io/keycloak/keycloak:26.8.2`
+(control plane chart), `grafana/alloy:v1.22.0` (the profiling sidecar, nonprod only) and `grafana/otel-lgtm:0.41.0`
+(the observability chart, nonprod only), each pinned in the charts' `values.yaml`.
+Run `down` before switching between the two
 modes or between checkouts: the clusters keep the database passwords of the checkout that created them. Verified on 2026-12-04:
 `up` and `verify` pass with the final script and `0.0.0-dev.66+40b7c85`, run from this change's checkout, because the script of a snapshot published before this change has no `ROBOTELOS_VERSION`. Details: `deploy/helm/README.md`.
+
+## Check a secret revocation end to end (kind installation, issue 335)
+
+`scripts/k8s-install.sh revoke-check` revokes one version of a secret on the installed clusters and checks the result.
+It needs `kubectl`, `curl`, `buf` (from `mise.toml`) and the `robotelos` CLI (`ROBOTELOS_CLI` names another binary), and
+the `.k8s-install` directory that `up` writes. Nothing in it needs a secret value: the fleet's intake is not installed
+on kind, so no value is ever stored.
+
+What it does:
+
+1. Turns on password grants of the client `robotelos-cli` in the local Keycloak through its admin API. It takes access
+   tokens of the development users `alex@example.test` and `sam@example.test`. Then it turns the grants off again and
+   reads the setting back. An EXIT trap does the same if the run fails, and it fails loudly if Keycloak still allows
+   them. On Ctrl-C or TERM the run says it was interrupted, ignores further INT and TERM while it restores Keycloak,
+   reads the setting back, and exits 130 (INT) or 143 (TERM). The passwords come from the realm file the chart
+   imports, or from `ROBOTELOS_REVOKE_ALEX_PASSWORD` and `ROBOTELOS_REVOKE_SAM_PASSWORD`. Tokens stay in shell
+   variables. They reach curl and `buf curl` on stdin. They reach the CLI only through the variable a temporary context
+   names (`--token-env`), never as an argument.
+2. As alex, it creates a team account with `robotelos account create revoke-check-<time>-<random>`, so alex is its
+   owner. **Each run leaves this team account behind** (with sam as a reporter); nothing deletes it. It gives the fleets
+   to the new team account only, right away, with an SQL `INSERT` into `fleet_account_grants` that names the team's id
+   (checked to be a uuid first), instead of waiting for the chart's job; unlike `grant`, it grants no other account. In
+   the team account (`--account`) it applies a Model and issues an intake grant for the fleet
+   (`IssueSecretIntakeGrant` on the native Control API, port 8444, through `buf curl`). From the answer it keeps only
+   the version id.
+3. Negative cases (acceptance 4). sam runs `robotelos revoke secret` on the team's version three times. Each refusal
+   must carry the server's exact text, and the counts of `secret_revocations`, `secret.revoke` audit entries and
+   `secret.revoked` events must stay unchanged, each against its own baseline, in the team account and in sam's own
+   account:
+   - sam is not yet a member of the team: `PermissionDenied: forbidden: the caller is not a member of this account`;
+   - sam asks in his own account, which holds no such version: `NotFound: not found: no version of this secret has this id`;
+   - alex runs `robotelos account invite <team> --email sam@example.test --role reporter`, and sam accepts the
+     invitation (`AcceptInvitation` through `buf curl`; the server checks that the invited email is sam's). The
+     invitation token goes from the CLI's JSON answer into a shell variable and then into the request body on stdin.
+     It is never printed and never an argument (`invitation accept` would take it as one). As a reporter, sam is a
+     member, but only owner and maintainer hold `models.manage`, which revoking a model's secret needs:
+     `PermissionDenied: forbidden: the caller's role (reporter) does not hold the permission models.manage`.
+4. Alex runs `robotelos revoke secret ID VERSION --account <team>`, then polls `robotelos get secret ID --account <team>`
+   until the version is `REVOKED`. The default timeout is 120 s; `ROBOTELOS_REVOKE_TIMEOUT` overrides it. On timeout the
+   run fails and names the last state and the last error of the CLI, with the tokens taken out. The tokens are taken
+   once and never again, because a new one would turn password grants on again. The realm file sets no
+   `accessTokenLifespan`, so an access token lives Keycloak's default of 300 s. Before the revoke, the run fails with a
+   clear message when the time since the tokens were taken plus `ROBOTELOS_REVOKE_TIMEOUT` reaches 300 s.
+5. Counts only, never values. In the control database, for the team account: one row in `secret_revocations`, one more
+   `secret.revoke` in `audit_events` and `secret.revoked` in `outbox_events`, and `APPLIED` in `secret_version_states`.
+   In the fleet's data database (`robotelos_data` in `robotelos-conversation-db-0`, read as the owner): one row in
+   `fleet_secret_revocations`. `ROBOTELOS_REVOKE_FLEET=prod` checks the prod fleet (environment prod) instead of nonprod
+   (environment dev).
+
+Honest scope: the run proves the control plane side, the refusals above and the fleet's revocation path. It cannot prove
+that a fleet refuses to resolve a revoked value, or that no value reaches a log, because no value reaches the fleet on
+kind. The in-process test `runtime/controlplane/internal/e2e/secret_revocation_test.go` (build tag `integration`) proves
+those. The expected texts are derived from the server code (`core.Errorf`, `toStatus`, the CLI's `apiError`) and are
+checked only against stubs until a live run.
+
+The owner's live order, on a host with kind and Docker, with the clusters from an earlier `up`:
+
+1. `make release-snapshot`, then `kind load docker-image` the six images, tagged without the architecture suffix, into
+   both clusters (`robotelos-install-nonprod` and `robotelos-install-prod`). Build the UI image
+   `ghcr.io/robotelos/robotelos-ui:<tag>` from `ui/Dockerfile` and load it into the nonprod cluster, as `up` does: the
+   control plane chart runs with `ui.enabled=true` and names the UI image with the same tag.
+2. Before any upgrade of a data plane, patch the Secret `robotelos-release-db` in `robotelos-data` of each cluster with
+   the keys `revoker-password` and `revoker-url`, the way `create_release_db_secret` in the script writes them. Keep
+   the password in a shell variable or on stdin, never in a file of the repository.
+3. `helm upgrade` the data plane of the prod cluster, then the data plane of the nonprod cluster, then the control
+   plane, each with the full `--set` list of `up` and not with `--reuse-values`.
+4. `scripts/k8s-install.sh verify`. It names `robotelos_fleet_revoker` as present, not a superuser and not bypassing
+   row level security, or fails with that name.
+5. `scripts/k8s-install.sh revoke-check`.
+
+The development PostgreSQL databases of both charts (PostgreSQL 19, `emptyDir`) come back empty when their pods are
+re-created by the upgrade. Accounts, fleet grants and earlier versions are then gone, and the users are made again at
+their first call. The script and its negative cases are tested without a cluster in `scripts/k8s-install_test.sh`
+(stubs for kubectl, curl, buf and the CLI; part of `make release-scripts-test`). Not verified: a live run on the kind
+clusters.

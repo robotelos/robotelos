@@ -105,6 +105,7 @@ type harness struct {
 	mockUsers *controlplanev1.UnimplementedMockUsersServer
 	voices    *fakeVoices
 	rollouts  *fakeRollouts
+	secrets   *fakeSecrets
 }
 
 func newHarness(t *testing.T) *harness {
@@ -143,6 +144,8 @@ func newHarness(t *testing.T) *harness {
 	controlplanev1.RegisterVoiceCatalogServer(grpcServer, voices)
 	rollouts := &fakeRollouts{}
 	controlplanev1.RegisterAgentRolloutsServer(grpcServer, rollouts)
+	secrets := &fakeSecrets{}
+	controlplanev1.RegisterSecretsServer(grpcServer, secrets)
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
@@ -158,14 +161,14 @@ func newHarness(t *testing.T) *harness {
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := NewHandler(Config{
-		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Verifier: authenticator,
+		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Verifier: authenticator,
 		PublicURL: web.URL, AuthorizationServer: idpServer.URL, Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux.Handle("/", handler)
-	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, rollouts: rollouts}
+	return &harness{url: web.URL, issuer: idpServer.URL, key: key, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, personas: personas, mockUsers: mockUsers, voices: voices, rollouts: rollouts, secrets: secrets}
 }
 
 func (h *harness) token(overrides map[string]string) string {
@@ -259,6 +262,14 @@ func TestEveryRPCOfEveryServiceHasExactlyOneMCPTool(t *testing.T) {
 		}
 		want[tool] = true
 	}
+	// The Secrets service is covered only where a tool exists: read and revoke. The intake grant has none by design
+	// (TestTheSecretsServiceHasAReadAndARevokeToolAndNoGrantTool).
+	for _, tool := range SecretsToolForMethod {
+		if want[tool] {
+			t.Fatalf("the tool %s serves two RPCs", tool)
+		}
+		want[tool] = true
+	}
 	h := newHarness(t)
 	listed, err := h.connect(t, h.token(nil)).ListTools(context.Background(), nil)
 	if err != nil {
@@ -278,6 +289,54 @@ func TestEveryRPCOfEveryServiceHasExactlyOneMCPTool(t *testing.T) {
 		if !got[name] {
 			t.Errorf("tool %s is mapped but not registered", name)
 		}
+	}
+}
+
+// The Secrets service has exactly two MCP tools: one reads the state of a secret's versions and one revokes a version.
+// IssueSecretIntakeGrant has none, on purpose: its result is a credential, and a value must never pass through a model
+// (docs/architecture/design-secrets.md, section 5). A new RPC of the service fails here until it is decided either way.
+func TestTheSecretsServiceHasAReadAndARevokeToolAndNoGrantTool(t *testing.T) {
+	withTool := []string{"Secrets/GetSecret", "Secrets/RevokeSecretVersion"}
+	withoutTool := []string{"Secrets/IssueSecretIntakeGrant"}
+	methods := controlplanev1.File_robotelos_controlplane_v1_secrets_proto.Services().ByName("Secrets").Methods()
+	for i := range methods.Len() {
+		rpc := "Secrets/" + string(methods.Get(i).Name())
+		_, mapped := SecretsToolForMethod[rpc]
+		switch {
+		case slices.Contains(withTool, rpc) && !mapped:
+			t.Errorf("RPC %s has no MCP tool: add it to SecretsToolForMethod and register it", rpc)
+		case slices.Contains(withoutTool, rpc) && mapped:
+			t.Errorf("RPC %s must have no MCP tool: its result is a credential", rpc)
+		case !slices.Contains(withTool, rpc) && !slices.Contains(withoutTool, rpc):
+			t.Errorf("RPC %s of Secrets is new: decide whether it gets an MCP tool and list it in this test", rpc)
+		}
+	}
+	for rpc := range SecretsToolForMethod {
+		if !slices.Contains(withTool, rpc) {
+			t.Errorf("SecretsToolForMethod names %s, which is not an RPC of Secrets with a tool", rpc)
+		}
+	}
+	h := newHarness(t)
+	listed, err := h.connect(t, h.token(nil)).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := map[string]bool{}
+	for _, tool := range listed.Tools {
+		registered[tool.Name] = true
+		if strings.Contains(tool.Name, "grant") || strings.Contains(tool.Name, "intake") {
+			t.Errorf("the tool %s hands out an intake grant", tool.Name)
+		}
+	}
+	for _, rpc := range withTool {
+		if tool := SecretsToolForMethod[rpc]; tool == "" || !registered[tool] {
+			t.Errorf("the tool %q of %s is not registered", tool, rpc)
+		}
+	}
+	h.secrets.mu.Lock()
+	defer h.secrets.mu.Unlock()
+	if h.secrets.grants != 0 {
+		t.Error("listing the tools issued an intake grant")
 	}
 }
 

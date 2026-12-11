@@ -214,7 +214,7 @@ Counted with `grep` on `e84bd5ac`. Paths are relative to the repository root; `c
   skills and MCP servers; it requires no 5xx. It is not a fuzz target and covers 4 of 19 services.
 - Paging under writes: `TestRowsCreatedAndDeletedWhilePagingNeverRepeatARow` (`platformapi/lists_integration_test.go:485`) changes
   rows between two pages of one list, in a fixed order. No concurrent writer, one list of twelve.
-- Data plane: `protocol/loadtest` and `protocol/cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
+- Data plane: `protocol/loadtest` and `cmd/robotelos-load` (M1 to M3 of `measurement-design.md`). Scenarios `fanout`,
   `many`, `idle`, `reconnect`; bindings `pipe`, `ws`, `grpc`, `sse`; open-model sender with intended send times; a sequence check per
   follower; suites `baseline` and `smoke`; server metrics and profiles of a server in another process. Not built: `slow-consumer-mix`,
   `token-churn`. No scenario replays a `command_id`, none runs for a set duration, none dials the lane. The interleaved runner (M4)
@@ -369,7 +369,7 @@ Two shapes, because they answer different questions.
 
 Cells: what exists with its place, or "none", then the slice that fills the gap. `cp/` is `runtime/internal/controlplane/`. Counts
 in brackets are fuzz targets or concurrency tests. **Every cell describes a run on a stack the test itself starts.** Nothing in
-either table runs against dev, stg or prod today, except that `robotelos-load -url` and `robotelos-e2e --url` can dial any address.
+either table runs against dev, stg or prod today, except that `robotelos-load --url` and `robotelos-e2e --url` can dial any address.
 Which kinds may go to which environment is the table of 7.6; the slices that make it possible are ST10 (the Conversation API
 rows) and ST11 (the Control API rows and the oracle column).
 
@@ -404,9 +404,9 @@ rows) and ST11 (the Control API rows and the oracle column).
 | Message layer, server (`protocol/server/session.go`) | `FuzzSessionMessages` | `protocol/server` and `protocol/e2e` under `go test -race` | every `robotelos-load` scenario | none; ST6 | `faulttest.CheckJournal`; `loadtest.SequenceChecker` |
 | Client decoder and view (`protocol/client`, `protocol/view.go`) | `FuzzClientDecodesServerMessages` | as above | `robotelos-load` uses the client | none | final view check in `reconnect` |
 | Command digest and content | `FuzzCommandDigestIgnoresFormatting`, `FuzzSubmitMessageContent` | | | | |
-| WebSocket binding | none of its own; the library frames; read limit set (`websocket.go:157`) | conformance over every transport | `-transport ws` | none; ST6 | as message layer |
-| HTTP and SSE binding | none (`readEvents`); ST2 | conformance | `-transport sse` | none; ST6 | as message layer |
-| gRPC binding | none (codec); ST2 | conformance | `-transport grpc` | none; ST6 | as message layer |
+| WebSocket binding | none of its own; the library frames; read limit set (`websocket.go:157`) | conformance over every transport | `--transport ws` | none; ST6 | as message layer |
+| HTTP and SSE binding | none (`readEvents`); ST2 | conformance | `--transport sse` | none; ST6 | as message layer |
+| gRPC binding | none (codec); ST2 | conformance | `--transport grpc` | none; ST6 | as message layer |
 | Lane for data channels (`protocol/transport/lane`, `voice/datalane`) | none (packets, reassembly); ST2 | 15 and 6 tests, loss and gap included | none, no dialer in `robotelos-load`; not planned | none | `ErrGap` breaks the connection, the client resumes |
 | Authentication (`protocol/server/auth`: JWT, JWKS, identity token) | none; ST2 | 22 tests, none concurrent | `token-churn` designed, not built; ST6 | none; ST6 | not applicable |
 | Resume and replay | covered by the session target | `TestResumeAfterDisconnect`, feed tests | `reconnect` | none; ST6 (periodic storms) | `DP-F1` |
@@ -417,7 +417,7 @@ rows) and ST11 (the Control API rows and the oracle column).
 | Ephemeral frames and presence | none | `protocol/e2e/ephemeral_test.go`, `ephemeral_cluster_test.go` | none; not planned first | none | `DP-P1`; ST6 |
 | Interrupt and cancel | none | none | none | none | none. **Blocked:** no cancel command exists in the protocol on `main` (slice 6 of `protocol-slices.md`); cancelling is a message the goal agent interprets (`engine/abandon.go`); ST7 |
 | Conversation store on PostgreSQL (`runtime/dataplane/conversations/postgres`) | none | `TestConcurrentWritersOnPostgres`; chaos, killed and frozen workers, lost and refused commits; nightly 20 times | 3 benchmarks with the tag `integration` | none; ST6 | `faulttest.CheckJournal` |
-| Gateway process (`runtime/dataplane/gateway`) | config validation tests | 36 tests, most with the tag `integration`, over three bindings | `robotelos-load -url`; the host run is open (M5) | none; ST6 | none of its own |
+| Gateway process (`runtime/dataplane/gateway`) | config validation tests | 36 tests, most with the tag `integration`, over three bindings | `robotelos-load --url`; the host run is open (M5) | none; ST6 | none of its own |
 | Engine progression (`runtime/dataplane/engine`, `runtime/internal/scenarios`) | none (operation keys); ST2, low priority | 9 crash-matrix rows, two engines, superseded facts | none; ST7 | none; ST7 | `engine_oracle_test.go`, not callable from outside |
 | Effects and `UNKNOWN` | not applicable | lost acknowledgement and kill-after-effect tests, one run at a time | none; ST7 | none; ST7 | engine oracle; provider count |
 | Fleet sync and release store on the data plane (`fleet`, `fleetlink`, `dataplane/releasestore`) | `fleet` (2), in no target; ST1 | 41 and 13 tests, none found concurrent by name | `TestLoadControlPlane` (convergence) | chaos on kind | `CP-O1` |
@@ -571,7 +571,7 @@ a remote environment.
   discovery check, the guard, the policy, principals and caps are **not** built (ST10).
 - In Go it is one struct with the clients a test needs, next to `loadtest.Result`. The in-process stack and the file loader both
   produce it. The one interface is the oracle access, because it has two real implementations.
-- A test is remote-capable when it uses only the target's clients and the oracle access. `robotelos-load` nearly is (`-url`,
+- A test is remote-capable when it uses only the target's clients and the oracle access. `robotelos-load` nearly is (`--url`,
   `ROBOTELOS_LOAD_TOKEN`). The control plane load tests are not: they take clients from `stack.New` and read SQL directly.
 
 ### 7.6 What may run where: classes, the guard, the stop
@@ -645,7 +645,7 @@ the eval proposal, 5.5).
 | A self-hosted CI runner | The same commands in a workflow | The CI secret store, as variables. Not verified while billing is blocked |
 | A scheduled job in a cluster, later a worker of the eval platform | dev and stg from inside the non-production network; prod from outside the production cluster | Kubernetes secrets, as variables. Proposed in the eval proposal; nothing exists |
 
-- **What it runs.** `robotelos-load -target NAME`; compiled test binaries (`go test -c`) with `ROBOTELOS_STRESS_TARGET=NAME`, where an
+- **What it runs.** `robotelos-load --target NAME`; compiled test binaries (`go test -c`) with `ROBOTELOS_STRESS_TARGET=NAME`, where an
   unset variable means "start your own stack", which is today's behaviour; later `robotelos test stress --target NAME`.
 - **How a result is tagged.** The record gains `target` (name, class, stated environment and effects mode, addresses without
   credentials, the target's own build if it states one), `runner` (id, kind, where it runs), the caps that applied, and `cleanup`
@@ -708,8 +708,8 @@ here.
 | Source | Output | Kept where |
 |---|---|---|
 | Load and soak of the control plane | A table and lines through `t.Log` | Nowhere |
-| `robotelos-load`, one run | JSON on stdout (`loadtest.Result`: scenario, params, seed, env, usable, steady phase with percentiles, server metric deltas, process cost); one benchmark line with `-bench` | A file the caller names |
-| `robotelos-load -suite` | `report.md`, `all.txt` (benchmark lines), `runs/<case>.<n>.json`, `environment.txt` | The `-out` directory |
+| `robotelos-load`, one run | JSON on stdout (`loadtest.Result`: scenario, params, seed, env, usable, steady phase with percentiles, server metric deltas, process cost); one benchmark line with `--bench` | A file the caller names |
+| `robotelos-load --suite` | `report.md`, `all.txt` (benchmark lines), `runs/<case>.<n>.json`, `environment.txt` | The `--out` directory |
 | Benchmarks | Go benchmark text; `make bench-save` writes `bench/<name>.txt`; `benchstat` compares | `bench/`, ignored by git; chosen numbers by hand in `benchmarks.md` |
 | Fault tests | Seed, journal and turns of a failed test | `fault-artifacts/`, ignored by git; uploaded by `flake.yml` |
 | Fuzz | A failing input | `testdata/fuzz/` of the package, to be committed |
@@ -766,9 +766,12 @@ that exist (`loadtest.Result`, benchmark lines) stay as they are and are referre
   eval proposal (its sections 5.3 and 6.2), so a later upload needs no translation. An oracle rule that could not run is
   `NOT_JUDGED` and makes the run `INCOMPLETE`, never `PASS`.
 - **`robotelos-load` writes one record per case** (ST15b1): a suite writes one for each of its cases, over all runs of the case
-  (medians over the usable runs, faults over all), not one for the suite; a single run with `-out` writes one. The record names
+  (medians over the usable runs, faults over all), not one for the suite; a single run with `--out` writes one. The record names
   the case (`case`). `target.stated_environment` is only what a server states; what the user says is
   `target.expected_environment`. On a disposable target `cleanup.data_left_on_disposable` says that data stayed.
+- **The agent of the load.** `load.agent` names the agent the conversations were created with (`mock` unless `--agent` names
+  another). `robotelos-load` always writes it; a record or baseline written before it existed has none, which reads as `mock`.
+  The agent is part of the load that a baseline must match.
 - **Where the types live.** In `protocol/loadtest`, next to `Result`: the runtime may import the protocol and not the other way
   round, and both planes' runners must write the same record.
 - **Closed-loop numbers.** The records of the existing control plane load and soak tests hold closed-loop numbers (a worker sends
@@ -785,7 +788,7 @@ stress-runs/<run_id>/            (ignored by git, like bench/ and fault-artifact
   report.md                      what a person reads first
   all.txt                        benchmark-format lines, for benchstat
   go-test.json                   raw `go test -json`, when the runner is a Go test
-  runs/                          per-case results (the files `robotelos-load -suite` writes today)
+  runs/                          per-case results (the files `robotelos-load --suite` writes today)
   evidence/                      seeds, journals, failing inputs, profiles of a local stack
 ```
 
@@ -974,7 +977,11 @@ exist yet.
   needs it, and it needs those two files only (`protocol/discovery.go`, the gateway settings), not the rest of the branch.
 - No job directory contract, upload, stored target, worker, schedule or machine token: all proposed there and none built. A
   remote stress run works with a file, variables and a timer until they are.
-- No model in the loop: every stress run uses the mock agent or a scripted one, so a run costs nothing and is deterministic.
+- No model in the loop by default: a stress run uses the mock agent or a scripted one, so it costs nothing and is
+  deterministic. A run against a real model (`robotelos-load --agent NAME` against a server that hosts that agent) is allowed
+  only as a case of its own: its baseline is its own file in an `<agent>` directory, and it is never compared with a baseline
+  of the mock. Each run record names its agent (`load.agent`, 8.2). The production class rule of 7.6 ("No model in the loop
+  anywhere") is unchanged.
 
 The seam, if the platform changes shape: the run directory and `robotelos.stressrun/1`. Whatever stores results later reads that.
 
@@ -1033,7 +1040,7 @@ the pull request that delivers an item.
 - [ ] **ST12** signals (next after the open pull requests)
 - [ ] **ST13** fake model server and agent load
 - [ ] **ST14** pinned Grafana stack and dashboards as files
-- [ ] **ST15** judging a run and reporting findings: ST15a (the pure judge), ST15b1 (run record), b2 (`-judge`) and b3 (3a accepting a baseline, 3b confirming a slow timing, 3c Grafana links and the devtools store delay, with a count limit of baseline max plus spread and `limit` as a number in the run record) are merged. Open: the acceptance run of 3c. The slowed build gives FAIL with a trace link; six unchanged runs giving PASS were not repeated since the count rule (the series before it gave 20 PASS and 4 FAIL, the FAILs in `reconnect-followers-2` counts and in two timings of `many-conversations-2` and `idle-connections-3`, the latter two unexplained)
+- [ ] **ST15** judging a run and reporting findings: ST15a (the pure judge), ST15b1 (run record), b2 (`--judge`) and b3 (3a accepting a baseline, 3b confirming a slow timing, 3c Grafana links and the devtools store delay, with a count limit of baseline max plus spread and `limit` as a number in the run record) are merged. Open: the acceptance run of 3c. The slowed build gives FAIL with a trace link; six unchanged runs giving PASS were not repeated since the count rule (the series before it gave 20 PASS and 4 FAIL, the FAILs in `reconnect-followers-2` counts and in two timings of `many-conversations-2` and `idle-connections-3`, the latter two unexplained)
 - [ ] **ST16** AI investigation
 
 Outside the slices:
@@ -1151,11 +1158,11 @@ Three parts, each its own change.
 
 The smallest slice that makes one existing tool run locally and remotely on the same path.
 
-- **Already built by ST15b1:** `-target`, `-targets` and a loader of the target file in `protocol/` (no `cliconfig` context).
+- **Already built by ST15b1:** `--target`, `--targets` and a loader of the target file in `protocol/` (no `cliconfig` context).
   Still open here: the discovery check, the guard, the policy, principals, caps, the stop rules and the `canary` and `readonly`
   suites.
 - **Content.** The target struct and the loader of the target file over a `cliconfig` context (7.5). `stress/policy.json` and the
-  guard as a pure function (7.6). `robotelos-load -target NAME` in place of `-url` and `ROBOTELOS_LOAD_TOKEN`; without `-target` it
+  guard as a pure function (7.6). `robotelos-load --target NAME` in place of `--url` and `ROBOTELOS_LOAD_TOKEN`; without `--target` it
   starts a server on loopback as today. Caps enforced by the schedule and a wall-clock deadline. The stop rules. A `canary` and a
   `readonly` suite next to `smoke` and `baseline`. The record fields `target`, `runner`, `caps`.
 - **First failing tests.** `TestATargetThatStatesNothingIsProduction`. `TestAKindAboveTheClassIsRefusedBeforeAnyCommandIsSent`
@@ -1263,11 +1270,11 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
 
 **ST15b: asking and accepting** (open), in three steps:
 
-- **b1: records and targets** (built, review pending). `robotelos-load` writes a run record for a single run with `-out` and for
-  each case of a suite, exits with the code of the record, takes `-target` and `-environment`, and does not send a token in
+- **b1: records and targets** (built, review pending). `robotelos-load` writes a run record for a single run with `--out` and for
+  each case of a suite, exits with the code of the record, takes `--target` and `--environment`, and does not send a token in
   plain text to another host. The baseline key is the expected environment, else the stated one, else `local` for a started
   stack; expected and stated that differ are not compared. Usage: `benchmarks.md`, "Records, targets and exit codes".
-- **b2: fetch and judge** (built): `robotelos-load -judge` asks the queries of `stress/queries.json` of Prometheus through
+- **b2: fetch and judge** (built): `robotelos-load --judge` asks the queries of `stress/queries.json` of Prometheus through
   Grafana's datasource proxy (`protocol/loadtest/promql.go`), compares with the baseline and writes the findings. Decisions:
   - A single run and each case of a suite are timed alike: warm-up (the scenario at a small size), quiet 2E, S, load,
     W = S + max(measured, 60 s), quiet until T = W + E. The queries are asked at T over R = ceil(W - S + 2E) seconds;
@@ -1279,13 +1286,16 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
     successful poll (labelling empty claims is a possible later change). The p99 timing `store-operation-p99` is unchanged:
     it measures how long an operation takes, not how often it runs, and still covers `claim_turn`.
   - A query lists `except_scenarios` (delivery lag with `idle`), checked against the scenario names and not part of the hash.
-  - A single run is judged as suite and case `<scenario>`: `stress/baselines/<env>/<scenario>/<scenario>.json`.
+  - A single run is judged as suite and case `<scenario>`: `stress/baselines/<env>/<scenario>/<scenario>.json`. In general
+    the baseline is `stress/baselines/<env>/<suite>[/<agent>]/<case>.json`; the `<agent>` directory is there only for an
+    agent other than `mock` (issue 321), so the files of the mock keep their place. The agent is part of the load: a run of
+    one agent is not compared with the baseline of another (`INCOMPLETE`).
   - A judged run only reads baselines (3a writes them). A cancel marks every record not yet judged as cancelled.
   - Local stack and usage: `benchmarks.md`, "Judging a run".
   - Known gaps: a server restart under OTLP starts new series (another `instance`), which `resets()` does not see, so
     the counts of that window are too low and can pass. The target must serve nobody else during the run, and its clock
     must agree with the runner's. A timing series without an observation in the window has no number (`INCOMPLETE`).
-- **b3, part 3a: accepting a baseline** (built, review pending): `robotelos-load -accept-baseline DIR...`, a developer tool with
+- **b3, part 3a: accepting a baseline** (built, review pending): `robotelos-load --accept-baseline DIR...`, a developer tool with
   no MCP or UI counterpart. Decisions:
   - `run.json` states `load` (scenario, scenario parameters, warm-up, runs, transport) and each query result the `hash` of the
     unfilled query; both are optional, the schema stays `robotelos.stressrun/1`. The warm-up is 0 for `idle` and `reconnect`,
@@ -1301,7 +1311,7 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
     several baseline files. A series that the old baseline has and a run lacks blocks until the old file is deleted. The
     stored verdict is not read; the fields it comes from are. The records are trusted as files: nothing signs them. Not tried
     with records of a real stack and Prometheus.
-- **b3, part 3b: confirmation** (built, review pending): with `-judge`, a timing above its limit is confirmed by running the
+- **b3, part 3b: confirmation** (built, review pending): with `--judge`, a timing above its limit is confirmed by running the
   whole case twice more. Developer tool, no MCP or UI counterpart. Decisions:
   - FAIL only when the median of the three values is above the limit of the first judgement; else PASS, "above the limit once,
     not confirmed". Counts are never confirmed. Order: judge all, confirm, close the target, write each record once.
@@ -1330,7 +1340,7 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
   timer jitter). Indicative figures (one Windows development machine, single runs, 100 ms send interval, raw records not
   kept in the repository): quiet machine, 3 of 80 paced runs above 1 ms (max 1.37 ms, median 0.67 ms); with other builds
   and tests running, 9 of 40 fanout runs above 1 ms, 7 of them above 5 ms. Records judged under the 1 ms limit keep their
-  recorded verdict (not judged again; rerun them). 5 ms is half of the default `-interval` of 10 ms and a full interval in
+  recorded verdict (not judged again; rerun them). 5 ms is half of the default `--interval` of 10 ms and a full interval in
   the documented 5 ms runs, so at such rates "usable" is a weak claim.
 
 - **Content of both.** The committed queries with their tolerances. A step after the run that asks the data sources through Grafana's

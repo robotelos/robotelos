@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 )
@@ -20,15 +21,24 @@ import (
 type Conversation interface {
 	Send(ctx context.Context, text string, opts ...robotelos.SendOption) error
 	Next(ctx context.Context) (client.Message, error)
+	// MarkHeard records how much of the agent message eventID the person heard (ADR 0038). A session calls it for every message it cut
+	// off and every choice question played in full, from one goroutine (see heardMarks).
+	MarkHeard(ctx context.Context, eventID string, h protocol.HeardContent) error
 }
 
+// The gateway hands the client's conversation to the session as it is.
+var _ Conversation = (*robotelos.Conversation)(nil)
+
 // ChoiceReporter is optionally implemented by a Conversation that knows which choices the person can still answer; *robotelos.Conversation
-// implements it. A session with barge-in calls both from the goroutine that calls Next, at every message. While a choice is open the
-// agent's speech is neither paused nor interrupted. Without it the session knows of no choice.
+// implements it. A session calls both from the goroutine that calls Next, at every message, and OpenChoices also from the goroutine
+// that forwards the person's turns, before each turn. While a choice is open the agent's speech is neither paused nor interrupted. Without
+// it the session knows of no choice, and so of no question.
 type ChoiceReporter interface {
-	// CatchUp takes what the server has sent, waiting up to wait for it; robotelos.ErrNotCaughtUp means that was not enough.
+	// CatchUp takes what the server has sent, waiting up to wait for it; robotelos.ErrNotCaughtUp means that was not enough. It is
+	// called only from the goroutine that calls Next.
 	CatchUp(ctx context.Context, wait time.Duration) error
-	// OpenChoices lists the choices the person may still answer, as far as what was taken says.
+	// OpenChoices lists the choices the person may still answer, as far as what was taken says. It must be safe to call while Next or
+	// CatchUp runs on another goroutine, and must not wait for I/O.
 	OpenChoices() []robotelos.OpenChoice
 }
 
@@ -54,19 +64,25 @@ type Session struct {
 	Log         *slog.Logger
 	// Timeline, when set, records when the stages of each turn were reached (see Timeline).
 	Timeline *Timeline
-	// BargeIn holds the agent's speech in a playout, so that the person's speech pauses and interrupts it (see bargeTrigger). Off, each
-	// message goes to the call as it is synthesized. With it, typed text of the person interrupts too, a reply to an earlier message is only
-	// captioned after an interrupt, and an open choice stops all of this (see admit and ChoiceReporter).
+	// BargeIn lets the person's speech pause and interrupt the agent's (see bargeTrigger). With it, typed text of the person interrupts too,
+	// a reply to an earlier message is only captioned after an interrupt, and an open choice stops all of this (see admit and
+	// ChoiceReporter). Either way the speech goes through a playout and gets its heard markers (see heardMarks); off, nothing pauses,
+	// interrupts or drops it.
 	BargeIn bool
 
+	choicesMu    sync.Mutex // serializes reading and setting the open choices (refreshChoices); taken before mu
 	mu           sync.Mutex // see bargein.go
 	epoch        uint64
-	po           *playout      // nil without barge-in
+	po           *playout      // set by Run
 	trigger      *bargeTrigger // nil without barge-in
 	queued       chan spoken
 	cancelSpeech context.CancelFunc
 	own          []ownMessage // the person's latest messages, with barge-in
-	afterStamp   func()       // test hook
+	marks        *heardMarks  // set by Run
+	questions    []openQuestion
+	choices      ChoiceReporter // when the conversation reports choices
+	lastTurn     chan struct{}  // closed when the latest turn is forwarded
+	afterStamp   func()         // test hook
 	// beforeInterrupt is a test hook between the trigger's decision on a transcript and the interrupt.
 	beforeInterrupt func()
 }
@@ -78,8 +94,9 @@ const (
 )
 
 // watchPeople closes gone when nobody has come within joinTimeout, or when the last person has
-// been away for grace.
-func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}) {
+// been away for grace. It tells the playout when the last person leaves and when somebody is back,
+// so that what plays while nobody listens is not counted as heard.
+func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}, po *playout) {
 	timer := time.NewTimer(joinTimeout)
 	defer timer.Stop()
 	seen := false
@@ -94,8 +111,10 @@ func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time
 			case n > 0:
 				seen = true
 				timer.Stop()
+				po.back()
 			case seen:
 				timer.Reset(grace)
+				po.left(time.Now())
 			}
 		case <-timer.C:
 			close(gone)
@@ -124,7 +143,30 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	defer func() { _ = stt.Close() }()
 
+	// The agent's speech goes through a playout, which counts what was played, and the heard markers follow it (issue #381). With
+	// barge-in, what the person says can also pause and interrupt it; without, nothing does, and a long message waits for room in the
+	// playout instead of failing.
 	var wg sync.WaitGroup
+	speak := make(chan spoken, speakQueue) // agent messages that wait to be spoken
+	played := make(chan awaited, speakQueue)
+	po := newPlayout(s.Transport)
+	po.waitForRoom = !s.BargeIn
+	marks := newHeardMarks(s.Conversation, log)
+	choices, _ := s.Conversation.(ChoiceReporter)
+	var trigger *bargeTrigger
+	if s.BargeIn {
+		trigger = newBargeTrigger(po, s.Timeline, log)
+	}
+	s.mu.Lock()
+	s.po, s.queued, s.trigger, s.marks, s.choices = po, speak, trigger, marks, choices
+	s.mu.Unlock()
+	wg.Go(func() { po.run(ctx) })
+	wg.Go(func() { marks.run(ctx) })
+	wg.Go(func() { s.recordPlayback(ctx, played, log) })
+	if trigger != nil {
+		wg.Go(func() { watchSpeech(ctx, trigger, stt) })
+	}
+
 	gone := make(chan struct{})
 	if pr, ok := s.Transport.(PeopleReporter); ok {
 		grace, joinTimeout := s.Grace, s.JoinTimeout
@@ -134,7 +176,7 @@ func (s *Session) Run(ctx context.Context) error {
 		if joinTimeout <= 0 {
 			joinTimeout = DefaultJoinTimeout
 		}
-		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone) })
+		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone, po) })
 	}
 	fail := make(chan error, 4)
 	report := func(err error) {
@@ -142,22 +184,6 @@ func (s *Session) Run(ctx context.Context) error {
 		case fail <- err:
 		default:
 		}
-	}
-
-	// With barge-in the agent's speech goes through a playout, and what the person says can pause and interrupt it.
-	speak := make(chan spoken, speakQueue) // agent messages that wait to be spoken
-	var played chan awaited                // set with barge-in, as is trigger
-	var trigger *bargeTrigger
-	if s.BargeIn {
-		po := newPlayout(s.Transport)
-		trigger = newBargeTrigger(po, s.Timeline, log)
-		s.mu.Lock()
-		s.po, s.queued, s.trigger = po, speak, trigger
-		s.mu.Unlock()
-		played = make(chan awaited, speakQueue)
-		wg.Go(func() { po.run(ctx) })
-		wg.Go(func() { s.recordPlayback(ctx, played, log) })
-		wg.Go(func() { watchSpeech(ctx, trigger, stt) })
 	}
 
 	// Audio from the call to the recognizer. The call's receive loop must never wait for
@@ -199,9 +225,7 @@ func (s *Session) Run(ctx context.Context) error {
 	turns := &TurnBuilder{Quiet: s.Quiet, OnTurn: func(text string) {
 		s.Timeline.TurnSent()
 		log.Info("voice: sending the turn", "chars", len(text))
-		if err := s.Conversation.Send(ctx, text); err != nil && ctx.Err() == nil {
-			log.Warn("voice: the turn could not be sent", "error", err)
-		}
+		s.forwardTurn(ctx, text, log)
 	}}
 	defer turns.Stop()
 	wg.Go(func() {
@@ -233,10 +257,6 @@ func (s *Session) Run(ctx context.Context) error {
 	})
 
 	// What the conversation says, in order: captions for both sides, speech for the agent.
-	var choices ChoiceReporter // only asked with barge-in
-	if trigger != nil {
-		choices, _ = s.Conversation.(ChoiceReporter)
-	}
 	wg.Go(func() {
 		for {
 			m, err := s.Conversation.Next(ctx)
@@ -273,23 +293,9 @@ func (s *Session) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case next := <-speak:
-				if played != nil {
-					s.speakBuffered(ctx, next, played, log)
+				s.speakBuffered(ctx, next, played, log)
+				if trigger != nil {
 					trigger.settled(next.epoch) // it is in the playout now, or dropped
-					continue
-				}
-				started := time.Now()
-				log.Info("voice: speaking", "chars", len(next.text))
-				s.Timeline.SpeakStarted(next.turn)
-				play := func(pcm []int16) error {
-					s.Timeline.FirstAudio(next.turn)
-					return s.Transport.Play(pcm)
-				}
-				if err := s.TTS.Synthesize(ctx, next.text, s.TTSOptions, play); err != nil && ctx.Err() == nil {
-					log.Warn("voice: the agent's message could not be spoken", "error", err)
-				} else if ctx.Err() == nil {
-					s.Timeline.Spoken(next.turn)
-					log.Info("voice: spoke", "took", time.Since(started).Round(time.Millisecond).String())
 				}
 			}
 		}
@@ -304,7 +310,13 @@ func (s *Session) Run(ctx context.Context) error {
 	case result = <-fail:
 	}
 	cancel()
+	// The messages the call ended get their markers after the writers stopped, on a context of their own with one limit of heardWait for
+	// all of them: the session's is cancelled, and the conversation stays open until Run returns.
+	endCtx, endCancel := context.WithTimeout(context.WithoutCancel(ctx), heardWait)
+	defer endCancel()
 	turns.Flush()
 	wg.Wait()
+	s.settleEnded(played, log)
+	marks.flush(endCtx)
 	return result
 }

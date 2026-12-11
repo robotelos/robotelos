@@ -10,8 +10,9 @@
 # GITHUB_REF (a push needs refs/heads/main), CHARTS_OUT (directory for the packages; default: a temporary directory).
 # Acts only when VERSION contains + AND TREE_STATE is clean; otherwise prints "not a snapshot: nothing to publish" and
 # exits 0. Refuses a version without a pre-release part (a release version is never published by the snapshot path).
-# UNVERIFIED until a real registry run (plan R4.6, R5.5): what tag `helm push` makes of a version with + (the digest is
-# read from the "Digest:" line of its output); the script prints the "Pushed:" line so that the first run shows it.
+# Verified: `helm push` stores a version with + under the tag with _ (snapshot run 47394107627 on GHCR, and the CI job
+# chart-registry on every pull request, scripts/chart-registry-check.sh). The digest is read from the "Digest:" line of
+# the push output; the script prints the "Pushed:" line.
 # Tested by scripts/snapshot-charts_test.sh (make release-scripts-test) with a fake helm.
 set -uo pipefail
 

@@ -25,14 +25,14 @@ func TestAToolCallThatIsUnknownAndThenSucceedsIsCountedTwice(t *testing.T) {
 	h.exec(`UPDATE robotelos_engine_operations SET state = 'DISPATCHING', attempt = 1 WHERE run_id = $1`, h.runID)
 	st, o := h.load("m1/t0")
 
-	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateUnknown, "lost", nil, nil); err != nil {
+	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateUnknown, "lost", nil, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"text":"pong"}`), nil); err != nil {
+	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"text":"pong"}`), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A late repeat changes nothing in the ledger and counts nothing.
-	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"text":"pong"}`), nil); err != nil {
+	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"text":"pong"}`), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,7 +67,7 @@ func TestAToolCallIsCountedByItsOutcome(t *testing.T) {
 			if c.result != "" {
 				result = json.RawMessage(c.result)
 			}
-			if err := h.e.recordTx(h.ctx, &st, o, 1, c.state, "x", result, nil); err != nil {
+			if err := h.e.recordTx(h.ctx, &st, o, 1, c.state, "x", result, nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			if n := ob.Count(toolCalls, "robotelos.tool.kind", "mcp", "robotelos.outcome", c.want); n != 1 {
@@ -87,7 +87,7 @@ func TestAnotherCapabilityIsNotCountedAsAToolCall(t *testing.T) {
 	h.e.tel = newTelemetry(ob.Providers)
 	h.exec(`UPDATE robotelos_engine_operations SET state = 'DISPATCHING', attempt = 1 WHERE run_id = $1`, h.runID)
 	st, o := h.load(staleKey)
-	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"ok":true}`), nil); err != nil {
+	if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(`{"ok":true}`), nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ob.Metric(toolCalls); ok {

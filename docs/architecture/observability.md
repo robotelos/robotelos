@@ -54,7 +54,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 |---|---|---|---|
 | `robotelos.store.operation.duration` | Histogram `s` | `operation` (update, create, view, claim_turn, extend_lease), `outcome` (ok, error) | Where does request time go? |
 | `robotelos.store.lock.wait` | Histogram `s` | none | How long do commands wait for the conversation lock? Rising means hot conversations. |
-| `robotelos.store.errors` | Counter `{error}` | `kind` (lock_timeout, connection, serialization, other) | Is the database failing, or only contended? |
+| `robotelos.store.errors` | Counter `{error}` | `robotelos.reason` (lock_timeout, connection, serialization, caller_gone, other). `caller_gone` is a caller that left (its context was cancelled): shown on the store dashboard, ignored by the alert "The store reports errors". A passed deadline is still `other`. | Is the database failing, or only contended? |
 | `db.client.connection.count` | UpDownCounter `{connection}` | `db.client.connection.pool.name` (app, worker), `db.client.connection.state` (idle, used) | Pool saturation. From `sql.DBStats`. |
 | `db.client.connection.wait_time` | Histogram `s` | pool name | Time spent waiting for a connection. |
 | `robotelos.listen.wakeups` | Counter `{wakeup}` | `source` (notify, poll) | Is LISTEN/NOTIFY working, or are replicas surviving on the poll fallback? |
@@ -86,6 +86,8 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 |---|---|---|---|
 | `robotelos.approvals.raised` | Counter `{approval}` | `agent.id` | How often do agents need a human? |
 | `robotelos.approvals.answered` | Counter `{approval}` | `answer` (approve, reject, expired, stale) | Outcomes; `stale` means two devices raced or a digest changed. |
+| `robotelos.approvals.bind.refused` | Counter `{answer}` | `reason` (not_heard, no_question) | Spoken answers an agent bound to a choice that the server refused because the speaker has no heard marker of the question (ADR 0038 M8). Counted once after the commit. A rise after a gateway rollout means markers are missing. |
+| `robotelos.approvals.reasked` | Counter `{question}` | `robotelos.outcome` (`reasked`, or `rejected_` and one of not_voice, resume, combined, version, cap, heard, not_raiser, not_responder, closed, expired, newer_question, no_text) | Requests of agents to ask an unheard choice again (ADR 0038 M9, issue #201). Counted once after the commit. Many `rejected_` outcomes point to an agent that asks without reading `UnheardChoices`; `rejected_cap` points to audio that never reaches the person. |
 | `robotelos.approvals.open` | ObservableGauge `{approval}` | none | Waiting humans. |
 | `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the default TTL is 30 minutes (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
 
@@ -197,7 +199,7 @@ A `pgx.QueryTracer` of our own (`runtime/internal/obs`) makes a span per stateme
   `COPY`, which the code does not use.
 - Not traced: the dedicated `LISTEN` connections opened with `pgx.Connect` (`conversations/postgres/listener.go`,
   `dataplane/configprovider/pointer.go`).
-- **Gap:** the fleet agent (`operator/cmd/fleet-agent`, a separate module) cannot import `runtime/internal`, so the statements of
+- **Gap:** the fleet agent (`cmd/robotelos-fleet-agent`) cannot import `runtime/internal`, so the statements of
   its data database pool have no spans.
 
 ## Traces
@@ -254,7 +256,7 @@ The kind installation runs the same stack from `deploy/helm/robotelos-observabil
 - **Dashboards** (folder "Robotelos", `deploy/dev/grafana/dashboards`): delivery (with turns), store and database, model calls and duration. Written from scratch. Runtime and token panels wait for the signals that do not exist yet.
 - **Alert rules** (folder "Robotelos alerts", `deploy/dev/grafana/provisioning/alert-rules.yaml`): Grafana-managed, for the live view of a load or soak run. Starting thresholds, not measured objectives; no contact point, so they notify nobody. No recording rules.
 - **Names.** `runtime/internal/dashboards.SeriesNames` is how an instrument is named in Prometheus. `go test ./runtime/internal/dashboards` (no container) requires every metric of a dashboard or rule to be created by a constructor and to be in `dashboards.E2EMetrics`; it does not check label names or values. A new package that creates instruments adds a `CreateInstruments` to that test.
-- **Run annotations.** `robotelos-load -grafana-url http://127.0.0.1:3330` writes an annotation (tag `robotelos-run`, with run id, suite, commit and target) at the start and the end of a run or suite; the dashboards show them. Off without the flag. A service account token is read from `ROBOTELOS_GRAFANA_TOKEN` (the local stack needs none) and is not printed; use https for a Grafana that is not local. A refused start annotation ends the command, a refused end annotation is a warning. With `-out` each case of a suite is annotated on its own, with the run id of its record, and a refused start annotation is recorded (exit 4). `-target` can name the Grafana and its token. A server that `robotelos-load` starts itself exports nothing to the stack: use `-url` to see a run in the panels. A token is sent over plain http to this machine only; any other host needs https.
+- **Run annotations.** `robotelos-load --grafana-url http://127.0.0.1:3330` writes an annotation (tag `robotelos-run`, with run id, suite, commit and target) at the start and the end of a run or suite; the dashboards show them. Off without the flag. A service account token is read from `ROBOTELOS_GRAFANA_TOKEN` (the local stack needs none) and is not printed; use https for a Grafana that is not local. A refused start annotation ends the command, a refused end annotation is a warning. With `--out` each case of a suite is annotated on its own, with the run id of its record, and a refused start annotation is recorded (exit 4). `--target` can name the Grafana and its token. A server that `robotelos-load` starts itself exports nothing to the stack: use `--url` to see a run in the panels. A token is sent over plain http to this machine only; any other host needs https.
 - **Rates.** The data source assumes a 60 s export interval; for short runs set `OTEL_METRIC_EXPORT_INTERVAL=5000` on the server, and still expect rate panels to need a few minutes of range.
 
 ## Closing the gaps found against Mastra (2026-11-13)

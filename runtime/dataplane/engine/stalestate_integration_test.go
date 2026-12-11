@@ -65,6 +65,7 @@ type staleRig struct {
 	t        *testing.T
 	ctx      context.Context
 	admin    *sql.DB
+	sch      pgtest.Schema
 	e        *Engine
 	provider *staleProvider
 	runID    string
@@ -81,7 +82,7 @@ func newStaleRig(t *testing.T) *staleRig {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
-	r := &staleRig{t: t, ctx: ctx, admin: pgtest.OpenDB(t, sch.Admin, 2), provider: &staleProvider{}}
+	r := &staleRig{t: t, ctx: ctx, sch: sch, admin: pgtest.OpenDB(t, sch.Admin, 2), provider: &staleProvider{}}
 	id, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
 		AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it",
 	})
@@ -138,7 +139,7 @@ func (r *staleRig) loadAsB() (runState, op) {
 // recordAsA is engine A's late result: recorded whatever the epoch, against its attempt.
 func (r *staleRig) recordAsA(st runState, o op) {
 	r.t.Helper()
-	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil); err != nil {
+	if err := r.e.recordTx(r.ctx, &st, o, o.Attempt, "SUCCEEDED", "", json.RawMessage(`{"ok":true}`), nil, ""); err != nil {
 		r.t.Fatalf("record A's result: %v", err)
 	}
 }

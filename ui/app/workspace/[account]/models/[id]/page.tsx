@@ -8,7 +8,7 @@ async function EditModelPage(props: {
 }) {
   const i18n = await createI18nServerInstance();
   const { account, id } = await props.params;
-  const { form, configVersion, authConfigLoadError, needsCredential } =
+  const { form, configVersion, authConfigLoadError, needsCredential, secretId } =
     await loadModelForEdit(account, id);
 
   return (
@@ -18,6 +18,7 @@ async function EditModelPage(props: {
       configVersion={configVersion}
       authConfigLoadError={authConfigLoadError}
       needsCredential={needsCredential}
+      secretId={secretId}
       title={i18n.t('models:editModelTitle', {
         defaultValue: 'Edit AI Model',
       })}

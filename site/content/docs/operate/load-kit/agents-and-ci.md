@@ -18,20 +18,20 @@ An agent or a CI job runs the same commands as a person, but it cannot look at t
 Build the tool once and run the binary. `go run` hides the exit code behind 1.
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
 OUT=$(mktemp -d)
-./bin/robotelos-load -suite smoke -runs 6 -out "$OUT" 2> "$OUT/stderr.txt"
+./bin/robotelos-load --suite smoke --runs 6 --out "$OUT" 2> "$OUT/stderr.txt"
 echo $?
 ```
 
 ```powershell
-go build -buildvcs=true -o bin/robotelos-load.exe ./protocol/cmd/robotelos-load
+go build -buildvcs=true -o bin/robotelos-load.exe ./cmd/robotelos-load
 $out = Join-Path ([IO.Path]::GetTempPath()) "load-$([guid]::NewGuid())"
-.\bin\robotelos-load.exe -suite smoke -runs 6 -out $out 2> "$out.stderr.txt"
+.\bin\robotelos-load.exe --suite smoke --runs 6 --out $out 2> "$out.stderr.txt"
 $LASTEXITCODE
 ```
 
-A suite against the in-process server needs no token and no network, so it fits a job. The `smoke` suite with 6 runs per case takes about 10 s on a developer machine. Give every invocation its own `-out` directory so you know where its records are.
+A suite against the in-process server needs no token and no network, so it fits a job. The `smoke` suite with 6 runs per case takes about 10 s on a developer machine. Give every invocation its own `--out` directory so you know where its records are.
 
 | Exit | What the job does |
 |---|---|
@@ -66,14 +66,14 @@ Get-ChildItem $out -Recurse -Filter run.json | ForEach-Object {
 
 Use `verdict`, `reasons`, `generator.usable`, `metrics[].p99` (nanoseconds) and `metrics[].failures`. For a judged run also use `queries[]` (`query`, `series`, `status`, `value`, `limit`, `reason`, `links`). The full list is in the [reference](/docs/operate/load-kit/reference/#the-run-record). In a suite, the record of a case is `<out>/<run_id>/run.json` and the suite summary is `<out>/report.md`.
 
-For a single run without `-out`, stdout is one JSON document, and `usable` and `steady.lost` are the fields to check. The exit code covers them.
+For a single run without `--out`, stdout is one JSON document, and `usable` and `steady.lost` are the fields to check. The exit code covers them.
 
 ## What never goes into a commit
 
 - **Tokens.** Pass them in environment variables (`ROBOTELOS_LOAD_TOKEN`, `ROBOTELOS_GRAFANA_TOKEN`, or the variable a target names), or in a token file outside the repository. Never use a flag or a command line, and never put one in a target file. The tool refuses unknown keys in the target file. It redacts declared tokens from the record, but only tokens it knows about.
 - **Real hosts.** Your copy of the target file (`~/.robotelos/stress-targets.yaml`) stays out of the repository. Use only `127.0.0.1` and `*.example.invalid` in anything you commit.
 - **Run output.** A run directory holds the host name of the generator, the CPU, the commit and the address of the target. `stress-runs/` and `stress-runs-slowed/` are ignored by git. Keep any other output directory out of a commit too.
-- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load, no host.
+- **Baselines** are the exception. `stress/baselines/<env>/<suite>/<case>.json` (for an agent other than `mock`, `stress/baselines/<env>/<suite>/<agent>/<case>.json`) is meant to be reviewed and committed. It holds numbers, a hash, a commit and the load with its agent, no host.
 
 Do not publish a real `report.md` or `run.json` on a page, in an issue or in a pull request description without removing the host and target details. Examples in documentation use invented values.
 
@@ -81,7 +81,7 @@ Do not publish a real `report.md` or `run.json` on a page, in an issue or in a p
 
 - **No judged run on a shared target.** A judged run needs the server to serve nobody else, and it writes annotations to a Grafana. A run against a target that is not marked `disposable` is INCOMPLETE, and `dev`, `stg` and `prod` can never be marked so. Run against a local or throwaway stack only. Do not start `scripts/judged-stack.ps1` unless asked.
 - **`-Stop` is destructive.** `pwsh scripts/judged-stack.ps1 -Stop` removes the containers and data of the project `robotelos-judged` and its generated files.
-- **No baseline from a slowed or dirty run.** Never accept a baseline from `stress-runs-slowed`, from a directory that holds such runs, or from a run built from a dirty tree. `-accept-baseline` refuses a dirty tree.
+- **No baseline from a slowed or dirty run.** Never accept a baseline from `stress-runs-slowed`, from a directory that holds such runs, or from a run built from a dirty tree. `--accept-baseline` refuses a dirty tree.
 - **Do not edit `stress/queries.json` to make a run pass.** A baseline of another query hash is not compared.
 - **Do not raise limits or lower the rate** to turn a FAIL into a PASS. Say what failed.
 - **Plain text only.** A loopback address may take a token over `http` or `ws`. Another host needs `https` or `wss`. gRPC is always plaintext, so it is for loopback.

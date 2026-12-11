@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/internal/testpki"
+	"github.com/robotelos/robotelos/runtime/internal/platform/config"
 )
 
 func getenvOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -242,5 +243,66 @@ func TestFleetsFallbackEndpointsAreOptInAndNeedTLSBeyondLoopback(t *testing.T) {
 	}
 	if _, err := loadFleetsConfig(getenvOf(with(map[string]string{"ROBOTELOS_FLEET_HTTP_ADDR": "nonsense"}))); err == nil {
 		t.Fatal("a fallback address that is not host:port was accepted")
+	}
+}
+
+func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
+	base := func(set string) map[string]string {
+		env := map[string]string{
+			"ROBOTELOS_CONTROL_DATABASE_URL": "postgres://c@h/db", "ROBOTELOS_FLEET_DATABASE_URL": "postgres://f@h/db",
+			"ROBOTELOS_FLEET_GRPC_ADDR": "127.0.0.1:8443", "ROBOTELOS_PLATFORM_ADMINS": "u1",
+		}
+		if set != "" {
+			env["ROBOTELOS_DB_LOCK_TIMEOUT"] = set
+		}
+		return env
+	}
+	loaders := map[string]func(map[string]string) ([]string, error){
+		"reconciler": func(m map[string]string) ([]string, error) {
+			c, err := loadReconcilerConfig(getenvOf(m))
+			return []string{c.databaseURL}, err
+		},
+		"fleets": func(m map[string]string) ([]string, error) {
+			c, err := loadFleetsConfig(getenvOf(m))
+			return []string{c.controlURL, c.fleetURL}, err
+		},
+		"accounts": func(m map[string]string) ([]string, error) {
+			maps.Copy(m, accountsEnv(t))
+			c, err := loadAccountsConfig(getenvOf(m))
+			return []string{c.databaseURL, c.controlDatabaseURL}, err
+		},
+	}
+	for name, load := range loaders {
+		for _, c := range []struct{ set, want string }{{"2s", "2000"}, {"", "10000"}} {
+			urls, err := load(base(c.set))
+			if err != nil || len(urls) == 0 {
+				t.Fatalf("%s set %q: %v", name, c.set, err)
+			}
+			for i, u := range urls {
+				if !strings.HasSuffix(u, "lock_timeout="+c.want) {
+					t.Errorf("%s set %q: url %d = %q, want lock_timeout=%s", name, c.set, i, u, c.want)
+				}
+			}
+		}
+		for _, bad := range []string{"0", "500us", "garbage"} {
+			if _, err := load(base(bad)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+				t.Errorf("%s accepted bound %q: %v", name, bad, err)
+			}
+		}
+	}
+}
+
+// The executions role has no loader: it reads the bound when it runs. A bad value is still refused,
+// before the store is opened (nothing listens at the URL, so opening would fail differently).
+func TestExecutionsRefusesABadLockBoundBeforeOpeningTheDatabase(t *testing.T) {
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		t.Run(bad, func(t *testing.T) {
+			t.Setenv("ROBOTELOS_DB_LOCK_TIMEOUT", bad)
+			cfg := config.Config{DatabaseURL: "postgres://u@127.0.0.1:1/db"}
+			err := runExecutions(t.Context(), cfg, slog.New(slog.DiscardHandler))
+			if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+				t.Fatalf("got %v, want the bound refused", err)
+			}
+		})
 	}
 }

@@ -106,7 +106,7 @@ func (e *Engine) createReactOp(ctx context.Context, st *runState, o op, decision
 // by a report that an earlier claim sent. A crash or a retry between sending the report and the
 // pause therefore records the stop a second time.
 func (e *Engine) stopReact(ctx context.Context, st *runState, code, reason, why string) (bool, error) {
-	key := stopReportRoot + strings.ToLower(why)
+	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	again := made && rep.DispatchEpoch != st.Epoch &&
 		rep.State != steps.StateAuthorized && rep.State != steps.StateDispatching && rep.State != steps.StateUnknown
@@ -117,12 +117,14 @@ func (e *Engine) stopReact(ctx context.Context, st *runState, code, reason, why 
 	return progressed, err
 }
 
-// stopRun is the stop of a path that both strategies reach: a ReAct run records the decision too.
-func (e *Engine) stopRun(ctx context.Context, st *runState, code, reason, why string) (bool, error) {
+// stopUncertainRun is the stop for an outcome that is not known, on a path that both strategies reach: a ReAct run
+// records the decision too.
+func (e *Engine) stopUncertainRun(ctx context.Context, st *runState, reason string) (bool, error) {
+	const code = "unknown_outcome"
 	if st.Request.Strategy == steps.StrategyReact {
-		return e.stopReact(ctx, st, code, reason, why)
+		return e.stopReact(ctx, st, code, reason, stopUncertain)
 	}
-	return e.stop(ctx, st, code, reason, why)
+	return e.stop(ctx, st, code, reason, stopUncertain)
 }
 
 // newReactStops creates robotelos.react.stops.

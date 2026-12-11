@@ -15,7 +15,7 @@ aliases:
 ```bash
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 ```
 
@@ -53,10 +53,10 @@ Docker で PostgreSQL データベースを起動し、データベースのセ�
 2 つ目のターミナルで、`dev up` が保存した開発用トークンを使って接続します。
 
 ```bash
-./robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+./robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-PowerShell では、代わりに `--token (Get-Content ~\.robotelos\dev\token)` を使います。
+クライアントはこのトークンを `~/.robotelos/dev/token` から自動で読み取ります。別のトークンを使うには、先に設定します: `export ROBOTELOS_TOKEN=...`(PowerShell: `$env:ROBOTELOS_TOKEN = '...'`)。
 
 メッセージを入力すると、モックエージェントが答えます。次に、こう入力してください。
 

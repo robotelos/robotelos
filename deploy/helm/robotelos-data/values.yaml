@@ -3,7 +3,7 @@
 
 # Third-party image and pull policy of every pod.
 images:
-  postgres: postgres:17.6-alpine
+  postgres: postgres:19.0-alpine
   pullPolicy: IfNotPresent
 
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
@@ -59,8 +59,60 @@ releaseStore:
   dev: false
   # A secret you create in this namespace (the chart holds none), keys: owner-password (of the development
   # PostgreSQL's owner, robotelos), owner-url (that owner on robotelos_data), writer-password, writer-url (the login
-  # robotelos_release_writer_login on robotelos_data).
+  # robotelos_release_writer_login on robotelos_data); with revoker also revoker-password and revoker-url (the login
+  # robotelos_fleet_revoker on robotelos_data).
   databaseSecret: robotelos-release-db
+  # With revoker (needs dev), the fleet agent writes the secret revocations of its snapshot into robotelos_data as a
+  # login of its own, robotelos_fleet_revoker (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker), never as the
+  # release writer. Off, it writes none and reports every revocation UNRESOLVED.
+  revoker: false
+
+# The fleet's own credential intake (ROBOTELOS_DATAPLANE_ROLES=intake; docs/architecture/design-secrets.md, slice 1b-2;
+# deploy/gateway/README.md, "The intake role"). The chart runs it in DEVELOPMENT ONLY: its key provider is a master key in a
+# file, which the process accepts with ROBOTELOS_ENVIRONMENT development or test (runtime/internal/fleetsecrets), and the
+# chart allows development alone; a production key provider (KMS) comes first. Needs
+# releaseStore.dev: the fleet agent's writer-login init container also creates the intake's login
+# robotelos_fleet_intake (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake) in robotelos_data, with the keys
+# intake-password and intake-url of releaseStore.databaseSecret; the intake's pod gets intake-url only. The chart renders no
+# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The defaults
+# below are written for a local kind cluster with ingress-nginx, which has not been run (deploy/helm/README.md); another
+# development cluster overrides them. An empty required value fails the render.
+intake:
+  enabled: false
+  # This fleet's id: the UUID the control plane knows the fleet by (lower case), not the label `fleet` above. Required.
+  fleetID: ""
+  # prod (serves the environment prod) or nonprod (serves dev and stg).
+  fleetClass: nonprod
+  # The control plane's published keys. Empty: the control plane Service on its web port, in controlPlaneNamespace of
+  # this cluster. That works only for a fleet in the control plane's cluster; another cluster sets a URL it can reach.
+  jwksURL: ""
+  controlPlaneNamespace: robotelos-control
+  # The issuer of the control plane's grants: robotelos-control is what the chart robotelos-control sets.
+  issuer: robotelos-control
+  # ROBOTELOS_ENVIRONMENT of the intake. The chart refuses anything but development.
+  environment: development
+  # The intake's port, plain HTTP inside the cluster: TLS ends at the ingress controller.
+  port: 8789
+  # A Secret you create in this namespace, key master-key: the base64 32-byte master key, mounted as a file.
+  masterKeySecret: robotelos-intake-key
+  ingress:
+    className: nginx
+    host: intake.robotelos.localhost
+    # A Secret of type kubernetes.io/tls you create in this namespace; the chart never creates it.
+    tlsSecret: robotelos-intake-tls
+    annotations: {}
+    # The ingress controller's pods: the only ones the network rule admits to the intake port. The chart ships no controller
+    # and refuses an empty map (it would admit every pod of the namespace). The defaults are the labels of ingress-nginx's
+    # controller pods in its kind manifest (github.com/kubernetes/ingress-nginx, deploy/static/provider/kind/deploy.yaml,
+    # commit dbb11b92, read 2026-12-11); component: controller leaves out its admission-webhook jobs, which share the name.
+    # These defaults are for kind with that controller only; the upstream repository is archived (GitHub: archived, last
+    # push 2026-03-23). Your podLabels MERGE with these keys: {app.kubernetes.io/name: traefik} keeps component: controller
+    # and admits no pod without both labels. To replace a default key, set it to null.
+    controller:
+      namespace: ingress-nginx
+      podLabels:
+        app.kubernetes.io/name: ingress-nginx
+        app.kubernetes.io/component: controller
 
 # The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
 devDatabase:

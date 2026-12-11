@@ -619,14 +619,16 @@ type getter struct {
 	// resource is set for Prompt, Model, Skill and McpServer: the name is optional, --scope is taken by the scoped kinds, and
 	// -o yaml and -o name are accepted.
 	resource *resourceKind
+	// docs is set for agent and agents, which write -o yaml and -o name themselves.
+	docs bool
 }
 
 var getters = map[string]getter{
-	"agents":       {needs: "", build: getAgents},
+	"agents":       {needs: "", build: getAgents, docs: true},
 	"audit":        {needs: "?agent", paged: getAudit},
 	"fleet-events": {needs: "?agent", paged: getFleetEvents},
 	"fleets":       {needs: "", build: getFleets},
-	"agent":        {needs: "agent", build: getAgent},
+	"agent":        {needs: "agent", build: getAgent, docs: true},
 	"draft":        {needs: "agent", build: getDraft},
 	"releases":     {needs: "agent", build: getReleases},
 	"release":      {needs: "agent/version", build: getRelease},
@@ -693,7 +695,7 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	}
 	account := flags.String("account", "", accountUsage)
 	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill only); needed when a name is in both")
-	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get prompt, model, skill and mcp-server"
+	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get agent, prompt, model, skill and mcp-server"
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
 			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]")
@@ -708,8 +710,8 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q; get knows %s", positional[0], strings.Join(getKinds(), ", "))
 		}
-		if resourceFormat && g.resource == nil {
-			// yaml and name are for the four kinds apply writes back; every other kind refuses them as before.
+		if resourceFormat && g.resource == nil && !g.docs {
+			// yaml and name are for the five kinds apply writes back; every other kind refuses them as before.
 			return nil, fmt.Errorf("unknown output format %q; use text or json", *output)
 		}
 		if flags.Changed("scope") {
@@ -802,6 +804,12 @@ func getAgents(string) (reader, error) {
 		if err != nil {
 			return err
 		}
+		switch format {
+		case "name":
+			return writeAgentNames(stdout, rows)
+		case "yaml":
+			return writeAgentDocs(ctx, c, acct, stdout, rows)
+		}
 		list := &controlplanev1.ListAgentsResponse{Agents: rows, TotalSize: int32(len(rows))} //nolint:gosec // bounded by maxAllPages
 		return emit(stdout, format, list, func(w io.Writer) error {
 			return table(w, "ID\tNAME\tCURRENT RELEASE", func(t *tabwriter.Writer) {
@@ -822,6 +830,12 @@ func getAgent(name string) (reader, error) {
 		a, err := c.Agents.GetAgent(ctx, &controlplanev1.GetAgentRequest{AccountId: acct, AgentId: id})
 		if err != nil {
 			return err
+		}
+		switch format {
+		case "name":
+			return writeAgentNames(stdout, []*controlplanev1.Agent{a})
+		case "yaml":
+			return writeAgentDocs(ctx, c, acct, stdout, []*controlplanev1.Agent{a})
 		}
 		return emit(stdout, format, a, func(w io.Writer) error { return agentLine(w, a) })
 	}, nil

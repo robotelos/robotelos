@@ -125,6 +125,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0040](adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md) | Test-call audio is recorded only at the simulated caller and never stored in the product (limits, `--environment local` until a DPIA exists) | Accepted | no |
 | [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
+| [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -204,12 +205,13 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-keep-after-refusal.md](architecture/design-keep-after-refusal.md) | DRAFT (issues 39 and 41) | A refused answer drops only the refused values; the narrator is told what was kept |
 | [design-lost-question.md](architecture/design-lost-question.md) | DRAFT (issues 38 and 40) | Paths on which an open question is lost, and how each is closed |
 | [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
-| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47) | Order and handover of fallback choices |
+| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43) | Day and time of one local-date-time field given in two messages |
-| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
+| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
+| [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)
 
@@ -222,6 +224,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [fault-injection-strategy.md](architecture/fault-injection-strategy.md) | TARGET | Fault tiers and phases; phase 0 built |
 | [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; Dependency Review, OSV-Scanner and DCO gate PRs; CodeQL merge protection is a repository ruleset |
 | [security-assessment.md](architecture/security-assessment.md) | PROPOSED | Whole-system security assessment and threat model: assets, trust boundaries, ranked threats, gaps |
+| [trust-zones-and-principal-scope.md](architecture/trust-zones-and-principal-scope.md) | PROPOSED | Trust zones and cross-zone calls, cross-account database roles and definer functions, principal scope of async, cache, replay and artifact paths (issue 408) |
 | [control-plane-test-coverage.md](architecture/control-plane-test-coverage.md) | HISTORICAL (record) | Coverage measurement of 2026-11-19 |
 | [feature-candidates.md](architecture/feature-candidates.md) | HISTORICAL (record) | Features considered from Centrifuge, Centrifugo and Watermill |
 | [authorization/README.md](architecture/authorization/README.md) | PROPOSED | Authorization: analysis, domain model, enforcement points, threat model, plan and test scenarios |

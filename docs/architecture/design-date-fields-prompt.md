@@ -59,7 +59,7 @@ No change to the answer schema, engine, API or storage. Go code changes only for
 | a date beside a value without a format | byte-identical to `34c1f6d2`: the `@17` text, kept as `<date_fields_mixed>` |
 | no date | the date part is cut, as before |
 
-`runtime/dataplane/interaction/dateprompt_test.go` fixes these system prompts by SHA-256. The one for "all are dates" is that of `@18#573ed7e004ad`, the prompt of section 8.
+`runtime/dataplane/interaction/dateprompt_test.go` fixes these system prompts by SHA-256 (constants `shaOnlyDates`, `shaDateAndPlain`, `shaNoDate`). When this design was measured, the one for "all are dates" was that of `@18#573ed7e004ad`, the prompt of section 8. The test now pins the hashes of the current prompt, version 19 (robotelos/robotelos#291 added rule 11a and a sentence to `CANCEL_WORK`); the date sections did not change, so the cases above still hold, but the measurements below are of `@17` and `@18` and were not repeated on `@19`.
 
 **Cases.** Evalkit has a new case field, `noValueFor`: any value, day or time for a named field is wrong. Four held cases use it (`table-held-day-1` to `-4`). The dataset has 191 cases (dev 92, held 99).
 

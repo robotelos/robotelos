@@ -12,7 +12,9 @@
 #                        empty. There is no sha tag on a release: an rc and its final release can sit on one commit, so it
 #                        would be overwritten (the commit is in the image labels). X.Y and latest are added by the promote
 #                        step after the smoke test (plan R5.0, ADR 0037 decision 19). The tag must point at HEAD and the tree must
-#                        be clean. Also exports GORELEASER_CURRENT_TAG=v<version>.
+#                        be clean. Also exports GORELEASER_CURRENT_TAG=v<version>, and GORELEASER_PREVIOUS_TAG=<the nearest
+#                        v* tag before that commit> when one exists (never `snapshot` or a dated snapshot tag; the first
+#                        release has none and gets no such line).
 #
 # Nothing is printed when the script fails. BUILDVERSION is the command that computes the version (default:
 # go run ./scripts/buildversion, run from the repository root). Tested by scripts/release-env_test.sh
@@ -78,7 +80,7 @@ mode_release() {
   esac
   local out version commit tree_state date tags exact=""
   # shellcheck disable=SC2086
-  out="$($BUILDVERSION -tag "v$want")" || die "buildversion refused the tag v$want (it must exist and point at HEAD)"
+  out="$($BUILDVERSION --tag "v$want")" || die "buildversion refused the tag v$want (it must exist and point at HEAD)"
   version="$(bv_field VERSION "$out")"
   commit="$(bv_field COMMIT "$out")"
   tree_state="$(bv_field TREE_STATE "$out")"
@@ -91,8 +93,25 @@ mode_release() {
     [ "$tag" = "$version" ] && exact="$tag"
   done
   [ -n "$exact" ] || die "image tags '$tags' do not contain the version $version"
+  local previous
+  previous="$(previous_tag "v$version")"
   emit "$version" "$commit" "$tree_state" "$date" "$exact" "" "" ""
   printf "export GORELEASER_CURRENT_TAG='v%s'\n" "$version"
+  if [ -n "$previous" ]; then
+    printf "export GORELEASER_PREVIOUS_TAG='%s'\n" "$previous"
+  fi
+}
+
+# previous_tag TAG: the nearest v* tag before the commit of TAG, or nothing when there is none (the first release).
+# GoReleaser would otherwise describe TAG^ with every tag but its git.ignore_tags, and could take the rolling `snapshot`
+# or a dated snapshot tag (ADR 0037 decision 20).
+previous_tag() {
+  local parent="$1^{commit}^"
+  git rev-parse -q --verify "$parent" >/dev/null || return 0
+  local listed
+  listed="$(git tag --merged "$parent" --list 'v*')" || die "git tag --merged $parent failed"
+  [ -n "$listed" ] || return 0
+  git describe --tags --abbrev=0 --match 'v*' "$parent" || die "git describe of $parent failed"
 }
 
 main() {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
@@ -134,14 +135,22 @@ func loadTools(ctx context.Context, tx pgx.Tx, skills ...*Skill) error {
 	return nil
 }
 
+// nameIndex is the unique index that makes a skill name unique in its account, team and personal alike
+// (db/control/migrations/20261211090508_prompt_skill_account_names.sql, issue #227).
+const nameIndex = "skills_account_name_idx"
+
+// maxDuplicateAttempts bounds the search of Duplicate for a free name (the agents' bound).
+const maxDuplicateAttempts = 20
+
 // nameTaken turns what the database refuses a write for into the vocabulary of the control plane: the unique violation
-// of a name is ErrNameTaken, and a constraint that the protovalidate rules of the API would have caught (a caller inside
+// of the name index is ErrNameTaken (another unique violation, of a version number say, is not a name clash and is
+// returned as it is), and a constraint that the protovalidate rules of the API would have caught (a caller inside
 // the service does not pass through them) is an invalid argument.
 func nameTaken(err error) error {
-	switch core.PgCode(err) {
-	case "23505":
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == nameIndex {
 		return ErrNameTaken
-	case "23514":
+	}
+	if core.PgCode(err) == "23514" {
 		return core.Errorf(core.ErrInvalid, "the skill does not satisfy the rules of the database")
 	}
 	return err
@@ -522,52 +531,67 @@ func (s *Service) Update(ctx context.Context, actor core.Actor, id string, in Sp
 // copy is the caller's: a team skill is copied to a team skill, a personal one to a personal one of the caller (who is
 // its owner, or could not see it).
 func (s *Service) Duplicate(ctx context.Context, actor core.Actor, id string) (Skill, error) {
-	// Another copy made at the same moment may take the name first; look for a free one again.
+	// Names are unique in the account (#227). A name taken at the same moment, or by a personal skill of another member
+	// that the caller cannot see, is retried with the names found taken added to the list; after maxDuplicateAttempts
+	// the copy is refused with ErrNameTaken.
 	var (
 		copied Skill
 		err    error
 	)
-	for range 5 {
-		copied, err = s.duplicateOnce(ctx, actor, id)
-		if !errors.Is(err, ErrNameTaken) {
+	tried := map[string]bool{}
+	for range maxDuplicateAttempts {
+		var taken string
+		copied, taken, err = s.duplicateOnce(ctx, actor, id, tried)
+		if taken == "" {
 			break
 		}
+		tried[taken] = true
 	}
 	return copied, err
 }
 
-func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string) (Skill, error) {
-	var copied Skill
+func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string, tried map[string]bool) (Skill, string, error) {
+	var (
+		copied Skill
+		taken  string
+	)
 	err := core.InTx(ctx, s.pool, actor, core.PermSkillsManage, func(ctx context.Context, tx pgx.Tx) error {
 		stored, err := load(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		// Copies of one skill made at the same moment take their names one after the other: the lock is held to the commit,
-		// so the next copy reads the name this one took, and the retry of Duplicate is only for a name made by another way.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, actor.AccountID+":skill-names:"+stored.Scope); err != nil {
+		// Copies made at the same moment take their names one after the other: the lock, on every skill name of the account,
+		// is held to the commit, so the next copy reads the name this one took. The list holds the names the caller can
+		// see; a personal skill of another member is found by the unique index and retried by Duplicate.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, actor.AccountID+":skill-names"); err != nil {
 			return fmt.Errorf("lock the skill names for a copy: %w", err)
 		}
-		rows, err := tx.Query(ctx, `SELECT name FROM skills WHERE scope = $1`, stored.Scope)
+		rows, err := tx.Query(ctx, `SELECT name FROM skills`)
 		if err != nil {
 			return fmt.Errorf("list skill names: %w", err)
 		}
-		var taken []string
+		var names []string
 		for rows.Next() {
 			var name string
 			if err := rows.Scan(&name); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan skill name: %w", err)
 			}
-			taken = append(taken, name)
+			names = append(names, name)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("iterate skill names: %w", err)
 		}
 		spec := stored.Spec()
-		spec.Name = entityname.Duplicate(stored.Name, taken, maxNameLength)
+		for name := range tried {
+			names = append(names, name)
+		}
+		spec.Name = entityname.Duplicate(stored.Name, names, maxNameLength)
 		newID, err := insert(ctx, tx, actor, spec, stored.ToolIDs)
+		if errors.Is(err, ErrNameTaken) {
+			taken = spec.Name
+		}
 		if err != nil {
 			return err
 		}
@@ -580,9 +604,9 @@ func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string
 		return core.Audit(ctx, tx, actor, "skill.duplicate", "skill", newID, map[string]any{"name": copied.Name, "from": id, "version": copied.Version})
 	})
 	if err != nil {
-		return Skill{}, err
+		return Skill{}, taken, err
 	}
-	return copied, nil
+	return copied, "", nil
 }
 
 // Delete removes a skill and all its versions, if it is still at the version the caller decided on (ExpectVersion) or
@@ -607,7 +631,7 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, id string, opts 
 			return fmt.Errorf("mark the skill as being deleted: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM skill_versions WHERE skill_id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrFailedPrecondition, "an agent release uses this skill: remove it from the agent first")
 			}
 			return fmt.Errorf("delete skill versions: %w", err)

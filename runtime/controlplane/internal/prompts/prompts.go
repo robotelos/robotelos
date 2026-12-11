@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
@@ -113,14 +114,22 @@ func jsonValue(v any) (*string, error) {
 
 func notFound() error { return core.Errorf(core.ErrNotFound, "prompt not found") }
 
+// nameIndex is the unique index that makes a prompt name unique in its account, team and personal alike
+// (db/control/migrations/20261211090508_prompt_skill_account_names.sql, issue #227).
+const nameIndex = "prompts_account_name_idx"
+
+// maxDuplicateAttempts bounds the search of Duplicate for a free name (the agents' bound).
+const maxDuplicateAttempts = 20
+
 // nameTaken turns what the database refuses a write for into the vocabulary of the control plane: the unique violation
-// of a name is ErrNameTaken, and a constraint that the protovalidate rules of the API would have caught (a caller inside
+// of the name index is ErrNameTaken (another unique violation, of a version number say, is not a name clash and is
+// returned as it is), and a constraint that the protovalidate rules of the API would have caught (a caller inside
 // the service does not pass through them) is an invalid argument.
 func nameTaken(err error) error {
-	switch core.PgCode(err) {
-	case "23505":
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == nameIndex {
 		return ErrNameTaken
-	case "23514":
+	}
+	if core.PgCode(err) == "23514" {
 		return core.Errorf(core.ErrInvalid, "the prompt does not satisfy the rules of the database")
 	}
 	return err
@@ -505,52 +514,67 @@ func (s *Service) Update(ctx context.Context, actor core.Actor, id string, in Sp
 // copied: arguments, messages, features and the output contract. The copy is the caller's: a team prompt is copied
 // to a team prompt, a personal one to a personal one of the caller (who is its owner, or could not see it).
 func (s *Service) Duplicate(ctx context.Context, actor core.Actor, id string) (Prompt, error) {
-	// Another copy made at the same moment may take the name first; look for a free one again.
+	// Names are unique in the account (#227). A name taken at the same moment, or by a personal prompt of another member
+	// that the caller cannot see, is retried with the names found taken added to the list; after maxDuplicateAttempts
+	// the copy is refused with ErrNameTaken.
 	var (
 		copied Prompt
 		err    error
 	)
-	for range 5 {
-		copied, err = s.duplicateOnce(ctx, actor, id)
-		if !errors.Is(err, ErrNameTaken) {
+	tried := map[string]bool{}
+	for range maxDuplicateAttempts {
+		var taken string
+		copied, taken, err = s.duplicateOnce(ctx, actor, id, tried)
+		if taken == "" {
 			break
 		}
+		tried[taken] = true
 	}
 	return copied, err
 }
 
-func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string) (Prompt, error) {
-	var copied Prompt
+func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string, tried map[string]bool) (Prompt, string, error) {
+	var (
+		copied Prompt
+		taken  string
+	)
 	err := core.InTx(ctx, s.pool, actor, core.PermPromptsManage, func(ctx context.Context, tx pgx.Tx) error {
 		stored, err := load(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		// Copies of one prompt made at the same moment take their names one after the other: the lock is held to the commit,
-		// so the next copy reads the name this one took, and the retry of Duplicate is only for a name made by another way.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, actor.AccountID+":prompt-names:"+stored.Scope); err != nil {
+		// Copies made at the same moment take their names one after the other: the lock, on every prompt name of the account,
+		// is held to the commit, so the next copy reads the name this one took. The list holds the names the caller can
+		// see; a personal prompt of another member is found by the unique index and retried by Duplicate.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, actor.AccountID+":prompt-names"); err != nil {
 			return fmt.Errorf("lock the prompt names for a copy: %w", err)
 		}
-		rows, err := tx.Query(ctx, `SELECT name FROM prompts WHERE scope = $1`, stored.Scope)
+		rows, err := tx.Query(ctx, `SELECT name FROM prompts`)
 		if err != nil {
 			return fmt.Errorf("list prompt names: %w", err)
 		}
-		var taken []string
+		var names []string
 		for rows.Next() {
 			var name string
 			if err := rows.Scan(&name); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan prompt name: %w", err)
 			}
-			taken = append(taken, name)
+			names = append(names, name)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("iterate prompt names: %w", err)
 		}
 		spec := stored.Spec()
-		spec.Name = entityname.Duplicate(stored.Name, taken, maxNameLength)
+		for name := range tried {
+			names = append(names, name)
+		}
+		spec.Name = entityname.Duplicate(stored.Name, names, maxNameLength)
 		newID, err := insert(ctx, tx, actor, spec)
+		if errors.Is(err, ErrNameTaken) {
+			taken = spec.Name
+		}
 		if err != nil {
 			return err
 		}
@@ -563,9 +587,9 @@ func (s *Service) duplicateOnce(ctx context.Context, actor core.Actor, id string
 		return core.Audit(ctx, tx, actor, "prompt.duplicate", "prompt", newID, map[string]any{"name": copied.Name, "from": id, "version": copied.Version})
 	})
 	if err != nil {
-		return Prompt{}, err
+		return Prompt{}, taken, err
 	}
-	return copied, nil
+	return copied, "", nil
 }
 
 // Delete removes a prompt and all its versions, if it is still at the version the caller decided on (ExpectVersion) or
@@ -590,7 +614,7 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, id string, opts 
 			return fmt.Errorf("mark the prompt as being deleted: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM prompt_versions WHERE prompt_id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrFailedPrecondition, "an agent release uses this prompt: remove it from the agent first")
 			}
 			return fmt.Errorf("delete prompt versions: %w", err)

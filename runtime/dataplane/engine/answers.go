@@ -26,7 +26,7 @@ import (
 // records it as a command and checks it as far as it can; the engine, which owns the progress, checks it again, fills the step in a
 // new plan revision, and resolves the obligation, in one decision.
 
-// ErrNothingToAnswer is returned when the obligation named does not exist in the conversation.
+// ErrNothingToAnswer is returned when the obligation named does not exist in the conversation, or its run is not RUNNING.
 var ErrNothingToAnswer = errors.New("engine: there is no such question to answer")
 
 // ObligationAnswerRequest is the person's answer, as the application hands it over. TriggerEventID is the message that said it
@@ -40,6 +40,9 @@ type ObligationAnswerRequest struct {
 	// Changes are values of other steps that have not started, named "step.field", that the person gave in the same breath as the answer.
 	// They are applied with the answer, in one decision, or not at all.
 	Changes map[string]json.RawMessage
+	// Words are the text of the message, written into the command: a time of day in the values that they do not show needs the person's
+	// yes before the step is sent. Empty judges no time, as an older gateway that does not send them is judged.
+	Words string
 	// Now is the clock of the answer; nil selects time.Now. The instant is written into the command: a day the person gave in words such as
 	// "tomorrow" is counted from it, whenever the command is applied.
 	Now func() time.Time
@@ -55,8 +58,9 @@ type ObligationAnswerReceipt struct {
 	WillRefuse bool
 }
 
-// OpenObligations lists the obligations of the conversation's steps that are open and have not lapsed. It connects as the
-// application role, bound to the account by row level security.
+// OpenObligations lists the obligations of the conversation's steps that are open and have not lapsed, of runs that are RUNNING: the
+// engine claims no other run, so an answer to the question of a paused run would never be applied. It connects as the application role,
+// bound to the account by row level security.
 func OpenObligations(ctx context.Context, db *sql.DB, account, conversation string) ([]Obligation, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -67,20 +71,25 @@ func OpenObligations(ctx context.Context, db *sql.DB, account, conversation stri
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT wait_id, task_key, version, payload::text, array_to_string(responders, ','), expires_at, status
-		  FROM robotelos_engine_waits
-		 WHERE conversation_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND expires_at > now()
-		 ORDER BY created_at, wait_id`, conversation)
+		SELECT w.wait_id, w.task_key, w.version, w.payload::text, array_to_string(w.responders, ','), w.expires_at, w.status, w.untold_since, w.untold_trigger
+		  FROM robotelos_engine_waits w
+		  JOIN robotelos_engine_runs r ON r.run_id = w.run_id AND r.status = 'RUNNING'
+		 WHERE w.conversation_id = $1 AND w.kind = 'INPUT' AND w.task_key <> '' AND w.status = 'OPEN' AND w.expires_at > now()
+		 ORDER BY w.created_at, w.wait_id`, conversation)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the open obligations of %s: %w", conversation, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []Obligation
 	for rows.Next() {
-		o, err := scanObligation(rows)
+		// Whether the question was told is read from its columns (untold.go), never from its payload.
+		var since sql.NullTime
+		var trigger sql.NullString
+		o, err := scanObligation(rows, &since, &trigger)
 		if err != nil {
 			return nil, err
 		}
+		o.untoldColumns(since, trigger)
 		out = append(out, o)
 	}
 	if err := rows.Err(); err != nil {
@@ -129,10 +138,11 @@ func labelObligations(ctx context.Context, tx *sql.Tx, conversation string, obli
 	return nil
 }
 
-func scanObligation(rows interface{ Scan(...any) error }) (Obligation, error) {
+// scanObligation reads the columns every read of a question selects first; extra takes the columns a caller selects after them.
+func scanObligation(rows interface{ Scan(...any) error }, extra ...any) (Obligation, error) {
 	var o Obligation
 	var payload, responders, status string
-	if err := rows.Scan(&o.ID, &o.Task, &o.Version, &payload, &responders, &o.ExpiresAt, &status); err != nil {
+	if err := rows.Scan(append([]any{&o.ID, &o.Task, &o.Version, &payload, &responders, &o.ExpiresAt, &status}, extra...)...); err != nil {
 		return Obligation{}, fmt.Errorf("engine: scan an obligation: %w", err)
 	}
 	o.Kind = ObligationInformation
@@ -181,6 +191,9 @@ type answerBody struct {
 	Changes      map[string]json.RawMessage `json:"changes"`
 	// At is the instant of the answer: a day said in words is counted from it. It is zero in a command recorded before it was kept.
 	At time.Time `json:"at"`
+	// Words are the text of the message, against which a time of day is judged. They are absent in a command recorded before they were
+	// kept, or by an older gateway: no time is judged then.
+	Words string `json:"words,omitempty"`
 }
 
 // findObligation reads the question of a step, and the run that asked it.
@@ -203,6 +216,22 @@ func findObligation(ctx context.Context, tx *sql.Tx, conversation, id string) (o
 		return Obligation{}, "", err
 	}
 	return o, runID, nil
+}
+
+// answerableRun returns ErrNothingToAnswer when the run is not RUNNING: the engine claims no other run, so an answer to its question would
+// never be applied. It is a plain read; the application role may not lock a run.
+func answerableRun(ctx context.Context, tx *sql.Tx, runID string) error {
+	var status RunStatus
+	err := tx.QueryRowContext(ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = $1`, runID).Scan(&status)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNothingToAnswer
+	case err != nil:
+		return fmt.Errorf("engine: read the status of the run %s: %w", runID, err)
+	case status != runRunning:
+		return ErrNothingToAnswer
+	}
+	return nil
 }
 
 // redelivered is what is said of a message whose command exists already.
@@ -269,8 +298,12 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 		now = r.Now
 	}
 	at := now().UTC()
-	answer := ObligationAnswer{CommandID: id, ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values}
+	answer := ObligationAnswer{CommandID: id, ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Words: r.Words}
 	if err := o.Accept(answer, time.Now()); err != nil {
+		return ObligationAnswerReceipt{}, err
+	}
+	// After Accept, so that a question that was closed or lapsed is still refused as such.
+	if err := answerableRun(ctx, tx, runID); err != nil {
 		return ObligationAnswerReceipt{}, err
 	}
 	for name := range r.Changes {
@@ -281,7 +314,7 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 	if rec.WillRefuse, err = willRefuse(ctx, tx, rec.RunID, o, answer, at); err != nil {
 		return ObligationAnswerReceipt{}, err
 	}
-	body, err := json.Marshal(answerBody{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Changes: r.Changes, At: at})
+	body, err := json.Marshal(answerBody{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Changes: r.Changes, At: at, Words: r.Words})
 	if err != nil {
 		return ObligationAnswerReceipt{}, fmt.Errorf("engine: encode the answer: %w", err)
 	}
@@ -398,7 +431,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 		return err
 	}
 	asked = &o
-	answer := ObligationAnswer{CommandID: cmd.ID, ObligationID: body.ObligationID, Version: body.Version, Responder: body.Responder, Values: body.Values}
+	answer := ObligationAnswer{CommandID: cmd.ID, ObligationID: body.ObligationID, Version: body.Version, Responder: body.Responder, Values: body.Values, Words: body.Words}
 	if err := o.Accept(answer, time.Now()); err != nil {
 		return refuse(answerOutcome(err))
 	}
@@ -436,8 +469,8 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 	if err != nil {
 		return refuse(answerOutcome(err))
 	}
-	// A day in doubt is asked back before the step is sent: the revision says so, and the step then waits for a yes as a step of a
-	// capability that needs approval does. Such a step has that question already, and is asked once.
+	// A day in doubt, or a time the person's words did not show, is asked back before the step is sent: the revision says so, and the step
+	// then waits for a yes as a step of a capability that needs approval does. Such a step has that question already, and is asked once.
 	if doubt && !step.Approval {
 		if revised, err = revised.WithStepConfirm(o.Task); err != nil {
 			return fmt.Errorf("engine: mark the step for confirmation: %w", err)
@@ -456,8 +489,8 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 	lost := "" // why the question could not be resolved any more
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'ANSWERED', updated_at = now()
-			 WHERE wait_id = $1 AND status = 'OPEN' AND version = $2`, o.ID, o.Version)
+			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'ANSWERED', untold_since = NULL, updated_at = now()
+			 WHERE wait_id = $1 AND status = 'OPEN' AND version = $2`, o.ID, o.Version) // an answered question needs no telling (untold.go)
 		if err != nil {
 			return fmt.Errorf("engine: resolve the obligation %s: %w", o.ID, err)
 		}
@@ -716,7 +749,7 @@ func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, 
 		return nil
 	}
 	key := "r/ask/again/" + strings.TrimPrefix(cmdID, "cmd_")
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", map[string]any{"ask": reaskEntries(o.Asks, faults)}))
+	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(reaskEntries(o.Asks, faults), o.Kept())))
 	if err != nil {
 		return err
 	}
@@ -759,4 +792,18 @@ func reaskEntries(asks []taskplanner.Ask, faults []FieldFault) []map[string]any 
 		out = append(out, entry)
 	}
 	return out
+}
+
+// needsInputData is the data of a plan.needs_input fact: what is asked, and, when the question keeps values, those under kept, so that
+// the person is not asked for them again. A question that keeps nothing has no kept member.
+func needsInputData(asks []map[string]any, kept []KeptField) map[string]any {
+	data := map[string]any{"ask": asks}
+	if len(kept) > 0 {
+		entries := make([]map[string]any, 0, len(kept))
+		for _, k := range kept {
+			entries = append(entries, map[string]any{"field": k.Field, "description": k.Description, "value": k.Value})
+		}
+		data["kept"] = entries
+	}
+	return data
 }

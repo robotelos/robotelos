@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -50,6 +51,11 @@ type Agent struct {
 	Telemetry obs.Providers
 	// Now is the clock of an answer, from which "tomorrow" is counted; nil selects time.Now.
 	Now func() time.Time
+	// Log records why a lineage root fell back to the conversation's own id; nil selects slog.Default().
+	Log *slog.Logger
+
+	// lineage reads the rollover chain for the lineage root; nil selects the conversation store and the engine runs. Tests set it.
+	lineage lineageReader
 
 	once sync.Once
 	inst *instruments
@@ -75,7 +81,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 
 	// 0b. A question of the assistant that is still open changes what a short turn means ("ok",
 	// "at 19:00"), so it is looked up first, and the cheap router stays out of the way.
-	account, origin, err := a.origin(ctx, last.ConversationID)
+	account, origin, predecessor, err := a.origin(ctx, last.ConversationID)
 	if err != nil {
 		return protocol.AgentTurn{}, err
 	}
@@ -125,10 +131,18 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
 
+	// 0f. Work that stopped by itself (a refusal, an outcome that is not known): the person can only drop it, and the interpreter is told
+	// about it so that "cancel the reservation" can be about it.
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	if err != nil {
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
+	}
+	stopped := stoppedOf(items)
+
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
 	var in interaction.Interpretation
-	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
 		if r.Disposition == interaction.Silent {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
@@ -153,6 +167,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if paused != nil {
 			wait.Paused = []string{paused.Objective}
 		}
+		wait.Stopped = stopped
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
 		var err error
@@ -190,7 +205,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
-	if out.Cancel || out.Suspend || out.Resume {
+	// A stop, a wait or a go-on is told by the engine, also when it is asked which work it is about: such a turn carries no question.
+	wish := out.Cancel || out.Suspend || out.Resume
+	if wish {
 		act := interaction.ActCancelWork
 		switch {
 		case out.Cancel:
@@ -347,6 +364,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// The answer is planned together with the request it answers. A question that was
 		// closed in the meantime (answered, replaced, lapsed) leaves the words as a request of
 		// their own: the planner will ask again if they are not enough.
+		// No lineage root is looked for: the question belongs to a run of this conversation, whose stored root the engine keeps.
 		_, _, err := engine.SubmitAnswer(ctx, a.DB, *open, req)
 		switch {
 		case err == nil:
@@ -361,6 +379,13 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		out.Work = true // nothing was asked: the words are a request, and the planner asks if they are not enough
 	}
 	if out.Work {
+		// The lineage root is looked for only when a run is submitted (design-cancel-with-approval.md 3.6), and before the question is
+		// closed: a failed read fails the turn and leaves the question open.
+		root, err := lineageRoot(ctx, a.lineageReader(), a.log(), account, last.ConversationID, predecessor)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		req.LineageRoot = root
 		// Someone who asks for something else is not answering: the question lapses.
 		if open != nil && !out.Answer {
 			if err := engine.CancelWait(ctx, a.DB, account, open.ID); err != nil {
@@ -378,19 +403,43 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
-	if len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume {
+	asking := len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
+	if asking {
 		facts = append(facts, stillAsking(obligations)...)
 	}
+	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
+	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
+	// engine speaks after those, and the question is part of what it says or goes with the work.
+	untold := untoldObligations(obligations, last.EventID)
+	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
+	if carry && !asking {
+		facts = append(facts, stillAsking(untold)...)
+	}
 	a.interpreted(ctx, turnOutcome(out))
-	if out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) {
+	quiet := out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work)
+	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}
 
 	// 5. The reply is written by the narrator and checked against the facts. If the model
 	// is unavailable the turn fails; nothing is invented.
 	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	if err != nil && carry && ctx.Err() == nil {
+		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
+		// for the next turn. A turn that would have been silent without it stays silent.
+		carry = false
+		if quiet {
+			return protocol.AgentTurn{Silent: true}, nil
+		}
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior)})
+	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
+	}
+	// The reply asks the question: it is marked told, as close to the post as this turn comes (the server commits the reply after
+	// Reply returns). If that commit is lost, the same message is processed again and its reply asks again (Obligation.Untold).
+	if carry && asserts(msg, narrator.AssertNeedsInput, stillAskingID) {
+		a.markTold(ctx, account, untold, last.EventID)
 	}
 	return say(msg.Text), nil
 }
@@ -452,7 +501,21 @@ func originOf(c protocol.ConversationContent, subject string) engine.Origin {
 	return engine.Origin{Channel: c.Channel, CallerClass: c.CallerClass, Labels: c.Labels, Subject: subject}
 }
 
-func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, err error) {
+func (a *Agent) lineageReader() lineageReader {
+	if a.lineage != nil {
+		return a.lineage
+	}
+	return storeLineage{conversations: a.Conversations, db: a.DB}
+}
+
+func (a *Agent) log() *slog.Logger {
+	if a.Log != nil {
+		return a.Log
+	}
+	return slog.Default()
+}
+
+func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, predecessor string, err error) {
 	err = a.Conversations.View(ctx, conversationID, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
@@ -462,16 +525,16 @@ func (a *Agent) origin(ctx context.Context, conversationID string) (account stri
 		if err := json.Unmarshal(ev.Event.Content, &c); err != nil {
 			return fmt.Errorf("read the conversation event: %w", err)
 		}
-		account, origin = c.HomeAccount, originOf(c, "")
+		account, origin, predecessor = c.HomeAccount, originOf(c, ""), c.Predecessor
 		return nil
 	})
 	if err != nil {
-		return "", engine.Origin{}, fmt.Errorf("goalagent: read the account of %s: %w", conversationID, err)
+		return "", engine.Origin{}, "", fmt.Errorf("goalagent: read the account of %s: %w", conversationID, err)
 	}
 	if account == "" {
-		return "", engine.Origin{}, fmt.Errorf("goalagent: %s has no home account", conversationID)
+		return "", engine.Origin{}, "", fmt.Errorf("goalagent: %s has no home account", conversationID)
 	}
-	return account, origin, nil
+	return account, origin, predecessor, nil
 }
 
 // Acknowledge implements server.Acknowledger: the narrator words the reply to an answer
@@ -557,14 +620,7 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	var candidates []interaction.Candidate
 	byRef := map[string]engine.WorkItem{}
 	for _, it := range items {
-		if it.Status == "PAUSED" {
-			continue
-		}
-		if only != nil && !only[it.RunID] {
-			continue
-		}
-		if act == interaction.ActSuspendWork && it.Status != "ACTIVE" || act == interaction.ActResumeWork && it.Status != "SUSPENDED" ||
-			act == interaction.ActAmendWork && (it.Status != "ACTIVE" || !it.Planned) {
+		if only != nil && !only[it.RunID] || !candidateFor(act, it) {
 			continue
 		}
 		candidates = append(candidates, interaction.Candidate{Ref: it.Ref, Objective: it.Objective, Status: it.Status})
@@ -594,4 +650,33 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	}
 	count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("chosen"))
 	return byRef[ref].RunID, nil, nil
+}
+
+// candidateFor says whether a piece of open work is a candidate for a wish. Work that stopped by itself is a candidate for a stop
+// (robotelos/robotelos#291), and work that stopped revisable also for a change of its plan, with the engine's own filter
+// (engine.WorkItem.Amendable, robotelos/robotelos#293): one active run and one revisable run make a choice, never a silent pick.
+func candidateFor(act string, it engine.WorkItem) bool {
+	switch act {
+	case interaction.ActCancelWork:
+		return true
+	case interaction.ActAmendWork:
+		return it.Amendable()
+	case interaction.ActSuspendWork:
+		return it.Status == "ACTIVE"
+	case interaction.ActResumeWork:
+		return it.Status == "SUSPENDED"
+	}
+	return it.Status != "PAUSED"
+}
+
+// stoppedOf is the work that stopped by itself and can only be dropped: a run that stopped revisable is not in it, it is shown to the
+// interpreter as open work, so that the person's change of it is an amendment (robotelos/robotelos#293).
+func stoppedOf(items []engine.WorkItem) []string {
+	var stopped []string
+	for _, it := range items {
+		if it.Status == "PAUSED" && !it.Revisable {
+			stopped = append(stopped, it.Objective)
+		}
+	}
+	return stopped
 }

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -206,7 +205,6 @@ func TestTurnWithAnInvalidStoredRunIDHasNoAttribute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
 		for i, id := range []string{"bad id", strings.Repeat("a", protocol.MaxRunIDLen+1), "run-ok"} {
 			if err := st.Update(store.WithAccount(ctx, "a"), conv.ID(), func(tx store.Tx) error {
 				tx.EnqueueTurn(store.Turn{

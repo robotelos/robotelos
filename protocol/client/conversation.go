@@ -33,10 +33,19 @@ type Message struct {
 	ReplyTo    string `json:"replyTo,omitempty"`
 	// Modality is "voice" for a spoken message and empty otherwise (protocol.MessageContent).
 	Modality string `json:"modality,omitempty"`
+	// Interrupted, PlayedMs, TotalMs and HeardText show how much of the message the reading
+	// participant heard (their own latest robotelos.heard marker, ADR 0038). Zero values mean no
+	// record. HeardText is the prefix that was heard.
+	Interrupted bool   `json:"interrupted,omitempty"`
+	PlayedMs    int    `json:"playedMs,omitempty"`
+	TotalMs     int    `json:"totalMs,omitempty"`
+	HeardText   string `json:"heardText,omitempty"`
 }
 
 // Message is the timeline event e as Project shows it, with the sender named from the current
-// state. e need not be in the view any more, and the view is not copied.
+// state. e need not be in the view any more, and the view is not copied. It never applies a heard
+// marker: a marker that arrives later does not update a message already returned. Project is the
+// source of truth for the heard fields.
 func (s *Subscription) Message(self string, e protocol.Event) Message {
 	s.mu.Lock()
 	p := s.view.State[protocol.StateKey{Type: protocol.TypeParticipant, Key: e.Sender}]
@@ -161,8 +170,32 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 	sort.Slice(out.Surfaces, func(i, j int) bool { return out.Surfaces[i].ID < out.Surfaces[j].ID })
 	sort.Slice(out.Obligations, func(i, j int) bool { return out.Obligations[i].ID < out.Obligations[j].ID })
 
+	// Two passes: a marker comes after its message in the timeline. The reader's own latest marker
+	// (the later entry in timeline order) per message wins; others' markers are ignored.
+	heard := map[string]protocol.HeardContent{}
 	for _, e := range v.Timeline {
-		out.Messages = append(out.Messages, messageOf(self, names[e.Sender], e))
+		if e.Type != protocol.TypeHeard || e.Sender != self {
+			continue
+		}
+		var hc protocol.HeardContent
+		if json.Unmarshal(e.Content, &hc) != nil {
+			continue
+		}
+		for _, r := range e.Relations {
+			if r.RelType == protocol.RelAnnotation {
+				heard[r.EventID] = hc
+			}
+		}
+	}
+	for _, e := range v.Timeline {
+		if e.Type == protocol.TypeHeard {
+			continue // a fact about a message, not a line of the conversation
+		}
+		m := messageOf(self, names[e.Sender], e)
+		if h, ok := heard[e.EventID]; ok {
+			m.Interrupted, m.PlayedMs, m.TotalMs, m.HeardText = h.Interrupted, h.PlayedMs, h.TotalMs, h.HeardText
+		}
+		out.Messages = append(out.Messages, m)
 	}
 	return out
 }

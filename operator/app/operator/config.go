@@ -5,10 +5,12 @@ package operatorapp
 
 import (
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"net"
+
+	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 )
 
 // config is everything the operator needs, validated before the manager starts.
@@ -20,19 +22,34 @@ type config struct {
 	leaderID       string
 }
 
-// parseConfig reads and validates the command line. Every problem is reported at once.
-func parseConfig(args []string, output io.Writer) (config, error) {
+// newCommand builds the operator command. It reads the flags, validates them and hands the config to start, which
+// runs the manager. A flag mistake or an invalid config is a usage mistake (exit 2); an error of start exits 1.
+func newCommand(start func(config) error) *cobra.Command {
 	var c config
-	fs := flag.NewFlagSet("runtime-operator", flag.ContinueOnError)
-	fs.SetOutput(output)
+	cmd := clikit.New("robotelos-operator --namespace NAMESPACE [flags]", "Reconcile the AgentRuntimePools of one namespace")
+	cmd.Long = `Run the AgentRuntimePool controller for one namespace.
+
+It reconciles the shared Deployment, Service and autoscaler of each pool and writes pool status. It reads the
+Kubernetes configuration of its pod, or KUBECONFIG outside a cluster.`
+	cmd.Example = "  robotelos-operator --namespace=robotelos --leader-elect=true"
+	fs := cmd.Flags()
 	fs.StringVar(&c.namespace, "namespace", "", "the namespace whose pools this operator manages (required)")
 	fs.StringVar(&c.metricsAddr, "metrics-bind-address", ":8080", "address of the metrics endpoint, or 0 to disable")
 	fs.StringVar(&c.probeAddr, "health-probe-bind-address", ":8081", "address of /healthz and /readyz")
 	fs.BoolVar(&c.leaderElection, "leader-elect", true, "elect a leader so that only one replica reconciles")
 	fs.StringVar(&c.leaderID, "leader-election-id", "runtime-operator.runtime.robotelos.io", "name of the leader election lease")
-	if err := fs.Parse(args); err != nil {
-		return config{}, err
+	cmd.Args = clikit.NoArgs
+	cmd.RunE = func(*cobra.Command, []string) error {
+		if err := c.validate(); err != nil {
+			return clikit.Usage(err)
+		}
+		return start(c)
 	}
+	return cmd
+}
+
+// validate checks the config. Every problem is reported at once.
+func (c config) validate() error {
 	var errs []error
 	if c.namespace == "" {
 		errs = append(errs, errors.New("--namespace is required: the operator is scoped to one namespace"))
@@ -48,8 +65,5 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 	if c.leaderElection && c.leaderID == "" {
 		errs = append(errs, errors.New("--leader-election-id must not be empty when leader election is on"))
 	}
-	if len(errs) > 0 {
-		return config{}, errors.Join(errs...)
-	}
-	return c, nil
+	return errors.Join(errs...)
 }

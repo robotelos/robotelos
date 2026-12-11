@@ -17,11 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // ReportCapability posts a message to the conversation. It is a system capability: a
@@ -117,14 +120,22 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now()
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
-			WHERE r.status = 'RUNNING'
+			WHERE ((r.status = 'RUNNING'
 			  AND ((r.wake_at IS NOT NULL AND r.wake_at <= now())
 			       OR EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING'
 			                   AND (c.kind NOT IN ('REPLAN', 'FACT_CHANGED')
 			                        OR NOT EXISTS (SELECT 1 FROM robotelos_goals g WHERE g.goal_id = r.goal_id AND g.status = 'SUSPENDED'))
 			                   AND (c.kind = 'ABANDON' OR r.wake_at IS NULL OR r.wake_at <= now()
 			                        OR NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o
-			                                        WHERE o.run_id = r.run_id AND o.kind = 'model' AND o.state = 'UNKNOWN'))))
+			                                        WHERE o.run_id = r.run_id AND o.kind = 'model' AND o.state = 'UNKNOWN')))))
+			       -- A paused run is claimed only to apply a stop the person asked for, never one that was applied before, and not before
+			       -- the pause after a failed try (release).
+			       OR (r.status = 'PAUSED' AND (r.wake_at IS NULL OR r.wake_at <= now())
+			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'PENDING')
+			           AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'APPLIED'))
+			       -- or, when it stopped revisable, to take up a change of its plan (robotelos/robotelos#293); the same condition as step.
+			       OR (r.status = 'PAUSED' AND r.revisable AND (r.wake_at IS NULL OR r.wake_at <= now())
+			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind IN ('REPLAN', 'FACT_CHANGED') AND c.status = 'PENDING')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
 			ORDER BY r.wake_at LIMIT 1
 			FOR UPDATE SKIP LOCKED)
@@ -152,7 +163,20 @@ type op struct {
 	Result                json.RawMessage
 	ResultDigest          string // as stored when the result was recorded
 	Error                 string
+	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
+	// codeResultUnreadable, or empty.
+	OutcomeCode string
 }
+
+// The closed set of outcome codes of an Operation (migration 20261210120000).
+const (
+	// codeNotApplied: the provider said that nothing was done. Only this refusal, and the person's no
+	// to an approval, hands a set of alternatives to its next branch.
+	codeNotApplied = "NOT_APPLIED"
+	// codeResultUnreadable: the provider said that it was done and the result cannot be read. The
+	// Operation is UNKNOWN: it is neither looked up nor sent again, and the run stops uncertain.
+	codeResultUnreadable = "RESULT_UNREADABLE"
+)
 
 type runState struct {
 	ID, Account, Conversation string
@@ -163,6 +187,9 @@ type runState struct {
 	Status                    RunStatus
 	Epoch, Progress, FactSeq  int64
 	Ops                       map[string]op
+	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
+	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
+	Lineage string
 	// Abandon is the person's command to stop the run, while the engine is not finished with it.
 	Abandon *abandonCmd
 	// Approvals are the approvals the run asked for, by the node of the tree that waits for them,
@@ -173,6 +200,8 @@ type runState struct {
 	// PlanRevision the revision of the plan the run follows (the first is 1).
 	Replan       *replanCmd
 	PlanRevision int
+	// Revisable is the mark of a PAUSED run that stopped for a business reason (revisableStop): a change of the person takes it up again.
+	Revisable bool
 	// OpenInputs are the steps of the plan that wait for the person's input: a step with an open obligation is not sent.
 	OpenInputs map[string]bool
 	// InputUntil is when each of those questions lapses, and LapsedInputs how many have: a step whose question lapsed is never sent.
@@ -192,9 +221,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var goal sql.NullString
 	var plan []byte
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
@@ -213,7 +242,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, '')
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -223,7 +252,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error); err != nil {
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
@@ -317,7 +346,12 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
 		SET owner = '', lease_until = NULL, updated_at = now(),
-		    wake_at = CASE WHEN status <> 'RUNNING' THEN NULL
+		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
+		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
+		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
+		                        -- a stop of a paused run that failed is tried again after the pause, not at once
+		                        THEN now() + make_interval(secs => $5)
+		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
 		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
 		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT') AND w.status = 'OPEN') END
@@ -332,6 +366,17 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 // crash between any two steps loses nothing.
 func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 	if st.Status != runRunning {
+		// A paused run does nothing, except when the person who started it asked to stop it (robotelos/robotelos#291): the stop is applied,
+		// which takes the run up again only to end it (applyAbandon). The stop comes first: with a change pending too, the run ends and is
+		// never resumed.
+		if st.Status == runPaused && st.Abandon != nil && st.Abandon.Status == "PENDING" {
+			return true, e.applyAbandon(ctx, st)
+		}
+		// A run that stopped revisable is taken up again by the change of its plan the person asked for (robotelos/robotelos#293); the
+		// claim takes it for exactly this condition. Nothing else is resumed, retried or revised.
+		if st.Status == runPaused && st.Revisable && st.Replan != nil {
+			return true, e.resumeForChange(ctx, st)
+		}
 		return false, nil
 	}
 	// A person who asked to stop comes before everything the run would do next.
@@ -392,6 +437,11 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			}
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
+			}
+			if isAskReport(o.Key) {
+				// A question that could not be told is no reason to stop: the run sleeps on it, it is marked untold, and the person's next
+				// message carries it (untold.go); unanswered, it lapses as any question does.
+				continue
 			}
 			if strings.HasPrefix(o.Key, "r/") {
 				// A report that could not be made cannot be reported: the run stops, and the log says why.
@@ -483,7 +533,12 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			case steps.StateSucceeded:
 				outcomes[nodeKey] = behavior.Succeeded
 			case steps.StateFailed:
-				outcomes[nodeKey] = behavior.Failed
+				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
+				if o.OutcomeCode == codeNotApplied {
+					outcomes[nodeKey] = behavior.Refused
+				} else {
+					outcomes[nodeKey] = behavior.Failed
+				}
 			default:
 				outcomes[nodeKey] = behavior.Started
 			}
@@ -496,7 +551,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	switch {
 	case len(d.Awaits) > 0:
-		return true, e.openApproval(ctx, st, d.Awaits[0])
+		return e.askAbout(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
 		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
@@ -514,10 +569,21 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		if def, ok := e.byReference(in.Capability); ok {
+			// A step that names a booking by reference: the engine binds the id (resolve.go).
+			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
+				return done, err
+			}
+			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def, in.StepKey)
+			if handled, done, rerr := e.bookingRefusal(ctx, st, key, err); handled {
+				return done, rerr
+			}
+		} else {
+			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
-			return e.stopRun(ctx, st, "unknown_outcome", key+" is held back: a step that supersedes an earlier one has an unknown outcome", stopUncertain)
+			return e.stopHeld(ctx, st, key, err, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
 		}
 		return true, err
 	case d.Status == behavior.Success:
@@ -528,7 +594,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		ev := goals.Evaluate(goal.Criteria, facts)
 		achieved, evs, err := goal.Achieve(ev, time.Now().UTC())
 		if errors.Is(err, goals.ErrNotSatisfied) {
-			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopInternal)
+			// The steps were carried out and what the person asked for was not reached: its own reason (UNMET), not a fault of ours
+			// (robotelos/robotelos#293). A run caught mid-stop at a deploy with r/stop/internal reports once more under r/stop/unmet.
+			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopUnmet)
 		}
 		if err != nil {
 			return false, err
@@ -549,6 +617,10 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			code, why = "approval_expired", stopExpired
 		case "OTHER":
 			code, why = "approval_closed", stopInternal
+		}
+		if why == stopRefused && e.ownCancelRefused(st) {
+			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
+			return e.stopWith(ctx, st, code, failedSteps(st), why, map[string]any{cancelRefusedKey: true})
 		}
 		return e.stop(ctx, st, code, failedSteps(st), why)
 	}
@@ -675,9 +747,17 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 // The code names why, in a word from a closed set, for the telemetry: the reason is for a person and
 // the log, and can hold a name or a value that the telemetry must not.
 func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) error {
-	e.log.Warn("run paused", "run", st.ID, "reason", reason)
+	return e.pauseRun(ctx, st, code, reason, false)
+}
+
+// pauseRun is pause with the mark of robotelos/robotelos#293: revisable says that the run stopped for a business reason a revised
+// plan could take up (revisableStop), and false that it is for an operator. Every pause writes the mark, in its own transaction, so
+// a run paused again for another reason never keeps an earlier true. Only stop passes true; every other pause (report_failed,
+// unknown_outcome, a stop of the person, a declined or expired approval) is pause and writes false.
+func (e *Engine) pauseRun(ctx context.Context, st *runState, code, reason string, revisable bool) error {
+	e.log.Warn("run paused", "run", st.ID, "reason", reason, "revisable", revisable)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL WHERE run_id = $1`, st.ID, reason)
+		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL, revisable = $3 WHERE run_id = $1`, st.ID, reason, revisable)
 		if err != nil {
 			return fmt.Errorf("engine: pause run %s: %w", st.ID, err)
 		}
@@ -689,6 +769,7 @@ func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) e
 			// After the commit, and not in stopReact: a stop that is retried is counted when it is paused.
 			e.tel.reactStop(ctx, stopMaxSteps)
 		}
+		e.tel.paused(ctx, revisable)
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String(code))
 	}
 	return err
@@ -716,11 +797,13 @@ func (e *Engine) commit(ctx context.Context, st *runState, decision bool, fn fun
 		return fmt.Errorf("engine: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A lock wait is bounded by the connection default (ROBOTELOS_DB_LOCK_TIMEOUT); one that reaches the bound is a
+	// clean failure: nothing was decided, no effect was sent.
 	var epoch, progress, facts int64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT epoch, progress_version, fact_seq FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE`, st.ID).
 		Scan(&epoch, &progress, &facts); err != nil {
-		return fmt.Errorf("engine: lock run %s: %w", st.ID, err)
+		return fmt.Errorf("engine: lock run %s: %w", st.ID, pglock.Classify(err))
 	}
 	if epoch != st.Epoch {
 		return errFenced
@@ -763,12 +846,23 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 // for the same thing again in a new run, the provider sees the key it already knows and does not book twice. The digest of the input
 // that is sent is part of the key, because a step may take a value from an earlier step that is another in a later run: a changed
 // input is another booking. Any other Operation (a model call, the report) belongs to its run.
+//
+// The conversation part is the lineage root (runState.Lineage), so the segments of a rollover share it; without a rollover the root is the
+// conversation id, and the key is the one it always was.
 func idemKeyFor(st *runState, opKey, digest string) string {
 	if st.Conversation != "" && strings.HasPrefix(opKey, "c/") {
 		hex12 := strings.TrimPrefix(digest, "sha256:")
-		return st.Conversation + "/" + opKey + "/" + hex12[:min(12, len(hex12))]
+		return st.lineage() + "/" + opKey + "/" + hex12[:min(12, len(hex12))]
 	}
 	return st.ID + "/" + opKey
+}
+
+// lineage is the lineage root of the run's conversation: the stored root, or the conversation id for a run that has none.
+func (st *runState) lineage() string {
+	if st.Lineage != "" {
+		return st.Lineage
+	}
+	return st.Conversation
 }
 
 // insertOp writes the intent of an Operation, in the transaction of the decision that makes it.
@@ -840,6 +934,11 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.O
 			return fmt.Errorf("update the operation state: %w", err)
 		} else if n == 0 {
 			return errStale
+		}
+		// A report that asks and gives up leaves its questions untold, in this commit: the run sleeps on them, and the person's next
+		// message carries them (untold.go).
+		if state == steps.StateFailed && isAskReport(o.Key) {
+			return markUntold(ctx, tx, st.ID, o.Key)
 		}
 		return nil
 	})
@@ -945,10 +1044,21 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 // epoch, against the attempt that produced it, and it bumps the run's fact sequence
 // so that any decision computed before it is discarded.
 func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, permanent bool) error {
-	state, errText := steps.StateSucceeded, ""
+	return e.recordOutcome(ctx, st, o, attempt, result, callErr, permanent, callErr != nil && permanent && errors.Is(callErr, ErrRefused))
+}
+
+// recordOutcome is record with the refusal said explicitly: a refusal (the provider said NOT_APPLIED,
+// or a legacy provider wrapped ErrRefused) is recorded with codeNotApplied. Not every permanent failure
+// is one: no provider, a model step sent to the planner, or a call that was never sent stay without
+// a code, and so do not hand a set of alternatives to its next branch.
+func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, permanent, refusal bool) error {
+	state, errText, code := steps.StateSucceeded, "", ""
 	switch {
 	case callErr != nil && permanent:
 		state, errText = steps.StateFailed, callErr.Error()
+		if refusal {
+			code = codeNotApplied
+		}
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
 		state, errText = steps.StateUnknown, callErr.Error()
@@ -957,18 +1067,77 @@ func (e *Engine) record(ctx context.Context, st *runState, o op, attempt int, re
 	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
 		var err error
 		if facts, err = factsFor(st.Plan, o, result); err != nil {
-			state, errText = steps.StateFailed, err.Error()
+			// The provider said it was done and the result cannot be read: the effect may exist, so
+			// this is not a failure. It is recorded UNKNOWN and returns; the next pass reads it fresh
+			// and stops the run uncertain (reconcile), without asking or sending again.
+			state, errText, code = steps.StateUnknown, err.Error(), codeResultUnreadable
 		}
 	}
-	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts)
+	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts, code)
 }
 
-func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage) error {
+// recordOnceCalls counts the attempts of recordOnce; the lock-order test reads it.
+var recordOnceCalls atomic.Int64
+
+const (
+	recordAttempts = 3
+	recordBackoff  = 50 * time.Millisecond // doubled after each failed attempt: 50 ms, then 100 ms
+)
+
+// recordTx writes the outcome of an Operation after its external call. code is the outcome code; an empty code keeps
+// the one already stored, so a later settlement (an abandonment's lookup) does not erase the evidence. A result is
+// stored only for SUCCEEDED: an unreadable result is not kept, and has no digest. The pool carries a lock bound, so a wait for
+// the run row can end in 55P03 (or in 40P01 when another transaction locks in another order); the write is then tried
+// again, up to recordAttempts times, on the context the caller passed (it is not detached here). When the attempts
+// are used up the error is returned, and the Operation stays DISPATCHING: a model Operation goes back to AUTHORIZED
+// through retryOrFail (the model is asked again), a capability goes DISPATCHING -> UNKNOWN and reconcile decides.
+// The wait for the recording is bounded, at about recordAttempts times the lock bound, where it was unbounded.
+func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage, code string) error {
+	var err error
+	backoff := recordBackoff
+	for i := range recordAttempts {
+		if i > 0 {
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return fmt.Errorf("engine: record %s: %w", o.Key, errors.Join(ctx.Err(), err))
+			}
+			backoff *= 2
+		}
+		if err = e.recordOnce(ctx, st, o, attempt, state, errText, result, facts, code); err == nil {
+			return nil
+		}
+		if !retryableRecord(err) {
+			return err
+		}
+	}
+	return pglock.Classify(err)
+}
+
+// retryableRecord is true for a lock timeout (55P03) and for a deadlock (40P01).
+func retryableRecord(err error) bool {
+	if errors.Is(pglock.Classify(err), pglock.ErrLockTimeout) {
+		return true
+	}
+	pe, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pe.Code == "40P01"
+}
+
+// recordOnce is one attempt. It locks the run row first and the Operation row second, the order of commit and
+// markDispatching, so that two transactions cannot wait for each other.
+func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage, code string) error {
+	recordOnceCalls.Add(1)
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The run row first. A record that finds the Operation already recorded rolls this back, so a stale record bumps
+	// no fact sequence and wakes no run.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
+		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
+	}
 	var resultArg any
 	digest := ""
 	if state == steps.StateSucceeded {
@@ -978,14 +1147,15 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_engine_operations
-		SET state = $4, result = $5, result_digest = NULLIF($6, ''), error = $7, updated_at = now()
+		SET state = $4, result = $5, result_digest = NULLIF($6, ''), error = $7,
+		    outcome_code = coalesce(NULLIF($8, ''), outcome_code), updated_at = now()
 		WHERE run_id = $1 AND op_key = $2 AND attempt = $3 AND state IN ('DISPATCHING', 'UNKNOWN')`,
-		st.ID, o.Key, attempt, state, resultArg, digest, errText)
+		st.ID, o.Key, attempt, state, resultArg, digest, errText, code)
 	if err != nil {
 		return fmt.Errorf("engine: record %s: %w", o.Key, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil // already recorded, or a newer attempt owns the Operation
+		return nil // already recorded, or a newer attempt owns the Operation; the deferred rollback undoes the wake
 	}
 	// A result that comes after the person stopped the run is a late result: it stays in the
 	// ledger, and it changes no fact of the goal.
@@ -999,7 +1169,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		// A run that paused for lack of evidence about this effect can now be finished: the
 		// person is told what stayed, and the run ends.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '', revisable = false WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
 			return fmt.Errorf("engine: resume %s: %w", st.ID, err)
 		}
 	}
@@ -1013,9 +1183,17 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
-		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
+	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
+	if isAskReport(o.Key) && o.Capability == ReportCapability {
+		mark := markAskTold
+		if state == steps.StateFailed {
+			mark = markUntold
+		}
+		if state != steps.StateUnknown {
+			if err := mark(ctx, tx, st.ID, o.Key); err != nil {
+				return err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("engine: commit record: %w", err)
@@ -1077,6 +1255,12 @@ func promiseHolds(o taskplanner.Outcome, fields map[string]json.RawMessage) bool
 // the capability is retry-safe, the Operation is asked again under the same key. If
 // it has none and the capability is not retry-safe, only a person can decide.
 func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
+	if o.OutcomeCode == codeResultUnreadable {
+		// The provider said it was done and its result could not be read: it is neither looked up
+		// nor sent again. Only a person can decide; the stop is built from this fresh read.
+		_, err := e.stopUncertainRun(ctx, st, o.Key+" was reported done and its result cannot be read")
+		return err
+	}
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
 		return e.setState(ctx, st, o, steps.StateFailed, "no provider to ask for evidence")
@@ -1095,16 +1279,17 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			case steps.StateSucceeded:
 				facts, ferr := factsFor(st.Plan, o, result)
 				if ferr != nil {
-					return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
+					return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
 				}
-				return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 			case steps.StateFailed:
-				return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, reason, nil, nil)
+				// Evidence that nothing was done, found after a crash: it is the same refusal as at the call.
+				return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, reason, nil, nil, codeNotApplied)
 			default:
 				if err := e.setState(ctx, st, o, steps.StateUnknown, reason); err != nil {
 					return err
 				}
-				_, err := e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and the provider has no conclusive evidence", o.Key), stopUncertain)
+				_, err := e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and the provider has no conclusive evidence", o.Key))
 				return err
 			}
 		}
@@ -1117,9 +1302,9 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if found {
 		facts, ferr := factsFor(st.Plan, o, result)
 		if ferr != nil {
-			return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, ferr.Error(), nil, nil)
+			return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
 		}
-		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts)
+		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
 	if known && def.RetrySafe {
@@ -1128,7 +1313,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		}
 		return e.setState(ctx, st, o, steps.StateAuthorized, "")
 	}
-	_, err = e.stopRun(ctx, st, "unknown_outcome", fmt.Sprintf("the outcome of %s is unknown and it cannot safely be repeated", o.Key), stopUncertain)
+	_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and it cannot safely be repeated", o.Key))
 	return err
 }
 

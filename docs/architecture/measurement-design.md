@@ -81,7 +81,7 @@ Checked on 2026-11-25 by reading files; nothing was run. Paths are relative to t
 
 | # | Asset | Measures | How it is run | Where the result is kept | Deterministic or live | Limits |
 |---|---|---|---|---|---|---|
-| A1 | Component evaluations: `ri/evalkit`, command `runtime/cmd/robotelos-eval` with the targets `interpreter`, `narrator`, `planner`, `chooser` (`main.go:43-49`) | Per case and run: verdict and latency. Per report: runs, exact, unusable, cases where every run was exact (`pass_k`), latency p50, p90 and max (`ri/evalkit/evalkit.go:114-125`, `narrator.go:167-168`). The planner has 14 graders (`ri/evalkit/planner.go:27-42`) | `robotelos-eval <target> --url … --model … --data … --set dev\|held --k N --out F --baseline F` (flags read in `runtime/cmd/robotelos-eval/*.go`) | a JSON report where `--out` says; baselines committed in `ri/evalkit/testdata/baselines/` | live (a model server) | No tokens. No p95. The report header holds format, target, model, prompt reference, evidence level and k (read in the baseline files): no commit, host, quantisation, seed or temperature. The interpreter target loads the model before the first measured call (`main.go:115-116`); the planner target does not (`planner.go:71-76`) |
+| A1 | Component evaluations: `ri/evalkit`, command `runtime/cmd/robotelos-eval` with the targets `interpreter`, `narrator`, `planner`, `chooser` (subcommands registered in `main.go:74-79`) | Per case and run: verdict and latency. Per report: runs, exact, unusable, cases where every run was exact (`pass_k`), latency p50, p90 and max (`ri/evalkit/evalkit.go:114-125`, `narrator.go:167-168`). The planner has 14 graders (`ri/evalkit/planner.go:27-42`) | `robotelos-eval <target> --url … --model … --data … --set dev\|held --k N --out F --baseline F` (flags read in `runtime/cmd/robotelos-eval/*.go`) | a JSON report where `--out` says; baselines committed in `ri/evalkit/testdata/baselines/` | live (a model server) | No tokens. No p95. The report header holds format, target, model, prompt reference, evidence level and k (read in the baseline files): no commit, host, quantisation, seed or temperature. The interpreter target loads the model before the first measured call (`main.go:164-165`); the planner target does not (`planner.go:72-77`) |
 | A2 | Datasets `ri/evalkit/testdata/{planner,interpreter,narrator,chooser}.json` | planner 79 cases (dev 45, held 34); interpreter 191 (dev 92, held 99; counted on 2026-12-01, in the branch of [design-date-fields-prompt.md](design-date-fields-prompt.md)); narrator 68 (dev 41, held 27); chooser 38 (dev 19, held 19). Counted from the files | input of A1 | committed | n/a | The planner dataset's catalog is below `SelectionThreshold = 20` (`ri/planning/taskplanner/select.go:24`), so the dataset never exercises the selection stage (ledger E19 says the same) |
 | A3 | Committed baselines `ri/evalkit/testdata/baselines/` | `planner-qwen3-8b.json`: `task-planner@12`, 78 cases, k=2, 156 runs, 2 unusable, 84 failed checks summed over the graders, latency p50 1574 ms, p90 3085 ms. `interpreter-qwen3-8b-{dev,held}.json` (as of 2026-12-01, same branch): prompt `interaction-interpreter@18#5f1dc7070a65`, 92 and 99 cases, k=3, attempts 1. `narrator-qwen3-8b.json`: prompt `narrator@3`, 29 cases, k=2. All read from the files | `--baseline` | committed | a live result, frozen | The planner baseline has 78 cases, the dataset 79. The narrator baseline has 29 of 68 cases and an old prompt (ledger E24 calls it stale). There is no chooser baseline file |
 | A4 | Measured numbers in the progress ledger | Planner dataset on qwen3:8b: rows E07, E09, E10, E11, E12. Selection and derivation: E19. Interpreter and chooser: E20, E21, E23, E25. Live scenarios: L01 to L09, E05, E06, E10a, E24. Voice stages: E02 to E06 | prose | Markdown rows | live | No result file is kept for the planner runs with k=3 (the committed planner baseline is the k=2 run). Rows differ in k, prompt and commit and are not comparable with each other unless the row says so |
@@ -95,7 +95,7 @@ Checked on 2026-11-25 by reading files; nothing was run. Paths are relative to t
 | A12 | Cassette `ri/evals/cassette.go`, wrappers `RecordedInterpreter` and `RecordedNarrator` (`ri/evals/wrappers.go`) | Records and replays model calls by task, prompt reference and request | library | a JSON file | replay is deterministic | Used only by `ri/evals/evals_test.go` (search of `runtime/`): no lane uses it |
 | A13 | Telemetry: `ri/obs`, `ri/obs/obstest` | 17 instrument names in `ri/engine/telemetry.go:44-57`, `ri/goalagent/telemetry.go:30-33`, `ri/models/telemetry.go:34-35`, `ri/inspect/inspect.go:193`. A metric attribute must be one of the nine keys of `obs.Allowed` (`ri/obs/obs.go:88-91`) | `TestARunLeavesSpansAndMetricsAndNoContent` (`ri/scenarios/telemetry_test.go:42`), as A6 | in memory in tests; OTLP in a deployment | deterministic | See A.2. `make test-telemetry` (`Makefile:138`) is a different test: the gateway's telemetry reaching a Grafana stack |
 | A14 | Scripted model server `ri/models/modelstest` | Counts the calls it was asked, as interpreter, planner and narrator (`modelstest.go:35-45`) | used by A6 and the stack tests | n/a | deterministic | A selection call is answered (`Script.Selector`, `modelstest.go:29-31`) and not counted on its own: `Counts()` returns three numbers (`:41`) |
-| A15 | Delivery path: benchmarks and `robotelos-load` | Part G and [benchmarks.md](benchmarks.md) | `make bench-save`, `make bench-compare` (`Makefile:235,240`); `go run ./protocol/cmd/robotelos-load …` | `bench/` (ignored by git, `.gitignore:13`); JSON and benchmark lines | counts deterministic, times noisy | Transport and store only. The only `func Benchmark` under `runtime/` are in `ri/conversations/postgres/delivery_bench_integration_test.go` and `ri/controlplane/e2e/perf_test.go`: none covers the engine, the planner or a model path. `make test-load` (`Makefile:82`) is a load test of the control plane, not `robotelos-load` |
+| A15 | Delivery path: benchmarks and `robotelos-load` | Part G and [benchmarks.md](benchmarks.md) | `make bench-save`, `make bench-compare` (`Makefile:235,240`); `go run ./cmd/robotelos-load …` | `bench/` (ignored by git, `.gitignore:13`); JSON and benchmark lines | counts deterministic, times noisy | Transport and store only. The only `func Benchmark` under `runtime/` are in `ri/conversations/postgres/delivery_bench_integration_test.go` and `ri/controlplane/e2e/perf_test.go`: none covers the engine, the planner or a model path. `make test-load` (`Makefile:82`) is a load test of the control plane, not `robotelos-load` |
 | A16 | Fault tests `ri/scenarios/fault_test.go`, engine oracle `ri/scenarios/engine_oracle_test.go` | Crashes, fencing, lost acknowledgements | `make test-faults` (`Makefile:101`) | an artifacts directory | deterministic | About durability, not about the model |
 | A17 | Wrong-on-purpose agents `ri/controlagents` (`robotelos test controls`) | Whether a spec can tell a correct agent from four broken ones | devtools build only (ledger E19b) | a report per cell | deterministic | Owned by the eval platform work |
 
@@ -152,7 +152,7 @@ TARGET (defaults E-Q2 and card D0 of the consolidation, 2026-11-25). Nothing in 
 
 | Measure | Definition | Source today | Instrument or field to add |
 |---|---|---|---|
-| Model calls of a planning, by stage | select, plan, repair, revise | ledger keys `s1`, `m1`, `m2` and `m3`, `mr<rev>/<n>` (VERIFIED, A.2.3) | `robotelos.plan.calls`, counter, unit `{call}`, attributes `robotelos.kind` (select, plan, repair, revise), `robotelos.result` |
+| Model calls of a planning, by stage | select, plan, repair, revise | ledger keys `s1`, `m1`, `m2` and `m3`, `mr<rev>/<commandID>/<n>` (VERIFIED, A.2.3; command id added by #293) | `robotelos.plan.calls`, counter, unit `{call}`, attributes `robotelos.kind` (select, plan, repair, revise), `robotelos.result` |
 | Plan validity | plans adopted on the first call over plannings | evalkit graders `first-try` and `admitted`; `robotelos.plan.rejected{robotelos.reason}` (VERIFIED; may count twice after a restart, per its description) | `robotelos.plan.attempts`, histogram, unit `{call}`, attributes `robotelos.outcome` (adopted, clarify, unsupported, gave_up), `robotelos.kind` (plan, revise). The first bucket is the first-try rate; repairs per planning are the rest |
 | Duration of a planning | time from the first planning call to the decision | none | `robotelos.plan.duration`, histogram, unit `s`, attributes `robotelos.outcome`, `robotelos.kind` |
 | What became of a value | values the model wrote that were kept, asked about, offered as a guess, or dropped | evalkit grader `no-invented-value`; `ClassifySlotsFor` (`ri/planning/taskplanner/grounding.go:28`) decides it and counts nothing | `robotelos.plan.values`, counter, unit `{value}`, attribute `robotelos.outcome` (filled, asked, confirmed_guess, dropped) |
@@ -435,7 +435,7 @@ Each has a recommendation. Until the owner answers, the placeholder in the text 
 
 ## Part G. The delivery path
 
-Sections 2 to 9 are the first version of this document: how a change to the delivery path (transports, store, feed) shows that it made things better, and which design patterns the candidates in `feature-candidates.md` use. They build on `benchmarks.md` (what exists today) and `realtime-delivery-design.md` (the feed, F2 and F3). The section numbers are unchanged. Changed on 2026-11-25, and nothing else: the four kinds of evidence lost their labels L1 to L4 (finding A.2.10, here and in the Level column of section 5); `robotelos-load` is no longer called new in the table of section 2; section 3.4 says that it speaks of the delivery path only; section 7 says that its four decisions were taken; one outdated note in section 8 was corrected. The status in section 4 was checked against the code: `protocol/loadtest`, `protocol/cmd/robotelos-load` (flags `-transport`, `-metrics-url`, `-pprof-url`, `-pprof-dir`, `-suite`, `-runs`) and `protocol/server/diag` exist; `scripts/load-compare.ps1` (M4) does not.
+Sections 2 to 9 are the first version of this document: how a change to the delivery path (transports, store, feed) shows that it made things better, and which design patterns the candidates in `feature-candidates.md` use. They build on `benchmarks.md` (what exists today) and `realtime-delivery-design.md` (the feed, F2 and F3). The section numbers are unchanged. Changed on 2026-11-25, and nothing else: the four kinds of evidence lost their labels L1 to L4 (finding A.2.10, here and in the Level column of section 5); `robotelos-load` is no longer called new in the table of section 2; section 3.4 says that it speaks of the delivery path only; section 7 says that its four decisions were taken; one outdated note in section 8 was corrected. The status in section 4 was checked against the code: `protocol/loadtest`, `cmd/robotelos-load` (flags `-transport`, `-metrics-url`, `-pprof-url`, `-pprof-dir`, `-suite`, `-runs`) and `protocol/server/diag` exist; `scripts/load-compare.ps1` (M4) does not.
 
 ## 2. Four levels of evidence
 
@@ -467,7 +467,7 @@ is evidence only when the count cannot say it (lock contention, scheduling, the 
 ## 3. The load test
 
 A load test is a program, not a benchmark: it needs its own clock discipline, its own correctness check, and its own result
-format. It lives in `protocol/cmd/robotelos-load` and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
+format. It lives in `protocol/app/loadcmd` (main: `cmd/robotelos-load`) and uses `protocol/client`, so it drives the real transports (WebSocket, SSE,
 gRPC) and is itself a test of the client.
 
 ### 3.1 Best practices it follows, and what each means here
@@ -479,7 +479,7 @@ gRPC) and is itself a test of the client.
 | **Warm-up, steady state, cool-down** | Start-up (JIT-like effects, pool growth, caches) is not the state we want to know. | Phases with set durations. Only the steady phase is in the histogram; the others are reported separately. |
 | **Percentiles from a proper histogram, never averages** | The tail is what users feel; averages hide it. | A high-dynamic-range histogram (3 significant digits, range 1 µs to 60 s), mergeable across connections. |
 | **Check correctness under load** | A fast wrong answer is not an improvement. | Every message carries a per-conversation sequence number. Every follower must receive every event exactly once and in order. A loss, duplicate or reorder fails the run. |
-| **The generator must not be the bottleneck** | Otherwise the result measures the generator. | It reports its own scheduling delay and CPU use; a run with generator CPU above 70 % or scheduling delay above 5 ms is marked "generator-bound" and not used for a comparison. 5 ms is half of the default `-interval` of 10 ms and a full interval in the documented 5 ms runs, so at such rates "usable" is a weak claim. Records judged under the earlier 1 ms limit keep their recorded verdict (not judged again; rerun them). Indicative (one Windows development machine, single runs, 100 ms send interval, raw records not kept in the repository): quiet, 3 of 80 paced runs above 1 ms (max 1.37 ms, median 0.67 ms); with other builds and tests running, 9 of 40 fanout runs above 1 ms, 7 of them above 5 ms. |
+| **The generator must not be the bottleneck** | Otherwise the result measures the generator. | It reports its own scheduling delay and CPU use; a run with generator CPU above 70 % or scheduling delay above 5 ms is marked "generator-bound" and not used for a comparison. 5 ms is half of the default `--interval` of 10 ms and a full interval in the documented 5 ms runs, so at such rates "usable" is a weak claim. Records judged under the earlier 1 ms limit keep their recorded verdict (not judged again; rerun them). Indicative (one Windows development machine, single runs, 100 ms send interval, raw records not kept in the repository): quiet, 3 of 80 paced runs above 1 ms (max 1.37 ms, median 0.67 ms); with other builds and tests running, 9 of 40 fanout runs above 1 ms, 7 of them above 5 ms. |
 | **Find the knee, not one number** | Capacity is where latency bends, not the latency at one load. | A step mode raises the rate in steps until p99 exceeds the objective; the result is the highest sustained rate that held. |
 | **Fixed objective** | A result needs a pass or fail. | `-slo p99=250ms,error-rate=0.1%` gives the exit code. The objectives of the product live in one file, not in each run. |
 | **Seeded and reproducible** | A difference must come from the code. | Seeded random for payload sizes and think time; the seed is in the result. |
@@ -589,7 +589,7 @@ has the histogram (`hdrhistogram-go`, MIT; the licence script passes), the resul
 writer, and `benchstat` reads its lines (checked with eight samples of two invented runs). M2 is built for the `fanout`
 scenario against the in-process server: the scheduler with intended send times, the sequence check, and `robotelos-load`.
 The CI smoke is the ordinary `go test ./...`: its tests run the scenario with injected loss, a stalled command and failed
-sends, and gate on correctness only. M3 is built in four parts: dialers for WebSocket, gRPC and SSE (`-transport`, `-url`,
+sends, and gate on correctness only. M3 is built in four parts: dialers for WebSocket, gRPC and SSE (`--transport`, `--url`,
 the token only from `ROBOTELOS_LOAD_TOKEN`); the scenarios `many-conversations`, `idle` and `reconnect-storm`; the server's
 own metrics and the process cost in the result when the server runs in the same process; and CPU, mutex and heap profiles.
 Not built: the scenarios `slow-consumer-mix` and `token-churn`; the interleaved A/B runner (M4) is not wanted for now.
@@ -597,7 +597,7 @@ Not built: the scenarios `slow-consumer-mix` and `token-churn`; the interleaved 
 Preparation for M5 (section 9) is built and tested: the diagnostics listener `protocol/server/diag` (wired into the gateway as
 `ROBOTELOS_GATEWAY_DIAG_ADDR`, the control plane as `ROBOTELOS_CONTROLPLANE_DIAG_ADDR`, the fleet agent as
 `ROBOTELOS_FLEET_DIAG_ADDR` and the engine role as `ROBOTELOS_ENGINE_DIAG_ADDR`; all but the gateway are loopback only), reading the metrics of a server in another
-process (`-metrics-url`), fetching its profiles (`-pprof-url`), and the suite (`-suite baseline`). What is left is the run on a
+process (`--metrics-url`), fetching its profiles (`--pprof-url`), and the suite (`--suite baseline`). What is left is the run on a
 dedicated Linux host and recording its numbers in `benchmarks.md`. Section 3.5 says how the tool is tested; each of its
 tests was also checked by breaking the code it covers (a closed-loop sender, a missing sequence check, a dropped
 schedule lag) and failing.
@@ -655,7 +655,7 @@ All four were accepted as recommended (status of 2026-11-16 in section 4). The t
 1. **Histogram:** use `github.com/HdrHistogram/hdrhistogram-go` (MIT, on the allowed list, small and standard), or write about
    80 lines of log-bucket histogram ourselves. I recommend the library: it is the reference implementation, and the test in
    3.5 checks it anyway.
-2. **Location:** `protocol/cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
+2. **Location:** `protocol/app/loadcmd` with the main `cmd/robotelos-load`, in the root module (so `make check` builds it and `internal/architecture` checks
    its imports), or a separate module like `apps/console`. I recommend the root module.
 3. **CI smoke:** run the in-process `fanout` for a few seconds on every pull request, gating on correctness only. I recommend
    yes.
@@ -669,8 +669,8 @@ All four were accepted as recommended (status of 2026-11-16 in section 4). The t
 - How the load tool reads the server's metrics and profiles. **Settled since (corrected 2026-11-25):** the note here said
   the OpenTelemetry setup was in `runtime/internal/telemetry` and that there was no `net/http/pprof`. That package does not
   exist; the setup is the top-level package `otelsetup` (used by `runtime/dataplane/cmd/dataplane/main.go`), and the profile endpoint
-  was built as the diagnostics listener `protocol/server/diag` (section 9). The tool reads metrics with `-metrics-url` and
-  profiles with `-pprof-url`.
+  was built as the diagnostics listener `protocol/server/diag` (section 9). The tool reads metrics with `--metrics-url` and
+  profiles with `--pprof-url`.
 - Whether `benchstat` reports a useful interval for real `robotelos-load` runs. It reads the lines and computes an interval
   for invented samples; a comparison of two real builds is part of M4.
 
@@ -684,14 +684,14 @@ here is everything the run needs, so that on that host it is one command. Four p
    a loopback address is refused unless the operator says so explicitly. Wired into the gateway (`ROBOTELOS_GATEWAY_DIAG_ADDR`),
    the control plane (`ROBOTELOS_CONTROLPLANE_DIAG_ADDR`), the fleet agent (`ROBOTELOS_FLEET_DIAG_ADDR`) and the engine role
    (`ROBOTELOS_ENGINE_DIAG_ADDR`); all but the gateway are loopback only. While it runs, mutex sampling is on.
-2. **Metrics of a server in another process** (`robotelos-load -metrics-url`). The server already exports Prometheus text when
+2. **Metrics of a server in another process** (`robotelos-load --metrics-url`). The server already exports Prometheus text when
    `OTEL_METRICS_EXPORTER=prometheus` is set, so nothing changes in the server. The tool reads the text before and after the
    run and reports the difference, in the exporter's names (for example `robotelos_stream_frames_total`); a small parser of
    the text format, no dependency.
-3. **Profiles of a server in another process** (`robotelos-load -pprof-url -pprof-dir`). CPU profile during the run, heap and
+3. **Profiles of a server in another process** (`robotelos-load --pprof-url --pprof-dir`). CPU profile during the run, heap and
    mutex at its end, written to the directory.
-4. **A suite** (`robotelos-load -suite baseline -runs 6 -out DIR`). The fixed matrix of section 3.2, run in sequence, each
-   case `-runs` times. It writes per case the benchmark lines (for `benchstat`) and the JSON of every run, an
+4. **A suite** (`robotelos-load --suite baseline --runs 6 --out DIR`). The fixed matrix of section 3.2, run in sequence, each
+   case `--runs` times. It writes per case the benchmark lines (for `benchstat`) and the JSON of every run, an
    `environment.txt`, and a `report.md` with the median p50 and p99 and how many runs were usable. A smaller `smoke` suite
    exists for the tests. One command on the host, the same result format as every other run, no new tool to learn.
 

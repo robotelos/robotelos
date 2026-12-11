@@ -10,12 +10,9 @@ import (
 	"strings"
 )
 
-// resolveToken picks the bearer token: the flag, then ROBOTELOS_TOKEN, then the token that
-// robotelos dev up writes for the local stack.
-func resolveToken(flagValue string, getenv func(string) string, home string) (string, error) {
-	if flagValue != "" {
-		return flagValue, nil
-	}
+// resolveToken picks the bearer token: ROBOTELOS_TOKEN, then the token that robotelos dev up writes for the local
+// stack. There is no flag for it: a token on the command line shows up in the process list.
+func resolveToken(getenv func(string) string, home string) (string, error) {
 	if v := getenv("ROBOTELOS_TOKEN"); v != "" {
 		return v, nil
 	}
@@ -24,5 +21,5 @@ func resolveToken(flagValue string, getenv func(string) string, home string) (st
 			return t, nil
 		}
 	}
-	return "", errors.New("no token: pass -token, set ROBOTELOS_TOKEN, or start the local stack with `robotelos dev up`, which writes ~/.robotelos/dev/token")
+	return "", errors.New("no token: set ROBOTELOS_TOKEN, or start the local stack with `robotelos dev up`, which writes ~/.robotelos/dev/token")
 }

@@ -18,6 +18,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
@@ -124,6 +125,14 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	}
 	if cfg.AppDatabaseURL == "" {
 		problems = append(problems, envEngineAppDB+" is required (the robotelos_app role, for the report into the conversation)")
+	}
+	for _, u := range []*string{&cfg.DatabaseURL, &cfg.AppDatabaseURL} {
+		bounded, err := pgdsn.DSNFromEnv(getenv, *u)
+		if err != nil {
+			problems = append(problems, err.Error())
+			break
+		}
+		*u = bounded
 	}
 	if cfg.Owner == "" {
 		host, _ := os.Hostname()
@@ -273,7 +282,7 @@ var _ taskplanner.Policy = allowAll{}
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var version sql.NullString
 	if err := db.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
-		return fmt.Errorf("the database has no migration record (%w): run the migration command first (runtime/cmd/migrate)", err)
+		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
 	if !version.Valid || version.String < gateway.RequiredSchemaVersion {
 		return fmt.Errorf("the database schema is at version %q but the engine needs %s: run the migration command first", version.String, gateway.RequiredSchemaVersion)

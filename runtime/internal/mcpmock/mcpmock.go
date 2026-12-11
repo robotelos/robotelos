@@ -3,16 +3,30 @@
 
 // Package mcpmock is a small, real MCP server with deterministic tools. The end to end stack points MCP server
 // rows at it, and the tests of the client in package mcpclient call it, so what they exercise is the protocol and
-// not a double of it. It is the Go home of the mock server of the prototype (apps/mcp-mock-server); the parts that
-// belong to later slices (fixtures served from the database, the fake OAuth and OIDC providers) are added here
-// when those slices arrive.
+// not a double of it. It is the Go home of the mock server of the prototype (apps/mcp-mock-server). Next to its six
+// default tools it serves declared fixture tools (NewServerWith, FixtureHandler, HandlerWith, CountingHandlerWith)
+// whose answers come from a Fixtures table; MemoryFixtures keeps that table in memory.
+//
+// A LostAnswer fixture applies a call once and loses its first answer: on /mcp of FixtureHandler the connection of
+// that request is aborted after the call was applied, so the client sees a transport error and no result. A repeat
+// under the same idempotency key (the _meta field IdempotencyKeyMeta), tool and input gets the stored first answer
+// without a second effect; Counts tells calls from effects. The state of the keys lives in each handler, in memory.
+// Known gap: package mcpclient classifies such a transport break after the connect as ErrRefused, which the
+// capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result (robotelos/robotelos#405).
+//
+// EventFixtures decorates a Fixtures with events: after a number of applied calls of one tool (or when a test calls
+// Advance), a second tool answers with the event's fixture instead of its base answer, while the first tool keeps
+// its answers. The event state lives in the instance, which serves one handler.
+//
+// The parts that belong to later slices of issue #296 (a fixture table and reader backed by the database, and the
+// shared dinner run on top of it) and others (the fake OAuth and OIDC providers) are added here when those slices
+// arrive.
 package mcpmock
 
 import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -81,41 +95,52 @@ func NewServer() *mcp.Server {
 }
 
 // Handler serves the server on the paths the prototype used: /mcp (Streamable HTTP), /sse (the older SSE
-// transport) and /health. The server is stateless, so it can be called without a session.
+// transport) and /health. Both MCP paths are session-based (the SDK's default options): a client connects with
+// initialize and then calls within its session.
 func Handler() http.Handler {
-	return handlerFor(NewServer())
+	return handlerFor(NewServer(), nil)
 }
 
 // CountingHandler is Handler with a count, per tool name, of the tools/call requests that reached the server.
 // The count function is safe for concurrent use.
 func CountingHandler() (http.Handler, func(tool string) int) {
-	var mu sync.Mutex
-	calls := map[string]int{}
 	server := NewServer()
+	counts := &Counts{}
+	countCalls(server, counts)
+	return handlerFor(server, nil), counts.Calls
+}
+
+// countCalls counts every tools/call the server receives in counts.Calls.
+func countCalls(server *mcp.Server, counts *Counts) {
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
-				mu.Lock()
-				calls[params.Name]++
-				mu.Unlock()
+				counts.addCall(params.Name)
 			}
 			return next(ctx, method, req)
 		}
 	})
-	return handlerFor(server), func(tool string) int {
-		mu.Lock()
-		defer mu.Unlock()
-		return calls[tool]
-	}
 }
 
-func handlerFor(server *mcp.Server) http.Handler {
+// handlerFor serves the server. With d, the /mcp path can lose an answer. The drop token header is removed from
+// every request first, so only the /mcp wrapper of d can set it.
+func handlerFor(server *mcp.Server, d *drops) http.Handler {
+	var streamable http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	if d != nil {
+		streamable = d.wrap(streamable)
+	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	mux.Handle("/mcp", streamable)
 	mux.Handle("/sse", mcp.NewSSEHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(dropTokenHeader) != "" {
+			r = r.Clone(r.Context())
+			r.Header.Del(dropTokenHeader)
+		}
+		mux.ServeHTTP(w, r)
+	})
 }

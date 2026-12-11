@@ -260,6 +260,87 @@ data chain (`/migrations/data`, alone: it shares version numbers with the contro
 security. The chart renders no secret: create `releaseStore.databaseSecret` (`robotelos-release-db`) first, with the keys
 listed in `values.yaml`.
 
+Secret revocations: with `releaseStore.revoker` (needs `releaseStore.dev`; off by default) the last init container also
+creates or updates `robotelos_fleet_revoker`, a login of its own that is a member of `robotelos_secret_revoker` only, no
+superuser and without BYPASSRLS, and the agent gets its URL as `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE` (keys
+`revoker-password` and `revoker-url` of the same secret). The agent checks that login at start and writes each revocation of
+its snapshot with it. Off, the agent writes none and reports every revocation `UNRESOLVED`. `scripts/k8s-install.sh` does
+not create these keys or set the value yet.
+
+MCP mock: the control chain creates the NOLOGIN group `robotelos_mcpmock` (migration `20261211161035_mcp_mock.sql`), and
+`robotelos-migrate roles --role <login>=robotelos_mcpmock` creates a login for it (LOGIN, no superuser, without BYPASSRLS).
+No chart renders that login or wires it to the mock yet.
+
+### The fleet's credential intake
+
+`intake.enabled` of `robotelos-data` (off by default) runs the fleet's own credential intake
+(`ROBOTELOS_DATAPLANE_ROLES=intake`, [design-secrets.md](../../docs/architecture/design-secrets.md) slice 1b-2): a person sends
+a value with a grant the control plane signed, and the control plane never sees the value. The chart runs it **in development
+only**: its key provider is a master key in a file, which the process accepts with `ROBOTELOS_ENVIRONMENT` `development` or
+`test` and refuses otherwise (`runtime/internal/fleetsecrets/fileprovider.go`). The chart sets `development` and refuses
+`intake.enabled` with any other `intake.environment`, `test` included; a production key provider (KMS) comes first.
+It needs `releaseStore.dev` and refuses to render without it, without `intake.fleetID`, or with any other required intake value
+empty (`issuer`, `port`, `masterKeySecret`, the `ingress` class, host and TLS Secret, the controller's namespace and labels,
+and `controlPlaneNamespace` when `jwksURL` is empty), so an empty value fails at `helm template`, not in the pod.
+
+What the chart renders:
+
+- The Deployment `robotelos-intake` (data plane image) and a ClusterIP Service on port 8789 (`intake.port`). The probes open a
+  TCP connection only: the intake serves `/v1/intake` and nothing else. The pod has no service account token, a read-only root
+  file system, no privilege escalation and no capabilities in each container, and runs as a non-root user under the runtime's
+  default seccomp profile.
+- Its login `robotelos_fleet_intake` (`NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake`), created or updated by the fleet
+  agent's `writer-login` init container from `intake-login.sql` in the ConfigMap `robotelos-release-db-sql`, as the owner. The
+  intake's password reaches `psql` through its environment (`\getenv` in the SQL file), not as an argument. Unset or empty
+  (a `secretKeyRef` to an empty key sets it empty), the SQL file raises an error before it creates the role or changes its
+  password, so the init container fails and an existing password stays. Still in `psql`
+  arguments, unchanged by this chart: `$OWNER_URL` in `writer-login` and `$INTAKE_URL` in the intake's `wait-for-login` init
+  container, so a password inside either URL is visible in that process's arguments while it runs; the release writer's and the
+  revoker's passwords are still passed with `-v` too. The
+  intake's pod gets only the key `intake-url` of `releaseStore.databaseSecret`, never the owner's URL. The intake checks the login
+  at start and refuses a superuser, a login that bypasses row level security, or one with more than its rights.
+- An Ingress (`intake.ingress`: class `nginx`, host `intake.robotelos.localhost`, TLS from the Secret `robotelos-intake-tls`) on
+  the path `/v1/intake` (`Exact`).
+- Network rules: the namespace-wide rule `robotelos-data-ingress` no longer selects the intake's pod, and `robotelos-intake-ingress`
+  admits the intake port from the ingress controller's pods alone (`intake.ingress.controller`: namespace `ingress-nginx`, labels
+  `app.kubernetes.io/name: ingress-nginx` and `app.kubernetes.io/component: controller`, the controller pods' labels in
+  ingress-nginx's kind manifest; the chart ships no controller). An empty label map is refused: it would admit every pod of
+  that namespace. Your `podLabels` **merge** with these defaults (helm merges maps): `podLabels: {app.kubernetes.io/name:
+  traefik}` keeps `app.kubernetes.io/component: controller`, so the rule admits only pods with both labels: none of a
+  controller whose pods lack that label, and the intake gets no traffic. To
+  replace the labels, set each default key you do not want to `null`, for example
+  `podLabels: {app.kubernetes.io/name: traefik, app.kubernetes.io/component: null}`.
+
+The chart renders no Secret. Create first, in the data namespace: the keys `intake-password` and `intake-url` (the login
+`robotelos_fleet_intake` on `robotelos_data`) in `robotelos-release-db`; the Secret `robotelos-intake-key` with the key
+`master-key` (a base64 32-byte key, mounted as a file); and the TLS Secret `robotelos-intake-tls`. `scripts/k8s-install.sh`
+does none of this yet, and the kind clusters it creates have no ingress controller. The defaults (class `nginx`, namespace
+`ingress-nginx`, the controller labels above) are for a local kind cluster with ingress-nginx installed from its kind
+manifest, and for no other controller. The upstream repository `kubernetes/ingress-nginx` is archived (GitHub shows it
+archived; its last push was 2026-03-23). That setup has **not been run**: the intake is checked by
+`scripts/helm-check.sh` (`helm template`, `helm lint`, kubeconform) only, and its login once against a local PostgreSQL
+container. The intake is for development only, so another development cluster overrides class, host, TLS Secret and
+controller namespace and labels.
+
+Settings: `intake.fleetID` is the fleet's database id (a lower-case UUID), not the label `fleet`; there is no default.
+`intake.fleetClass` is `nonprod` (dev and stg) or `prod`. `intake.issuer` is `robotelos-control`, what the control plane chart
+signs with. The JWKS URL (`intake.jwksURL`) defaults to the control plane Service on its web port,
+`http://robotelos-controlplane.<intake.controlPlaneNamespace>.svc:8090/.well-known/jwks.json`. That works only for a fleet in
+the control plane's cluster: the prod kind cluster has no control plane Service, and a fleet elsewhere sets a URL it can reach.
+The control plane chart admits that port from the intake's pod label when `intakeNamespace` is set (empty: no rule).
+
+Limits (not verified on a cluster; issue robotelos/robotelos#181):
+
+- **TLS ends at the ingress controller.** The hop from the controller to the intake's pod is cleartext inside the cluster; TLS
+  to the pod is a later step. A plain HTTP request to the Ingress is redirected (ingress-nginx does so by default when `tls`
+  is set), but the grant in it has then already travelled in clear.
+- Whether the ingress controller logs the `Authorization` header (the grant) is **not verified**. A grant is single use and
+  lives at most 10 minutes.
+- **"Only the intake's label" on port 8090 is not provable on kind as installed:** `webAPI.nodePortEnabled` defaults to true
+  and opens 8090 to everyone, and `scripts/k8s-install.sh` does not turn it off.
+- The network rules take effect only where the cluster's network plugin enforces NetworkPolicy. The intake's pod has no egress
+  rule in this step.
+
 Limits:
 
 - **The split is reported, not served.** The gateway does not read releases yet, so no conversation reaches a candidate.

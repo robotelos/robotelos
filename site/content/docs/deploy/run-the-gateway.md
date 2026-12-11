@@ -6,12 +6,12 @@ aliases:
   - /docs/guides/run-the-gateway/
 ---
 
-The gateway is the conversation protocol on PostgreSQL. Several replicas share one database, wake each other through `LISTEN/NOTIFY` (with a polling fallback), and claim agent turns under a lease. This guide runs one gateway against a local database. The [deployment example](https://github.com/robotelos/robotelos/tree/main/deploy/gateway) shows the Kubernetes manifests.
+The gateway is the conversation protocol on PostgreSQL. Several replicas share one database, wake each other through `LISTEN/NOTIFY` (with a polling fallback), and claim agent turns under a lease. This guide runs one gateway against a local database. The [Helm chart README](https://github.com/robotelos/robotelos/blob/main/deploy/helm/README.md) shows the Kubernetes install.
 
 ## Before you start
 
 - PostgreSQL 17 (the version the integration tests use).
-- Go 1.27.4.
+- Go 1.27.5.
 - The repository checked out.
 
 ## 1. Create the database and migrate it
@@ -20,7 +20,7 @@ Migrations run as a database owner, not as the gateway's roles. Read the owner U
 
 ```bash
 export ROBOTELOS_DATABASE_URL='postgres://owner@localhost:5432/robotelos?sslmode=disable'
-go run ./runtime/cmd/migrate up
+go run ./cmd/robotelos-migrate up
 ```
 
 The migrations create two roles: `robotelos_app`, which is bound by row level security, and `robotelos_worker`, which claims queued turns across accounts. Roles are cluster-wide, so the migration creates them only if they are missing and never with a password. Give each role a login, or let a login role `SET ROLE` to it. See [Database migrations](/docs/deploy/database-migrations/).
@@ -48,7 +48,7 @@ The full list of variables and their defaults is in the [gateway configuration r
 ## 4. Start it
 
 ```bash
-ROBOTELOS_DATAPLANE_ROLES=gateway go run ./runtime/dataplane/cmd/dataplane
+ROBOTELOS_DATAPLANE_ROLES=gateway go run ./cmd/robotelos-data-plane
 ```
 
 The gateway is a role of the data plane server: one binary, `dataplane`, runs the roles in `ROBOTELOS_DATAPLANE_ROLES` (`gateway`, `engine`). It serves the conversation protocol with the `gateway` role. The gateway checks at startup that the application role cannot bypass row level security and that the schema is at least the version it needs. If it cannot start, it logs every configuration problem at once and exits with code 2.
@@ -72,12 +72,17 @@ A turn that is not finished within `ROBOTELOS_GATEWAY_TURN_LEASE` (default 30 se
 
 ## Container and Kubernetes
 
+The gateway is a role of the data plane server. Install it with the `robotelos-data` Helm chart, which runs the released `robotelos-data-plane` image:
+
 ```bash
-docker build -f deploy/gateway/Dockerfile -t robotelos-gateway:dev .
-kubectl apply -f deploy/gateway/k8s/gateway.yaml
+helm install robotelos-data deploy/helm/robotelos-data \
+  --set gateway.enabled=true \
+  --set gateway.externalConfig=true \
+  --set 'gateway.envFrom[0].secretRef.name=gateway-settings' \
+  --set controlPlane.address=control.example:443
 ```
 
-The Kubernetes example is a starting point. Replace the placeholder secrets before you use it anywhere else.
+Here `gateway-settings` is a Secret you create with the variables of this guide, and `controlPlane.address` is the fleet endpoint of your control plane (the chart sets up a fleet agent, which needs it). With `gateway.externalConfig=true` the gateway reads its settings from `gateway.envFrom` and from `volumes` and `volumeMounts` for files such as the token file. The [Helm chart README](https://github.com/robotelos/robotelos/blob/main/deploy/helm/README.md) lists every value. Supply your own secrets; the chart holds none for an external configuration.
 
 ## Next steps
 

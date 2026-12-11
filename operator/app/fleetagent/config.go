@@ -10,6 +10,7 @@ import (
 	neturl "net/url"
 	"strings"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 )
@@ -31,10 +32,14 @@ type config struct {
 	// dataDatabaseURL, read from a file, is a data database that receives the releases instead of a
 	// directory (ADR 0013). Its login must be able to act as robotelos_release_writer.
 	dataDatabaseURL string
-	cacheDir        string // where the last accepted snapshot is kept
-	namespace       string // the namespace AgentRuntimePools are projected into
-	skipPools       bool   // do not project pools (a fleet without Kubernetes)
-	diagAddr        string // the loopback address of the Go profiler (pprof); empty switches it off
+	// revokerDatabaseURL, read from ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE, is the fleet's data database as a login
+	// that is a member of robotelos_secret_revoker and nothing more (plan-secrets-3b.md, D5 and D8). It is independent of
+	// the release writer's. Empty: the agent writes no revocation and reports every one UNRESOLVED.
+	revokerDatabaseURL string
+	cacheDir           string // where the last accepted snapshot is kept
+	namespace          string // the namespace AgentRuntimePools are projected into
+	skipPools          bool   // do not project pools (a fleet without Kubernetes)
+	diagAddr           string // the loopback address of the Go profiler (pprof); empty switches it off
 }
 
 func loadConfig(getenv func(string) string, readFile func(string) ([]byte, error)) (config, error) {
@@ -96,6 +101,24 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 		}
 		if !strings.HasPrefix(cfg.dataDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.dataDatabaseURL, "postgresql://") {
 			return config{}, errors.New("ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE must hold a postgres:// URL")
+		}
+		bounded, err := pgdsn.DSNFromEnv(getenv, cfg.dataDatabaseURL)
+		if err != nil {
+			return config{}, err
+		}
+		cfg.dataDatabaseURL = bounded
+	}
+	if revokerFile := value("ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE"); revokerFile != "" {
+		raw, err := readFile(revokerFile)
+		if err != nil {
+			return config{}, fmt.Errorf("read ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE: %w", err)
+		}
+		cfg.revokerDatabaseURL = string(bytes.TrimSpace(raw))
+		if cfg.revokerDatabaseURL == "" {
+			return config{}, errors.New("ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE is empty")
+		}
+		if !strings.HasPrefix(cfg.revokerDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.revokerDatabaseURL, "postgresql://") {
+			return config{}, errors.New("ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE must hold a postgres:// URL")
 		}
 	}
 	raw, err := readFile(file)

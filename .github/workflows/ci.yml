@@ -174,7 +174,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Check formatting
         run: test -z "$(gofmt -s -l .)" || { gofmt -s -l .; exit 1; }
       - name: Vet
@@ -226,7 +226,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       # Every main package for every system and architecture of .goreleaser.yaml (read from it), built and discarded.
       # Always runs, so that a pull request that the release-build gate skips still proves the cross-build.
       - name: Cross-build the release binaries
@@ -253,7 +253,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       # The GitHub-hosted runner has Docker, which Testcontainers uses for the integration tests the gate counts.
       - name: Unit and integration tests of one shard, with coverage
         run: make coverage-tests COVERAGE_SHARDS=5 COVERAGE_SHARD=${{ matrix.shard }} COVERAGE_DIR=covdata
@@ -278,8 +278,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+          go-version: "1.27.5"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: covdata-*
       - name: Check that the shards cover every package once
@@ -307,7 +307,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
         run: go test -p=4 -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap
@@ -325,13 +325,39 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Install native libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libopus-dev libopusfile-dev libsoxr-dev
       - name: Vet
-        run: go vet -tags=voice_native ./voice/...
+        run: go vet -tags=voice_native ./voice/... ./cmd/voice-gateway ./internal/version
       - name: Test with race detector
-        run: go test -tags=voice_native -race -count=1 ./voice/...
+        run: go test -tags=voice_native -race -count=1 ./voice/... ./cmd/voice-gateway
+      # A -run that matches nothing exits 0, so the step also checks that the test ran and passed.
+      - name: Version stamp of the voice gateway binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -tags=voice_native -count=1 -v -run TestVoiceGatewayStamp ./internal/version | tee out.txt
+          grep -q '^--- PASS: TestVoiceGatewayStamp' out.txt
+      # The image passes the build arguments to the -X stamps (voice/Dockerfile). The Go version of
+      # the image toolchain differs from setup-go, so only the stamped part is compared.
+      - name: Version stamp of the voice gateway image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f voice/Dockerfile \
+            --build-arg VERSION=9.9.9-test \
+            --build-arg COMMIT=0123456789abcdef0123456789abcdef01234567 \
+            --build-arg TREE_STATE=dirty \
+            --build-arg DATE=2026-01-02T03:04:05Z \
+            -t voice-gateway-stamp .
+          got="$(docker run --rm voice-gateway-stamp --version)"
+          echo "$got"
+          want='voice-gateway 9.9.9-test (commit 0123456, dirty, built 2026-01-02T03:04:05Z, go'
+          if [[ "$got" != "$want"* ]]; then
+            echo "::error::--version output does not start with: $want"
+            exit 1
+          fi
 
   # The voice chain: a real LiveKit server in a container, the mock Robotelos server, fake speech
   # services, the gateway and the caller, and the end to end runner over text and over voice
@@ -349,7 +375,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Worker and room tests against a LiveKit server
         run: go -C voice test -tags=integration -count=1 ./agent
       - name: Chain over text and over voice
@@ -367,7 +393,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
       - name: Scan
@@ -385,7 +411,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       # Build from source so the linter understands the module Go version.
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -419,7 +445,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.gate.outputs.build == 'true'
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         if: steps.gate.outputs.build == 'true'
         with:
@@ -451,6 +477,66 @@ jobs:
         if: steps.gate.outputs.build == 'true'
         run: make release-snapshot
 
+  # Plan R4.6: both Helm charts make the round trip through a real registry (a container of the job, no credentials,
+  # nothing goes to GHCR): package, push, pull with --version, compare version, appVersion and image tags. Then the
+  # check is run on purpose with a wrong appVersion and must fail (the negative case of issue #307), and
+  # scripts/chart-registry-check.sh itself checks that a chart that was never pushed cannot be pulled.
+  chart-registry:
+    name: chart registry round trip
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      REGISTRY: localhost:5000
+    services:
+      registry:
+        image: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 # registry:2
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version comes from the tags (scripts/buildversion); a shallow clone has none.
+          fetch-depth: 0
+      # Helm (major 4) and Go (scripts/release-env.sh runs scripts/buildversion) at the versions of mise.toml.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: helm go
+      - name: Wait for the registry
+        run: |
+          for _ in $(seq 1 30); do
+            curl -fsS "http://${REGISTRY}/v2/" >/dev/null && exit 0
+            sleep 1
+          done
+          echo "the registry did not answer" >&2
+          exit 1
+      - name: Compute the version
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          # A tagged head or a dirty tree has no build part; the check needs one.
+          if [[ "${VERSION}" != *+* ]]; then
+            VERSION="0.0.0-ci.0+${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          helm version
+      - name: Round trip of both charts
+        run: bash scripts/chart-registry-check.sh
+      # A chart whose appVersion differs from the version must fail the check. Another version, so that the tags of
+      # the first run do not hide a failure.
+      - name: Negative case, a wrong appVersion must fail
+        run: |
+          out="$(VERSION="${VERSION%%+*}.neg+${VERSION##*+}" APP_VERSION="0.0.0-wrong+0000000" bash scripts/chart-registry-check.sh 2>&1)" && {
+            echo "${out}"
+            echo "the check passed with a wrong appVersion" >&2
+            exit 1
+          }
+          echo "${out}"
+          grep -q "robotelos-control: chart appVersion" <<<"${out}"
+
   dependency-review:
     name: dependency review
     if: ${{ github.event_name == 'pull_request' }}
@@ -478,7 +564,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, dependency-review, osv-pr]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

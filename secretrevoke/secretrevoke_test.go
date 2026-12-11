@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -92,6 +94,35 @@ func TestStoreKeyLengthBoundary(t *testing.T) {
 	}
 	if _, err := StoreKey(Scheme + atLimit + "a"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("256 bytes: want ErrInvalid, got %v", err)
+	}
+}
+
+// When the role cannot be read, CheckRole refuses with its fixed message. The connect error of the pool names the login
+// (user=...), so the check must not pass that error on: the message names neither the login nor its password.
+func TestCheckRoleRefusesAnUnreadableRoleWithoutNamingTheLogin(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil { // the port now refuses connections
+		t.Fatal(err)
+	}
+	const login, password = "t_revoker_unreadable", "not-a-real-password-7f3a"
+	pool, err := pgxpool.New(t.Context(), "postgres://"+login+":"+password+"@"+addr+"/db?sslmode=disable&connect_timeout=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close) // left open: a closed pool fails without naming the login, and the assertion would prove nothing
+	if perr := pool.Ping(t.Context()); perr == nil || !strings.Contains(perr.Error(), login) {
+		t.Fatalf("precondition: the pool's own connect error should name the login, got %v", perr)
+	}
+	err = CheckRole(t.Context(), pool)
+	if err == nil || !strings.Contains(err.Error(), "cannot read the role of the login") {
+		t.Fatalf("err = %v, want the fixed message that the role cannot be read", err)
+	}
+	if strings.Contains(err.Error(), login) || strings.Contains(err.Error(), password) {
+		t.Fatalf("the error names the login or its password: %v", err)
 	}
 }
 

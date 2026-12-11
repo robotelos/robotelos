@@ -428,3 +428,35 @@ func TestStoppingASessionThatDoesNotEndReturnsAfterTheStopTimeout(t *testing.T) 
 		t.Errorf("Stop took %v, want about the stop timeout of 300 ms", took)
 	}
 }
+
+// Close stops every session at once and waits for all of them within one stop timeout, not one after another: a session that ends a call
+// still sends the heard markers of what it cut (issue #381), and a shutdown must not add up those waits.
+func TestClosingTheGatewayWaitsOneStopTimeoutForAllSessions(t *testing.T) {
+	env := protocoltest.Start(t)
+	person := protocoltest.NewPrincipal("par_alice", "acct_1")
+	fake := inferencetest.New(t, "secret")
+	inf := inference.Client{BaseURL: fake.URL, Key: "devkey", Secret: "secret"}
+	g := gateway.New(gateway.Config{
+		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: stuckSTT{}, TTS: inf, StopTimeout: 300 * time.Millisecond,
+		NewTransport: func(string) voice.Transport { return &call{done: make(chan struct{})} },
+		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
+			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
+			return c, nopCloser{}, err
+		},
+	})
+	for range 3 {
+		conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.Start(t.Context(), gateway.StartRequest{ConversationID: conv.ID(), RobotelosToken: "tok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // the sessions are running
+	began := time.Now()
+	g.Close()
+	if took := time.Since(began); took < 250*time.Millisecond || took > 600*time.Millisecond {
+		t.Errorf("Close took %v, want about one stop timeout of 300 ms for the three sessions", took)
+	}
+}
