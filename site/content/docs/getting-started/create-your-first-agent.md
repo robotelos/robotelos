@@ -40,8 +40,8 @@ An agent points at a **model** and a **prompt**. If your account has none yet, c
 
 Tools (MCP servers) and skills are optional. Add them when the agent needs to act on something.
 
-{{% alert title="Where this is going" color="info" %}}
-The direction is that everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it. Today `apply` covers agents, versions, rollouts, evaluations, environments, models, prompts and skills. MCP servers are still created in the console, by Claude through MCP, or with their own commands. The plan is to move them to `apply -f` and to remove the separate create and update commands, with no aliases. Names will then replace ids in references.
+{{% alert title="Everything is a file" color="info" %}}
+Everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it: agents, versions, rollouts, evaluations, environments, models, prompts, skills and MCP servers. The separate create and update commands for these were removed, with no aliases (`mcp-server update` and `mcp-server binding …` stay). A file names things by name: an agent file names its model, prompt, personality, skills and sub-agents, and `apply` resolves each name to its current version and prints it. Delete a prompt, model, skill or MCP server with `robotelos delete KIND NAME`.
 {{% /alert %}}
 
 ## Way 1: the web console
@@ -140,12 +140,12 @@ Applying the same file twice changes nothing, so you can run it from CI.
    metadata:
      name: support
    spec:
-     model: <model id>
-     prompt: <prompt version id>
+     model: main
+     prompt: support-prompt
      maxSteps: 20
    ```
 
-   Read it line by line. `apiVersion` and `kind` say what sort of resource this is. `metadata.name` is the agent's name. Under `spec`, `model` and `prompt` point at exactly one model and one prompt version, so the agent never changes under you. `maxSteps` caps how many steps one turn may take. Unknown keys are refused, so a typo is an error and not a silent no-op.
+   Read it line by line. `apiVersion` and `kind` say what sort of resource this is. `metadata.name` is the agent's name. Under `spec`, `model` and `prompt` are names; `apply` resolves each to the id of the current version and stores that id, so the agent never changes under you. A version id works too, to pin an exact version. `maxSteps` caps how many steps one turn may take. Unknown keys are refused, so a typo is an error and not a silent no-op.
 5. **Apply it:** `robotelos apply -f support.yaml`. Then `robotelos get agents` and `robotelos get draft support` show what was stored.
 6. **Publish, roll out and try.** Publishing is another file, of kind `AgentRelease`. Rolling it out to `dev` is a file of kind `AgentRollout`. Both are in [Ship an agent](/docs/operate/ship-an-agent/). To talk to the result, use `robotelos-chat` as in the [Quickstart](/docs/getting-started/quickstart/).
 

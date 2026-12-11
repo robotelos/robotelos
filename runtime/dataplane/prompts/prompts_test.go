@@ -72,9 +72,23 @@ func TestThePlannerPromptExemptsReferenceFieldsFromTheDayRule(t *testing.T) {
 // A cancel that names no booking, or several, is told in the narrator's words, with the facts of the bookings and never an id.
 func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{"BOOKING_UNKNOWN", "BOOKING_AMBIGUOUS", `"bookings"`} {
+	for _, words := range []string{"BOOKING_UNKNOWN", "BOOKING_AMBIGUOUS", `"bookings"`, "BOOKING_CHANGED", `"booking" is true`} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not explain %s", words)
+		}
+	}
+}
+
+// A question that keeps values the person gave lists them under kept (issue 41): the narrator is told not to ask for them again, and
+// to say a kept day in the person's words and never in the form the contract keeps it.
+func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
+	p := Narrator()
+	if p.Version != "20" {
+		t.Errorf("narrator version %s, want 20", p.Version)
+	}
+	for _, words := range []string{`"kept"`, "do not ask for it again", "never as 2026-12-04"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
 }

@@ -56,6 +56,7 @@ func TestLoadTargetsRefuses(t *testing.T) {
 		"disposable dev":            "{environment: dev, disposable: true}",
 		"disposable stg":            "{environment: STG, disposable: true}",
 		"an unsafe environment":     "{environment: ../x}",
+		"a device environment":      "{environment: com1}",
 		"a wrong type":              "{disposable: " + secret + "}",
 	} {
 		if _, err := LoadTargets([]byte("targets:\n  k: " + entry + "\n")); err == nil {
@@ -90,6 +91,44 @@ func TestEnvironmentNamesAreOnePathSegment(t *testing.T) {
 	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "a:b", "a b", "trailing.", "con", "NUL.x", strings.Repeat("a", 65)} {
 		if ValidEnvironmentName(bad) {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// Every name Windows reserves for a device is refused, in any case and with any extension:
+// CON, PRN, AUX, NUL, COM0 to COM9 and LPT0 to LPT9. "comd" and "lptd" are names like any other.
+func TestEnvironmentNamesAreNoDeviceNames(t *testing.T) {
+	devices := []string{"con", "prn", "aux", "nul"}
+	for d := '0'; d <= '9'; d++ {
+		devices = append(devices, "com"+string(d), "lpt"+string(d))
+	}
+	for _, device := range devices {
+		mixed := strings.ToUpper(device[:1]) + device[1:2] + strings.ToUpper(device[2:])
+		for _, name := range []string{device, strings.ToUpper(device), mixed} {
+			for _, ext := range []string{"", ".json", ".txt"} {
+				if ValidEnvironmentName(name + ext) {
+					t.Errorf("%q accepted", name+ext)
+				}
+			}
+		}
+	}
+	for _, ok := range []string{"community", "lptx", "com10", "console", "lpt", "lpt1x", "comd", "lptd"} {
+		if !ValidEnvironmentName(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+}
+
+// A suite or case named for a device is not one path segment. The test makes no file of that
+// name: on Windows it would open the device.
+func TestABaselinePathRefusesADeviceName(t *testing.T) {
+	for name, id := range map[string]BaselineID{
+		"suite lpt1":     {Environment: "local", Suite: "lpt1", Case: "case-1"},
+		"case com1.json": {Environment: "local", Suite: "fanout", Case: "com1.json"},
+	} {
+		path, err := baselinePath(t.TempDir(), id)
+		if err == nil || err.Error() != "the environment, suite and case must each be one path segment" {
+			t.Errorf("%s: %q, %v", name, path, err)
 		}
 	}
 }

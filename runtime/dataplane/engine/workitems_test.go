@@ -71,3 +71,28 @@ func TestAPausedRunWhoseGoalIsAchievedIsNoWork(t *testing.T) {
 		}
 	}
 }
+
+// A change of the plan the person asks for is about work that goes on, or that stopped revisable (robotelos/robotelos#293); a change of
+// values and every other paused run are not.
+func TestOnlyARevisablePausedRunCanHaveItsPlanChanged(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		item            WorkItem
+		amend, valueSet bool
+	}{
+		{"active with a plan", WorkItem{Status: "ACTIVE", Planned: true}, true, true},
+		{"active without a plan", WorkItem{Status: "ACTIVE"}, false, false},
+		{"paused revisable with a plan", WorkItem{Status: "PAUSED", Planned: true, Revisable: true}, true, false},
+		{"paused for an operator", WorkItem{Status: "PAUSED", Planned: true}, false, false},
+		{"paused revisable without a plan", WorkItem{Status: "PAUSED", Revisable: true}, false, false},
+		{"suspended", WorkItem{Status: "SUSPENDED", Planned: true}, false, false},
+		{"finishing", WorkItem{Status: "FINISHING", Planned: true}, false, false},
+	} {
+		if got := c.item.Amendable(); got != c.amend {
+			t.Errorf("%s: Amendable = %v, want %v", c.name, got, c.amend)
+		}
+		if got := replannable(c.item); got != c.valueSet {
+			t.Errorf("%s: replannable = %v, want %v", c.name, got, c.valueSet)
+		}
+	}
+}

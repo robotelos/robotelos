@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +63,21 @@ func TestAReportOfAHangingModelEndsAtItsLimit(t *testing.T) {
 	_, err = r.Invoke(ctx, call(narrator.KindWorkResumed))
 	if err == nil || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Errorf("invoke returned %v, want the posting to have been tried", err)
+	}
+}
+
+// When no model writes the question for a step about a booking, the fixed sentence states the booking's facts; without them nothing is asked.
+func TestTheFixedQuestionForABookingStatesItsFacts(t *testing.T) {
+	booking := narrator.Fact{ID: "f2", Kind: narrator.KindApprovalRequested, Data: map[string]any{
+		"what": "Cancels a table.", "booking": true,
+		"details": map[string]any{"date": "2030-06-15", "party_size": float64(2), "time": "19:00"},
+	}}
+	text, ok := fixedSentence([]narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage}, booking})
+	if !ok || !strings.Contains(text, "19:00") || !strings.Contains(text, "2030-06-15") {
+		t.Errorf("the fixed question is %q, %v; want the booking's facts", text, ok)
+	}
+	booking.Data["details"] = map[string]any{}
+	if text, ok := fixedSentence([]narrator.Fact{booking}); ok {
+		t.Errorf("a booking without facts is asked about: %q", text)
 	}
 }

@@ -60,7 +60,8 @@ type(scope): subject (#issue)
   title under 90 characters.
 - **(#issue)**: the issue number, last. Only a `docs` pull request may omit it, or carry the
   `no-issue` label; the label exempts nothing else, and a docs pull request without a number needs
-  no `Closes` or `Refs` line.
+  no `Closes` or `Refs` line. Dependabot pull requests (author `dependabot[bot]`, branch
+  `dependabot/...`) are exempt from the whole check.
 - The branch prefix equals the title type, and the `Closes` or `Refs` number equals the title
   number.
 

@@ -438,7 +438,8 @@ func TestASessionEndingDuringCatchUpIsNoError(t *testing.T) {
 	})
 }
 
-func TestWithoutBargeInTheConversationIsNotCaughtUp(t *testing.T) {
+// Issue #381: without barge-in the choices are read too, so that a question is known, but CatchUp never waits.
+func TestWithoutBargeInTheConversationIsCaughtUpWithoutWaiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cc := &choiceConversation{}
 		r := newBargeRig(t, false, func(r *bargeRig) {
@@ -447,8 +448,8 @@ func TestWithoutBargeInTheConversationIsNotCaughtUp(t *testing.T) {
 		})
 		r.deliver(said("e1", ""), replyMessage("reply", "e1"))
 		r.speak("reply", tagged(1, testFrame))
-		if w := cc.waited(); len(w) != 0 {
-			t.Errorf("CatchUp was called: %v", w)
+		if w := cc.waited(); !slices.Equal(w, []time.Duration{0, 0}) {
+			t.Errorf("CatchUp waited %v, want once per message without a wait", w)
 		}
 	})
 }

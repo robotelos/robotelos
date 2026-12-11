@@ -6,10 +6,14 @@ package mcpconn
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
@@ -50,7 +54,36 @@ func runner(connections Connections, policy mcpclient.Policy) *Runner {
 }
 
 func echo(ctx context.Context, r *Runner, k Key) (mcpclient.CallResult, error) {
-	return r.CallTool(ctx, k, "echo", map[string]any{"message": "hello"})
+	return r.CallTool(ctx, k, "echo", map[string]any{"message": "hello"}, "")
+}
+
+func TestTheIdempotencyKeyIsPassedToTheServer(t *testing.T) {
+	var mu sync.Mutex
+	var seen []map[string]any
+	server := mcpmock.NewServer()
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
+				mu.Lock()
+				seen = append(seen, params.GetMeta())
+				mu.Unlock()
+			}
+			return next(ctx, method, req)
+		}
+	})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(ts.Close)
+	r := runner(Static{key: {URL: ts.URL, Transport: mcpclient.TransportStreamableHTTP}}, loopback(t))
+	for _, k := range []string{"wire-key-1", ""} {
+		if _, err := r.CallTool(context.Background(), key, "echo", map[string]any{"message": "hi"}, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[0][mcpclient.IdempotencyKeyMeta] != "wire-key-1" || len(seen[1]) != 0 {
+		t.Fatalf("_meta = %v, want the key on the first call and none on the second", seen)
+	}
 }
 
 func TestRunnerCallsTheToolAndReturnsItsText(t *testing.T) {
@@ -122,7 +155,7 @@ func TestATransportFailureIsReturned(t *testing.T) {
 
 func TestAToolErrorIsAResult(t *testing.T) {
 	w := newWorld(t)
-	got, err := runner(w.connections, loopback(t)).CallTool(context.Background(), key, "fail", nil)
+	got, err := runner(w.connections, loopback(t)).CallTool(context.Background(), key, "fail", nil, "")
 	if err != nil || !got.IsError || !strings.Contains(got.Text, "on purpose") {
 		t.Fatalf("fail = %+v, %v", got, err)
 	}

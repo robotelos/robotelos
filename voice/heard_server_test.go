@@ -42,7 +42,7 @@ func TestTheServerTakesTheMarkerBeforeTheTurn(t *testing.T) {
 	env := protocoltest.Start(t)
 	late := &lateMarks{delay: 300 * time.Millisecond}
 	t.Cleanup(late.wg.Wait)
-	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, func(c transport.Conn) transport.Conn {
+	conv, err := dialAs(t, env, aliceCall, func(c transport.Conn) transport.Conn {
 		late.Conn = c
 		return late
 	}).Start(env.Context(), "mock", "Call")
@@ -108,6 +108,100 @@ func TestTheServerTakesTheMarkerBeforeTheTurn(t *testing.T) {
 			t.Errorf("the reply as the person's text client shows it: %+v", m)
 		}
 	}
+}
+
+// shortSpeech makes 1.2 s of audio for every message: shorter than the rate's estimate of the question, so played_ms stays below total_ms.
+type shortSpeech struct{ *serverCall }
+
+func (c shortSpeech) Synthesize(_ context.Context, text string, _ TTSOptions, emit func([]int16) error) error {
+	c.mu.Lock()
+	c.spoken = append(c.spoken, text)
+	c.mu.Unlock()
+	return emit(make([]int16, 1200*TTSRate/1000))
+}
+
+// A4b against the real in-process server: an answer spoken while a choice question still plays goes out after the question's marker,
+// which the server takes with interrupted false and played_ms below total_ms. Since issue #381 (A4c) also without barge-in.
+func TestTheServerTakesTheMarkerOfAFullyPlayedQuestionBeforeTheAnswer(t *testing.T) {
+	for _, bargeIn := range []bool{true, false} {
+		t.Run(map[bool]string{true: "barge-in on", false: "barge-in off"}[bargeIn], func(t *testing.T) {
+			serverMarksAFullyPlayedQuestion(t, bargeIn)
+		})
+	}
+}
+
+func serverMarksAFullyPlayedQuestion(t *testing.T, bargeIn bool) {
+	t.Helper()
+	env := protocoltest.Start(t)
+	late := &lateMarks{delay: 300 * time.Millisecond}
+	t.Cleanup(late.wg.Wait)
+	conv, err := dialAs(t, env, aliceCall, func(c transport.Conn) transport.Conn {
+		late.Conn = c
+		return late
+	}).Start(env.Context(), "mock", "Call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := env.Connect(aliceCall).Open(env.Context(), conv.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stt := &scriptSTT{ch: make(chan Transcript)}
+	call := &serverCall{done: make(chan struct{})}
+	s := &Session{
+		Conversation: conv, STT: stt, TTS: shortSpeech{call}, Transport: call, BargeIn: bargeIn, Quiet: 50 * time.Millisecond,
+		Log: slog.New(slog.DiscardHandler),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- s.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-ended; err != nil {
+			t.Errorf("the session ended with %v", err)
+		}
+	})
+	v := &served{t: t, env: env, s: s, call: call, voice: conv, text: text}
+
+	v.typed("pick tea,coffee")
+	v.spoke(question)
+	await(t, "the choice at the call", func() bool { return len(conv.OpenChoices()) > 0 })
+	stt.ch <- Transcript{Text: "tea", Final: true}
+	s.mu.Lock()
+	po := s.po
+	s.mu.Unlock()
+	if po == nil {
+		t.Fatal("the session has no playout")
+	}
+	if po.heard() >= time.Second {
+		t.Fatalf("setup: the question was nearly played (%v) when the answer was spoken", po.heard())
+	}
+
+	await(t, "the marker and the answer in the journal", func() bool {
+		nctx, ncancel := context.WithTimeout(env.Context(), 50*time.Millisecond)
+		defer ncancel()
+		_, _ = text.Subscription().Next(nctx)
+		var order []string
+		for _, e := range text.Subscription().View().Timeline {
+			switch {
+			case e.Type == protocol.TypeHeard:
+				order = append(order, "heard")
+				var h protocol.HeardContent
+				if err := json.Unmarshal(e.Content, &h); err != nil {
+					t.Fatal(err)
+				}
+				if h.Interrupted || h.PlayedMs <= 0 || h.PlayedMs >= h.TotalMs || h.TotalMs != estimateTotal(question) || h.HeardText != question {
+					t.Fatalf("marker %+v, want the question heard in full, played below total", h)
+				}
+			case e.Type == protocol.TypeMessage && messageText(e) == "tea":
+				order = append(order, "answer")
+			}
+		}
+		if len(order) == 2 && !slices.Equal(order, []string{"heard", "answer"}) {
+			t.Fatalf("journal order %q, want the marker before the answer", order)
+		}
+		return len(order) == 2
+	})
 }
 
 func messageText(e protocol.Event) string {

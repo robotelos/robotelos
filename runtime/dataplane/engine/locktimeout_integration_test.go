@@ -136,7 +136,7 @@ func TestKeepPartialWaitingForTheQuestionRowTimesOutWithinTheBound(t *testing.T)
 	adm := withBound(t, r, bound)
 	holdTx(t, r.admin, `SELECT 1 FROM robotelos_engine_waits WHERE wait_id = 'w1' FOR UPDATE`)
 	within(t, bound, func() error {
-		_, err := KeepPartial(r.ctx, adm, PartialAnswerRequest{
+		_, _, err := KeepPartial(r.ctx, adm, PartialAnswerRequest{
 			AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_p", ObligationID: "w1", By: "person",
 		})
 		return err
