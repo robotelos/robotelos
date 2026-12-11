@@ -61,7 +61,9 @@ func BenchmarkFirstAudioWithoutBargeIn(b *testing.B) {
 	go func() { ended <- s.Run(ctx) }()
 	defer func() {
 		cancel()
-		<-ended
+		if err := <-ended; err != nil {
+			b.Error(err)
+		}
 	}()
 	var total time.Duration
 	n := 0

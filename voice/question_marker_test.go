@@ -36,8 +36,9 @@ func (j *markJournal) order() []string {
 	return out
 }
 
-func wantFullMarker(t *testing.T, e journalEntry, id, text string) {
+func wantFullMarker(t *testing.T, e journalEntry, text string) {
 	t.Helper()
+	const id = "ev-q"
 	h := e.heard
 	if e.eventID != id || h.Interrupted || h.HeardText != text || h.TotalMs != estimateTotal(text) || h.PlayedMs <= 0 ||
 		h.PlayedMs > h.TotalMs || h.Method != protocol.HeardMethodEstimate {
@@ -59,7 +60,7 @@ func TestAFullyPlayedQuestionGetsOneMarkerBeforeTheAnswer(t *testing.T) {
 			t.Fatalf("journal %q, want %q", got, want)
 		}
 		m := j.marks()[0]
-		wantFullMarker(t, m, "ev-q", teaOrCoffee)
+		wantFullMarker(t, m, teaOrCoffee)
 		if m.heard.PlayedMs < 500 {
 			t.Errorf("played %d ms, want what the call played", m.heard.PlayedMs)
 		}
@@ -69,24 +70,24 @@ func TestAFullyPlayedQuestionGetsOneMarkerBeforeTheAnswer(t *testing.T) {
 	})
 }
 
-// Issue acceptance 5: without barge-in a question played in full is not marked either.
-func TestWithoutBargeInAFullyPlayedQuestionIsNotMarked(t *testing.T) {
+// Issue #381, acceptance 1: without barge-in a question played in full gets its marker too, before the answer, which does not wait.
+func TestWithoutBargeInAFullyPlayedQuestionGetsOneMarkerBeforeTheAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		stt := &scriptSTT{ch: make(chan Transcript)}
-		j := &markJournal{choiceConversation: &choiceConversation{}}
-		r := newBargeRig(t, false, func(r *bargeRig) {
-			j.chanConversation = r.conv
-			r.s.STT, r.s.Conversation = stt, j
-		})
+		r, j, stt := offMarkRig(t)
 		j.openQuestion("ev-q")
-		r.deliver(agentSaid("ev-q", teaOrCoffee))
-		r.speak(teaOrCoffee, tagged(1, 500*testMS))
+		r.deliver(agentSaid("ev-q", longQuestion))
+		r.speak(longQuestion, tagged(1, 500*testMS))
 		sleep(time.Second)
 		heard := time.Now()
 		stt.ch <- Transcript{Text: "tea", Final: true}
 		sleep(3 * time.Second)
-		if m := j.marks(); len(m) != 0 {
-			t.Errorf("markers %+v, want none", m)
+		if got, want := j.order(), []string{"mark ev-q", "tea"}; !slices.Equal(got, want) {
+			t.Fatalf("journal %q, want %q", got, want)
+		}
+		m := j.marks()[0]
+		wantFullMarker(t, m, longQuestion)
+		if m.heard.PlayedMs != 500 {
+			t.Errorf("played %d ms, want what the playout counted", m.heard.PlayedMs)
 		}
 		if s := j.sends(); len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet {
 			t.Errorf("turns %+v, want one, sent when the turn ended", s)
@@ -122,7 +123,7 @@ func TestAQuestionKnownAfterItWasPlayedGetsOneMarker(t *testing.T) {
 				if got, want := j.order(), []string{"mark ev-q", "tea"}; !slices.Equal(got, want) {
 					t.Fatalf("journal %q, want %q", got, want)
 				}
-				wantFullMarker(t, j.marks()[0], "ev-q", teaOrCoffee)
+				wantFullMarker(t, j.marks()[0], teaOrCoffee)
 			})
 		})
 	}
@@ -142,7 +143,7 @@ func TestAnAnswerWhileTheQuestionPlaysWaitsForItsMarker(t *testing.T) {
 			t.Fatalf("journal %q, want %q", got, want)
 		}
 		m, s := j.marks()[0], j.sends()[0]
-		wantFullMarker(t, m, "ev-q", teaOrCoffee)
+		wantFullMarker(t, m, teaOrCoffee)
 		if s.at.Before(m.at) || s.at.Sub(heard) < 1500*time.Millisecond {
 			t.Errorf("the answer went out %v after it was heard, the marker at %v", s.at.Sub(heard), m.at.Sub(heard))
 		}

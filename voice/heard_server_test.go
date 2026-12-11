@@ -121,8 +121,17 @@ func (c shortSpeech) Synthesize(_ context.Context, text string, _ TTSOptions, em
 }
 
 // A4b against the real in-process server: an answer spoken while a choice question still plays goes out after the question's marker,
-// which the server takes with interrupted false and played_ms below total_ms.
+// which the server takes with interrupted false and played_ms below total_ms. Since issue #381 (A4c) also without barge-in.
 func TestTheServerTakesTheMarkerOfAFullyPlayedQuestionBeforeTheAnswer(t *testing.T) {
+	for _, bargeIn := range []bool{true, false} {
+		t.Run(map[bool]string{true: "barge-in on", false: "barge-in off"}[bargeIn], func(t *testing.T) {
+			serverMarksAFullyPlayedQuestion(t, bargeIn)
+		})
+	}
+}
+
+func serverMarksAFullyPlayedQuestion(t *testing.T, bargeIn bool) {
+	t.Helper()
 	env := protocoltest.Start(t)
 	late := &lateMarks{delay: 300 * time.Millisecond}
 	t.Cleanup(late.wg.Wait)
@@ -140,7 +149,7 @@ func TestTheServerTakesTheMarkerOfAFullyPlayedQuestionBeforeTheAnswer(t *testing
 	stt := &scriptSTT{ch: make(chan Transcript)}
 	call := &serverCall{done: make(chan struct{})}
 	s := &Session{
-		Conversation: conv, STT: stt, TTS: shortSpeech{call}, Transport: call, BargeIn: true, Quiet: 50 * time.Millisecond,
+		Conversation: conv, STT: stt, TTS: shortSpeech{call}, Transport: call, BargeIn: bargeIn, Quiet: 50 * time.Millisecond,
 		Log: slog.New(slog.DiscardHandler),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -161,6 +170,9 @@ func TestTheServerTakesTheMarkerOfAFullyPlayedQuestionBeforeTheAnswer(t *testing
 	s.mu.Lock()
 	po := s.po
 	s.mu.Unlock()
+	if po == nil {
+		t.Fatal("the session has no playout")
+	}
 	if po.heard() >= time.Second {
 		t.Fatalf("setup: the question was nearly played (%v) when the answer was spoken", po.heard())
 	}

@@ -34,8 +34,8 @@ const (
 type ending int
 
 const (
-	endedQuietly ending = iota // the session ends: no marker
-	endedCut                   // interrupted, dropped, or its synthesis or playback failed: a marker of what was played
+	endedQuietly ending = iota // the session ended before the message reached the playout: no marker
+	endedCut                   // interrupted, dropped, its synthesis or playback failed, or the call ended or nobody listened: a marker of what was played
 	endedInFull                // synthesized and played out: a marker only if it is a choice question (ADR 0038 M6)
 )
 
@@ -56,10 +56,10 @@ type playedInFull struct {
 	played time.Duration
 }
 
-// heardMarks sends the heard markers of a session with barge-in, one at a time, and lets the person's turn wait for them (ADR 0038
-// M12). A message gets a marker when it is cut off (interrupted, dropped, or not spoken to its end), and when it is a choice question
-// played in full; every event ID gets one marker at most. A message counts from the moment it is stamped (stampEpoch) until it is
-// settled: played out, cut off, or dropped as the session ends. After an interrupt every message stamped before it is settled soon,
+// heardMarks sends the heard markers of a session, with or without barge-in, one at a time, and lets the person's turn wait for them
+// (ADR 0038 M12). A message gets a marker when it is cut off (interrupted, dropped, not spoken to its end, or cut by the end of the
+// call), and when it is a choice question played in full; every event ID gets one marker at most. A message counts from the moment it
+// is stamped (stampEpoch) until it is settled: played out, cut off, or dropped as the session ends. After an interrupt every message stamped before it is settled soon,
 // so a turn waits for those and for their markers. A message also counts as speaking, by its event ID, from the moment it is read
 // until it is settled, so that an answer can wait for the marker of its question.
 //
@@ -85,7 +85,7 @@ func newHeardMarks(conv Conversation, log *slog.Logger) *heardMarks {
 	}
 }
 
-// reading counts the message id as speaking from the moment it is read, before the choices are read for it. Without barge-in h is nil.
+// reading counts the message id as speaking from the moment it is read, before the choices are read for it. h is nil before Run.
 func (h *heardMarks) reading(id string) {
 	if h == nil || id == "" {
 		return
@@ -206,7 +206,8 @@ func (h *heardMarks) changedLocked() {
 	h.changed = make(chan struct{})
 }
 
-// run sends the markers until ctx ends; markers not sent by then are dropped.
+// run sends the markers until ctx ends. The end of ctx does not cancel a marker on its way: that keeps its own limit of heardWait, which
+// ends within the limit flush is given. The markers still queued then are sent by flush.
 func (h *heardMarks) run(ctx context.Context) {
 	for {
 		select {
@@ -215,8 +216,21 @@ func (h *heardMarks) run(ctx context.Context) {
 		case <-h.wake:
 		}
 		for job, ok := h.head(); ok && ctx.Err() == nil; job, ok = h.head() {
-			h.sent(job.eventID, h.send(ctx, job))
+			h.sent(job.eventID, h.send(context.WithoutCancel(ctx), job))
 		}
+	}
+}
+
+// flush sends the markers still queued when the session has ended, among them those of the messages the end of the call cut, all
+// within ctx. A marker whose turn comes after ctx ended is not sent, and is logged.
+func (h *heardMarks) flush(ctx context.Context) {
+	for job, ok := h.head(); ok; job, ok = h.head() {
+		if err := ctx.Err(); err != nil {
+			h.log.Warn("voice: the heard marker could not be sent before the session ended", "event", job.eventID, "error", err)
+			h.sent(job.eventID, err)
+			continue
+		}
+		h.sent(job.eventID, h.send(ctx, job))
 	}
 }
 
@@ -313,7 +327,7 @@ func (h *heardMarks) unconfirmed(ids []string) (string, bool) {
 	return "", false
 }
 
-// forwardTurn sends the person's turn. With barge-in the turns go out one after another, in the order they ended. Each reads the open
+// forwardTurn sends the person's turn. The turns go out one after another, in the order they ended, with or without barge-in. Each reads the open
 // choices again, then waits for the markers of the messages cut before it (heardMarks.wait) and for those of the open choices'
 // questions that this session is speaking or marking (heardMarks.waitFor), both within one limit of heardWait. A turn while such a
 // question is still speaking, or its marker is not known to be sent, may answer a question the server cannot know was heard: it is

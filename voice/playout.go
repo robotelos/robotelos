@@ -44,6 +44,9 @@ type playoutResult struct {
 	err     error         // why, for playoutFailed
 	played  time.Duration // estimate of what was heard, padding included
 	total   time.Duration // all audio of the message, heard or not; same unit as played
+	// left is set when the last person left the call while the message was queued or played (see playout.left): played is what was
+	// played until that moment, and the message was not heard to its end.
+	left bool
 }
 
 // playoutTarget is the part of Transport the playout writes to. Play must not change the
@@ -56,6 +59,9 @@ type playoutTarget interface {
 type playout struct {
 	target playoutTarget
 	wake   chan struct{}
+	// waitForRoom makes append wait for room when more than playoutMaxBuffer would be waiting, instead of failing the message. Set it
+	// before the playout is used. A session without barge-in sets it: nothing can discard its speech, so a long message must not fail.
+	waitForRoom bool
 
 	// out serializes Play and Interrupt. It is taken before mu, never while mu is held, so
 	// that the callers which need only mu (append above all) do not wait for the transport.
@@ -73,6 +79,8 @@ type playout struct {
 	stopped  bool
 	busy     bool // idleCh is still to be closed
 	idleCh   chan struct{}
+	room     chan struct{} // closed and replaced when buffered audio is written or dropped, or the playout stops
+	away     bool          // nobody is in the call (see left)
 }
 
 // playoutMessage is the handle of one message. done is closed when its result is known.
@@ -88,10 +96,13 @@ type playoutMessage struct {
 	written  time.Duration
 	endAt    time.Time // when its last written frame has been played
 	res      playoutResult
+	// capped is set when the last person left while the message was queued or played; heardCap is what of it was played then.
+	capped   bool
+	heardCap time.Duration
 }
 
 func newPlayout(target playoutTarget) *playout {
-	return &playout{target: target, wake: make(chan struct{}, 1), idleCh: make(chan struct{})}
+	return &playout{target: target, wake: make(chan struct{}, 1), idleCh: make(chan struct{}), room: make(chan struct{})}
 }
 
 // run writes the queued messages to the target until ctx ends. It is called once. Messages
@@ -190,6 +201,7 @@ func (p *playout) wroteLocked(m *playoutMessage, n int, at time.Time, err error)
 	}
 	m.buf = m.buf[n:]
 	p.buffered -= n
+	p.roomLocked()
 	m.written += playoutFrameTime
 	m.endAt = p.playEnd
 }
@@ -215,11 +227,43 @@ func (p *playout) settleLocked(now time.Time) {
 // finishLocked sets the result of a message, once, and drops what was not written. The
 // caller removes the message from its list.
 func (p *playout) finishLocked(m *playoutMessage, outcome playoutOutcome, err error, now time.Time) {
-	m.res = playoutResult{outcome: outcome, err: err, played: m.playedLocked(now), total: m.totalLocked()}
+	m.res = playoutResult{outcome: outcome, err: err, played: m.heardLocked(now), total: m.totalLocked(), left: m.capped}
 	m.finished = true
 	p.buffered -= len(m.buf)
 	m.buf = nil
+	p.roomLocked()
 	close(m.done)
+}
+
+// roomLocked wakes the appends that wait for room.
+func (p *playout) roomLocked() {
+	close(p.room)
+	p.room = make(chan struct{})
+}
+
+// left says that the last person left the call: what each message holds now, and every message begun until somebody is back, counts
+// as played only up to this moment, and none of them as heard to its end. The audio is still written and paced, because the person
+// may come back within the session's grace. back ends this for the messages begun after it; those that were capped keep their cap.
+func (p *playout) left(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.away {
+		return
+	}
+	p.away = true
+	for _, list := range [][]*playoutMessage{p.draining, p.queue} {
+		for _, m := range list {
+			if !m.capped {
+				m.capped, m.heardCap = true, m.playedLocked(now)
+			}
+		}
+	}
+}
+
+func (p *playout) back() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.away = false
 }
 
 func (p *playout) failLocked(m *playoutMessage, err error, now time.Time) {
@@ -248,6 +292,7 @@ func (p *playout) stop() {
 	p.finishAllLocked(playoutRunEnded, now)
 	p.playEnd = time.Time{} // nobody follows the audio any more
 	p.settleLocked(now)
+	p.roomLocked()
 }
 
 func (p *playout) signal() {
@@ -264,7 +309,7 @@ func (p *playout) begin() (*playoutMessage, error) {
 	if p.stopped {
 		return nil, errPlayoutStopped
 	}
-	m := &playoutMessage{p: p, done: make(chan struct{})}
+	m := &playoutMessage{p: p, done: make(chan struct{}), capped: p.away}
 	p.queue = append(p.queue, m)
 	p.busy = true
 	p.signal()
@@ -336,26 +381,40 @@ func (p *playout) idle() <-chan struct{} {
 	return p.idleCh
 }
 
-// append adds a copy of pcm to the message. It does not wait for the call. An error means
-// that no more audio is wanted.
+// append adds a copy of pcm to the message. An error means that no more audio is wanted. When more than playoutMaxBuffer would be
+// waiting, it fails the message, or with waitForRoom waits until the call has taken enough; it does not wait while nothing is waiting,
+// so a single chunk is always taken. Otherwise it does not wait for the call.
 func (m *playoutMessage) append(pcm []int16) error {
 	p := m.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch {
-	case p.stopped:
-		return errPlayoutStopped
-	case m.finished && m.res.outcome != playoutPlayed:
-		return errPlayoutDropped
-	case m.ended:
-		return errPlayoutEnded
+	for {
+		switch {
+		case p.stopped:
+			return errPlayoutStopped
+		case m.finished && m.res.outcome != playoutPlayed:
+			return errPlayoutDropped
+		case m.ended:
+			return errPlayoutEnded
+		}
+		if len(pcm) <= playoutMaxBuffer-p.buffered {
+			break
+		}
+		if !p.waitForRoom {
+			defer p.signal()
+			err := fmt.Errorf("voice: more than %d s of speech waiting: %w", playoutMaxBuffer/TTSRate, errPlayoutFull)
+			p.failLocked(m, err, time.Now())
+			return err
+		}
+		if p.buffered == 0 {
+			break
+		}
+		room := p.room
+		p.mu.Unlock()
+		<-room
+		p.mu.Lock()
 	}
 	defer p.signal()
-	if len(pcm) > playoutMaxBuffer-p.buffered {
-		err := fmt.Errorf("voice: more than %d s of speech waiting: %w", playoutMaxBuffer/TTSRate, errPlayoutFull)
-		p.failLocked(m, err, time.Now())
-		return err
-	}
 	m.buf = append(m.buf, pcm...)
 	p.buffered += len(pcm)
 	return nil
@@ -418,7 +477,16 @@ func (m *playoutMessage) played() time.Duration {
 	if m.finished {
 		return m.res.played
 	}
-	return m.playedLocked(time.Now())
+	return m.heardLocked(time.Now())
+}
+
+// heardLocked is playedLocked, but no more than was played when the last person left (see playout.left).
+func (m *playoutMessage) heardLocked(now time.Time) time.Duration {
+	played := m.playedLocked(now)
+	if m.capped {
+		played = min(played, m.heardCap)
+	}
+	return played
 }
 
 // playedLocked is what was written of the message less what of it is still to be played.

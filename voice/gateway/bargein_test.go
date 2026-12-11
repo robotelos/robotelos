@@ -29,7 +29,8 @@ func TestBargeInIsOnOffOrEmpty(t *testing.T) {
 	}
 }
 
-// Only a session with barge-in follows the playback of its speech, so only its timings say what was played.
+// Every session follows the playback of its speech (issue #381), so the timings of both say what was played. Only a session with
+// barge-in lets typed text of the person interrupt the agent.
 func TestTheGatewayPassesBargeInToItsSessions(t *testing.T) {
 	for _, bargeIn := range []bool{false, true} {
 		env := protocoltest.Start(t)
@@ -70,21 +71,24 @@ func TestTheGatewayPassesBargeInToItsSessions(t *testing.T) {
 				time.Sleep(2 * time.Millisecond)
 			}
 		}
-		wait := 10 * time.Second
-		if !bargeIn {
-			wait = 2 * time.Second // nothing to wait for
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && len(fake.Spoken()) == 0; {
+			time.Sleep(time.Millisecond)
+		}
+		// While the reply plays (it is paced, about 100 ms ahead), the person types: only barge-in interrupts.
+		if err := conv.Send(env.Context(), "typed while it speaks"); err != nil {
+			t.Fatal(err)
 		}
 		var stages []voice.Stages
-		for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if stages, _ = g.Timings(started.ID); len(stages) == 1 && stages[0].PlayedMS > 0 {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if stages, _ = g.Timings(started.ID); len(stages) == 1 && (stages[0].PlayedMS > 0 || stages[0].Interrupted) {
 				break
 			}
 		}
-		if len(stages) != 1 || len(fake.Spoken()) != 1 {
+		if len(stages) != 1 {
 			t.Fatalf("barge-in %v: stages %+v, spoken %q", bargeIn, stages, fake.Spoken())
 		}
-		if played := stages[0].PlayedMS > 0; played != bargeIn {
-			t.Errorf("barge-in %v: played %d ms", bargeIn, stages[0].PlayedMS)
+		if s := stages[0]; s.Interrupted != bargeIn || (!bargeIn && s.PlayedMS <= 0) {
+			t.Errorf("barge-in %v: %+v, want the reply interrupted only with barge-in, and played in full without", bargeIn, s)
 		}
 		g.Stop(started.ID)
 	}
