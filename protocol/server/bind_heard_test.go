@@ -105,13 +105,24 @@ type bindRefusalRig struct {
 
 func newBindRefusalRig(t *testing.T) *bindRefusalRig {
 	t.Helper()
+	return newChoiceRig(t, heardBinder{}, nil)
+}
+
+// newChoiceRig starts a server with the agent, opens a conversation from a voice connection and
+// says "pick", so the agent raises a choice. tweak, when set, adjusts the configuration first.
+func newChoiceRig(t *testing.T, agent Agent, tweak func(*Config)) *bindRefusalRig {
+	t.Helper()
 	r := &bindRefusalRig{t: t, st: &rerunStore{Store: memstore.New()}, reader: sdkmetric.NewManualReader(), logs: &syncBuffer{}}
-	srv, err := New(Config{
+	cfg := Config{
 		Store: r.st, CommandRate: -1, TurnPoll: 10 * time.Millisecond,
 		MeterProvider: sdkmetric.NewMeterProvider(sdkmetric.WithReader(r.reader)),
 		Logger:        slog.New(slog.NewJSONHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Agents:        []AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: heardBinder{}}},
-	})
+		Agents:        []AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: agent}},
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
