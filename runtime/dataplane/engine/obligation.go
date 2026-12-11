@@ -104,6 +104,8 @@ type Obligation struct {
 	kept  map[string]keptValue
 	// parts are the halves of a date-and-time field kept before the field was complete, by field (dayparts.go). Their field stays asked.
 	parts map[string]partValue
+	// superseded are the messages whose kept values a correction replaced (replace.go): such a message, delivered again, changes nothing.
+	superseded []string
 }
 
 // ObligationAnswer is what a person says to one obligation. The values are typed fields: turning words into values is the
