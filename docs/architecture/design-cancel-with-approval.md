@@ -1,6 +1,6 @@
 # Design: offering a cancel to the agent, with the person's yes
 
-> Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Steps 1 and 2 of section 7 are built (3.6, and 3.3 for the test registry only); steps 3 to 6 are not. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
+> Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Steps 1 to 3 of section 7 are built (3.6, 3.3 and 3.2, for the test registry only); steps 4 to 6 are not. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
 
 ## 1. Why
 
@@ -29,6 +29,8 @@ Decided since: the idempotency key is released by a declared superseding capabil
 
 The approval `details` of a superseding step are built from the booking it names: the engine finds the earlier `SUCCEEDED` step that produced the id (the one the `Supersedes` declaration points at) and shows that step's input (for a table: restaurant, day, time, party size), not the raw cancel input. The narrator then asks in plain words, for example "Shall I cancel your table for two at Luigi's on Friday at 19:00? Please answer yes or no." The exact text stays the narrator's; this note only fixes what facts it gets. No fixed sentence is added (the model writes what the person reads).
 
+Built (step 3, section 7), for the test registry only. The booking is resolved once, in the transaction that opens the approval and under the lineage's supersede lock; a refusal (no match, several, an open superseding step) writes no wait. The approval `details` are the booking's facts (the reference fields of the reserve step's input) with `booking: true`, never the id; narrator prompt version 19, rule 13. The id is pinned in the wait payload under `pinned_booking`, which `OpenApprovals` removes, so the narrator, the interpreter and `Descriptions` never read it. After the yes the engine binds the pinned id, and does not resolve again: the pin is read from the step's own approved wait (same fingerprint, same account), the booking must be one of the run's account and lineage and not ended by a superseding step, and its facts must equal the details of the report Operation of the same question. A missing or mismatched pin, or a booking cancelled meanwhile, stops the run with `BOOKING_CHANGED` and ends it `CANCELLED`, without binding another booking; an open superseding step stops it as an unknown outcome. The fixed fallback question states the booking's facts, or it does not ask.
+
 Voice and text use the same facts and the same yes or no answer. The approval is never accepted from a heard half-sentence: the existing rule stays that a yes is read by the interpreter from the person's own message.
 
 ### 3.3 A cancel names a booking by reference, not by id
@@ -48,10 +50,10 @@ Built (step 2, section 7), for the test registry only (`RegistryWithTest`; the p
 - **Declaration.** `Supersede.Reference` lists the reference fields (`taskplanner/plan.go`). `restaurant.cancel` has four optional inputs (`date`, `time`, `party_size`, `restaurant_name`), nothing required and no `reservation_id`; the registry refuses a declaration by reference whose id field is an input the model could write, or whose reference field is not an input of both capabilities (`taskplanner/registry.go`).
 - **Grounding** (`taskplanner/references.go`), after `ApplyDays`, against the request with its answers. A day is the one its label names (`NamedDay`); a number must be shown in the request; a time must be shown by the words; a text needs a quote that is in the request. A field without a label, labelled `default`, or not grounded is dropped and does not filter. Any `reservation_id` the model wrote is dropped. A semantic-v1 proposal has no labels, so every reference field is dropped. The answer schema lets the model label reference fields (with a `day` for the date) without requiring them; the planner prompt (version 13) exempts them from the day rule.
 - **Resolution** (`engine/resolve.go`), scoped by account (both the run's and the operation's) and lineage root. Candidates are the `SUCCEEDED` reserve steps, one per reservation id, less those a `SUCCEEDED` superseding step ended. Only given fields filter; texts are compared trimmed and without case, against the reserve step's input. A matching booking with an open superseding step (`AUTHORIZED`, `DISPATCHING`, `UNKNOWN`, `FAILED`, or `CANCELLED` once sent) stops the run as an unknown outcome, the rule of `supersede.go`.
-- **Placement.** Before an approval is opened the booking is resolved as a read, so a refused reference raises no approval. The id is bound in the transaction that writes the Operation, under the lineage's supersede lock, by resolving again; the sent input is exactly `{"reservation_id": "<id>"}`.
+- **Placement.** For a capability that waits for a yes, see 3.2 as built (resolved once when the approval opens, pinned, bound unchanged after the yes). Without a yes, the id is bound in the transaction that writes the Operation, under the lineage's supersede lock; the sent input is exactly `{"reservation_id": "<id>"}`.
 - **Refusal.** No match or several matches: no Operation is written, and the run stops with `BOOKING_UNKNOWN` or `BOOKING_AMBIGUOUS` and ends `CANCELLED`, so nothing holds back a later booking. For several, the narrator gets the facts of each booking (restaurant, day, time, party size, never the id) under `bookings` (narrator prompt version 18). Once a refusal is reported, the run is not resolved again, so a booking made afterwards is not cancelled by it.
 
-Not covered by this step: the "ask which one" route for several matches (the run stops instead, and the person asks again); whether a real provider normalises restaurant names the same way (unverified); the approval details projection (3.2, step 3).
+Not covered by this step: the "ask which one" route for several matches (the run stops instead, and the person asks again); whether a real provider normalises restaurant names the same way (unverified). The approval details projection (3.2, step 3) is built since.
 
 ### 3.4 After a no
 
@@ -87,7 +89,11 @@ The alternative from the earlier note (serialise goals that touch a supersede pa
 
 Today a `FAILED` cancel blocks every identical rebooking, because the engine writes `FAILED` both for a refusal and for a lost result (`supersede.go:137-140`). Abandoning the stopped work (robotelos/robotelos#291) ends the goal but leaves the operation `FAILED`, so the block stays. #291 alone does not clear it.
 
-Proposal: a definitive refusal by the provider is recorded as such on the operation. The `NOT_APPLIED` outcome exists already and maps to `FAILED` (`provider_outcome.go:27-32`), so the build slice adds the marker that tells a `FAILED` with this evidence from a `FAILED` without it. Such a cancel did not happen, so it neither blocks nor releases, and the booking and its old key stay valid. Only `FAILED` without that evidence keeps blocking, and it is cleared by the person abandoning the stopped work through #291; who may do that is the person who started it (the same `ErrNotYourWork` rule), within the same account. #291 is a dependency, and so is the evidence marker.
+Earlier proposal, not taken: a definitive refusal by the provider is recorded as such on the operation. The `NOT_APPLIED` outcome exists already and maps to `FAILED` (`provider_outcome.go:27-32`), so the build slice adds the marker that tells a `FAILED` with this evidence from a `FAILED` without it. Such a cancel did not happen, so it neither blocks nor releases, and the booking and its old key stay valid. Only `FAILED` without that evidence keeps blocking, and it is cleared by the person abandoning the stopped work through #291; who may do that is the person who started it (the same `ErrNotYourWork` rule), within the same account. #291 is a dependency, and so is the evidence marker.
+
+Owner decision (2026-12-11, robotelos/robotelos#300): no refusal is classed as definitive by itself, and nothing about what blocks changes. A `FAILED` superseding step blocks every identical rebooking and every second cancel of the same booking, with or without evidence, exactly as before (`supersede.go`, `resolve.go` `supersededBookings`); abandoning the stopped work leaves it `FAILED` and unblocks nothing. There is no new column, no migration, no new question and no automatic release. The stored `outcome_code` `NOT_APPLIED` (migration `20261210120000`, written by `recordOutcome`) is used only as evidence for what the person is told; the person decides.
+
+Built (step 4): the cross-run reads of the superseding steps (`releasedKey`, `supersededBookings`) also read `outcome_code`, and the hold carries it (`supersedeHeld`, which wraps `errSupersedeUnknown`). A held rebooking or second cancel stops `REFUSED` with `cancel_refused: true` in the stop report only when every step that holds it is `FAILED` with `NOT_APPLIED`; otherwise it stops `UNCERTAIN`, as before. The run's own cancel refused with `NOT_APPLIED` stops `REFUSED` with the same mark. Only rows of the run's account and lineage are read. The narrator (prompt version 21, rule 12; `narrator.DataCancelRefused`, `StoppedFallback`) says only that the provider refused the cancellation, that it was not carried out and that the earlier booking is therefore not released; never that nothing was done or that the booking still exists (the provider stub refuses an unknown id too, `faultkit/providerstub/restaurant.go`), never an id and never an offer to retry. Without the evidence the person is told that it is unclear whether the cancellation went through.
 
 ## 4. Parity (CLI, MCP, ui)
 
@@ -95,18 +101,19 @@ Proposal: a definitive refusal by the provider is recorded as such on the operat
 |---|---|---|---|---|
 | Ask for a cancel | proposed: the agent proposes it, the person answers yes or no | not applicable: the CLI does not start conversation work | open (owner): does MCP expose the conversation? | not traced: the chat should show the same question |
 | Answer the approval | exists today: interpreter | open (owner): none today for run approvals | open (owner): none today | not traced: the chat uses the protocol obligation path, not confirmed for run approvals |
-| Clear a held rebooking | proposed: cancel the stopped work (#291), plus the refusal marker (3.8) | not applicable | not applicable | follows the chat |
+| Clear a held rebooking | not offered (owner decision, 3.8): nothing unblocks automatically; the stop report tells the person whether the provider refused the cancellation | not applicable | not applicable | follows the chat |
 
 The ui rows are marked "not traced" on purpose; they are not claims.
 
 ## 5. Gates before the cancel is offered
 
-1. The approval details show the booking, not the id (3.2), with a test.
+1. The approval details show the booking, not the id (3.2), with a test. Built for the test registry (step 3); not satisfied until the cancel is offered with the other gates.
 2. The cancel resolves the booking from the ledger and refuses an unknown reference and another account's booking (3.3), with a test per case. As built, several matches are refused with the facts of each booking (`BOOKING_AMBIGUOUS`); the route that asks which one is a later step.
 3. Gap (a) is closed (3.7), with its failing test written first.
-4. A definitive refusal is recorded and does not block (3.8), and robotelos/robotelos#291 is built.
+4. Superseded by the owner decision (3.8): a refusal does not stop blocking. Built instead: the evidence of a refusal (`NOT_APPLIED`) is told to the person (`REFUSED`, `cancel_refused`); robotelos/robotelos#291 is built in its own issue.
 5. Lineage scoping of ledger, key and lock is built (3.6), so a rollover cannot hide a cancel from the ledger.
-6. Before step 6 (section 7): the booking resolved when the approval is opened is pinned into the approval and bound unchanged after the yes (with step 3, 3.2), so the person says yes to the booking that is cancelled; as built, the bind resolves again after the yes. An empty or fully ungrounded reference (every reference field dropped) must not bind on its own in the product catalog; as built, it matches every booking of the lineage and binds the only one.
+6. Before step 6 (section 7): the booking resolved when the approval is opened is pinned into the approval and bound unchanged after the yes (with step 3, 3.2), so the person says yes to the booking that is cancelled. This half is built (step 3, 3.2 as built). The bind takes the pinned path when the step waits for a yes (`Approval`, or `Confirm` for a day in doubt), when its capability needs one (`RequiresApproval`), or when the step has a question whose fingerprint is the step's own, in any state; so a change of the work that drops `Confirm` from a kept step while its question is open refuses (`BOOKING_CHANGED`) instead of resolving anew. An approval whose details are empty (`{}` or missing) is not opened (`BOOKING_UNKNOWN`) and never binds (`BOOKING_CHANGED`). Still OPEN: any change of the step's fingerprint (another input or capability version) takes the unpinned path, because the old question is not for the new step; that step resolves by reference as a step without a yes does. Still OPEN for step 6: an empty or fully ungrounded reference (every reference field dropped) must not bind on its own in the product catalog; as built, it matches every booking of the lineage and binds the only one.
+7. OPEN (not addressed by step 3): who may cancel (3.5). A run without an origin subject must be refused for a superseding step, and a booking made by another person of the account may be cancelled only by the person who started the run that made it. Not built: today a run without a subject accepts a yes from anyone in the conversation.
 
 ## 6. Tests (when built)
 
@@ -118,7 +125,7 @@ Each is written first and seen red.
 - A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step.
 - A cancel of a booking made in another account's conversation is refused (same references, two accounts).
 - Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the run stops with a reason and the person can ask again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
-- Gap (b): a cancel refused by the provider with evidence of no effect does not block the next rebooking; an unmarked `FAILED` cancel blocks it until the stopped work is abandoned.
+- Gap (b), as decided (3.8): a cancel refused with evidence still blocks the rebooking and a second cancel, and the person is told `REFUSED` with `cancel_refused`; a `FAILED` cancel without evidence, or mixed blockers, is told `UNCERTAIN`; another account's cancel is never read. Built (`supersede_integration_test.go`, `resolve_integration_test.go`, `scenarios/refusedcancel_test.go`, narrator tests).
 - A yes from another person of the conversation does not decide a cancel.
 - Gap (a): two open goals, a rebooking in one and an approved cancel in the other: the cancel is not sent, and the person is never told "booked" for a booking that was then cancelled.
 - Rollover: book, roll over, cancel, book again: two reserve effects and one cancel; book, roll over, book again: one reserve effect.
@@ -128,8 +135,8 @@ Each is written first and seen red.
 
 1. Lineage root on the run, in the ledger query and in the lock (3.6). Built.
 2. Booking reference and ledger resolution (3.3). Built, without the "ask which one" route.
-3. Details projection for a superseding step's approval (3.2).
-4. Refusal marker so a definitive refusal does not block (3.8).
+3. Details projection for a superseding step's approval, with the pinned booking (3.2). Built.
+4. Refusal evidence told to the person, nothing unblocked (3.8, owner decision). Built.
 5. Dispatch re-check under the lineage lock, with the `CANCELLED` attempt 0 path (3.7).
 6. Offer the cancel in the product catalog and update the parity table.
 
@@ -153,4 +160,4 @@ Taken in the issue 300 session, following the maintainer's recommendations.
 3. The lineage root is written once on the engine run (one migration). As built (3.6): new runs get it from the nearest ancestor with runs; old rows are not backfilled and count as their own conversation, so a conversation that already rolled over keeps its old keys.
 4. A cancel by voice is not part of the first release. It is added after a confirmed yes, with the narrator repeating the booking and asking "Is that right?" before the engine records the approval. That is a narrator change, not an engine change. Text is in the first release.
 
-Still open for the build slices: the exact refusal marker (3.8). How the model hands over the booking reference is settled and built (3.3, step 2).
+The refusal marker (3.8) is settled: no marker that unblocks; the stored `NOT_APPLIED` only informs the person (owner decision, 2026-12-11). How the model hands over the booking reference is settled and built (3.3, step 2).

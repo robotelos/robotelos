@@ -31,6 +31,15 @@ The worker is also tested against a real `livekit-server` in a container with te
 cd voice; go test -tags=integration -count=1 ./agent -run LiveKitServer
 ```
 
+On Windows, `go test` builds the test program into a new temporary folder on every run, so Windows Firewall asks
+for permission again each time (the tests join a room, which opens UDP sockets). This script builds the programs
+of `agent` and `datalane` once into `%LOCALAPPDATA%\robotelos\testbin` and runs them from there. Allow each program
+once and the prompts stop:
+
+```sh
+pwsh voice/scripts/integration.ps1
+```
+
 The LiveKit parts need cgo and run in a container. This runs everything, including an end to end test with a real
 `livekit-server` (a person joins the room, speaks, hears the agent and reads the captions):
 
@@ -64,6 +73,7 @@ Tests against the real services skip themselves without credentials:
 
 1. Link your LiveKit Cloud project once: `lk cloud auth`.
 2. Build the image: `docker build -f voice/Dockerfile -t robotelos-voice-gateway .`
+   To stamp it with a version, add `--build-arg VERSION=...`, `COMMIT`, `TREE_STATE` and `DATE` (as `make version` prints them); without them `--version` shows the fallback `dev`.
 3. Run the gateway: `pwsh voice/scripts/run-gateway.ps1`. It reads the project's credentials from the LiveKit CLI into the
    process and hands them to Docker by name. They are never printed or written to a file.
 4. Start the console with its server reachable from the container, then press **Demo: voice call + text**:
@@ -128,13 +138,18 @@ With barge-in the person can stop the agent's speech
   Robotelos reply turn is not cancelled. A single spoken word does not interrupt by itself, but is still sent as a turn.
 - A late reply to a message from before an interrupt is captioned only.
 - While a choice is open, nothing is paused, interrupted or dropped.
-- `/timings` also reports onset to pause, onset to interrupt, played milliseconds and resumed pauses.
+- `/timings` also reports onset to pause, onset to interrupt and resumed pauses. Played milliseconds are reported with and
+  without barge-in.
 
-Heard marker (ADR 0038 V3b, A4a and A4b; issue #198). With barge-in, the gateway tells the server how much the person heard of an
-agent message that it cut off: one that was interrupted while playing, one dropped from the queue before any of it played, a late
-reply that is not spoken because an interrupt passed the message it answers, and one whose speech failed part way (the voice service
-or the call returned an error). A choice question played in full gets a marker too, so that the server can later take a spoken answer
-only to a question that was heard. Any other message played in full gets none. The marker holds:
+Heard marker (ADR 0038 V3b, A4a, A4b and A4c; issues #198 and #381). With or without barge-in, the gateway tells the server how
+much the person heard of an agent message that it cut off: one that was interrupted while playing, one dropped from the queue before
+any of it played, a late reply that is not spoken because an interrupt passed the message it answers (these three only happen with
+barge-in), one that was playing when the call ended, and one whose speech failed part way (the voice service
+or the call returned an error). A choice question played in full gets a marker too, because the server takes a spoken answer
+only to a question that was heard (ADR 0038 M8, issue #200): it needs a marker of that question from the person who speaks, with
+`played_ms` above 0, sent before the answer. Without one the answer is not bound, silently (no error, no event, no acknowledgement):
+the choice stays open and the person's words get the agent's normal reply. A gateway that writes no markers therefore gets every
+spoken answer refused. Any other message played in full gets none. The marker holds:
 
 - `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
   server's cap. It is an estimate, because the interrupt stops the synthesis.
@@ -158,6 +173,25 @@ session spoke its question, and the question is still playing or its marker is n
 agent asking again is not built yet). A failed marker is not sent again: when the marker of a question played in full fails once, every
 spoken turn is dropped until that choice is answered elsewhere or expires. A choice whose question this session never spoke does not
 hold a turn. A reconnect between the marker and the turn can break their order.
+
+Without barge-in (A4c, issue #381) the speech goes through the same playout, which counts what was played, but nothing pauses,
+interrupts or drops it: typed text and talking over the agent do not stop it. The call gets the audio in paced frames of 20 ms, about
+100 ms ahead, instead of whole chunks; the first audio of a message is not delayed by that (measured on a fake call: about 11 µs more
+from the message to its first frame). A message longer than the playout holds (120 s waiting) makes the voice service wait instead of
+failing, as it does with barge-in. Markers go out after the audio and never hold up the next message's speech; a turn waits for them as
+described above.
+
+The end of the call, with and without barge-in: when the last person leaves, what plays from then on counts as not heard, although the
+audio still plays out during the grace (`Grace`) in case the person comes back. A message playing at that moment gets a cut marker
+with what was played until the person left, also when it plays to its end in the grace or the person comes back while it plays; a
+choice question then gets no marker of a question heard in full. A message that starts while nobody is back gets a cut marker with
+nothing played. A message that starts after the person came back is played and marked as usual. A message still in the playout when the session ends is cut too
+(nothing played of a message that had not started). These markers are sent after the session's work has stopped, within one limit of
+2 s for all of them, while the conversation is still open; one that does not get through in that time is logged and not sent again.
+Messages that waited to be spoken and never reached the playout get none. A spoken answer to a question that is dropped because its
+marker was not confirmed is not asked again yet: the gateway still drops it (A7b, not built). A spoken answer that reaches the server and is refused
+is listed to the agent, and the server accepts a re-ask in the agent's words (A7a, issue #201, ADR 0038 M9); the gateway would mark
+the new question like any choice question. No shipped agent asks again yet: the mock agent and the goal agent do not use it.
 
 Known limits (design 3.8 and 3.9):
 

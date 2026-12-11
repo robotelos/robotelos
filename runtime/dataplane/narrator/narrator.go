@@ -21,7 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -42,7 +44,7 @@ const (
 	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects", "uncertain"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
-	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}
+	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}, and DataCancelRefused
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
@@ -72,12 +74,19 @@ const (
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
+	StopBookingChanged = "BOOKING_CHANGED"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
 )
+
+// DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
+// evidence that the cancellation was not carried out (design-cancel-with-approval.md, 3.8): the run's own cancel, or an earlier one that
+// holds a rebooking or a second cancel back. The earlier booking is therefore not released. It says nothing about the booking itself.
+const DataCancelRefused = "cancel_refused"
 
 // Why a plan changed by itself: a closed set.
 const (
@@ -226,6 +235,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	}
 	switch reason {
 	case StopRefused:
+		if refused, _ := f.Data[DataCancelRefused].(bool); refused {
+			// The provider refused the cancellation: it was not carried out. Nothing is said about the booking beyond that it is not
+			// released, and not that nothing was done (design-cancel-with-approval.md, 3.8).
+			return "The provider refused the cancellation, so it was not carried out and the earlier booking is not released." + done, true
+		}
 		if len(effects) == 0 {
 			return "I could not do it: it was refused, and nothing was done.", true
 		}
@@ -245,6 +259,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:
 		return "I did not do it: more than one booking matches what you named." + done, true
+	case StopBookingChanged:
+		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }
@@ -297,6 +313,18 @@ func Fallback(f Fact) (text string, ok bool) {
 	what, _ := f.Data["what"].(string)
 	if what == "" {
 		what = "the next step"
+	}
+	if booking, _ := f.Data["booking"].(bool); booking {
+		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
+		facts, _ := f.Data["details"].(map[string]any)
+		if len(facts) == 0 {
+			return "", false
+		}
+		values := make([]string, 0, len(facts))
+		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			values = append(values, fmt.Sprint(facts[k]))
+		}
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
 }

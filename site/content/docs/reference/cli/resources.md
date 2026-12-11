@@ -29,7 +29,7 @@ Kinds `apply` accepts. Every document must say `apiVersion: robotelos.io/v1`; a 
 | `AgentRollout` | `metadata.agent`, `metadata.environment`, optional `metadata.generation`, `spec.version` (required), optional `spec.strategy`, `spec.paused` and `spec.revoked` | Makes the version the desired state of `dev` or `stg`. With a `strategy` (`canary` with `steps`, or `blueGreen` with a `match`) the version is served next to the stable one; see [Release a version gradually](/docs/operate/release-gradually/). For a gated environment such as `prod`, it records a promotion that waits for approval and changes nothing yet. `revoked: true` stops serving (maintainer): state `REVOKED`, the version stays in the spec, no strategy or steps allowed, and it is never a promotion. A missing `spec.version` is an error. `robotelos revoke rollout AGENT ENVIRONMENT [--generation N]` sets the same field. |
 | `Evaluation` | `spec.agent`, `version`, `environment`, `name`, `passed` | Records evidence a promotion can require. |
 | `Environment` | `metadata.name`, `spec.enabled` and/or `spec.promotion` | Turns the optional `stg` on or off; sets who must approve promotions into the environment (see [Permissions](/docs/reference/permissions/)). |
-| `Prompt` | `metadata.name`, optional `metadata.scope` (`team` or `personal`) and `metadata.generation`, `spec.content`, … | Creates the prompt, or updates it when the name exists. The prompt is found by its exact name; a name in both scopes needs `metadata.scope`. A file that changes nothing creates no new version. |
+| `Prompt` | `metadata.name`, optional `metadata.scope` (`team` or `personal`) and `metadata.generation`, `spec.content`, … | Creates the prompt, or updates it when the name exists. The prompt is found by its exact name; a name is unique in the account, team and personal alike. A file that changes nothing creates no new version. |
 | `Model` | `metadata.name`, `spec.type`, `provider`, `providerModelId`, `authStrategy`, … | Creates or updates the model. A credential never goes into a file: set it with `robotelos model set-credential`. |
 | `Skill` | `metadata.name`, optional `metadata.scope` and `metadata.generation`, `spec.instructions`, … | Creates or updates the skill, found by its exact name, like a prompt. |
 | `McpServer` | `metadata.name`, `spec.bindings` (each `{environment, url}`), optional `title` and `description` | Creates the server with its bindings, or updates its title and description. It never changes how an existing connection is reached: a changed URL, transport or credential setting is refused and points to `robotelos mcp-server update` or `mcp-server binding update`. |
@@ -43,9 +43,9 @@ Names `get` accepts:
 | Command | Reads |
 |---|---|
 | `get agents`, `get agent NAME` | Agents |
-| `get prompts`, `get prompt NAME` | Prompts (`--scope team\|personal` when a name is in both) |
+| `get prompts`, `get prompt NAME` | Prompts |
 | `get models`, `get model NAME` | Models |
-| `get skills`, `get skill NAME` | Skills (`--scope` as for prompts) |
+| `get skills`, `get skill NAME` | Skills |
 | `get mcp-servers`, `get mcp-server NAME` | MCP servers |
 | `get draft NAME` | The agent's editable draft |
 | `get releases NAME` | The agent's releases: number, status, digest |
@@ -62,7 +62,7 @@ Each kind has one name, singular for one thing and plural for a list. The compil
 
 ## Deleting a resource
 
-`robotelos delete KIND NAME` deletes a prompt, a model, a skill or an MCP server (`KIND` is `prompt`, `model`, `skill` or `mcp-server`). It finds the resource by its exact name; a prompt or skill whose name is in both scopes needs `--scope team` or `--scope personal`. It reads the stored version first and sends it with the request, so a resource that changed in between is refused and nothing is deleted.
+`robotelos delete KIND NAME` deletes a prompt, a model, a skill or an MCP server (`KIND` is `prompt`, `model`, `skill` or `mcp-server`). It finds the resource by its exact name. It reads the stored version first and sends it with the request, so a resource that changed in between is refused and nothing is deleted.
 
 A deletion cannot be undone. Without `--yes` the command asks `delete KIND/NAME? This cannot be undone. [y/N]` on standard error and reads the answer from standard input, from a terminal or from a pipe. Only `y` or `yes` deletes. Any other answer deletes nothing. An empty answer or the end of the input also deletes nothing, and the command fails, so a script with a closed input does not look successful. `--yes` skips the question. Add `--ignore-not-found` to make a name that does not exist exit 0 with nothing deleted.
 

@@ -40,6 +40,9 @@ type ObligationAnswerRequest struct {
 	// Changes are values of other steps that have not started, named "step.field", that the person gave in the same breath as the answer.
 	// They are applied with the answer, in one decision, or not at all.
 	Changes map[string]json.RawMessage
+	// Words are the text of the message, written into the command: a time of day in the values that they do not show needs the person's
+	// yes before the step is sent. Empty judges no time, as an older gateway that does not send them is judged.
+	Words string
 	// Now is the clock of the answer; nil selects time.Now. The instant is written into the command: a day the person gave in words such as
 	// "tomorrow" is counted from it, whenever the command is applied.
 	Now func() time.Time
@@ -188,6 +191,9 @@ type answerBody struct {
 	Changes      map[string]json.RawMessage `json:"changes"`
 	// At is the instant of the answer: a day said in words is counted from it. It is zero in a command recorded before it was kept.
 	At time.Time `json:"at"`
+	// Words are the text of the message, against which a time of day is judged. They are absent in a command recorded before they were
+	// kept, or by an older gateway: no time is judged then.
+	Words string `json:"words,omitempty"`
 }
 
 // findObligation reads the question of a step, and the run that asked it.
@@ -292,7 +298,7 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 		now = r.Now
 	}
 	at := now().UTC()
-	answer := ObligationAnswer{CommandID: id, ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values}
+	answer := ObligationAnswer{CommandID: id, ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Words: r.Words}
 	if err := o.Accept(answer, time.Now()); err != nil {
 		return ObligationAnswerReceipt{}, err
 	}
@@ -308,7 +314,7 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 	if rec.WillRefuse, err = willRefuse(ctx, tx, rec.RunID, o, answer, at); err != nil {
 		return ObligationAnswerReceipt{}, err
 	}
-	body, err := json.Marshal(answerBody{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Changes: r.Changes, At: at})
+	body, err := json.Marshal(answerBody{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values, Changes: r.Changes, At: at, Words: r.Words})
 	if err != nil {
 		return ObligationAnswerReceipt{}, fmt.Errorf("engine: encode the answer: %w", err)
 	}
@@ -425,7 +431,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 		return err
 	}
 	asked = &o
-	answer := ObligationAnswer{CommandID: cmd.ID, ObligationID: body.ObligationID, Version: body.Version, Responder: body.Responder, Values: body.Values}
+	answer := ObligationAnswer{CommandID: cmd.ID, ObligationID: body.ObligationID, Version: body.Version, Responder: body.Responder, Values: body.Values, Words: body.Words}
 	if err := o.Accept(answer, time.Now()); err != nil {
 		return refuse(answerOutcome(err))
 	}
@@ -463,8 +469,8 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 	if err != nil {
 		return refuse(answerOutcome(err))
 	}
-	// A day in doubt is asked back before the step is sent: the revision says so, and the step then waits for a yes as a step of a
-	// capability that needs approval does. Such a step has that question already, and is asked once.
+	// A day in doubt, or a time the person's words did not show, is asked back before the step is sent: the revision says so, and the step
+	// then waits for a yes as a step of a capability that needs approval does. Such a step has that question already, and is asked once.
 	if doubt && !step.Approval {
 		if revised, err = revised.WithStepConfirm(o.Task); err != nil {
 			return fmt.Errorf("engine: mark the step for confirmation: %w", err)
@@ -743,7 +749,7 @@ func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, 
 		return nil
 	}
 	key := "r/ask/again/" + strings.TrimPrefix(cmdID, "cmd_")
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", map[string]any{"ask": reaskEntries(o.Asks, faults)}))
+	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(reaskEntries(o.Asks, faults), o.Kept())))
 	if err != nil {
 		return err
 	}
@@ -786,4 +792,18 @@ func reaskEntries(asks []taskplanner.Ask, faults []FieldFault) []map[string]any 
 		out = append(out, entry)
 	}
 	return out
+}
+
+// needsInputData is the data of a plan.needs_input fact: what is asked, and, when the question keeps values, those under kept, so that
+// the person is not asked for them again. A question that keeps nothing has no kept member.
+func needsInputData(asks []map[string]any, kept []KeptField) map[string]any {
+	data := map[string]any{"ask": asks}
+	if len(kept) > 0 {
+		entries := make([]map[string]any, 0, len(kept))
+		for _, k := range kept {
+			entries = append(entries, map[string]any{"field": k.Field, "description": k.Description, "value": k.Value})
+		}
+		data["kept"] = entries
+	}
+	return data
 }

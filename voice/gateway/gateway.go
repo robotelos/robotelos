@@ -273,13 +273,24 @@ func (g *Gateway) Stop(id string) {
 		return
 	}
 	r.cancel()
-	timeout := g.cfg.StopTimeout
-	if timeout <= 0 {
-		timeout = DefaultStopTimeout
+	timeout := g.stopTimeout()
+	g.awaitEnd(r, time.Now().Add(timeout), timeout)
+}
+
+func (g *Gateway) stopTimeout() time.Duration {
+	if g.cfg.StopTimeout > 0 {
+		return g.cfg.StopTimeout
 	}
+	return DefaultStopTimeout
+}
+
+// awaitEnd waits for a session that was told to end, until the deadline.
+func (g *Gateway) awaitEnd(r *running, deadline time.Time, timeout time.Duration) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
 	select {
 	case <-r.done:
-	case <-time.After(timeout):
+	case <-timer.C:
 		g.cfg.Log.Warn("voice session did not end in time; it is left to wind down", "room", r.room, "timeout", timeout.String())
 	}
 }
@@ -306,16 +317,22 @@ func (g *Gateway) Active() int {
 	return len(g.sessions)
 }
 
-// Close stops every session.
+// Close stops every session: it tells all of them to end at once and waits for them within one stop timeout in all. A session that is
+// ending sends the heard markers of the messages it cut, within 2 s (voice.Session.Run), so the waits must not add up.
 func (g *Gateway) Close() {
 	g.mu.Lock()
-	all := make([]string, 0, len(g.sessions))
-	for id := range g.sessions {
-		all = append(all, id)
+	all := make([]*running, 0, len(g.sessions))
+	for _, r := range g.sessions {
+		all = append(all, r)
 	}
 	g.mu.Unlock()
-	for _, id := range all {
-		g.Stop(id)
+	for _, r := range all {
+		r.cancel()
+	}
+	timeout := g.stopTimeout()
+	deadline := time.Now().Add(timeout)
+	for _, r := range all {
+		g.awaitEnd(r, deadline, timeout)
 	}
 }
 

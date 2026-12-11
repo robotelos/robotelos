@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 )
 
@@ -35,13 +36,17 @@ var identRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 const passwordEnvPrefix = "ROBOTELOS_ROLE_PASSWORD_"
 
 // parseRoles turns LOGIN=GROUP specs into roles and reads each password from the environment, or from the
-// file named after the login in passwordDir. There is no way to give a password on the command line.
+// file named after the login in passwordDir. There is no way to give a password on the command line. A malformed
+// spec, a bad role name and a missing password are usage errors; a password file that cannot be read is not.
 func parseRoles(specs []string, passwordDir string, getenv func(string) string) ([]roleSpec, error) {
 	var out []roleSpec
 	for _, s := range specs {
 		login, group, ok := strings.Cut(s, "=")
 		if !ok || login == "" || group == "" {
-			return nil, fmt.Errorf("--role %q: use LOGIN=GROUP", s)
+			return nil, clikit.Usagef("--role %q: use LOGIN=GROUP", s)
+		}
+		if !identRe.MatchString(login) || !identRe.MatchString(group) {
+			return nil, clikit.Usagef("role names must match %s: %q, %q", identRe, login, group)
 		}
 		envName := passwordEnvPrefix + strings.ToUpper(login)
 		pw := getenv(envName)
@@ -53,7 +58,7 @@ func parseRoles(specs []string, passwordDir string, getenv func(string) string) 
 			pw = strings.TrimRight(string(raw), "\r\n")
 		}
 		if pw == "" {
-			return nil, fmt.Errorf("no password for the role %s: set %s or put a file named %s in --password-dir", login, envName, login)
+			return nil, clikit.Usagef("no password for the role %s: set %s or put a file named %s in --password-dir", login, envName, login)
 		}
 		out = append(out, roleSpec{Login: login, Group: group, Password: pw})
 	}
@@ -105,18 +110,11 @@ func waitFor(ctx context.Context, try func(context.Context) error, timeout, inte
 	}
 }
 
-func runRoles(ctx context.Context, args []string, env Env) error {
-	flags := newFlags("roles")
-	specs := flags.StringArray("role", nil, "LOGIN=GROUP: a login role and the group it joins (repeatable)")
-	passwordDir := flags.String("password-dir", "", "directory with one password file per login role")
-	wait := flags.Duration("wait", 30*time.Second, "how long to wait for PostgreSQL to accept connections")
-	if err := flags.Parse(args); err != nil {
-		return err
+func runRoles(ctx context.Context, env Env, specs []string, passwordDir string, wait time.Duration) error {
+	if len(specs) == 0 {
+		return clikit.Usage(errors.New(rolesUsage))
 	}
-	if len(flags.Args()) != 0 || len(*specs) == 0 {
-		return errors.New("usage: robotelos-migrate roles --role LOGIN=GROUP [--role ...] [--password-dir DIR] [--wait 30s]")
-	}
-	roles, err := parseRoles(*specs, *passwordDir, env.Getenv)
+	roles, err := parseRoles(specs, passwordDir, env.Getenv)
 	if err != nil {
 		return err
 	}
@@ -124,11 +122,11 @@ func runRoles(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return err
 	}
-	url := env.Getenv("ROBOTELOS_DATABASE_URL")
-	if url == "" {
-		return errors.New("ROBOTELOS_DATABASE_URL is required")
+	url, err := databaseURL(env)
+	if err != nil {
+		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, *wait+migrationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, wait+migrationTimeout)
 	defer cancel()
 	err = waitFor(ctx, func(ctx context.Context) error {
 		s, err := postgres.Open(ctx, url)
@@ -136,7 +134,7 @@ func runRoles(ctx context.Context, args []string, env Env) error {
 			return err
 		}
 		return s.Close()
-	}, *wait, time.Second)
+	}, wait, time.Second)
 	if err != nil {
 		return err
 	}

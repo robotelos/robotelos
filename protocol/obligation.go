@@ -111,7 +111,36 @@ type AgentTurn struct {
 	// Answers binds the triggering message to an open choice (see AnswerEffect). A turn
 	// with Answers writes no message of its own unless it has Parts.
 	Answers *AnswerEffect
+	// Reask asks an open choice again whose question the person did not hear (ADR 0038 M9):
+	// Parts hold the new question as the agent wrote it. The server checks the request, and
+	// writes the question and a new version of the same obligation with the same options, or
+	// nothing. It is not combined with Approval, Choice, Answers, Outcome or Silent.
+	Reask   *ReaskRequest
 	Outcome string // "", "succeeded" or "failed"
+}
+
+// ReaskRequest names the choice to ask again and the version the agent saw (see UnheardChoice).
+type ReaskRequest struct {
+	ObligationID string
+	Version      int
+}
+
+// Why a choice is listed as unheard (UnheardChoice.Reason).
+const (
+	UnheardNotHeard   = "not_heard"   // no heard marker of the person shows the question was heard before the message
+	UnheardNoQuestion = "no_question" // the choice names no question message, so no marker can show it was heard
+)
+
+// UnheardChoice is an open choice the agent raised whose question the person who just spoke
+// has not heard, as the agent sees it when it reads a spoken message. The agent may ask it
+// again with AgentTurn.Reask while ReasksLeft is above 0.
+type UnheardChoice struct {
+	ObligationID string
+	Version      int
+	Prompt       string
+	Options      []Option
+	Reason       string // UnheardNotHeard or UnheardNoQuestion
+	ReasksLeft   int
 }
 
 // ApprovalDigest binds an approval to exactly what will run (proposal

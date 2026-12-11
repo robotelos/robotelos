@@ -17,11 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // ReportCapability posts a message to the conversation. It is a system capability: a
@@ -548,10 +551,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	switch {
 	case len(d.Awaits) > 0:
-		if handled, done, err := e.checkBookingBeforeApproval(ctx, st, d.Awaits[0].NodeKey); handled {
-			return done, err
-		}
-		return true, e.openApproval(ctx, st, d.Awaits[0])
+		return e.askAbout(ctx, st, d.Awaits[0])
 	case len(d.Inputs) > 0:
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
 		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
@@ -574,7 +574,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
 				return done, err
 			}
-			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def)
+			err = e.createBoundOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def, in.StepKey)
 			if handled, done, rerr := e.bookingRefusal(ctx, st, key, err); handled {
 				return done, rerr
 			}
@@ -583,7 +583,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
-			return e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
+			return e.stopHeld(ctx, st, key, err, key+" is held back: a step that supersedes an earlier one has an unknown outcome")
 		}
 		return true, err
 	case d.Status == behavior.Success:
@@ -617,6 +617,10 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			code, why = "approval_expired", stopExpired
 		case "OTHER":
 			code, why = "approval_closed", stopInternal
+		}
+		if why == stopRefused && e.ownCancelRefused(st) {
+			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
+			return e.stopWith(ctx, st, code, failedSteps(st), why, map[string]any{cancelRefusedKey: true})
 		}
 		return e.stop(ctx, st, code, failedSteps(st), why)
 	}
@@ -793,11 +797,13 @@ func (e *Engine) commit(ctx context.Context, st *runState, decision bool, fn fun
 		return fmt.Errorf("engine: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A lock wait is bounded by the connection default (ROBOTELOS_DB_LOCK_TIMEOUT); one that reaches the bound is a
+	// clean failure: nothing was decided, no effect was sent.
 	var epoch, progress, facts int64
 	if err := tx.QueryRowContext(ctx,
 		`SELECT epoch, progress_version, fact_seq FROM robotelos_engine_runs WHERE run_id = $1 FOR UPDATE`, st.ID).
 		Scan(&epoch, &progress, &facts); err != nil {
-		return fmt.Errorf("engine: lock run %s: %w", st.ID, err)
+		return fmt.Errorf("engine: lock run %s: %w", st.ID, pglock.Classify(err))
 	}
 	if epoch != st.Epoch {
 		return errFenced
@@ -1070,15 +1076,68 @@ func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt 
 	return e.recordTx(ctx, st, o, attempt, state, errText, result, facts, code)
 }
 
-// recordTx writes an outcome. code is the outcome code; an empty code keeps the one already stored,
-// so a later settlement (an abandonment's lookup) does not erase the evidence. A result is stored
-// only for SUCCEEDED: an unreadable result is not kept, and has no digest.
+// recordOnceCalls counts the attempts of recordOnce; the lock-order test reads it.
+var recordOnceCalls atomic.Int64
+
+const (
+	recordAttempts = 3
+	recordBackoff  = 50 * time.Millisecond // doubled after each failed attempt: 50 ms, then 100 ms
+)
+
+// recordTx writes the outcome of an Operation after its external call. code is the outcome code; an empty code keeps
+// the one already stored, so a later settlement (an abandonment's lookup) does not erase the evidence. A result is
+// stored only for SUCCEEDED: an unreadable result is not kept, and has no digest. The pool carries a lock bound, so a wait for
+// the run row can end in 55P03 (or in 40P01 when another transaction locks in another order); the write is then tried
+// again, up to recordAttempts times, on the context the caller passed (it is not detached here). When the attempts
+// are used up the error is returned, and the Operation stays DISPATCHING: a model Operation goes back to AUTHORIZED
+// through retryOrFail (the model is asked again), a capability goes DISPATCHING -> UNKNOWN and reconcile decides.
+// The wait for the recording is bounded, at about recordAttempts times the lock bound, where it was unbounded.
 func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage, code string) error {
+	var err error
+	backoff := recordBackoff
+	for i := range recordAttempts {
+		if i > 0 {
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return fmt.Errorf("engine: record %s: %w", o.Key, errors.Join(ctx.Err(), err))
+			}
+			backoff *= 2
+		}
+		if err = e.recordOnce(ctx, st, o, attempt, state, errText, result, facts, code); err == nil {
+			return nil
+		}
+		if !retryableRecord(err) {
+			return err
+		}
+	}
+	return pglock.Classify(err)
+}
+
+// retryableRecord is true for a lock timeout (55P03) and for a deadlock (40P01).
+func retryableRecord(err error) bool {
+	if errors.Is(pglock.Classify(err), pglock.ErrLockTimeout) {
+		return true
+	}
+	pe, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pe.Code == "40P01"
+}
+
+// recordOnce is one attempt. It locks the run row first and the Operation row second, the order of commit and
+// markDispatching, so that two transactions cannot wait for each other.
+func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int, state steps.OpState, errText string, result json.RawMessage, facts map[string]json.RawMessage, code string) error {
+	recordOnceCalls.Add(1)
 	tx, err := e.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin record: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The run row first. A record that finds the Operation already recorded rolls this back, so a stale record bumps
+	// no fact sequence and wakes no run.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
+		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
+	}
 	var resultArg any
 	digest := ""
 	if state == steps.StateSucceeded {
@@ -1096,7 +1155,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		return fmt.Errorf("engine: record %s: %w", o.Key, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil // already recorded, or a newer attempt owns the Operation
+		return nil // already recorded, or a newer attempt owns the Operation; the deferred rollback undoes the wake
 	}
 	// A result that comes after the person stopped the run is a late result: it stays in the
 	// ledger, and it changes no fact of the goal.
@@ -1135,10 +1194,6 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 				return err
 			}
 		}
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
-		return fmt.Errorf("engine: wake %s: %w", st.ID, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("engine: commit record: %w", err)

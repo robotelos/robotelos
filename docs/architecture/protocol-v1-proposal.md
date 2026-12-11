@@ -620,7 +620,7 @@ sequenceDiagram
 
 ## 14. State machines
 
-**Obligation:** `open` goes to `answered`, `expired`, `cancelled` or `superseded` (a new version of the request; a re-ask of an unheard choice is such a new version, and an answer to the old one is `STALE`, ADR 0038). Every change is a new state event
+**Obligation:** `open` goes to `answered`, `expired`, `cancelled` or `superseded` (a new version of the request; a re-ask of an unheard choice is such a new version of the same obligation, not a new status: the obligation stays `open` at version + 1, and an answer to the old one is `STALE`, ADR 0038 M9, built server side in A7a, issue #201; no shipped agent asks again yet). Every change is a new state event
 with a higher `version`.
 
 **Visible execution status:** `admitted`, `running`, `waiting` (with a wait reason), `cancelling`, then `succeeded`, `failed`, `cancelled` or
@@ -717,7 +717,7 @@ Each invariant is a test (cases are in the conformance suite sketch of the earli
 | INV-20 | A view removes a relation whose target it cannot see (reserved with views) |
 | INV-21 | Edits and annotations never change an event's identity or position (reserved; the first annotation, `robotelos.heard`, is built in the memory and PostgreSQL stores (A1a)) |
 | INV-22 | Capabilities are hints, never authority; no silent downgrade |
-| INV-23 | A voice answer binds only to a question that this listener heard: a `robotelos.heard` marker from the same sender with `played_ms > 0` exists for the question. A tap or a typed answer needs no marker (proposed, ADR 0038, not built) |
+| INV-23 | A voice answer binds only to a question that this listener heard: a `robotelos.heard` marker from the same sender with `played_ms > 0` exists for the question. A tap or a typed answer needs no marker. Built (ADR 0038 M8, A6, issue #200): any marker of that sender with `played_ms > 0` counts if it was committed before the answer; a choice without `question_event_id` refuses spoken answers. A refused answer is silent: nothing is written, the choice stays open at its version, and the message gets its normal reply. "Voice" is the kind the connection declared, a hint and not a security boundary (INV-22). Since ADR 0038 A7a (issue #201) the agent learns of a refusal: the choice is listed in `UnheardChoices`, and an agent may ask it again as version + 1 of the same obligation (at most twice, checked by the server in the commit transaction; no shipped agent does so yet); an answer to the old version is `STALE` |
 
 **Shared test material:** a language-independent suite (the conformance suite sketch of the earlier review (not published)) with the scenario format, the test hooks (`reset`, `seed`,
 `commit_fact`, `advance_clock`, `inject_fault`), reducer fixtures in AHP's fixture format, and A2UI's published conformance YAML and JSON Schemas for

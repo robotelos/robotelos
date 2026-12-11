@@ -47,6 +47,51 @@ func TestTheEngineConfigurationHasSensibleDefaults(t *testing.T) {
 	}
 }
 
+func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
+	for _, c := range []struct{ set, want string }{{"2s", "2000"}, {"", "10000"}} {
+		e := engineEnv()
+		if c.set != "" {
+			e["ROBOTELOS_DB_LOCK_TIMEOUT"] = c.set
+		}
+		cfg, err := LoadEngineConfig(env(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, u := range map[string]string{"engine": cfg.DatabaseURL, "app": cfg.AppDatabaseURL} {
+			if !strings.HasSuffix(u, "lock_timeout="+c.want) {
+				t.Errorf("set %q: %s url = %q, want lock_timeout=%s", c.set, name, u, c.want)
+			}
+		}
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e := engineEnv()
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Errorf("bound %q: %v", bad, err)
+		}
+	}
+}
+
+// The dispatch role builds its URL in build; the URL is only visible to the role, so the test covers
+// the refusal of a bad value at start-up.
+func TestDispatchRefusesABadLockBoundAtStartup(t *testing.T) {
+	e := map[string]string{
+		"ROBOTELOS_DATABASE_URL": "postgres://d@db/robotelos", "ROBOTELOS_SUBSTRATE_ADDRESS": "127.0.0.1:1",
+		"ROBOTELOS_SUBSTRATE_CA_FILE": "ca.pem", "ROBOTELOS_SUBSTRATE_ATESPACE": "a", "ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE": "t",
+		"ROBOTELOS_SUBSTRATE_TEMPLATE_NAME": "n", "ROBOTELOS_SUBSTRATE_INGRESS_ADDRESS": "127.0.0.1:2", "ROBOTELOS_SUBSTRATE_TOKEN_FILE": "tok",
+	}
+	if rs, err := build(env(e), quiet()); err != nil || len(rs) != 1 {
+		t.Fatalf("a complete dispatch environment: %v, %v", names(rs), err)
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		_, err := build(env(e), quiet())
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Errorf("bound %q: %v", bad, err)
+		}
+	}
+}
+
 func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
 	e := engineEnv()
 	e["ROBOTELOS_ENGINE_ZONE"], e["ROBOTELOS_ENGINE_OWNER"], e["ROBOTELOS_ENGINE_LEASE"], e["ROBOTELOS_ENGINE_POLL"] = "Europe/Berlin", "engine-7", "90s", "250ms"

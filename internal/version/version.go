@@ -120,6 +120,33 @@ func HandleFlag(name string, args []string, w io.Writer) bool {
 	return true
 }
 
+// ServerMain is the main of a server that takes no arguments and is configured by environment
+// variables (issue 337). It returns the exit status:
+//
+//   - no arguments: start is called and its status returned;
+//   - exactly "--version": the version line goes to stdout (as HandleFlag), 0;
+//   - exactly "-h" or "--help": a line saying that name takes no arguments, then envDoc (where
+//     the variables are documented), to stdout, 0;
+//   - anything else: one line naming the first argument to stderr, 2.
+//
+// start is not called unless there are no arguments, so a typo or a help request never starts
+// the server. Failed writes are ignored, as in HandleFlag.
+func ServerMain(name, envDoc string, args []string, stdout, stderr io.Writer, start func() int) int {
+	if len(args) == 0 {
+		return start()
+	}
+	if HandleFlag(name, args, stdout) {
+		return 0
+	}
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		_, _ = fmt.Fprintf(stdout, "%s takes no arguments; it is configured by environment variables.\n%s\n", name, envDoc)
+		return 0
+	}
+	_, _ = fmt.Fprintf(stderr, "%s: unexpected argument %q; %s takes no arguments, it is configured by environment variables. Run '%s --help' for where they are documented.\n",
+		name, args[0], name, name)
+	return 2
+}
+
 // Attrs returns the attributes of a startup log line: version and commit.
 func Attrs() []any {
 	i := Get()

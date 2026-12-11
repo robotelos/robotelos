@@ -210,24 +210,38 @@ func TestAFullyPlayedMessageIsNotMarked(t *testing.T) {
 	})
 }
 
-// (c) and issue acceptance 5: without barge-in nothing is marked and no turn waits.
-func TestWithoutBargeInNothingIsMarked(t *testing.T) {
+// offMarkRig is a session without barge-in whose conversation is a markJournal and whose recognizer the test plays.
+func offMarkRig(t *testing.T) (*bargeRig, *markJournal, *scriptSTT) {
+	t.Helper()
+	stt := &scriptSTT{ch: make(chan Transcript)}
+	j := &markJournal{choiceConversation: &choiceConversation{}}
+	r := newBargeRig(t, false, func(r *bargeRig) {
+		j.chanConversation = r.conv
+		r.s.STT, r.s.Conversation = stt, j
+	})
+	return r, j, stt
+}
+
+// (c) and issue #381, acceptance 5: without barge-in nothing interrupts the speech, so an ordinary message is played in full, gets no
+// marker, and no turn waits. (Renamed from TestWithoutBargeInNothingIsMarked: since #381 a session without barge-in does mark.)
+func TestWithoutBargeInAnOrdinaryMessageIsPlayedInFullAndNotMarked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		stt := &scriptSTT{ch: make(chan Transcript)}
-		j := &markJournal{choiceConversation: &choiceConversation{}}
-		r := newBargeRig(t, false, func(r *bargeRig) {
-			j.chanConversation = r.conv
-			r.s.STT, r.s.Conversation = stt, j
-		})
+		r, j, stt := offMarkRig(t)
 		r.deliver(agentSaid("ev1", longAnswer))
 		c := r.next(longAnswer)
 		if err := c.emit(tagged(1, 1000*testMS)); err != nil {
 			t.Fatal(err)
 		}
-		r.s.interrupt()
+		if r.s.interrupt() {
+			t.Error("interrupt reported that it stopped the speech")
+		}
 		heard := time.Now()
 		stt.ch <- Transcript{Text: "please stop", Final: true}
+		r.deliver(said("typed", "")) // typed text of the person
 		sleep(3 * time.Second)
+		if c.ctx.Err() != nil {
+			t.Error("the synthesis was cancelled")
+		}
 		c.finish <- nil
 		sleep(time.Second)
 		if m := j.marks(); len(m) != 0 {
@@ -235,6 +249,12 @@ func TestWithoutBargeInNothingIsMarked(t *testing.T) {
 		}
 		if s := j.sends(); len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet {
 			t.Errorf("turns %+v, want one, sent when the turn ended", s)
+		}
+		if n, want := len(r.call.samples()), 1000*testMS; n != want {
+			t.Errorf("the call got %d samples, want all %d", n, want)
+		}
+		if n := r.call.interrupted(); n != 0 {
+			t.Errorf("Interrupt was called %d times", n)
 		}
 	})
 }

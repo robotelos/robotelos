@@ -171,6 +171,11 @@ type Reader interface {
 	// in sequence order. The memory store scans every event of the conversation and PostgreSQL has
 	// no event_type index for timeline events, so the cost grows with the length of the conversation.
 	HeardMarkers(messageEventID string) []StoredEvent
+	// HeardMarkersOf returns every robotelos.heard event related to a message by
+	// robotelos.annotation, of every sender, in sequence order: HeardMarkers without the
+	// reduction to the latest per sender. The bind rule (ADR 0038 M8) needs it, because a later
+	// marker with played_ms 0 must not hide an earlier one of the same sender. It costs the same.
+	HeardMarkersOf(messageEventID string) []StoredEvent
 	// Range returns up to limit events with a sequence greater than after, in order.
 	Range(after uint64, limit int) []StoredEvent
 	// State returns the newest event of every (type, state_key) slot, in sequence order.

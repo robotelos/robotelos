@@ -19,7 +19,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/promptcontract"
 )
 
-// ErrNameTaken means another prompt of the same scope has that name. It is a conflict of the control plane.
+// ErrNameTaken means another prompt of the account has that name, team or personal (names are unique per account,
+// issue #227). It is a conflict of the control plane.
 var ErrNameTaken = fmt.Errorf("%w: a prompt with this name already exists", core.ErrConflict)
 
 // ContractError is a refusal of the output contract, with the problems and where they are. It is an invalid argument

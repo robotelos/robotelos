@@ -7,6 +7,7 @@ package skills_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -106,24 +107,106 @@ func TestCreateAppliesTheDefaults(t *testing.T) {
 	}
 }
 
-func TestNamesAreUniquePerScope(t *testing.T) {
+// A skill name is unique in its account, team and personal alike (#227): a second skill of a taken name is refused with
+// one conflict text, whoever holds the name and in whichever scope, and nothing is written.
+func TestNamesAreUniquePerAccount(t *testing.T) {
 	f := newFixture(t)
+	ctx := f.env.Ctx()
 	f.create(t, f.owner, spec("shared"))
-	if _, err := f.svc.Create(f.env.Ctx(), f.developer, spec("shared")); !errors.Is(err, skills.ErrNameTaken) || !errors.Is(err, core.ErrConflict) {
-		t.Fatalf("a second team skill of that name = %v, want ErrNameTaken, which is a conflict", err)
+	_, teamClash := f.svc.Create(ctx, f.developer, spec("shared"))
+	if !errors.Is(teamClash, skills.ErrNameTaken) || !errors.Is(teamClash, core.ErrConflict) {
+		t.Fatalf("a second team skill of that name = %v, want ErrNameTaken, which is a conflict", teamClash)
 	}
 	personal := spec("shared")
 	personal.Scope = "personal"
-	mine, err := f.svc.Create(f.env.Ctx(), f.owner, personal)
-	if err != nil || mine.OwnerUserID != f.owner.UserID {
-		t.Fatalf("a personal skill may share a team name: %+v, %v", mine, err)
+	if _, err := f.svc.Create(ctx, f.owner, personal); !errors.Is(err, skills.ErrNameTaken) {
+		t.Fatalf("a personal skill of a team skill's name = %v, want ErrNameTaken", err)
 	}
-	if _, err := f.svc.Create(f.env.Ctx(), f.owner, personal); !errors.Is(err, skills.ErrNameTaken) {
-		t.Fatalf("a second personal skill of that name = %v, want ErrNameTaken", err)
+	// Another member's personal name is taken too, and the refusal reads the same as a team clash.
+	notes := spec("notes")
+	notes.Scope = "personal"
+	f.create(t, f.developer, notes)
+	_, personalClash := f.svc.Create(ctx, f.developer2, notes)
+	if !errors.Is(personalClash, skills.ErrNameTaken) {
+		t.Fatalf("another member's personal skill of that name = %v, want ErrNameTaken", personalClash)
 	}
-	// Another user's personal skill of the same name does not collide, and its existence is not revealed.
-	if _, err := f.svc.Create(f.env.Ctx(), f.developer, personal); err != nil {
-		t.Fatalf("another user's personal skill of that name: %v", err)
+	if personalClash.Error() != teamClash.Error() {
+		t.Fatalf("the refusal of another member's personal name %q differs from a team clash %q", personalClash, teamClash)
+	}
+	if _, err := f.svc.Create(ctx, f.owner, spec("notes")); !errors.Is(err, skills.ErrNameTaken) {
+		t.Fatalf("a team skill of another member's personal name = %v, want ErrNameTaken", err)
+	}
+	if n := f.env.Count(`SELECT count(*) FROM skills WHERE account_id = $1`, f.acct.ID); n != 2 {
+		t.Fatalf("skills of the account = %d, want 2: a refused create writes nothing", n)
+	}
+	// Another account is not affected.
+	if _, err := f.svc.Create(ctx, f.outsider, spec("shared")); err != nil {
+		t.Fatalf("another account's skill of that name: %v", err)
+	}
+	if _, err := f.svc.Create(ctx, f.outsider, notes); err != nil {
+		t.Fatalf("another account's personal skill of that name: %v", err)
+	}
+}
+
+// A rename or a move between scopes onto a name that another skill of the account holds is refused, also when the
+// holder is another member's personal skill that the caller cannot see.
+func TestUpdateOntoANameTakenInAnotherScopeIsRefused(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	hidden := spec("hidden")
+	hidden.Scope = "personal"
+	f.create(t, f.developer2, hidden)
+	f.create(t, f.owner, spec("alpha"))
+	beta := f.create(t, f.developer, spec("beta"))
+	if _, err := f.svc.Update(ctx, f.developer, beta.ID, spec("alpha"), skills.ExpectVersion(1)); !errors.Is(err, skills.ErrNameTaken) {
+		t.Fatalf("a rename onto a team name = %v, want ErrNameTaken", err)
+	}
+	if _, err := f.svc.Update(ctx, f.developer, beta.ID, spec("hidden"), skills.ExpectVersion(1)); !errors.Is(err, skills.ErrNameTaken) {
+		t.Fatalf("a rename onto another member's personal name = %v, want ErrNameTaken", err)
+	}
+	mine := spec("mine")
+	mine.Scope = "personal"
+	own := f.create(t, f.developer, mine)
+	if _, err := f.svc.Update(ctx, f.developer, own.ID, spec("alpha"), skills.ExpectVersion(1)); !errors.Is(err, skills.ErrNameTaken) {
+		t.Fatalf("a move to the team onto a taken name = %v, want ErrNameTaken", err)
+	}
+	if got := f.get(t, f.developer, beta.ID, 0); got.Name != "beta" || got.Version != 1 {
+		t.Fatalf("a refused rename changed the skill: %+v", got)
+	}
+	if got := f.get(t, f.developer, own.ID, 0); got.Name != "mine" || got.Scope != "personal" {
+		t.Fatalf("a refused move changed the skill: %+v", got)
+	}
+}
+
+// A copy finds a free name also past a name that another member's personal skill holds and the caller cannot see.
+func TestDuplicateSkipsANameHeldByAPersonalSkillOfAnotherMember(t *testing.T) {
+	f := newFixture(t)
+	greeter := f.create(t, f.owner, spec("greeter"))
+	hidden := spec("greeter-2")
+	hidden.Scope = "personal"
+	f.create(t, f.developer2, hidden)
+	copied, err := f.svc.Duplicate(f.env.Ctx(), f.developer, greeter.ID)
+	if err != nil || copied.Name != "greeter-3" || copied.Scope != "team" {
+		t.Fatalf("copy = %+v, %v; want the team skill greeter-3", copied, err)
+	}
+}
+
+// The search for a free name is bounded: when every name it tries is held by skills the caller cannot see, the copy is
+// refused as a conflict and writes nothing.
+func TestDuplicateGivesUpAsAConflictWhenEveryNameItTriesIsTaken(t *testing.T) {
+	f := newFixture(t)
+	greeter := f.create(t, f.owner, spec("greeter"))
+	for i := 2; i <= 21; i++ {
+		hidden := spec(fmt.Sprintf("greeter-%d", i))
+		hidden.Scope = "personal"
+		f.create(t, f.developer2, hidden)
+	}
+	before := f.env.Count(`SELECT count(*) FROM skills WHERE account_id = $1`, f.acct.ID)
+	if _, err := f.svc.Duplicate(f.env.Ctx(), f.developer, greeter.ID); !errors.Is(err, skills.ErrNameTaken) || !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("a copy with every name taken = %v, want ErrNameTaken, which is a conflict", err)
+	}
+	if after := f.env.Count(`SELECT count(*) FROM skills WHERE account_id = $1`, f.acct.ID); after != before {
+		t.Fatalf("a refused copy wrote %d skills", after-before)
 	}
 }
 
@@ -156,7 +239,9 @@ func TestAPersonalSkillIsSeenByItsOwnerOnly(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.owner, mine.ID, 0); err != nil {
 		t.Fatalf("the owner's Get = %v", err)
 	}
-	other := f.create(t, f.maintainer, personal)
+	theirs := spec("their-notes")
+	theirs.Scope = "personal"
+	other := f.create(t, f.maintainer, theirs)
 	if _, err := f.svc.Get(ctx, f.owner, other.ID, 0); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("the account owner reading a maintainer's personal skill = %v, want core.ErrNotFound", err)
 	}

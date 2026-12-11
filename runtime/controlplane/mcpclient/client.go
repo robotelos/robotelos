@@ -328,16 +328,34 @@ func (c *Client) CheckHealth(ctx context.Context, target Target) (time.Duration,
 	return max(time.Since(start), time.Nanosecond), nil
 }
 
+// IdempotencyKeyMeta is the _meta field of a tools/call that carries the idempotency key of the call. A server
+// that honours it can recognise a repeated call; no server is known to honour it yet.
+const IdempotencyKeyMeta = "io.robotelos/idempotency-key"
+
 // CallTool calls one tool. A tool that answers with an error is a result (IsError); an error here means the call
 // itself failed, and a call that timed out may still have had its effect on the server.
 func (c *Client) CallTool(ctx context.Context, target Target, name string, arguments map[string]any) (CallResult, error) {
+	return c.callTool(ctx, target, name, arguments, "")
+}
+
+// CallToolKeyed is CallTool with an idempotency key, sent in _meta under IdempotencyKeyMeta. An empty key sends
+// no _meta. The key is never part of an error.
+func (c *Client) CallToolKeyed(ctx context.Context, target Target, name string, arguments map[string]any, idempotencyKey string) (CallResult, error) {
+	return c.callTool(ctx, target, name, arguments, idempotencyKey)
+}
+
+func (c *Client) callTool(ctx context.Context, target Target, name string, arguments map[string]any, idempotencyKey string) (CallResult, error) {
 	opCtx, s, err := c.open(ctx, target, c.limits.Call)
 	if err != nil {
 		return CallResult{}, err
 	}
 	defer s.close()
+	params := &mcp.CallToolParams{Name: name, Arguments: arguments}
+	if idempotencyKey != "" {
+		params.Meta = mcp.Meta{IdempotencyKeyMeta: idempotencyKey}
+	}
 	result, err := await(opCtx, func() (*mcp.CallToolResult, error) {
-		return s.cs.CallTool(opCtx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+		return s.cs.CallTool(opCtx, params)
 	})
 	if err != nil {
 		return CallResult{}, s.refused(ctx, opCtx, err)
