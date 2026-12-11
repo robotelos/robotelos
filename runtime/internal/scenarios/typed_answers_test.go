@@ -301,13 +301,13 @@ func TestADayAndTimeSaidInTheConversationReachTheCapability(t *testing.T) {
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	w := plannerWorld(t, RemindOpen)
 	w.providers = map[string]engine.Provider{"reminder.create": reminderStub{}}
-	w.interp.On("remind me", InterpretWork).On("morgen um 9 Uhr, Anna anrufen", said)
+	w.interp.On("remind me", InterpretWork).On("tomorrow at 9, call Anna", said)
 	w.zone, w.now, w.agent.Now = "Europe/Berlin", func() time.Time { return now }, func() time.Time { return now }
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
 	c.say("remind me", "Quick question")
 	w.eventually("the step to wait", func() bool { return w.openObligations() == 1 })
-	c.say("morgen um 9 Uhr, Anna anrufen", "Done:")
+	c.say("tomorrow at 9, call Anna", "Done:")
 	w.achieved()
 	if got := w.opInput("remind"); !strings.Contains(got, `"at":"2026-11-27T09:00:00"`) {
 		t.Errorf("sent %s", got)
