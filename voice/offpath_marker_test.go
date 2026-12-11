@@ -281,3 +281,33 @@ func TestWithoutBargeInSessionEndLeavesNothingRunning(t *testing.T) {
 		}
 	})
 }
+
+// Every message in the playout when the session ends gets its marker: the one playing and the question queued behind it, with nothing
+// of it played. Neither is lost between the goroutine that follows the playback and the end of the session.
+func TestTheSessionEndMarksEveryMessageInThePlayout(t *testing.T) {
+	for _, bargeIn := range []bool{false, true} {
+		t.Run(map[bool]string{false: "barge-in off", true: "barge-in on"}[bargeIn], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				j := &markJournal{choiceConversation: &choiceConversation{}}
+				r := newBargeRig(t, bargeIn, func(r *bargeRig) {
+					j.chanConversation = r.conv
+					r.s.Conversation = j
+				})
+				j.openQuestion("ev-q")
+				r.deliver(agentSaid("ev1", longAnswer), agentSaid("ev-q", longQuestion))
+				r.speak(longAnswer, tagged(2, 10_000*testMS))
+				r.speak(longQuestion, tagged(3, 1000*testMS))
+				sleep(time.Second)
+				r.stop()
+				m := j.marks()
+				slices.SortFunc(m, func(a, b journalEntry) int { return strings.Compare(a.eventID, b.eventID) })
+				if len(m) != 2 || m[0].eventID != "ev-q" || m[1].eventID != "ev1" {
+					t.Fatalf("markers %+v, want one each for ev1 and ev-q", m)
+				}
+				if q, a := m[0].heard, m[1].heard; !q.Interrupted || q.PlayedMs != 0 || !a.Interrupted || a.PlayedMs != 1000 {
+					t.Errorf("markers %+v and %+v, want the question cut with nothing played and the answer after 1000 ms", q, a)
+				}
+			})
+		})
+	}
+}
