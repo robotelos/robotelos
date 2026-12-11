@@ -135,8 +135,11 @@ Heard marker (ADR 0038 V3b, A4a, A4b and A4c; issues #198 and #381). With or wit
 much the person heard of an agent message that it cut off: one that was interrupted while playing, one dropped from the queue before
 any of it played, a late reply that is not spoken because an interrupt passed the message it answers (these three only happen with
 barge-in), one that was playing when the call ended, and one whose speech failed part way (the voice service
-or the call returned an error). A choice question played in full gets a marker too, so that the server can later take a spoken answer
-only to a question that was heard. Any other message played in full gets none. The marker holds:
+or the call returned an error). A choice question played in full gets a marker too, because the server takes a spoken answer
+only to a question that was heard (ADR 0038 M8, issue #200): it needs a marker of that question from the person who speaks, with
+`played_ms` above 0, sent before the answer. Without one the answer is not bound, silently (no error, no event, no acknowledgement):
+the choice stays open and the person's words get the agent's normal reply. A gateway that writes no markers therefore gets every
+spoken answer refused. Any other message played in full gets none. The marker holds:
 
 - `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
   server's cap. It is an estimate, because the interrupt stops the synthesis.

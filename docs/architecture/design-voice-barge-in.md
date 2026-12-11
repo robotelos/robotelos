@@ -215,7 +215,12 @@ Committed messages are shared with text clients, so they are never shortened. A 
 - The marker's sender is the listener. Dedup key: (message event ID, sender). The latest marker per key counts for "interrupted"
   and for the model note. Repeats with the same `command_id` are idempotent.
 - `ObligationContent.question_event_id` names the question message of a choice.
-- Inverted bind rule: a spoken answer binds only if a marker from the same sender with `played_ms > 0` exists for the question.
+- Inverted bind rule (built, A6, issue #200): a spoken answer binds only if a marker from the same sender with `played_ms > 0`
+  exists for the question, committed before the answer. Any such marker counts, also an interrupted one; a later marker with 0 does
+  not hide it. A choice without `question_event_id` refuses spoken answers. A refusal is silent: no error, no event, no
+  acknowledgement; the choice stays open at its version and the message gets its normal reply. The server logs and counts it
+  (`robotelos.approvals.bind.refused`). "Spoken" means the connection declared the kind `voice`: a hint, not a security boundary
+  (INV-22). A gateway that writes no markers gets every spoken answer refused.
   The gateway writes a marker for every choice question, also when fully played (the bind rule needs it; markers for other messages follow ADR 0038 M6, decided 2026-12-07). A tap and a typed answer bind without one.
 - Re-ask: the same obligation raised again with a bumped version. An answer to the old version is `STALE`. `superseded` keeps its
   meaning of the proposal, section 14.
@@ -288,7 +293,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A3 | Voice: playout reports played and total audio per message; the heard-text estimator waits for question 1 of ADR 0038 | none for played and total |
 | A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question); A4c: also without barge-in and at the end of the call (issue #381) | A1, A2, A3 |
 | A5 | Protocol: `question_event_id`; the gateway uses it | protocol side built (field, client, schema); the gateway switch is #198 |
-| A6 | Protocol: bind rule inverted | A1, A5; must not ship before A4 |
+| A6 | Protocol: bind rule inverted (built on branch `feat/200-voice-bind-rule`, issue #200; reader `HeardMarkersOf`) | A1, A5; must not ship before A4 |
 | A7 | Protocol: re-ask as a bumped version; `STALE` for the old one | A6 |
 | A8 | Data plane: the model note, both stores equal | A1 |
 | A9 to A11 | Surfaces: `robotelos-chat`, MCP (first confirm a surface exists), console and `ui/` | A2 |
