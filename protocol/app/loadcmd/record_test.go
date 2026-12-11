@@ -228,6 +228,14 @@ func TestBadTargetAndEnvironmentArguments(t *testing.T) {
 			t.Errorf("%s: exit %d, want 2 and %q: %s", name, code, c.want, text)
 		}
 	}
+	// a device name is refused before the out directory is made
+	out := filepath.Join(t.TempDir(), "out")
+	if code, text := runTool(with("--environment", "com1", "--out", out)...); code != 2 || !strings.Contains(text, "robotelos-load: --environment is not a name usable as one path segment") {
+		t.Errorf("a device environment: exit %d: %s", code, text)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("a device environment: the out directory exists or cannot be read: %v", err)
+	}
 }
 
 func TestATokenIsNotSentInPlainToAnotherHost(t *testing.T) {
