@@ -21,7 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -72,6 +74,8 @@ const (
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
+	StopBookingChanged = "BOOKING_CHANGED"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
@@ -245,6 +249,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:
 		return "I did not do it: more than one booking matches what you named." + done, true
+	case StopBookingChanged:
+		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }
@@ -297,6 +303,18 @@ func Fallback(f Fact) (text string, ok bool) {
 	what, _ := f.Data["what"].(string)
 	if what == "" {
 		what = "the next step"
+	}
+	if booking, _ := f.Data["booking"].(bool); booking {
+		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
+		facts, _ := f.Data["details"].(map[string]any)
+		if len(facts) == 0 {
+			return "", false
+		}
+		values := make([]string, 0, len(facts))
+		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			values = append(values, fmt.Sprint(facts[k]))
+		}
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
 }

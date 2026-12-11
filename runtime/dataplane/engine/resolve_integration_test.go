@@ -90,7 +90,7 @@ func TestOneMatchingBookingIsBoundAndTheCancelSendsOnlyItsID(t *testing.T) {
 	w.booked("acct_1", `{"date":"2026-12-12","party_size":4,"restaurant_name":"Roma","time":"20:00"}`, "R2")
 	st := w.run("acct_1")
 	def, _ := w.e.cfg.Catalog.Lookup("table.cancel")
-	if err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/cancel", Kind: "capability", Capability: "table.cancel", Input: json.RawMessage(`{"restaurant_name":" luigi's "}`)}, def); err != nil {
+	if err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/cancel", Kind: "capability", Capability: "table.cancel", Input: json.RawMessage(`{"restaurant_name":" luigi's "}`)}, def, "cancel"); err != nil {
 		t.Fatal(err)
 	}
 	var input string
@@ -103,12 +103,34 @@ func TestOneMatchingBookingIsBoundAndTheCancelSendsOnlyItsID(t *testing.T) {
 	}
 }
 
+// A run without a plan binds as before the pin: the booking is resolved by reference, and no step or approval of a plan is looked for.
+func TestABoundCancelOfARunWithoutAPlanResolvesByReference(t *testing.T) {
+	w := newReferenceWorld(t)
+	w.booked("acct_1", luigiFriday, "R1")
+	st := w.run("acct_1")
+	if st.Plan != nil {
+		t.Fatal("the run has a plan; this test needs a run without one")
+	}
+	st.Approvals = map[string]approvalRow{"await:cancel": {ID: "wait_x", NodeKey: "await:cancel", Status: waitOpen}}
+	def, _ := w.e.cfg.Catalog.Lookup("table.cancel")
+	if err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/cancel", Kind: "capability", Capability: "table.cancel", Input: json.RawMessage(`{"time":"19:00"}`)}, def, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	var input string
+	if err := w.admin.QueryRowContext(w.ctx, `SELECT input::text FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = 'c/cccccccc/cancel'`, st.ID).Scan(&input); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(input, `"R1"`) {
+		t.Errorf("the sent input is %s, want the booking R1", input)
+	}
+}
+
 func TestNoMatchingBookingIsRefusedAndNothingIsWritten(t *testing.T) {
 	w := newReferenceWorld(t)
 	w.booked("acct_1", luigiFriday, "R1")
 	st := w.run("acct_1")
 	def, _ := w.e.cfg.Catalog.Lookup("table.cancel")
-	err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/cancel", Kind: "capability", Capability: "table.cancel", Input: json.RawMessage(`{"restaurant_name":"Roma"}`)}, def)
+	err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/cancel", Kind: "capability", Capability: "table.cancel", Input: json.RawMessage(`{"restaurant_name":"Roma"}`)}, def, "cancel")
 	if !errors.Is(err, errBookingUnknown) {
 		t.Fatalf("err = %v, want errBookingUnknown", err)
 	}

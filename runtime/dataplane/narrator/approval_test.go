@@ -98,3 +98,28 @@ func TestAStopForAChangedFactHasANeutralFixedSentence(t *testing.T) {
 		}
 	}
 }
+
+// The fixed question for a step about a booking states the booking's facts (never an id), and without facts it does not ask.
+func TestTheFixedQuestionForABookingStatesItsFactsOrDoesNotAsk(t *testing.T) {
+	f := Fact{ID: "f2", Kind: KindApprovalRequested, Data: map[string]any{
+		"objective": "Cancel the table", "what": "Cancels a table that was reserved earlier.", "booking": true,
+		"details": map[string]any{"date": "2030-06-15", "party_size": float64(2), "restaurant_name": "Luigi's", "time": "19:00"},
+	}}
+	text, ok := Fallback(f)
+	if !ok {
+		t.Fatal("no fixed question for a booking with its facts")
+	}
+	for _, w := range []string{"2030-06-15", "19:00", "Luigi's", " 2", "yes or no"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("%q does not say %q", text, w)
+		}
+	}
+	f.Data["details"] = map[string]any{}
+	if text, ok := Fallback(f); ok {
+		t.Errorf("a booking without facts is asked about: %q", text)
+	}
+	plain := approvalFacts()[1]
+	if text, _ := Fallback(plain); strings.Contains(text, "18:30") {
+		t.Errorf("a step that is not about a booking changed its fixed question: %q", text)
+	}
+}

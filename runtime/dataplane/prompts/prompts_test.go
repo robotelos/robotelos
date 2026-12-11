@@ -72,7 +72,7 @@ func TestThePlannerPromptExemptsReferenceFieldsFromTheDayRule(t *testing.T) {
 // A cancel that names no booking, or several, is told in the narrator's words, with the facts of the bookings and never an id.
 func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{"BOOKING_UNKNOWN", "BOOKING_AMBIGUOUS", `"bookings"`} {
+	for _, words := range []string{"BOOKING_UNKNOWN", "BOOKING_AMBIGUOUS", `"bookings"`, "BOOKING_CHANGED", `"booking" is true`} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not explain %s", words)
 		}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
@@ -43,23 +44,29 @@ type querier interface {
 // Only the reference fields the step gives filter; a text is compared trimmed and without case. A matching booking with a superseding step
 // that is open or whose outcome is not known (the rule of releasedKey) gives errSupersedeUnknown.
 func (e *Engine) resolveBooking(ctx context.Context, q querier, st *runState, def taskplanner.CapabilityDef, reference json.RawMessage) (string, error) {
+	b, err := e.resolveOneBooking(ctx, q, st, def, reference)
+	return b.id, err
+}
+
+// resolveOneBooking is resolveBooking that returns the booking: its id and the input it was made with.
+func (e *Engine) resolveOneBooking(ctx context.Context, q querier, st *runState, def taskplanner.CapabilityDef, reference json.RawMessage) (booking, error) {
 	sup, ok := taskplanner.ResolvingSupersede(def)
 	if !ok {
-		return "", fmt.Errorf("engine: %s names no booking by reference", def.ID)
+		return booking{}, fmt.Errorf("engine: %s names no booking by reference", def.ID)
 	}
 	var given map[string]json.RawMessage
 	if len(reference) > 0 {
 		if err := json.Unmarshal(reference, &given); err != nil {
-			return "", fmt.Errorf("engine: read the reference of %s: %w", def.ID, err)
+			return booking{}, fmt.Errorf("engine: read the reference of %s: %w", def.ID, err)
 		}
 	}
 	bookings, err := readBookings(ctx, q, st, sup)
 	if err != nil {
-		return "", err
+		return booking{}, err
 	}
 	done, open, err := e.supersededBookings(ctx, q, st, sup.Capability)
 	if err != nil {
-		return "", err
+		return booking{}, err
 	}
 	var matched []booking
 	for _, b := range bookings {
@@ -70,33 +77,126 @@ func (e *Engine) resolveBooking(ctx context.Context, q querier, st *runState, de
 	}
 	for _, b := range matched {
 		if open[b.id] {
-			return "", errSupersedeUnknown
+			return booking{}, errSupersedeUnknown
 		}
 	}
 	switch len(matched) {
 	case 0:
-		return "", errBookingUnknown
+		return booking{}, errBookingUnknown
 	case 1:
-		return matched[0].id, nil
+		return matched[0], nil
 	}
 	amb := &bookingsAmbiguous{}
 	for _, b := range matched {
-		facts := map[string]any{}
-		for _, f := range sup.Reference {
-			var v any
-			if raw, has := b.input[f]; has && json.Unmarshal(raw, &v) == nil {
-				facts[f] = v
-			}
-		}
-		amb.Bookings = append(amb.Bookings, facts)
+		amb.Bookings = append(amb.Bookings, b.facts(sup.Reference))
 	}
-	return "", amb
+	return booking{}, amb
+}
+
+// the pin is missing, or the pin does not name the booking the person was shown. Nothing is bound and nothing is written.
+var errBookingChanged = errors.New("engine: the booking the person was asked about can no longer be cancelled as asked")
+
+// pinnedBookingKey is the key of the wait payload that pins the booking an approval asks about. Only bindPinned reads it; the narrator, the
+// interpreter and Descriptions never see it (OpenApprovals takes it out).
+const pinnedBookingKey = "pinned_booking"
+
+// bindPinned is the id of the booking the person said yes to, for a step that names a booking by reference and waits for a yes. The pin is
+// read from the step's own approval in the transaction of the decision, and it is not trusted on its own: the booking must be one of the run's
+// account and lineage (readBookings), not ended by a superseding step, and its facts must be the details of the question that was put to
+// the person (the engine's report Operation of that approval).
+func (e *Engine) bindPinned(ctx context.Context, tx *sql.Tx, st *runState, sup taskplanner.Supersede, stepKey string) (string, error) {
+	a, ok := st.Approvals["await:"+stepKey]
+	if !ok || a.state() != taskplanner.ApprovalApproved || a.Fingerprint != expectedFingerprint(st, a.NodeKey) {
+		return "", errBookingChanged
+	}
+	var payload string
+	err := tx.QueryRowContext(ctx, `
+		SELECT payload::text FROM robotelos_engine_waits
+		 WHERE wait_id = $1 AND run_id = $2 AND account_id = $3 AND kind = 'APPROVAL' AND status = 'RESOLVED' AND resolution = 'APPROVED'
+		   AND fingerprint = $4`, a.ID, st.ID, st.Account, a.Fingerprint).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errBookingChanged
+	}
+	if err != nil {
+		return "", fmt.Errorf("engine: read the approval of %s: %w", stepKey, err)
+	}
+	pin := stringField(json.RawMessage(payload), pinnedBookingKey)
+	if pin == "" {
+		return "", errBookingChanged
+	}
+	var report string
+	err = tx.QueryRowContext(ctx, `
+		SELECT input::text FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2 AND account_id = $3 AND capability = $4`,
+		st.ID, approvalReportKey(stepKey, a.Asked-1), st.Account, ReportCapability).Scan(&report)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errBookingChanged
+	}
+	if err != nil {
+		return "", fmt.Errorf("engine: read the question of %s: %w", stepKey, err)
+	}
+	var asked struct {
+		Facts []struct {
+			Kind string `json:"kind"`
+			Data struct {
+				Details json.RawMessage `json:"details"`
+			} `json:"data"`
+		} `json:"facts"`
+	}
+	if err := json.Unmarshal([]byte(report), &asked); err != nil {
+		return "", errBookingChanged
+	}
+	var shown json.RawMessage
+	for _, f := range asked.Facts {
+		if f.Kind == "approval.requested" {
+			shown = f.Data.Details
+		}
+	}
+	bookings, err := readBookings(ctx, tx, st, sup)
+	if err != nil {
+		return "", err
+	}
+	done, open, err := e.supersededBookings(ctx, tx, st, sup.Capability)
+	if err != nil {
+		return "", err
+	}
+	for _, b := range bookings {
+		if b.id != pin {
+			continue
+		}
+		switch {
+		case open[pin]:
+			return "", errSupersedeUnknown
+		case done[pin], showsNothing(shown), !sameValue(mustJSON(b.facts(sup.Reference)), shown):
+			return "", errBookingChanged
+		}
+		return pin, nil
+	}
+	return "", errBookingChanged
+}
+
+// showsNothing says whether the details of a question tell the person nothing: missing, null, not readable, or an empty object. A booking
+// is never bound, nor asked about, with nothing shown.
+func showsNothing(details json.RawMessage) bool {
+	var v map[string]any
+	return json.Unmarshal(details, &v) != nil || len(v) == 0
 }
 
 // booking is a SUCCEEDED step of the superseded capability: the id it returned and the input it was made with.
 type booking struct {
 	id    string
 	input map[string]json.RawMessage
+}
+
+// facts are the reference fields of the booking's input, as the person is told them: never the id.
+func (b booking) facts(fields []string) map[string]any {
+	facts := map[string]any{}
+	for _, f := range fields {
+		var v any
+		if raw, has := b.input[f]; has && json.Unmarshal(raw, &v) == nil {
+			facts[f] = v
+		}
+	}
+	return facts
 }
 
 // readBookings reads the bookings of the run's lineage and account, one per id, in the order they were made.
@@ -223,16 +323,23 @@ func sameValue(a, b json.RawMessage) bool {
 
 // createBoundOp is createOp for a step that names a booking by reference: in the transaction of the decision, under the supersede lock of
 // the lineage, the booking is resolved and the Operation is written with only its id ({"<field>": "<id>"}). A refusal writes nothing.
-func (e *Engine) createBoundOp(ctx context.Context, st *runState, o op, def taskplanner.CapabilityDef) error {
+// A capability that waits for a yes binds the booking pinned when the person was asked (bindPinned), never another one.
+func (e *Engine) createBoundOp(ctx context.Context, st *runState, o op, def taskplanner.CapabilityDef, stepKey string) error {
 	sup, ok := taskplanner.ResolvingSupersede(def)
 	if !ok {
 		return fmt.Errorf("engine: %s names no booking by reference", def.ID)
 	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/"+st.Account+"/"+st.lineage()); err != nil {
-			return fmt.Errorf("lock the conversation: %w", err)
+		if err := lockSupersede(ctx, tx, st); err != nil {
+			return err
 		}
-		id, err := e.resolveBooking(ctx, tx, st, def, o.Input)
+		var id string
+		var err error
+		if waitsForYes(st, def, stepKey) {
+			id, err = e.bindPinned(ctx, tx, st, sup, stepKey)
+		} else {
+			id, err = e.resolveBooking(ctx, tx, st, def, o.Input)
+		}
 		if err != nil {
 			return err
 		}
@@ -248,6 +355,33 @@ func (e *Engine) createBoundOp(ctx context.Context, st *runState, o op, def task
 	}
 	if h := e.cfg.Hooks.AfterIntent; h != nil {
 		return h(o.Key)
+	}
+	return nil
+}
+
+// waitsForYes says whether the step binds the booking pinned when the person was asked (bindPinned) rather than resolving it now: the step
+// waits for a yes (Approval, or Confirm for a day in doubt), its capability needs one, or the step has a question that is for this very
+// step, in whatever state. The last keeps a step whose mark a change of the work dropped from taking the unpinned path while its question
+// is open: bindPinned then refuses. A step whose identity changed has no such question and is resolved by reference.
+func waitsForYes(st *runState, def taskplanner.CapabilityDef, stepKey string) bool {
+	if def.RequiresApproval {
+		return true
+	}
+	if st.Plan == nil {
+		return false // a run without a plan has no step and no question of one: it binds by reference
+	}
+	node := "await:" + stepKey
+	if s := stepOf(st.Plan, node); s != nil && (s.Approval || s.Confirm) {
+		return true
+	}
+	a, asked := st.Approvals[node]
+	return asked && a.Fingerprint != "" && a.Fingerprint == expectedFingerprint(st, node)
+}
+
+// lockSupersede takes the supersede lock of the run's account and lineage for the transaction.
+func lockSupersede(ctx context.Context, tx *sql.Tx, st *runState) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/"+st.Account+"/"+st.lineage()); err != nil {
+		return fmt.Errorf("lock the conversation: %w", err)
 	}
 	return nil
 }
@@ -268,8 +402,8 @@ func (e *Engine) byReference(capability string) (taskplanner.CapabilityDef, bool
 // booking that landed since the person was told is not cancelled by it. Only the reasons of a refused reference count; a run that paused
 // for another reason and resumed holds old reports that do not stop it.
 func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handled, done bool, err error) {
-	for _, why := range []string{stopBookingUnknown, stopBookingAmbiguous} {
-		if _, ok := st.Ops[stopReportRoot+strings.ToLower(why)]; ok {
+	for _, why := range []string{stopBookingUnknown, stopBookingAmbiguous, stopBookingChanged} {
+		if _, ok := st.Ops[stopReportKey(st, why)]; ok {
 			done, err := e.stop(ctx, st, strings.ToLower(why), "the booking reference was refused", why)
 			return true, done, err
 		}
@@ -277,8 +411,17 @@ func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handl
 	return false, false, nil
 }
 
-// bookingRefusal stops the run for a refused booking reference; handled is false for any other error.
+// bookingRefusal stops the run for a refused booking reference; handled is false for any other error. A superseding step of the booking
+// whose outcome is not known stops the run as an unknown outcome, the rule of supersede.go.
 func (e *Engine) bookingRefusal(ctx context.Context, st *runState, key string, err error) (handled, done bool, _ error) {
+	if errors.Is(err, errSupersedeUnknown) {
+		done, err := e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes the booking has an unknown outcome")
+		return true, done, err
+	}
+	if errors.Is(err, errBookingChanged) {
+		done, err := e.stop(ctx, st, "booking_changed", key+" names a booking that can no longer be cancelled as asked", stopBookingChanged)
+		return true, done, err
+	}
 	if errors.Is(err, errBookingUnknown) {
 		done, err := e.stop(ctx, st, "booking_unknown", key+" names no booking of the conversation", stopBookingUnknown)
 		return true, done, err
@@ -291,27 +434,23 @@ func (e *Engine) bookingRefusal(ctx context.Context, st *runState, key string, e
 	return false, false, nil
 }
 
-// checkBookingBeforeApproval resolves the booking a step names before the person is asked for a yes, as a read: a reference that names no
-// booking, or several, is refused and no approval is raised. The bind itself is made when the step is decided (createBoundOp).
-func (e *Engine) checkBookingBeforeApproval(ctx context.Context, st *runState, nodeKey string) (handled, done bool, err error) {
-	step := stepOf(st.Plan, nodeKey)
-	if step == nil {
-		return false, false, nil
+// askAbout opens the approval of a step. For a step that names a booking by reference, a refusal that was reported already goes on, and the
+// booking is resolved once, in the transaction that opens the approval (openApproval): a reference that names no booking, or several, is
+// refused and no approval is raised.
+func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRequest) (bool, error) {
+	step := stepOf(st.Plan, aw.NodeKey)
+	if step != nil {
+		if _, ok := e.byReference(step.Capability); ok {
+			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
+				return done, err
+			}
+		}
 	}
-	def, ok := e.byReference(step.Capability)
-	if !ok {
-		return false, false, nil
+	err := e.openApproval(ctx, st, aw)
+	if step != nil {
+		if handled, done, rerr := e.bookingRefusal(ctx, st, step.Key, err); handled {
+			return done, rerr
+		}
 	}
-	if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
-		return handled, done, err
-	}
-	_, rerr := e.resolveBooking(ctx, e.cfg.DB, st, def, step.Input)
-	if errors.Is(rerr, errSupersedeUnknown) {
-		done, err := e.stopUncertainRun(ctx, st, step.Key+" is held back: a step that supersedes the booking has an unknown outcome")
-		return true, done, err
-	}
-	if handled, done, err := e.bookingRefusal(ctx, st, step.Key, rerr); handled {
-		return handled, done, err
-	}
-	return rerr != nil, false, rerr
+	return true, err
 }

@@ -53,6 +53,7 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 		StopInternal:         {"went wrong"},
 		StopBookingUnknown:   {"no booking", "did not"},
 		StopBookingAmbiguous: {"more than one booking", "did not"},
+		StopBookingChanged:   {"can no longer be cancelled", "not cancelled"},
 		StopUnmet:            {"did what was planned", "did not reach"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
