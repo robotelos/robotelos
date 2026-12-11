@@ -335,7 +335,7 @@ func (r *bindRefusalRig) obligationIn(rd store.Reader) protocol.ObligationConten
 
 // applyEarly runs applyAnswerEffect inside a transaction of the rig's conversation with a turn built
 // by build from the conversation's messages, and returns what it reports and whether it wrote anything.
-func (r *bindRefusalRig) applyEarly(build func(msgs []protocol.Event) store.Turn) (bool, *bindRefusal, uint64, uint64) {
+func (r *bindRefusalRig) applyEarly(build func(rd store.Reader, msgs []protocol.Event) store.Turn) (bool, *bindRefusal, uint64, uint64) {
 	r.t.Helper()
 	var applied bool
 	var refusal *bindRefusal
@@ -343,7 +343,7 @@ func (r *bindRefusalRig) applyEarly(build func(msgs []protocol.Event) store.Turn
 	err := r.st.Update(context.Background(), r.conv, func(tx store.Tx) error {
 		msgs := tx.Messages(^uint64(0))
 		before = uint64(len(tx.Messages(^uint64(0)))) + uint64(len(tx.HeardMarkersOf(msgs[0].EventID)))
-		turn := build(msgs)
+		turn := build(tx, msgs)
 		var err error
 		applied, refusal, err = r.srv.applyAnswerEffect(tx, &turn, protocol.AnswerEffect{ObligationID: r.obl, Version: 1, OptionID: "tea"})
 		after = uint64(len(tx.Messages(^uint64(0)))) + uint64(len(tx.HeardMarkersOf(msgs[0].EventID)))
@@ -357,12 +357,14 @@ func (r *bindRefusalRig) applyEarly(build func(msgs []protocol.Event) store.Turn
 
 func TestAnAnswerEffectThatIsNotAboutTheTriggeringMessageAppliesNothing(t *testing.T) {
 	r := newBindRefusalRig(t)
-	for name, build := range map[string]func([]protocol.Event) store.Turn{
-		"no history yet": func([]protocol.Event) store.Turn {
-			return store.Turn{ConversationID: r.conv, HistoryUpTo: 0}
+	agent := r.obligation().RaisedBy
+	for name, build := range map[string]func(store.Reader, []protocol.Event) store.Turn{
+		"no history yet": func(store.Reader, []protocol.Event) store.Turn {
+			return store.Turn{ConversationID: r.conv, ParticipantID: agent, HistoryUpTo: 0}
 		},
-		"another message than the last one": func(msgs []protocol.Event) store.Turn {
-			return store.Turn{ConversationID: r.conv, HistoryUpTo: ^uint64(0), TriggerEventID: "evt_not_the_last"}
+		"the history ends at the person's message but the turn names another": func(rd store.Reader, msgs []protocol.Event) store.Turn {
+			first, _ := rd.Event(msgs[0].EventID)
+			return store.Turn{ConversationID: r.conv, ParticipantID: agent, HistoryUpTo: first.Seq, TriggerEventID: "evt_not_the_last"}
 		},
 	} {
 		applied, refusal, before, after := r.applyEarly(build)
