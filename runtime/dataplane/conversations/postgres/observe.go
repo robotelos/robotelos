@@ -48,7 +48,10 @@ func (s *Store) observe(ctx context.Context, op string, fn func(context.Context)
 	return err
 }
 
-// errorKind sorts a database error into a small set for the store.errors metric.
+// errorKind sorts a database error into a small set for the store.errors metric. A code
+// of the database wins; then a caller that left (its context cancelled, even inside a
+// failed connect) is "caller_gone", which the store alert ignores. A passed deadline is
+// not a caller that left: it stays "other", or "connection" inside a failed connect.
 func errorKind(err error) string {
 	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
 		switch pe.Code {
@@ -61,6 +64,9 @@ func errorKind(err error) string {
 			return "connection"
 		}
 		return "other"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "caller_gone"
 	}
 	var ce *pgconn.ConnectError
 	if errors.As(err, &ce) || errors.Is(err, sql.ErrConnDone) {
