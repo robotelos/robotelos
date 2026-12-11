@@ -194,8 +194,8 @@ func (r *bindRefusalRig) waitFor(cond func(store.Reader) bool) {
 	r.t.Fatal("timed out")
 }
 
-// waitReplies waits until the agent has written n messages that start with "You said: ".
-func (r *bindRefusalRig) waitReplies(n int) {
+// waitReplies waits until the agent has written a message that start with "You said: ".
+func (r *bindRefusalRig) waitReplies() {
 	r.t.Helper()
 	r.waitFor(func(rd store.Reader) bool {
 		got := 0
@@ -205,7 +205,7 @@ func (r *bindRefusalRig) waitReplies(n int) {
 				got++
 			}
 		}
-		return got >= n
+		return got >= 1
 	})
 }
 
@@ -278,7 +278,7 @@ func TestASpokenAnswerThatIsRefusedIsLoggedAndCountedOnceAfterTheCommit(t *testi
 	r := newBindRefusalRig(t)
 	r.st.armed.Store(true)
 	r.say(r.voice, "forge")
-	r.waitReplies(1)
+	r.waitReplies()
 	r.st.armed.Store(false)
 	if r.st.reruns.Load() == 0 {
 		t.Fatal("the store never ran a transaction twice")
@@ -318,7 +318,7 @@ func TestAChoiceWithoutAQuestionRefusesASpokenAnswerAndTakesATypedOne(t *testing
 		t.Fatal(err)
 	}
 	r.say(r.voice, "forge")
-	r.waitReplies(1)
+	r.waitReplies()
 	if oc := r.obligation(); oc.Status != protocol.ObligationOpen || oc.Version != 1 || oc.Answer != nil {
 		t.Fatalf("a spoken answer bound a choice without a question: %+v", oc)
 	}

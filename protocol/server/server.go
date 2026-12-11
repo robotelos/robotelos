@@ -727,14 +727,15 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		reset()
 		return s.store.Update(cctx, t.ConversationID, func(tx store.Tx) error {
 			reset()
-			if err != nil {
+			switch {
+			case err != nil:
 				s.log.Warn("agent turn failed", "agent", spec.ID, "conversation", t.ConversationID, "turn", t.ID, "error", err)
 				if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{
 					Parts: []protocol.Part{protocol.TextPart("The agent could not answer.")}, Outcome: "failed",
 				}, cause); cerr != nil {
 					return cerr
 				}
-			} else if turn.Reask != nil && t.Kind == store.TurnReply {
+			case turn.Reask != nil && t.Kind == store.TurnReply:
 				res, rerr := s.applyReask(tx, t, spec, turn)
 				if rerr != nil {
 					return rerr
@@ -744,11 +745,11 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 					reaskRefused = true
 					return nil // nothing was written; the turn stays open
 				}
-			} else if turn.Approval != nil && t.Kind == store.TurnReply {
+			case turn.Approval != nil && t.Kind == store.TurnReply:
 				if rerr := s.raiseApproval(tx, t, spec, turn); rerr != nil {
 					return rerr
 				}
-			} else if turn.Answers != nil && t.Kind == store.TurnReply {
+			case turn.Answers != nil && t.Kind == store.TurnReply:
 				ok, why, aerr := s.applyAnswerEffect(tx, t, *turn.Answers)
 				if aerr != nil {
 					return aerr
@@ -758,11 +759,11 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 					return nil // nothing was written; the turn stays open
 				}
 				applied = true
-			} else if turn.Choice != nil && t.Kind == store.TurnReply {
+			case turn.Choice != nil && t.Kind == store.TurnReply:
 				if rerr := s.raiseChoice(tx, t, spec, turn); rerr != nil {
 					return rerr
 				}
-			} else {
+			default:
 				if turn.Reask != nil {
 					// A Resume turn: Resume is never called again (it would repeat the approved action),
 					// so the re-ask is ignored and the turn's words are its reply.

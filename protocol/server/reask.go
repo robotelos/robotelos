@@ -140,7 +140,7 @@ func (s *Server) applyReask(tx store.Tx, t *store.Turn, spec AgentSpec, turn pro
 		return rejectedReask(req, reaskNotResponder), nil
 	case oc.Version != req.Version:
 		return rejectedReask(req, reaskVersion), nil
-	case oc.Version-1 >= maxReasks:
+	case oc.Version > maxReasks:
 		return rejectedReask(req, reaskCap), nil
 	}
 	if oc.QuestionEventID != "" {

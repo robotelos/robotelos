@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -522,7 +523,7 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			turn.Silent = true
 			return turn
 		}},
-		{name: "an unknown obligation", outcome: "rejected_closed", listed: true, turn: func(r *reaskRig) protocol.AgentTurn {
+		{name: "an unknown obligation", outcome: "rejected_closed", listed: true, turn: func(*reaskRig) protocol.AgentTurn {
 			return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("Again: " + reaskQuestion)}, Reask: &protocol.ReaskRequest{ObligationID: "obl_nope", Version: 1}}
 		}},
 		{name: "a choice of another conversation", outcome: "rejected_closed", listed: true, prepare: func(r *reaskRig) *client.Client {
@@ -540,6 +541,7 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			})
 			return r.voice
 		}, turn: func(r *reaskRig) protocol.AgentTurn { return reaskOf(r.other, 1) }, check: func(t *testing.T, r *reaskRig) {
+			t.Helper()
 			if oc := r.obligationOf(r.otherConv, r.other); oc.Version != 1 || protocol.MessageText(oc.Prompt) != reaskQuestion {
 				t.Errorf("the other conversation's choice changed: %+v", oc)
 			}
@@ -553,10 +555,11 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			r.otherBefore = r.obligationOf(r.conv, r.other)
 			return r.voice
 		}, turn: func(r *reaskRig) protocol.AgentTurn { return reaskOf(r.other, 1) }, check: func(t *testing.T, r *reaskRig) {
+			t.Helper()
 			oc := r.obligationOf(r.conv, r.other)
 			b, _ := json.Marshal(oc)
 			was, _ := json.Marshal(r.otherBefore)
-			if string(b) != string(was) || oc.Kind != protocol.ObligationKindApproval || oc.Version != 1 {
+			if !bytes.Equal(b, was) || oc.Kind != protocol.ObligationKindApproval || oc.Version != 1 {
 				t.Errorf("the approval changed: %s, was %s", b, was)
 			}
 			var sc protocol.SurfaceContent
@@ -590,7 +593,7 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 			r.agent.set(once("again", func() protocol.AgentTurn { return turn(r) }))
 			before := r.obligation()
 			r.say(from, "again")
-			r.waitReplies(1)
+			r.waitReplies()
 			got := r.agent.callsFor("again")
 			if len(got) != 2 {
 				t.Fatalf("calls %+v, want the first and one further call", got)
@@ -630,7 +633,7 @@ func TestAThirdReaskIsRefused(t *testing.T) {
 		return reaskAt(r.bindRefusalRig, r.obligation().Version, "Again: "+reaskQuestion)
 	}))
 	r.say(r.voice, "again")
-	r.waitReplies(1)
+	r.waitReplies()
 	got := r.agent.callsFor("again")
 	if len(got) != 4 || got[1].unheard[0].ReasksLeft != 1 || got[2].unheard[0].ReasksLeft != 0 || got[2].unheard[0].Version != 3 {
 		t.Fatalf("calls %+v", got)
@@ -664,7 +667,7 @@ func TestASecondQueuedUtteranceDoesNotAskAgainTwice(t *testing.T) {
 	<-started
 	r.say(r.voice, "again")
 	close(release)
-	r.waitReplies(1)
+	r.waitReplies()
 	if oc := r.obligation(); oc.Version != 2 {
 		t.Fatalf("version %d, want 2", oc.Version)
 	}
@@ -705,7 +708,7 @@ func TestAReaskOnAResumeTurnIsIgnoredAndResumeRunsOnce(t *testing.T) {
 	}
 	r.waitAgent("Resumed.", 1)
 	r.say(dialKind(t, r.srv, testPrincipal, "adapter"), "hello") // typed, so it is not asked again; runs after the resume turn: one worker
-	r.waitReplies(1)
+	r.waitReplies()
 	r.agent.mu.Lock()
 	resumes := r.agent.resumes
 	r.agent.mu.Unlock()
@@ -742,7 +745,7 @@ func TestAReaskOrAnAnswerInTheFurtherCallFailsTheTurn(t *testing.T) {
 			r.say(r.voice, "again")
 			r.waitFor(func(rd store.Reader) bool { return failures(rd) == 1 })
 			r.say(dialKind(t, r.srv, testPrincipal, "adapter"), "hello") // typed, so it is not asked again
-			r.waitReplies(1)
+			r.waitReplies()
 			if got := r.agent.callsFor("again"); len(got) != 2 {
 				t.Fatalf("%d calls, want 2", len(got))
 			}
@@ -767,7 +770,7 @@ func TestAReaskInTheThirdCallFailsTheTurn(t *testing.T) {
 	r.say(r.voice, "forge")
 	r.waitFor(func(rd store.Reader) bool { return failures(rd) == 1 })
 	r.say(dialKind(t, r.srv, testPrincipal, "adapter"), "hello") // typed, so it is not asked again
-	r.waitReplies(1)
+	r.waitReplies()
 	got := r.agent.callsFor("forge")
 	if len(got) != 3 || len(got[1].unheard) != 1 || len(got[2].unheard) != 0 || len(got[2].open) != 0 {
 		t.Fatalf("calls %+v", got)
@@ -797,7 +800,7 @@ func TestUnheardChoicesAreListedInTheOrderOfTheirIDs(t *testing.T) {
 		return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You said: again")}}
 	}))
 	r.say(r.voice, "again")
-	r.waitReplies(1)
+	r.waitReplies()
 	got := r.agent.callsFor("again")
 	if len(got) != 1 || len(got[0].unheard) != 2 || got[0].unheard[0].ObligationID != first || got[0].unheard[1].ObligationID != second {
 		t.Fatalf("calls %+v, want %s then %s", got, first, second)
@@ -823,7 +826,7 @@ func TestAStoreFailureWhileAReaskIsWrittenLeavesNothingAndTheTurnRunsAgain(t *te
 			r := &reaskRig{agent: &reasker{}, clock: time.Now()}
 			r.bindRefusalRig = newChoiceRig(t, r.agent, func(c *Config) { c.Workers, c.Now, c.TurnLease = 1, r.now, 300*time.Millisecond })
 			var armed atomic.Bool
-			r.agent.set(func(ctx context.Context, said string) (protocol.AgentTurn, bool) {
+			r.agent.set(func(_ context.Context, said string) (protocol.AgentTurn, bool) {
 				if said == "again" && !armed.Swap(true) {
 					r.st.failAppend.Store(at) // the next transaction is the commit of this turn
 				}
