@@ -65,6 +65,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261124140000_platform_account_delete.sql` | `robotelos_platform_delete_account`: a platform administrator deletes a team account that owns nothing (typed slug; personal accounts refused; an account that owns resources is refused with what it owns); the deletion is kept in the platform audit trail (account_id NULL); pgTAP: `db/control/tests/platform-account-delete.test.sql` |
 | `20261126100000_persona_schema_extension.sql` | Personas get `traits` and a `speech` JSON object; `tone`, `knowledge_level` and `emotional_state` may be empty (unspecified) and default to it; `German` joins `English`; pgTAP: `db/control/tests/test-fixtures.test.sql` |
 | `20261203090000_model_provider_ollama.sql` | Provider `ollama` and auth strategy `none` for models: the four provider and auth strategy checks of `ai_model_versions` are replaced, and a pairing check allows `none` only with `ollama` (and the reverse) and only with no secret reference; pgTAP: `db/control/tests/ai-models.test.sql` |
+| `20261211090508_prompt_skill_account_names.sql` | Prompt and skill names unique per account, team and personal alike (issue #227): `prompts_account_name_idx` and `skills_account_name_idx` replace the per-scope partial indexes; the migration first lists every duplicate (kind, account, name, id, scope, owner) and stops without changing a row; it drops the per-scope indexes on every run; pgTAP `db/control/tests/prompts.test.sql` and `skills.test.sql` |
 
 ### Commands
 
