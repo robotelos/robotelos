@@ -432,6 +432,16 @@ TLS through.
 - Both charts set `terminationGracePeriodSeconds` (control plane 45 s, data plane 60 s) above the bounded shutdown of
   their roles; the budget per role is in [lock-and-shutdown-audit.md](../../docs/architecture/lock-and-shutdown-audit.md).
   It was checked by rendering the charts, not by terminating pods on a cluster.
+- The control plane chart passes its shutdown bounds (`shutdown.*` in `values.yaml`) to the process, which refuses to
+  start when the longest role, the telemetry flush and a fixed 10 s margin exceed the grace period. Default budget:
+  accounts `readinessDelay` + 10 + 8 + 5 = 26 s, fleets 10 + 10 + 5 = 25 s, telemetry 5 s, margin 10 s: 41 of 45 s.
+  `scripts/helm-check.sh` computes it from the rendered env vars.
+- `shutdown.readinessDelay` (`ROBOTELOS_SHUTDOWN_READINESS_DELAY`, default `3s`, `0` turns it off) is a drain pause of
+  the accounts role: from SIGTERM it answers `/readyz` with 503 and keeps serving for that long, then its HTTP Shutdown
+  starts. Go's `http.Server` drops a request it reads after Shutdown starts, so the pause gives probes and load
+  balancers a window to see the 503 while requests still succeed. It counts for the accounts budget only. The kubelet's
+  readiness probe runs every 10 s by default, so a 3 s window is often not seen by the probe; it narrows the gap rather
+  than closing it.
 
 ## Gateway replicas and SSE
 

@@ -108,6 +108,8 @@ spec:
             - {name: ROBOTELOS_SHUTDOWN_FLEETS_GRPC_TIMEOUT, value: {{ .Values.shutdown.fleetsGRPCTimeout | quote }}}
             - {name: ROBOTELOS_SHUTDOWN_FLEETS_HTTP_TIMEOUT, value: {{ .Values.shutdown.fleetsHTTPTimeout | quote }}}
             - {name: ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ .Values.shutdown.telemetryTimeout | quote }}}
+            {{- /* No `default` here: 0 turns the pause off, and `default` would treat 0 as unset. */}}
+            - {name: ROBOTELOS_SHUTDOWN_READINESS_DELAY, value: {{ required "shutdown.readinessDelay must be set (a Go duration such as 3s, or 0 to turn the pause off)" .Values.shutdown.readinessDelay | quote }}}
             - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ .Values.terminationGracePeriodSeconds | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
