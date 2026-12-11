@@ -256,8 +256,10 @@ limit of 120 s stays. Reading the choices never waits without barge-in (`CatchUp
 playout's counter, never from what was handed to the call, which queues and paces the audio itself.
 
 A4c also replaces the rule "the session ends: no marker", with and without barge-in (owner decision of 2026-12-11). The played time
-ends when the last person leaves the call, not when the session ends after the grace: a message queued or playing then, or started
-before somebody is back, counts as played only up to that moment and never as heard in full, so it gets a cut marker. A message still
+ends when the last person leaves the call, not when the session ends after the grace: a message playing then counts as played
+only up to that moment and never as heard in full, so it gets a cut marker, also when the person comes back while it plays. A message
+that starts while nobody is back counts nothing as played. A queued message that starts after the person is back is played and counted
+as usual. A message still
 in the playout when the session ends gets its marker after the session's goroutines have stopped, on a fresh context with one 2 s
 limit for all of them (the conversation is closed only after `Run` returns); a marker that times out is logged and is not a marker of a
 question heard in full. Messages that never reached the playout get none. The gateway's `Close` tells every session to end at once

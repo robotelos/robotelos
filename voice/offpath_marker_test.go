@@ -311,3 +311,92 @@ func TestTheSessionEndMarksEveryMessageInThePlayout(t *testing.T) {
 		})
 	}
 }
+
+// peopleRig is a session whose call reports people, with one person in it, and whose conversation is a markJournal.
+func peopleRig(t *testing.T, bargeIn bool) (*bargeRig, *markJournal, *peopleSessionCall) {
+	t.Helper()
+	j := &markJournal{choiceConversation: &choiceConversation{}}
+	var call *peopleSessionCall
+	r := newBargeRig(t, bargeIn, func(r *bargeRig) {
+		j.chanConversation = r.conv
+		call = &peopleSessionCall{sessionCall: r.call, people: make(chan int, 1)}
+		r.s.Conversation, r.s.Transport, r.s.Grace = j, call, testGrace
+	})
+	call.people <- 1
+	synctest.Wait()
+	return r, j, call
+}
+
+// A person who leaves and comes back hears what starts after that as usual: only the message that was playing when they left keeps
+// its cap. The question queued behind it starts after the return and is a question heard in full.
+func TestAPersonWhoComesBackHearsWhatStartsAfterwards(t *testing.T) {
+	for _, bargeIn := range []bool{false, true} {
+		t.Run(map[bool]string{false: "barge-in off", true: "barge-in on"}[bargeIn], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, j, call := peopleRig(t, bargeIn)
+				j.openQuestion("ev-q")
+				r.deliver(agentSaid("ev1", longAnswer), agentSaid("ev-q", longQuestion))
+				r.speak(longAnswer, tagged(2, 3000*testMS))
+				r.speak(longQuestion, tagged(3, 1000*testMS))
+				sleep(time.Second)
+				call.people <- 0 // leaves while ev1 plays and before ev-q starts
+				sleep(time.Second)
+				call.people <- 1 // back before ev-q starts
+				sleep(3 * time.Second)
+				m := j.marks()
+				slices.SortFunc(m, func(a, b journalEntry) int { return strings.Compare(a.eventID, b.eventID) })
+				if len(m) != 2 || m[0].eventID != "ev-q" || m[1].eventID != "ev1" {
+					t.Fatalf("markers %+v, want one each for ev-q and ev1", m)
+				}
+				wantFullMarker(t, m[0], longQuestion)
+				if h := m[1].heard; !h.Interrupted || h.PlayedMs != 1000 {
+					t.Errorf("marker of ev1 %+v, want it cut at the 1000 ms played when the person left", h)
+				}
+			})
+		})
+	}
+}
+
+// A question that plays while the person is away and comes back keeps the cap of the moment they left.
+func TestAQuestionPlayingWhenThePersonLeftKeepsItsCapAfterTheReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, j, call := peopleRig(t, false)
+		j.openQuestion("ev-q")
+		r.deliver(agentSaid("ev-q", longQuestion))
+		r.speak(longQuestion, tagged(3, 2000*testMS))
+		sleep(time.Second)
+		call.people <- 0
+		sleep(500 * time.Millisecond)
+		call.people <- 1
+		sleep(2 * time.Second)
+		m := j.marks()
+		if len(m) != 1 || !m[0].heard.Interrupted || m[0].heard.PlayedMs != 1000 {
+			t.Errorf("markers %+v, want ev-q cut at the 1000 ms played when the person left", m)
+		}
+	})
+}
+
+// A queued question that starts while the person is away, who does not come back, counts nothing as played.
+func TestAQuestionThatStartsWhileNobodyIsThereIsMarkedWithNothingPlayed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, j, call := peopleRig(t, false)
+		j.openQuestion("ev-q")
+		r.deliver(agentSaid("ev1", longAnswer), agentSaid("ev-q", longQuestion))
+		r.speak(longAnswer, tagged(2, 2000*testMS))
+		r.speak(longQuestion, tagged(3, 1000*testMS))
+		sleep(time.Second)
+		call.people <- 0 // ev-q starts at 2 s, ends at 3 s, all within the grace
+		sleep(testGrace + time.Second)
+		m := j.marks()
+		slices.SortFunc(m, func(a, b journalEntry) int { return strings.Compare(a.eventID, b.eventID) })
+		if len(m) != 2 || m[0].eventID != "ev-q" || m[1].eventID != "ev1" {
+			t.Fatalf("markers %+v, want one each for ev-q and ev1", m)
+		}
+		if q := m[0].heard; !q.Interrupted || q.PlayedMs != 0 || q.HeardText != "" {
+			t.Errorf("marker of ev-q %+v, want it cut with nothing played", q)
+		}
+		if a := m[1].heard; a.PlayedMs != 1000 {
+			t.Errorf("marker of ev1 %+v, want 1000 ms played", a)
+		}
+	})
+}

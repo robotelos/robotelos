@@ -96,7 +96,8 @@ type playoutMessage struct {
 	written  time.Duration
 	endAt    time.Time // when its last written frame has been played
 	res      playoutResult
-	// capped is set when the last person left while the message was queued or played; heardCap is what of it was played then.
+	// capped is set when the last person left while the message played, or it started while nobody was in the call; heardCap is what
+	// of it was played then.
 	capped   bool
 	heardCap time.Duration
 }
@@ -202,6 +203,9 @@ func (p *playout) wroteLocked(m *playoutMessage, n int, at time.Time, err error)
 	m.buf = m.buf[n:]
 	p.buffered -= n
 	p.roomLocked()
+	if m.written == 0 && p.away && !m.capped { // it starts while nobody is in the call
+		m.capped, m.heardCap = true, 0
+	}
 	m.written += playoutFrameTime
 	m.endAt = p.playEnd
 }
@@ -241,9 +245,11 @@ func (p *playout) roomLocked() {
 	p.room = make(chan struct{})
 }
 
-// left says that the last person left the call: what each message holds now, and every message begun until somebody is back, counts
-// as played only up to this moment, and none of them as heard to its end. The audio is still written and paced, because the person
-// may come back within the session's grace. back ends this for the messages begun after it; those that were capped keep their cap.
+// left says that the last person left the call. A message that has started playing (some of it was written to the call) counts as
+// played only up to this moment, and not as heard to its end, also when the person comes back while it plays. A message that starts
+// while nobody is back counts nothing as played (see wroteLocked). A queued message that has not started is not touched: if somebody is
+// back before it starts, it is played and counted as usual. The audio is still written and paced, because the person may come back
+// within the session's grace.
 func (p *playout) left(now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -253,7 +259,7 @@ func (p *playout) left(now time.Time) {
 	p.away = true
 	for _, list := range [][]*playoutMessage{p.draining, p.queue} {
 		for _, m := range list {
-			if !m.capped {
+			if !m.capped && m.written > 0 {
 				m.capped, m.heardCap = true, m.playedLocked(now)
 			}
 		}
@@ -309,7 +315,7 @@ func (p *playout) begin() (*playoutMessage, error) {
 	if p.stopped {
 		return nil, errPlayoutStopped
 	}
-	m := &playoutMessage{p: p, done: make(chan struct{}), capped: p.away}
+	m := &playoutMessage{p: p, done: make(chan struct{})}
 	p.queue = append(p.queue, m)
 	p.busy = true
 	p.signal()

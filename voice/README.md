@@ -169,9 +169,10 @@ failing, as it does with barge-in. Markers go out after the audio and never hold
 described above.
 
 The end of the call, with and without barge-in: when the last person leaves, what plays from then on counts as not heard, although the
-audio still plays out during the grace (`Grace`) in case the person comes back. A message playing at that moment, or one that starts
-before somebody is back, gets a cut marker with what was played until the person left, also when it plays to its end in the grace;
-a choice question then gets no marker of a question heard in full. A message still in the playout when the session ends is cut too
+audio still plays out during the grace (`Grace`) in case the person comes back. A message playing at that moment gets a cut marker
+with what was played until the person left, also when it plays to its end in the grace or the person comes back while it plays; a
+choice question then gets no marker of a question heard in full. A message that starts while nobody is back gets a cut marker with
+nothing played. A message that starts after the person came back is played and marked as usual. A message still in the playout when the session ends is cut too
 (nothing played of a message that had not started). These markers are sent after the session's work has stopped, within one limit of
 2 s for all of them, while the conversation is still open; one that does not get through in that time is logged and not sent again.
 Messages that waited to be spoken and never reached the playout get none. A spoken answer to a question that is dropped because its
