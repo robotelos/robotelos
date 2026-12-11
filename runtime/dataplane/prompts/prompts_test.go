@@ -4,6 +4,7 @@
 package prompts
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,5 +77,19 @@ func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not explain %s", words)
 		}
+	}
+}
+
+// A refused cancellation (design-cancel-with-approval.md, 3.8) has its own words, which come before "nothing was done", and the prompt
+// version moved with them.
+func TestTheNarratorPromptTellsARefusedCancellation(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"cancel_refused"`, "not carried out", "not released", "do not say that nothing was done", "the booking still exists"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 21 {
+		t.Errorf("the narrator prompt version is %q, want 21 or later", p.Version)
 	}
 }
