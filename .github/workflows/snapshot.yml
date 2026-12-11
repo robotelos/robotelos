@@ -19,12 +19,14 @@
 # checksums.txt and its cosign bundle as GitHub pre-releases, never latest and never on a v tag. A push to main replaces
 # the rolling pre-release `snapshot`; the nightly schedule also creates one dated pre-release `<version with + as ->`.
 # A workflow_dispatch run publishes no archives (images and charts as above). The job verify-release downloads the
-# rolling assets without a token and checks their sha256 (scripts/snapshot-release-verify.sh). BUILT, NEVER RUN.
+# rolling assets without a token and checks their sha256 (scripts/snapshot-release-verify.sh). RAN on main on 2026-12-11
+# (run 48802726781): the pre-release snapshot holds the archives, checksums.txt and its bundle, and verify-release passed.
 # VERIFIED on 2026-12-11 in the pull request for #311 (a throwaway workflow, run 48778042130, gh 2.106.0 on ubuntu-26.04):
 # the workflow token with contents: write creates and deletes a non-v pre-release and its tag and creates the same tag
 # again; a + in an asset name is kept (the download answers 200 with + and with %2B); gh prints "release not found" and
-# "HTTP 404" for something absent. UNVERIFIED until the first run on main: the signature identity of
-# checksums.txt (snapshot.yml@refs/heads/main, which the installers do not accept); the delete-then-create window of
+# "HTTP 404" for something absent. UNVERIFIED: the dated nightly pre-release (the schedule has not fired since the
+# merge); the signature identity of checksums.txt (snapshot.yml@refs/heads/main, which the installers do not accept);
+# the delete-then-create window of
 # `snapshot` (a download gives 404 for a moment, and every push sends a release notification).
 # A run whose commit is no longer the head of main publishes nothing (scripts/snapshot-release.sh), as intended for the
 # rolling `snapshot`; so when a push lands during the nightly build (up to 60 minutes), that day's dated pre-release is
