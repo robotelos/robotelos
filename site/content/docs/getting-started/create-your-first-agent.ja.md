@@ -40,8 +40,8 @@ Robotelos のエージェントは、名前を持ち、編集可能な**ドラ�
 
 ツール(MCP サーバー)とスキルは任意です。エージェントに何かを操作させたいときに追加します。
 
-{{% alert title="今後の方向性" color="info" %}}
-目指しているのは、すべてを `robotelos apply -f` で適用するファイルにすることです。そうすれば、レビューし、Git で管理し、繰り返し実行できます。現在の `apply` は、エージェント、バージョン、ロールアウト、評価、環境、モデル、プロンプト、スキルに対応しています。MCP サーバーは、いまのところコンソール、MCP 経由の Claude、または専用のコマンドで作成します。今後はこれらを `apply -f` に移し、個別の create と update コマンドをエイリアスなしで廃止する予定です。そのときは、参照の ID が名前に置き換わります。
+{{% alert title="すべてがファイル" color="info" %}}
+すべてを `robotelos apply -f` で適用するファイルにします。そうすれば、レビューし、Git で管理し、繰り返し実行できます。対象は、エージェント、バージョン、ロールアウト、評価、環境、モデル、プロンプト、スキル、MCP サーバーです。これらの個別の create と update コマンドはエイリアスなしで廃止されました(`mcp-server update` と `mcp-server binding …` は残ります)。ファイルでは名前で参照します。エージェントのファイルはモデル、プロンプト、パーソナリティ、スキル、サブエージェントを名前で指定し、`apply` が各名前を現在のバージョンに解決して表示します。プロンプト、モデル、スキル、MCP サーバーの削除は `robotelos delete KIND NAME` で行います。
 {{% /alert %}}
 
 ## 方法 1: Web コンソール {#way-1-the-web-console}
@@ -140,12 +140,12 @@ robotelos get KIND [NAME]   # read it back, with its status
    metadata:
      name: support
    spec:
-     model: <model id>
-     prompt: <prompt version id>
+     model: main
+     prompt: support-prompt
      maxSteps: 20
    ```
 
-   1 行ずつ読んでいきます。`apiVersion` と `kind` は、これがどの種類のリソースかを示します。`metadata.name` はエージェントの名前です。`spec` の下の `model` と `prompt` は、ちょうど 1 つのモデルと 1 つのプロンプトバージョンを指すので、エージェントが知らないうちに変わることはありません。`maxSteps` は、1 ターンで実行できるステップ数の上限です。未知のキーは拒否されるので、タイプミスは黙って無視されず、エラーになります。
+   1 行ずつ読んでいきます。`apiVersion` と `kind` は、これがどの種類のリソースかを示します。`metadata.name` はエージェントの名前です。`spec` の下の `model` と `prompt` は名前です。`apply` が各名前を現在のバージョンの ID に解決して保存するため、エージェントが知らないうちに変わることはありません。特定のバージョンに固定したい場合は、バージョン ID も使えます。`maxSteps` は 1 回のターンで許される最大ステップ数です。未知のキーは拒否されるため、タイプミスは何も起きないのではなくエラーになります。
 5. **適用する:** `robotelos apply -f support.yaml`。続けて `robotelos get agents` と `robotelos get draft support` で、保存された内容を確認できます。
 6. **公開し、ロールアウトして、試す。** 公開は、`AgentRelease` という種類の別のファイルで行います。`dev` へのロールアウトは、`AgentRollout` という種類のファイルです。どちらも[エージェントを出荷する](/docs/operate/ship-an-agent/)にあります。結果と会話するには、[クイックスタート](/docs/getting-started/quickstart/)のように `robotelos-chat` を使ってください。
 
