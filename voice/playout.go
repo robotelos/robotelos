@@ -44,7 +44,7 @@ type playoutResult struct {
 	err     error         // why, for playoutFailed
 	played  time.Duration // estimate of what was heard, padding included
 	total   time.Duration // all audio of the message, heard or not; same unit as played
-	// left is set when the last person left the call while the message was queued or played (see playout.left): played is what was
+	// left is set when the last person left the call while the message was playing (see playout.left): played is what was
 	// played until that moment, and the message was not heard to its end.
 	left bool
 }
