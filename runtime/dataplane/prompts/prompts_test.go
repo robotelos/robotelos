@@ -78,3 +78,17 @@ func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 		}
 	}
 }
+
+// A question that keeps values the person gave lists them under kept (issue 41): the narrator is told not to ask for them again, and
+// to say a kept day in the person's words and never in the form the contract keeps it.
+func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
+	p := Narrator()
+	if p.Version != "20" {
+		t.Errorf("narrator version %s, want 20", p.Version)
+	}
+	for _, words := range []string{`"kept"`, "do not ask for it again", "never as 2026-12-04"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+}

@@ -743,7 +743,7 @@ func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, 
 		return nil
 	}
 	key := "r/ask/again/" + strings.TrimPrefix(cmdID, "cmd_")
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", map[string]any{"ask": reaskEntries(o.Asks, faults)}))
+	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(reaskEntries(o.Asks, faults), o.Kept())))
 	if err != nil {
 		return err
 	}
@@ -786,4 +786,18 @@ func reaskEntries(asks []taskplanner.Ask, faults []FieldFault) []map[string]any 
 		out = append(out, entry)
 	}
 	return out
+}
+
+// needsInputData is the data of a plan.needs_input fact: what is asked, and, when the question keeps values, those under kept, so that
+// the person is not asked for them again. A question that keeps nothing has no kept member.
+func needsInputData(asks []map[string]any, kept []KeptField) map[string]any {
+	data := map[string]any{"ask": asks}
+	if len(kept) > 0 {
+		entries := make([]map[string]any, 0, len(kept))
+		for _, k := range kept {
+			entries = append(entries, map[string]any{"field": k.Field, "description": k.Description, "value": k.Value})
+		}
+		data["kept"] = entries
+	}
+	return data
 }
