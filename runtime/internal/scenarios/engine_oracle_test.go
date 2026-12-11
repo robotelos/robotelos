@@ -39,6 +39,10 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT r.run_id || '/' || o.op_key || ' is ' || o.state
 			FROM robotelos_engine_runs r JOIN robotelos_engine_operations o USING (run_id)
 			WHERE r.status = 'COMPLETED' AND o.state <> 'SUCCEEDED' AND o.op_key NOT LIKE 'p/%'
+			  -- except a report that asked and gave up: its question was told with a later turn and answered (design-lost-question.md, L1b),
+			  -- so no question of the run is still marked untold
+			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
+			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
 			  -- except a ReAct tool call that was settled without being sent: FAILED at attempt 0 with its refusal stored
 			  AND NOT (o.capability = 'mcp' AND o.state = 'FAILED' AND o.attempt = 0 AND o.result IS NOT NULL AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step
@@ -47,6 +51,12 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			    SELECT 1 FROM robotelos_engine_operations s
 			    WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED' AND o.op_key LIKE 'c/%' AND s.op_key LIKE 'c/%'
 			      AND s.op_key <> o.op_key AND substr(s.op_key, 12) = substr(o.op_key, 12)))
+			  -- except a step refused with evidence that nothing was done (NOT_APPLIED), which a later revision of the plan took out
+			  -- (robotelos/robotelos#293: a run that stopped revisable and was taken up by a change). The refusal is history of the replaced
+			  -- plan, kept in the ledger, and nothing was done; a refusal without evidence, or a step the current plan still has, still breaks
+			  -- the rule
+			  AND NOT (o.state = 'FAILED' AND o.outcome_code = 'NOT_APPLIED' AND r.plan_revision > 1 AND o.op_key LIKE 'c/%' AND NOT EXISTS (
+			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'steps') st WHERE substr(o.op_key, 12) = st ->> 'key'))
 			  -- except a branch that was refused while another branch of its set succeeded
 			  AND NOT (o.state = 'FAILED' AND EXISTS (
 			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'alternatives') a,

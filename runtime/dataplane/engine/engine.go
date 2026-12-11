@@ -129,7 +129,10 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			       -- the pause after a failed try (release).
 			       OR (r.status = 'PAUSED' AND (r.wake_at IS NULL OR r.wake_at <= now())
 			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'PENDING')
-			           AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'APPLIED')))
+			           AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.status = 'APPLIED'))
+			       -- or, when it stopped revisable, to take up a change of its plan (robotelos/robotelos#293); the same condition as step.
+			       OR (r.status = 'PAUSED' AND r.revisable AND (r.wake_at IS NULL OR r.wake_at <= now())
+			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind IN ('REPLAN', 'FACT_CHANGED') AND c.status = 'PENDING')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
 			ORDER BY r.wake_at LIMIT 1
 			FOR UPDATE SKIP LOCKED)
@@ -194,6 +197,8 @@ type runState struct {
 	// PlanRevision the revision of the plan the run follows (the first is 1).
 	Replan       *replanCmd
 	PlanRevision int
+	// Revisable is the mark of a PAUSED run that stopped for a business reason (revisableStop): a change of the person takes it up again.
+	Revisable bool
 	// OpenInputs are the steps of the plan that wait for the person's input: a step with an open obligation is not sent.
 	OpenInputs map[string]bool
 	// InputUntil is when each of those questions lapses, and LapsedInputs how many have: a step whose question lapsed is never sent.
@@ -213,9 +218,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var goal sql.NullString
 	var plan []byte
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
@@ -339,7 +344,8 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 		UPDATE robotelos_engine_runs
 		SET owner = '', lease_until = NULL, updated_at = now(),
 		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
-		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.kind = 'ABANDON' AND c.status = 'PENDING')
+		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
+		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
 		                        -- a stop of a paused run that failed is tried again after the pause, not at once
 		                        THEN now() + make_interval(secs => $5)
 		                   WHEN status <> 'RUNNING' THEN NULL
@@ -358,9 +364,15 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 	if st.Status != runRunning {
 		// A paused run does nothing, except when the person who started it asked to stop it (robotelos/robotelos#291): the stop is applied,
-		// which takes the run up again only to end it (applyAbandon). Nothing is resumed, retried or revised.
+		// which takes the run up again only to end it (applyAbandon). The stop comes first: with a change pending too, the run ends and is
+		// never resumed.
 		if st.Status == runPaused && st.Abandon != nil && st.Abandon.Status == "PENDING" {
 			return true, e.applyAbandon(ctx, st)
+		}
+		// A run that stopped revisable is taken up again by the change of its plan the person asked for (robotelos/robotelos#293); the
+		// claim takes it for exactly this condition. Nothing else is resumed, retried or revised.
+		if st.Status == runPaused && st.Revisable && st.Replan != nil {
+			return true, e.resumeForChange(ctx, st)
 		}
 		return false, nil
 	}
@@ -422,6 +434,11 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			}
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
+			}
+			if isAskReport(o.Key) {
+				// A question that could not be told is no reason to stop: the run sleeps on it, it is marked untold, and the person's next
+				// message carries it (untold.go); unanswered, it lapses as any question does.
+				continue
 			}
 			if strings.HasPrefix(o.Key, "r/") {
 				// A report that could not be made cannot be reported: the run stops, and the log says why.
@@ -574,7 +591,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		ev := goals.Evaluate(goal.Criteria, facts)
 		achieved, evs, err := goal.Achieve(ev, time.Now().UTC())
 		if errors.Is(err, goals.ErrNotSatisfied) {
-			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopInternal)
+			// The steps were carried out and what the person asked for was not reached: its own reason (UNMET), not a fault of ours
+			// (robotelos/robotelos#293). A run caught mid-stop at a deploy with r/stop/internal reports once more under r/stop/unmet.
+			return e.stop(ctx, st, "criteria_unsatisfied", "the plan finished but the goal's criteria are not satisfied", stopUnmet)
 		}
 		if err != nil {
 			return false, err
@@ -721,9 +740,17 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 // The code names why, in a word from a closed set, for the telemetry: the reason is for a person and
 // the log, and can hold a name or a value that the telemetry must not.
 func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) error {
-	e.log.Warn("run paused", "run", st.ID, "reason", reason)
+	return e.pauseRun(ctx, st, code, reason, false)
+}
+
+// pauseRun is pause with the mark of robotelos/robotelos#293: revisable says that the run stopped for a business reason a revised
+// plan could take up (revisableStop), and false that it is for an operator. Every pause writes the mark, in its own transaction, so
+// a run paused again for another reason never keeps an earlier true. Only stop passes true; every other pause (report_failed,
+// unknown_outcome, a stop of the person, a declined or expired approval) is pause and writes false.
+func (e *Engine) pauseRun(ctx context.Context, st *runState, code, reason string, revisable bool) error {
+	e.log.Warn("run paused", "run", st.ID, "reason", reason, "revisable", revisable)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL WHERE run_id = $1`, st.ID, reason)
+		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = $2, wake_at = NULL, revisable = $3 WHERE run_id = $1`, st.ID, reason, revisable)
 		if err != nil {
 			return fmt.Errorf("engine: pause run %s: %w", st.ID, err)
 		}
@@ -735,6 +762,7 @@ func (e *Engine) pause(ctx context.Context, st *runState, code, reason string) e
 			// After the commit, and not in stopReact: a stop that is retried is counted when it is paused.
 			e.tel.reactStop(ctx, stopMaxSteps)
 		}
+		e.tel.paused(ctx, revisable)
 		event(ctx, "robotelos.run.paused", obs.KeyReason.String(code))
 	}
 	return err
@@ -897,6 +925,11 @@ func (e *Engine) setState(ctx context.Context, st *runState, o op, state steps.O
 			return fmt.Errorf("update the operation state: %w", err)
 		} else if n == 0 {
 			return errStale
+		}
+		// A report that asks and gives up leaves its questions untold, in this commit: the run sleeps on them, and the person's next
+		// message carries them (untold.go).
+		if state == steps.StateFailed && isAskReport(o.Key) {
+			return markUntold(ctx, tx, st.ID, o.Key)
 		}
 		return nil
 	})
@@ -1074,7 +1107,7 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 		// A run that paused for lack of evidence about this effect can now be finished: the
 		// person is told what stayed, and the run ends.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+			`UPDATE robotelos_engine_runs SET status = 'RUNNING', pause_reason = '', revisable = false WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
 			return fmt.Errorf("engine: resume %s: %w", st.ID, err)
 		}
 	}
@@ -1086,6 +1119,18 @@ func (e *Engine) recordTx(ctx context.Context, st *runState, o op, attempt int, 
 			DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, recorded_at = now()`,
 			st.Account, st.GoalID, name, string(v), st.ID+"/"+o.Key); err != nil {
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
+		}
+	}
+	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
+	if isAskReport(o.Key) && o.Capability == ReportCapability {
+		mark := markAskTold
+		if state == steps.StateFailed {
+			mark = markUntold
+		}
+		if state != steps.StateUnknown {
+			if err := mark(ctx, tx, st.ID, o.Key); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx,

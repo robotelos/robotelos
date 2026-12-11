@@ -15,17 +15,17 @@ The local stack and the judged run were documented from the code and from `scrip
 - You can run the [quick start](/docs/operate/load-kit/quick-start/) and know the [scenarios](/docs/operate/load-kit/scenarios/).
 - For the local stack: PowerShell 7 (`pwsh`), Docker and the Go toolchain.
 - A clean working tree. A record made from a dirty tree can never become a baseline.
-- Run every command from the repository root. `-stress-dir` defaults to `stress`, from the working directory.
+- Run every command from the repository root. `--stress-dir` defaults to `stress`, from the working directory.
 
 ## What a judged run needs
 
-`-judge` refuses to start unless it has all of these:
+`--judge` refuses to start unless it has all of these:
 
-- `-url` or a target that gives one,
-- `-out`,
-- a Grafana (`-grafana-url`, or the target's),
-- an environment name (`-environment`, or the target's),
-- `queries.json` in `-stress-dir`.
+- `--url` or a target that gives one,
+- `--out`,
+- a Grafana (`--grafana-url`, or the target's),
+- an environment name (`--environment`, or the target's),
+- `queries.json` in `--stress-dir`.
 
 The server must export its metrics to the Prometheus behind that Grafana at least every 5 s, and it must serve nobody else during the run. The run is timed so that its window holds its load and nothing else, so a second user of the target breaks the measurement.
 
@@ -63,9 +63,35 @@ To remove the containers, their data, the gateway process and the generated file
 pwsh scripts/judged-stack.ps1 -Stop
 ```
 
+### The goal agent with a local Ollama
+
+The stack serves the mock agent unless you ask for the goal agent:
+
+```powershell
+pwsh scripts/judged-stack.ps1 -Agent goal
+```
+
+This needs a running Ollama with two models: the interpreter (default `qwen3:8b`, `-Interpreter`) and the narrator (default `gemma4:12b`, `-Narrator`), at `-OllamaUrl` (default `http://127.0.0.1:11434`). A parameter you do not give takes `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_INTERPRETER` or `ROBOTELOS_MODELS_NARRATOR` from your environment when set. Before any container starts, the script asks Ollama for its model list. It stops if Ollama is not reachable, or names each missing model with the `ollama pull` command to run.
+
+The gateway then serves the goal agent under the id `concierge` instead of the mock, and uses only the local Ollama: model settings for another provider left in your shell are removed from the script's process.
+
+`--agent` cannot be combined with `--suite`, so the script prints a single run instead of the smoke suite:
+
+```powershell
+go run -buildvcs=true ./cmd/robotelos-load --judge --targets '<temp>/robotelos-judged/targets.yaml' --target judged-local --transport ws --agent concierge --scenario fanout --out stress-runs
+```
+
+`fanout` sends many messages, and each one may queue a goal turn on Ollama, so start with a short run (small `-events` and `-warmup`) before a full one.
+
+The baseline of this agent is its own file, beside the mock's. The models dashboard in Grafana only fills when the goal agent runs: the mock calls no model.
+
+{{% alert title="Not run for this page" color="warning" %}}
+The goal agent on the judged stack was not run with a real Ollama to write this section.
+{{% /alert %}}
+
 ## The target file
 
-A target file says where a server is and which variable or file holds its token. It holds no secret. Copy `stress/targets.example.yaml` to `~/.robotelos/stress-targets.yaml`, or name the file with `-targets` or `ROBOTELOS_STRESS_TARGETS`, and pick a target with `-target NAME`. The copy is not committed.
+A target file says where a server is and which variable or file holds its token. It holds no secret. Copy `stress/targets.example.yaml` to `~/.robotelos/stress-targets.yaml`, or name the file with `--targets` or `ROBOTELOS_STRESS_TARGETS`, and pick a target with `--target NAME`. The copy is not committed.
 
 ```yaml
 targets:
@@ -89,7 +115,7 @@ targets:
 | Key | Meaning |
 |---|---|
 | `environment` | What the target is expected to be. It becomes a directory name in the baseline path. |
-| `url` | The address of the server, for the transport you give with `-transport`. No user, query or fragment. |
+| `url` | The address of the server, for the transport you give with `--transport`. No user, query or fragment. |
 | `token-env` | Name of the variable that holds the bearer token. |
 | `token-file` | Path of a file that holds it (`~/` is your home directory). Use one of `token-env` and `token-file`, not both. |
 | `disposable` | `true` marks a throwaway server where a run may leave its data. Refused for `dev`, `stg` and `prod`. |
@@ -98,16 +124,16 @@ targets:
 
 The tool refuses unknown keys, so a token written into the file by mistake is not accepted. Without a token source the token is read from `ROBOTELOS_LOAD_TOKEN`, and the Grafana token from `ROBOTELOS_GRAFANA_TOKEN`.
 
-Flags override the file. If you give another `-url` than the file's, the token and `disposable` of the file are not used. The same holds for `-grafana-url` and the Grafana token. A token must not reach a server it was not meant for. `-targets` without `-target` exits with 2.
+Flags override the file. If you give another `--url` than the file's, the token and `disposable` of the file are not used. The same holds for `--grafana-url` and the Grafana token. A token must not reach a server it was not meant for. `--targets` without `--target` exits with 2.
 
-Without `disposable: true`, a record of a run against a `-url` is INCOMPLETE, because nothing says the run left the target clean.
+Without `disposable: true`, a record of a run against a `--url` is INCOMPLETE, because nothing says the run left the target clean.
 
 ## Run the first judged runs
 
 On the local stack, in a second window, from the repository root, use the command the script printed. It has this shape:
 
 ```bash
-go run -buildvcs=true ./cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs
+go run -buildvcs=true ./cmd/robotelos-load --judge --targets /path/to/targets.yaml --target judged-local --transport ws --suite smoke --out stress-runs
 ```
 
 `-buildvcs=true` stamps the commit into the build. Without it the record has no commit, and no baseline can be accepted from it. You can also build once with `go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load`.
@@ -120,7 +146,7 @@ warm-up | quiet 2E | load, at least 60 s | quiet E | next case, or the queries
 
 `E` is the export interval in `stress/queries.json`, 15 s. A case therefore takes at least 105 s: 30 s quiet, 60 s window, 15 s quiet. The load is padded with idle time if it is shorter than 60 s, so that a rate has several exports to go by. The `smoke` suite has 4 cases and takes at least 7 minutes. The `baseline` suite has 10 cases, and its two `idle` cases hold their connections for 30 s in each run, so its window is longer than 60 s. All records are judged after the last case. A case with a slow timing is then run twice more, which adds at least 2 x 105 s for it.
 
-You can also judge a single run, with the scenario flags in place of `-suite`. Its baseline files are named after the scenario.
+You can also judge a single run, with the scenario flags in place of `--suite`. Its baseline files are named after the scenario.
 
 At the start and end of every run the tool writes an annotation tagged `robotelos-run` to the Grafana, so the window shows on the dashboards. A start annotation that cannot be written stops the run. An end annotation that fails is a warning.
 
@@ -140,18 +166,18 @@ Before a baseline exists, every run is INCOMPLETE (exit 3). That is expected.
 
 ## Accept a baseline
 
-A baseline needs at least 6 runs of one case, each a separate invocation with `-judge`. A suite with `-runs 6` gives one record per case, not six. Run the suite six times, one invocation each, into separate directories. The loop must not stop on exit code 3:
+A baseline needs at least 6 runs of one case, each a separate invocation with `--judge`. A suite with `--runs 6` gives one record per case, not six. Run the suite six times, one invocation each, into separate directories. The loop must not stop on exit code 3:
 
 ```bash
 for i in 1 2 3 4 5 6; do
-  go run -buildvcs=true ./cmd/robotelos-load -judge -targets /path/to/targets.yaml -target judged-local -transport ws -suite smoke -out stress-runs/r$i || true
+  go run -buildvcs=true ./cmd/robotelos-load --judge --targets /path/to/targets.yaml --target judged-local --transport ws --suite smoke --out stress-runs/r$i || true
 done
 ```
 
 Then accept them. Every flag goes before the first directory:
 
 ```bash
-go run ./cmd/robotelos-load -accept-baseline [-stress-dir DIR] stress-runs
+go run ./cmd/robotelos-load --accept-baseline [--stress-dir DIR] stress-runs
 ```
 
 The command reads every `run.json` below the directories, asks no server, groups the records by environment, suite, case and agent, and writes `<stress-dir>/baselines/<env>/<suite>/<case>.json` for the `mock` agent and `<stress-dir>/baselines/<env>/<suite>/<agent>/<case>.json` for another agent. For each query and label set the file holds the median, minimum, maximum and the number of runs, with the query hash, the commit and the load. Review and commit these files like code. It prints one `baseline written:` line per file.
@@ -160,7 +186,7 @@ The command reads every `run.json` below the directories, asks no server, groups
 |---|---|
 | 0 | The baselines are written. |
 | 1 | Refused, or a file could not be read or written. |
-| 2 | Bad arguments: no directory, a flag after a directory, or any flag other than `-stress-dir`. |
+| 2 | Bad arguments: no directory, a flag after a directory, or any flag other than `--stress-dir`. |
 
 If anything is refused, no file is written. Each refusal names the record. The common causes:
 
@@ -172,7 +198,7 @@ If anything is refused, no file is written. Each refusal names the record. The c
 
 A query that was NOT_JUDGED only because there was nothing to compare with does not block. A timing that was above its limit once and was not confirmed is accepted. Its first value enters the baseline, and the command prints a note for it.
 
-The baseline key is the environment, the suite, the case and the agent. For a single run, suite and case are both the scenario, and `-agent` names the agent (default `mock`). The load is part of the baseline: scenario, its parameters, warm-up, `-runs`, transport and agent. `-drain` and the seed are not. A run of another load is not compared, so a run of one agent is never compared with the baseline of another. A record or baseline written before records named their agent has no agent and counts as `mock`.
+The baseline key is the environment, the suite, the case and the agent. For a single run, suite and case are both the scenario, and `--agent` names the agent (default `mock`). The load is part of the baseline: scenario, its parameters, warm-up, `--runs`, transport and agent. `--drain` and the seed are not. A run of another load is not compared, so a run of one agent is never compared with the baseline of another. A record or baseline written before records named their agent has no agent and counts as `mock`.
 
 To replace a baseline after an intended regression, delete the old file, run the six invocations again and accept those. The old baseline makes the new runs FAIL, and a FAIL run is refused.
 

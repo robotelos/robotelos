@@ -34,6 +34,15 @@ type WorkItem struct {
 	Status string
 	// Planned says whether the run has a plan: only then its plan can be revised.
 	Planned bool
+	// Revisable says that a PAUSED run stopped for a business reason a revised plan could take up (robotelos/robotelos#293): the person
+	// who started it can change its plan, which takes it up again.
+	Revisable bool
+}
+
+// Amendable is the filter of a change of the plan the person asks for (REPLAN): work that goes on, or that stopped revisable, and has a
+// plan. The interpreter's candidates (goalagent) use the same filter, so the engine and the agent agree on which work a change is about.
+func (w WorkItem) Amendable() bool {
+	return (w.Status == "ACTIVE" || w.Status == "PAUSED" && w.Revisable) && w.Planned
 }
 
 // OpenWorkItems lists the work of the conversation that has not ended, oldest first. It connects as the application role, bound to the
@@ -61,8 +70,8 @@ func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string
 // open.
 func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]WorkItem, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT n.run_id, n.rank, n.status, n.request, coalesce(g.objective, ''), coalesce(g.status, ''), n.planned
-		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, row_number() OVER (ORDER BY created_at, run_id) AS rank
+		SELECT n.run_id, n.rank, n.status, n.request, coalesce(g.objective, ''), coalesce(g.status, ''), n.planned, n.revisable
+		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, revisable, row_number() OVER (ORDER BY created_at, run_id) AS rank
 		          FROM robotelos_engine_runs WHERE conversation_id = $1) n
 		  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 		 WHERE n.status IN ('RUNNING', 'PAUSED')
@@ -80,11 +89,12 @@ func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]Work
 		var runStatus RunStatus
 		var request, objective, goalStatus string
 		var planned bool
-		if err := rows.Scan(&w.RunID, &rank, &runStatus, &request, &objective, &goalStatus, &planned); err != nil {
+		if err := rows.Scan(&w.RunID, &rank, &runStatus, &request, &objective, &goalStatus, &planned, &w.Revisable); err != nil {
 			return nil, fmt.Errorf("engine: scan a work item: %w", err)
 		}
 		w.Ref = "g" + strconv.Itoa(rank)
 		w.Planned = planned
+		w.Revisable = w.Revisable && runStatus == runPaused
 		w.Objective = objective
 		if w.Objective == "" {
 			w.Objective = objectiveOf([]byte(request))
@@ -116,13 +126,15 @@ func itemStatus(run RunStatus, goal string) (status string, open bool) {
 	return "ACTIVE", true
 }
 
-// The filters of the wishes about work. Only a stop is about work that is PAUSED: work that stopped by itself is not changed, made to
-// wait or taken up again (robotelos/robotelos#293), but the person who started it can always drop it.
+// The filters of the wishes about work. A stop is about every PAUSED run: the person who started it can always drop it. A change of the
+// plan is also about a run that stopped revisable (WorkItem.Amendable), which takes it up again (robotelos/robotelos#293). No other wish
+// is about PAUSED work.
 
 // abandonable is the filter of a stop: every piece of open work, PAUSED work too.
 func abandonable(WorkItem) bool { return true }
 
-// replannable is the filter of a change of the plan or of its values: work that goes on and has a plan.
+// replannable is the filter of a change of values (CHANGE): work that goes on and has a plan. A revisable paused run is not: its values
+// are changed by a change of its plan (WorkItem.Amendable).
 func replannable(w WorkItem) bool { return w.Status == "ACTIVE" && w.Planned }
 
 // withStatus is the filter of a wait ("ACTIVE") and of a go-on ("SUSPENDED").

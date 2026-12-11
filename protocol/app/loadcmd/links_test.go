@@ -98,7 +98,7 @@ func TestEveryCaseOfASuiteLinksItsFindings(t *testing.T) {
 	s := newJudgeStack(t)
 	s.sources = withTempo
 	out := t.TempDir()
-	code, stderr := s.run(context.Background(), &fakeClock{t: epoch}, out, "-suite", "smoke", "-runs", "3")
+	code, stderr := s.run(context.Background(), &fakeClock{t: epoch}, out, "--suite", "smoke", "--runs", "3")
 	if code != 3 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}

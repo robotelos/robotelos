@@ -403,7 +403,7 @@ func (e *Engine) byReference(capability string) (taskplanner.CapabilityDef, bool
 // for another reason and resumed holds old reports that do not stop it.
 func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handled, done bool, err error) {
 	for _, why := range []string{stopBookingUnknown, stopBookingAmbiguous, stopBookingChanged} {
-		if _, ok := st.Ops[stopReportRoot+strings.ToLower(why)]; ok {
+		if _, ok := st.Ops[stopReportKey(st, why)]; ok {
 			done, err := e.stop(ctx, st, strings.ToLower(why), "the booking reference was refused", why)
 			return true, done, err
 		}

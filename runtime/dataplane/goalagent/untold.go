@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package goalagent
+
+import (
+	"context"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+)
+
+// A question that could not be told (docs/architecture/design-lost-question.md, L1b): the engine marks it untold when the report that
+// asks gives up, and the agent's turn for the person's next message asks it.
+
+// untoldObligations are the questions the turn for the message trigger is to ask (engine.Obligation.Untold).
+func untoldObligations(obligations []engine.Obligation, trigger string) []engine.Obligation {
+	var out []engine.Obligation
+	for _, o := range obligations {
+		if o.Untold(trigger) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// asserts says whether the message asserts the kind for the fact.
+func asserts(msg narrator.Message, kind, fact string) bool {
+	for _, a := range msg.Asserts {
+		if a.Kind == kind && a.Fact == fact {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutFact is facts without the fact of that id.
+func withoutFact(facts []narrator.Fact, id string) []narrator.Fact {
+	out := make([]narrator.Fact, 0, len(facts))
+	for _, f := range facts {
+		if f.ID != id {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// markTold records that the reply to the message trigger asked the questions. A question that was told or marked again meanwhile is
+// left alone. A failure does not fail the turn, whose reply is written: the question stays untold, and the next turn asks it again.
+func (a *Agent) markTold(ctx context.Context, account string, untold []engine.Obligation, trigger string) {
+	for _, o := range untold {
+		if _, err := engine.MarkTold(ctx, a.DB, account, o, trigger); err != nil {
+			a.log().Warn("goalagent: the question was asked but could not be marked told; the next turn asks it again", "wait", o.ID, "error", err)
+		}
+	}
+}

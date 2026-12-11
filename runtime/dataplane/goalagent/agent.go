@@ -137,12 +137,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
 	}
-	var stopped []string
-	for _, it := range items {
-		if it.Status == "PAUSED" {
-			stopped = append(stopped, it.Objective)
-		}
-	}
+	stopped := stoppedOf(items)
 
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
@@ -210,7 +205,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
-	if out.Cancel || out.Suspend || out.Resume {
+	// A stop, a wait or a go-on is told by the engine, also when it is asked which work it is about: such a turn carries no question.
+	wish := out.Cancel || out.Suspend || out.Resume
+	if wish {
 		act := interaction.ActCancelWork
 		switch {
 		case out.Cancel:
@@ -406,19 +403,43 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
-	if len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume {
+	asking := len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
+	if asking {
 		facts = append(facts, stillAsking(obligations)...)
 	}
+	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
+	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
+	// engine speaks after those, and the question is part of what it says or goes with the work.
+	untold := untoldObligations(obligations, last.EventID)
+	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
+	if carry && !asking {
+		facts = append(facts, stillAsking(untold)...)
+	}
 	a.interpreted(ctx, turnOutcome(out))
-	if out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) {
+	quiet := out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work)
+	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}
 
 	// 5. The reply is written by the narrator and checked against the facts. If the model
 	// is unavailable the turn fails; nothing is invented.
 	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	if err != nil && carry && ctx.Err() == nil {
+		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
+		// for the next turn. A turn that would have been silent without it stays silent.
+		carry = false
+		if quiet {
+			return protocol.AgentTurn{Silent: true}, nil
+		}
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior)})
+	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
+	}
+	// The reply asks the question: it is marked told, as close to the post as this turn comes (the server commits the reply after
+	// Reply returns). If that commit is lost, the same message is processed again and its reply asks again (Obligation.Untold).
+	if carry && asserts(msg, narrator.AssertNeedsInput, stillAskingID) {
+		a.markTold(ctx, account, untold, last.EventID)
 	}
 	return say(msg.Text), nil
 }
@@ -599,15 +620,7 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	var candidates []interaction.Candidate
 	byRef := map[string]engine.WorkItem{}
 	for _, it := range items {
-		// Work that stopped by itself can only be dropped (robotelos/robotelos#291): it is a candidate for a stop and for nothing else.
-		if it.Status == "PAUSED" && act != interaction.ActCancelWork {
-			continue
-		}
-		if only != nil && !only[it.RunID] {
-			continue
-		}
-		if act == interaction.ActSuspendWork && it.Status != "ACTIVE" || act == interaction.ActResumeWork && it.Status != "SUSPENDED" ||
-			act == interaction.ActAmendWork && (it.Status != "ACTIVE" || !it.Planned) {
+		if only != nil && !only[it.RunID] || !candidateFor(act, it) {
 			continue
 		}
 		candidates = append(candidates, interaction.Candidate{Ref: it.Ref, Objective: it.Objective, Status: it.Status})
@@ -637,4 +650,33 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	}
 	count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("chosen"))
 	return byRef[ref].RunID, nil, nil
+}
+
+// candidateFor says whether a piece of open work is a candidate for a wish. Work that stopped by itself is a candidate for a stop
+// (robotelos/robotelos#291), and work that stopped revisable also for a change of its plan, with the engine's own filter
+// (engine.WorkItem.Amendable, robotelos/robotelos#293): one active run and one revisable run make a choice, never a silent pick.
+func candidateFor(act string, it engine.WorkItem) bool {
+	switch act {
+	case interaction.ActCancelWork:
+		return true
+	case interaction.ActAmendWork:
+		return it.Amendable()
+	case interaction.ActSuspendWork:
+		return it.Status == "ACTIVE"
+	case interaction.ActResumeWork:
+		return it.Status == "SUSPENDED"
+	}
+	return it.Status != "PAUSED"
+}
+
+// stoppedOf is the work that stopped by itself and can only be dropped: a run that stopped revisable is not in it, it is shown to the
+// interpreter as open work, so that the person's change of it is an amendment (robotelos/robotelos#293).
+func stoppedOf(items []engine.WorkItem) []string {
+	var stopped []string
+	for _, it := range items {
+		if it.Status == "PAUSED" && !it.Revisable {
+			stopped = append(stopped, it.Objective)
+		}
+	}
+	return stopped
 }

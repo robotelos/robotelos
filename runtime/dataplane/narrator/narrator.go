@@ -79,6 +79,8 @@ const (
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
+	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
+	StopUnmet = "UNMET"
 )
 
 // Why a plan changed by itself: a closed set.
@@ -236,6 +238,9 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I am not sure whether it went through, so I will not repeat it." + done, true
 	case StopNotAllowed:
 		return "I am not allowed to do that." + done, true
+	case StopUnmet:
+		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
+		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:

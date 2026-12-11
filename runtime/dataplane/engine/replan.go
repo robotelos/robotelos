@@ -96,8 +96,9 @@ func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, ki
 			return ReplanReceipt{}, fmt.Errorf("engine: find the work of %s: %w", conversation, err)
 		}
 	} else {
-		// The work the person's words can be about: a run that is going on, has a plan, and nobody has asked to stop or to change already.
-		item, err := resolveWork(ctx, tx, conversation, runID, replannable)
+		// The work the person's words can be about: a run that is going on, or stopped revisable, has a plan, and nobody has asked to stop or
+		// to change already.
+		item, err := resolveWork(ctx, tx, conversation, runID, WorkItem.Amendable)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 			return ReplanReceipt{}, ErrNothingToChange
@@ -138,8 +139,8 @@ type Work struct {
 	Objective string // what the goal is, in the words of the plan
 }
 
-// OpenWork returns the work of the conversation that has a plan, is going on and has not been asked to
-// stop or change already, or nil. It connects as the application role, bound to the account by row
+// OpenWork returns the work of the conversation that has a plan, is going on (or stopped revisable, robotelos/robotelos#293: a change
+// of its plan takes it up again) and has not been asked to stop or change already, or nil. It connects as the application role, bound to the account by row
 // level security.
 func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*Work, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -153,7 +154,7 @@ func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*W
 	var w Work
 	err = tx.QueryRowContext(ctx, `
 		SELECT r.run_id, g.objective FROM robotelos_engine_runs r JOIN robotelos_goals g ON g.goal_id = r.goal_id
-		 WHERE r.conversation_id = $1 AND r.status = 'RUNNING' AND r.plan IS NOT NULL AND g.status = 'ACTIVE'
+		 WHERE r.conversation_id = $1 AND (r.status = 'RUNNING' OR (r.status = 'PAUSED' AND r.revisable)) AND r.plan IS NOT NULL AND g.status = 'ACTIVE'
 		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND c.kind IN ('ABANDON', 'REPLAN', 'FACT_CHANGED'))
 		 ORDER BY r.created_at DESC LIMIT 1`, conversation).Scan(&w.RunID, &w.Objective)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -199,9 +200,25 @@ func (e *Engine) loadReplan(ctx context.Context, st *runState) error {
 	return nil
 }
 
-// replanKey is the key prefix of the planning Operations of one revision: the first revision of a run
-// is made with mr1/1, mr1/2, and so on.
-func replanKey(st *runState) string { return "mr" + strconv.Itoa(st.PlanRevision) + "/" }
+// replanKey is the key prefix of the planning Operations of one change: the first revision of a run, asked for by the command cmd_x, is
+// made with mr1/cmd_x/1, mr1/cmd_x/2, and so on. The command is part of the key because a change that was refused does not advance the
+// revision: the next change is planned with calls of its own, not judged on the answers to the one before (issue #293).
+func replanKey(st *runState) string {
+	return "mr" + strconv.Itoa(st.PlanRevision) + "/" + st.Replan.ID + "/"
+}
+
+// refusedSteps are the steps a provider refused with evidence that nothing was done (outcome NOT_APPLIED, issue #46): the capability
+// Operations of the run that failed with that code, in the order of their keys. A failure without evidence is not in the list: nothing
+// says the same request would be refused again.
+func refusedSteps(st *runState) []taskplanner.RefusedStep {
+	var out []taskplanner.RefusedStep
+	for _, o := range orderedOps(st) {
+		if o.Kind == "capability" && strings.HasPrefix(o.Key, "c/") && o.State == steps.StateFailed && o.OutcomeCode == codeNotApplied {
+			out = append(out, taskplanner.NewRefusedStep(o.Capability, o.Input))
+		}
+	}
+	return out
+}
 
 func replanCalls(st *runState) []op {
 	var out []op
@@ -315,6 +332,8 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			}
 		}
 		call.Input.Change = cmd.Words
+		// Frozen into the first call and copied to every repair, so that a restart between the calls judges on the same list.
+		call.Input.Refused = refusedSteps(st)
 		in, err := json.Marshal(call)
 		if err != nil {
 			return false, fmt.Errorf("engine: encode the planning call of a revision: %w", err)
@@ -352,9 +371,9 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	var d taskplanner.Decision
 	if cmd.factChanged() {
 		// A revision nobody asked for must keep every outcome the goal still promises; the person's own may drop one.
-		d = taskplanner.NextFactRevision(answers, seen, when, *st.Plan, kept, staleKeys)
+		d = taskplanner.NextFactRevisionRefused(answers, seen, when, *st.Plan, kept, staleKeys, first.Input.Refused)
 	} else {
-		d = taskplanner.NextRevisionStale(answers, seen, when, *st.Plan, kept, staleKeys)
+		d = taskplanner.NextRevisionRefused(answers, seen, when, *st.Plan, kept, staleKeys, first.Input.Refused)
 	}
 	// After an outcome was left out, a revision that ends without a plan stops the run instead of leaving it going with the old plan.
 	if d.Kind != taskplanner.DecidePlan && d.Kind != taskplanner.DecideAsk && cmd.factChanged() && len(d.Dropped) > 0 {

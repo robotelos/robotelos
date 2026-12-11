@@ -201,7 +201,7 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 			return fmt.Errorf("engine: cancel what was never sent: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'the work was stopped', updated_at = now()
+			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'the work was stopped', untold_since = NULL, updated_at = now()
 			 WHERE run_id = $1 AND kind IN ('APPROVAL', 'INPUT') AND status = 'OPEN'`, st.ID); err != nil {
 			return fmt.Errorf("engine: close the approvals and the questions of a run that was stopped: %w", err)
 		}
@@ -213,7 +213,7 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 		}
 		if wasPaused {
 			if _, err := tx.ExecContext(ctx, `
-				UPDATE robotelos_engine_runs SET status = 'RUNNING', wake_at = now(), pause_reason = '' WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
+				UPDATE robotelos_engine_runs SET status = 'RUNNING', wake_at = now(), pause_reason = '', revisable = false WHERE run_id = $1 AND status = 'PAUSED'`, st.ID); err != nil {
 				return fmt.Errorf("engine: take up %s to end it: %w", st.ID, err)
 			}
 		}

@@ -1,7 +1,7 @@
 ---
-title: "Resources: apply, get and decisions"
+title: "Resources: apply, get, delete and decisions"
 linkTitle: "Resources"
-description: "The robotelos commands for desired state: apply, get, approve, reject, cancel, advance, revoke and can-i, with every kind apply accepts and every name get reads."
+description: "The robotelos commands for desired state: apply, get, delete, approve, reject, cancel, advance, revoke and can-i, with every kind apply accepts and every name get reads."
 weight: 2
 ---
 
@@ -12,7 +12,8 @@ Desired state has one way in (`apply`) and one way out (`get`). All commands acc
 | Command | What it does |
 |---|---|
 | `robotelos apply -f FILE` | Creates or updates every resource in the file (several may be separated by `---`). Applying the same file twice changes nothing. |
-| `robotelos get KIND [NAME]` | Reads one resource or a list. |
+| `robotelos get KIND [NAME]` | Reads one resource or a list. For agents, prompts, models, skills and MCP servers, `-o yaml` writes a file that `apply -f` reads back unchanged, and `-o name` prints one `kind/name` per line. |
+| `robotelos delete KIND NAME [--yes] [--ignore-not-found] [--scope S]` | Deletes a prompt, model, skill or MCP server by its exact name. See [Deleting a resource](#deleting-a-resource). |
 | `robotelos approve promotion ID [--comment T]`, `reject promotion ID [--comment T]` | Records a decision on a promotion. |
 | `robotelos cancel promotion ID` | Withdraws a promotion. |
 | `robotelos advance rollout AGENT/ENV [--generation N]` | Takes a canary's next step now, whether or not its pause has run, or makes the candidate the stable version when it is on its last step. See [Release a version gradually](/docs/operate/release-gradually/). |
@@ -28,6 +29,12 @@ Kinds `apply` accepts. Every document must say `apiVersion: robotelos.io/v1`; a 
 | `AgentRollout` | `metadata.agent`, `metadata.environment`, optional `metadata.generation`, `spec.version` (required), optional `spec.strategy`, `spec.paused` and `spec.revoked` | Makes the version the desired state of `dev` or `stg`. With a `strategy` (`canary` with `steps`, or `blueGreen` with a `match`) the version is served next to the stable one; see [Release a version gradually](/docs/operate/release-gradually/). For a gated environment such as `prod`, it records a promotion that waits for approval and changes nothing yet. `revoked: true` stops serving (maintainer): state `REVOKED`, the version stays in the spec, no strategy or steps allowed, and it is never a promotion. A missing `spec.version` is an error. `robotelos revoke rollout AGENT ENVIRONMENT [--generation N]` sets the same field. |
 | `Evaluation` | `spec.agent`, `version`, `environment`, `name`, `passed` | Records evidence a promotion can require. |
 | `Environment` | `metadata.name`, `spec.enabled` and/or `spec.promotion` | Turns the optional `stg` on or off; sets who must approve promotions into the environment (see [Permissions](/docs/reference/permissions/)). |
+| `Prompt` | `metadata.name`, optional `metadata.scope` (`team` or `personal`) and `metadata.generation`, `spec.content`, … | Creates the prompt, or updates it when the name exists. The prompt is found by its exact name; a name in both scopes needs `metadata.scope`. A file that changes nothing creates no new version. |
+| `Model` | `metadata.name`, `spec.type`, `provider`, `providerModelId`, `authStrategy`, … | Creates or updates the model. A credential never goes into a file: set it with `robotelos model set-credential`. |
+| `Skill` | `metadata.name`, optional `metadata.scope` and `metadata.generation`, `spec.instructions`, … | Creates or updates the skill, found by its exact name, like a prompt. |
+| `McpServer` | `metadata.name`, `spec.bindings` (each `{environment, url}`), optional `title` and `description` | Creates the server with its bindings, or updates its title and description. It never changes how an existing connection is reached: a changed URL, transport or credential setting is refused and points to `robotelos mcp-server update` or `mcp-server binding update`. |
+
+An `Agent` file names its model, prompt, personality, skills and sub-agents by name, so a file does not carry ids. `get agent NAME -o yaml` writes such a file, with the stored versions as ids and a `status` block that `apply` ignores; guardrails stored on an agent are not written, and no secret is printed.
 
 `spec.strategy` means two different things: on an `Agent` it is a single word, the execution strategy; on an `AgentRollout` it is an object, how a new version is rolled out.
 
@@ -36,6 +43,10 @@ Names `get` accepts:
 | Command | Reads |
 |---|---|
 | `get agents`, `get agent NAME` | Agents |
+| `get prompts`, `get prompt NAME` | Prompts (`--scope team\|personal` when a name is in both) |
+| `get models`, `get model NAME` | Models |
+| `get skills`, `get skill NAME` | Skills (`--scope` as for prompts) |
+| `get mcp-servers`, `get mcp-server NAME` | MCP servers |
 | `get draft NAME` | The agent's editable draft |
 | `get releases NAME` | The agent's releases: number, status, digest |
 | `get release NAME/N` | One release: its status and digest, and the compiled artifact (the exact content that runs) |
@@ -48,6 +59,16 @@ Names `get` accepts:
 | `get fleet-events [AGENT]` | What the fleets reported about your releases, newest first: applied, ready, degraded, the split applied (needs `deployments.read`). Made by machines and kept for 90 days; it is not the audit trail. Pages like `get audit`: `--page-size`, `--page-token`, `--all`. |
 
 Each kind has one name, singular for one thing and plural for a list. The compiled artifact is part of a release and is shown only when one release is read.
+
+## Deleting a resource
+
+`robotelos delete KIND NAME` deletes a prompt, a model, a skill or an MCP server (`KIND` is `prompt`, `model`, `skill` or `mcp-server`). It finds the resource by its exact name; a prompt or skill whose name is in both scopes needs `--scope team` or `--scope personal`. It reads the stored version first and sends it with the request, so a resource that changed in between is refused and nothing is deleted.
+
+A deletion cannot be undone. Without `--yes` the command asks `delete KIND/NAME? This cannot be undone. [y/N]` on standard error and reads the answer from standard input, from a terminal or from a pipe. Only `y` or `yes` deletes. Any other answer deletes nothing. An empty answer or the end of the input also deletes nothing, and the command fails, so a script with a closed input does not look successful. `--yes` skips the question. Add `--ignore-not-found` to make a name that does not exist exit 0 with nothing deleted.
+
+A prompt, model, skill or MCP server that is still in use is refused by the server, and the command shows the reason. Archive a model or an MCP server instead if you only want it out of use.
+
+The old `prompt create`, `update` and `delete`, `model create`, `update` and `delete`, `skill create`, `update` and `delete`, and `mcp-server create` and `delete` commands were removed and answer "unknown command" with a pointer to `apply -f` or `delete`. `mcp-server update` and `mcp-server binding …` stay, because `apply` never changes how an existing connection is reached.
 
 The old `deploy`, `promote`, `deployment …`, `eval record`, `env …`, `agent …` and `promotion …` commands were removed: each did something an `apply` or `get` now does. The REST and gRPC API are unchanged.
 

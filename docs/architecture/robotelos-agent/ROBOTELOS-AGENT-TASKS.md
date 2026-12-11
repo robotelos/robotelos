@@ -442,7 +442,7 @@ check in the runner.
 
 ### MA-DECL-10 — `delete KIND NAME`
 
-- **Status (2026-12-10): built for the CLI** (issue #220; unit tests and the PostgreSQL integration tests in `runtime/app/cli/deletekinds*_test.go`, not a live cluster): `robotelos delete prompt NAME`; the MCP tools and the UI form wait for MA-DECL-32.
+- **Status (2026-12-10): built for the CLI** (issue #220; unit tests and the PostgreSQL integration tests in `runtime/app/cli/deletekinds*_test.go`, not a live cluster): `robotelos delete prompt NAME`; the answer is also read from piped standard input (issue #360; an empty answer deletes nothing and fails); the MCP tools and the UI form wait for MA-DECL-32.
 - **Objective:** Delete a resource by kind and name; this story builds the command for `Prompt`. The other kinds are MA-DECL-15 and 16.
 - **Dependencies:** MA-DECL-02. (DO9, DO13 decided.)
 - **First failing test:** `TestDeletePromptByNameSendsThePreconditionOfDO13`.
