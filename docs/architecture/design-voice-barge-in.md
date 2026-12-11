@@ -230,8 +230,8 @@ Committed messages are shared with text clients, so they are never shortened. A 
   `robotelos.approvals.reasked` by outcome after the commit. No shipped agent asks again yet (the mock agent and the goal agent do not
   use `UnheardChoices`). An answer to the old version is `STALE`. `superseded` keeps its
   meaning of the proposal, section 14.
-- Order at the gateway: marker first, then the person's utterance, on one connection. If the marker send fails, the utterance is
-  not forwarded as an answer and the agent asks again.
+- Order at the gateway: marker first, then the person's utterance, on one connection. The utterance waits for the marker within the 2 s limit and is then
+  always forwarded (A7b, issue #432); without a committed marker the server refuses it as `not_heard` and the agent may ask again.
 
 ### 4.2 Gateway
 
@@ -241,7 +241,7 @@ Committed messages are shared with text clients, so they are never shortened. A 
 server's cap; to be calibrated on real audio). `played_ms` is the measured `played`, at most `total_ms`; it includes the silence that
 pads the last frame. `heard_text` is the longest prefix that ends at a word boundary within the share `(played - 300 ms) / total_ms`
 of the text: the 300 ms are the safety margin for that padding and for the listener's buffer, which the gateway does not see. A
-failed marker send is logged and does not end the session, except as in 4.1 for a choice answer.
+failed marker send is logged and does not end the session.
 
 A4a sends a marker for a message interrupted while playing, for one dropped from the queue, and for a reply dropped unspoken because
 an interrupt passed the message it answers (all with `interrupted` true; the dropped ones with `played_ms` 0 and empty `heard_text`).
@@ -256,9 +256,14 @@ reads them at every message and again before each turn, and one mutex keeps an o
 that becomes known after it was played gets its marker then (the gateway remembers the last 256 messages played in full). Every
 message gets one marker at most. A message counts as speaking from the moment it is read until it is settled. Before a turn is sent
 it waits for the markers cut before it and for every open question this session is speaking or marking, both within one 2 s limit.
-After that limit, a turn while such a question is still speaking, or its marker is not confirmed, is dropped and logged as in 4.1. A
-question this session never spoke holds nothing. A failed marker is not retried, so after one failure for a question played in full
-spoken turns are dropped until the choice ends.
+The wait only orders a late marker before the turn. After that limit the turn is always sent (A7b, issue #432), also while such a
+question is still speaking or its marker failed or is not confirmed; the gateway logs that by the question's id only. The server judges:
+without a heard marker committed before the answer it refuses the answer as `not_heard`, and the agent may ask again as a new version
+with a new question, which the gateway speaks and marks like any question (the open questions are tracked by event id and replaced as a
+whole at every reading, so the old question's marker neither holds nor satisfies a turn for the new one). A question this session never
+spoke holds nothing. A failed marker is not retried. A turn whose session ends during the wait is not sent. Costs and gaps: a marker
+slower than the 2 s wait makes the server refuse an answer to a question that was actually heard, and the agent asks again; the
+superseded question keeps playing if it still plays; silence after an unplayed question creates no turn; a choice cannot be withdrawn.
 
 A4c (issue #381) does all of this without barge-in too, with no setting: the playout, the markers and the reading of the choices run
 for every session, and only the trigger, the interrupt and the interrupt by typed text need `BARGE_IN`. Without barge-in nothing can
@@ -274,8 +279,8 @@ as usual. A message still
 in the playout when the session ends gets its marker after the session's goroutines have stopped, on a fresh context with one 2 s
 limit for all of them (the conversation is closed only after `Run` returns); a marker that times out is logged and is not a marker of a
 question heard in full. Messages that never reached the playout get none. The gateway's `Close` tells every session to end at once
-and waits within one stop timeout. An answer the gateway drops because its question's marker was not confirmed is still not asked again:
-the gateway still drops it at `voice/marks.go:354` (A7b, not built). The server side of the re-ask (A7a) is built; no shipped agent uses it yet.
+and waits within one stop timeout. Since A7b the gateway drops no answer for a marker that was not confirmed (above). No shipped agent re-asks yet
+(A7c), so the live voice chain (`--agent mock`) does not re-ask; `voice/reask_server_test.go` covers it with a test agent.
 
 ### 4.3 Model context
 
@@ -300,7 +305,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question); A4c: also without barge-in and at the end of the call (issue #381) | A1, A2, A3 |
 | A5 | Protocol: `question_event_id`; the gateway uses it | protocol side built (field, client, schema); the gateway switch is #198 |
 | A6 | Protocol: bind rule inverted (built on branch `feat/200-voice-bind-rule`, issue #200; reader `HeardMarkersOf`) | A1, A5; must not ship before A4 |
-| A7 | Protocol: re-ask as a bumped version; `STALE` for the old one. A7a (server, issue #201) built; A7b (gateway: replace the drop at `voice/marks.go:354`) and A7c (the goal agent raises choices) not built | A6 |
+| A7 | Protocol: re-ask as a bumped version; `STALE` for the old one. A7a (server, issue #201) built; A7b (gateway: forward every spoken answer after the wait; re-ask through the gateway, issue #432) built; A7c (the goal agent raises choices) not built | A6 |
 | A8 | Data plane: the model note, both stores equal | A1 |
 | A9 to A11 | Surfaces: `robotelos-chat`, MCP (first confirm a surface exists), console and `ui/` | A2 |
 | A12 | Runner: criterion `agent_heard_marker` | A4 |

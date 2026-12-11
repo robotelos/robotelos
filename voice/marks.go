@@ -329,9 +329,11 @@ func (h *heardMarks) unconfirmed(ids []string) (string, bool) {
 
 // forwardTurn sends the person's turn. The turns go out one after another, in the order they ended, with or without barge-in. Each reads the open
 // choices again, then waits for the markers of the messages cut before it (heardMarks.wait) and for those of the open choices'
-// questions that this session is speaking or marking (heardMarks.waitFor), both within one limit of heardWait. A turn while such a
-// question is still speaking, or its marker is not known to be sent, may answer a question the server cannot know was heard: it is
-// dropped, and logged (ADR 0038 M12); a re-ask is not built yet. A failed marker does not hold any other turn.
+// questions that this session is speaking or marking (heardMarks.waitFor), both within one limit of heardWait. The wait only orders a
+// late marker before the answer; afterwards the turn is always sent (ADR 0038 M12). A turn while such a question is still speaking, or
+// its marker is not known to be sent, is sent too and logged by the question's id: the server judges whether the question was heard,
+// refuses the answer as not heard if it cannot tell, and the agent may ask again (issue #432). A turn whose session ended during the
+// wait is not sent.
 func (s *Session) forwardTurn(ctx context.Context, text string, log *slog.Logger) {
 	s.mu.Lock()
 	marks, choices := s.marks, s.choices
@@ -351,9 +353,11 @@ func (s *Session) forwardTurn(ctx context.Context, text string, log *slog.Logger
 		questions := s.openQuestions()
 		marks.waitFor(waitCtx, questions)
 		cancel()
-		if id, held := marks.unconfirmed(questions); held {
-			log.Warn("voice: the turn was not sent: it may answer a question whose heard marker is not confirmed", "question", id)
+		if ctx.Err() != nil {
 			return
+		}
+		if id, held := marks.unconfirmed(questions); held {
+			log.Warn("voice: the turn is sent although its question's heard marker is not confirmed; the server judges it", "question", id)
 		}
 	}
 	if err := s.Conversation.Send(ctx, text); err != nil && ctx.Err() == nil {

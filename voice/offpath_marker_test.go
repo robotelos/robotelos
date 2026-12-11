@@ -183,7 +183,7 @@ func TestWithoutBargeInTheNextMessageDoesNotWaitForAMarker(t *testing.T) {
 }
 
 // Acceptance 7: an answer waits for the marker of its question up to heardWait, as with barge-in; it goes out after a late marker, and
-// is dropped and logged when the marker does not come back.
+// is sent when the wait ends, and logged, when the marker does not come back (issue #432, acceptance 2).
 func TestWithoutBargeInAnAnswerWaitsForItsQuestionsMarker(t *testing.T) {
 	for name, stuck := range map[string]bool{"marker late": false, "marker stuck": true} {
 		t.Run(name, func(t *testing.T) {
@@ -201,12 +201,16 @@ func TestWithoutBargeInAnAnswerWaitsForItsQuestionsMarker(t *testing.T) {
 				r.deliver(agentSaid("ev-q", teaOrCoffee))
 				r.speak(teaOrCoffee, tagged(2, 500*testMS))
 				sleep(600 * time.Millisecond) // played; its marker is on its way until 2 s
+				heard := time.Now()
 				stt.ch <- Transcript{Text: "tea", Final: true}
 				sleep(DefaultQuiet + heardWait + 100*time.Millisecond)
 				s := j.sends()
 				if stuck {
-					if len(s) != 0 || !strings.Contains(r.log.problems(), "ev-q") {
-						t.Errorf("turns %+v, want the answer dropped and logged: %q", s, r.log.problems())
+					if len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet+heardWait {
+						t.Errorf("turns %+v, want the answer sent when the wait ended (%v)", s, heard.Add(DefaultQuiet+heardWait))
+					}
+					if p := r.log.problems(); strings.Count(p, "turn is sent although") != 1 || !strings.Contains(p, "ev-q") {
+						t.Errorf("the answer sent without its question's marker was not logged: %q", p)
 					}
 					return
 				}
