@@ -108,7 +108,8 @@ func TestABookingAnsweredInTwoMessagesIsMadeWithBothValues(t *testing.T) {
 	}
 }
 
-func TestAKeptValueIsNotOverwrittenByALaterMessage(t *testing.T) {
+// A later message that names a kept field corrects it (issue 44): the booking is made with the later day.
+func TestAKeptValueIsReplacedByALaterMessage(t *testing.T) {
 	w, c := bookingTalk(t)
 	c.say("on Friday", "Quick question")
 	c.say("on Saturday", "Quick question")
@@ -125,8 +126,8 @@ func TestAKeptValueIsNotOverwrittenByALaterMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.achieved()
-	if got := w.opInput("reserve"); !strings.Contains(got, `"date":"2026-11-27"`) {
-		t.Errorf("sent %s: the first day must stay", got)
+	if got := w.opInput("reserve"); !strings.Contains(got, `"date":"2026-11-28"`) {
+		t.Errorf("sent %s: the corrected day, Saturday, must be booked", got)
 	}
 }
 
