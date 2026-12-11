@@ -46,6 +46,11 @@ func refusedAndPaused(t *testing.T) (*world, *talk, *pickyRestaurant, *obstest.O
 	w.eventually("the run to pause", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == 1
 	})
+	// A refusal with evidence (robotelos/robotelos#293): the run is revisable, so the stop of the person below also proves that taking it
+	// up from PAUSED clears the mark in the same UPDATE (the CHECK refuses a run that leaves PAUSED with it set).
+	if got := w.revisableOf(); got != "true" {
+		t.Fatalf("a run refused with evidence is revisable: %s", got)
+	}
 	if got := w.str(`SELECT status FROM robotelos_goals`); got != "ACTIVE" {
 		t.Fatalf("the goal of a paused run is %s, want ACTIVE", got)
 	}
@@ -64,6 +69,9 @@ func TestAPausedRunThatWasRefusedCanBeCancelled(t *testing.T) {
 	w.eventually("the run to end as cancelled", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
 	})
+	if got := w.revisableOf(); got != "false" {
+		t.Errorf("a cancelled run is not revisable: %s", got)
+	}
 	if got := w.str(`SELECT status FROM robotelos_goals`); got != "ABANDONED" {
 		t.Errorf("goal status %s, want ABANDONED", got)
 	}
