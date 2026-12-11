@@ -102,7 +102,8 @@ intake:
     host: intake.robotelos.localhost
     # A Secret of type kubernetes.io/tls you create in this namespace; the chart never creates it.
     tlsSecret: robotelos-intake-tls
-    # The Ingress binds Traefik's websecure entry point alone, with TLS: Traefik's plain web port has no route to the intake.
+    # The Ingress binds Traefik's websecure entry point alone, with TLS: Traefik's web entry point answers 404 for the intake
+    # (one run on kind, issue 181). A grant sent in plain HTTP has already travelled in clear: a 404 does not undo that.
     annotations:
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
       traefik.ingress.kubernetes.io/router.tls: "true"

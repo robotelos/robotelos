@@ -337,8 +337,11 @@ ports to a running cluster.
 chart's own `values.yaml` says so in its note on `rbac.namespaced` (chart 43.2.0: "Traefik cannot read `IngressClass`, so
 Ingresses with `spec.ingressClassName` are ignored"). This chart requires `ingressClassName`, so the install uses
 `rbac.namespaced=false`, a ClusterRole, and that ClusterRole lets Traefik read every Secret in the cluster. Narrow it by hand
-after the install: remove the `secrets` rule from Traefik's ClusterRole and add a Role and RoleBinding that let Traefik's
-service account get, list and watch Secrets in `robotelos-data` alone. This is outside Helm: an upgrade of Traefik resets the
+after the install: remove the `secrets` rule from the ClusterRole `traefik-traefik` and add a Role and RoleBinding in
+`robotelos-data` that let the ServiceAccount `traefik` in the namespace `traefik` get, list and watch Secrets there alone
+(both names as `helm template` renders chart 43.2.0 with the install above). The narrowing relies on
+`providers.kubernetesIngress.namespaces={robotelos-data}` in the install, which limits Traefik's Ingress provider to
+`robotelos-data`; no check exercises the narrowing. This is outside Helm: an upgrade of Traefik resets the
 ClusterRole, so narrow it again after each one. Even narrowed, Traefik still reads every Secret in `robotelos-data`, including
 the intake's master key (`robotelos-intake-key`) and the owner keys of the release database (`robotelos-release-db`).
 
@@ -350,7 +353,8 @@ Evidence: this setup ran once, on 2026-12-11, on a local kind cluster (issue rob
 that day): the intake took a value with a grant, refused a replay, a tampered grant, no grant and an old grant, answered 503 with
 unreachable keys, and the network rule admitted a pod labelled `app.kubernetes.io/name=traefik` in `traefik` and no other test
 pod. No reviewer has accepted that run or its script, which is not in this repository. Not shown by it: whether Traefik logs
-the `Authorization` header with access logs on (they were off), a run on Linux, and the rule for port 8090 (below). Besides that
+the `Authorization` header with access logs on (they were off), a run on Linux, the rule for port 8090 (below), and the login
+of `robotelos_fleet_intake` over pgx beyond the intake's own use. Besides that
 run, the chart is checked by `scripts/helm-check.sh` (`helm template`, `helm lint`, kubeconform), and the intake's login once
 against a local PostgreSQL container.
 

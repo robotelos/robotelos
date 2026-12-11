@@ -339,7 +339,8 @@ for want in '^kind: Deployment$' '^  name: robotelos-intake$' 'name: ROBOTELOS_D
 done
 has "${indeploy}" '^  tls:$' || fail "the intake's Ingress has no tls"
 # The defaults follow the run on kind with Traefik (issue 181): the Ingress binds Traefik's websecure entry point alone, with
-# TLS, so Traefik's plain web port has no route to the intake. Nothing of the archived ingress-nginx is left.
+# TLS, so Traefik's web entry point answers 404 for the intake (one run on kind, issue 181); a grant sent in plain HTTP has
+# already travelled in clear. Nothing of the archived ingress-nginx is left.
 for want in '^    traefik\.ingress\.kubernetes\.io/router\.entrypoints: websecure$' '^    traefik\.ingress\.kubernetes\.io/router\.tls: "true"$'; do
   has "${indeploy}" "${want}" || fail "the intake's Ingress lacks the annotation ${want}"
 done
