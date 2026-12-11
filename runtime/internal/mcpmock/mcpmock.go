@@ -14,8 +14,13 @@
 // Known gap: package mcpclient classifies such a transport break after the connect as ErrRefused, which the
 // capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result (robotelos/robotelos#405).
 //
-// The parts that belong to later slices of issue #296 (an event that flips a second tool, a fixture reader backed
-// by the database) and others (the fake OAuth and OIDC providers) are added here when those slices arrive.
+// EventFixtures decorates a Fixtures with events: after a number of applied calls of one tool (or when a test calls
+// Advance), a second tool answers with the event's fixture instead of its base answer, while the first tool keeps
+// its answers. The event state lives in the instance, which serves one handler.
+//
+// The parts that belong to later slices of issue #296 (a fixture table and reader backed by the database, and the
+// shared dinner run on top of it) and others (the fake OAuth and OIDC providers) are added here when those slices
+// arrive.
 package mcpmock
 
 import (

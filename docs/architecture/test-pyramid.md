@@ -66,6 +66,12 @@ Housekeeping, so the names say what the tests are:
   second effect. A call without a key, or a key reused with another tool or input, is a protocol error. `Counts` tells the
   received calls from the applied effects, so a test can show that a retry did not act twice. The client classifies the
   lost answer as a refusal today, not as an unknown outcome; that gap is open (robotelos/robotelos#405). (Added 2026-12-11.)
+  An event (`EventFixtures`, in memory) decorates a fixture table so that one tool's answers change after calls of
+  another: after a set number of applied calls of the first tool, optionally only with one input, or when the test calls
+  `Advance`, a second tool answers with the event's result or refusal for every input the table knows, while the first
+  tool keeps its answers ("cancelled after 2 calls"). A repeat under a stored idempotency key and a protocol error do not
+  count; an input the table does not know still fails with `fixture_not_found`. The fixture table and reader backed by the
+  database and the shared dinner run are the remaining parts of #296. (Added 2026-12-11.)
 - The word "e2e" is reserved for the suite in section 3. The Playwright tests of the console and the LiveKit call test keep
   their own place as UI and media tests and are not part of the pyramid's end-to-end layer.
 
