@@ -195,8 +195,8 @@ Known limits (design 3.8 and 3.9):
 - Echo handling is the browser's only and not verified; an agent that hears itself would pause itself.
 - A choice can be missed: a question may be paused if its choice has not arrived when it is read. Choices are read at messages
   and before each turn, so an answered choice with neither a following message nor a turn stays open until it expires (one without
-  expiry, until a later message or turn). An answer is held for a question only if the question's choice has arrived by the time
-  the turn is sent.
+  expiry, until a later message or turn). An answer waits for the marker of a question (within the 2 s limit, then it is sent) only if the
+  question's choice has arrived by the time the turn is sent.
 - While message intake is stalled (a blocked transport, or 33 unplayed messages), typed text is not read. While the client
   library reconnects or takes a new snapshot, no further message is read.
 - A reply to a message older than the last 256 of the person's own is spoken.
