@@ -54,7 +54,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 |---|---|---|---|
 | `robotelos.store.operation.duration` | Histogram `s` | `operation` (update, create, view, claim_turn, extend_lease), `outcome` (ok, error) | Where does request time go? |
 | `robotelos.store.lock.wait` | Histogram `s` | none | How long do commands wait for the conversation lock? Rising means hot conversations. |
-| `robotelos.store.errors` | Counter `{error}` | `kind` (lock_timeout, connection, serialization, other) | Is the database failing, or only contended? |
+| `robotelos.store.errors` | Counter `{error}` | `robotelos.reason` (lock_timeout, connection, serialization, caller_gone, other). `caller_gone` is a caller that left (its context was cancelled): shown on the store dashboard, ignored by the alert "The store reports errors". A passed deadline is still `other`. | Is the database failing, or only contended? |
 | `db.client.connection.count` | UpDownCounter `{connection}` | `db.client.connection.pool.name` (app, worker), `db.client.connection.state` (idle, used) | Pool saturation. From `sql.DBStats`. |
 | `db.client.connection.wait_time` | Histogram `s` | pool name | Time spent waiting for a connection. |
 | `robotelos.listen.wakeups` | Counter `{wakeup}` | `source` (notify, poll) | Is LISTEN/NOTIFY working, or are replicas surviving on the poll fallback? |
