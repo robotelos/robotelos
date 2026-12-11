@@ -128,7 +128,7 @@ func TestSessionAuthFuncUsesSecureCookieName(t *testing.T) {
 func TestGeneratedGatewayUsesGRPCAuthAndAllowsPublicInvitationPreview(t *testing.T) {
 	sessions := scs.New()
 	ctx := t.Context()
-	handler, err := newControlGateway(ctx, sessions, false, gatewayTestAccountsServer{}, nil)
+	handler, err := newControlGateway(ctx, ctx, sessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatalf("create Control API gateway: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestGeneratedGatewayUsesGRPCAuthAndAllowsPublicInvitationPreview(t *testing
 	if err != nil {
 		t.Fatalf("commit session: %v", err)
 	}
-	authenticatedHandler, err := newControlGateway(ctx, authenticatedSessions, false, gatewayTestAccountsServer{}, nil)
+	authenticatedHandler, err := newControlGateway(ctx, ctx, authenticatedSessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatalf("create authenticated Control API gateway: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestGeneratedGatewayServesTheCurrentUserOnlyToASignedInSession(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newControlGateway(t.Context(), sessions, false, gatewayTestAccountsServer{}, nil)
+	handler, err := newControlGateway(t.Context(), t.Context(), sessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,5 +260,35 @@ func TestGeneratedGatewayServesTheCurrentUserOnlyToASignedInSession(t *testing.T
 	body := response.Body.String()
 	if response.Code != http.StatusOK || !strings.Contains(body, `"userId":"user-1"`) || !strings.Contains(body, `"email":"alex@example.test"`) || !strings.Contains(body, `"activeAccountId":"account-7"`) {
 		t.Fatalf("signed in: status = %d, body = %s", response.Code, body)
+	}
+}
+
+// The gateway's in-process gRPC server runs until the serving context ends, not the context the gateway was built with:
+// a role that drains after its stop signal still answers the REST routes, and stops the server later.
+func TestGatewayServesUntilTheServingContextEnds(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	serving, stopServing := context.WithCancel(t.Context())
+	defer stopServing()
+	handler, err := newControlGateway(ctx, serving, scs.New(), false, gatewayTestAccountsServer{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := func() int {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/me", http.NoBody))
+		return response.Code
+	}
+	stop()
+	time.Sleep(100 * time.Millisecond) // a stop on ctx runs in a goroutine: give it the time to act
+	if got := code(); got != http.StatusUnauthorized {
+		t.Fatalf("after the build context ended: status = %d, want 401 from the still serving gRPC server", got)
+	}
+	stopServing()
+	deadline := time.Now().Add(5 * time.Second)
+	for code() == http.StatusUnauthorized {
+		if time.Now().After(deadline) {
+			t.Fatal("the gRPC server behind the gateway still answers after the serving context ended")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

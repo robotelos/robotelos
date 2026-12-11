@@ -20,7 +20,7 @@ func TestShutdownBoundsDefaultToTheApprovedNumbers(t *testing.T) {
 	want := ShutdownBounds{
 		AccountsHTTP: 10 * time.Second, NativeGRPC: 8 * time.Second, Close: 5 * time.Second,
 		FleetsGRPC: 10 * time.Second, FleetsHTTP: 10 * time.Second, Telemetry: 5 * time.Second,
-		GracePeriod: 45 * time.Second,
+		ReadinessDelay: 3 * time.Second, GracePeriod: 45 * time.Second,
 	}
 	if b != want {
 		t.Errorf("defaults = %+v, want %+v", b, want)
@@ -31,7 +31,7 @@ func TestShutdownBoundsTakeTheEnvironment(t *testing.T) {
 	b, err := loadShutdownBounds(env(map[string]string{
 		ShutdownAccountsHTTPVar: "3s", ShutdownNativeGRPCVar: "2s", ShutdownCloseVar: "1500ms",
 		ShutdownFleetsGRPCVar: "4s", ShutdownFleetsHTTPVar: "6s", ShutdownTelemetryVar: "7s",
-		TerminationGracePeriodVar: "60",
+		ShutdownReadinessDelayVar: "1500ms", TerminationGracePeriodVar: "60",
 	}), []string{RoleAccounts, RoleFleets})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestShutdownBoundsTakeTheEnvironment(t *testing.T) {
 	want := ShutdownBounds{
 		AccountsHTTP: 3 * time.Second, NativeGRPC: 2 * time.Second, Close: 1500 * time.Millisecond,
 		FleetsGRPC: 4 * time.Second, FleetsHTTP: 6 * time.Second, Telemetry: 7 * time.Second,
-		GracePeriod: 60 * time.Second,
+		ReadinessDelay: 1500 * time.Millisecond, GracePeriod: 60 * time.Second,
 	}
 	if b != want {
 		t.Errorf("bounds = %+v, want %+v", b, want)
@@ -64,6 +64,54 @@ func TestShutdownBoundsRefuseZeroNegativeTooSmallAndGarbage(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), TerminationGracePeriodVar) {
 			t.Errorf("%s=%s: got %v, want a refusal naming the variable", TerminationGracePeriodVar, value, err)
 		}
+	}
+}
+
+// The readiness delay may be 0, which turns the drain pause off and is not held to the 100ms minimum of the bounds; a
+// negative or unreadable delay is refused.
+func TestShutdownReadinessDelayMayBeZeroButNotNegative(t *testing.T) {
+	b, err := loadShutdownBounds(env(map[string]string{ShutdownReadinessDelayVar: "0s"}), []string{RoleAccounts})
+	if err != nil || b.ReadinessDelay != 0 {
+		t.Fatalf("delay 0s = %+v, %v; want the pause turned off", b, err)
+	}
+	for _, value := range []string{"-1s", "three", "3"} {
+		_, err := loadShutdownBounds(env(map[string]string{ShutdownReadinessDelayVar: value}), []string{RoleAccounts})
+		if err == nil || !strings.Contains(err.Error(), ShutdownReadinessDelayVar) {
+			t.Errorf("%s=%s: got %v, want a refusal naming the variable", ShutdownReadinessDelayVar, value, err)
+		}
+	}
+	_, _, err = build(env(map[string]string{ShutdownReadinessDelayVar: "-1s"}), quiet())
+	if !isConfigError(err) || !strings.Contains(err.Error(), ShutdownReadinessDelayVar) {
+		t.Errorf("build with a negative delay = %v, want a ConfigError naming the variable", err)
+	}
+}
+
+// The drain pause comes before the accounts HTTP Shutdown, so it counts in the accounts budget only: 10+8+5+3 = 26 by
+// default, telemetry 5, margin 10: 41 fits 41 but not 40, and without the pause 38 fits 40.
+func TestShutdownBoundsCountTheReadinessDelayForAccountsOnly(t *testing.T) {
+	b, err := loadShutdownBounds(env(nil), []string{RoleAccounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.roleBound(RoleAccounts); got != 26*time.Second {
+		t.Fatalf("accounts role bound = %s, want 26s with the 3s drain pause", got)
+	}
+	if got := b.roleBound(RoleFleets); got != 25*time.Second {
+		t.Fatalf("fleets role bound = %s, want 25s without the drain pause", got)
+	}
+	if _, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "41"}), []string{RoleAccounts}); err != nil {
+		t.Errorf("a budget of exactly the grace period: %v", err)
+	}
+	_, err = loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "40"}), []string{RoleAccounts, RoleFleets})
+	if err == nil || !strings.Contains(err.Error(), "accounts") || !strings.Contains(err.Error(), "41s") {
+		t.Errorf("got %v, want a budget refusal of 41s naming the accounts role", err)
+	}
+	if _, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "40", ShutdownReadinessDelayVar: "0s"}), []string{RoleAccounts}); err != nil {
+		t.Errorf("without the drain pause the accounts budget of 38s must fit 40s: %v", err)
+	}
+	_, err = loadShutdownBounds(env(map[string]string{ShutdownReadinessDelayVar: "10s"}), []string{RoleAccounts})
+	if err == nil || !strings.Contains(err.Error(), "48s") {
+		t.Errorf("got %v, want a 10s pause to overflow the default 45s grace period (48s)", err)
 	}
 }
 
@@ -119,12 +167,12 @@ func TestBuildAcceptsTheShutdownBoundsFromTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "control.yaml")
 	content := ShutdownTelemetryVar + ": 3s\n" + ShutdownAccountsHTTPVar + ": 9s\n" + ShutdownNativeGRPCVar + ": 7s\n" +
 		ShutdownFleetsGRPCVar + ": 9s\n" + ShutdownFleetsHTTPVar + ": 9s\n" + ShutdownCloseVar + ": 4s\n" +
-		TerminationGracePeriodVar + ": 50\n"
+		ShutdownReadinessDelayVar + ": 2s\n" + TerminationGracePeriodVar + ": 50\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, b, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_CONFIG_FILE": path}), quiet())
-	if err != nil || b.Telemetry != 3*time.Second || b.GracePeriod != 50*time.Second {
+	if err != nil || b.Telemetry != 3*time.Second || b.GracePeriod != 50*time.Second || b.ReadinessDelay != 2*time.Second {
 		t.Fatalf("build = %+v, %v; want the bounds of the file", b, err)
 	}
 }

@@ -50,6 +50,8 @@ func webEnv(t *testing.T, roles, webAddr, dbURL string) map[string]string {
 		"ROBOTELOS_WEB_OIDC_CLIENT_SECRET": "secret",
 		"ROBOTELOS_WEB_OIDC_REDIRECT_URL":  "http://127.0.0.1:3000/auth/callback",
 		"ROBOTELOS_WEB_COOKIE_SECURE":      "false",
+		// No drain pause: the tests that stop a role through its context time the stop against the other bounds.
+		ShutdownReadinessDelayVar: "0s",
 	}
 }
 

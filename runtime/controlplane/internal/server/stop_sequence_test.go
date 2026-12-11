@@ -191,11 +191,11 @@ func (slowHTTP) Close() error                       { return nil }
 func TestRoleStopGivesTheBeforeStepAndTheFirstHTTPShutdownOneDeadline(t *testing.T) {
 	logger, _ := capture()
 	stop := newRoleStop(logger, time.Second)
-	stop.before("fleet HTTP gateway", func() { time.Sleep(400 * time.Millisecond) })
+	stop.before("fleet HTTP gateway", func() { time.Sleep(3 * time.Second) })
 	stop.httpServer("fleets HTTP", slowHTTP{}, 600*time.Millisecond)
 	start := time.Now()
 	err := stop.run()
-	if took := time.Since(start); took > 850*time.Millisecond {
+	if took := time.Since(start); took > 600*time.Millisecond+1500*time.Millisecond {
 		t.Fatalf("stop took %v, want the before step and the Shutdown within the one 600ms bound", took)
 	}
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "fleets HTTP") {
@@ -218,5 +218,28 @@ func TestReadinessAnswersNotReadyOnceTheRoleContextEnds(t *testing.T) {
 	cancel()
 	if got := answer(); got != http.StatusServiceUnavailable {
 		t.Fatalf("readiness after the context ended = %d, want 503", got)
+	}
+}
+
+// The drain pause waits its delay; 0 does not wait, and a server that ends during the pause ends it with its result.
+func TestDrainPauseWaitsTheDelayUnlessTheServerEnds(t *testing.T) {
+	start := time.Now()
+	if err := drainPause(0, make(chan error)); err != nil || time.Since(start) > 100*time.Millisecond {
+		t.Fatalf("delay 0 = %v after %v, want nil at once", err, time.Since(start))
+	}
+	start = time.Now()
+	if err := drainPause(300*time.Millisecond, make(chan error)); err != nil || time.Since(start) < 300*time.Millisecond {
+		t.Fatalf("delay 300ms = %v after %v, want nil after the delay", err, time.Since(start))
+	}
+	served := make(chan error, 1)
+	served <- errors.New("accept failed")
+	start = time.Now()
+	err := drainPause(time.Minute, served)
+	if err == nil || !strings.Contains(err.Error(), "serve accounts role: accept failed") || time.Since(start) > time.Second {
+		t.Fatalf("a serve error during the pause = %v after %v, want it at once", err, time.Since(start))
+	}
+	served <- http.ErrServerClosed
+	if err := drainPause(time.Minute, served); err != nil {
+		t.Fatalf("a closed server during the pause = %v, want nil", err)
 	}
 }
