@@ -120,3 +120,34 @@ func lower(s string) string {
 	}
 	return string(b)
 }
+
+// A run that stops while a question or an approval of its plan is open is not revisable: the questions of a plan are opened when the plan
+// is adopted, and a resumed run would end at once as input_expired, while the person cannot answer a paused run (robotelos/robotelos#293).
+// The limit: every plan with a later INPUT step is not revisable after an earlier refusal.
+func TestARunWithAnOpenQuestionOrApprovalIsNotRevisable(t *testing.T) {
+	base := func() *runState {
+		st := &runState{Plan: &taskplanner.Plan{}, Ops: map[string]op{}, PlanRevision: 1}
+		for _, o := range []op{
+			{Key: "c/aaaaaaaa/book", Kind: "capability", State: steps.StateFailed, OutcomeCode: codeNotApplied, Attempt: 1},
+			{Key: "r/stop/refused", Kind: "capability", State: steps.StateSucceeded, Attempt: 1},
+		} {
+			st.Ops[o.Key] = o
+		}
+		return st
+	}
+	question := base()
+	question.OpenInputs = map[string]bool{"guests": true}
+	approval := base()
+	approval.Approvals = map[string]approvalRow{"await:pay": {NodeKey: "await:pay", Status: "OPEN"}}
+	if revisableStop(question, stopRefused) {
+		t.Error("an open question: must not be revisable")
+	}
+	if revisableStop(approval, stopRefused) {
+		t.Error("an open approval: must not be revisable")
+	}
+	decided := base()
+	decided.Approvals = map[string]approvalRow{"await:pay": {NodeKey: "await:pay", Status: "APPROVED"}}
+	if !revisableStop(decided, stopRefused) {
+		t.Error("an approval that was decided does not keep the run from being revisable")
+	}
+}

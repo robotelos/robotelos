@@ -51,6 +51,12 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			    SELECT 1 FROM robotelos_engine_operations s
 			    WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED' AND o.op_key LIKE 'c/%' AND s.op_key LIKE 'c/%'
 			      AND s.op_key <> o.op_key AND substr(s.op_key, 12) = substr(o.op_key, 12)))
+			  -- except a step refused with evidence that nothing was done (NOT_APPLIED), which a later revision of the plan took out
+			  -- (robotelos/robotelos#293: a run that stopped revisable and was taken up by a change). The refusal is history of the replaced
+			  -- plan, kept in the ledger, and nothing was done; a refusal without evidence, or a step the current plan still has, still breaks
+			  -- the rule
+			  AND NOT (o.state = 'FAILED' AND o.outcome_code = 'NOT_APPLIED' AND r.plan_revision > 1 AND o.op_key LIKE 'c/%' AND NOT EXISTS (
+			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'steps') st WHERE substr(o.op_key, 12) = st ->> 'key'))
 			  -- except a branch that was refused while another branch of its set succeeded
 			  AND NOT (o.state = 'FAILED' AND EXISTS (
 			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'alternatives') a,

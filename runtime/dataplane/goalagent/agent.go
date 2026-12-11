@@ -137,12 +137,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
 	}
-	var stopped []string
-	for _, it := range items {
-		if it.Status == "PAUSED" {
-			stopped = append(stopped, it.Objective)
-		}
-	}
+	stopped := stoppedOf(items)
 
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
@@ -625,15 +620,7 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	var candidates []interaction.Candidate
 	byRef := map[string]engine.WorkItem{}
 	for _, it := range items {
-		// Work that stopped by itself can only be dropped (robotelos/robotelos#291): it is a candidate for a stop and for nothing else.
-		if it.Status == "PAUSED" && act != interaction.ActCancelWork {
-			continue
-		}
-		if only != nil && !only[it.RunID] {
-			continue
-		}
-		if act == interaction.ActSuspendWork && it.Status != "ACTIVE" || act == interaction.ActResumeWork && it.Status != "SUSPENDED" ||
-			act == interaction.ActAmendWork && (it.Status != "ACTIVE" || !it.Planned) {
+		if only != nil && !only[it.RunID] || !candidateFor(act, it) {
 			continue
 		}
 		candidates = append(candidates, interaction.Candidate{Ref: it.Ref, Objective: it.Objective, Status: it.Status})
@@ -663,4 +650,33 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	}
 	count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("chosen"))
 	return byRef[ref].RunID, nil, nil
+}
+
+// candidateFor says whether a piece of open work is a candidate for a wish. Work that stopped by itself is a candidate for a stop
+// (robotelos/robotelos#291), and work that stopped revisable also for a change of its plan, with the engine's own filter
+// (engine.WorkItem.Amendable, robotelos/robotelos#293): one active run and one revisable run make a choice, never a silent pick.
+func candidateFor(act string, it engine.WorkItem) bool {
+	switch act {
+	case interaction.ActCancelWork:
+		return true
+	case interaction.ActAmendWork:
+		return it.Amendable()
+	case interaction.ActSuspendWork:
+		return it.Status == "ACTIVE"
+	case interaction.ActResumeWork:
+		return it.Status == "SUSPENDED"
+	}
+	return it.Status != "PAUSED"
+}
+
+// stoppedOf is the work that stopped by itself and can only be dropped: a run that stopped revisable is not in it, it is shown to the
+// interpreter as open work, so that the person's change of it is an amendment (robotelos/robotelos#293).
+func stoppedOf(items []engine.WorkItem) []string {
+	var stopped []string
+	for _, it := range items {
+		if it.Status == "PAUSED" && !it.Revisable {
+			stopped = append(stopped, it.Objective)
+		}
+	}
+	return stopped
 }
