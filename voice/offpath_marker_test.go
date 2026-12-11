@@ -209,7 +209,7 @@ func TestWithoutBargeInAnAnswerWaitsForItsQuestionsMarker(t *testing.T) {
 					if len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet+heardWait {
 						t.Errorf("turns %+v, want the answer sent when the wait ended (%v)", s, heard.Add(DefaultQuiet+heardWait))
 					}
-					if p := r.log.problems(); !strings.Contains(p, "turn is sent although") || !strings.Contains(p, "ev-q") {
+					if p := r.log.problems(); strings.Count(p, "turn is sent although") != 1 || !strings.Contains(p, "ev-q") {
 						t.Errorf("the answer sent without its question's marker was not logged: %q", p)
 					}
 					return

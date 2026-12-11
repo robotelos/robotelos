@@ -317,8 +317,12 @@ func TestAnAnswerToACutQuestionNeedsItsMarker(t *testing.T) {
 				if s := j.sends(); len(s) != 1 {
 					t.Fatalf("turns %+v, want the answer sent", s)
 				}
-				if tc.logged && !strings.Contains(r.log.problems(), "turn is sent although") {
-					t.Errorf("the answer sent without its question's marker was not logged: %q", r.log.problems())
+				want := 0
+				if tc.logged {
+					want = 1
+				}
+				if n := strings.Count(r.log.problems(), "turn is sent although"); n != want {
+					t.Errorf("the answer sent without its question's marker logged %d times, want %d: %q", n, want, r.log.problems())
 				}
 				r.deliver(agentSaid("ev3", "Still here."))
 				r.speak("Still here.", tagged(3, testFrame)) // the session goes on
@@ -367,8 +371,8 @@ func TestAStuckMarkerHoldsTheTurnForTwoSecondsAtMost(t *testing.T) {
 				}
 				sleep(5 * time.Second)
 				s := j.sends()
-				if choice && !strings.Contains(r.log.problems(), "ev1") {
-					t.Errorf("the answer sent without its question's marker was not logged: %q", r.log.problems())
+				if n := strings.Count(r.log.problems(), "turn is sent although"); n != map[bool]int{true: 1}[choice] || choice != strings.Contains(r.log.problems(), "question=ev1") {
+					t.Errorf("the answer sent without its question's marker logged %d times (choice %v): %q", n, choice, r.log.problems())
 				}
 				if len(s) != 1 || s[0].at.Sub(heard) != DefaultQuiet+heardWait {
 					t.Errorf("turns %+v, want one sent 2 s after the turn ended (%v)", s, heard.Add(DefaultQuiet+heardWait))

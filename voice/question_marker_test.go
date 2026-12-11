@@ -228,7 +228,7 @@ func TestAnAnswerIsForwardedWhenTheQuestionMarkerFails(t *testing.T) {
 				if s := j.sends(); len(s) != 1 || s[0].text != "tea" || s[0].at.Sub(heard) != want {
 					t.Fatalf("turns %+v, want the answer sent %v after it was heard", s, want)
 				}
-				if p := r.log.problems(); !strings.Contains(p, "turn is sent although") || !strings.Contains(p, "ev-q") || strings.Contains(p, "tea") || strings.Contains(p, teaOrCoffee) {
+				if p := r.log.problems(); strings.Count(p, "turn is sent although") != 1 || !strings.Contains(p, "ev-q") || strings.Contains(p, "tea") || strings.Contains(p, teaOrCoffee) {
 					t.Errorf("want the forwarded answer logged by its question id only: %q", p)
 				}
 				r.deliver(agentSaid("ev3", "Still here."))
@@ -318,7 +318,7 @@ func TestTheWaitsOfATurnShareOneLimit(t *testing.T) {
 		if s := j.sends(); len(s) != 1 || s[0].text != "tea" || s[0].at.Sub(heard) != DefaultQuiet+heardWait {
 			t.Fatalf("turns %+v, want the answer sent 2 s after the turn ended (%v)", s, heard.Add(DefaultQuiet+heardWait))
 		}
-		if p := r.log.problems(); !strings.Contains(p, "ev-q") {
+		if p := r.log.problems(); strings.Count(p, "turn is sent although") != 1 || !strings.Contains(p, "ev-q") {
 			t.Errorf("the answer forwarded without its question's marker was not logged: %q", p)
 		}
 	})
@@ -336,6 +336,34 @@ func TestSessionEndWhileAnAnswerWaitsForItsQuestionLeavesNothingRunning(t *testi
 		r.stop()
 		if s := j.sends(); len(s) != 0 {
 			t.Errorf("turns %+v, want none", s)
+		}
+	})
+}
+
+// Issue #432: the session ends while an answer waits for its question's marker, which is still on its way. The answer is not sent and
+// not logged as sent; the forwarding after the wait applies only to a session that goes on.
+func TestSessionEndWhileAnAnswerWaitsForAStuckMarkerSendsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, j := markRig(t)
+		j.configure(func(j *markJournal) { j.delay = time.Hour }) // the marker ends only with its own limit of heardWait
+		j.openQuestion("ev-q")
+		r.deliver(agentSaid("ev-q", teaOrCoffee))
+		r.speak(teaOrCoffee, tagged(2, 500*testMS))
+		sleep(600 * time.Millisecond) // played; its marker is on its way until about 2.5 s
+		r.hear("tea", true)
+		sleep(DefaultQuiet + 300*time.Millisecond) // the turn has ended and waits for the marker
+		if s := j.sends(); len(s) != 0 {
+			t.Fatalf("setup: turns %+v, want the answer still waiting", s)
+		}
+		if m := j.marks(); len(m) != 0 {
+			t.Fatalf("setup: markers %+v, want the question's still on its way", m)
+		}
+		r.stop()
+		if s := j.sends(); len(s) != 0 {
+			t.Errorf("turns %+v, want none after the session ended", s)
+		}
+		if p := r.log.problems(); strings.Contains(p, "turn is sent although") {
+			t.Errorf("logged as sent: %q", p)
 		}
 	})
 }
