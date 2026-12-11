@@ -714,11 +714,14 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	// came first, it expired, the checks failed) the person's message still deserves its
 	// normal reply, so the turn is left open and the agent answers again without binding.
 	// If it was applied, the agent may acknowledge it afterwards.
+	// A refused spoken answer is logged and counted after the commit, because the store may run
+	// the transaction function more than once.
 	var notApplied, applied bool
+	var refusal *bindRefusal
 	commit := func() error {
-		notApplied, applied = false, false
+		notApplied, applied, refusal = false, false, nil
 		return s.store.Update(cctx, t.ConversationID, func(tx store.Tx) error {
-			notApplied, applied = false, false
+			notApplied, applied, refusal = false, false, nil
 			if err != nil {
 				s.log.Warn("agent turn failed", "agent", spec.ID, "conversation", t.ConversationID, "turn", t.ID, "error", err)
 				if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{
@@ -731,12 +734,12 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 					return rerr
 				}
 			} else if turn.Answers != nil && t.Kind == store.TurnReply {
-				ok, aerr := s.applyAnswerEffect(tx, t, *turn.Answers)
+				ok, why, aerr := s.applyAnswerEffect(tx, t, *turn.Answers)
 				if aerr != nil {
 					return aerr
 				}
 				if !ok {
-					notApplied = true
+					notApplied, refusal = true, why
 					return nil // nothing was written; the turn stays open
 				}
 				applied = true
@@ -751,6 +754,13 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		})
 	}
 	uerr := commit()
+	if uerr == nil && refusal != nil {
+		// Silent for the person: no error, no event, no acknowledgement. The message is still
+		// answered below. Never the text of the message here.
+		s.log.Warn("a spoken answer was not bound: no heard evidence", "agent", spec.ID, "conversation", t.ConversationID,
+			"turn", t.ID, "obligation", refusal.obligation, "version", refusal.version, "reason", refusal.reason)
+		s.metrics.Count(ctx, s.metrics.BindRefused, 1, attr(telemetry.KeyReason, refusal.reason))
+	}
 	if uerr == nil && notApplied {
 		// A fresh call with its own time limit: it must not inherit the first call's deadline.
 		turn, err = s.callAgent(context.WithValue(ctx, choicesKey{}, []protocol.OpenChoice(nil)), spec, t,

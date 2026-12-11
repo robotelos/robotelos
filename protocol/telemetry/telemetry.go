@@ -130,6 +130,7 @@ type Metrics struct {
 
 	ApprovalsRaised     metric.Int64Counter
 	ApprovalsAnswered   metric.Int64Counter
+	BindRefused         metric.Int64Counter
 	ApprovalTimeToReply metric.Float64Histogram
 
 	ParticipantChanges metric.Int64Counter
@@ -244,6 +245,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 
 	m.ApprovalsRaised = i64c("robotelos.approvals.raised", "{approval}", "Approvals requested by agents")
 	m.ApprovalsAnswered = i64c("robotelos.approvals.answered", "{approval}", "Approvals by answer")
+	m.BindRefused = i64c("robotelos.approvals.bind.refused", "{answer}", "Spoken answers an agent bound to a choice that the server refused for lack of heard evidence, by reason (not_heard, no_question)")
 	m.ApprovalTimeToReply = f64h("robotelos.approval.time_to_answer", "Time from raising an approval to its answer",
 		1, 5, 15, 30, 60, 120, 300, 600, 900)
 
