@@ -126,6 +126,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
+| [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
