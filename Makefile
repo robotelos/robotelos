@@ -92,6 +92,11 @@ release-scripts-test:
 	bash scripts/snapshot-smoke_test.sh
 	bash scripts/install_test.sh
 
+# The test of the pull request issue-link check (scripts/check-pr-issue-link.sh). Needs bash.
+.PHONY: pr-issue-link-test
+pr-issue-link-test:
+	bash scripts/check-pr-issue-link_test.sh
+
 # The test of the path gate of the CI job release-build (scripts/release-gate.sh, plan R3.7). Needs bash.
 .PHONY: release-gate-test
 release-gate-test:

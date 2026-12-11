@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Checks that a pull request names its issue in the title and the body.
-# Inputs (environment): PR_TITLE, PR_BODY, PR_HEAD_REF, PR_LABELS (comma separated).
+# Inputs (environment): PR_TITLE, PR_BODY, PR_HEAD_REF, PR_AUTHOR, PR_LABELS (comma separated).
 # Convention: the "github-pr-workflow" skill and AGENTS.md.
 #   branch: <type>/<issue>-<slug>
 #   title:  type(scope): subject (#issue)   (type equals the branch prefix)
@@ -20,6 +20,14 @@ cutoff="2026-12-08T00:00:00Z"
 created_at="${PR_CREATED_AT:-}"
 if [[ -n "$created_at" && "$created_at" < "$cutoff" ]]; then
   echo "pr-issue-link: skipped, this pull request was created ${created_at}, before the rule started (${cutoff})"
+  exit 0
+fi
+
+# Dependabot pull requests carry the bot's own title and no issue, and the bot
+# cannot follow the convention. They are exempt when the author is the bot and the
+# branch has the prefix Dependabot uses; a branch name alone exempts nothing.
+if [[ "${PR_AUTHOR:-}" == "dependabot[bot]" && "${PR_HEAD_REF:-}" == dependabot/* ]]; then
+  echo "pr-issue-link: skipped, Dependabot pull requests need no issue link"
   exit 0
 fi
 
