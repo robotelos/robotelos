@@ -271,7 +271,7 @@ func errorMessage(err error) string {
 
 // canonicalOrRaw is the canonical form of an input, or its raw bytes when it is not valid JSON.
 func canonicalOrRaw(input json.RawMessage) string {
-	canonical, err := canonicalJSON(input)
+	canonical, err := CanonicalInput(input)
 	if err != nil {
 		return string(input)
 	}
@@ -281,7 +281,7 @@ func canonicalOrRaw(input json.RawMessage) string {
 // digest names an input in an error without repeating it: a short hash of its canonical form, or of the raw bytes
 // when it is not valid JSON.
 func digest(input json.RawMessage) string {
-	canonical, err := canonicalJSON(input)
+	canonical, err := CanonicalInput(input)
 	if err != nil {
 		canonical = input
 	}
@@ -326,7 +326,7 @@ func NewMemoryFixtures() *MemoryFixtures {
 
 // Add appends a fixture for the tool and the input. It refuses an input that is not one JSON value.
 func (m *MemoryFixtures) Add(tool string, input json.RawMessage, fixture Fixture) error {
-	canonical, err := canonicalJSON(input)
+	canonical, err := CanonicalInput(input)
 	if err != nil {
 		return fmt.Errorf("mcpmock: fixture of tool %q: %w", tool, err)
 	}
@@ -338,7 +338,7 @@ func (m *MemoryFixtures) Add(tool string, input json.RawMessage, fixture Fixture
 
 // Match implements Fixtures.
 func (m *MemoryFixtures) Match(_ context.Context, c Call) (Fixture, bool, error) {
-	canonical, err := canonicalJSON(c.Input)
+	canonical, err := CanonicalInput(c.Input)
 	if err != nil {
 		return Fixture{}, false, fmt.Errorf("mcpmock: input of tool %q: %w", c.Tool, err)
 	}
@@ -352,8 +352,11 @@ func (m *MemoryFixtures) Match(_ context.Context, c Call) (Fixture, bool, error)
 	return Fixture{}, false, nil
 }
 
-// canonicalJSON returns one JSON value with sorted keys and numbers kept as written; an empty or null input is {}.
-func canonicalJSON(input json.RawMessage) ([]byte, error) {
+// CanonicalInput returns one JSON value with sorted keys and numbers kept as written; an empty or null input is {}.
+// It is the form the server passes to an AnswerStore and MemoryFixtures compares; a store backed by the database
+// passes it as jsonb, where numbers are normalised (1, 1.0 and 1e0 are equal there, not here). It refuses what is not
+// exactly one JSON value.
+func CanonicalInput(input json.RawMessage) ([]byte, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
 		return []byte("{}"), nil
 	}
