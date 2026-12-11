@@ -33,7 +33,8 @@ func runMain(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], args...) //nolint:gosec // the test binary itself
-	cmd.Env = []string{"ROBOTELOS_TEST_RUN_MAIN=1"}
+	// A coverage build of the child warns on stderr unless it has a directory for its data (CI runs the tests with coverage).
+	cmd.Env = []string{"ROBOTELOS_TEST_RUN_MAIN=1", "GOCOVERDIR=" + t.TempDir()}
 	if runtime.GOOS == "windows" {
 		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
 	}
