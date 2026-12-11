@@ -18,6 +18,9 @@ Ship a pull request a reviewer can land without follow-up questions.
 - Rebase on `main` before review so the diff is current.
 - One commit per logical change. Add the co-author lines the session asks for.
 - Sign off every commit with `git commit -s`, matching the commit author (DCO, see `AGENTS.md`, "Commits"). Re-sign after a rebase with `git rebase --signoff origin/main`.
+  A remediation commit ("I, … hereby add my Signed-off-by to this commit") does not help, because the
+  repository does not enable them. The fix is to rewrite the branch with signed-off commits and
+  force-push with `--force-with-lease`, which needs the owner's approval, so sign off from the start.
 - Review your own diff against `$(git merge-base origin/main HEAD)`. A two-dot diff shows
   `main`'s commits as reversions.
 - Never commit a credential, token, key or local `.env` file (see `credentials`).
