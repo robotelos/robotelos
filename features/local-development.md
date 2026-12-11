@@ -276,13 +276,15 @@ What it does:
    names (`--token-env`), never as an argument.
 2. As alex, it creates a team account with `robotelos account create revoke-check-<time>-<random>`, so alex is its
    owner. **Each run leaves this team account behind** (with sam as a reporter); nothing deletes it. It gives the fleets
-   to the accounts right away with the same SQL `INSERT` as `grant` (grants only), instead of waiting for the chart's
-   job. In the team account (`--account`) it applies a Model and issues an intake grant for the fleet
+   to the new team account only, right away, with an SQL `INSERT` into `fleet_account_grants` that names the team's id
+   (checked to be a uuid first), instead of waiting for the chart's job; unlike `grant`, it grants no other account. In
+   the team account (`--account`) it applies a Model and issues an intake grant for the fleet
    (`IssueSecretIntakeGrant` on the native Control API, port 8444, through `buf curl`). From the answer it keeps only
    the version id.
 3. Negative cases (acceptance 4). sam runs `robotelos revoke secret` on the team's version three times. Each refusal
    must carry the server's exact text, and the counts of `secret_revocations`, `secret.revoke` audit entries and
-   `secret.revoked` events of the team account must stay unchanged:
+   `secret.revoked` events must stay unchanged, each against its own baseline, in the team account and in sam's own
+   account:
    - sam is not yet a member of the team: `PermissionDenied: forbidden: the caller is not a member of this account`;
    - sam asks in his own account, which holds no such version: `NotFound: not found: no version of this secret has this id`;
    - alex runs `robotelos account invite <team> --email sam@example.test --role reporter`, and sam accepts the
@@ -293,7 +295,10 @@ What it does:
      `PermissionDenied: forbidden: the caller's role (reporter) does not hold the permission models.manage`.
 4. Alex runs `robotelos revoke secret ID VERSION --account <team>`, then polls `robotelos get secret ID --account <team>`
    until the version is `REVOKED`. The default timeout is 120 s; `ROBOTELOS_REVOKE_TIMEOUT` overrides it. On timeout the
-   run fails and names the last state.
+   run fails and names the last state and the last error of the CLI, with the tokens taken out. The tokens are taken
+   once and never again, because a new one would turn password grants on again. The realm file sets no
+   `accessTokenLifespan`, so an access token lives Keycloak's default of 300 s. Before the revoke, the run fails with a
+   clear message when the time since the tokens were taken plus `ROBOTELOS_REVOKE_TIMEOUT` reaches 300 s.
 5. Counts only, never values. In the control database, for the team account: one row in `secret_revocations`, one more
    `secret.revoke` in `audit_events` and `secret.revoked` in `outbox_events`, and `APPLIED` in `secret_version_states`.
    In the fleet's data database (`robotelos_data` in `robotelos-conversation-db-0`, read as the owner): one row in

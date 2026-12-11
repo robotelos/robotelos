@@ -76,7 +76,7 @@ case "${url}" in
       elif grep -q '"directAccessGrantsEnabled\\":false' <<<"${cfg}"; then log "keycloak disable"
         # A second signal while Keycloak is being restored: the script must ignore it and finish the restore.
         if [ -n "${STUB_SECOND_SIGNAL:-}" ] && [ -s "${STUB}/pid" ] && [ ! -e "${STUB}/second" ]; then
-          touch "${STUB}/second"; kill -TERM "$(cat "${STUB}/pid")" 2>/dev/null && log "second signal sent"; sleep 0.5
+          touch "${STUB}/second"; kill -"${STUB_SECOND_SIGNAL}" "$(cat "${STUB}/pid")" 2>/dev/null && log "second signal sent"; sleep 0.5
         fi
         [ -n "${STUB_RESTORE_FAIL:-}" ] || echo false >"${STUB}/direct"
       fi
@@ -146,7 +146,11 @@ case "${acct}" in
   "${STUB_TEAM_ACCT}") where=team;; "${STUB_SAM_ACCT}") where=sam;; "${STUB_ALEX_ACCT}") where=alex;; *) where=other;;
 esac
 # The texts of the real CLI on stderr (robotelos: CODE: message); STUB_SAM_TEXT=generic replaces them with a vaguer one.
-deny() { if [ "${STUB_SAM_TEXT:-}" = generic ]; then echo "robotelos: PermissionDenied: forbidden" >&2; else echo "robotelos: $1" >&2; fi; exit 1; }
+# STUB_REFUSE_BUT_WRITE=<account>-<kind>: refused, but one row of that kind appears in that account anyway.
+deny() {
+  [ -z "${STUB_REFUSE_BUT_WRITE:-}" ] || touch "${STUB}/wrote-${STUB_REFUSE_BUT_WRITE}"
+  if [ "${STUB_SAM_TEXT:-}" = generic ]; then echo "robotelos: PermissionDenied: forbidden" >&2; else echo "robotelos: $1" >&2; fi; exit 1
+}
 case "$1 $2" in
   "account create") log "cli account-create ${user}"; touch "${STUB}/team"
     printf '{\n  "id":  "%s",\n  "name":  "%s",\n  "slug":  "x",\n  "isPersonalAccount":  false,\n  "accountRole":  "owner"\n}\n' "${STUB_TEAM_ACCT}" "$3";;
@@ -167,13 +171,13 @@ case "$1 $2" in
       elif [ ! -e "${STUB}/member" ]; then
         [ "${STUB_SAM_ALLOWED:-}" = nonmember ] || deny "PermissionDenied: forbidden: the caller is not a member of this account"
       else
-        # STUB_REFUSE_BUT_WRITE: refused, but a revocation row appears anyway.
-        [ -z "${STUB_REFUSE_BUT_WRITE:-}" ] || touch "${STUB}/revoked"
         [ "${STUB_SAM_ALLOWED:-}" = reporter ] || deny "PermissionDenied: forbidden: the caller's role (reporter) does not hold the permission models.manage"
       fi
     elif [ "${where}" != team ]; then exit 1; fi
     touch "${STUB}/revoked"; echo "secret/$3 version $4 (dev): PENDING";;
   "get secret") log "cli get-secret ${user} ${where}"; [ "${where}" = team ] || exit 1
+    # STUB_GET_SECRET_ERROR: the CLI fails, and its error text carries the caller's token (the script must not print it).
+    if [ -n "${STUB_GET_SECRET_ERROR:-}" ]; then echo "robotelos: Unauthenticated: the token has expired (${ROBOTELOS_REVOKE_CHECK_TOKEN})" >&2; exit 1; fi
     state=GRANTED; [ -e "${STUB}/revoked" ] && state=PENDING
     if [ -e "${STUB}/revoked" ] && [ -z "${STUB_NEVER_REVOKED:-}" ]; then state=REVOKED; fi
     printf 'VERSION  ENVIRONMENT  STATE\n%s  dev  %s\n' "${STUB_VERSION_ID}" "${state}";;
@@ -188,17 +192,30 @@ log "argv kubectl: $*"
 args=" $* "
 sql=""; prev=""; for a in "$@"; do [ "${prev}" = "-c" ] && sql="$a"; prev="$a"; done
 n=0; [ -e "${STUB}/revoked" ] && n=1
+# The account a count asks about, and 1 when a refused call wrote a row of that kind there (STUB_REFUSE_BUT_WRITE).
+acct=other; case "${sql}" in *"'${STUB_TEAM_ACCT}'"*) acct=team;; *"'${STUB_SAM_ACCT}'"*) acct=sam;; esac
+w() { [ -e "${STUB}/wrote-${acct}-$1" ] && echo 1 || echo 0; }
 case "${args}" in
   *" exec "*psql*)
     case "${sql}" in
       *robotelos_fleet_revoker*) log "verify revoker-login"; printf '%s\n' "${STUB_REVOKER_OK-t}";;
       *robotelos_release_writer_login*) printf 't\n';;
       *fleet_secret_revocations*) log "psql fleet-count${args%% -n *}"; echo "${n}";;
-      *"INSERT INTO fleet_account_grants"*) log "psql fleet-grant";;
+      *"INSERT INTO fleet_account_grants"*)
+        # Which accounts the grant names: all of them (a JOIN or a read of accounts) or only the team account.
+        case "${sql}" in
+          *JOIN*|*"FROM accounts"*|*"accounts a"*) log "psql fleet-grant all-accounts";;
+          *"'${STUB_TEAM_ACCT}'"*) log "psql fleet-grant team";;
+          *) log "psql fleet-grant other";;
+        esac;;
       *secret_version_states*) log "psql states"; echo "${n}";;
-      *secret_revocations*) log "psql revocations"; echo "${n}";;
-      *audit_events*) log "psql audit"; echo "${n}";;
-      *outbox_events*) log "psql outbox"; echo "${n}";;
+      # Each count has a value of its own (per table and account), so a comparison against the wrong baseline fails.
+      *secret_revocations*) log "psql revocations ${acct}"
+        case "${acct}" in team) echo $((n + $(w revocations)));; sam) echo $((7 + $(w revocations)));; *) echo 99;; esac;;
+      *audit_events*) log "psql audit ${acct}"
+        case "${acct}" in team) echo $((3 + n + $(w audit)));; sam) echo $((11 + $(w audit)));; *) echo 99;; esac;;
+      *outbox_events*) log "psql outbox ${acct}"
+        case "${acct}" in team) echo $((5 + n + $(w outbox)));; sam) echo $((13 + $(w outbox)));; *) echo 99;; esac;;
       *) log "psql unexpected"; exit 1;;
     esac;;
   *" get deploy,sts,svc -o name "*) printf 'deployment.apps/robotelos-fleet-agent\nstatefulset.apps/robotelos-conversation-db\n';;
@@ -286,13 +303,20 @@ for t in "${TEXT_NOT_MEMBER}" "${TEXT_NOT_FOUND}" "${TEXT_REPORTER}"; do
   has_out "${d}" "refused with '${t}'" && pass "sam is refused with exactly: ${t}" || bad "no refusal with: ${t}"
 done
 if in_order "${d}" "keycloak find-client" "keycloak enable" "token alex" "token sam" "keycloak disable" "cli context-set" \
-  "buf current-user alex" "buf current-user sam" "cli account-create alex" "psql fleet-grant" "cli apply alex team" \
-  "cli get-model alex team" "cli get-fleets alex team" "buf grant alex" "psql audit" "psql outbox" \
-  "cli revoke sam team" "psql revocations" "cli revoke sam sam" "psql revocations" "cli invite alex reporter" "buf accept sam" \
-  "cli revoke sam team" "psql revocations" "psql audit" "psql outbox" \
-  "cli revoke alex team" "cli get-secret alex team" "psql revocations" "psql audit" "psql outbox" "psql states"; then
+  "buf current-user alex" "buf current-user sam" "cli account-create alex" "psql fleet-grant team" "cli apply alex team" \
+  "cli get-model alex team" "cli get-fleets alex team" "buf grant alex" \
+  "psql audit team" "psql outbox team" "psql revocations sam" "psql audit sam" "psql outbox sam" \
+  "cli revoke sam team" "psql revocations team" "psql audit team" "psql outbox team" "psql revocations sam" "psql audit sam" "psql outbox sam" \
+  "cli revoke sam sam" "psql revocations team" "psql audit team" "psql outbox team" "psql revocations sam" "psql audit sam" "psql outbox sam" \
+  "cli invite alex reporter" "buf accept sam" \
+  "cli revoke sam team" "psql revocations team" "psql audit team" "psql outbox team" "psql revocations sam" "psql audit sam" "psql outbox sam" \
+  "cli revoke alex team" "cli get-secret alex team" "psql revocations team" "psql audit team" "psql outbox team" "psql states"; then
   pass "revoke-check calls in the order: Keycloak on, tokens, Keycloak off, team account, fleet grant, model, grant, sam as non-member, sam in his account, invite, accept, sam as reporter, revoke, poll, counts"
 else bad "revoke-check call order: $(grep -v '^argv ' "${d}/calls.log" | tr '\n' '|')"; fi
+grep -q "^psql fleet-grant all-accounts$" "${d}/calls.log" && bad "the fleet grant names every account, not only the team: $(grep '^argv kubectl: .*fleet_account_grants' "${d}/calls.log")" \
+  || pass "the fleet grant names only the team account"
+grep -q "^argv kubectl: .*INSERT INTO fleet_account_grants .*'${TEAM_ACCT}'" "${d}/calls.log" && grep -q "^psql fleet-grant team$" "${d}/calls.log" \
+  && pass "the fleet grant's statement holds the team account id" || bad "the fleet grant's statement does not hold the team id ${TEAM_ACCT}"
 grep -q "^psql fleet-count --context kind-robotelos-install-nonprod" "${d}/calls.log" && pass "the fleet's count is read in the nonprod cluster's data database" || bad "no fleet count in the nonprod cluster: $(tr '\n' '|' <"${d}/calls.log")"
 grep -q "^argv buf: .*Accounts/AcceptInvitation" "${d}/calls.log" && pass "the invitation is accepted through the native API (token in the body on stdin)" || bad "no AcceptInvitation call"
 restored "${d}" ok; no_leak "${d}" ok; no_secret_in_argv "${d}" ok
@@ -302,6 +326,25 @@ d="$(new_case timeout)"; run "${d}" STUB_NEVER_REVOKED=1 ROBOTELOS_REVOKE_TIMEOU
 [ "$(code_of "${d}")" != 0 ] && pass "a version that never becomes REVOKED fails the run" || bad "a timeout exits 0"
 has_out "${d}" "not REVOKED within 2 s" && pass "the timeout says what did not happen in how long" || bad "the timeout message: $(cat "${d}/out")"
 restored "${d}" timeout; no_leak "${d}" timeout
+
+# 2b. When the CLI fails while polling, the timeout shows the CLI's last error, with the token taken out.
+d="$(new_case poll-error)"; run "${d}" STUB_GET_SECRET_ERROR=1 ROBOTELOS_REVOKE_TIMEOUT=2 -- revoke-check
+[ "$(code_of "${d}")" != 0 ] && has_out "${d}" "not REVOKED within 2 s" && has_out "${d}" "last CLI error: robotelos: Unauthenticated: the token has expired" \
+  && pass "a poll whose CLI calls fail names the last CLI error on timeout" || bad "the poll hid the CLI's error: $(tail -3 "${d}/out")"
+restored "${d}" poll-error; no_leak "${d}" poll-error
+
+# 2c. A timeout the tokens would not outlast (Keycloak's default access token lifetime of 300 s) fails before the revoke.
+d="$(new_case lifetime)"; run "${d}" ROBOTELOS_REVOKE_TIMEOUT=300 -- revoke-check
+[ "$(code_of "${d}")" != 0 ] && has_out "${d}" "would outlast the access tokens (300 s" && has_out "${d}" "lower ROBOTELOS_REVOKE_TIMEOUT" \
+  && pass "a timeout longer than the tokens live fails early and says why" || bad "the token lifetime check: code $(code_of "${d}"), $(tail -3 "${d}/out")"
+grep -q "^cli revoke alex" "${d}/calls.log" && bad "alex revoked although the tokens would expire during the poll" || pass "nothing is revoked when the tokens would expire during the poll"
+restored "${d}" lifetime; no_leak "${d}" lifetime
+
+# 2d. A team account id that is no uuid never reaches SQL.
+d="$(new_case bad-team)"; run "${d}" "STUB_TEAM_ACCT=dddddddd-dddd-4ddd-8ddd-dddddddddddd'; DELETE FROM accounts; --" -- revoke-check
+[ "$(code_of "${d}")" != 0 ] && has_out "${d}" "gave no account id" && pass "a team id that is no uuid fails the run" || bad "a non-uuid team id: $(tail -3 "${d}/out")"
+grep -q "fleet_account_grants" "${d}/calls.log" && bad "a non-uuid team id reached the fleet grant's SQL" || pass "a non-uuid team id never reaches SQL"
+restored "${d}" bad-team
 
 # 3. A run that fails while password grants are on still turns them off (token of sam refused).
 d="$(new_case halfway)"; run "${d}" STUB_TOKEN_FAIL=sam -- revoke-check
@@ -333,10 +376,16 @@ for c in "nonmember:STUB_SAM_ALLOWED=nonmember:${TEXT_NOT_MEMBER}" "own:STUB_SAM
   grep -q "^cli revoke alex" "${d}/calls.log" && bad "sam ${name}: alex revoked after a failed negative case" || pass "sam ${name}: the run stops before alex revokes"
   restored "${d}" "sam-${name}"; no_leak "${d}" "sam-${name}"; no_secret_in_argv "${d}" "sam-${name}"
 done
-d="$(new_case sam-writes)"; run "${d}" STUB_REFUSE_BUT_WRITE=1 -- revoke-check
-[ "$(code_of "${d}")" != 0 ] && has_out "${d}" "sam (reporter of the team) wrote a revocation" \
-  && pass "a refusal that still writes a revocation fails the run" || bad "a refused revoke that wrote passes: $(tail -3 "${d}/out")"
-restored "${d}" sam-writes; no_leak "${d}" sam-writes
+# A refusal that still writes one row, of any kind in either account, fails the run and names what changed.
+for c in "team-revocations:secret_revocations of the team's version" "team-audit:audit_events secret.revoke of the team account" \
+  "team-outbox:outbox_events secret.revoked of the team account" "sam-revocations:secret_revocations of sam's own account" \
+  "sam-audit:audit_events secret.revoke of sam's own account" "sam-outbox:outbox_events secret.revoked of sam's own account"; do
+  kind="${c%%:*}"; what="${c#*:}"
+  d="$(new_case "sam-writes-${kind}")"; run "${d}" STUB_REFUSE_BUT_WRITE="${kind}" -- revoke-check
+  [ "$(code_of "${d}")" != 0 ] && has_out "${d}" "sam (not a member of the team) wrote although refused: ${what} went from" \
+    && pass "a refusal that still writes (${kind}) fails the run and names ${what}" || bad "a refused revoke that wrote ${kind}: $(tail -3 "${d}/out")"
+  restored "${d}" "sam-writes-${kind}"; no_leak "${d}" "sam-writes-${kind}"
+done
 
 # 7. verify (acceptance 3 of #335): a missing or superuser revoker login, or none configured, fails with its name.
 for c in "missing:STUB_REVOKER_OK=" "superuser:STUB_REVOKER_OK=f" "unconfigured:STUB_REVOKER_ENV=NONE"; do
@@ -351,20 +400,28 @@ grep -q "writes secret revocations as its own login" "${d}/out" && pass "verify 
 out="$(bash "${script}" 2>&1)"; code=$?
 [ "${code}" = 2 ] && grep -q "revoke-check" <<<"${out}" && pass "the usage names revoke-check" || bad "usage: ${code} ${out}"
 
-# 9. TERM while password grants are on (a backgrounded bash ignores INT, so TERM stands for both): the run says so,
-#    ignores a second TERM that arrives while Keycloak is being restored, restores it, reads it back and exits 143.
-d="$(new_case term)"; run_env "${d}" STUB_HANG_TOKEN=sam STUB_SECOND_SIGNAL=1
-( exec env "${env_args[@]}" bash "${script}" revoke-check >"${d}/out" 2>&1 ) &
-pid=$!; echo "${pid}" >"${d}/pid"
-for _ in $(seq 1 100); do [ -e "${d}/hanging" ] && break; sleep 0.1; done
-if [ -e "${d}/hanging" ]; then kill -TERM "${pid}"; fi
-wait "${pid}"; code=$?
-[ "${code}" = 143 ] && pass "TERM ends the run with 143" || bad "TERM: exit code ${code}, want 143: $(cat "${d}/out")"
-grep -q "^second signal sent$" "${d}/calls.log" && pass "a second TERM arrived during the restore" || bad "the test sent no second TERM: $(grep -v '^argv ' "${d}/calls.log" | tr '\n' '|')"
-[ "$(grep -c "revoke-check: interrupted" "${d}/out")" = 1 ] && has_out "${d}" "password grants of the client robotelos-cli are off again" \
-  && has_out "${d}" "revoke-check: FAIL" && pass "the interrupted run says so once, finishes the restore despite the second TERM and fails loudly" \
-  || bad "the interrupted run's output: $(cat "${d}/out")"
-grep -q "^keycloak read-client$" "${d}/calls.log" && pass "the interrupted run read Keycloak's setting back" || bad "the interrupted run did not read the setting back"
-restored "${d}" term; no_leak "${d}" term
+# 9. INT and TERM while password grants are on: the run says so, ignores a second signal of the same kind that arrives
+#    while Keycloak is being restored, restores it, reads it back and exits 130 (INT) or 143 (TERM). A background job of
+#    a non-interactive bash starts with INT ignored (POSIX), and bash cannot trap a signal that was ignored when it
+#    started, so the script would never see the INT. env --default-signal=INT (GNU coreutils 8.31 or later) puts INT back
+#    to its default before bash starts. A run without the INT trap also exits 130, so the message and the restore are
+#    asserted as well.
+env --default-signal=INT true 2>/dev/null || bad "env --default-signal is missing: the INT test needs GNU coreutils 8.31 or later"
+for sig in TERM INT; do
+  want=143; [ "${sig}" = INT ] && want=130
+  d="$(new_case "sig-${sig}")"; run_env "${d}" STUB_HANG_TOKEN=sam STUB_SECOND_SIGNAL="${sig}"
+  ( exec env --default-signal=INT "${env_args[@]}" bash "${script}" revoke-check >"${d}/out" 2>&1 ) &
+  pid=$!; echo "${pid}" >"${d}/pid"
+  for _ in $(seq 1 100); do [ -e "${d}/hanging" ] && break; sleep 0.1; done
+  if [ -e "${d}/hanging" ]; then kill -"${sig}" "${pid}"; fi
+  wait "${pid}"; code=$?
+  [ "${code}" = "${want}" ] && pass "${sig} ends the run with ${want}" || bad "${sig}: exit code ${code}, want ${want}: $(cat "${d}/out")"
+  grep -q "^second signal sent$" "${d}/calls.log" && pass "${sig}: a second ${sig} arrived during the restore" || bad "${sig}: the test sent no second signal: $(grep -v '^argv ' "${d}/calls.log" | tr '\n' '|')"
+  [ "$(grep -c "revoke-check: interrupted" "${d}/out")" = 1 ] && has_out "${d}" "password grants of the client robotelos-cli are off again" \
+    && has_out "${d}" "revoke-check: FAIL" && pass "${sig}: the interrupted run says so once, finishes the restore despite the second ${sig} and fails loudly" \
+    || bad "${sig}: the interrupted run's output: $(cat "${d}/out")"
+  grep -q "^keycloak read-client$" "${d}/calls.log" && pass "${sig}: the interrupted run read Keycloak's setting back" || bad "${sig}: the interrupted run did not read the setting back"
+  restored "${d}" "sig-${sig}"; no_leak "${d}" "sig-${sig}"
+done
 
 [ "${fail}" = 0 ] && echo "all k8s-install tests passed" || { echo "k8s-install tests FAILED"; exit 1; }

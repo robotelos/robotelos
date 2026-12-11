@@ -246,11 +246,16 @@ psql_owner() { kubectl --context "${ctx_nonprod}" -n "${control_ns}" exec robote
 # environment of the CLI process (the context names the variable with --token-env), never as an argument.
 # ROBOTELOS_REVOKE_ALEX_PASSWORD, ROBOTELOS_REVOKE_SAM_PASSWORD: the passwords (default: the realm file the chart imports).
 # ROBOTELOS_REVOKE_TIMEOUT: seconds until REVOKED (default 120). ROBOTELOS_REVOKE_POLL_INTERVAL: seconds between reads (2).
+# The tokens are taken once and never again (a new one would reopen password grants), so they must outlive the poll: the
+# realm file sets no accessTokenLifespan, so an access token lives Keycloak's default of 300 s, and the run fails before
+# the revoke when the time since the tokens were taken plus ROBOTELOS_REVOKE_TIMEOUT reaches that.
 # ROBOTELOS_REVOKE_FLEET: nonprod (environment dev, the default) or prod (environment prod, the prod cluster).
 # ROBOTELOS_CLI: the robotelos binary (default robotelos on PATH). Needs kubectl, curl, buf and the CLI; .k8s-install from up.
 realm_file="${root}/deploy/helm/robotelos-control/files/robotelos-realm.json"
 revoke_cli="${ROBOTELOS_CLI:-robotelos}"
 revoke_token_env=ROBOTELOS_REVOKE_CHECK_TOKEN
+# Keycloak's default access token lifespan in seconds; the realm file (realm_file) sets no accessTokenLifespan.
+revoke_token_lifetime=300
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 kc_cli_uuid=""
 kc_changed=""
@@ -326,6 +331,13 @@ control_api() { # token, Service/Method, JSON body -> the JSON answer
     buf curl --schema "${root}/api/proto" --protocol grpc --cacert "${state}/api-ca.crt" -H @- -d @- \
       "https://127.0.0.1:${api_port}/robotelos.controlplane.v1.$2"
 }
+# Takes the two tokens and anything shaped like a JWT out of a text (a CLI error) before it is printed.
+redact_tokens() { # text
+  local s="$1"
+  [ -z "${alex:-}" ] || s="${s//"${alex}"/<token>}"
+  [ -z "${sam:-}" ] || s="${s//"${sam}"/<token>}"
+  printf '%s' "${s}" | sed -E 's/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*/<token>/g'
+}
 json_field() { sed -n "s/.*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1; } # name, JSON on stdin -> the first string value
 psql_fleet() { kubectl --context "$1" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "$2"; }
 
@@ -333,7 +345,7 @@ revoke_check() {
   need kubectl; need curl; need buf; need awk; need "${revoke_cli}"
   local timeout="${ROBOTELOS_REVOKE_TIMEOUT:-120}" interval="${ROBOTELOS_REVOKE_POLL_INTERVAL:-2}" fleet="${ROBOTELOS_REVOKE_FLEET:-nonprod}"
   local env fleet_ctx alex_pw sam_pw admin alex sam alex_acct sam_acct team team_name invite accepted model model_id fleet_id version out seen deadline
-  local revocations audits events applied fleet_rows audits0 events0
+  local revocations audits events applied fleet_rows audits0 events0 sam_revocations0 sam_audits0 sam_events0 tokens_at got cli_err=""
   case "${timeout}${interval}" in *[!0-9]*) fail "ROBOTELOS_REVOKE_TIMEOUT and ROBOTELOS_REVOKE_POLL_INTERVAL are whole seconds";; esac
   case "${fleet}" in nonprod) env=dev; fleet_ctx="${ctx_nonprod}";; prod) env=prod; fleet_ctx="${ctx_prod}";; *) fail "ROBOTELOS_REVOKE_FLEET is nonprod or prod, not ${fleet}";; esac
   [ -s "${state}/api-ca.crt" ] || fail "there is no ${state}/api-ca.crt: run scripts/k8s-install.sh up first"
@@ -353,6 +365,7 @@ revoke_check() {
   [ -n "${kc_cli_uuid}" ] || fail "Keycloak has no client robotelos-cli in realm robotelos"
   kc_changed=1
   [ "$(kc_set_direct "${admin}" true || true)" = 204 ] || fail "Keycloak did not allow password grants of robotelos-cli"
+  tokens_at="${SECONDS}" # before the first token is asked for, so the tokens' age is never underestimated
   alex="$(user_token alex@example.test "${alex_pw}" || true)"
   [ -n "${alex}" ] || fail "no token for alex@example.test"
   sam="$(user_token sam@example.test "${sam_pw}" || true)"
@@ -373,9 +386,11 @@ revoke_check() {
   team="$(cli_as "${alex}" account create "${team_name}" -o json | json_field id || true)"
   [[ "${team}" =~ ${uuid_re} ]] || fail "robotelos account create ${team_name} gave no account id"
   [ "${team}" != "${alex_acct}" ] && [ "${team}" != "${sam_acct}" ] || fail "the team account ${team} is a personal account"
-  # The fleets for the new account now, with the INSERT of `grant` (grants only), not by waiting for the chart's job.
-  psql_owner -c "INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT f.id, a.id FROM fleets f CROSS JOIN accounts a ON CONFLICT DO NOTHING" >/dev/null \
-    || fail "could not grant the fleets to the accounts"
+  # The fleets for the new team account only, now, not by waiting for the chart's job (which grants every account). The
+  # id is a uuid (checked above, and again here, right before it goes into the SQL text).
+  [[ "${team}" =~ ${uuid_re} ]] || fail "the team account id is not a uuid"
+  psql_owner -c "INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT f.id, '${team}'::uuid FROM fleets f ON CONFLICT DO NOTHING" >/dev/null \
+    || fail "could not grant the fleets to the team account ${team}"
   model="revoke-check-$(date +%s)"
   printf '%s\n' 'apiVersion: robotelos.io/v1' 'kind: Model' 'metadata:' "  name: ${model}" 'spec:' '  type: chat' '  provider: openai' \
     '  providerModelId: gpt-4.1' '  authStrategy: api_key' >"${revoke_tmp}/model.yaml"
@@ -393,14 +408,29 @@ revoke_check() {
 
   local where="account_id = '${team}' AND version_id = '${version}'"
   count_control() { psql_owner -c "$1" || echo error; }
-  audits0="$(count_control "SELECT count(*) FROM audit_events WHERE account_id = '${team}' AND action = 'secret.revoke'")"
-  events0="$(count_control "SELECT count(*) FROM outbox_events WHERE account_id = '${team}' AND event_type = 'secret.revoked'")"
+  # The counts a refusal must leave alone, in the team account and in sam's own account (sam asks in both).
+  q_audits() { echo "SELECT count(*) FROM audit_events WHERE account_id = '$1' AND action = 'secret.revoke'"; }
+  q_events() { echo "SELECT count(*) FROM outbox_events WHERE account_id = '$1' AND event_type = 'secret.revoked'"; }
+  q_revocations() { echo "SELECT count(*) FROM secret_revocations WHERE account_id = '$1'"; }
+  audits0="$(count_control "$(q_audits "${team}")")"
+  events0="$(count_control "$(q_events "${team}")")"
+  sam_revocations0="$(count_control "$(q_revocations "${sam_acct}")")"
+  sam_audits0="$(count_control "$(q_audits "${sam_acct}")")"
+  sam_events0="$(count_control "$(q_events "${sam_acct}")")"
   [[ "${audits0}" =~ ^[0-9]+$ ]] && [[ "${events0}" =~ ^[0-9]+$ ]] || fail "could not count the team account's audit entries and events"
-  nothing_written() { # what was refused
-    [ "$(count_control "SELECT count(*) FROM secret_revocations WHERE ${where}")" = 0 ] \
-      && [ "$(count_control "SELECT count(*) FROM audit_events WHERE account_id = '${team}' AND action = 'secret.revoke'")" = "${audits0}" ] \
-      && [ "$(count_control "SELECT count(*) FROM outbox_events WHERE account_id = '${team}' AND event_type = 'secret.revoked'")" = "${events0}" ] \
-      || fail "$1 wrote a revocation, an audit entry or an event"
+  [[ "${sam_revocations0}" =~ ^[0-9]+$ ]] && [[ "${sam_audits0}" =~ ^[0-9]+$ ]] && [[ "${sam_events0}" =~ ^[0-9]+$ ]] \
+    || fail "could not count sam's own account's revocations, audit entries and events"
+  unchanged() { # who, what, query, want
+    local now; now="$(count_control "$3")"
+    [ "${now}" = "$4" ] || fail "$1 wrote although refused: $2 went from $4 to ${now}"
+  }
+  nothing_written() { # who was refused
+    unchanged "$1" "secret_revocations of the team's version" "SELECT count(*) FROM secret_revocations WHERE ${where}" 0
+    unchanged "$1" "audit_events secret.revoke of the team account" "$(q_audits "${team}")" "${audits0}"
+    unchanged "$1" "outbox_events secret.revoked of the team account" "$(q_events "${team}")" "${events0}"
+    unchanged "$1" "secret_revocations of sam's own account" "$(q_revocations "${sam_acct}")" "${sam_revocations0}"
+    unchanged "$1" "audit_events secret.revoke of sam's own account" "$(q_audits "${sam_acct}")" "${sam_audits0}"
+    unchanged "$1" "outbox_events secret.revoked of sam's own account" "$(q_events "${sam_acct}")" "${sam_events0}"
   }
   # refused WANT who args...: the CLI must fail and print exactly WANT (the CLI prints "robotelos: " CODE ": " message).
   refused() {
@@ -408,7 +438,7 @@ revoke_check() {
     if out="$(cli_as "$@" 2>&1)"; then fail "${who} revoked the version; want '${want}': ${out}"; fi
     case "${out}" in *"${want}"*) ;; *) fail "${who} was refused, but not with '${want}': ${out}";; esac
     nothing_written "${who}"
-    pass "${who}: refused with '${want}'; no revocation, audit entry or event"
+    pass "${who}: refused with '${want}'; no revocation, audit entry or event in the team account or sam's own"
   }
 
   say "negative: sam asks to revoke the team's version"
@@ -444,13 +474,22 @@ revoke_check() {
     "${sam}" revoke secret "${model_id}" "${version}" --account "${team}"
 
   say "alex (owner of the team) revokes the version with the robotelos CLI"
+  # The poll uses alex's token until the deadline, and no new token is taken: fail now, before anything is revoked, if
+  # the token would expire before the poll ends.
+  [ $((SECONDS - tokens_at + timeout)) -lt "${revoke_token_lifetime}" ] \
+    || fail "the tokens were taken $((SECONDS - tokens_at)) s ago; with ROBOTELOS_REVOKE_TIMEOUT=${timeout} the poll would outlast the access tokens (${revoke_token_lifetime} s, Keycloak's default: the realm file sets no accessTokenLifespan); lower ROBOTELOS_REVOKE_TIMEOUT"
   out="$(cli_as "${alex}" revoke secret "${model_id}" "${version}" --account "${team}")" || fail "robotelos revoke secret failed"
   case "${out}" in *"${version}"*) ;; *) fail "robotelos revoke secret did not name the version: ${out}";; esac
   deadline=$((SECONDS + timeout))
   while :; do
-    seen="$(cli_as "${alex}" get secret "${model_id}" --account "${team}" 2>/dev/null | awk -v v="${version}" -v e="${env}" '$1 == v && $2 == e {print $3}' || true)"
+    seen=""
+    if got="$(cli_as "${alex}" get secret "${model_id}" --account "${team}" 2>&1)"; then
+      seen="$(printf '%s\n' "${got}" | awk -v v="${version}" -v e="${env}" '$1 == v && $2 == e {print $3}')"
+    else
+      cli_err="$(redact_tokens "$(printf '%s\n' "${got}" | tail -n 3)")"
+    fi
     [ "${seen}" != REVOKED ] || break
-    [ "${SECONDS}" -lt "${deadline}" ] || fail "version ${version} is not REVOKED within ${timeout} s (last state: ${seen:-none}); the fleet agent's log: kubectl --context ${fleet_ctx} -n ${data_ns} logs deploy/robotelos-fleet-agent"
+    [ "${SECONDS}" -lt "${deadline}" ] || fail "version ${version} is not REVOKED within ${timeout} s (last state: ${seen:-none}; last CLI error: ${cli_err:-none}); the fleet agent's log: kubectl --context ${fleet_ctx} -n ${data_ns} logs deploy/robotelos-fleet-agent"
     sleep "${interval}"
   done
   pass "get secret shows the version REVOKED within ${timeout} s"
