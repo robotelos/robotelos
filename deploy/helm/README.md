@@ -267,6 +267,10 @@ superuser and without BYPASSRLS, and the agent gets its URL as `ROBOTELOS_FLEET_
 its snapshot with it. Off, the agent writes none and reports every revocation `UNRESOLVED`. `scripts/k8s-install.sh` does
 not create these keys or set the value yet.
 
+MCP mock: the control chain creates the NOLOGIN group `robotelos_mcpmock` (migration `20261211161035_mcp_mock.sql`), and
+`robotelos-migrate roles --role <login>=robotelos_mcpmock` creates a login for it (LOGIN, no superuser, without BYPASSRLS).
+No chart renders that login or wires it to the mock yet.
+
 ### The fleet's credential intake
 
 `intake.enabled` of `robotelos-data` (off by default) runs the fleet's own credential intake
