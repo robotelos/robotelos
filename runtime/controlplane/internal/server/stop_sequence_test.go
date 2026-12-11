@@ -151,7 +151,8 @@ func TestRoleStopFreesAnHTTPListenerThatWasNeverServed(t *testing.T) {
 	}
 }
 
-// A listener the server already closed is closed again without an error or a log line.
+// A listener the server already closed is closed again without an error or a log line. Serve has returned before the
+// sequence runs, so the server closed the listener and the sequence only closes it again.
 func TestRoleStopIgnoresAListenerTheServerClosed(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -160,6 +161,10 @@ func TestRoleStopIgnoresAListenerTheServerClosed(t *testing.T) {
 	server := grpc.NewServer()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
+	server.Stop()
+	if err := <-served; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		t.Fatalf("Serve = %v, want a clean stop", err)
+	}
 	logger, logs := capture()
 	stop := newRoleStop(logger, time.Second)
 	stop.listener("gRPC listener", listener)
@@ -167,12 +172,67 @@ func TestRoleStopIgnoresAListenerTheServerClosed(t *testing.T) {
 	if err := stop.run(); err != nil {
 		t.Fatalf("stop = %v, want nil", err)
 	}
-	if err := <-served; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-		t.Fatalf("Serve = %v, want a clean stop", err)
-	}
-	listenAgain(t, listener.Addr().String(), "gRPC")
 	if logs.String() != "" {
 		t.Errorf("a clean stop logged %q", logs.String())
+	}
+	listenAgain(t, listener.Addr().String(), "gRPC")
+}
+
+// failingListener is a listener whose Close fails with an error other than net.ErrClosed.
+type failingListener struct{ net.Listener }
+
+func (failingListener) Close() error { return errors.New("close tcp 127.0.0.1:1: device busy") }
+
+// A listener that does not close is logged by name with its error and does not fail the role; the other closes still
+// run.
+func TestRoleStopLogsAListenerThatDidNotCloseWithoutFailing(t *testing.T) {
+	rec := &recorder{}
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.listener("fleets gRPC listener", failingListener{})
+	stop.closeStep("control database pool", func() { rec.note("pool") })
+	if err := stop.run(); err != nil {
+		t.Fatalf("stop = %v, want nil: a listener close error does not fail the role", err)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "a listener did not close") || !strings.Contains(got, "fleets gRPC listener") || !strings.Contains(got, "device busy") {
+		t.Errorf("log %q, want the warning naming the listener and its error", got)
+	}
+	if rec.String() != "pool" {
+		t.Errorf("the other closes ran %q, want pool", rec.String())
+	}
+}
+
+// Without an HTTP server the steps before the servers run first, under the close bound; one that outlives it is
+// abandoned, named, and fails the role.
+func TestRoleStopRunsTheBeforeStepsWithoutAnHTTPServerUnderTheCloseBound(t *testing.T) {
+	rec := &recorder{}
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.closeStep("pool", func() { rec.note("close") })
+	stop.grpc("native gRPC", &fakeGRPC{rec: rec}, time.Second)
+	stop.before("gateway", func() { rec.note("before") })
+	if err := stop.run(); err != nil {
+		t.Fatalf("a clean stop = %v, want nil", err)
+	}
+	if got := rec.String(); got != "before,grpc,close" {
+		t.Fatalf("stop order %q, want before,grpc,close", got)
+	}
+	if logs.String() != "" {
+		t.Errorf("a clean stop logged %q", logs.String())
+	}
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	logger, logs = capture()
+	stop = newRoleStop(logger, 100*time.Millisecond)
+	stop.before("gateway", func() { <-release })
+	err := stop.run()
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "gateway") {
+		t.Fatalf("stop = %v, want the before step that outlived the close bound named", err)
+	}
+	if !strings.Contains(logs.String(), "gateway") {
+		t.Errorf("log %q, want the abandoned step named", logs.String())
 	}
 }
 

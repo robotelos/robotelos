@@ -50,3 +50,18 @@ func TestRunReturnsTheDefaultFlushBoundOnAConfigurationFailure(t *testing.T) {
 		t.Fatalf("run() = %d, %v; want 2 and the 5s default", code, flush)
 	}
 }
+
+// A role that fails while running ends the run with 1 and logs why: here the reconciler cannot reach its database.
+func TestRunExitsOneWhenARoleFails(t *testing.T) {
+	t.Setenv("ROBOTELOS_CONTROLPLANE_ROLES", "reconciler")
+	// Port 1 on loopback refuses the connection; no database is needed.
+	t.Setenv("ROBOTELOS_CONTROL_DATABASE_URL", "postgres://robotelos:unused@127.0.0.1:1/robotelos?sslmode=disable&connect_timeout=5")
+	var buf bytes.Buffer
+	code, _ := run(t.Context(), slog.New(slog.NewJSONHandler(&buf, nil)))
+	if code != 1 {
+		t.Fatalf("run() = %d, want a role failure (1); log %q", code, buf.String())
+	}
+	if !strings.Contains(buf.String(), "control plane stopped") || !strings.Contains(buf.String(), "connect control database") {
+		t.Fatalf("log %q, want the failure logged with its cause", buf.String())
+	}
+}

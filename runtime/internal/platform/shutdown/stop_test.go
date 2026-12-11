@@ -152,3 +152,35 @@ func TestCloseAllRunsTheClosesConcurrentlyAndNamesOnlyTheStuckOne(t *testing.T) 
 		t.Errorf("CloseAll of quick closes = %v, want nil", err)
 	}
 }
+
+// drainsOnStop is a server whose GracefulStop ends only when Stop is called, while Stop itself does not end, as a
+// server whose forced stop cuts the draining calls but waits for a connection in its TLS handshake.
+type drainsOnStop struct {
+	stopCalled, release chan struct{}
+	once                sync.Once
+}
+
+func (d *drainsOnStop) GracefulStop() { <-d.stopCalled }
+func (d *drainsOnStop) Stop() {
+	d.once.Do(func() { close(d.stopCalled) })
+	<-d.release
+}
+
+// When the forced Stop makes GracefulStop end but does not end itself, the drain counts as the end: the helper returns
+// before the bound runs out and logs that the stop ended.
+func TestStopGRPCCountsTheDrainThatEndsAfterTheForcedStop(t *testing.T) {
+	server := &drainsOnStop{stopCalled: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { close(server.release) })
+	logs := &lockedBuffer{}
+	if forced := StopGRPC(2*time.Second, slog.New(slog.NewTextHandler(logs, nil)), "fleets gRPC", server); !forced {
+		t.Fatal("a server that drained only after Stop was not reported as forced")
+	}
+	select {
+	case <-server.stopCalled:
+	default:
+		t.Fatal("StopGRPC returned without calling Stop")
+	}
+	if got := logs.String(); !strings.Contains(got, "fleets gRPC") || !strings.Contains(got, "stopEnded=true") {
+		t.Errorf("log %q, want the forced step named and stopEnded=true", got)
+	}
+}
