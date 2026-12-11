@@ -64,6 +64,7 @@ Tests against the real services skip themselves without credentials:
 
 1. Link your LiveKit Cloud project once: `lk cloud auth`.
 2. Build the image: `docker build -f voice/Dockerfile -t robotelos-voice-gateway .`
+   To stamp it with a version, add `--build-arg VERSION=...`, `COMMIT`, `TREE_STATE` and `DATE` (as `make version` prints them); without them `--version` shows the fallback `dev`.
 3. Run the gateway: `pwsh voice/scripts/run-gateway.ps1`. It reads the project's credentials from the LiveKit CLI into the
    process and hands them to Docker by name. They are never printed or written to a file.
 4. Start the console with its server reachable from the container, then press **Demo: voice call + text**:
