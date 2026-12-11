@@ -249,7 +249,23 @@ After that limit, a turn while such a question is still speaking, or its marker 
 question this session never spoke holds nothing. A failed marker is not retried, so after one failure for a question played in full
 spoken turns are dropped until the choice ends.
 
+A4c (issue #381) does all of this without barge-in too, with no setting: the playout, the markers and the reading of the choices run
+for every session, and only the trigger, the interrupt and the interrupt by typed text need `BARGE_IN`. Without barge-in nothing can
+discard the speech, so a message longer than the playout holds makes the synthesis wait for room instead of failing; with barge-in the
+limit of 120 s stays. Reading the choices never waits without barge-in (`CatchUp` with no wait). The played time comes from the
+playout's counter, never from what was handed to the call, which queues and paces the audio itself.
+
+A4c also replaces the rule "the session ends: no marker", with and without barge-in (owner decision of 2026-12-11). The played time
+ends when the last person leaves the call, not when the session ends after the grace: a message queued or playing then, or started
+before somebody is back, counts as played only up to that moment and never as heard in full, so it gets a cut marker. A message still
+in the playout when the session ends gets its marker after the session's goroutines have stopped, on a fresh context with one 2 s
+limit for all of them (the conversation is closed only after `Run` returns); a marker that times out is logged and is not a marker of a
+question heard in full. Messages that never reached the playout get none. The gateway's `Close` tells every session to end at once
+and waits within one stop timeout. An answer dropped because its question's marker was not confirmed is still not asked again: that is
+A7 (issue #201).
+
 ### 4.3 Model context
+
 
 A short note built by code on an interrupted message ("interrupted after: ..."), never a shortened message. It needs a new store
 reader method for markers, not a wider `Messages`, because `applyAnswerEffect` takes the last of `Messages()` as the trigger.
@@ -268,7 +284,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A1b | Protocol: fault-injection scenarios and conformance over the four transports | A1a |
 | A2 | Client: `client.Project` shows `interrupted`, `playedMs`, `totalMs`, `heardText` of the reader's own marker; `Client.MarkHeard`, `Conversation.MarkHeard` (built) | A1 |
 | A3 | Voice: playout reports played and total audio per message; the heard-text estimator waits for question 1 of ADR 0038 | none for played and total |
-| A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question) | A1, A2, A3 |
+| A4 | Voice: the gateway writes the marker (interrupted, unspoken, every choice question); A4c: also without barge-in and at the end of the call (issue #381) | A1, A2, A3 |
 | A5 | Protocol: `question_event_id`; the gateway uses it | protocol side built (field, client, schema); the gateway switch is #198 |
 | A6 | Protocol: bind rule inverted | A1, A5; must not ship before A4 |
 | A7 | Protocol: re-ask as a bumped version; `STALE` for the old one | A6 |

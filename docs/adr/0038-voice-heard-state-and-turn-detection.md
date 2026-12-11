@@ -47,7 +47,7 @@ M4. **Which marker counts.** The dedup key is (message event ID, sender). Playba
 
 M5. **`method` is an estimate by the gateway's own playout counter** (owner decided 2026-12-07: follow the recommendation). LiveKit gives no played position (design 3.1), so the gateway counts what its playout buffer wrote. The value is `"estimate"`. The value `"aligned"` is reserved for word timing and is not built.
 
-M6. **Which messages get a marker** (owner decided 2026-12-07: follow the recommendation). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none.
+M6. **Which messages get a marker** (owner decided 2026-12-07: follow the recommendation). A marker is written for an interrupted message, for a message dropped unspoken (`played_ms` 0), and for every choice question, also when it was played in full. A fully played ordinary message gets none. Amended by A4c (issue #381, owner decision of 2026-12-11): markers are written with and without barge-in, and a message cut by the end of the call gets one too. The played time ends when the last person leaves, not when the session ends after its grace; such a message is never counted as heard in full, and its marker is sent after the session stopped within one 2 s limit. The earlier rule "the session ends: no marker" is replaced. A spoken answer dropped because its question's marker is not confirmed is still not asked again until A7.
 
 M7. **The question names its obligation.** `ObligationContent` gains `question_event_id`, set by `raiseChoice` to the committed question message. An approval obligation has none. The gateway uses it instead of guessing from a later frame (design 3.5).
 
@@ -103,7 +103,7 @@ C3. **V3c is gated by measurement, not by taste.** It is built only if the measu
 - A re-raised obligation has a higher version; an answer to the old version is `STALE`.
 - The marker is sent before the utterance; if the send fails the utterance is not forwarded as an answer.
 - The memory and PostgreSQL stores return the same markers (`storetest`).
-- The barge-in chain specs gain the criterion `agent_heard_marker` and an unheard-choice spec; `BARGE_IN=off` fails on its own criterion only. The `stop` spec's intermittent failure (2 of 11 earlier) is measured before and after.
+- The barge-in chain specs gain the criterion `agent_heard_marker` and an unheard-choice spec; `BARGE_IN=off` fails on its own barge-in criterion only. Since A4c (issue #381) the gateway writes markers with `BARGE_IN=off` too, so `agent_heard_marker` must pass there as well; it is not a criterion that tells the two settings apart. The `stop` spec's intermittent failure (2 of 11 earlier) is measured before and after.
 
 ## Risks
 
