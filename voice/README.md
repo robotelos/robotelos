@@ -159,10 +159,12 @@ becomes known only after it was played, its marker is sent then. Each message ge
 Markers are sent one at a time, each with a 2 s limit. Before the person's next turn is sent, the gateway waits for two things. First,
 the markers of every message cut before the turn must be sent or failed. Second, while a choice is open whose question this session is
 still playing, or whose marker is still on its way, that question must end and its marker must be sent. Both waits share one limit of
-2 s, and turns keep their order. A failed marker is logged and the turn still goes out, with one exception. If a choice is open, this
-session spoke its question, and the question is still playing or its marker is not confirmed, the turn is dropped and logged (the
-agent asking again is not built yet). A failed marker is not sent again: when the marker of a question played in full fails once, every
-spoken turn is dropped until that choice is answered elsewhere or expires. A choice whose question this session never spoke does not
+2 s, and turns keep their order. The wait only orders a late marker before the turn: afterwards
+the turn always goes out (A7b, issue #432). A failed marker is logged. If a choice is open, this session spoke its question, and the
+question is still playing or its marker is not confirmed when the wait ends, the turn goes out too and the gateway logs it by the
+question's id only; the server then refuses the answer as `not_heard`. A failed marker is not sent again. A turn whose session ends
+during the wait is not sent. A marker slower than the 2 s wait makes the server refuse an answer to a question that was actually
+heard; the agent then asks again. A choice whose question this session never spoke does not
 hold a turn. A reconnect between the marker and the turn can break their order.
 
 Without barge-in (A4c, issue #381) the speech goes through the same playout, which counts what was played, but nothing pauses,
@@ -179,10 +181,13 @@ choice question then gets no marker of a question heard in full. A message that 
 nothing played. A message that starts after the person came back is played and marked as usual. A message still in the playout when the session ends is cut too
 (nothing played of a message that had not started). These markers are sent after the session's work has stopped, within one limit of
 2 s for all of them, while the conversation is still open; one that does not get through in that time is logged and not sent again.
-Messages that waited to be spoken and never reached the playout get none. A spoken answer to a question that is dropped because its
-marker was not confirmed is not asked again yet: the gateway still drops it (A7b, not built). A spoken answer that reaches the server and is refused
-is listed to the agent, and the server accepts a re-ask in the agent's words (A7a, issue #201, ADR 0038 M9); the gateway would mark
-the new question like any choice question. No shipped agent asks again yet: the mock agent and the goal agent do not use it.
+Messages that waited to be spoken and never reached the playout get none. A spoken answer the server refuses
+is listed to the agent, and the server accepts a re-ask in the agent's words (A7a, issue #201, ADR 0038 M9): the same choice at the
+next version with a new question. The gateway speaks the new question and marks it like any choice question, and the next answer binds;
+the old question's marker does not count for the new one, and re-asks stop at the cap of 2 (A7b, `reask_server_test.go`, with a test
+agent). No shipped agent asks again yet (A7c): the mock agent and the goal agent do not use it, so the live voice chain
+(`--agent mock`) does not re-ask. The superseded question keeps playing if it still plays, silence after an unplayed question creates
+no turn, and a choice cannot be withdrawn.
 
 Known limits (design 3.8 and 3.9):
 
