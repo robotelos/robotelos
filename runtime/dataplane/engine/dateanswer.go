@@ -116,7 +116,7 @@ func answeredTime(format string, raw json.RawMessage) string {
 		return ""
 	}
 	switch format {
-	case "local-time", "local-date-time", "date-time":
+	case "local-time", "local-date-time":
 		return s
 	}
 	return ""
