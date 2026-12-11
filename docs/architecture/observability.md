@@ -87,6 +87,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 | `robotelos.approvals.raised` | Counter `{approval}` | `agent.id` | How often do agents need a human? |
 | `robotelos.approvals.answered` | Counter `{approval}` | `answer` (approve, reject, expired, stale) | Outcomes; `stale` means two devices raced or a digest changed. |
 | `robotelos.approvals.bind.refused` | Counter `{answer}` | `reason` (not_heard, no_question) | Spoken answers an agent bound to a choice that the server refused because the speaker has no heard marker of the question (ADR 0038 M8). Counted once after the commit. A rise after a gateway rollout means markers are missing. |
+| `robotelos.approvals.reasked` | Counter `{question}` | `robotelos.outcome` (`reasked`, or `rejected_` and one of not_voice, resume, combined, version, cap, heard, not_raiser, not_responder, closed, expired, newer_question, no_text) | Requests of agents to ask an unheard choice again (ADR 0038 M9, issue #201). Counted once after the commit. Many `rejected_` outcomes point to an agent that asks without reading `UnheardChoices`; `rejected_cap` points to audio that never reaches the person. |
 | `robotelos.approvals.open` | ObservableGauge `{approval}` | none | Waiting humans. |
 | `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the default TTL is 30 minutes (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
 

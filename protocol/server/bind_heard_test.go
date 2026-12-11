@@ -58,9 +58,33 @@ type rerunStore struct {
 	*memstore.Store
 	armed  atomic.Bool
 	reruns atomic.Int32
+	// failAppend, when above 0, makes the failAppend-th Append from now fail once with errAppend.
+	failAppend atomic.Int32
+}
+
+var errAppend = errors.New("injected: append failed")
+
+// failingTx fails the Append its store was told to fail.
+type failingTx struct {
+	store.Tx
+	st *rerunStore
+}
+
+func (f failingTx) Append(origin, commandID string, events []protocol.Event) ([]store.StoredEvent, error) {
+	if n := f.st.failAppend.Load(); n > 0 {
+		f.st.failAppend.Store(n - 1)
+		if n == 1 {
+			return nil, errAppend
+		}
+	}
+	return f.Tx.Append(origin, commandID, events)
 }
 
 func (r *rerunStore) Update(ctx context.Context, id string, fn func(store.Tx) error) error {
+	if r.failAppend.Load() > 0 {
+		inner := fn
+		fn = func(tx store.Tx) error { return inner(failingTx{Tx: tx, st: r}) }
+	}
 	if r.armed.Load() {
 		err := r.Store.Update(ctx, id, func(tx store.Tx) error {
 			if err := fn(tx); err != nil {
@@ -105,13 +129,24 @@ type bindRefusalRig struct {
 
 func newBindRefusalRig(t *testing.T) *bindRefusalRig {
 	t.Helper()
+	return newChoiceRig(t, heardBinder{}, nil)
+}
+
+// newChoiceRig starts a server with the agent, opens a conversation from a voice connection and
+// says "pick", so the agent raises a choice. tweak, when set, adjusts the configuration first.
+func newChoiceRig(t *testing.T, agent Agent, tweak func(*Config)) *bindRefusalRig {
+	t.Helper()
 	r := &bindRefusalRig{t: t, st: &rerunStore{Store: memstore.New()}, reader: sdkmetric.NewManualReader(), logs: &syncBuffer{}}
-	srv, err := New(Config{
+	cfg := Config{
 		Store: r.st, CommandRate: -1, TurnPoll: 10 * time.Millisecond,
 		MeterProvider: sdkmetric.NewMeterProvider(sdkmetric.WithReader(r.reader)),
 		Logger:        slog.New(slog.NewJSONHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Agents:        []AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: heardBinder{}}},
-	})
+		Agents:        []AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: agent}},
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +194,8 @@ func (r *bindRefusalRig) waitFor(cond func(store.Reader) bool) {
 	r.t.Fatal("timed out")
 }
 
-// waitReplies waits until the agent has written n messages that start with "You said: ".
-func (r *bindRefusalRig) waitReplies(n int) {
+// waitReplies waits until the agent has written a message that start with "You said: ".
+func (r *bindRefusalRig) waitReplies() {
 	r.t.Helper()
 	r.waitFor(func(rd store.Reader) bool {
 		got := 0
@@ -170,7 +205,7 @@ func (r *bindRefusalRig) waitReplies(n int) {
 				got++
 			}
 		}
-		return got >= n
+		return got >= 1
 	})
 }
 
@@ -243,7 +278,7 @@ func TestASpokenAnswerThatIsRefusedIsLoggedAndCountedOnceAfterTheCommit(t *testi
 	r := newBindRefusalRig(t)
 	r.st.armed.Store(true)
 	r.say(r.voice, "forge")
-	r.waitReplies(1)
+	r.waitReplies()
 	r.st.armed.Store(false)
 	if r.st.reruns.Load() == 0 {
 		t.Fatal("the store never ran a transaction twice")
@@ -283,7 +318,7 @@ func TestAChoiceWithoutAQuestionRefusesASpokenAnswerAndTakesATypedOne(t *testing
 		t.Fatal(err)
 	}
 	r.say(r.voice, "forge")
-	r.waitReplies(1)
+	r.waitReplies()
 	if oc := r.obligation(); oc.Status != protocol.ObligationOpen || oc.Version != 1 || oc.Answer != nil {
 		t.Fatalf("a spoken answer bound a choice without a question: %+v", oc)
 	}

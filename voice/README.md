@@ -180,7 +180,9 @@ nothing played. A message that starts after the person came back is played and m
 (nothing played of a message that had not started). These markers are sent after the session's work has stopped, within one limit of
 2 s for all of them, while the conversation is still open; one that does not get through in that time is logged and not sent again.
 Messages that waited to be spoken and never reached the playout get none. A spoken answer to a question that is dropped because its
-marker was not confirmed is not asked again yet (A7, issue #201).
+marker was not confirmed is not asked again yet: the gateway still drops it (A7b, not built). A spoken answer that reaches the server and is refused
+is listed to the agent, and the server accepts a re-ask in the agent's words (A7a, issue #201, ADR 0038 M9); the gateway would mark
+the new question like any choice question. No shipped agent asks again yet: the mock agent and the goal agent do not use it.
 
 Known limits (design 3.8 and 3.9):
 

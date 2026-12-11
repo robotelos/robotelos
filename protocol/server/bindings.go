@@ -24,6 +24,16 @@ func OpenChoices(ctx context.Context) []protocol.OpenChoice {
 	return c
 }
 
+type unheardKey struct{}
+
+// UnheardChoices returns the open choices this agent raised whose question the person who spoke
+// the message a turn answers has not heard (ADR 0038 M9). The agent may ask one again with
+// AgentTurn.Reask. The list is empty outside a turn, for a typed message and on a Resume turn.
+func UnheardChoices(ctx context.Context) []protocol.UnheardChoice {
+	c, _ := ctx.Value(unheardKey{}).([]protocol.UnheardChoice)
+	return c
+}
+
 // openChoicesFor lists the open, unexpired choice obligations that the sender of the
 // message may answer.
 func (s *Server) openChoicesFor(r store.Reader, sender string) []protocol.OpenChoice {
