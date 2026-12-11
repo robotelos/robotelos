@@ -128,18 +128,29 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	if err := o.readPayload(payload); err != nil {
 		return nil, nil, err
 	}
+	// A message delivered again is found by its trigger before anything is replaced and before the version goes up: a kept day keeps the
+	// instant of its first delivery. A kept half is no kept field: its field stays asked.
 	var before []string
+	seen := false
 	for field, k := range o.kept {
 		if k.Trigger == r.TriggerEventID {
-			before = append(before, field)
+			before, seen = append(before, field), true
 		}
 	}
-	if len(before) > 0 {
+	for _, p := range o.parts {
+		seen = seen || p.Trigger == r.TriggerEventID
+	}
+	if seen {
 		slices.Sort(before)
 		return before, o.Kept(), nil // kept before
 	}
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	at := now().UTC()
 	answer := ObligationAnswer{ObligationID: r.ObligationID, Version: r.Version, Responder: r.By, Values: r.Values}
-	if err := o.admitsPart(answer, time.Now()); err != nil {
+	if err := o.admitsPart(answer, time.Now(), o.LeavesHalf(r.Values, at)); err != nil {
 		return nil, nil, err
 	}
 	// After admitsPart, so that a question that was closed or lapsed is still refused as such. Read apart from the lock of the question:
@@ -157,31 +168,50 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	if pending {
 		return nil, o.Kept(), nil
 	}
-	now := time.Now
-	if r.Now != nil {
-		now = r.Now
-	}
-	at := now().UTC()
 	var kept []string
+	halved := false
 	if o.kept == nil {
 		o.kept = map[string]keptValue{}
 	}
+	if o.parts == nil {
+		o.parts = map[string]partValue{}
+	}
 	for _, ask := range o.Asks {
 		raw, given := r.Values[ask.Field]
-		if !given || !o.wouldTake(ask, raw, at) {
+		if !given {
 			continue
 		}
 		// Whether the words showed the time is recorded now: the message that completes the question has other words.
-		props, _ := o.Schema["properties"].(map[string]any)
-		spec, _ := props[ask.Field].(map[string]any)
-		format, _ := spec["format"].(string)
-		o.kept[ask.Field] = keptValue{Value: raw, At: at, Trigger: r.TriggerEventID, Unshown: o.timeInDoubt(ask, format, raw, r.Words)}
-		kept = append(kept, ask.Field)
+		format := o.formatOf(ask.Field)
+		unshown := o.timeInDoubt(ask, format, raw, r.Words)
+		if o.wouldTake(ask, raw, at) {
+			o.kept[ask.Field] = keptValue{Value: raw, At: at, Trigger: r.TriggerEventID, Unshown: unshown}
+			delete(o.parts, ask.Field)
+			kept = append(kept, ask.Field)
+			continue
+		}
+		p, isHalf := o.half(ask, raw, at)
+		if !isHalf {
+			continue
+		}
+		if o.leavesOpen(ask, p) {
+			// A half of the same kind replaces the kept one; the field stays asked.
+			p.Trigger, p.Unshown = r.TriggerEventID, p.Time != "" && unshown
+			o.parts[ask.Field] = p
+			halved = true
+			continue
+		}
+		// The half completes a kept half while another field is still open: the field is kept as the composed date, and the half dropped.
+		if whole, ok := o.completedPart(ask, raw, at); ok {
+			o.kept[ask.Field] = keptValue{Value: whole, At: at, Trigger: r.TriggerEventID, Unshown: unshown || o.parts[ask.Field].Unshown}
+			delete(o.parts, ask.Field)
+			kept = append(kept, ask.Field)
+		}
 	}
-	if len(kept) == 0 {
+	if len(kept) == 0 && !halved {
 		return nil, o.Kept(), nil
 	}
-	if err := writeKept(ctx, tx, o.ID, payload, o.kept); err != nil {
+	if err := writeKept(ctx, tx, o.ID, payload, o.kept, o.parts); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -191,8 +221,9 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 	return kept, o.Kept(), nil
 }
 
-// admitsPart is Accept for a part of an answer: the values are some of the asked fields, at least one and not all.
-func (o Obligation) admitsPart(a ObligationAnswer, now time.Time) error {
+// admitsPart is Accept for a part of an answer: the values are some of the asked fields, at least one and not all, or they leave a
+// date-and-time field half given (half, Obligation.LeavesHalf).
+func (o Obligation) admitsPart(a ObligationAnswer, now time.Time, half bool) error {
 	if err := o.admits(a, now); err != nil {
 		return err
 	}
@@ -201,7 +232,7 @@ func (o Obligation) admitsPart(a ObligationAnswer, now time.Time) error {
 			return fmt.Errorf("%w: %s was not asked", ErrAnswerIncomplete, field)
 		}
 	}
-	if len(a.Values) == 0 || len(a.Values) >= len(o.Asks) {
+	if len(a.Values) == 0 || (len(a.Values) >= len(o.Asks) && !half) {
 		return fmt.Errorf("%w: %d values of %d asked are no part of an answer", ErrAnswerIncomplete, len(a.Values), len(o.Asks))
 	}
 	return nil
@@ -215,7 +246,8 @@ func (o Obligation) wouldTake(ask taskplanner.Ask, raw json.RawMessage, at time.
 	}
 	def := taskplanner.CapabilityDef{ID: ask.Capability, InputSchema: o.Schema}
 	one := o
-	one.Asks = []taskplanner.Ask{ask}
+	// A value is judged alone: a half that a kept half would complete is no whole value (completedPart).
+	one.Asks, one.parts = []taskplanner.Ask{ask}, nil
 	composed, _, err := composeDates(one, ObligationAnswer{Values: map[string]json.RawMessage{ask.Field: raw}}, def, at)
 	if err != nil {
 		return false
@@ -231,6 +263,22 @@ func (o Obligation) wouldTake(ask taskplanner.Ask, raw json.RawMessage, at time.
 	})
 }
 
+// completedPart is the date a half composes with the kept half of its field, as the contract writes it, when the result passes the
+// contract.
+func (o Obligation) completedPart(ask taskplanner.Ask, raw json.RawMessage, at time.Time) (json.RawMessage, bool) {
+	if o.Schema == nil || ask.Capability != o.Asks[0].Capability {
+		return nil, false
+	}
+	one := o
+	one.Asks = []taskplanner.Ask{ask}
+	composed, _, err := composeDates(one, ObligationAnswer{Values: map[string]json.RawMessage{ask.Field: raw}}, taskplanner.CapabilityDef{ID: ask.Capability, InputSchema: o.Schema}, at)
+	if err != nil {
+		return nil, false
+	}
+	whole := composed.Values[ask.Field]
+	return whole, o.wouldTake(ask, whole, at)
+}
+
 // restoreKept drops the kept values that a refusal refused, in the decision that refuses an answer, so that the person is asked for them
 // and can give them again. refused are the fields the refusal named (refusedFields). It returns the question as it is asked then.
 //
@@ -238,22 +286,13 @@ func (o Obligation) wouldTake(ask taskplanner.Ask, raw json.RawMessage, at time.
 //   - Named fields of the question, none of them kept: nothing is written and the version stays, so the next answer fits the question.
 //   - Named fields that are kept: only those are dropped; the rest stays kept and is not asked, and the question has a new version.
 //
+// The kept halves of a date-and-time field (parts) are dropped with the field, unless the refused answer gave only the other half
+// (keptAfterRefusal). values are the values of the refused answer.
+//
 // A question that is no longer open in that version is left as it is.
-func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string) (Obligation, error) {
-	drop := map[string]keptValue{}
-	named := false
-	for _, ask := range o.asked {
-		if slices.Contains(refused, ask.Field) {
-			named = true
-			if k, ok := o.kept[ask.Field]; ok {
-				drop[ask.Field] = k
-			}
-		}
-	}
-	if !named {
-		drop = o.kept
-	}
-	if len(drop) == 0 {
+func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string, values map[string]json.RawMessage) (Obligation, error) {
+	left, leftParts, changed := keptAfterRefusal(o, refused, values)
+	if !changed {
 		return o, nil
 	}
 	var payload string
@@ -266,13 +305,7 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string
 	if err != nil {
 		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, pglock.Classify(err))
 	}
-	left := map[string]keptValue{}
-	for field, k := range o.kept {
-		if _, dropped := drop[field]; !dropped {
-			left[field] = k
-		}
-	}
-	if err := writeKept(ctx, tx, o.ID, payload, left); err != nil {
+	if err := writeKept(ctx, tx, o.ID, payload, left, leftParts); err != nil {
 		return o, err
 	}
 	o.Asks = o.Asks[:0:0]
@@ -281,10 +314,7 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string
 			o.Asks = append(o.Asks, ask)
 		}
 	}
-	o.kept = nil
-	if len(left) > 0 {
-		o.kept = left
-	}
+	o.kept, o.parts = left, leftParts
 	o.Version++
 	return o, nil
 }
@@ -301,26 +331,15 @@ func refusedFields(faults []FieldFault) []string {
 	return out
 }
 
-// writeKept writes what a question keeps, and raises its version. The rest of the payload, the asks too, stays. The caller holds the
-// lock of the row.
-func writeKept(ctx context.Context, tx *sql.Tx, id, payload string, kept map[string]keptValue) error {
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(payload), &doc); err != nil {
-		return fmt.Errorf("engine: the asks of %s cannot be read: %w", id, err)
-	}
-	delete(doc, "given")
-	if len(kept) > 0 {
-		var err error
-		if doc["given"], err = json.Marshal(kept); err != nil {
-			return fmt.Errorf("engine: encode the kept values of %s: %w", id, err)
-		}
-	}
-	body, err := json.Marshal(doc)
+// writeKept writes what a question keeps, its kept values and its kept halves (rewritePayload), and raises its version. The rest of the
+// payload, the asks too, stays. The caller holds the lock of the row.
+func writeKept(ctx context.Context, tx *sql.Tx, id, payload string, kept map[string]keptValue, parts map[string]partValue) error {
+	body, err := rewritePayload(id, payload, kept, parts)
 	if err != nil {
-		return fmt.Errorf("engine: encode the question %s: %w", id, err)
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_waits SET payload = $2, version = version + 1, updated_at = now() WHERE wait_id = $1`, id, string(body)); err != nil {
+		UPDATE robotelos_engine_waits SET payload = $2, version = version + 1, updated_at = now() WHERE wait_id = $1`, id, body); err != nil {
 		return fmt.Errorf("engine: rewrite the question %s: %w", id, err)
 	}
 	return nil

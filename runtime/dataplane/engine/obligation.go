@@ -102,6 +102,8 @@ type Obligation struct {
 	// field (partial.go).
 	asked []taskplanner.Ask
 	kept  map[string]keptValue
+	// parts are the halves of a date-and-time field kept before the field was complete, by field (dayparts.go). Their field stays asked.
+	parts map[string]partValue
 }
 
 // ObligationAnswer is what a person says to one obligation. The values are typed fields: turning words into values is the
