@@ -25,10 +25,12 @@ type Fixtures interface {
 	Match(ctx context.Context, c Call) (Fixture, bool, error)
 }
 
-// Call is a tools/call request of a fixture tool. Input is the raw JSON of the arguments, as sent.
+// Call is a tools/call request of a fixture tool. Input is the raw JSON of the arguments, as sent. Key is the
+// idempotency key from _meta (IdempotencyKeyMeta), empty when the call has none.
 type Call struct {
 	Tool  string
 	Input json.RawMessage
+	Key   string
 }
 
 // Behavior is what a matched fixture does.
@@ -39,13 +41,19 @@ const (
 	Result Behavior = "result"
 	// Refusal answers with an error result carrying the fixture's Text, or RefusalText when it has none.
 	Refusal Behavior = "refusal"
+	// LostAnswer applies the call once and answers like Result, but the first answer is lost: the client sees the
+	// request fail without an answer. A repeat with the same idempotency key, tool and canonical input answers with
+	// the stored first answer and applies nothing. A call without a key, and a key reused with another tool or
+	// input, is a protocol error. Only the /mcp path of FixtureHandler, HandlerWith and CountingHandlerWith can
+	// lose an answer; elsewhere a LostAnswer fixture is a protocol error.
+	LostAnswer Behavior = "lost_answer"
 )
 
 // RefusalText is the text of the error result a Refusal fixture answers with.
 const RefusalText = "the call was refused by a fixture"
 
-// Fixture is the answer to a matched call. IsError applies to Result only; a Refusal always answers with an error
-// result carrying its Text, or RefusalText when Text is empty.
+// Fixture is the answer to a matched call. IsError applies to Result and LostAnswer; a Refusal always answers with
+// an error result carrying its Text, or RefusalText when Text is empty.
 type Fixture struct {
 	Behavior Behavior
 	Text     string
@@ -56,8 +64,50 @@ type Fixture struct {
 var defaultTools = map[string]bool{"echo": true, "add": true, "list-personas": true, "fail": true, "slow": true, "big": true}
 
 // NewServerWith returns the server of NewServer with one more tool for each name in tools, answered from
-// fixtures. It refuses a nil fixtures, an empty, duplicate or invalid tool name and a name of a default tool.
+// fixtures. It refuses a nil fixtures, an empty, duplicate or invalid tool name and a name of a default tool. Served
+// on its own it cannot lose an answer, so a LostAnswer fixture is a protocol error there; use FixtureHandler.
 func NewServerWith(fixtures Fixtures, tools []string) (*mcp.Server, error) {
+	return newFixtureServer(fixtures, tools, &Counts{}, nil)
+}
+
+// FixtureHandler is Handler for the server of NewServerWith, with Counts of its calls and effects. Its /mcp path
+// can lose an answer, so it serves LostAnswer fixtures. Each handler keeps its own state of idempotency keys.
+func FixtureHandler(fixtures Fixtures, tools []string) (http.Handler, *Counts, error) {
+	counts := &Counts{}
+	d := newDrops()
+	server, err := newFixtureServer(fixtures, tools, counts, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	countCalls(server, counts)
+	return handlerFor(server, d), counts, nil
+}
+
+// HandlerWith is FixtureHandler without the counts.
+func HandlerWith(fixtures Fixtures, tools []string) (http.Handler, error) {
+	handler, _, err := FixtureHandler(fixtures, tools)
+	return handler, err
+}
+
+// CountingHandlerWith is CountingHandler for the server of FixtureHandler. Every tools/call is counted, a refused
+// one and one without a fixture or a tool included; Counts.Effects of FixtureHandler counts the applied ones.
+func CountingHandlerWith(fixtures Fixtures, tools []string) (http.Handler, func(tool string) int, error) {
+	handler, counts, err := FixtureHandler(fixtures, tools)
+	if err != nil {
+		return nil, nil, err
+	}
+	return handler, counts.Calls, nil
+}
+
+// fixtureServer answers the fixture tools of one server. drops is nil when the server cannot lose an answer.
+type fixtureServer struct {
+	fixtures Fixtures
+	counts   *Counts
+	drops    *drops
+	lost     lostAnswers
+}
+
+func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drops) (*mcp.Server, error) {
 	if fixtures == nil {
 		return nil, errors.New("mcpmock: fixtures are nil")
 	}
@@ -74,41 +124,34 @@ func NewServerWith(fixtures Fixtures, tools []string) (*mcp.Server, error) {
 		}
 		seen[name] = true
 	}
+	fs := &fixtureServer{fixtures: fixtures, counts: counts, drops: d}
 	server := NewServer()
 	for _, name := range tools {
 		server.AddTool(&mcp.Tool{Name: name, Description: "Answered from fixtures.", InputSchema: json.RawMessage(`{"type":"object"}`)},
-			fixtureHandler(fixtures, name))
+			fs.handler(name))
 	}
 	return server, nil
 }
 
-// HandlerWith is Handler for the server of NewServerWith.
-func HandlerWith(fixtures Fixtures, tools []string) (http.Handler, error) {
-	server, err := NewServerWith(fixtures, tools)
-	if err != nil {
-		return nil, err
-	}
-	return handlerFor(server), nil
-}
-
-// CountingHandlerWith is CountingHandler for the server of NewServerWith. Every tools/call is counted, a refused
-// one and one without a fixture or a tool included.
-func CountingHandlerWith(fixtures Fixtures, tools []string) (http.Handler, func(tool string) int, error) {
-	server, err := NewServerWith(fixtures, tools)
-	if err != nil {
-		return nil, nil, err
-	}
-	handler, count := counting(server)
-	return handler, count, nil
-}
-
-func fixtureHandler(fixtures Fixtures, tool string) mcp.ToolHandler {
+func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var input json.RawMessage
+		var meta map[string]any
 		if req.Params != nil {
 			input = req.Params.Arguments
+			meta = req.Params.Meta
 		}
-		fixture, ok, err := fixtures.Match(ctx, Call{Tool: tool, Input: input})
+		key, err := idempotencyKey(meta)
+		if err != nil {
+			return nil, err
+		}
+		canonical := canonicalOrRaw(input)
+		if key != "" {
+			if e := s.lost.lookup(key); e != nil {
+				return repeat(ctx, e, tool, canonical)
+			}
+		}
+		fixture, ok, err := s.fixtures.Match(ctx, Call{Tool: tool, Input: input, Key: key})
 		switch {
 		case err != nil:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
@@ -117,17 +160,54 @@ func fixtureHandler(fixtures Fixtures, tool string) mcp.ToolHandler {
 		}
 		switch fixture.Behavior {
 		case Result:
+			s.counts.addEffect(tool)
 			return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
 		case Refusal:
 			reason := fixture.Text
 			if reason == "" {
 				reason = RefusalText
 			}
+			s.counts.addEffect(tool)
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: reason}}}, nil
+		case LostAnswer:
+			return s.lostAnswer(ctx, req, tool, key, canonical, fixture)
 		default:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown fixture behavior %q for tool %q", fixture.Behavior, tool)}
 		}
 	}
+}
+
+// lostAnswer applies a LostAnswer fixture: the first call under a key stores the answer, counts the effect and
+// flags its answer for dropping; a concurrent call under the same key waits for that answer instead.
+func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest, tool, key, canonical string, fixture Fixture) (*mcp.CallToolResult, error) {
+	var token string
+	if req.Extra != nil && req.Extra.Header != nil {
+		token = req.Extra.Header.Get(dropTokenHeader)
+	}
+	if s.drops == nil || token == "" || !s.drops.isLive(token) {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("lost_answer_needs_streamable_http: tool %q is served where no answer can be lost (use /mcp of FixtureHandler)", tool)}
+	}
+	if key == "" {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("idempotency_key_missing: tool %q has a lost-answer fixture, which needs _meta %q", tool, IdempotencyKeyMeta)}
+	}
+	e, owner := s.lost.claim(key, tool, canonical)
+	if !owner {
+		return repeat(ctx, e, tool, canonical)
+	}
+	e.text, e.isError = fixture.Text, fixture.IsError
+	s.counts.addEffect(tool)
+	close(e.done)
+	s.drops.flag(token)
+	return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
+}
+
+// canonicalOrRaw is the canonical form of an input, or its raw bytes when it is not valid JSON.
+func canonicalOrRaw(input json.RawMessage) string {
+	canonical, err := canonicalJSON(input)
+	if err != nil {
+		return string(input)
+	}
+	return string(canonical)
 }
 
 // digest names an input in an error without repeating it: a short hash of its canonical form, or of the raw bytes
