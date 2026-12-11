@@ -13,6 +13,7 @@ import (
 	"fmt"
 
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Request is a user's request for work, as it reaches the engine.
@@ -108,7 +109,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	runID = RunID(r)
 	// The count and the insert are one decision per conversation: two requests that arrive together must not both see room for one.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+r.ConversationID); err != nil {
-		return "", false, fmt.Errorf("engine: lock the conversation: %w", err)
+		return "", false, fmt.Errorf("engine: lock the conversation: %w", pglock.Classify(err))
 	}
 	var known bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_engine_runs WHERE run_id = $1)`, runID).Scan(&known); err != nil {
@@ -130,7 +131,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	if before != nil {
 		if err := before(tx); err != nil {
-			return "", false, err
+			return "", false, pglock.Classify(err)
 		}
 	}
 	// The lineage root of the conversation is decided once, under the lock above: a conversation that has a run keeps that run's root (a
@@ -151,7 +152,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 		VALUES ($1, $2, $3, $4, $5, now(), $6)
 		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx))
 	if err != nil {
-		return "", false, fmt.Errorf("engine: submit %s: %w", runID, err)
+		return "", false, fmt.Errorf("engine: submit %s: %w", runID, pglock.Classify(err))
 	}
 	if err := tx.Commit(); err != nil {
 		return "", false, fmt.Errorf("engine: commit submit: %w", err)

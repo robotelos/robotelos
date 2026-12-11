@@ -11,8 +11,10 @@ import (
 	"encoding/hex"
 	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/db"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
@@ -236,5 +238,34 @@ func TestRolesRefuseAGroupThatCanLogInIsSuperOrBypassesRLS(t *testing.T) {
 	var n int
 	if err := admin.QueryRow(`SELECT count(*) FROM pg_roles WHERE rolname = $1`, login).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("the login role was created despite the refusal: %d, %v", n, err)
+	}
+}
+
+func TestUpFailsWithALockTimeoutWhenAStatementWaitsLongerThanTheBound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "20261113120000_alter_blocked.sql"), []byte("ALTER TABLE blocked ADD COLUMN note text;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vars := dbVars(t)
+	vars["ROBOTELOS_MIGRATIONS_DIR"] = dir
+	holderDB := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
+	if _, err := holderDB.Exec(`CREATE TABLE blocked (id int)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := holderDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`LOCK TABLE blocked IN ACCESS SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = runErr(t, vars, "up", "--lock-timeout", "500ms")
+	if err == nil || !strings.Contains(err.Error(), "lock wait timed out") || !strings.Contains(err.Error(), "55P03") {
+		t.Fatalf("err = %v, want a lock timeout (the command reports it as a JSON line, exit 1)", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("returned after %v", d)
 	}
 }

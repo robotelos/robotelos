@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
 
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
@@ -27,7 +29,11 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 		logger.Info("database is not configured; serving liveness only")
 		return httpserver.New("control-plane", cfg.HTTPAddress, logger).Run(ctx)
 	}
-	store, err := postgres.Open(ctx, cfg.DatabaseURL)
+	dsn, err := pgdsn.DSNFromEnv(os.Getenv, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	store, err := postgres.Open(ctx, dsn)
 	if err != nil {
 		return err
 	}

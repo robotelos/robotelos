@@ -22,6 +22,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // The error vocabulary. Services wrap one of these with %w and a message; an API adapter
@@ -154,7 +156,13 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission,
 	return err
 }
 
+// inTxOnce is one attempt. A lock wait that reached its bound is marked with pglock.ErrLockTimeout;
+// retryable does not retry it, because the holder is still there and a rerun would wait again.
 func inTxOnce(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission, fn func(context.Context, pgx.Tx) error) error {
+	return pglock.Classify(inTxAttempt(ctx, pool, actor, perm, fn))
+}
+
+func inTxAttempt(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission, fn func(context.Context, pgx.Tx) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)

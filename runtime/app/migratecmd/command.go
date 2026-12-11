@@ -14,13 +14,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/robotelos/robotelos/internal/clikit"
+	"github.com/robotelos/robotelos/runtime/internal/migrate"
 )
 
 const rootLong = `robotelos-migrate applies the SQL migrations to PostgreSQL.
 
-  robotelos-migrate up [CHAIN] [--dry-run]
+  robotelos-migrate up [CHAIN] [--dry-run] [--lock-timeout DURATION]
   robotelos-migrate status [CHAIN] [-o text|json]
-  robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION
+  robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION [--lock-timeout DURATION]
   robotelos-migrate new (CHAIN | --dir DIR) NAME
   robotelos-migrate roles [--wait DURATION] --role LOGIN=GROUP ...
   robotelos-migrate --version
@@ -89,8 +90,9 @@ func newCommand(env Env) *cobra.Command {
 	root := clikit.New("robotelos-migrate", "Apply, inspect, repair and create the SQL migrations")
 	root.Long = rootLong
 	rootDryRun := dryRunFlag(root)
+	rootLock := lockTimeoutFlag(root)
 	root.RunE = failing(env, func(cmd *cobra.Command, _ []string) error {
-		return runUp(cmd.Context(), env, "", *rootDryRun)
+		return runUp(cmd.Context(), env, "", *rootDryRun, *rootLock)
 	})
 
 	up := &cobra.Command{
@@ -100,9 +102,10 @@ func newCommand(env Env) *cobra.Command {
 		Args:  chainOnly(upUsage, 0),
 	}
 	dryRun := dryRunFlag(up)
+	upLock := lockTimeoutFlag(up)
 	up.RunE = failing(env, func(cmd *cobra.Command, args []string) error {
 		chain, _ := chainArg(args)
-		return runUp(cmd.Context(), env, chain, *dryRun)
+		return runUp(cmd.Context(), env, chain, *dryRun, *upLock)
 	})
 
 	status := &cobra.Command{
@@ -125,9 +128,10 @@ func newCommand(env Env) *cobra.Command {
 	}
 	repairStatus := repair.Flags().String("status", "", "applied (record a migration that the schema already has) or reverted (forget a record, so up applies it again)")
 	confirmed := repair.Flags().Bool("yes", false, "confirm: repair records or forgets a migration without running its SQL or checking the schema")
+	repairLock := lockTimeoutFlag(repair)
 	repair.RunE = failing(env, func(cmd *cobra.Command, args []string) error {
 		chain, rest := chainArg(args)
-		return runRepair(cmd.Context(), env, chain, rest[0], *repairStatus, *confirmed)
+		return runRepair(cmd.Context(), env, chain, rest[0], *repairStatus, *confirmed, *repairLock)
 	})
 
 	create := &cobra.Command{
@@ -206,4 +210,10 @@ func failing(env Env, run func(*cobra.Command, []string) error) func(*cobra.Comm
 		slog.New(slog.NewJSONHandler(env.Stdout, nil)).Error("database migration failed", "error", err)
 		return &clikit.ExitError{Code: clikit.ExitFailure}
 	}
+}
+
+// lockTimeoutFlag registers --lock-timeout, the bound on every lock wait of the migration SQL. Waiting for the
+// migration lock itself, behind another migrator, is bounded only by the command timeout.
+func lockTimeoutFlag(cmd *cobra.Command) *time.Duration {
+	return cmd.Flags().Duration("lock-timeout", migrate.DefaultLockTimeout, "longest a migration statement waits for a lock held by another session; waiting for the migration lock itself is bounded by the 2 minute command timeout")
 }

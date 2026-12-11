@@ -10,10 +10,11 @@ import (
 	"io"
 	"path/filepath"
 	"text/tabwriter"
+	"time"
 
 	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // chainArg is the optional chain name of up, status and repair.
@@ -64,7 +65,7 @@ func databaseURL(env Env) (string, error) {
 
 // open checks the chain and the URL, reads the chain and opens the database. The caller closes the store and calls
 // cancel.
-func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrate.Migration, context.Context, context.CancelFunc, error) {
+func open(ctx context.Context, env Env, chain string) (*database, []migrate.Migration, context.Context, context.CancelFunc, error) {
 	if err := checkChain(env, chain); err != nil {
 		return nil, nil, ctx, func() {}, err
 	}
@@ -77,7 +78,7 @@ func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrat
 		return nil, nil, ctx, func() {}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
-	store, err := postgres.Open(ctx, url)
+	store, err := openDatabase(ctx, url)
 	if err != nil {
 		cancel()
 		return nil, nil, ctx, func() {}, err
@@ -85,7 +86,10 @@ func open(ctx context.Context, env Env, chain string) (*postgres.Store, []migrat
 	return store, migrations, ctx, cancel, nil
 }
 
-func runUp(ctx context.Context, env Env, chain string, dryRun bool) error {
+func runUp(ctx context.Context, env Env, chain string, dryRun bool, lockTimeout time.Duration) error {
+	if err := pglock.ValidateBound(lockTimeout); err != nil {
+		return clikit.Usage(err)
+	}
 	store, migrations, ctx, cancel, err := open(ctx, env, chain)
 	if err != nil {
 		return err
@@ -107,10 +111,10 @@ func runUp(ctx context.Context, env Env, chain string, dryRun bool) error {
 		return err
 	}
 	if dryRun {
-		return dryRunReport(ctx, store, before, pending, env.Stdout)
+		return dryRunReport(ctx, store, before, pending, env.Stdout, migrate.WithLockTimeout(lockTimeout))
 	}
 	// Apply runs even with nothing pending: it is the step that refuses a file edited after it was applied.
-	if err := store.ApplyMigrations(ctx, migrations); err != nil {
+	if err := store.ApplyMigrations(ctx, migrations, migrate.WithLockTimeout(lockTimeout)); err != nil {
 		return err
 	}
 	if len(pending) == 0 {
@@ -127,7 +131,7 @@ func runUp(ctx context.Context, env Env, chain string, dryRun bool) error {
 
 // dryRunReport checks the pending migrations in one rolled-back transaction. It refuses when an applied
 // file changed, exactly as up does, because the check would be misleading otherwise.
-func dryRunReport(ctx context.Context, store *postgres.Store, before migrate.Report, pending []migrate.Migration, stdout io.Writer) error {
+func dryRunReport(ctx context.Context, store *database, before migrate.Report, pending []migrate.Migration, stdout io.Writer, opts ...migrate.Option) error {
 	for _, e := range before.Entries {
 		if e.State == migrate.StateChanged {
 			return fmt.Errorf("an applied migration was changed: %s; add a new migration instead", e.Name)
@@ -137,7 +141,7 @@ func dryRunReport(ctx context.Context, store *postgres.Store, before migrate.Rep
 		_, err := fmt.Fprintln(stdout, "no pending migrations; nothing to dry-run")
 		return err
 	}
-	if err := store.DryRunMigrations(ctx, pending); err != nil {
+	if err := store.DryRunMigrations(ctx, pending, opts...); err != nil {
 		return err
 	}
 	_, err := fmt.Fprintf(stdout, "dry run passed: %d pending migration(s) apply cleanly; nothing was changed\n", len(pending))
@@ -197,7 +201,10 @@ func runStatus(ctx context.Context, env Env, chain, format string) error {
 
 // runRepair records a migration as applied, or forgets a record, without running its SQL.
 // It refuses until the command is confirmed with --yes, and it never rewrites a checksum.
-func runRepair(ctx context.Context, env Env, chain, version, status string, confirmed bool) error {
+func runRepair(ctx context.Context, env Env, chain, version, status string, confirmed bool, lockTimeout time.Duration) error {
+	if err := pglock.ValidateBound(lockTimeout); err != nil {
+		return clikit.Usage(err)
+	}
 	repairStatus, err := migrate.ParseRepairStatus(status)
 	if err != nil {
 		return clikit.Usage(err)
@@ -211,7 +218,7 @@ func runRepair(ctx context.Context, env Env, chain, version, status string, conf
 	}
 	defer cancel()
 	defer func() { _ = store.Close() }()
-	if err := store.Repair(ctx, migrations, version, repairStatus); err != nil {
+	if err := store.Repair(ctx, migrations, version, repairStatus, migrate.WithLockTimeout(lockTimeout)); err != nil {
 		return err
 	}
 	if repairStatus == migrate.RepairApplied {

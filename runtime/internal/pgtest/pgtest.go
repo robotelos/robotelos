@@ -29,6 +29,7 @@ import (
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 )
@@ -233,6 +234,14 @@ func NewSchema(t testing.TB, base, migrationsDir string) Schema {
 		Engine:    WithParams(t, base, "search_path", name, "options", "-c role=robotelos_engine"),
 		Control:   WithParams(t, base, "search_path", name, "options", "-c role=robotelos_control"),
 		Fleet:     WithParams(t, base, "search_path", name, "options", "-c role=robotelos_fleet"),
+	}
+	// Like production, every application role carries the default lock bound as a connection parameter.
+	for _, u := range []*string{&s.App, &s.Worker, &s.Retention, &s.Engine, &s.Control, &s.Fleet} {
+		b, err := pgdsn.WithLockTimeoutDSN(*u, pgdsn.DefaultBound)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*u = b
 	}
 	db := OpenDB(t, s.Admin, 2)
 	migrations, err := migrate.LoadInstance(migrationsDir)

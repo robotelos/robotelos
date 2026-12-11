@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
 	"github.com/robotelos/robotelos/runtime/internal/platform/roles"
@@ -50,6 +51,9 @@ func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, error
 			cfg, err := config.LoadFrom(getenv)
 			if err == nil && cfg.DatabaseURL != "" && !cfg.Substrate.Enabled() {
 				err = errors.New("ROBOTELOS_SUBSTRATE_ADDRESS is required when the data plane database is configured")
+			}
+			if err == nil {
+				cfg.DatabaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.DatabaseURL)
 			}
 			if err != nil {
 				return nil, &ConfigError{fmt.Errorf("configure dispatch: %w", err)}
