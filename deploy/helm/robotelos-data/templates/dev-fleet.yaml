@@ -1,0 +1,32 @@
+{{- /* SPDX-FileCopyrightText: 2026 Robotelos contributors
+       SPDX-License-Identifier: Apache-2.0
+       A template comment, not a YAML one, so that the switch off renders nothing at all. */ -}}
+{{- if .Values.controlPlane.inCluster }}
+{{- /* Development only, with the control plane in this cluster (deploy/helm/README.md, "One development cluster"):
+       this chart makes the fleet's token in its own namespace, kept across upgrades, and publishes only its SHA-256
+       for the control chart (devFleet.enabled) to register. The token never leaves this namespace. */ -}}
+{{- $token := "" }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace .Values.controlPlane.credentialSecret }}
+{{- if and $existing $existing.data (index $existing.data "credential") }}
+{{- $token = index $existing.data "credential" | b64dec }}
+{{- else }}
+{{- $token = randAlphaNum 48 }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.controlPlane.credentialSecret }}
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+type: Opaque
+data:
+  credential: {{ $token | b64enc }}
+---
+# The SHA-256 of the fleet's token, which the control chart reads with devFleet.enabled. It is not a secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: robotelos-fleet-credential-hash
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+data:
+  credentialHash: {{ sha256sum $token | quote }}
+{{- end }}

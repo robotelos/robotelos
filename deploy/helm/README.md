@@ -73,6 +73,39 @@ Something to look at: an agent needs a model version, and the model API needs th
 (`PUT .../agents/{id}/environments/dev/rollout`). A canary then shows on the Deployments board. Prod needs a passing
 evaluation of the release in dev first, as the promotion policy says.
 
+## One development cluster
+
+Development only, not for production: the two charts on one cluster, wired by two switches and no script. Install the data
+chart first and without `--wait` (its fleet agent stays `ContainerCreating` until the control chart creates the CA Secret
+it mounts), then the control chart:
+
+```bash
+helm install robotelos-data <data chart> -n robotelos-data --create-namespace --set controlPlane.inCluster=true
+helm install robotelos-control <control chart> -n robotelos-control --create-namespace --set devFleet.enabled=true
+```
+
+- `controlPlane.inCluster=true` (data chart): an empty `controlPlane.address` becomes
+  `robotelos-controlplane.<controlPlane.namespace>.svc:8443` (`controlPlane.namespace`, default `robotelos-control`, a name
+  the fleet certificate holds). The chart generates the fleet's token as the Secret `robotelos-fleet-credential` (key
+  `credential`) in its own namespace, keeps it across upgrades, and publishes only its SHA-256 in the ConfigMap
+  `robotelos-fleet-credential-hash` (key `credentialHash`).
+- `devFleet.enabled=true` (control chart): reads that ConfigMap from `devFleet.dataNamespace` (default `robotelos-data`)
+  with `lookup`, refuses anything but 64 lower-case hex, registers the fleet `dev` of class `nonprod`, and copies the fleet
+  CA's certificate (`ca.crt` only) as the Secret `robotelos-fleet-ca` into `devFleet.dataNamespace`. Without the ConfigMap
+  the install fails with "install the robotelos-data chart first with controlPlane.inCluster=true". `devFleet.credentialHash`
+  is a test seam that replaces the lookup. Reading another namespace and writing a Secret into it need the rights of a
+  cluster administrator, which a development cluster usually gives.
+
+The token never leaves the data namespace; the control namespace holds no `robotelos-fleet-credential`. Caveats:
+
+- A reinstall of the control chart, or a changed `fleetEndpoint.hosts`, makes a new CA: restart the fleet agent
+  (`kubectl -n robotelos-data rollout restart deploy/robotelos-fleet-agent`).
+- A reinstall of the data chart makes a new token: run `helm upgrade` of the control chart so that it registers the new hash
+  (the old registration stays until you revoke it).
+- A `robotelos-fleet-ca` made by hand in the data namespace fails the control install, because Helm does not own it.
+- `helm uninstall` of the control chart deletes `robotelos-fleet-ca` in the data namespace.
+- Both switches are off by default; then both charts render exactly what they rendered before.
+
 ## Grafana
 
 `scripts/k8s-install.sh up` installs `robotelos-observability-dev` into the namespace `robotelos-observability` of the nonprod

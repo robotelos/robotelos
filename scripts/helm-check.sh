@@ -859,6 +859,77 @@ done
 has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
 pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
 
+# One development cluster (issue 435): the data chart with controlPlane.inCluster makes the fleet's token in its own
+# namespace and publishes only its SHA-256; the control chart with devFleet.enabled registers that hash as the fleet dev
+# and copies its fleet CA (the certificate alone) into the data namespace. Both switches are off by default.
+# The value of one key in the rendered object of the given kind and name (the first match), without quotes.
+value_of() { # rendered, kind, name, key
+  awk -v kind="kind: $2" -v name="name: $3" -v key="$4:" '
+    /^---/ {k=0; n=0} $0 == kind {k=1} $1 == "name:" && $0 ~ ("^  " name "$") {n=1}
+    k && n && $1 == key {v=$2; gsub(/"/, "", v); print v; exit}' <<<"$1"
+}
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true 2>&1)" \
+  || fail "the data chart does not render with controlPlane.inCluster=true and no address: ${indev}"
+printf '%s\n' "${indev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the data chart with controlPlane.inCluster=true renders invalid Kubernetes"
+has "${indev}" 'name: ROBOTELOS_FLEET_ADDR, value: "robotelos-controlplane\.robotelos-control\.svc:8443"' \
+  || fail "controlPlane.inCluster=true does not dial the control plane's in-cluster service on the fleet port"
+token="$(value_of "${indev}" Secret robotelos-fleet-credential credential)"
+[ -n "${token}" ] || fail "controlPlane.inCluster=true renders no Secret robotelos-fleet-credential with the key credential"
+token="$(printf '%s' "${token}" | base64 -d)"
+[[ "${token}" =~ ^[A-Za-z0-9]{32,}$ ]] || fail "the generated fleet token is not at least 32 random letters and digits"
+hash="$(value_of "${indev}" ConfigMap robotelos-fleet-credential-hash credentialHash)"
+[[ "${hash}" =~ ^[0-9a-f]{64}$ ]] || fail "controlPlane.inCluster=true publishes no 64-hex credentialHash in the ConfigMap robotelos-fleet-credential-hash"
+[ "${hash}" = "$(printf '%s' "${token}" | openssl dgst -sha256 | sed 's/.*= //')" ] || fail "the published credentialHash is not the SHA-256 of the token"
+has "${indev}" "${token}" && fail "the fleet token appears in the render outside its base64 Secret value"
+[ "$(grep -c '^kind: Secret$' <<<"${indev}")" = 1 ] || fail "the data chart with controlPlane.inCluster renders another Secret than the token's"
+has "${indev}" 'name: robotelos-fleet-ca$' && fail "the data chart renders the fleet CA, which the control chart copies"
+bad="$(grep -hE '^  namespace: ' <<<"${indev}" | grep -v 'robotelos-data' || true)"
+[ -z "${bad}" ] || fail "the data chart with controlPlane.inCluster names another namespace: ${bad}"
+pass "controlPlane.inCluster=true renders without an address or a CA: the in-cluster address, the token Secret and only its hash"
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true --set controlPlane.namespace=ctl)"
+has "${indev}" 'value: "robotelos-controlplane\.ctl\.svc:8443"' || fail "controlPlane.namespace does not move the in-cluster address"
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true --set controlPlane.address=elsewhere:1)"
+has "${indev}" 'value: "elsewhere:1"' || fail "a given controlPlane.address does not win over the in-cluster default"
+for not in robotelos-fleet-credential-hash 'credentialHash:' 'credential:'; do
+  has "${d}" "${not}" && fail "controlPlane.inCluster=false still renders ${not}"
+done
+pass "controlPlane.namespace moves the in-cluster address, a given address wins, and the switch off renders none of it"
+dev_args=("${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${hash}")
+cdev="$(helm template robotelos-control "${control}" "${dev_args[@]}" 2>&1)" || fail "the control chart does not render with devFleet.enabled=true: ${cdev}"
+printf '%s\n' "${cdev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the control chart with devFleet.enabled=true renders invalid Kubernetes"
+has "${cdev}" "psql -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
+  || fail "devFleet.enabled=true does not register the fleet dev of class nonprod with the data chart's hash"
+has "${cdev}" 'psql -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+cadev="$(awk '/^---/{f=0} /^  name: robotelos-fleet-ca$/{f=1} f' <<<"${cdev}")"
+has "${cadev}" '^  namespace: robotelos-data$' || fail "the fleet CA is not copied into devFleet.dataNamespace"
+for not in 'tls.key' 'tls.crt' 'credential'; do has "${cadev}" "${not}" && fail "the copied fleet CA holds ${not}"; done
+ca_copy="$(value_of "${cdev}" Secret robotelos-fleet-ca ca.crt)"; ca_tls="$(value_of "${cdev}" Secret robotelos-fleet-tls ca.crt)"
+[ -n "${ca_copy}" ] && [ "${ca_copy}" = "${ca_tls}" ] || fail "the copied ca.crt is not the CA of robotelos-fleet-tls (one CA per render)"
+printf '%s' "${ca_copy}" | base64 -d | openssl x509 -noout -subject 2>/dev/null | grep -q robotelos-fleet-ca || fail "the copied ca.crt is not the fleet CA certificate"
+for not in 'name: robotelos-fleet-credential$' 'credential:' "${token}"; do
+  has "${cdev}" "${not}" && fail "the control chart with devFleet.enabled renders the data plane's token (${not})"
+done
+has "$(helm template robotelos-control "${control}" "${dev_args[@]}" --set devFleet.dataNamespace=elsewhere)" '^  namespace: elsewhere$' \
+  || fail "devFleet.dataNamespace does not move the copied CA"
+pass "devFleet.enabled=true registers dev (nonprod) with the hash and copies the one fleet CA, certificate only, never the token"
+for bad in '$(id)' "${hash:1}" "$(tr a-f A-F <<<"${hash}")" "${hash}0" "${hash:1}\"; DROP TABLE fleets; --"; do
+  out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true --set-string "devFleet.credentialHash=${bad}" 2>&1)" \
+    && fail "devFleet.credentialHash ${bad} renders"
+  has "${out}" 'devFleet: the credential hash .* is not 64 lower-case hex characters' || fail "devFleet.credentialHash ${bad} fails without the clear message: ${out}"
+done
+out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true 2>&1)" && fail "devFleet.enabled=true renders without a hash"
+has "${out}" 'install the robotelos-data chart first with controlPlane.inCluster=true' || fail "devFleet.enabled=true without a hash fails without naming the data chart: ${out}"
+pass "devFleet.enabled=true refuses a hash that is not 64 lower-case hex, and a missing one with the data chart to install first"
+for not in 'name: robotelos-fleet-ca$' 'fleet_name="dev"'; do
+  has "${c}" "${not}" && fail "devFleet.enabled=false still renders ${not}"
+done
+mask_random() { sed -E 's/^( *(ca\.crt|tls\.crt|tls\.key|signing-key|credential-key):).*/\1 RANDOM/'; }
+[ "$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=false | mask_random)" = "$(mask_random <<<"${c}")" ] \
+  || fail "devFleet.enabled=false does not render what the defaults render"
+[ "$(helm template robotelos-data "${data}" "${data_args[@]}" --set controlPlane.inCluster=false)" = "${d}" ] \
+  || fail "controlPlane.inCluster=false does not render what the defaults render"
+pass "with both switches off the charts render no dev fleet, no CA copy and no token, exactly as by default"
+
 # Shutdown budget (docs/architecture/lock-and-shutdown-audit.md): Kubernetes must not SIGKILL a pod before its own bounded
 # drain ends. The longest role bound is the gateway's 30 s drain plus 5 s telemetry flush, so the data plane gets 60 s and the
 # control plane 45 s. Every Robotelos Deployment of the data chart and the control plane Deployment set it explicitly; the

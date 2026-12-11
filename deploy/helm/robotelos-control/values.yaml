@@ -145,6 +145,17 @@ existingCredentialKeySecret: ""
 fleets: []
 #  - {name: nonprod, class: nonprod, credentialHash: "<sha256 hex>"}
 
+# DEVELOPMENT ONLY: a fleet of the robotelos-data chart in this same cluster (deploy/helm/README.md, "One development
+# cluster"). Install robotelos-data first with controlPlane.inCluster=true. On, this chart registers the fleet dev (class
+# nonprod) with the hash that the data chart publishes in the ConfigMap robotelos-fleet-credential-hash of dataNamespace,
+# and copies the fleet CA (ca.crt only, never a key) as the Secret robotelos-fleet-ca into dataNamespace. Without that
+# ConfigMap the install fails. The fleet's token stays in dataNamespace. Not for production.
+devFleet:
+  enabled: false
+  dataNamespace: robotelos-data
+  # Test seam: a SHA-256 hex taken instead of the ConfigMap (64 lower-case hex characters). Empty: read the ConfigMap.
+  credentialHash: ""
+
 # Where the processes export their OpenTelemetry traces, metrics and logs (OTLP over HTTP), and how often they send
 # metrics, in milliseconds. Empty: nothing is exported. Only the control plane and the gateway use this.
 telemetry:
