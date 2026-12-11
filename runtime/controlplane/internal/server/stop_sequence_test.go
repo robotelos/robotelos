@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
 )
 
 // syncBuffer is a log sink that goroutines left behind may still write to while the test reads it.
@@ -94,6 +96,81 @@ func TestRoleStopRunsBeforeThenHTTPThenGRPCThenTheCloses(t *testing.T) {
 	if got := rec.String(); got != "before,http,grpc,close" {
 		t.Fatalf("stop order %q, want before,http,grpc,close", got)
 	}
+	if logs.String() != "" {
+		t.Errorf("a clean stop logged %q", logs.String())
+	}
+}
+
+// listenAgain fails the test unless address can be bound again now.
+func listenAgain(t *testing.T, address, what string) {
+	t.Helper()
+	again, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatalf("the %s address is still held when the stop sequence returns: %v", what, err)
+	}
+	_ = again.Close()
+}
+
+// A start can fail before the gRPC server takes its listener; GracefulStop then finds no listener to close, and Serve
+// would close it only later, after the role returned. The stop sequence closes it itself: the address is free when it
+// returns.
+func TestRoleStopFreesAGRPCListenerThatWasNeverServed(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.listener("fleets gRPC listener", listener)
+	stop.grpc("fleets gRPC", grpc.NewServer(), time.Second)
+	if err := stop.run(); err != nil {
+		t.Fatalf("stop = %v, want nil", err)
+	}
+	listenAgain(t, listener.Addr().String(), "gRPC")
+	if logs.String() != "" {
+		t.Errorf("a clean stop logged %q", logs.String())
+	}
+}
+
+// The same for an HTTP listener: http.Server.Serve closes a listener it gets after Shutdown only when it runs.
+func TestRoleStopFreesAnHTTPListenerThatWasNeverServed(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.listener("fleets HTTP listener", listener)
+	stop.httpServer("fleets HTTP", &http.Server{ReadHeaderTimeout: time.Second}, time.Second)
+	if err := stop.run(); err != nil {
+		t.Fatalf("stop = %v, want nil", err)
+	}
+	listenAgain(t, listener.Addr().String(), "HTTP")
+	if logs.String() != "" {
+		t.Errorf("a clean stop logged %q", logs.String())
+	}
+}
+
+// A listener the server already closed is closed again without an error or a log line.
+func TestRoleStopIgnoresAListenerTheServerClosed(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	logger, logs := capture()
+	stop := newRoleStop(logger, time.Second)
+	stop.listener("gRPC listener", listener)
+	stop.grpc("gRPC", server, time.Second)
+	if err := stop.run(); err != nil {
+		t.Fatalf("stop = %v, want nil", err)
+	}
+	if err := <-served; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		t.Fatalf("Serve = %v, want a clean stop", err)
+	}
+	listenAgain(t, listener.Addr().String(), "gRPC")
 	if logs.String() != "" {
 		t.Errorf("a clean stop logged %q", logs.String())
 	}

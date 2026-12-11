@@ -166,7 +166,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 	}
 	onControlHandler(handler)
 	if cfg.native.enabled() {
-		native, err := startNativeAPI(ctx, cfg, accountService, authenticator, platform, logger)
+		native, err := startNativeAPI(ctx, cfg, stop, accountService, authenticator, platform, logger)
 		if err != nil {
 			return err
 		}

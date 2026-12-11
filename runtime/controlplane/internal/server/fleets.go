@@ -195,6 +195,7 @@ func runFleets(ctx context.Context, cfg fleetsConfig, bounds ShutdownBounds, log
 	if err != nil {
 		return fmt.Errorf("listen for fleets: %w", err)
 	}
+	stop.listener("fleets gRPC listener", listener)
 	server := coordinator.GRPCServer(logger, options...)
 	stop.grpc("fleets gRPC", server, bounds.FleetsGRPC)
 	errs := make(chan error, 2)
@@ -208,9 +209,9 @@ func runFleets(ctx context.Context, cfg fleetsConfig, bounds ShutdownBounds, log
 		if err != nil {
 			return fmt.Errorf("listen for the fleet HTTP endpoint: %w", err)
 		}
+		stop.listener("fleets HTTP listener", httpListener)
 		gateway, err := coordinator.NewGateway(logger)
 		if err != nil {
-			_ = httpListener.Close()
 			return fmt.Errorf("start the fleet HTTP gateway: %w", err)
 		}
 		// Watch over HTTP is served by the gateway's loopback gRPC server and lives as long as the agent: close that
@@ -224,7 +225,6 @@ func runFleets(ctx context.Context, cfg fleetsConfig, bounds ShutdownBounds, log
 		if cfg.certFile != "" {
 			tlsConfig, err := fleetsTLSConfig(cfg)
 			if err != nil {
-				_ = httpListener.Close()
 				return err
 			}
 			httpServer.TLSConfig = tlsConfig

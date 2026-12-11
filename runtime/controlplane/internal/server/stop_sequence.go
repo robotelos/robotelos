@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
@@ -66,6 +67,19 @@ func (s *roleStop) grpc(name string, server shutdown.GRPCServer, bound time.Dura
 
 func (s *roleStop) closeStep(name string, run func()) {
 	s.closes = append(s.closes, shutdown.Step{Name: name, Run: run})
+}
+
+// listener registers a listener as a close step, right after it is opened. A server that has not taken its listener
+// yet when the role stops does not close it: grpc.Server.GracefulStop finds no listener, http.Server.Shutdown does not
+// know it, and Serve closes it only when it runs, after the role returned. Closing it here frees the address before
+// run returns on every path. It runs with the closes, after the servers stopped, so a serving server sees its own stop
+// and not a closed listener; a listener the server already closed is no error.
+func (s *roleStop) listener(name string, l net.Listener) {
+	s.closeStep(name, func() {
+		if err := l.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			s.logger.Warn("a listener did not close", "step", name, "error", err)
+		}
+	})
 }
 
 // run stops everything that was registered and returns within the sum of the bounds. An HTTP Shutdown that runs out of
