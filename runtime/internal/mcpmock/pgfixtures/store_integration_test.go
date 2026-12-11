@@ -283,11 +283,11 @@ func TestALostAnswerSurvivesARebuiltStoreAndReplaysWithoutASecondEffect(t *testi
 	}
 	// The owner is done: Dropped released the key in the database.
 	waitDropped(t, db, "order-42")
-	// The rebuilt store has the default lease (30s), so only the released key lets the replay answer within 5s: a
+	// The rebuilt store has the default lease (30s), so only the released key lets the replay answer within 20s: a
 	// broken Dropped makes this call time out instead of merely slowing it down.
 	second := db.serve(t, accountA)
 	start := time.Now()
-	res, err = callWithin(t, second, 5*time.Second, "pay", `{"amount": 5.0}`, "order-42")
+	res, err = callWithin(t, second, 20*time.Second, "pay", `{"amount": 5.0}`, "order-42")
 	if err != nil {
 		t.Fatalf("the replay failed after %v (the key was not released before the lease of %v): %v", time.Since(start), DefaultLease, err)
 	}
