@@ -8,6 +8,9 @@ package mcptools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,7 +76,7 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 	key := mcpconn.Key{AccountID: c.AccountID, AgentID: in.AgentID, Environment: p.environment, ReleaseDigest: in.ReleaseDigest, ServerID: in.Tool.ServerID}
 
 	ctx, span := startSpan(ctx, p.providers, in.Tool.Kind, in.Tool.Name)
-	result, err := p.runner.CallTool(ctx, key, in.Tool.Name, arguments)
+	result, err := p.runner.CallTool(ctx, key, in.Tool.Name, arguments, wireKey(c.AccountID, c.IdempotencyKey))
 	if err != nil {
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: the call of a tool failed: %w", err)
@@ -89,6 +92,29 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		span.end(outcomeOK)
 	}
 	return body, nil
+}
+
+// wireKeyVersion tags the framing of wireKey. Changing the framing needs a new tag, because a server that stored
+// a key recognises a repeated call only if every deploy derives the same value.
+const wireKeyVersion = "v1"
+
+// wireKey is the idempotency key the server sees: the lowercase hex SHA-256 of three parts, the version tag, the
+// account and the engine's idempotency key, each written as an 8-byte big-endian length followed by its bytes. The
+// length prefix keeps ("a","bc") and ("ab","c") apart; the account keeps two accounts apart on a shared server; the
+// hash keeps the run and operation identifiers of the engine key off the wire. Every attempt of one operation has
+// the same engine key and so the same wire key. An empty engine key gives an empty wire key: nothing is sent.
+func wireKey(accountID, idempotencyKey string) string {
+	if idempotencyKey == "" {
+		return ""
+	}
+	h := sha256.New()
+	var n [8]byte
+	for _, part := range []string{wireKeyVersion, accountID, idempotencyKey} {
+		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
+		h.Write(n[:])
+		h.Write([]byte(part))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Lookup reports that there is no evidence of an earlier attempt.

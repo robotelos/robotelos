@@ -58,7 +58,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Delegation | Short-lived signed assertion with which the engine acts for a person at the Control API; method allow-list; current membership evaluated by the Control API | `runtime/internal/domain/delegation`; [ADR 0029][adr29] |
 | CLI | `robotelos apply -f` for kinds `Agent`, `AgentRelease`, `AgentRollout`, `Evaluation`, `Environment`; verb commands for the other resources | `cmd/robotelos` |
 | MCP adapter | An authenticated MCP server over selected Control API services, forwarding the caller's bearer token | `runtime/internal/mcpapi`, `cmd/robotelos-mcp-server`; [`mcp-clients.md`](../mcp-clients.md) |
-| MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane | `runtime/controlplane/mcpclient` |
+| MCP client | One session per call, connect and call limits, egress policy; used by the Control Plane and by the `react` tool provider. A `react` tool call carries a stable idempotency key in `_meta["io.robotelos/idempotency-key"]` (SHA-256 of the account and the ledger key, the same on every attempt); no server honours it yet, so it proves nothing about a server's effect (issue #296) | `runtime/controlplane/mcpclient`, `runtime/internal/mcptools` |
 
 ### 2.4 Fleet sync and data plane
 
