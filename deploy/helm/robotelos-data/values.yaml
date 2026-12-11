@@ -74,9 +74,9 @@ releaseStore:
 # releaseStore.dev: the fleet agent's writer-login init container also creates the intake's login
 # robotelos_fleet_intake (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake) in robotelos_data, with the keys
 # intake-password and intake-url of releaseStore.databaseSecret; the intake's pod gets intake-url only. The chart renders no
-# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The defaults
-# below are written for a local kind cluster with ingress-nginx, which has not been run (deploy/helm/README.md); another
-# development cluster overrides them. An empty required value fails the render.
+# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The ingress
+# defaults below are those of one run on a local kind cluster with Traefik (2026-12-11, issue 181; deploy/helm/README.md);
+# another development cluster overrides them. An empty required value fails the render.
 intake:
   enabled: false
   # This fleet's id: the UUID the control plane knows the fleet by (lower case), not the label `fleet` above. Required.
@@ -96,23 +96,26 @@ intake:
   # A Secret you create in this namespace, key master-key: the base64 32-byte master key, mounted as a file.
   masterKeySecret: robotelos-intake-key
   ingress:
-    className: nginx
+    # The defaults are for Traefik (chart traefik/traefik 43.x, installed as in deploy/helm/README.md) on a local kind
+    # cluster; ingress-nginx, the earlier default, is archived upstream.
+    className: traefik
     host: intake.robotelos.localhost
     # A Secret of type kubernetes.io/tls you create in this namespace; the chart never creates it.
     tlsSecret: robotelos-intake-tls
-    annotations: {}
+    # The Ingress binds Traefik's websecure entry point alone, with TLS: Traefik's plain web port has no route to the intake.
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
     # The ingress controller's pods: the only ones the network rule admits to the intake port. The chart ships no controller
-    # and refuses an empty map (it would admit every pod of the namespace). The defaults are the labels of ingress-nginx's
-    # controller pods in its kind manifest (github.com/kubernetes/ingress-nginx, deploy/static/provider/kind/deploy.yaml,
-    # commit dbb11b92, read 2026-12-11); component: controller leaves out its admission-webhook jobs, which share the name.
-    # These defaults are for kind with that controller only; the upstream repository is archived (GitHub: archived, last
-    # push 2026-03-23). Your podLabels MERGE with these keys: {app.kubernetes.io/name: traefik} keeps component: controller
-    # and admits no pod without both labels. To replace a default key, set it to null.
+    # and refuses an empty map (it would admit every pod of the namespace). The default is the one label of Traefik's pods
+    # that names them; they carry no component label.
+    # helm MERGES maps: another controller sets each Traefik key to null, in annotations and in podLabels, or it keeps them.
+    # For example podLabels {app.kubernetes.io/name: null, example.test/controller: other} admits only pods labelled
+    # example.test/controller=other; without the null the rule also demands app.kubernetes.io/name=traefik and admits none.
     controller:
-      namespace: ingress-nginx
+      namespace: traefik
       podLabels:
-        app.kubernetes.io/name: ingress-nginx
-        app.kubernetes.io/component: controller
+        app.kubernetes.io/name: traefik
 
 # The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
 devDatabase:
