@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package asterisk controls an assistant media leg in a pre-existing Asterisk
+// bridge through ARI. The lab provisions the bridge and Stasis application.
+package asterisk
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+var validID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+
+type Client struct {
+	base                *url.URL
+	http                *http.Client
+	user, password, app string
+}
+
+// New uses an operator-configured ARI endpoint, including its /ari prefix.
+func New(endpoint, user, password, app string) (*Client, error) {
+	base, err := url.Parse(endpoint)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
+		(base.Scheme != "https" && base.Scheme != "http") {
+		return nil, errors.New("asterisk: invalid ARI endpoint")
+	}
+	if user == "" || password == "" || !validID.MatchString(app) {
+		return nil, errors.New("asterisk: ARI credentials and a valid Stasis app are required")
+	}
+	return &Client{
+		base: base, user: user, password: password, app: app,
+		http: &http.Client{
+			Timeout:       5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
+}
+
+// StatusError records an HTTP failure response. A timeout, server failure or
+// connection error may occur after Asterisk applied the request. Look up the channel by
+// its reserved identifier before deciding whether to retry.
+type StatusError struct {
+	Code int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("ARI returned HTTP %d", e.Code) }
+
+// Create reserves a bidirectional fixed-PCMU External Media channel. The
+// caller supplies a unique stable channel ID and a reachable bound RTP address.
+// Create does not bridge the channel or authorize sending it any call media.
+func (c *Client) Create(ctx context.Context, id string, destination netip.AddrPort) error {
+	if !validID.MatchString(id) || !validPeer(destination) {
+		return errors.New("asterisk: invalid channel ID or RTP destination")
+	}
+	_, err := c.call(ctx, http.MethodPost, []string{"channels", "externalMedia"}, url.Values{
+		"app": {c.app}, "channelId": {id}, "external_host": {destination.String()}, "format": {"ulaw"},
+		"encapsulation": {"rtp"}, "transport": {"udp"}, "connection_type": {"client"}, "direction": {"both"},
+	}, nil)
+	return err
+}
+
+func validPeer(peer netip.AddrPort) bool {
+	addr := peer.Addr().Unmap()
+	return peer.Port() > 0 && (addr.IsGlobalUnicast() || addr.IsLoopback())
+}
+
+// Exists checks the reserved identifier to resolve ambiguous create/delete
+// outcomes. Successful existence alone does not establish bridge membership.
+func (c *Client) Exists(ctx context.Context, id string) (bool, error) {
+	if !validID.MatchString(id) {
+		return false, errors.New("asterisk: invalid channel ID")
+	}
+	code, err := c.call(ctx, http.MethodGet, []string{"channels", id}, nil, nil)
+	if code == http.StatusNotFound {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Peer reads the injection address of the External Media RTP channel.
+func (c *Client) Peer(ctx context.Context, id string) (netip.AddrPort, error) {
+	if !validID.MatchString(id) {
+		return netip.AddrPort{}, errors.New("asterisk: invalid channel ID")
+	}
+	var address, port struct{ Value string }
+	path := []string{"channels", id, "variable"}
+	if _, err := c.call(ctx, http.MethodGet, path, url.Values{"variable": {"UNICASTRTP_LOCAL_ADDRESS"}}, &address); err != nil {
+		return netip.AddrPort{}, err
+	}
+	if _, err := c.call(ctx, http.MethodGet, path, url.Values{"variable": {"UNICASTRTP_LOCAL_PORT"}}, &port); err != nil {
+		return netip.AddrPort{}, err
+	}
+	ip, parseErr := netip.ParseAddr(address.Value)
+	value, portErr := strconv.ParseUint(port.Value, 10, 16)
+	peer := netip.AddrPortFrom(ip.Unmap(), uint16(value))
+	if parseErr != nil || portErr != nil || !validPeer(peer) {
+		return netip.AddrPort{}, errors.New("asterisk: invalid RTP peer in ARI response")
+	}
+	return peer, nil
+}
+
+// Attach adds the pre-created channel to the existing bridge. The caller must
+// have authorized this exact call and completed any required announcement.
+func (c *Client) Attach(ctx context.Context, bridge, id string) error {
+	if !validID.MatchString(bridge) || !validID.MatchString(id) {
+		return errors.New("asterisk: invalid bridge or channel ID")
+	}
+	_, err := c.call(ctx, http.MethodPost, []string{"bridges", bridge, "addChannel"}, url.Values{"channel": {id}}, nil)
+	return err
+}
+
+// Attached reports whether the reserved channel belongs to the given bridge.
+func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
+	if !validID.MatchString(bridge) || !validID.MatchString(id) {
+		return false, errors.New("asterisk: invalid bridge or channel ID")
+	}
+	var info struct{ Channels []string }
+	_, err := c.call(ctx, http.MethodGet, []string{"bridges", bridge}, nil, &info)
+	if err != nil {
+		return false, err
+	}
+	for _, channel := range info.Channels {
+		if channel == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Remove hangs up the assistant channel and leaves the human bridge in place.
+// An already absent channel is success.
+func (c *Client) Remove(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return errors.New("asterisk: invalid channel ID")
+	}
+	code, err := c.call(ctx, http.MethodDelete, []string{"channels", id}, nil, nil)
+	if code == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+func (c *Client) call(ctx context.Context, method string, path []string, query url.Values, out any) (int, error) {
+	uri := c.base.JoinPath(path...)
+	uri.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(ctx, method, uri.String(), nil)
+	if err != nil {
+		return 0, fmt.Errorf("asterisk: create ARI request: %w", err)
+	}
+	req.SetBasicAuth(c.user, c.password)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("asterisk: %s ARI request: %w", method, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return res.StatusCode, &StatusError{Code: res.StatusCode}
+	}
+	body := io.LimitReader(res.Body, 64<<10)
+	if out == nil {
+		_, err = io.Copy(io.Discard, body)
+	} else {
+		err = json.NewDecoder(body).Decode(out)
+	}
+	if err != nil {
+		return res.StatusCode, fmt.Errorf("asterisk: read ARI response: %w", err)
+	}
+	return res.StatusCode, nil
+}
