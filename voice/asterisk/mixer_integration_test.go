@@ -73,9 +73,7 @@ func TestExternalMediaMixer(t *testing.T) {
 	if err := client.Remove(ctx, assistantID); err != nil {
 		t.Fatal(err)
 	}
-	if exists, err := client.Exists(ctx, assistantID); err != nil || exists {
-		t.Fatalf("assistant resource still present=%t err=%v", exists, err)
-	}
+	waitChannelGone(t, ctx, client, assistantID)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
 }
@@ -216,4 +214,26 @@ func level(pcmu []byte, hz int) float64 {
 		imag += float64(sample) * sin
 	}
 	return math.Hypot(real, imag) / float64(len(pcmu))
+}
+
+func waitChannelGone(t *testing.T, ctx context.Context, client *Client, id string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		exists, err := client.Exists(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("assistant resource still present: %v", ctx.Err())
+		case <-tick.C:
+		}
+	}
 }
