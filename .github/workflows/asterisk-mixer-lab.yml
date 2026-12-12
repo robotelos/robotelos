@@ -80,4 +80,3 @@ jobs:
           curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
             --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
           go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer)$' -v -count=1
- -v -count=1
