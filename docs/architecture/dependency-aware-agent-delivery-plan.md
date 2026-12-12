@@ -19,7 +19,15 @@ Enable automatic preparation of a candidate when a shared MCP endpoint or custom
 
 ## Baseline and decisions to confirm
 
-Read the [Control Plane ADRs](../README.md#2-where-each-concept-is-decided), [database rules](../../db/AGENTS.md), [product invariants](../PRD.md#3-product-principles-and-invariants) and [operation ledger](../adr/0002-engine-owned-progression-and-operation-ledger.md). Recheck the symbols above against the implementing branch before changing APIs. Reuse [the MCP fixture service](https://github.com/robotelos/robotelos/pull/441), rollout tests and [revocation work](https://github.com/robotelos/robotelos/issues/193). Coordinate an owner and test for the engine-side credential resolver originally identified as [secrets slice 2](design-secrets.md#6-slices-each-test-first).
+Read the [Control Plane ADRs](../README.md#2-where-each-concept-is-decided), [database rules](../../db/AGENTS.md), [product invariants](../PRD.md#3-product-principles-and-invariants) and [operation ledger](../adr/0002-engine-owned-progression-and-operation-ledger.md). Recheck the symbols above against the implementing branch before changing APIs. Reuse [the MCP fixture service](https://github.com/robotelos/robotelos/pull/441), rollout tests and [revocation work](https://github.com/robotelos/robotelos/issues/193). Use the existing work items below to sequence the implementation.
+
+| Existing work | How this plan uses it |
+|---|---|
+| [#445](https://github.com/robotelos/robotelos/issues/445) and [PR #447](https://github.com/robotelos/robotelos/pull/447) | Land or incorporate the legacy connection-pin fix before changing effective-revision activation. Reuse its tests for step, completion, abort and rollback. Its release-ID copy logic and legacy fallback do not select an effective revision. Require exact pins on the new path. |
+| [#448](https://github.com/robotelos/robotelos/issues/448) | Carry its no-op, exact destination approval, and same-artifact binding tests into slice 1. Use the effective revision selector. Supersede the separate binding-only field and intermediate rollout implementation once the tests are tracked here. |
+| [#333](https://github.com/robotelos/robotelos/issues/333), [#443](https://github.com/robotelos/robotelos/issues/443) and [#442](https://github.com/robotelos/robotelos/issues/442) | Reuse the engine credential resolver and MCP invocation path for slice 2. Model-key egress is a separate dependency for expanding model credential coverage. Carry [#412](https://github.com/robotelos/robotelos/issues/412)'s authorized-use, cross-account refusal and redaction cases into the adapter tests. |
+| [#124](https://github.com/robotelos/robotelos/issues/124), [#181](https://github.com/robotelos/robotelos/issues/181) and [#335](https://github.com/robotelos/robotelos/issues/335) | Reuse the merged signed-grant and intake handler in the local E2E. Keep the Helm exposure and kind revocation check as cluster validation. |
+| [#63](https://github.com/robotelos/robotelos/issues/63) | Coordinate deletion of revoked rollout history with slice 4. Preserve any exact revision or tombstone still referenced by an execution, fleet or authorized rollback target. |
 
 | Proposal | When confirmation is needed |
 |---|---|
