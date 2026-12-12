@@ -9,8 +9,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math"
+	prng "math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -27,6 +29,39 @@ import (
 // Asterisk instance. The two human stand-ins are already bridged when the
 // assistant attaches. SIP signaling and consent are covered by later tests.
 func TestExternalMediaMixer(t *testing.T) {
+	lab := startMixerLab(t)
+	a := addMarker(t, lab.ctx, lab.client, lab.bridge, "a-"+lab.suffix, lab.host, 350, 1)
+	b := addMarker(t, lab.ctx, lab.client, lab.bridge, "b-"+lab.suffix, lab.host, 550, 2)
+	lab.checkAssistant(t, a, b)
+}
+
+func TestSIPCallMixer(t *testing.T) {
+	address := os.Getenv("ROBOTELOS_TEST_ASTERISK_SIP")
+	if address == "" {
+		t.Skip("set ROBOTELOS_TEST_ASTERISK_SIP to the isolated SIP lab listener")
+	}
+	sip, err := netip.ParseAddrPort(address)
+	if err != nil || !sip.Addr().Unmap().IsLoopback() || sip.Port() == 0 {
+		t.Fatal("ROBOTELOS_TEST_ASTERISK_SIP must be a loopback address and port")
+	}
+	lab := startMixerLab(t)
+	a := dialLab(t, lab.ctx, sip, lab.extension, "a", 350, 1)
+	lab.attachHuman(t)
+	b := dialLab(t, lab.ctx, sip, lab.extension, "b", 550, 2)
+	lab.attachHuman(t)
+	lab.checkAssistant(t, a, b)
+}
+
+type mixerLab struct {
+	ctx                       context.Context
+	client                    *Client
+	bridge, suffix, extension string
+	host                      netip.Addr
+	channels                  <-chan string
+}
+
+func startMixerLab(t *testing.T) mixerLab {
+	t.Helper()
 	endpoint := os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI")
 	if endpoint == "" {
 		t.Skip("set ROBOTELOS_TEST_ASTERISK_ARI to a dedicated Asterisk lab")
@@ -36,13 +71,14 @@ func TestExternalMediaMixer(t *testing.T) {
 		t.Fatal("ROBOTELOS_TEST_ASTERISK_RTP_HOST must name a reachable IPv4 address")
 	}
 	suffix := rand.Text()
+	extension := fmt.Sprintf("7%010d", prng.Uint32())
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	t.Cleanup(cancel)
-	client, err := New(endpoint, os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_USER"), os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD"), "lab-"+suffix)
+	client, err := New(endpoint, os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_USER"), os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD"), "lab-"+extension)
 	if err != nil {
 		t.Fatal(err)
 	}
-	startStasis(t, ctx, client)
+	channels := startStasis(t, ctx, client)
 
 	bridge := "bridge-" + suffix
 	bridgePath := []string{"bridges", bridge}
@@ -59,26 +95,41 @@ func TestExternalMediaMixer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := addMarker(t, ctx, client, bridge, "a-"+suffix, host, 350, 1)
-	b := addMarker(t, ctx, client, bridge, "b-"+suffix, host, 550, 2)
+	return mixerLab{ctx: ctx, client: client, bridge: bridge, suffix: suffix, extension: extension, host: host, channels: channels}
+}
+
+func (l mixerLab) attachHuman(t *testing.T) {
+	t.Helper()
+	select {
+	case channel := <-l.channels:
+		if err := l.client.Attach(l.ctx, l.bridge, channel); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SIP endpoint never entered Stasis")
+	}
+}
+
+func (l mixerLab) checkAssistant(t *testing.T, a, b markerEndpoint) {
+	t.Helper()
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
-	assistantID := "assistant-" + suffix
-	assistant := addMarker(t, ctx, client, bridge, assistantID, host, 850, 3)
+	assistantID := "assistant-" + l.suffix
+	assistant := addMarker(t, l.ctx, l.client, l.bridge, assistantID, l.host, 850, 3)
 	assistant.hears(t, []int{350, 550}, []int{850})
 	a.hears(t, []int{550, 850}, []int{350})
 	b.hears(t, []int{350, 850}, []int{550})
 
 	assistant.cancel()
-	if err := client.Remove(ctx, assistantID); err != nil {
+	if err := l.client.Remove(l.ctx, assistantID); err != nil {
 		t.Fatal(err)
 	}
-	waitChannelGone(t, ctx, client, assistantID)
+	waitChannelGone(t, l.ctx, l.client, assistantID)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
 }
 
-func startStasis(t *testing.T, ctx context.Context, c *Client) {
+func startStasis(t *testing.T, ctx context.Context, c *Client) <-chan string {
 	t.Helper()
 	uri := c.base.JoinPath("events")
 	uri.Scheme = "ws" + strings.TrimPrefix(uri.Scheme, "http")
@@ -93,13 +144,27 @@ func startStasis(t *testing.T, ctx context.Context, c *Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ws.CloseNow() })
+	channels := make(chan string, 8)
 	go func() {
 		for {
-			if _, _, err := ws.Read(ctx); err != nil {
+			_, body, err := ws.Read(ctx)
+			if err != nil {
 				return
+			}
+			var event struct {
+				Type    string
+				Channel struct{ ID string }
+			}
+			if json.Unmarshal(body, &event) == nil && event.Type == "StasisStart" && event.Channel.ID != "" {
+				select {
+				case channels <- event.Channel.ID:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 	}()
+	return channels
 }
 
 type markerEndpoint struct {
