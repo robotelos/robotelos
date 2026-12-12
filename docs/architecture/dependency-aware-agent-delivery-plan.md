@@ -1,6 +1,6 @@
 # Dependency-aware agent delivery implementation plan
 
-> Status: PROPOSED | 2026-12-12 | Reviewed against Robotelos main `7c6e2c7b72e4` and architecture PR #7 at `1563ea78b5af`. Implementation has yet to start.
+> Status: PROPOSED | 2026-12-12 | Reviewed against Robotelos main `7c6e2c7b72e4` and architecture PR #7 at `1563ea78b5af`. Requirement IDs follow the conflict resolution in architecture PR #7. Implementation has yet to start.
 
 [Issue #450](https://github.com/robotelos/robotelos/issues/450) · [Architecture PR #7](https://github.com/robotelos/robotelos-arc/pull/7) · [Proposed ADR 0046](../adr/0046-effective-revisions-for-agent-delivery.md)
 
@@ -93,15 +93,15 @@ Follow the architecture PR for the source descriptions of these IDs. Record actu
 
 | Requirement | First proof and completion |
 |---|---|
-| FR-107 / QR-023 | 1.1, 1.4–1.6 canonicalization, scoped deduplication, same artifact with two locks, resume and exact rollback. 2.4 adds credential locks. |
-| FR-108 / FR-109 / QR-024 | 1.2, 1.6 direct and override impact, crash/race and no-op. 3.1 completes supported transitive dependency coverage. |
-| FR-110 / CON-007 / CON-008 | 1.3–1.6 existing AgentRollout throughout, no per-agent Kubernetes resource, old and new clients, one exact transition history. |
-| FR-111 | 1.4–1.6 all required fleets, exact identity/split and endpoint compatibility. 2.1–2.4 add credential readiness and expiry. |
-| FR-112 / QR-026 | 1.3–1.6 manual progression with required, current evidence. 3.2–3.3 durable analysis and safe automated remediation. |
-| FR-113 / QR-025 / CON-009 | 2.1–2.4 measured distribution, local post-commit denial with cache/restart, offline expiry and rollback refusal. |
-| FR-114 | 1.1, 2.2 normal deletion guards. 4.1 reference closure, concurrent admission/retirement and explicit erasure. |
-| FR-115 / QR-028 | 1.2–1.3 causal diff and baseline API/CLI. 4.2 adapter parity, durable reason history and tenant-scoped permissions. |
-| QR-027 / QR-029 | 1.4–1.6 local admission during a control outage. 4.3 separate admission/voice baselines and background convergence under load. |
-| QR-030 | 1.1–1.5 scoped RLS, protocol and API metadata. 2.4 redaction assertions on secret paths. 4.2 cross-tenant negatives on every surface. |
+| FR-117 / QR-023 | 1.1, 1.4–1.6 canonicalization, scoped deduplication, same artifact with two locks, resume and exact rollback. 2.4 adds credential locks. |
+| FR-118 / FR-119 / QR-024 | 1.2, 1.6 direct and override impact, crash/race and no-op. 3.1 completes supported transitive dependency coverage. |
+| FR-120 / CON-010 / CON-011 | 1.3–1.6 existing AgentRollout throughout, no per-agent Kubernetes resource, old and new clients, one exact transition history. |
+| FR-121 | 1.4–1.6 all required fleets, exact identity/split and endpoint compatibility. 2.1–2.4 add credential readiness and expiry. |
+| FR-122 / QR-036 | 1.3–1.6 manual progression with required, current evidence. 3.2–3.3 durable analysis and safe automated remediation. |
+| FR-123 / QR-035 / CON-009 | 2.1–2.4 measured distribution, local post-commit denial with cache/restart, offline expiry and rollback refusal. |
+| FR-124 | 1.1, 2.2 normal deletion guards. 4.1 reference closure, concurrent admission/retirement and explicit erasure. |
+| FR-125 / QR-038 | 1.2–1.3 causal diff and baseline API/CLI. 4.2 adapter parity, durable reason history and tenant-scoped permissions. |
+| QR-037 / QR-039 | 1.4–1.6 local admission during a control outage. 4.3 separate admission/voice baselines and background convergence under load. |
+| QR-040 | 1.1–1.5 scoped RLS, protocol and API metadata. 2.4 redaction assertions on secret paths. 4.2 cross-tenant negatives on every surface. |
 
 Use `make generate` after proto or generated API changes. Start with focused `go test` and `go vet` of touched packages, then `make test-integration` against PostgreSQL. Suggested first integration suites are `go test -tags=integration ./runtime/controlplane/deploy ./runtime/controlplane/internal/reconcile ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/gateway`. Run the migration pgTAP tests as described in [database rules](../../db/AGENTS.md) and `make check` for the integrated rollout-platform change. Capture exact commands, git SHA, fixture sizes, assertions and failures. Use the [test pyramid](test-pyramid.md) and [fault strategy](fault-injection-strategy.md) to place unit, database, runtime and fault assertions. Review the diff independently before each implementation PR.
