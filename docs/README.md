@@ -46,6 +46,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
 | Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
 | Secrets for cloud and edge (envelope store in the fleet, key providers, intake grants, rollout of credentials) | [architecture/design-secrets.md](architecture/design-secrets.md) (draft for the owner's decision; slice 1 is the envelope store in `runtime/internal/fleetsecrets`) | Migration: `db/data/migrations/20261204100000_fleet_secret_versions.sql` |
+| Dependency-aware agent delivery (proposed revision locks, impact and rollout) | [ADR 0046](adr/0046-effective-revisions-for-agent-delivery.md), Proposed | [Implementation plan and tasks](architecture/dependency-aware-agent-delivery-plan.md) |
 | Conversation protocol (RoboCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
 | RoboCoP naming migration | [architecture/robocop-naming-migration.md](architecture/robocop-naming-migration.md) | UI route and configuration upgrade steps; wire contract unchanged |
 | Conversation model: listener, workers, narrator | [architecture/conversation-model.md](architecture/conversation-model.md) | |
@@ -126,6 +127,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0043](adr/0043-a2a-go-as-the-a2a-protocol-library.md) | a2a-go as the A2A protocol library, behind one package | Proposed | no |
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
+| [0046](adr/0046-effective-revisions-for-agent-delivery.md) | Effective revisions for dependency-aware AgentRollout | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -171,6 +173,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [hybrid-control-plane-prd.md](architecture/hybrid-control-plane-prd.md) | TARGET | Requirements of the control plane: PostgreSQL authority, fleets, Kubernetes pools |
 | [hybrid-control-plane-implementation-plan.md](architecture/hybrid-control-plane-implementation-plan.md) | PLAN | Milestones M1 to M7 |
 | [canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) | PLAN | Canary and blue/green releases; slices 1 to 5b built |
+| [dependency-aware-agent-delivery-plan.md](architecture/dependency-aware-agent-delivery-plan.md) | PROPOSED | Issue #450 code review, vertical implementation slices, migration and verification for ADR 0046 |
 | [release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) | PLAN | Releases, snapshots and local installation: slices R1 to R8 with tasks; R1 to R3 done, R4 to R8 not started |
 | [multi-surface-operations.md](architecture/multi-surface-operations.md) | TARGET | One Control API for the web application, the CLI and the MCP server |
 | [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175) |
