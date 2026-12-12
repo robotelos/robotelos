@@ -34,8 +34,12 @@ func TestPCMUCodewords(t *testing.T) {
 		wire byte
 		pcm  int16
 	}{
-		{0xff, 0}, {0xfe, 8}, {0x7e, -8}, {0xcc, 1116},
-		{0x80, 32124}, {0x00, -32124},
+		{0xff, 0},
+		{0xfe, 8},
+		{0x7e, -8},
+		{0xcc, 1116},
+		{0x80, 32124},
+		{0x00, -32124},
 	} {
 		if got := decode(tc.wire); got != tc.pcm {
 			t.Errorf("decode(%#x)=%d, want %d", tc.wire, got, tc.pcm)
@@ -66,8 +70,9 @@ func TestPCMUProfileOverUDP(t *testing.T) {
 	}
 	send := func(c *net.UDPConn, seq uint16, timestamp, ssrc uint32, payloadType uint8) {
 		t.Helper()
+		header := packet.Header{Version: 2, SequenceNumber: seq, Timestamp: timestamp, SSRC: ssrc, PayloadType: payloadType}
 		p := packet.Packet{
-			Header:  packet.Header{Version: 2, SequenceNumber: seq, Timestamp: timestamp, SSRC: ssrc, PayloadType: payloadType},
+			Header:  header,
 			Payload: slices.Repeat([]byte{0xcc}, mediaFrame),
 		}
 		buf, err := p.Marshal()

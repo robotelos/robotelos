@@ -178,13 +178,13 @@ func (t *Transport) sendFrame(ctx context.Context, header packet.Header, talking
 	p := packet.Packet{Header: header, Payload: t.out[t.front][:]}
 	buf, err := p.Marshal()
 	if err != nil {
-		return err
+		return fmt.Errorf("rtp: encode packet: %w", err)
 	}
 	if err := t.conn.SetWriteDeadline(time.Now().Add(frameTime)); err != nil {
-		return err
+		return fmt.Errorf("rtp: set write deadline: %w", err)
 	}
 	if _, err := t.conn.WriteToUDPAddrPort(buf, t.peer); err != nil {
-		return err
+		return fmt.Errorf("rtp: send packet: %w", err)
 	}
 	t.front = (t.front + 1) % len(t.out)
 	t.count--
