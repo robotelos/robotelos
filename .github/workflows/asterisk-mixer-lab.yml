@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Asterisk mixer lab
+
+on:
+  pull_request:
+    paths:
+      - 'voice/asterisk/**'
+      - '.github/workflows/asterisk-mixer-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mixer:
+    name: Asterisk live mixer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install pinned Asterisk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends 'asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5'
+          asterisk -V
+      - name: Exercise the isolated mixer
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 24)"
+          sudo tee /etc/asterisk/http.conf >/dev/null <<'EOF'
+          [general]
+          enabled = yes
+          bindaddr = 127.0.0.1
+          bindport = 8088
+          EOF
+          sudo tee /etc/asterisk/ari.conf >/dev/null <<EOF
+          [general]
+          enabled = yes
+          [mixer-lab]
+          type = user
+          read_only = no
+          password = ${password}
+          EOF
+          sudo tee /etc/asterisk/pjsip.conf >/dev/null <<'EOF'
+          [lab-udp]
+          type = transport
+          protocol = udp
+          bind = 127.0.0.1:5068
+          [lab-endpoint]
+          type = endpoint
+          transport = lab-udp
+          context = robotelos-lab
+          disallow = all
+          allow = ulaw
+          direct_media = no
+          [lab-identify]
+          type = identify
+          endpoint = lab-endpoint
+          match = 127.0.0.1
+          EOF
+          sudo tee /etc/asterisk/extensions.conf >/dev/null <<'EOF'
+          [robotelos-lab]
+          exten => _7.,1,Answer()
+          same => n,Stasis(lab-${EXTEN})
+          same => n,Hangup()
+          EOF
+          sudo systemctl restart asterisk
+          export ROBOTELOS_TEST_ASTERISK_ARI=http://127.0.0.1:8088/ari
+          export ROBOTELOS_TEST_ASTERISK_RTP_HOST=127.0.0.1
+          export ROBOTELOS_TEST_ASTERISK_SIP=127.0.0.1:5068
+          export ROBOTELOS_TEST_ASTERISK_ARI_USER=mixer-lab
+          export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
+          curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
+            --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
+          go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer)$' -v -count=1
