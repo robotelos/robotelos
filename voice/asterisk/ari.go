@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var validID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+var validID = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$`)
 
 type Client struct {
 	base                *url.URL
