@@ -9,6 +9,8 @@ Voice is built from the root Go module. `go test ./voice/...` covers the non-nat
 Build and test the LiveKit media adapter with `-tags voice_native` and the native audio libraries.
 The gateway uses the conversation protocol client to reach the data plane.
 
+For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-process `Gateway.StartNative` entry point accepts a prepared audio transport and an authorized conversation. The caller supplies the participation context and enforces input authority and output audience. The gateway handles speech and closes the transport and conversation connection when the session ends. This entry point has no SIP or RTP adapter wired to it yet.
+
 | Package | What it is | Native libraries |
 |---|---|---|
 | `voice` | `Session`, the turn builder and the three interfaces: `Transport` (the call), `STT`, `TTS` | none |
@@ -178,7 +180,7 @@ hold a turn. A reconnect between the marker and the turn can break their order.
 
 Without barge-in (A4c, issue #381) the speech goes through the same playout, which counts what was played, but nothing pauses,
 interrupts or drops it: typed text and talking over the agent do not stop it. The call gets the audio in paced frames of 20 ms, about
-100 ms ahead, instead of whole chunks; the first audio of a message is not delayed by that (measured on a fake call: about 11 µs more
+100 ms ahead, instead of whole chunks; the first audio of a message is not delayed by that (measured on a fake call: about 11 �s more
 from the message to its first frame). A message longer than the playout holds (120 s waiting) makes the voice service wait instead of
 failing, as it does with barge-in. Markers go out after the audio and never hold up the next message's speech; a turn waits for them as
 described above.
