@@ -201,6 +201,56 @@ func TestRollbackRestoresThePreviousConnections(t *testing.T) {
 		s.completed(t, f, "dev", 2) // v2 was observed healthy as the candidate
 		s.moveTo(t, f, "https://c.example.test/mcp")
 		f.apply(t, s.agent, "dev", ver(3), gen(2))
+		// v3 replaces the canary of v2 as the stable release: it starts to serve, so it is pinned now, not given the
+		// connections of the candidate it replaces.
+		s.expectPinned(t, f, "dev", "stable", "https://c.example.test/mcp")
+		s.moveTo(t, f, "https://d.example.test/mcp")
+
+		rb, err := f.deploy.Rollback(f.env.Ctx(), f.developer, deploy.RollbackInput{AgentID: s.agent.ID, Environment: "dev", ExpectedGeneration: 3})
+		if err != nil || rb.VersionNumber != 2 {
+			t.Fatalf("Rollback = %+v, %v", rb, err)
+		}
+		s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+		s.expectNoCandidate(t, f, "dev")
+		if got := pinnedURL(t, f, s.agent.ID, 3, s.serverID, "stable"); got != "https://c.example.test/mcp" {
+			t.Fatalf("generation 3 pins %q, want the address v3 started with", got)
+		}
+	})
+	t.Run("the candidate of a canary step", func(t *testing.T) {
+		f := newFixture(t)
+		s := f.publishWithServer(t, "rollback")
+		f.apply(t, s.agent, "dev", ver(1), gen(0))
+		f.republish(t, s.agent.ID, 0.3)
+		f.republish(t, s.agent.ID, 0.5)
+		s.moveTo(t, f, "https://b.example.test/mcp")
+		f.applyStrategy(t, s.agent, "dev", 2, canary(10, 50), false, gen(1))
+		s.moveTo(t, f, "https://c.example.test/mcp")
+		if step := f.advance(t, s.agent, "dev"); step.Generation != 3 || step.Status.CandidateVersion != 2 {
+			t.Fatalf("after the step: %+v", step)
+		}
+		s.completed(t, f, "dev", 3) // only the step of v2 was observed healthy
+		s.moveTo(t, f, "https://d.example.test/mcp")
+		f.apply(t, s.agent, "dev", ver(3), gen(3))
+		s.moveTo(t, f, "https://e.example.test/mcp")
+
+		rb, err := f.deploy.Rollback(f.env.Ctx(), f.developer, deploy.RollbackInput{AgentID: s.agent.ID, Environment: "dev", ExpectedGeneration: 4})
+		if err != nil || rb.VersionNumber != 2 {
+			t.Fatalf("Rollback = %+v, %v", rb, err)
+		}
+		s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+		s.expectNoCandidate(t, f, "dev")
+	})
+	t.Run("the candidate of a blue/green", func(t *testing.T) {
+		f := newFixture(t)
+		s := f.publishWithServer(t, "rollback")
+		f.apply(t, s.agent, "dev", ver(1), gen(0))
+		f.republish(t, s.agent.ID, 0.3)
+		f.republish(t, s.agent.ID, 0.5)
+		s.moveTo(t, f, "https://b.example.test/mcp")
+		f.applyStrategy(t, s.agent, "dev", 2, deploy.Strategy{Type: deploy.StrategyBlueGreen, Match: "robotelos.io/channel=preview"}, false, gen(1))
+		s.completed(t, f, "dev", 2) // v2 was observed healthy as the blue/green candidate
+		s.moveTo(t, f, "https://c.example.test/mcp")
+		f.apply(t, s.agent, "dev", ver(3), gen(2))
 		s.moveTo(t, f, "https://d.example.test/mcp")
 
 		rb, err := f.deploy.Rollback(f.env.Ctx(), f.developer, deploy.RollbackInput{AgentID: s.agent.ID, Environment: "dev", ExpectedGeneration: 3})
@@ -210,6 +260,65 @@ func TestRollbackRestoresThePreviousConnections(t *testing.T) {
 		s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
 		s.expectNoCandidate(t, f, "dev")
 	})
+}
+
+// A new candidate that replaces a running one starts to serve: it is pinned with the binding as it is now, not given
+// the connections of the candidate it replaces. The stable release keeps its own.
+func TestANewCandidateReplacingAnotherIsPinnedAnew(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "replace")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	f.republish(t, s.agent.ID, 0.3)
+	f.republish(t, s.agent.ID, 0.5)
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	f.applyStrategy(t, s.agent, "dev", 2, canary(10, 50), false, gen(1))
+	s.expectPinned(t, f, "dev", "candidate", "https://b.example.test/mcp")
+	s.moveTo(t, f, "https://c.example.test/mcp")
+
+	r := f.applyStrategy(t, s.agent, "dev", 3, canary(10, 50), false, gen(2))
+	if r.Generation != 3 || r.Status.CandidateVersion != 3 {
+		t.Fatalf("after the replacement: %+v", r)
+	}
+	s.expectPinned(t, f, "dev", "candidate", "https://c.example.test/mcp")
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+}
+
+// A rollback to a production promotion that started a blue/green restores the connections its candidate ran with.
+func TestARollbackToAPromotedBlueGreenRestoresTheCandidatesConnections(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "gated")
+	evaluate := func(version int) {
+		t.Helper()
+		if _, err := f.deploy.RecordEvaluation(f.env.Ctx(), f.developer, deploy.EvaluationInput{AgentID: s.agent.ID, VersionNumber: version, Environment: "dev", Name: "smoke", Passed: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	evaluate(1)
+	first := f.applyProd(t, s.agent, 1, gen(0))
+	if _, err := f.deploy.ApprovePromotion(f.env.Ctx(), f.maintainer, first.Status.PendingPromotion, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	f.republish(t, s.agent.ID, 0.3)
+	f.apply(t, s.agent, "dev", ver(2), gen(1))
+	evaluate(2)
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	r := f.applyStrategy(t, s.agent, "prod", 2, deploy.Strategy{Type: deploy.StrategyBlueGreen, Match: "robotelos.io/channel=preview"}, false, gen(1))
+	if _, err := f.deploy.ApprovePromotion(f.env.Ctx(), f.maintainer, r.Status.PendingPromotion, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectPinned(t, f, "prod", "candidate", "https://b.example.test/mcp")
+	s.completed(t, f, "prod", 2) // the promoted blue/green candidate was observed healthy
+	s.moveTo(t, f, "https://c.example.test/mcp")
+
+	f.applyProd(t, s.agent, 1, gen(2)) // the stable release again: an abort
+	s.expectPinned(t, f, "prod", "stable", "https://a.example.test/mcp")
+
+	rb, err := f.deploy.Rollback(f.env.Ctx(), f.maintainer, deploy.RollbackInput{AgentID: s.agent.ID, Environment: "prod", ExpectedGeneration: 3})
+	if err != nil || rb.VersionNumber != 2 {
+		t.Fatalf("Rollback = %+v, %v", rb, err)
+	}
+	s.expectPinned(t, f, "prod", "stable", "https://b.example.test/mcp")
 }
 
 // A rollback to a revision that pinned nothing (a completed revoke) pins the binding as it is now.
