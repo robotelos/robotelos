@@ -125,3 +125,14 @@ func TestCreateDoesNotFollowRedirectOrRetryOnFailure(t *testing.T) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 }
+
+func TestChannelIDSupportsAsteriskDialogIdentifiers(t *testing.T) {
+	if !validID.MatchString("1730000000.17") {
+		t.Fatal("expected an Asterisk-generated channel ID to be accepted")
+	}
+	for _, id := range []string{"", ".", "..", "a/b", "a%2fb"} {
+		if validID.MatchString(id) {
+			t.Errorf("accepted a non-channel path segment %q", id)
+		}
+	}
+}
