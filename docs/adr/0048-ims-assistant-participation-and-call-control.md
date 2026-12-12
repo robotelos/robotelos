@@ -26,6 +26,12 @@ Use an external mixing bridge or conference focus with established human media p
 4. Reserve the stable assistant participation and provider resource identifier before requesting allocation. The state transition owner deduplicates equivalent requests and fences stale owners. On an uncertain result query the reserved resource, reconcile before retry, and leave the participation inactive until media and authorization are known.
 5. On consent loss, dismissal or hang-up, close ingestion and playout, fence late transcripts and expire media authorization if renewal is lost. Delete only the assistant resource. A dispatched operation retains its identity and resolves uncertainty through the Engine. Recheck authority before any new effect dispatch or effectful retry.
 
+## Current code and the first authority fixture
+
+- [Gateway Start](../../voice/gateway/gateway.go) currently opens a conversation using the request's user token. [Room dispatch grants](../../voice/agent/grant/grant.go) carry account, conversation and participant, with a replay seam. They do not bind an IMS call generation, selected agent or grants for the audio audience. Keep the two admission paths separate until a shared claim contract is verified.
+- [Voice bridge](../../voice/bridge/bridge.go) carries already-authorized connections and ends the subscription on disconnect. Keep native call teardown at that boundary. The [Engine dispatch path](../../runtime/dataplane/engine/engine.go) records intent and fences the operation before invoking the provider. Insert a call-derived authority check at the final relevant dispatch boundary if the chosen authority model requires one. Exercise the ReAct dispatch path if the selected personal-agent release uses it.
+- Reuse the deterministic reservation fixture in [scenario fakes](../../runtime/internal/scenarios/fakes.go) and [booking lineage tests](../../runtime/dataplane/engine/lineage_integration_test.go). For the first durable acceptance case the authenticated owner confirms the exact reservation and explicitly grants continuation beyond the call. A second fixture grants only call-scoped authority and ends the call before dispatch to prove denial. Use the same operation identity for any uncertain result and verify resume via an authenticated client.
+
 ## IMS qualification
 
 Record the following in a versioned operator profile, with one result per direction.
