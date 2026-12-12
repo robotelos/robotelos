@@ -133,10 +133,10 @@ func (s *Session) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	defer func() { _ = s.Transport.Close() }()
 	if err := s.Transport.Join(ctx); err != nil {
 		return fmt.Errorf("voice: join the call: %w", err)
 	}
-	defer func() { _ = s.Transport.Close() }()
 	stt, err := s.STT.Open(ctx, s.STTOptions)
 	if err != nil {
 		return fmt.Errorf("voice: open speech recognition: %w", err)
