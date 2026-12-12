@@ -113,26 +113,45 @@ func (c closedConversation) Close() error {
 
 type labSTT struct{}
 
-func (labSTT) Open(context.Context, voice.STTOptions) (voice.STTStream, error) {
-	return &labRecognition{result: make(chan voice.Transcript, 1)}, nil
+func (labSTT) Open(ctx context.Context, _ voice.STTOptions) (voice.STTStream, error) {
+	stream := &labRecognition{result: make(chan voice.Transcript, 1)}
+	context.AfterFunc(ctx, func() { _ = stream.Close() })
+	return stream, nil
 }
 
 type labRecognition struct {
-	once   sync.Once
-	result chan voice.Transcript
+	mu           sync.Mutex
+	sent, closed bool
+	result       chan voice.Transcript
 }
 
 func (s *labRecognition) Write(pcm []int16) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.sent {
+		return nil
+	}
 	for _, sample := range pcm {
 		if sample > 300 || sample < -300 {
-			s.once.Do(func() { s.result <- voice.Transcript{Text: "hello conference", Final: true} })
+			s.result <- voice.Transcript{Text: "hello conference", Final: true}
+			s.sent = true
 			break
 		}
 	}
 	return nil
 }
+
 func (s *labRecognition) Transcripts() <-chan voice.Transcript { return s.result }
-func (s *labRecognition) Close() error                         { close(s.result); return nil }
+
+func (s *labRecognition) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		close(s.result)
+	}
+	return nil
+}
 
 type labTTS struct{}
 
