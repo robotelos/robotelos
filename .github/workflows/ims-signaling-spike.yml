@@ -56,6 +56,11 @@ jobs:
             scripts/dependency-licenses.ps1
             docs/architecture/testdata/ims/
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: media-baseline
+          ref: c78f6f82c6f97ebba65c80b19099b03ab6384316
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -94,7 +99,11 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims/sipgo-smoke.go" "$RUNNER_TEMP/sipgo-smoke.go"
           go build -o "$RUNNER_TEMP/sipgo-smoke" "$RUNNER_TEMP/sipgo-smoke.go"
-      - name: Run common SIPp accept and busy calls
+      - name: Build the RTP marker probe against the pinned Robotelos adapter
+        working-directory: media-baseline
+        run: |
+          go build -o "$RUNNER_TEMP/rtp-markers" "$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims/rtp-markers.go"
+      - name: Run common SIPp and decoded PCMU calls
         id: smoke
         run: |
           sudo apt-get update
@@ -109,7 +118,8 @@ jobs:
           fi
           b2bua=$!
           uas=
-          trap 'kill "$b2bua" ${uas:+"$uas"} 2>/dev/null || true' EXIT
+          rtp=
+          trap 'kill "$b2bua" ${uas:+"$uas"} ${rtp:+"$rtp"} 2>/dev/null || true' EXIT
 
           run_call() {
             local label=$1
@@ -137,6 +147,17 @@ jobs:
 
           run_call busy -sf "$scenarios/busy-uas.xml" -sf "$scenarios/busy-uac.xml"
           run_call accepted-after-busy -sn uas -sn uac
+          ready="$RUNNER_TEMP/ims-media-ready"
+          "$RUNNER_TEMP/rtp-markers" "$ready" > "$evidence/decoded-markers.txt" 2>&1 &
+          rtp=$!
+          run_call decoded-media -sf "$scenarios/media-uas.xml" \
+            -sf "$scenarios/media-uac.xml" -key media_ready "$ready"
+          if ! wait "$rtp"; then
+            cat "$evidence/decoded-markers.txt"
+            exit 1
+          fi
+          rtp=
+          cat "$evidence/decoded-markers.txt"
 
       - name: Record candidate module versions and checksums
         env:
