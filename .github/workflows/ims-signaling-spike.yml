@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/ims-signaling-spike.yml'
       - 'docs/architecture/ims-signaling-reuse-study.md'
+      - 'scripts/dependency-licenses.ps1'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,9 @@ jobs:
           - name: sippy
             repository: sippy/go-b2bua
             commit: '602578ae8e41cef90d5b4b19558fca4443c8ae21'
+    defaults:
+      run:
+        working-directory: candidate
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -35,9 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: candidate
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.commit }}
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: robotelos
+          persist-credentials: false
+          sparse-checkout: scripts/dependency-licenses.ps1
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
@@ -79,3 +90,66 @@ jobs:
           done
           sipp 127.0.0.1:5070 -sn uac -s 1001 -i 127.0.0.1 -p 5072 -m 1 -l 1 -r 1 -timeout 15s -timeout_error
           wait "$uas"
+
+      - name: Record candidate module versions and checksums
+        env:
+          CGO_ENABLED: ${{ matrix.name == 'sippy' && '1' || '0' }}
+        run: |
+          evidence="$RUNNER_TEMP/ims-candidate"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/revision.txt"
+          go version > "$evidence/go-version.txt"
+          go list -m -json all > "$evidence/modules.json"
+          go mod download -json all > "$evidence/downloads.json"
+      - name: Install Robotelos audit tools
+        run: |
+          go install github.com/google/go-licenses/v2@v2.0.1
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Check licenses for the candidate signaling packages
+        id: licenses
+        continue-on-error: true
+        env:
+          CGO_ENABLED: ${{ matrix.name == 'sippy' && '1' || '0' }}
+        run: |
+          evidence="$RUNNER_TEMP/ims-candidate"
+          allowed="$(awk -F '\047' '/^[$]allowed = / {print $2}' "$GITHUB_WORKSPACE/robotelos/scripts/dependency-licenses.ps1")"
+          test -n "$allowed"
+          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+            targets=(./cmd/b2bua_simple)
+          else
+            targets=(./)
+          fi
+          printf '%s\n' "$allowed" > "$evidence/allowlist.txt"
+          set -o pipefail
+          go-licenses report "${targets[@]}" | tee "$evidence/licenses.csv"
+          go-licenses check "${targets[@]}" --allowed_licenses "$allowed" 2>&1 | tee "$evidence/license-check.txt"
+      - name: Scan the candidate signaling packages for known vulnerabilities
+        id: vulnerabilities
+        continue-on-error: true
+        env:
+          CGO_ENABLED: ${{ matrix.name == 'sippy' && '1' || '0' }}
+        run: |
+          evidence="$RUNNER_TEMP/ims-candidate"
+          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+            target=./cmd/b2bua_simple
+          else
+            target=./
+          fi
+          set -o pipefail
+          govulncheck "$target" 2>&1 | tee "$evidence/vulnerabilities.txt"
+      - name: Publish audit outcomes
+        if: always() && steps.licenses.outcome != 'skipped'
+        run: |
+          {
+            echo '### Candidate signaling audit'
+            echo
+            echo '- License scan outcome: ${{ steps.licenses.outcome }}'
+            echo '- Vulnerability scan outcome: ${{ steps.vulnerabilities.outcome }}'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload candidate audit evidence
+        if: always() && steps.licenses.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ims-signaling-audit-${{ matrix.name }}
+          path: ${{ runner.temp }}/ims-candidate
+          if-no-files-found: error
