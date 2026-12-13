@@ -142,6 +142,7 @@ func TestOutcomeOfACall(t *testing.T) {
 		{"timeout", mcpclient.CallResult{}, mcpclient.ErrTimeout, "UNKNOWN", false, "in time"},
 		{"unreachable", mcpclient.CallResult{}, mcpclient.ErrUnreachable, "UNKNOWN", false, "reached"},
 		{"too large", mcpclient.CallResult{}, mcpclient.ErrResponseTooLarge, "UNKNOWN", false, "large"},
+		{"outcome unknown", mcpclient.CallResult{}, fmt.Errorf("%w: connection closed", mcpclient.ErrOutcomeUnknown), "UNKNOWN", false, "no answer"},
 		{"anything else", mcpclient.CallResult{}, errors.New("weird"), "UNKNOWN", false, "weird"},
 	}
 	for _, tc := range cases {
