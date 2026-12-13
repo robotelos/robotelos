@@ -158,12 +158,10 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/ims-candidate"
           if [[ '${{ matrix.name }}' == 'sippy' ]]; then
-            target=./cmd/b2bua_simple
-          else
-            target=./
+            cd cmd/b2bua_simple
           fi
           set -o pipefail
-          govulncheck "$target" 2>&1 | tee "$evidence/vulnerabilities.txt"
+          govulncheck ./ 2>&1 | tee "$evidence/vulnerabilities.txt"
       - name: Publish audit outcomes
         if: always() && steps.licenses.outcome != 'skipped'
         run: |
