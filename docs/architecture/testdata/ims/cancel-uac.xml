@@ -6,7 +6,7 @@
   <send retrans="500" start_txn="invite">
     <![CDATA[
       INVITE sip:[service]@[remote_ip]:[remote_port] SIP/2.0
-      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=[branch]
+      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-cancel-[pid]-[call_number]
       From: <sip:caller@[local_ip]>;tag=caller-[pid]
       To: <sip:[service]@[remote_ip]>
       Call-ID: [call_id]
@@ -30,7 +30,7 @@
   <send retrans="500" start_txn="cancel">
     <![CDATA[
       CANCEL sip:[service]@[remote_ip]:[remote_port] SIP/2.0
-      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=[branch-3]
+      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-cancel-[pid]-[call_number]
       From: <sip:caller@[local_ip]>;tag=caller-[pid]
       To: <sip:[service]@[remote_ip]>
       Call-ID: [call_id]
@@ -40,12 +40,15 @@
 
     ]]>
   </send>
-  <recv response="200" response_txn="cancel" />
+  <!-- CANCEL and INVITE are separate transactions whose responses can arrive in either order. -->
+  <recv response="200" response_txn="cancel" optional="true">
+    <action><assign assign_to="cancel_ok" value="1" /></action>
+  </recv>
   <recv response="487" response_txn="invite" />
-  <send ack_txn="invite">
+  <send ack_txn="invite" next="1" test="cancel_ok">
     <![CDATA[
       ACK sip:[service]@[remote_ip]:[remote_port] SIP/2.0
-      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=[branch-6]
+      Via: SIP/2.0/UDP [local_ip]:[local_port];branch=z9hG4bK-cancel-[pid]-[call_number]
       [last_From:]
       [last_To:]
       [last_Call-ID:]
@@ -55,4 +58,6 @@
 
     ]]>
   </send>
+  <recv response="200" response_txn="cancel" />
+  <label id="1" />
 </scenario>
