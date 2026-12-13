@@ -40,6 +40,7 @@ jobs:
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
+      CANDIDATE_NAME: ${{ matrix.name }}
       GOTELEMETRY: off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +103,7 @@ jobs:
           evidence="$RUNNER_TEMP/ims-candidate"
           mkdir -p "$evidence"
           scenarios="$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims"
-          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+          if [[ "$CANDIDATE_NAME" == 'sippy' ]]; then
             "$RUNNER_TEMP/sippy-b2bua" -f -l 127.0.0.1 -p 5070 -n 127.0.0.1:5071 -L "$RUNNER_TEMP/sippy.log" &
           else
             "$RUNNER_TEMP/sipgo-smoke" &
@@ -199,7 +200,7 @@ jobs:
           ROBOTELOS_TEST_TELEPHONY_EVIDENCE: ${{ runner.temp }}/ims-candidate/telephony-evidence.json
           ROBOTELOS_TEST_TELEPHONY_GRADE: ${{ runner.temp }}/ims-candidate/telephony-grade.json
         run: |
-          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+          if [[ "$CANDIDATE_NAME" == 'sippy' ]]; then
             "$RUNNER_TEMP/sippy-b2bua" -f -l 127.0.0.1 -p 5070 -n "$ROBOTELOS_SPIKE_SIP_UPSTREAM" -L "$RUNNER_TEMP/sippy-asterisk.log" &
           else
             "$RUNNER_TEMP/sipgo-smoke" &
@@ -264,7 +265,7 @@ jobs:
           evidence="$RUNNER_TEMP/ims-candidate"
           allowed="$(awk -F '\047' '/^[$]allowed = / {print $2}' "$GITHUB_WORKSPACE/robotelos/scripts/dependency-licenses.ps1")"
           test -n "$allowed"
-          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+          if [[ "$CANDIDATE_NAME" == 'sippy' ]]; then
             cd "$SIPPY_AUDIT_DIR"
           fi
           printf '%s\n' "$allowed" > "$evidence/allowlist.txt"
@@ -278,7 +279,7 @@ jobs:
           CGO_ENABLED: ${{ matrix.name == 'sippy' && '1' || '0' }}
         run: |
           evidence="$RUNNER_TEMP/ims-candidate"
-          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+          if [[ "$CANDIDATE_NAME" == 'sippy' ]]; then
             cd "$SIPPY_AUDIT_DIR"
           fi
           set -o pipefail
@@ -313,7 +314,7 @@ jobs:
           exit "$result"
       - name: Upload candidate audit evidence
         if: always() && steps.smoke.outcome != 'skipped'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ims-signaling-audit-${{ matrix.name }}
           path: ${{ runner.temp }}/ims-candidate

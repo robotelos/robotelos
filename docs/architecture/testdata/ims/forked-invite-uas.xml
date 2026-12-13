@@ -35,7 +35,7 @@
       <ereg regexp=";tag=fork-primary" search_in="hdr" header="To:" check_it="true" assign_to="primary_ack" />
     </action>
   </recv>
-  <send retrans="500">
+  <send>
     <![CDATA[
       SIP/2.0 200 OK
       Via: [$invite_via]
@@ -56,11 +56,15 @@
       a=rtpmap:0 PCMU/8000
     ]]>
   </send>
-  <recv request="ACK" timeout="4000">
+  <label id="1" />
+  <recv request="ACK" timeout="4000" next="2" test="secondary_ack">
     <action>
-      <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" check_it="true" assign_to="secondary_ack" />
+      <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" assign_to="secondary_ack" />
     </action>
   </recv>
+  <nop next="1" />
+  <label id="2" />
+  <recv request="ACK" optional="true" />
   <recv request="BYE" timeout="4000">
     <action>
       <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" check_it="true" assign_to="secondary_bye" />
@@ -95,5 +99,5 @@
 
     ]]>
   </send>
-  <Reference variables="primary_ack,secondary_ack,secondary_bye,primary_bye" />
+  <Reference variables="primary_ack,secondary_bye,primary_bye" />
 </scenario>

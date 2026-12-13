@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"sync"
 	"time"
 
 	"github.com/emiago/sipgo"
@@ -48,6 +49,20 @@ func main() {
 	contact := sip.ContactHeader{Address: local}
 	incoming := sipgo.NewDialogServerCache(client, contact)
 	outgoing := sipgo.NewDialogClientCache(client, contact)
+	var forkResponses sync.Map
+	ua.TransportLayer().OnMessage(func(message sip.Message) {
+		response, ok := message.(*sip.Response)
+		if !ok || !response.IsSuccess() || response.CallID() == nil || response.CSeq() == nil || response.CSeq().MethodName != sip.INVITE {
+			return
+		}
+		if value, ok := forkResponses.Load(response.CallID().Value()); ok {
+			select {
+			case value.(chan *sip.Response) <- response.Clone():
+			default:
+				log.Print("fork response buffer exhausted")
+			}
+		}
+	})
 
 	server.OnAck(func(req *sip.Request, tx sip.ServerTransaction) {
 		if err := incoming.ReadAck(req, tx); err != nil {
@@ -111,6 +126,13 @@ func main() {
 			}
 			return
 		}
+		responses := make(chan *sip.Response, 8)
+		callID := out.InviteRequest.CallID().Value()
+		forkResponses.Store(callID, responses)
+		defer forkResponses.Delete(callID)
+		forks, stopForks := context.WithCancel(ctx)
+		defer stopForks()
+		go releaseLosingBranches(forks, client, out.InviteRequest, out.InviteResponse, responses)
 		if err := out.Ack(setup); err != nil {
 			log.Printf("send outbound ACK: %v", err)
 			_ = in.Respond(502, "Outbound ACK Failed", nil)
@@ -157,4 +179,62 @@ func releaseLateAnswer(ctx context.Context, out *sipgo.DialogClientSession) erro
 		return err
 	}
 	return out.Bye(cleanup)
+}
+
+// The experiment handles a second accepted dialog after the first answer.
+// It covers direct loopback UDP Contacts. Routed and early forks need separate evidence.
+func releaseLosingBranches(ctx context.Context, client *sipgo.Client, invite *sip.Request, winner *sip.Response, responses <-chan *sip.Response) {
+	winnerTag, _ := winner.To().Params.Get("tag")
+	inviteBranch, _ := invite.Via().Params.Get("branch")
+	released := make(map[string]bool)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case answer := <-responses:
+			if answer.To() == nil || answer.Via() == nil || answer.Contact() == nil || answer.CSeq().SeqNo != invite.CSeq().SeqNo {
+				continue
+			}
+			tag, _ := answer.To().Params.Get("tag")
+			branch, _ := answer.Via().Params.Get("branch")
+			remote := answer.Contact().Address
+			ip, err := netip.ParseAddr(remote.Host)
+			if tag == "" || tag == winnerTag || inviteBranch == "" || branch != inviteBranch ||
+				err != nil || !ip.IsLoopback() || remote.Port == 0 || len(answer.GetHeaders("Record-Route")) != 0 {
+				continue
+			}
+			ack := branchRequest(sip.ACK, invite, answer, invite.CSeq().SeqNo)
+			if err := client.WriteRequest(ack, sipgo.ClientRequestAddVia); err != nil {
+				log.Printf("ACK losing branch: %v", err)
+				continue
+			}
+			if !released[tag] {
+				bye := branchRequest(sip.BYE, invite, answer, invite.CSeq().SeqNo+1)
+				request, cancel := context.WithTimeout(ctx, 3*time.Second)
+				response, err := client.Do(request, bye, sipgo.ClientRequestAddVia)
+				cancel()
+				if err != nil {
+					log.Printf("BYE losing branch: %v", err)
+				} else if !response.IsSuccess() {
+					log.Printf("BYE losing branch: SIP %d", response.StatusCode)
+				} else {
+					released[tag] = true
+				}
+			}
+		}
+	}
+}
+
+func branchRequest(method sip.RequestMethod, invite *sip.Request, answer *sip.Response, cseq uint32) *sip.Request {
+	req := sip.NewRequest(method, answer.Contact().Address)
+	req.SetTransport("UDP")
+	req.AppendHeader(
+		sip.HeaderClone(invite.From()),
+		sip.HeaderClone(answer.To()),
+		sip.HeaderClone(invite.CallID()),
+		&sip.CSeqHeader{SeqNo: cseq, MethodName: method},
+		sip.NewHeader("Max-Forwards", "70"),
+	)
+	req.SetBody(nil)
+	return req
 }
