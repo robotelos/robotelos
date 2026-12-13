@@ -195,6 +195,8 @@ func (a *Activation) Lifetime() context.Context { return a.ctx }
 
 // Stop closes the media lifetime. The reservation remains until ConfirmRemoved.
 func (a *Activation) Stop() {
+	a.session.mu.Lock()
+	defer a.session.mu.Unlock()
 	a.cancel()
 }
 

@@ -149,7 +149,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	closed := make(closedConversation)
 	id, err := g.StartNative(mediaCtx, gateway.PreparedSession{
-		Conversation: conversation, Closer: closed, Transport: transport, Language: "en",
+		Conversation: conversation, Closer: closed, Transport: activation.GuardAudio(transport), Language: "en",
 	})
 	if err != nil {
 		t.Fatal(err)
