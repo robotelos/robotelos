@@ -32,6 +32,10 @@ Use an external mixing bridge or conference focus with established human media p
 - [Voice bridge](../../voice/bridge/bridge.go) carries already-authorized connections and ends the subscription on disconnect. Keep native call teardown at that boundary. The [Engine dispatch path](../../runtime/dataplane/engine/engine.go) records intent and fences the operation before invoking the provider. Insert a call-derived authority check at the final relevant dispatch boundary if the chosen authority model requires one. Exercise the ReAct dispatch path if the selected personal-agent release uses it.
 - Reuse the deterministic reservation fixture in [scenario fakes](../../runtime/internal/scenarios/fakes.go) and [booking lineage tests](../../runtime/dataplane/engine/lineage_integration_test.go). For the first durable acceptance case the authenticated owner confirms the exact reservation and explicitly grants continuation beyond the call. A second fixture grants only call-scoped authority and ends the call before dispatch to prove denial. Use the same operation identity for any uncertain result and verify resume via an authenticated client.
 
+## Go signaling alternatives
+
+[The pinned signaling reuse study](../architecture/ims-signaling-reuse-study.md) compares sipgo, Sippy, Diago/Diagox, LiveKit, VectorCore and external references. The first ISC/focus spike should use sipgo as the low-level baseline. If the network requires Robotelos to own both human dialogs, compare Sippy as the candidate that can reuse a UA and transaction state machine per leg. Preserve one SIP stack as the only protocol-state owner for each dialog. Operator profile, fork/cancel and partial replacement evidence decides the deployed choice. The common-scenario proof and library acceptance remain open.
+
 ## IMS qualification
 
 Record the following in a versioned operator profile, with one result per direction.
