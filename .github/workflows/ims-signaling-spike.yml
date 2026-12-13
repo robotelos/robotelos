@@ -10,7 +10,6 @@ on:
       - 'docs/architecture/ims-signaling-reuse-study.md'
       - 'scripts/dependency-licenses.ps1'
       - 'docs/architecture/testdata/ims/**'
-  workflow_dispatch:
 
 permissions:
   contents: read
