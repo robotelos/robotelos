@@ -6,14 +6,17 @@
 package asterisk
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -139,7 +142,8 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := gateway.New(gateway.Config{STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
+	var logOutput bytes.Buffer
+	g := gateway.New(gateway.Config{Log: slog.New(slog.NewTextHandler(&logOutput, nil)), STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
 	// Attach the assistant after both humans received the announcement.
 	if err := lab.client.Attach(activation.Lifetime(), lab.bridge, assistant); err != nil {
@@ -171,6 +175,9 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	case <-closed:
 	default:
 		t.Fatal("gateway left the conversation connection open")
+	}
+	if logs := logOutput.String(); !strings.Contains(logs, "voice: heard") || strings.Contains(logs, "hello conference") {
+		t.Fatal("native log omitted recognition metadata or included transcript payload")
 	}
 	observe(evidence, func() {
 		if err := activation.Remove(lab.ctx, lostRemoveReply{lab.client}); err != nil {

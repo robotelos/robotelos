@@ -244,7 +244,7 @@ func (g *Gateway) startSession(ctx context.Context, id, room string, session Pre
 	sess := &voice.Session{
 		Conversation: session.Conversation, STT: g.cfg.STT, TTS: g.cfg.TTS, Transport: session.Transport,
 		STTOptions: stt, TTSOptions: tts, Quiet: g.cfg.Quiet, Grace: g.cfg.Grace, JoinTimeout: g.cfg.JoinTimeout, Log: g.cfg.Log.With("session", id), Timeline: timeline,
-		BargeIn: g.cfg.BargeIn,
+		BargeIn: g.cfg.BargeIn, SuppressTranscriptLogs: room == "",
 	}
 	g.mu.Lock()
 	g.sessions[id] = r
