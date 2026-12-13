@@ -6520,6 +6520,14 @@
         "revoked": {
           "type": "boolean",
           "description": "revoked stops the environment serving the agent. It is a lasting desired state, like paused,\nnot an action: it stays set until an apply says false or applies a new version. The version\nis still required and must be the stable version the rollout stores; a revoked rollout keeps\nit. A revoke takes no strategy and no paused, and it ends a candidate that is running."
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1RolloutConnection"
+          },
+          "description": "connections name the binding version of MCP servers of the release (issue 448; dev and staging only, a gated\nenvironment refuses a change). A server not named keeps what its generation pins. Naming another version for the\nrelease that serves writes one new generation of that release, with no strategy; while a candidate runs, or with\na strategy, it is refused. A release that starts to serve is pinned with what is named. A read-back holds what the\ngeneration pins for version. A revoke takes none."
         }
       }
     },
@@ -8825,6 +8833,25 @@
     },
     "v1RevokeAccountInvitationResponse": {
       "type": "object"
+    },
+    "v1RolloutConnection": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string",
+          "description": "server is the MCP server's name."
+        },
+        "bindingVersion": {
+          "type": "integer",
+          "format": "int32",
+          "description": "binding_version is the number of a version of the binding that applies to the environment."
+        },
+        "scope": {
+          "type": "string",
+          "description": "scope is \"environment\" (the binding of this environment) or \"default\" (the server's default binding); it must be\nthe binding that applies to the environment."
+        }
+      },
+      "description": "RolloutConnection names one binding version of one MCP server of the release."
     },
     "v1RolloutStrategy": {
       "type": "object",

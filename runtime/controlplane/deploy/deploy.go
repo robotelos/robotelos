@@ -346,6 +346,10 @@ type activation struct {
 	step      int
 	// restore, set by a rollback, is where the connections of the release it returns to are copied from.
 	restore *connectionSource
+	// named are the binding versions a rollout names, by server id: pinned for a release that starts to serve, and for a
+	// rebind together with the stable pins of the servers it does not name. changes are what a rebind changes, for the audit.
+	named   map[string]bindingPin
+	changes []map[string]any
 }
 
 // activate writes the desired state for one agent in one environment: the active row with its
@@ -387,8 +391,9 @@ func activate(ctx context.Context, tx pgx.Tx, actor core.Actor, in activation) (
 			in.strategy.Type, stepsJSON(in.strategy.Steps), in.strategy.Match, in.strategy.AutoPromote, in.step, in.paused, actor.UserID).Scan(&generation)
 	case exists:
 		err = tx.QueryRow(ctx, `UPDATE agent_rollouts SET agent_version_id = $3, release_id = $4, state = $5, updated_by = NULLIF($6, '')::uuid,
-				candidate_version_id = NULL, candidate_release_id = NULL, strategy = 'immediate', steps = '[]'::jsonb, match = '', auto_promote = false, current_step = 0, paused = false
-			WHERE agent_id = $1 AND environment_id = $2 RETURNING generation`, in.agentID, in.env.id, in.version.versionID, in.version.releaseID, state, actor.UserID).Scan(&generation)
+				candidate_version_id = NULL, candidate_release_id = NULL, strategy = 'immediate', steps = '[]'::jsonb, match = '', auto_promote = false, current_step = 0, paused = false,
+				connections_revision = connections_revision + $7
+			WHERE agent_id = $1 AND environment_id = $2 RETURNING generation`, in.agentID, in.env.id, in.version.versionID, in.version.releaseID, state, actor.UserID, rebindStep(in.kind)).Scan(&generation)
 	default:
 		err = tx.QueryRow(ctx, `INSERT INTO agent_rollouts (account_id, agent_id, agent_version_id, release_id, environment_id, environment_name, state, created_by, updated_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::uuid, NULLIF($8, '')::uuid) RETURNING generation`,
@@ -433,6 +438,9 @@ func activate(ctx context.Context, tx pgx.Tx, actor core.Actor, in activation) (
 	details := map[string]any{"environment": in.env.name, "generation": generation, "digest": in.version.digest}
 	if in.candidate {
 		details["strategy"], details["steps"], details["paused"] = in.strategy.Type, len(in.strategy.Steps), in.paused
+	}
+	if in.kind == "rebind" {
+		details["connections"] = in.changes
 	}
 	if err := core.Audit(ctx, tx, actor, "deployment."+in.kind, "agent", in.agentID, details); err != nil {
 		return Deployment{}, err
@@ -660,4 +668,13 @@ func (s *Service) SetPromotionPolicy(ctx context.Context, actor core.Actor, envi
 			"requireEvaluation": p.RequireEvaluation, "requireApproval": p.RequireApproval, "approverRoles": p.ApproverRoles, "minApprovals": p.MinApprovals, "progressDeadlineSeconds": int(p.ProgressDeadline / time.Second),
 		})
 	})
+}
+
+// rebindStep is how far a change moves the binding revision of a rollout: one for a rebind, which changes nothing else
+// the generation guard counts, and nothing for any other change.
+func rebindStep(kind string) int64 {
+	if kind == "rebind" {
+		return 1
+	}
+	return 0
 }

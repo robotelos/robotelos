@@ -6,7 +6,9 @@
 package deploy_test
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
+	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 )
 
@@ -567,4 +570,292 @@ func TestADeploymentRefusesAServerWithoutABindingInItsEnvironment(t *testing.T) 
 	if !errors.Is(err, core.ErrFailedPrecondition) {
 		t.Fatalf("Deploy without a binding = %v, want a failed precondition", err)
 	}
+}
+
+// serverName is the name the rollout file uses for the agent's MCP server.
+func (s served) serverName(t *testing.T, f fixture) string {
+	t.Helper()
+	return platformtest.Value[string](f.env, `SELECT name FROM mcp_servers WHERE id = $1`, s.serverID)
+}
+
+// named is the connection of the agent's server that names binding version n of its default binding.
+func (s served) named(t *testing.T, f fixture, n int) []deploy.RolloutConnection {
+	t.Helper()
+	return []deploy.RolloutConnection{{Server: s.serverName(t, f), BindingVersion: n, Scope: deploy.ScopeDefault}}
+}
+
+// applyConnections applies version with strategy and the named connections.
+func (f fixture) applyConnections(s served, env string, version int, strategy deploy.Strategy, conns []deploy.RolloutConnection, expected *int64) (deploy.Rollout, error) {
+	return f.deploy.ApplyRollout(f.env.Ctx(), f.developer, deploy.ApplyRolloutInput{
+		AgentID: s.agent.ID, Environment: env, Spec: deploy.RolloutSpec{Version: ver(version), Strategy: strategy, Connections: conns}, ExpectedGeneration: expected,
+	})
+}
+
+// revisions counts the generations written for the agent in env.
+func (s served) revisions(t *testing.T, f fixture, env string) int64 {
+	t.Helper()
+	return platformtest.Value[int64](f.env, `SELECT count(*) FROM agent_rollout_revisions WHERE agent_id = $1 AND environment_name = $2`, s.agent.ID, env)
+}
+
+// expectUnchanged checks that a refused apply wrote nothing: the generation and the number of revisions are as before.
+func (s served) expectUnchanged(t *testing.T, f fixture, env string, generation, revisions int64) {
+	t.Helper()
+	if g, n := s.currentGeneration(t, f, env), s.revisions(t, f, env); g != generation || n != revisions {
+		t.Fatalf("a refused apply wrote: generation %d, %d revisions; want %d and %d", g, n, generation, revisions)
+	}
+}
+
+// Applying the connections a generation already pins writes nothing, also when the binding has a newer version: the
+// rollout names the version it wants, and that is what runs. Leaving them out keeps them too.
+func TestApplyingTheSameConnectionsAgainWritesNothing(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "same")
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	// Nothing serves yet: the first apply pins the version it names, here the older one.
+	first, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(0))
+	if err != nil || first.Generation != 1 {
+		t.Fatalf("first apply = %+v, %v", first, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+	if got := first.Spec.Connections; len(got) != 1 || got[0] != s.named(t, f, 1)[0] {
+		t.Fatalf("the rollout reads back connections %+v, want %+v", got, s.named(t, f, 1))
+	}
+	for _, conns := range [][]deploy.RolloutConnection{s.named(t, f, 1), nil} {
+		again, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, conns, gen(1))
+		if err != nil || again.Generation != 1 {
+			t.Fatalf("applying %+v again = %+v, %v; want generation 1", conns, again, err)
+		}
+	}
+	s.expectUnchanged(t, f, "dev", 1, 1)
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+}
+
+// A binding version named for the release that serves makes one new generation of the same release: the digest stays,
+// the generation pins the named version, and the fleet's snapshot carries its address.
+func TestANamedBindingVersionMakesOneGenerationOfTheSameRelease(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "rebind")
+	fl := f.env.NewFleet("nonprod", f.acct)
+	co, err := fleetsync.New(f.env.Control, f.env.Fleet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.apply(t, s.agent, "dev", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+
+	r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1))
+	if err != nil {
+		t.Fatalf("rebind = %v", err)
+	}
+	if r.Generation != 2 || r.Status.Digest != before.Status.Digest || r.Status.CurrentVersion != 1 || r.Status.CandidateVersion != 0 {
+		t.Fatalf("after the rebind: %+v, want generation 2 of the same release %s", r, before.Status.Digest)
+	}
+	if got := r.Spec.Connections; len(got) != 1 || got[0].BindingVersion != 2 {
+		t.Fatalf("the rollout reads back %+v, want binding version 2", got)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+	if k := platformtest.Value[string](f.env, `SELECT kind FROM agent_rollout_revisions WHERE agent_id = $1 AND generation = 2`, s.agent.ID); k != "rebind" {
+		t.Fatalf("the revision is a %q, want a rebind", k)
+	}
+	if again, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(2)); err != nil || again.Generation != 2 {
+		t.Fatalf("the same rebind again = %+v, %v; want generation 2", again, err)
+	}
+	if n := s.revisions(t, f, "dev"); n != 2 {
+		t.Fatalf("%d revisions, want 2", n)
+	}
+
+	snap, err := co.Snapshot(f.env.Ctx(), fl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, it := range snap.Items {
+		if it.AgentID != s.agent.ID || it.Environment != "dev" {
+			continue
+		}
+		found = true
+		if it.Generation != 2 || it.Digest != before.Status.Digest || len(it.Connections) != 1 || it.Connections[0].URL != "https://b.example.test/mcp" {
+			t.Fatalf("the snapshot item = generation %d, digest %s, connections %+v; want generation 2 of %s at the new address", it.Generation, it.Digest, it.Connections, before.Status.Digest)
+		}
+	}
+	if !found {
+		t.Fatal("the snapshot has no item for the agent in dev")
+	}
+}
+
+// A generation keeps the binding version it pinned when the binding moves on, until an apply names another. An older
+// version may be named: that is how a binding is rolled back. A release that starts to serve pins what is named.
+func TestAGenerationKeepsItsBindingUntilAnApplyNamesAnother(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "keep")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+		t.Fatal(err)
+	}
+	s.moveTo(t, f, "https://c.example.test/mcp")
+	if r := f.apply(t, s.agent, "dev", ver(1), gen(2)); r.Generation != 2 {
+		t.Fatalf("an apply that names nothing wrote generation %d", r.Generation)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+
+	if r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 3), gen(2)); err != nil || r.Generation != 3 {
+		t.Fatalf("naming version 3 = %+v, %v", r, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://c.example.test/mcp")
+	if r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(3)); err != nil || r.Generation != 4 {
+		t.Fatalf("naming the older version 1 = %+v, %v", r, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+
+	f.republish(t, s.agent.ID, 0.3)
+	if r, err := f.applyConnections(s, "dev", 2, deploy.Strategy{}, s.named(t, f, 2), gen(4)); err != nil || r.Generation != 5 || r.Status.CurrentVersion != 2 {
+		t.Fatalf("a new release naming version 2 = %+v, %v", r, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+}
+
+// A connection that does not name an existing binding version of a server the release uses, in the scope that applies,
+// is refused, and nothing is written.
+func TestANamedBindingVersionThatDoesNotExistIsRefused(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "missing")
+	name := s.serverName(t, f)
+	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 9), gen(0)); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("a first apply naming a missing version = %v, want a failed precondition", err)
+	}
+	if n := s.revisions(t, f, "dev"); n != 0 {
+		t.Fatalf("a refused first apply wrote %d revisions", n)
+	}
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	for _, c := range []struct {
+		name  string
+		conns []deploy.RolloutConnection
+		want  error
+	}{
+		{"a missing version", s.named(t, f, 9), core.ErrFailedPrecondition},
+		{"an unknown server", []deploy.RolloutConnection{{Server: "nope", BindingVersion: 1, Scope: deploy.ScopeDefault}}, core.ErrFailedPrecondition},
+		{"a server named twice", append(s.named(t, f, 1), s.named(t, f, 1)...), core.ErrFailedPrecondition},
+		{"the other scope", []deploy.RolloutConnection{{Server: name, BindingVersion: 1, Scope: deploy.ScopeEnvironment}}, core.ErrFailedPrecondition},
+		{"no scope", []deploy.RolloutConnection{{Server: name, BindingVersion: 1}}, core.ErrInvalid},
+		{"no version", []deploy.RolloutConnection{{Server: name, Scope: deploy.ScopeDefault}}, core.ErrInvalid},
+		{"no server", []deploy.RolloutConnection{{BindingVersion: 1, Scope: deploy.ScopeDefault}}, core.ErrInvalid},
+	} {
+		if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, c.conns, gen(1)); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
+		}
+	}
+	_, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: s.agent.ID, Environment: "dev",
+		Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true, Connections: s.named(t, f, 1)}, ExpectedGeneration: gen(1)})
+	if !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a revoke with connections = %v, want invalid", err)
+	}
+	s.expectUnchanged(t, f, "dev", 1, 1)
+}
+
+// A binding-only change runs at once or not at all: with a canary or a blue/green it is refused. A new candidate may
+// only name what it would be pinned with now.
+func TestABindingOnlyChangeWithACanaryIsRefused(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "canary")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	for _, st := range []deploy.Strategy{canary(10, 50), {Type: deploy.StrategyBlueGreen, Match: "robotelos.io/channel=preview"}} {
+		if _, err := f.applyConnections(s, "dev", 1, st, s.named(t, f, 2), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
+			t.Fatalf("a binding-only change with %s = %v, want a failed precondition", st.Type, err)
+		}
+	}
+	s.expectUnchanged(t, f, "dev", 1, 1)
+
+	f.republish(t, s.agent.ID, 0.3)
+	if _, err := f.applyConnections(s, "dev", 2, canary(10, 50), s.named(t, f, 1), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("a new candidate naming another version than the current one = %v, want a failed precondition", err)
+	}
+	s.expectUnchanged(t, f, "dev", 1, 1)
+	if r, err := f.applyConnections(s, "dev", 2, canary(10, 50), s.named(t, f, 2), gen(1)); err != nil || r.Generation != 2 || r.Status.CandidateVersion != 2 {
+		t.Fatalf("a new candidate naming the current version = %+v, %v", r, err)
+	}
+	s.expectPinned(t, f, "dev", "candidate", "https://b.example.test/mcp")
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+}
+
+// While a candidate runs, a binding change is refused for either release; the stable release named with the
+// connections it has ends the candidate, as it does without them.
+func TestABindingOnlyChangeNextToACandidateIsRefused(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "candidate")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	f.republish(t, s.agent.ID, 0.3)
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	f.applyStrategy(t, s.agent, "dev", 2, canary(10, 50), false, gen(1))
+	s.moveTo(t, f, "https://c.example.test/mcp")
+	for _, c := range []struct {
+		name     string
+		version  int
+		strategy deploy.Strategy
+	}{{"the stable release", 1, deploy.Strategy{}}, {"the candidate made stable", 2, deploy.Strategy{}}, {"the same canary", 2, canary(10, 50)}} {
+		if _, err := f.applyConnections(s, "dev", c.version, c.strategy, s.named(t, f, 3), gen(2)); !errors.Is(err, core.ErrFailedPrecondition) {
+			t.Errorf("%s with another binding = %v, want a failed precondition", c.name, err)
+		}
+	}
+	s.expectUnchanged(t, f, "dev", 2, 2)
+
+	r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(2))
+	if err != nil || r.Generation != 3 || r.Status.CandidateVersion != 0 {
+		t.Fatalf("the stable release with its own connections = %+v, %v; want an abort", r, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
+}
+
+// The audit entry of a rebind names the server, the scope and the binding version before and after, and no address
+// or reference of a credential.
+func TestARebindIsAuditedWithoutASecret(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "audit")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+		t.Fatal(err)
+	}
+	detail := platformtest.Value[string](f.env, `SELECT detail::text FROM audit_events WHERE account_id = $1 AND action = 'deployment.rebind' AND resource_id = $2`, f.acct.ID, s.agent.ID)
+	var got struct {
+		Connections []struct {
+			Server, Scope               string
+			VersionBefore, VersionAfter int
+		} `json:"connections"`
+	}
+	if err := json.Unmarshal([]byte(detail), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Connections) != 1 || got.Connections[0].Server != s.serverName(t, f) || got.Connections[0].Scope != "default" ||
+		got.Connections[0].VersionBefore != 1 || got.Connections[0].VersionAfter != 2 {
+		t.Fatalf("the audit detail = %s", detail)
+	}
+	for _, leak := range []string{"secret://", "example.test"} {
+		if strings.Contains(detail, leak) {
+			t.Fatalf("the audit detail carries %q: %s", leak, detail)
+		}
+	}
+}
+
+// A rollback to a release whose last known-good revision was a rebind restores the connections of that rebind.
+func TestRollbackAfterARebindRestoresItsConnections(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "rollback")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+		t.Fatal(err)
+	}
+	s.completed(t, f, "dev", 2)
+	f.republish(t, s.agent.ID, 0.3)
+	s.moveTo(t, f, "https://c.example.test/mcp")
+	f.apply(t, s.agent, "dev", ver(2), gen(2))
+	s.moveTo(t, f, "https://d.example.test/mcp")
+
+	rb, err := f.deploy.Rollback(f.env.Ctx(), f.developer, deploy.RollbackInput{AgentID: s.agent.ID, Environment: "dev", ExpectedGeneration: 3})
+	if err != nil || rb.VersionNumber != 1 || rb.Generation != 4 {
+		t.Fatalf("Rollback = %+v, %v", rb, err)
+	}
+	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
 }

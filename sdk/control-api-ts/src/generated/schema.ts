@@ -2144,6 +2144,14 @@ export interface components {
              *     it. A revoke takes no strategy and no paused, and it ends a candidate that is running.
              */
             revoked?: boolean;
+            /**
+             * @description connections name the binding version of MCP servers of the release (issue 448; dev and staging only, a gated
+             *     environment refuses a change). A server not named keeps what its generation pins. Naming another version for the
+             *     release that serves writes one new generation of that release, with no strategy; while a candidate runs, or with
+             *     a strategy, it is refused. A release that starts to serve is pinned with what is named. A read-back holds what the
+             *     generation pins for version. A revoke takes none.
+             */
+            connections?: components["schemas"]["v1RolloutConnection"][];
         };
         v1AgentRolloutStatus: {
             /** @description state is ACTIVE or REVOKED. */
@@ -3240,6 +3248,21 @@ export interface components {
             outputStrict?: boolean;
         };
         v1RevokeAccountInvitationResponse: Record<string, never>;
+        /** @description RolloutConnection names one binding version of one MCP server of the release. */
+        v1RolloutConnection: {
+            /** @description server is the MCP server's name. */
+            server?: string;
+            /**
+             * Format: int32
+             * @description binding_version is the number of a version of the binding that applies to the environment.
+             */
+            bindingVersion?: number;
+            /**
+             * @description scope is "environment" (the binding of this environment) or "default" (the server's default binding); it must be
+             *     the binding that applies to the environment.
+             */
+            scope?: string;
+        };
         /** @description RolloutStrategy is immediate (the default), canary or blueGreen. */
         v1RolloutStrategy: {
             /** @description type is "immediate", "canary" or "blueGreen"; empty means immediate. */
