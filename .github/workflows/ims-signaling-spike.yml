@@ -302,15 +302,20 @@ jobs:
           go list -m all
           go generate server_integration_test.go
           go test -v -count=1 -timeout=90s ./sip ./
-      - name: Check the recorded dialog race outcomes
+      - name: Report comparator gaps and require the patched sipgo fixture to pass
         if: always() && steps.smoke.outcome == 'success'
         run: |
           result=0
           for name in bye-before-ack cancel-before-answer cancel-late-answer forked-success; do
-            printf '%s: ' "$name"
-            grep -x 'passed' "$RUNNER_TEMP/ims-candidate/$name.txt" || result=1
+            outcome="$(cat "$RUNNER_TEMP/ims-candidate/$name.txt")"
+            printf '%s: %s\n' "$name" "$outcome" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "$outcome" != 'passed' ]]; then
+              result=1
+            fi
           done
-          exit "$result"
+          if [[ "$CANDIDATE_NAME" == 'sipgo-ws-update' ]]; then
+            exit "$result"
+          fi
       - name: Upload candidate audit evidence
         if: always() && steps.smoke.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -64,7 +64,8 @@
   </recv>
   <nop next="1" />
   <label id="2" />
-  <recv request="ACK" optional="true" />
+  <!-- A replay of the primary ACK may still arrive after the second branch is handled. -->
+  <recv request="ACK" optional="global" />
   <recv request="BYE" timeout="4000">
     <action>
       <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" check_it="true" assign_to="secondary_bye" />
@@ -82,6 +83,7 @@
 
     ]]>
   </send>
+  <recv request="ACK" optional="global" />
   <recv request="BYE" timeout="5000">
     <action>
       <ereg regexp=";tag=fork-primary" search_in="hdr" header="To:" check_it="true" assign_to="primary_bye" />
