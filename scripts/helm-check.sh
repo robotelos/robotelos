@@ -1043,4 +1043,43 @@ grep -A1 -E "^ +readinessProbe:" <<<"${c}" | grep -q "httpGet: {path: /readyz, p
 grep -A1 -E "^ +livenessProbe:" <<<"${c}" | grep -q "httpGet: {path: /healthz, port: web}" || fail "robotelos-control: the liveness probe is not /healthz"
 pass "the control plane probes readiness on /readyz and liveness on /healthz"
 
+# Shutdown bounds of the engine (issue #216): both bounds and the grace period reach the engine in both modes (its own env and
+# envFrom), and the fixed steps (run exit 10 s, health 5 s, profiler 5 s, telemetry 5 s, margin 10 s) plus the two bounds fit
+# the grace period. The engine refuses to start otherwise; this catches a chart default that would.
+engine_budget() { # label, rendered engine Deployment only
+  local r="$2" n v line; declare -A b
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_ENGINE_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      PROGRESS_TIMEOUT|CLOSE_TIMEOUT) ;;
+      *) fail "$1: the engine gets ROBOTELOS_ENGINE_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${b[${n}]+set}" ] || fail "$1: ROBOTELOS_ENGINE_SHUTDOWN_${n} is rendered twice"
+    b[${n}]="$(ms_of "${v}")" || exit 1
+  done < <(grep -E 'name: ROBOTELOS_ENGINE_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  for n in PROGRESS_TIMEOUT CLOSE_TIMEOUT; do
+    [ -n "${b[${n}]+set}" ] || fail "$1: the engine gets no ROBOTELOS_ENGINE_SHUTDOWN_${n}"
+  done
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the engine gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  echo $(( 10000 + 5000 + b[PROGRESS_TIMEOUT] + b[CLOSE_TIMEOUT] + 5000 + 5000 + 10000 )) $(( grace * 1000 ))
+}
+ext_engine="$(helm template robotelos-data "${data}" "${ext_args[@]}" -s templates/dataplane.yaml)"
+for render in "engine:${engdeploy}" "engine envFrom:${ext_engine}"; do
+  label="${render%%:*}"
+  budget="$(engine_budget "${label}" "${render#*:}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 55000 ] && [ "${have}" -eq 60000 ] || fail "robotelos-data ${label}: the default engine shutdown budget is ${need} of ${have} ms, want the approved 55000 of 60000"
+done
+budget="$(engine_budget "engine raised" "$(helm template robotelos-data "${data}" "${eng_args[@]}" --set shutdown.closeTimeout=20s --set terminationGracePeriodSeconds=70 -s templates/engine.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -eq 65000 ] && [ "${have}" -eq 70000 ] || fail "robotelos-data: raised engine bounds render ${need} of ${have} ms, want 65000 of 70000"
+budget="$(engine_budget "engine too long" "$(helm template robotelos-data "${data}" "${eng_args[@]}" --set shutdown.progressTimeout=20s -s templates/engine.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "robotelos-data: a 20 s progress bound in a 60 s grace period is not caught (${need} of ${have} ms)"
+for v in shutdown.progressTimeout shutdown.closeTimeout; do
+  ( set +e; out="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set "${v}=null" -s templates/engine.yaml 2>&1)"; [ $? -ne 0 ] && grep -q "${v} must be set" <<<"${out}" ) || fail "an unset ${v} renders the engine instead of failing"
+  ( set +e; out="$(helm template robotelos-data "${data}" "${ext_args[@]}" --set "${v}=null" -s templates/dataplane.yaml 2>&1)"; [ $? -ne 0 ] && grep -q "${v} must be set" <<<"${out}" ) || fail "an unset ${v} renders the envFrom engine instead of failing"
+done
+pass "the engine gets both shutdown bounds and the grace period in both modes, the default budget of 55 s fits 60 s, and an unset bound fails"
+
 echo "all chart checks passed"
