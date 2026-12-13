@@ -92,13 +92,19 @@ func main() {
 			}
 			return nil
 		}}
-		if err := out.WaitAnswer(setup, options); err != nil {
-			if in.Context().Err() != nil {
-				return
+		waitErr := out.WaitAnswer(setup, options)
+		if in.Context().Err() != nil {
+			if answer := out.InviteResponse; answer != nil && answer.IsSuccess() {
+				if err := releaseLateAnswer(ctx, out); err != nil {
+					log.Printf("release outbound dialog after caller cancellation: %v", err)
+				}
 			}
-			log.Printf("read outbound answer: %v", err)
+			return
+		}
+		if waitErr != nil {
+			log.Printf("read outbound answer: %v", waitErr)
 			var rejected *sipgo.ErrDialogResponse
-			if errors.As(err, &rejected) {
+			if errors.As(waitErr, &rejected) {
 				_ = in.Respond(rejected.Res.StatusCode, rejected.Res.Reason, nil)
 			} else {
 				_ = in.Respond(502, "Outbound INVITE Failed", nil)
@@ -142,4 +148,13 @@ func main() {
 	if err := server.ListenAndServe(ctx, "udp", local.HostPort()); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
+}
+
+func releaseLateAnswer(ctx context.Context, out *sipgo.DialogClientSession) error {
+	cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := out.Ack(cleanup); err != nil {
+		return err
+	}
+	return out.Bye(cleanup)
 }
