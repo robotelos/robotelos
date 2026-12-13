@@ -33,7 +33,7 @@ import (
 func FuzzAgentNameRuleMatchesTheDatabase(f *testing.F) {
 	env := platformtest.New(f)
 	acct := env.NewAccount()
-	for _, seed := range []string{"support", "a", "a-b", "a--b", "-a", "a-", "A", "a b", "", "é", "a\x00b", "0", "9-lives", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+	for _, seed := range []string{"support", "a", "a-b", "a--b", "-a", "a-", "A", "a b", "", "é", "a\x00b", "0", "9-lives", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b", "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, name string) {

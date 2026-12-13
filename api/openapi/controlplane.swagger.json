@@ -5725,7 +5725,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over\nthe team's agents and the personal agents of the account."
+          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name\nshaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id. Unique over\nthe team's agents and the personal agents of the account."
         },
         "description": {
           "type": "string"
@@ -6914,7 +6914,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too."
         },
         "fleetClass": {
           "type": "string"
@@ -6950,7 +6951,7 @@
         },
         "slug": {
           "type": "string",
-          "description": "slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account."
+          "description": "slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account. A slug\nshaped like an id (8-4-4-4-12 hex digits) is refused: a reference of that shape is read as an id."
         },
         "ownerEmail": {
           "type": "string",
@@ -7974,7 +7975,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit."
+          "description": "Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit.\nA name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id."
         },
         "title": {
           "type": "string"
@@ -8263,7 +8264,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id."
         },
         "modelType": {
           "type": "string",
@@ -8706,7 +8708,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen."
+          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name\nshaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id."
         },
         "description": {
           "type": "string"
@@ -9108,7 +9110,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen."
+          "description": "Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name\nshaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id."
         },
         "description": {
           "type": "string"

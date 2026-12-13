@@ -28,6 +28,9 @@ var (
 	ErrDeleteBlockedByOwnedResource  = errors.New("remove or transfer resources you still own before deleting your account")
 	ErrIdentityDeletionNotConfigured = errors.New("identity provider deletion is not configured on this server")
 	ErrInvalidPictureURL             = errors.New("picture_url must be empty or an https URL")
+	// ErrSlugLooksLikeID refuses a display name whose slug would look like an id (issue #230). The slug is not adjusted
+	// silently; the caller picks another name.
+	ErrSlugLooksLikeID = errors.New(core.NameIsNoIDRule)
 )
 
 // IdentityDeleter removes a person in the OIDC provider (for example Keycloak).
@@ -305,6 +308,10 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 	accountID := uuid.NewString()
 	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner"}
 	baseSlug := accountSlugBase(displayName)
+	// A slug shaped like an id would be read as one (issue #230); suffixed slugs below never have that shape.
+	if core.IsUUID(baseSlug) {
+		return Account{}, fmt.Errorf("%w: the display name %q would give the slug %q", ErrSlugLooksLikeID, displayName, baseSlug)
+	}
 	created := false
 	for suffix := range 10000 {
 		account.Slug = baseSlug

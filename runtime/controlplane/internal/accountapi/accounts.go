@@ -205,6 +205,9 @@ func (s *Server) CreateAccount(ctx context.Context, request *controlplanev1.Crea
 		return nil, status.Error(codes.Unauthenticated, "authentication required")
 	}
 	account, err := s.operations.CreateTeamAccount(ctx, principal.UserID, request.GetName())
+	if errors.Is(err, accounts.ErrSlugLooksLikeID) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if err != nil {
 		s.logger.ErrorContext(ctx, "create account", "error", err)
 		return nil, status.Error(codes.Internal, "account could not be created")
