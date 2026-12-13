@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+<scenario name="Two successful SIP branches with independent teardown">
+  <recv request="INVITE">
+    <action>
+      <ereg regexp=".*" search_in="hdr" header="Via:" check_it="true" assign_to="invite_via" />
+      <ereg regexp=".*" search_in="hdr" header="To:" check_it="true" assign_to="invite_to" />
+    </action>
+  </recv>
+  <send retrans="500">
+    <![CDATA[
+      SIP/2.0 200 OK
+      Via: [$invite_via]
+      [last_From:]
+      To: [$invite_to];tag=fork-primary
+      [last_Call-ID:]
+      CSeq: [cseq] INVITE
+      Contact: <sip:primary@[local_ip]:[local_port]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=primary 1 1 IN IP4 127.0.0.1
+      s=Primary fork
+      c=IN IP4 127.0.0.1
+      t=0 0
+      m=audio 16074 RTP/AVP 0
+      a=rtpmap:0 PCMU/8000
+    ]]>
+  </send>
+  <recv request="ACK">
+    <action>
+      <ereg regexp=";tag=fork-primary" search_in="hdr" header="To:" check_it="true" assign_to="primary_ack" />
+    </action>
+  </recv>
+  <send retrans="500">
+    <![CDATA[
+      SIP/2.0 200 OK
+      Via: [$invite_via]
+      [last_From:]
+      To: [$invite_to];tag=fork-secondary
+      [last_Call-ID:]
+      CSeq: [cseq] INVITE
+      Contact: <sip:secondary@[local_ip]:[local_port]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=secondary 2 2 IN IP4 127.0.0.1
+      s=Secondary fork
+      c=IN IP4 127.0.0.1
+      t=0 0
+      m=audio 16076 RTP/AVP 0
+      a=rtpmap:0 PCMU/8000
+    ]]>
+  </send>
+  <recv request="ACK" timeout="4000">
+    <action>
+      <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" check_it="true" assign_to="secondary_ack" />
+    </action>
+  </recv>
+  <recv request="BYE" timeout="4000">
+    <action>
+      <ereg regexp=";tag=fork-secondary" search_in="hdr" header="To:" check_it="true" assign_to="secondary_bye" />
+    </action>
+  </recv>
+  <send>
+    <![CDATA[
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="BYE" timeout="5000">
+    <action>
+      <ereg regexp=";tag=fork-primary" search_in="hdr" header="To:" check_it="true" assign_to="primary_bye" />
+    </action>
+  </recv>
+  <send>
+    <![CDATA[
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <Reference variables="primary_ack,secondary_ack,secondary_bye,primary_bye" />
+</scenario>

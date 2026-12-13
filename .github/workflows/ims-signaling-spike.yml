@@ -186,6 +186,8 @@ jobs:
           run_call accepted-after-cancel -sn uas -sn uac
           record_case cancel-late-answer -sf "$scenarios/cancel-late-answer-uas.xml" -sf "$scenarios/cancel-uac.xml"
           run_call accepted-after-late-answer -sn uas -sn uac
+          record_case forked-success -sf "$scenarios/forked-invite-uas.xml" -sn uac -d 2500
+          run_call accepted-after-fork -sn uas -sn uac
 
       - name: Grade live assistant admission through the candidate and Asterisk
         if: matrix.name != 'sipgo'
@@ -300,11 +302,11 @@ jobs:
           go list -m all
           go generate server_integration_test.go
           go test -v -count=1 -timeout=90s ./sip ./
-      - name: Check the recorded CANCEL and BYE-before-ACK outcomes
+      - name: Check the recorded dialog race outcomes
         if: always() && steps.smoke.outcome == 'success'
         run: |
           result=0
-          for name in bye-before-ack cancel-before-answer cancel-late-answer; do
+          for name in bye-before-ack cancel-before-answer cancel-late-answer forked-success; do
             printf '%s: ' "$name"
             grep -x 'passed' "$RUNNER_TEMP/ims-candidate/$name.txt" || result=1
           done
