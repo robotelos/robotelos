@@ -81,4 +81,13 @@ jobs:
             --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
           export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="$RUNNER_TEMP/telephony-evidence.json"
           go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1
-          go run ./runtime/cmd/robotelos-e2e telephony "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE"
+          go run ./runtime/cmd/robotelos-e2e telephony "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "$RUNNER_TEMP/telephony-grade.json"
+      - name: Save scoped telephony evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: telephony-sip-lab
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/telephony-evidence.json
+            ${{ runner.temp }}/telephony-grade.json
