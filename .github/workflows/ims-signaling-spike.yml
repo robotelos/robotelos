@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   source:
-    name: "${{ matrix.name }} Go-only feasibility"
+    name: "${{ matrix.name }} signaling build and tests"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -49,11 +49,33 @@ jobs:
         run: |
           git rev-parse HEAD
           go list -m all
+          go generate server_integration_test.go
           go test -count=1 -timeout=90s ./sip ./
       - name: Test Sippy UAs and build the signaling example
         if: matrix.name == 'sippy'
+        env:
+          CGO_ENABLED: '1'
         run: |
           git rev-parse HEAD
           go list -m all
           go test -count=1 -timeout=90s ./sippy/...
           go build -o "$RUNNER_TEMP/sippy-b2bua" ./cmd/b2bua_simple
+      - name: Run a two-leg SIPp smoke call through Sippy
+        if: matrix.name == 'sippy'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends 'sip-tester=1:3.7.2-1build3'
+          sipp -sn uas -i 127.0.0.1 -p 5071 -m 1 -timeout 20s -timeout_error &
+          uas=$!
+          "$RUNNER_TEMP/sippy-b2bua" -f -l 127.0.0.1 -p 5070 -n 127.0.0.1:5071 -L "$RUNNER_TEMP/sippy.log" &
+          b2bua=$!
+          trap 'kill "$b2bua" "$uas" 2>/dev/null || true' EXIT
+          for _ in {1..50}; do
+            sockets="$(ss -H -lun)"
+            if grep -q '127.0.0.1:5070' <<<"$sockets" && grep -q '127.0.0.1:5071' <<<"$sockets"; then
+              break
+            fi
+            sleep 0.1
+          done
+          sipp 127.0.0.1:5070 -sn uac -s 1001 -i 127.0.0.1 -p 5072 -m 1 -l 1 -r 1 -timeout 15s -timeout_error
+          wait "$uas"
