@@ -220,7 +220,14 @@ func (b *Bus) flush(ctx context.Context) bool {
 	}
 	clear(batch)
 
-	cctx, cancel := context.WithTimeout(ctx, busIOTimeout)
+	// A context whose deadline is already within one SQL timeout (the drain's)
+	// is used as is: a second timer with the same deadline could fire first,
+	// and the drain loop, still seeing its own context live, would start
+	// another batch after its budget. Any other context gets busIOTimeout.
+	cctx, cancel := ctx, context.CancelFunc(func() {})
+	if d, ok := ctx.Deadline(); !ok || time.Until(d) > busIOTimeout {
+		cctx, cancel = context.WithTimeout(ctx, busIOTimeout)
+	}
 	_, err := b.db.ExecContext(cctx,
 		`SELECT pg_notify(t.c, t.p) FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(c, p, o) ORDER BY t.o`,
 		pgArray(channels), pgArray(payloads))
