@@ -344,6 +344,8 @@ type activation struct {
 	strategy  Strategy
 	paused    bool
 	step      int
+	// restore, set by a rollback, is where the connections of the release it returns to are copied from.
+	restore *connectionSource
 }
 
 // activate writes the desired state for one agent in one environment: the active row with its
@@ -404,20 +406,8 @@ func activate(ctx context.Context, tx pgx.Tx, actor core.Actor, in activation) (
 		return Deployment{}, fmt.Errorf("record the subject the deployment allows: %w", err)
 	}
 	if state == "ACTIVE" {
-		if in.candidate {
-			// The stable release does not change: its connections carry over, the candidate's are pinned now.
-			if exists {
-				if err := carryStableConnections(ctx, tx, actor.AccountID, in.agentID, in.env, cur.Generation, generation); err != nil {
-					return Deployment{}, err
-				}
-			}
-			if err := pinConnections(ctx, tx, actor.AccountID, in.agentID, in.env, generation, "candidate", in.version.versionID); err != nil {
-				return Deployment{}, err
-			}
-		} else {
-			if err := pinConnections(ctx, tx, actor.AccountID, in.agentID, in.env, generation, "stable", in.version.versionID); err != nil {
-				return Deployment{}, err
-			}
+		if err := writeConnections(ctx, tx, actor.AccountID, in, cur, exists, generation); err != nil {
+			return Deployment{}, err
 		}
 	}
 	d := Deployment{
@@ -510,17 +500,24 @@ func (s *Service) Rollback(ctx context.Context, actor core.Actor, in RollbackInp
 			return core.Errorf(core.ErrFailedPrecondition, "nothing is deployed to %s", env.name)
 		}
 		var v versionRow
-		err = tx.QueryRow(ctx, `SELECT v.id::text, r.id::text, r.digest, v.version FROM agent_rollout_revisions d
+		// The connections the release had in that revision are restored: it ran as the candidate there when the
+		// revision started a canary or a blue/green, took one of its steps, or was a promotion that carried one.
+		var restore connectionSource
+		err = tx.QueryRow(ctx, `SELECT v.id::text, r.id::text, r.digest, v.version, d.generation,
+				CASE WHEN d.kind IN ('canary', 'blue-green', 'step')
+					OR (d.kind = 'promotion' AND p.strategy->>'type' IN ('canary', 'blueGreen')) THEN 'candidate' ELSE 'stable' END
+			FROM agent_rollout_revisions d
 			JOIN agent_versions v ON v.id = d.agent_version_id JOIN agent_releases r ON r.id = d.release_id
+			LEFT JOIN promotion_requests p ON p.id = d.promotion_id
 			WHERE d.agent_id = $1 AND d.environment_id = $2 AND d.status = 'completed' AND d.release_id <> $3 AND v.status = 'published'
-			ORDER BY d.generation DESC LIMIT 1`, in.AgentID, env.id, cur.ReleaseID).Scan(&v.versionID, &v.releaseID, &v.digest, &v.number)
+			ORDER BY d.generation DESC LIMIT 1`, in.AgentID, env.id, cur.ReleaseID).Scan(&v.versionID, &v.releaseID, &v.digest, &v.number, &restore.generation, &restore.slot)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return core.Errorf(core.ErrFailedPrecondition, "there is no earlier known-good release of this agent in %s", env.name)
 		}
 		if err != nil {
 			return fmt.Errorf("find known-good release: %w", err)
 		}
-		out, err = activate(ctx, tx, actor, activation{agentID: in.AgentID, env: env, version: v, kind: "rollback", expected: in.ExpectedGeneration})
+		out, err = activate(ctx, tx, actor, activation{agentID: in.AgentID, env: env, version: v, kind: "rollback", expected: in.ExpectedGeneration, restore: &restore})
 		return err
 	})
 	return out, err
