@@ -8,6 +8,7 @@ package asterisk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/gateway"
+	"github.com/robotelos/robotelos/voice/participation"
 	"github.com/robotelos/robotelos/voice/rtp"
 )
 
@@ -54,13 +56,46 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.BeforeBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.BeforeAToB)
 
+	scope := participation.Scope{
+		Call: lab.bridge, Owner: participation.Subject{Tenant: "acct_lab", Principal: "par_alice"},
+		Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"},
+		Agent: "mock", Audience: "shared-lab",
+	}
+	controller, err := participation.New(lab.ctx, scope, time.Minute, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assistant := "gateway-" + lab.suffix
+	request := participation.Request{ID: assistant, Scope: scope}
+	if _, _, err := controller.Reserve(scope.Owner, request); !errors.Is(err, participation.ErrDenied) {
+		t.Fatalf("unconsented activation was admitted: %v", err)
+	}
+	if exists, err := lab.client.Exists(lab.ctx, assistant); err != nil || exists {
+		t.Fatalf("provider resource before admission: exists=%t err=%v", exists, err)
+	}
+	if _, err := controller.Consent(scope.Owner, true); err != nil {
+		t.Fatal(err)
+	}
+	request.ConsentRevision, err = controller.Consent(scope.Other, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activation, fresh, err := controller.Reserve(scope.Owner, request)
+	if err != nil || !fresh {
+		t.Fatalf("reserve assistant: fresh=%t err=%v", fresh, err)
+	}
+	replay, fresh, err := controller.Reserve(scope.Owner, request)
+	if err != nil || fresh || replay != activation {
+		t.Fatalf("duplicate activation: fresh=%t err=%v", fresh, err)
+	}
+	defer activation.Stop()
+
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	destination := netip.AddrPortFrom(lab.host, conn.LocalAddr().(*net.UDPAddr).AddrPort().Port())
-	assistant := "gateway-" + lab.suffix
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -68,10 +103,10 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
-	if err := lab.client.Create(lab.ctx, assistant, destination); err != nil {
+	if err := lab.client.Create(activation.Lifetime(), assistant, destination); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := lab.client.Peer(lab.ctx, assistant)
+	peer, err := lab.client.Peer(activation.Lifetime(), assistant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,22 +124,28 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	g := gateway.New(gateway.Config{STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
-	participation, cancel := context.WithCancel(lab.ctx)
-	defer cancel()
+	// The pre-anchored synthetic lab supplies the readiness and announcement
+	// acknowledgment. Operator announcement delivery is a separate integration.
+	if err := lab.client.Attach(activation.Lifetime(), lab.bridge, assistant); err != nil {
+		t.Fatal(err)
+	}
+	mediaCtx, err := activation.OpenMedia()
+	if err != nil {
+		t.Fatal(err)
+	}
 	closed := make(closedConversation)
-	id, err := g.StartNative(participation, gateway.PreparedSession{
+	id, err := g.StartNative(mediaCtx, gateway.PreparedSession{
 		Conversation: conversation, Closer: closed, Transport: transport, Language: "en",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lab.client.Attach(lab.ctx, lab.bridge, assistant); err != nil {
-		t.Fatal(err)
-	}
 	observe(evidence, func() { a.hears(t, []int{550, 850}, []int{350}) }, telephony.DuringBToA, telephony.AssistantToA)
 	observe(evidence, func() { b.hears(t, []int{350, 850}, []int{550}) }, telephony.DuringAToB, telephony.AssistantToB)
 
-	cancel()
+	if _, err := controller.Consent(scope.Other, false); err != nil {
+		t.Fatal(err)
+	}
 	g.Stop(id)
 	select {
 	case <-closed:
@@ -115,6 +156,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	observe(evidence, func() { waitChannelGone(t, lab.ctx, lab.client, assistant) }, telephony.AssistantRemoved)
+	activation.ConfirmRemoved()
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
 }
