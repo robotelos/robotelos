@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: IMS signaling upstream spike
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ims-signaling-spike.yml'
+      - 'docs/architecture/ims-signaling-reuse-study.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: "${{ matrix.name }} Go-only feasibility"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sipgo
+            repository: emiago/sipgo
+            commit: '2b7047b9adb800cb5c5dd554144df9adde38f91c'
+          - name: sippy
+            repository: sippy/go-b2bua
+            commit: '602578ae8e41cef90d5b4b19558fca4443c8ae21'
+    env:
+      CGO_ENABLED: '0'
+      GOTOOLCHAIN: local
+      GOTELEMETRY: off
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Test sipgo transaction and dialog code
+        if: matrix.name == 'sipgo'
+        env:
+          GOWORK: off
+        run: |
+          git rev-parse HEAD
+          go list -m all
+          go test -count=1 -timeout=90s ./sip ./
+      - name: Test Sippy UAs and build the signaling example
+        if: matrix.name == 'sippy'
+        run: |
+          git rev-parse HEAD
+          go list -m all
+          go test -count=1 -timeout=90s ./sippy/...
+          go build -o "$RUNNER_TEMP/sippy-b2bua" ./cmd/b2bua_simple
