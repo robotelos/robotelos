@@ -11,8 +11,8 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"syscall"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/emiago/sipgo"
@@ -228,13 +228,11 @@ func releaseLosingBranches(ctx context.Context, client *sipgo.Client, invite *si
 func branchRequest(method sip.RequestMethod, invite *sip.Request, answer *sip.Response, cseq uint32) *sip.Request {
 	req := sip.NewRequest(method, answer.Contact().Address)
 	req.SetTransport("UDP")
-	req.AppendHeader(
-		sip.HeaderClone(invite.From()),
-		sip.HeaderClone(answer.To()),
-		sip.HeaderClone(invite.CallID()),
-		&sip.CSeqHeader{SeqNo: cseq, MethodName: method},
-		sip.NewHeader("Max-Forwards", "70"),
-	)
+	req.AppendHeader(sip.HeaderClone(invite.From()))
+	req.AppendHeader(sip.HeaderClone(answer.To()))
+	req.AppendHeader(sip.HeaderClone(invite.CallID()))
+	req.AppendHeader(&sip.CSeqHeader{SeqNo: cseq, MethodName: method})
+	req.AppendHeader(sip.NewHeader("Max-Forwards", "70"))
 	req.SetBody(nil)
 	return req
 }
