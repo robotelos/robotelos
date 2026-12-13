@@ -54,7 +54,10 @@ func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 	if err := personal.Send(w.ctx, askRide); err != nil {
 		t.Fatal(err)
 	}
-	w.eventually("the owner's approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
+	w.eventually("the owner's approval to be visible in the journal", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1 &&
+			w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.obligation'`) > 0
+	})
 	approvalView, err := companion.Open(w.ctx, convID)
 	if err != nil {
 		t.Fatal(err)
