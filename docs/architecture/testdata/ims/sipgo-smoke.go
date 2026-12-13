@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// This loopback-only experiment owns two SIP dialogs for one SIPp fixture.
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/emiago/sipgo"
+	"github.com/emiago/sipgo/sip"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ua, err := sipgo.NewUA()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ua.Close()
+	server, err := sipgo.NewServer(ua)
+	if err != nil {
+		log.Fatal(err)
+	}
+	client, err := sipgo.NewClient(ua)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	local := sip.Uri{User: "smoke", Host: "127.0.0.1", Port: 5070}
+	target := sip.Uri{User: "1001", Host: "127.0.0.1", Port: 5071}
+	contact := sip.ContactHeader{Address: local}
+	incoming := sipgo.NewDialogServerCache(client, contact)
+	outgoing := sipgo.NewDialogClientCache(client, contact)
+
+	server.OnAck(func(req *sip.Request, tx sip.ServerTransaction) {
+		if err := incoming.ReadAck(req, tx); err != nil {
+			log.Printf("read ACK: %v", err)
+		}
+	})
+	server.OnBye(func(req *sip.Request, tx sip.ServerTransaction) {
+		if err := incoming.ReadBye(req, tx); err != nil {
+			log.Printf("read BYE: %v", err)
+			_ = tx.Respond(sip.NewResponseFromRequest(req, 481, "Dialog Does Not Exist", nil))
+		}
+	})
+	server.OnInvite(func(req *sip.Request, tx sip.ServerTransaction) {
+		in, err := incoming.ReadInvite(req, tx)
+		if err != nil {
+			_ = tx.Respond(sip.NewResponseFromRequest(req, 400, "Invalid INVITE", nil))
+			return
+		}
+		defer in.Close()
+		if err := in.Respond(100, "Trying", nil); err != nil {
+			log.Printf("send provisional response: %v", err)
+			return
+		}
+
+		setup, cancel := context.WithTimeout(in.Context(), 8*time.Second)
+		defer cancel()
+		var headers []sip.Header
+		if len(req.Body()) > 0 {
+			headers = append(headers, sip.NewHeader("Content-Type", "application/sdp"))
+		}
+		out, err := outgoing.Invite(setup, target, req.Body(), headers...)
+		if err != nil {
+			log.Printf("create outbound dialog: %v", err)
+			_ = in.Respond(502, "Outbound INVITE Failed", nil)
+			return
+		}
+		defer out.Close()
+		if err := out.WaitAnswer(setup, sipgo.AnswerOptions{}); err != nil {
+			log.Printf("read outbound answer: %v", err)
+			_ = in.Respond(502, "Outbound INVITE Rejected", nil)
+			return
+		}
+		if err := out.Ack(setup); err != nil {
+			log.Printf("send outbound ACK: %v", err)
+			_ = in.Respond(502, "Outbound ACK Failed", nil)
+			return
+		}
+		defer func() {
+			teardown, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if err := out.Bye(teardown); err != nil {
+				log.Printf("send outbound BYE: %v", err)
+			}
+		}()
+		if req.CallID().Value() == out.InviteRequest.CallID().Value() {
+			log.Print("outbound INVITE reused the inbound Call-ID")
+			_ = in.Respond(500, "Independent Call-ID Required", nil)
+			return
+		}
+
+		answer := out.InviteResponse.Body()
+		if len(answer) == 0 {
+			err = in.Respond(200, "OK", nil)
+		} else {
+			err = in.RespondSDP(answer)
+		}
+		if err != nil {
+			log.Printf("send inbound answer: %v", err)
+			return
+		}
+		select {
+		case <-in.Context().Done():
+		case <-ctx.Done():
+		}
+	})
+
+	if err := server.ListenAndServe(ctx, "udp", local.HostPort()); err != nil && ctx.Err() == nil {
+		log.Fatal(err)
+	}
+}
