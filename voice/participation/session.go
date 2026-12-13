@@ -107,13 +107,34 @@ func (s *Session) Consent(subject Subject, allowed bool) (uint64, error) {
 	return s.revision, nil
 }
 
+// ReplaceOther applies a trusted membership change for the same logical call.
+// The expected revision fences a delayed event, including an A-B-A change.
+// The replacement starts without consent and the existing lease ends.
+func (s *Session) ReplaceOther(previous, next Subject, expectedRevision uint64) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil || previous != s.scope.Other || expectedRevision != s.revision {
+		return s.revision, ErrStale
+	}
+	if !validSubject(next) || next == s.scope.Owner || next == previous {
+		return s.revision, ErrDenied
+	}
+	s.scope.Other = next
+	s.otherConsented = false
+	s.revision++
+	if s.current != nil {
+		s.current.cancel()
+	}
+	return s.revision, nil
+}
+
 // Reserve checks the provisioned binding and both participants' consent. Only
 // a newly reserved activation may allocate the provider resource. Exact retry
 // returns the original receipt even after revocation or confirmed cleanup.
 func (s *Session) Reserve(subject Subject, req Request) (activation *Activation, fresh bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if subject != s.scope.Owner || req.Scope != s.scope || req.ID == "" || len(req.ID) > 128 {
+	if subject != s.scope.Owner || req.Scope.Owner != subject || req.Scope.Call != s.scope.Call || req.ID == "" || len(req.ID) > 128 {
 		return nil, false, ErrDenied
 	}
 	if previous := s.receipts[req.ID]; previous != nil {
@@ -122,7 +143,7 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 		}
 		return previous, false, nil
 	}
-	if s.ctx.Err() != nil || !s.ownerConsented || !s.otherConsented || req.ConsentRevision != s.revision {
+	if req.Scope != s.scope || s.ctx.Err() != nil || !s.ownerConsented || !s.otherConsented || req.ConsentRevision != s.revision {
 		return nil, false, ErrDenied
 	}
 	if s.current != nil || len(s.receipts) >= s.maxReceipts {

@@ -182,3 +182,54 @@ func TestLeaseExpiryRetainsReservationForCleanup(t *testing.T) {
 		t.Fatalf("allocated over an unconfirmed cleanup: %v", err)
 	}
 }
+
+func TestMembershipChangeFencesOldLeaseAndRequiresNewConsent(t *testing.T) {
+	scope := binding()
+	s, err := New(t.Context(), scope, time.Minute, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{ID: "first", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	a, _, err := s.Reserve(scope.Owner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenMedia(); err != nil {
+		t.Fatal(err)
+	}
+	next := Subject{Tenant: "guest", Principal: "replacement"}
+	revision, err := s.ReplaceOther(scope.Other, next, req.ConsentRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Lifetime().Err() == nil {
+		t.Fatal("membership changed while old lease stayed open")
+	}
+	if _, err = s.ReplaceOther(next, scope.Other, req.ConsentRevision); !errors.Is(err, ErrStale) {
+		t.Fatalf("stale membership event: %v", err)
+	}
+	if _, err = s.Consent(scope.Other, true); !errors.Is(err, ErrDenied) {
+		t.Fatalf("old participant consent: %v", err)
+	}
+	replay, fresh, err := s.Reserve(scope.Owner, req)
+	if err != nil || fresh || replay != a || replay.State() != Closing {
+		t.Fatalf("old intent receipt: %v", err)
+	}
+	a.confirmRemoved()
+	req.ID = "second"
+	req.Scope.Other = next
+	req.ConsentRevision = revision
+	if _, _, err = s.Reserve(scope.Owner, req); !errors.Is(err, ErrDenied) {
+		t.Fatalf("consent carried to the replacement: %v", err)
+	}
+	req.ConsentRevision, err = s.Consent(next, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh, err = s.Reserve(scope.Owner, req); err != nil || !fresh {
+		t.Fatalf("new admissible intent: %v", err)
+	}
+}
