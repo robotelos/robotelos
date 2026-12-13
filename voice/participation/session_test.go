@@ -94,6 +94,12 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := a.OpenMedia(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("opened without announcement: %v", err)
+	}
+	if err := a.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
 	ctx, err := a.OpenMedia()
 	if err != nil || a.State() != Active {
 		t.Fatalf("open media: %v", err)
@@ -122,6 +128,9 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.ConfirmRemoved()
+	if err := b.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = b.OpenMedia(); err != nil {
 		t.Fatalf("stale removal affected new activation: %v", err)
 	}

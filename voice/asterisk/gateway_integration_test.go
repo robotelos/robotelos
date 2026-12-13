@@ -90,6 +90,21 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	defer activation.Stop()
 
+	// Send a synthetic announcement tone on a separate provider leg. Verify
+	// receipt at both humans before allowing the assistant to attach.
+	noticeID := "notice-" + lab.suffix
+	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 4)
+	a.hears(t, []int{550, 1250}, []int{350, 850})
+	b.hears(t, []int{350, 1250}, []int{550, 850})
+	notice.cancel()
+	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
+		t.Fatal(err)
+	}
+	waitChannelGone(t, lab.ctx, lab.client, noticeID)
+	if err := activation.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
+
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -124,8 +139,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	g := gateway.New(gateway.Config{STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
-	// The pre-anchored synthetic lab supplies the readiness and announcement
-	// acknowledgment. Operator announcement delivery is a separate integration.
+	// Attach the assistant after both humans received the announcement.
 	if err := lab.client.Attach(activation.Lifetime(), lab.bridge, assistant); err != nil {
 		t.Fatal(err)
 	}

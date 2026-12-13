@@ -136,11 +136,12 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 
 // Activation is a stable receipt and media lifetime scoped to one request.
 type Activation struct {
-	session *Session
-	request Request
-	ctx     context.Context
-	cancel  context.CancelFunc
-	state   State // guarded by session.mu
+	session   *Session
+	request   Request
+	ctx       context.Context
+	cancel    context.CancelFunc
+	announced bool  // guarded by session.mu
+	state     State // guarded by session.mu
 }
 
 func (a *Activation) State() State {
@@ -153,6 +154,24 @@ func (a *Activation) State() State {
 	return a.state
 }
 
+// ConfirmAnnouncement records the controller's trusted delivery acknowledgment.
+func (a *Activation) ConfirmAnnouncement() error {
+	s := a.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !a.canOpen() {
+		return ErrStale
+	}
+	a.announced = true
+	return nil
+}
+
+// canOpen requires the session lock.
+func (a *Activation) canOpen() bool {
+	s := a.session
+	return s.current == a && a.state == Reserved && a.ctx.Err() == nil && a.request.ConsentRevision == s.revision
+}
+
 // OpenMedia is called by the trusted controller after announcement and provider
 // readiness. Its context expires on lease loss, consent change or human hang-up.
 // The underlying transport and provider still own teardown acknowledgment.
@@ -160,8 +179,11 @@ func (a *Activation) OpenMedia() (context.Context, error) {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current != a || a.state != Reserved || a.ctx.Err() != nil || a.request.ConsentRevision != s.revision {
+	if !a.canOpen() {
 		return nil, ErrStale
+	}
+	if !a.announced {
+		return nil, ErrDenied
 	}
 	a.state = Active
 	return a.ctx, nil
