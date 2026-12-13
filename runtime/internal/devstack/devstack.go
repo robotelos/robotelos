@@ -42,7 +42,8 @@ type Options struct {
 	Image         string
 	HTTPAddr      string // gateway HTTP with SSE and WebSocket
 	GRPCAddr      string // gateway gRPC; "off" disables it
-	// DatabaseURL is an existing PostgreSQL, given as the owner's URL. With it no container is created. The login URLs of the
+	// DatabaseURL is an existing PostgreSQL, given as the owner's URL (the CLI reads it from --database-url-file or
+	// ROBOTELOS_DEV_DATABASE_URL, never from a flag value). With it no container is created. The login URLs of the
 	// processes are derived from it (same host and database, the login roles of the stack).
 	DatabaseURL string
 	// SandboxAddr is where the sandbox of the table and the taxi listens (loopback only); "off" starts none. Only a devtools build has
@@ -266,7 +267,7 @@ func ensureDatabase(ctx context.Context, o Options, st State, logger *slog.Logge
 	if o.DatabaseURL != "" {
 		u, err := url.Parse(o.DatabaseURL)
 		if err != nil || u.Host == "" {
-			return "", "", errors.New("--database-url must be a postgres:// URL with a host")
+			return "", "", errors.New("the database URL (--database-url-file or ROBOTELOS_DEV_DATABASE_URL) must be a postgres:// URL with a host")
 		}
 		host := u.Host
 		if u.Port() == "" {
@@ -401,7 +402,7 @@ func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) err
 		return err
 	}
 	if external {
-		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url): nothing to remove")
+		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL): nothing to remove")
 		return nil
 	}
 	if err := requireDocker(ctx); err != nil {
@@ -432,7 +433,7 @@ func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) err
 func Status(ctx context.Context, o Options, stdout io.Writer) error {
 	o = o.withDefaults()
 	if o.externalDatabase() {
-		_, _ = fmt.Fprintln(stdout, "PostgreSQL: external (--database-url), not managed by dev")
+		_, _ = fmt.Fprintln(stdout, "PostgreSQL: external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL), not managed by dev")
 	} else {
 		if err := requireDocker(ctx); err != nil {
 			return err
