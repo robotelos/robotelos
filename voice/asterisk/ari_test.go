@@ -43,7 +43,7 @@ func TestExternalMediaChannelLifecycle(t *testing.T) {
 		at++
 		if n >= len(steps) {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		user, password, ok := r.BasicAuth()
