@@ -6,10 +6,12 @@
 package scenarios
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/server"
@@ -34,6 +36,7 @@ func telephoneScenarioClient(t *testing.T, w *world, principal server.Principal,
 // the result through hang-up and through a fresh companion subscription.
 func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 	w, _ := approvalWorld(t, RideAfterTable)
+	w.interp.On("yes, go ahead", InterpretApprove)
 	taxi := &holdingRestaurant{Restaurant: w.taxi, release: make(chan struct{})}
 	t.Cleanup(taxi.Release)
 	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": taxi}
@@ -51,22 +54,24 @@ func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	convID := personal.ID()
+	if _, err := mixed.Open(w.ctx, convID); err == nil {
+		t.Fatal("mixed-speech principal could subscribe to the owner's conversation")
+	} else if rejected, ok := errors.AsType[*protocol.Error](err); !ok || rejected.Code != protocol.CodeUnknownConversation {
+		t.Fatalf("private subscription returned %v, want unknown conversation", err)
+	}
 	if err := personal.Send(w.ctx, askRide); err != nil {
 		t.Fatal(err)
 	}
-	w.eventually("the owner's approval to be visible in the journal", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1 &&
-			w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.obligation'`) > 0
-	})
-	approvalView, err := companion.Open(w.ctx, convID)
-	if err != nil {
-		t.Fatal(err)
+	for {
+		message, err := personal.Next(w.ctx)
+		if err != nil {
+			t.Fatalf("read companion approval: %v", err)
+		}
+		if !message.Mine && strings.Contains(message.Text, "yes or no") {
+			break
+		}
 	}
-	approvals := approvalView.Approvals()
-	if len(approvals) != 1 {
-		t.Fatalf("want one digest-bound approval, have %d", len(approvals))
-	}
-	if err := approvalView.Approve(w.ctx, approvals[0].ID); err != nil {
+	if err := personal.Send(w.ctx, "yes, go ahead"); err != nil {
 		t.Fatal(err)
 	}
 	w.eventually("the authorized provider call to be in flight", taxi.Entered)
