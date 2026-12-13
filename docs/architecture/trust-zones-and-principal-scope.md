@@ -47,7 +47,7 @@ plane) and `db/data/migrations` (release store and fleet secrets), plus the deve
 | Login | Group role | Where |
 |---|---|---|
 | `svc_gateway` | `robotelos_app` | `deploy/helm/robotelos-data/templates/gateway.yaml:27` |
-| `svc_gateway_worker` (set `NOBYPASSRLS`) | `robotelos_worker` (`BYPASSRLS`) | `deploy/helm/robotelos-data/templates/gateway.yaml:26`, `deploy/helm/robotelos-data/templates/gateway.yaml:28` |
+| `svc_gateway_worker` (set `NOBYPASSRLS`) | `robotelos_worker` (no `BYPASSRLS` since migration `20261213121804`) | `deploy/helm/robotelos-data/templates/gateway.yaml:26`, `deploy/helm/robotelos-data/templates/gateway.yaml:28` |
 | `svc_engine_role` | `robotelos_engine` | `deploy/helm/robotelos-data/templates/gateway.yaml:32-33` |
 | `robotelos_release_writer_login` | `robotelos_release_writer` | `deploy/helm/robotelos-data/templates/fleet-agent.yaml:17-20` |
 | `robotelos_fleet_revoker` | `robotelos_secret_revoker` | `deploy/helm/robotelos-data/templates/fleet-agent.yaml:25-28` |
@@ -69,6 +69,8 @@ a policy. The gateway's role check does not see this (`runtime/dataplane/gateway
 only, and the worker pool is not checked at all, `runtime/dataplane/gateway/gateway.go:206-218`). Whether the PostgreSQL
 version in use grants membership with the SET option by default is not checked (Q1).
 
+**Update 2026-12-13 (issue #446).** Migration `db/migrations/20261213121804_worker_no_bypassrls.sql` removes BYPASSRLS from `robotelos_worker`. After `SET ROLE robotelos_worker` a login is bound by the `worker_*` policies, and `robotelos-migrate roles` accepts the group.
+
 The judged stack makes `svc_engine` a member of `robotelos_worker`, not of `robotelos_engine` (`scripts/judged-stack.ps1:128`);
 the comment at `db/migrations/20261113120200_roles_and_rls.sql:6` uses the same name. Whether that login is used by the
 engine role or by the gateway worker there is not checked (Q2).
@@ -79,7 +81,7 @@ engine role or by the gateway worker there is not checked (Q2).
 
 | Role | Attribute | Cross-account grants and policies | Mark (proposal) and reason |
 |---|---|---|---|
-| `robotelos_worker` | BYPASSRLS (`db/migrations/20261113120200_roles_and_rls.sql:25`) | `SELECT, UPDATE` on `robotelos_agent_turns` (`db/migrations/20261113120300_agent_turns.sql:37`); `SELECT, UPDATE` on `robotelos_executions`, `SELECT, INSERT` on `robotelos_execution_events`, `SELECT, UPDATE` on `robotelos_dispatch_outbox` (`db/migrations/20261113120400_execution_rls.sql:16-18`); `USING (true)` on all four (`db/migrations/20261113120800_worker_policies_and_turn_key.sql:18-35`) | Claiming a queued turn or dispatch of any account: **intended** (a shared queue has to be claimed before the account is known). Reading and updating whole `robotelos_executions` rows and appending `robotelos_execution_events` of any account: **needs narrowing**, because after a claim the tenant is known (`tenant_id` is returned by the claim, `runtime/internal/persistence/postgres/store.go:241`) and the follow-up could run account-bound. BYPASSRLS itself: **needs narrowing**, because the policies already give the claim and the attribute only adds reach through `SET ROLE` (2.1) |
+| `robotelos_worker` | NOBYPASSRLS since `db/migrations/20261213121804_worker_no_bypassrls.sql` (created BYPASSRLS by `db/migrations/20261113120200_roles_and_rls.sql:25`) | `SELECT, UPDATE` on `robotelos_agent_turns` (`db/migrations/20261113120300_agent_turns.sql:37`); `SELECT, UPDATE` on `robotelos_executions`, `SELECT, INSERT` on `robotelos_execution_events`, `SELECT, UPDATE` on `robotelos_dispatch_outbox` (`db/migrations/20261113120400_execution_rls.sql:16-18`); `USING (true)` on all four (`db/migrations/20261113120800_worker_policies_and_turn_key.sql:18-35`) | Claiming a queued turn or dispatch of any account: **intended** (a shared queue has to be claimed before the account is known). Reading and updating whole `robotelos_executions` rows and appending `robotelos_execution_events` of any account: **needs narrowing**, because after a claim the tenant is known (`tenant_id` is returned by the claim, `runtime/internal/persistence/postgres/store.go:241`) and the follow-up could run account-bound. BYPASSRLS itself: **removed** by migration `20261213121804` (issue #446) |
 | `robotelos_engine` | NOBYPASSRLS | `engine_all USING (true)` on goals, goal events, facts, engine runs, engine operations (`db/migrations/20261113130000_goals_and_engine.sql:119-120`, `db/migrations/20261113130000_goals_and_engine.sql:132`); reminders (`db/migrations/20261117100000_reminders.sql:28`), waits (`db/migrations/20261118120000_engine_waits.sql:44`), commands (`db/migrations/20261118130000_engine_commands.sql:43`), plan revisions (`db/migrations/20261119120000_engine_replan.sql:29`); read of presence (`db/migrations/20261114120000_presence.sql:45`); read of compiled and serving releases (`db/data/migrations/20261118090000_release_store.sql:166`) and conversation releases (`db/data/migrations/20261118200000_conversation_releases.sql:50`) | Claiming runs and timers of any account: **intended** (one engine serves many accounts). Writing goals, facts and operations of any account after the run is claimed: **needs narrowing** (the account is on the run; the engine already binds the account for conversation writes, e.g. `runtime/dataplane/engine/answers.go:67`). Reading releases and presence of any account: **needs narrowing** (the run names its account). Secret versions and revocations are account-bound for this role (`db/data/migrations/20261204100000_fleet_secret_versions.sql:80-81`, `db/data/migrations/20261205100000_fleet_secret_revocations.sql:51-52`): no cross-account duty there |
 | `robotelos_retention` | NOBYPASSRLS | `SELECT, DELETE` on the conversation tables and agent turns, column `UPDATE` on conversations (`db/migrations/20261113120900_retention_purge.sql:90-100`); `retention_all USING (true)` (`db/migrations/20261113120900_retention_purge.sql:125`) | **Intended**: expiry is a platform duty over every account (ADR 0004). Narrowing candidate only for `WITH CHECK (true)` on `INSERT` into tombstones, which is not needed across accounts |
 | `robotelos_control` | NOBYPASSRLS | `control_all USING (true)` on the resource tables, fleets and outbox (`db/control/migrations/20261117100001_control_plane_resources.sql:869`), with SELECT on all and writes on outbox, promotions, deployments, fleets, grants (`db/control/migrations/20261117100001_control_plane_resources.sql:927-939`); also `db/control/migrations/20261118130001_fleet_observation.sql:55`, `db/control/migrations/20261118300000_fleet_events.sql:43`, `db/control/migrations/20261118370000_agents.sql:355`, `db/control/migrations/20261118380000_deployment_connections.sql:84`, read of MCP servers and bindings (`db/control/migrations/20261118380000_deployment_connections.sql:90-98`), secret version states (`db/control/migrations/20261207100000_secret_revocation_records.sql:179-187`), voice catalog (`db/control/migrations/20261123140000_voice_catalog.sql:30`); EXECUTE on the platform functions (2.3) | Outbox relay, rollout progress and fleet coordination across accounts: **intended**. SELECT on every tenant resource table (prompts, skills, agent versions, audit events) for the relay login: **needs narrowing**, because the relay needs the outbox and the rollout tables, and which of the other reads it uses was not traced (Q3) |
@@ -166,18 +168,18 @@ P26, P27). 29 paths in total.
 - Every async claim (P1, P3, P4, P6) is unscoped by design; the scope comes back only after the claim. #410 should decide
   whether the follow-up work is principal-bound, since today only P5, P9, P14, P18 and P22 bind a principal (P5b, answers, is not checked).
 - The release writer and the revoker accept any account (P11, P20); the bound is the control plane.
-- `robotelos_worker` BYPASSRLS plus login membership (section 2.1) is the one place where a policy is not the limit.
+- `robotelos_worker` BYPASSRLS plus login membership (section 2.1) was the one place where a policy was not the limit; migration `20261213121804` removed the BYPASSRLS (issue #446).
 
 ## 5. Marks summary
 
-Database duties marked "needs narrowing": worker execution reads and BYPASSRLS, engine writes after claim and engine reads
+Database duties marked "needs narrowing": worker execution reads (its BYPASSRLS is removed by migration `20261213121804`), engine writes after claim and engine reads
 of releases and presence, control reads of all tenant tables, release writer, eight platform definer functions. Marked
 "intended": queue and run claims, retention, fleet, seed functions. All are proposals.
 
 ## 6. Open questions
 
 - **Q1.** Does the PostgreSQL version of each deployment grant role membership with the SET option, so that
-  `svc_gateway_worker` can `SET ROLE robotelos_worker` and bypass row level security? (2.1)
+  `svc_gateway_worker` can `SET ROLE robotelos_worker` and bypass row level security? (2.1) Answered 2026-12-13: no longer relevant, migration `20261213121804` removed the BYPASSRLS of the group.
 - **Q2.** In the judged stack, `svc_engine` joins `robotelos_worker` (`scripts/judged-stack.ps1:128`): which process uses
   it, and is the name a leftover of the dispatch worker formerly called "engine" (`runtime/dataplane/roles.go:16-17`)?
 - **Q3.** Which of its SELECT grants on tenant tables does the `robotelos_control` login use?

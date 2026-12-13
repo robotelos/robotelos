@@ -33,6 +33,7 @@ go run ./cmd/robotelos-migrate up                     # apply what is pending
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
 | `20261113120400_execution_rls.sql` | Row level security for the execution tables and the split of duties between the two roles |
+| `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker`; the worker reads across accounts through its own policies |
 
 `robotelos-migrate status` lists the files and their state in your database.
 
