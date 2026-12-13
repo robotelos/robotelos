@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'voice/asterisk/**'
+      - 'scripts/test-asterisk-mixer-lab.sh'
       - '.github/workflows/asterisk-mixer-lab.yml'
   workflow_dispatch:
 
@@ -33,55 +34,7 @@ jobs:
       - name: Exercise the isolated mixer
         shell: bash
         run: |
-          password="$(openssl rand -hex 24)"
-          sudo tee /etc/asterisk/http.conf >/dev/null <<'EOF'
-          [general]
-          enabled = yes
-          bindaddr = 127.0.0.1
-          bindport = 8088
-          EOF
-          sudo tee /etc/asterisk/ari.conf >/dev/null <<EOF
-          [general]
-          enabled = yes
-          [mixer-lab]
-          type = user
-          read_only = no
-          password = ${password}
-          EOF
-          sudo tee /etc/asterisk/pjsip.conf >/dev/null <<'EOF'
-          [lab-udp]
-          type = transport
-          protocol = udp
-          bind = 127.0.0.1:5068
-          [lab-endpoint]
-          type = endpoint
-          transport = lab-udp
-          context = robotelos-lab
-          disallow = all
-          allow = ulaw
-          direct_media = no
-          [lab-identify]
-          type = identify
-          endpoint = lab-endpoint
-          match = 127.0.0.1
-          EOF
-          sudo tee /etc/asterisk/extensions.conf >/dev/null <<'EOF'
-          [robotelos-lab]
-          exten => _7.,1,Answer()
-          same => n,Stasis(lab-${EXTEN})
-          same => n,Hangup()
-          EOF
-          sudo systemctl restart asterisk
-          export ROBOTELOS_TEST_ASTERISK_ARI=http://127.0.0.1:8088/ari
-          export ROBOTELOS_TEST_ASTERISK_RTP_HOST=127.0.0.1
-          export ROBOTELOS_TEST_ASTERISK_SIP=127.0.0.1:5068
-          export ROBOTELOS_TEST_ASTERISK_ARI_USER=mixer-lab
-          export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
-          curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
-            --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
-          export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="$RUNNER_TEMP/telephony-evidence.json"
-          go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1
-          go run ./runtime/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "$RUNNER_TEMP/telephony-grade.json"
+          bash scripts/test-asterisk-mixer-lab.sh
       - name: Save scoped telephony evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
