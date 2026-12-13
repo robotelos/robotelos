@@ -23,7 +23,7 @@ export ROBOTELOS_DATABASE_URL='postgres://owner@localhost:5432/robotelos?sslmode
 go run ./cmd/robotelos-migrate up
 ```
 
-The migrations create two roles: `robotelos_app`, which is bound by row level security, and `robotelos_worker`, which claims queued turns across accounts. Roles are cluster-wide, so the migration creates them only if they are missing and never with a password. Give each role a login, or let a login role `SET ROLE` to it. See [Database migrations](/docs/deploy/database-migrations/).
+The migrations create two roles: `robotelos_app`, which is bound by row level security, and `robotelos_worker`, which claims queued turns across accounts through its own row level security policies and has no `BYPASSRLS`. Roles are cluster-wide, so the migration creates them only if they are missing and never with a password. Give each role a login, or let a login role `SET ROLE` to it. See [Database migrations](/docs/deploy/database-migrations/).
 
 ## 2. Create a token file
 
