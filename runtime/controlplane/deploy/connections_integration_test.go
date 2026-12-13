@@ -586,8 +586,13 @@ func (s served) named(t *testing.T, f fixture, n int) []deploy.RolloutConnection
 
 // applyConnections applies version to dev with strategy and the named connections.
 func (f fixture) applyConnections(s served, version int, strategy deploy.Strategy, conns []deploy.RolloutConnection, expected *int64) (deploy.Rollout, error) {
+	return f.applyConnectionsIn(s, "dev", version, strategy, conns, expected)
+}
+
+// applyConnectionsIn applies version to env with strategy and the named connections.
+func (f fixture) applyConnectionsIn(s served, env string, version int, strategy deploy.Strategy, conns []deploy.RolloutConnection, expected *int64) (deploy.Rollout, error) {
 	return f.deploy.ApplyRollout(f.env.Ctx(), f.developer, deploy.ApplyRolloutInput{
-		AgentID: s.agent.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(version), Strategy: strategy, Connections: conns}, ExpectedGeneration: expected,
+		AgentID: s.agent.ID, Environment: env, Spec: deploy.RolloutSpec{Version: ver(version), Strategy: strategy, Connections: conns}, ExpectedGeneration: expected,
 	})
 }
 
@@ -822,14 +827,14 @@ func TestARebindIsAuditedWithoutASecret(t *testing.T) {
 	detail := platformtest.Value[string](f.env, `SELECT detail::text FROM audit_events WHERE account_id = $1 AND action = 'deployment.rebind' AND resource_id = $2`, f.acct.ID, s.agent.ID)
 	var got struct {
 		Connections []struct {
-			Server, Scope               string
+			Server, Scope, ScopeBefore  string
 			VersionBefore, VersionAfter int
 		} `json:"connections"`
 	}
 	if err := json.Unmarshal([]byte(detail), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Connections) != 1 || got.Connections[0].Server != s.serverName(t, f) || got.Connections[0].Scope != "default" ||
+	if len(got.Connections) != 1 || got.Connections[0].Server != s.serverName(t, f) || got.Connections[0].Scope != "default" || got.Connections[0].ScopeBefore != "default" ||
 		got.Connections[0].VersionBefore != 1 || got.Connections[0].VersionAfter != 2 {
 		t.Fatalf("the audit detail = %s", detail)
 	}
@@ -860,4 +865,147 @@ func TestRollbackAfterARebindRestoresItsConnections(t *testing.T) {
 		t.Fatalf("Rollback = %+v, %v", rb, err)
 	}
 	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
+}
+
+// In a gated environment, connections that differ from what the release runs with are refused and nothing is written:
+// no promotion, no audit entry, no generation. Before anything serves there, any named connection is refused. The
+// connections it runs with are accepted and read back, and write nothing either.
+func TestAGatedEnvironmentRefusesDifferingConnectionsAndWritesNothing(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "gated")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	if _, err := f.deploy.RecordEvaluation(f.env.Ctx(), f.developer, deploy.EvaluationInput{AgentID: s.agent.ID, VersionNumber: 1, Environment: "dev", Name: "smoke", Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	promotions := func() int64 {
+		return platformtest.Value[int64](f.env, `SELECT count(*) FROM promotion_requests WHERE account_id = $1`, f.acct.ID)
+	}
+	audits := func() int64 {
+		return platformtest.Value[int64](f.env, `SELECT count(*) FROM audit_events WHERE account_id = $1`, f.acct.ID)
+	}
+	expectNothingWritten := func(what string, generation, revisions, promotionsBefore, auditsBefore int64) {
+		t.Helper()
+		if g, n := platformtest.Value[int64](f.env, `SELECT COALESCE((SELECT generation FROM agent_rollouts WHERE agent_id = $1 AND environment_name = 'prod'), 0)`, s.agent.ID), s.revisions(t, f, "prod"); g != generation || n != revisions {
+			t.Fatalf("%s wrote: generation %d, %d revisions; want %d and %d", what, g, n, generation, revisions)
+		}
+		if p, a := promotions(), audits(); p != promotionsBefore || a != auditsBefore {
+			t.Fatalf("%s wrote: %d promotions, %d audit entries; want %d and %d", what, p, a, promotionsBefore, auditsBefore)
+		}
+	}
+
+	p0, a0 := promotions(), audits()
+	if _, err := f.applyConnectionsIn(s, "prod", 1, deploy.Strategy{}, s.named(t, f, 1), gen(0)); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("connections where nothing serves = %v, want a failed precondition", err)
+	}
+	expectNothingWritten("a refused first apply", 0, 0, p0, a0)
+
+	first := f.applyProd(t, s.agent, 1, gen(0))
+	if _, err := f.deploy.ApprovePromotion(f.env.Ctx(), f.maintainer, first.Status.PendingPromotion, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectPinned(t, f, "prod", "stable", "https://a.example.test/mcp")
+	s.moveTo(t, f, "https://b.example.test/mcp")
+
+	p1, a1 := promotions(), audits()
+	if _, err := f.applyConnectionsIn(s, "prod", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("a binding change in prod = %v, want a failed precondition", err)
+	}
+	expectNothingWritten("a refused binding change", 1, 1, p1, a1)
+	s.expectPinned(t, f, "prod", "stable", "https://a.example.test/mcp")
+
+	same, err := f.applyConnectionsIn(s, "prod", 1, deploy.Strategy{}, s.named(t, f, 1), gen(1))
+	if err != nil || same.Generation != 1 || same.Status.PendingPromotion != "" {
+		t.Fatalf("the connections prod runs with = %+v, %v; want generation 1 and no promotion", same, err)
+	}
+	if got := same.Spec.Connections; len(got) != 1 || got[0] != s.named(t, f, 1)[0] {
+		t.Fatalf("prod reads back connections %+v, want %+v", got, s.named(t, f, 1))
+	}
+	expectNothingWritten("an apply of the same connections", 1, 1, p1, a1)
+}
+
+// A rebind that names one server keeps the pin of every server it does not name, even when that server's binding has
+// moved on since the deployment.
+func TestARebindKeepsThePinsOfTheServersItDoesNotName(t *testing.T) {
+	f := newFixture(t)
+	toolA := f.acct.NewUnboundTool("lookup", `{"name":"lookup","inputSchema":{"type":"object"}}`)
+	toolB := f.acct.NewUnboundTool("search", `{"name":"search","inputSchema":{"type":"object"}}`)
+	bindingA := f.acct.BindDefault(toolA.ServerID, "https://a1.example.test/mcp")
+	bindingB := f.acct.BindDefault(toolB.ServerID, "https://b1.example.test/mcp")
+	a, d, err := f.agents.CreateAgent(f.env.Ctx(), f.owner, agents.CreateAgent{Name: "two", Spec: agents.Spec{
+		ModelVersionID: f.deps.ModelVersionID, PromptVersionID: f.deps.PromptVersionID,
+		Servers: []agents.ServerPin{{ServerID: toolA.ServerID, Tools: []string{"lookup"}}, {ServerID: toolB.ServerID, Tools: []string{"search"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.agents.CreateRelease(f.env.Ctx(), f.owner, a.ID, d.Revision); err != nil {
+		t.Fatal(err)
+	}
+	sA := served{agent: a, serverID: toolA.ServerID, bindingID: bindingA, versionOf: map[string]string{}}
+	sB := served{agent: a, serverID: toolB.ServerID, bindingID: bindingB, versionOf: map[string]string{}}
+	sA.versionOf["https://a1.example.test/mcp"] = platformtest.Value[string](f.env, `SELECT current_version_id::text FROM mcp_server_bindings WHERE id = $1`, bindingA)
+	sB.versionOf["https://b1.example.test/mcp"] = platformtest.Value[string](f.env, `SELECT current_version_id::text FROM mcp_server_bindings WHERE id = $1`, bindingB)
+
+	f.apply(t, a, "dev", ver(1), gen(0))
+	sB.moveTo(t, f, "https://b2.example.test/mcp")
+	sA.moveTo(t, f, "https://a2.example.test/mcp")
+
+	r, err := f.applyConnections(sA, 1, deploy.Strategy{}, sA.named(t, f, 2), gen(1))
+	if err != nil || r.Generation != 2 {
+		t.Fatalf("rebind of A = %+v, %v; want generation 2", r, err)
+	}
+	sA.expectPinned(t, f, "dev", "stable", "https://a2.example.test/mcp")
+	sB.expectPinned(t, f, "dev", "stable", "https://b1.example.test/mcp")
+}
+
+// Staging is not gated: a binding change there rolls out at once as one generation of the same release (issue 448,
+// acceptance 4), and the same connections again write nothing.
+func TestABindingChangeInStagingRollsOutAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.acct.EnableEnvironment("stg")
+	s := f.publishWithServer(t, "staging")
+	before := f.apply(t, s.agent, "stg", ver(1), gen(0))
+	s.moveTo(t, f, "https://b.example.test/mcp")
+
+	r, err := f.applyConnectionsIn(s, "stg", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1))
+	if err != nil || r.Generation != 2 || r.Status.Digest != before.Status.Digest || r.Status.PendingPromotion != "" {
+		t.Fatalf("a binding change in stg = %+v, %v; want generation 2 of %s", r, err, before.Status.Digest)
+	}
+	if got := r.Spec.Connections; len(got) != 1 || got[0] != s.named(t, f, 2)[0] {
+		t.Fatalf("stg reads back connections %+v, want %+v", got, s.named(t, f, 2))
+	}
+	s.expectPinned(t, f, "stg", "stable", "https://b.example.test/mcp")
+	if k := platformtest.Value[string](f.env, `SELECT kind FROM agent_rollout_revisions WHERE agent_id = $1 AND environment_name = 'stg' AND generation = 2`, s.agent.ID); k != "rebind" {
+		t.Fatalf("the revision is a %q, want a rebind", k)
+	}
+	if again, err := f.applyConnectionsIn(s, "stg", 1, deploy.Strategy{}, s.named(t, f, 2), gen(2)); err != nil || again.Generation != 2 {
+		t.Fatalf("the same connections again = %+v, %v; want generation 2", again, err)
+	}
+	if n := s.revisions(t, f, "stg"); n != 2 {
+		t.Fatalf("%d revisions in stg, want 2", n)
+	}
+}
+
+// While a candidate runs, the rollout names the candidate's release and reads back the connections of the candidate
+// slot, not those of the stable release.
+func TestARunningCandidateReadsBackItsOwnConnections(t *testing.T) {
+	f := newFixture(t)
+	s := f.publishWithServer(t, "readback")
+	f.apply(t, s.agent, "dev", ver(1), gen(0))
+	f.republish(t, s.agent.ID, 0.3)
+	s.moveTo(t, f, "https://b.example.test/mcp")
+	r := f.applyStrategy(t, s.agent, "dev", 2, canary(10, 50), false, gen(1))
+	if r.Status.CandidateVersion != 2 || *r.Spec.Version != 2 {
+		t.Fatalf("after the canary: %+v", r)
+	}
+	if got := r.Spec.Connections; len(got) != 1 || got[0] != s.named(t, f, 2)[0] {
+		t.Fatalf("the apply reads back %+v, want the candidate's %+v", got, s.named(t, f, 2))
+	}
+	got, err := f.deploy.GetRollout(f.env.Ctx(), f.reporter, s.agent.ID, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spec.Connections) != 1 || got.Spec.Connections[0] != s.named(t, f, 2)[0] {
+		t.Fatalf("GetRollout reads back %+v, want the candidate's %+v", got.Spec.Connections, s.named(t, f, 2))
+	}
 }

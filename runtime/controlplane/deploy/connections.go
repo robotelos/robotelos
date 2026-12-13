@@ -369,7 +369,7 @@ func (p connectionPlan) changes() []map[string]any {
 		if before.bindingVersionID == n.bindingVersionID {
 			continue
 		}
-		out = append(out, map[string]any{"server": n.server, "scope": n.scope, "versionBefore": before.bindingVersion, "versionAfter": n.bindingVersion})
+		out = append(out, map[string]any{"server": n.server, "scope": n.scope, "scopeBefore": before.scope, "versionBefore": before.bindingVersion, "versionAfter": n.bindingVersion})
 	}
 	return out
 }
