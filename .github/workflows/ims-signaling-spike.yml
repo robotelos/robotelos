@@ -9,7 +9,7 @@ on:
       - '.github/workflows/ims-signaling-spike.yml'
       - 'docs/architecture/ims-signaling-reuse-study.md'
       - 'scripts/dependency-licenses.ps1'
-      - 'docs/architecture/testdata/ims/sipgo-smoke.go'
+      - 'docs/architecture/testdata/ims/**'
   workflow_dispatch:
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/dependency-licenses.ps1
-            docs/architecture/testdata/ims/sipgo-smoke.go
+            docs/architecture/testdata/ims/
           sparse-checkout-cone-mode: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -94,28 +94,49 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims/sipgo-smoke.go" "$RUNNER_TEMP/sipgo-smoke.go"
           go build -o "$RUNNER_TEMP/sipgo-smoke" "$RUNNER_TEMP/sipgo-smoke.go"
-      - name: Run the common two-leg SIPp smoke call
+      - name: Run common SIPp accept and busy calls
+        id: smoke
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends 'sip-tester=1:3.7.2-1build3'
-          sipp -sn uas -i 127.0.0.1 -p 5071 -m 1 -timeout 20s -timeout_error &
-          uas=$!
+          evidence="$RUNNER_TEMP/ims-candidate"
+          mkdir -p "$evidence"
+          scenarios="$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims"
           if [[ '${{ matrix.name }}' == 'sippy' ]]; then
             "$RUNNER_TEMP/sippy-b2bua" -f -l 127.0.0.1 -p 5070 -n 127.0.0.1:5071 -L "$RUNNER_TEMP/sippy.log" &
           else
             "$RUNNER_TEMP/sipgo-smoke" &
           fi
           b2bua=$!
-          trap 'kill "$b2bua" "$uas" 2>/dev/null || true' EXIT
-          for _ in {1..50}; do
-            sockets="$(ss -H -lun)"
-            if grep -q '127.0.0.1:5070' <<<"$sockets" && grep -q '127.0.0.1:5071' <<<"$sockets"; then
-              break
-            fi
-            sleep 0.1
-          done
-          sipp 127.0.0.1:5070 -sn uac -s 1001 -i 127.0.0.1 -p 5072 -m 1 -l 1 -r 1 -timeout 15s -timeout_error
-          wait "$uas"
+          uas=
+          trap 'kill "$b2bua" ${uas:+"$uas"} 2>/dev/null || true' EXIT
+
+          run_call() {
+            local label=$1
+            shift
+            local -a server_scenario=("$1" "$2")
+            shift 2
+            sipp "${server_scenario[@]}" -i 127.0.0.1 -p 5071 -m 1 -timeout 20s -timeout_error \
+              -trace_err -error_file "$evidence/$label-uas-errors.log" > "$evidence/$label-uas.txt" &
+            uas=$!
+            local sockets
+            for _ in {1..50}; do
+              sockets="$(ss -H -lun)"
+              if grep -q '127.0.0.1:5070' <<<"$sockets" && grep -q '127.0.0.1:5071' <<<"$sockets"; then
+                break
+              fi
+              sleep 0.1
+            done
+            grep -q '127.0.0.1:5070' <<<"$sockets"
+            grep -q '127.0.0.1:5071' <<<"$sockets"
+            sipp 127.0.0.1:5070 "$@" -s 1001 -i 127.0.0.1 -p 5072 -m 1 -l 1 -r 1 -timeout 15s -timeout_error \
+              -trace_err -error_file "$evidence/$label-uac-errors.log" | tee "$evidence/$label-uac.txt"
+            wait "$uas"
+            uas=
+          }
+
+          run_call busy -sf "$scenarios/busy-uas.xml" -sf "$scenarios/busy-uac.xml"
+          run_call accepted-after-busy -sn uas -sn uac
 
       - name: Record candidate module versions and checksums
         env:
@@ -185,7 +206,7 @@ jobs:
           set -o pipefail
           govulncheck ./ 2>&1 | tee "$evidence/vulnerabilities.txt"
       - name: Publish audit outcomes
-        if: always() && steps.licenses.outcome != 'skipped'
+        if: always() && steps.smoke.outcome != 'skipped'
         run: |
           {
             echo '### Candidate signaling audit'
@@ -194,7 +215,7 @@ jobs:
             echo '- Vulnerability scan outcome: ${{ steps.vulnerabilities.outcome }}'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload candidate audit evidence
-        if: always() && steps.licenses.outcome != 'skipped'
+        if: always() && steps.smoke.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: ims-signaling-audit-${{ matrix.name }}

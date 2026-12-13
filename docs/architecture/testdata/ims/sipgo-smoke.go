@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/signal"
@@ -78,7 +79,12 @@ func main() {
 		defer out.Close()
 		if err := out.WaitAnswer(setup, sipgo.AnswerOptions{}); err != nil {
 			log.Printf("read outbound answer: %v", err)
-			_ = in.Respond(502, "Outbound INVITE Rejected", nil)
+			var rejected *sipgo.ErrDialogResponse
+			if errors.As(err, &rejected) {
+				_ = in.Respond(rejected.Res.StatusCode, rejected.Res.Reason, nil)
+			} else {
+				_ = in.Respond(502, "Outbound INVITE Failed", nil)
+			}
 			return
 		}
 		if err := out.Ack(setup); err != nil {
