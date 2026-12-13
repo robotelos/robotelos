@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -129,12 +130,7 @@ func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	for _, channel := range info.Channels {
-		if channel == id {
-			return true, nil
-		}
-	}
-	return false, nil
+	return slices.Contains(info.Channels, id), nil
 }
 
 // Remove hangs up the assistant channel and leaves the human bridge in place.
@@ -153,7 +149,7 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 func (c *Client) call(ctx context.Context, method string, path []string, query url.Values, out any) (int, error) {
 	uri := c.base.JoinPath(path...)
 	uri.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(ctx, method, uri.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, uri.String(), http.NoBody)
 	if err != nil {
 		return 0, fmt.Errorf("asterisk: create ARI request: %w", err)
 	}
