@@ -59,3 +59,51 @@ func TestCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
 		t.Fatalf("fresh=%t err=%v after confirmed absence", fresh, err)
 	}
 }
+
+type fakeBridgeAttachment struct {
+	fakeInventory
+	attach func(context.Context, string, string) error
+}
+
+func (b *fakeBridgeAttachment) Attach(ctx context.Context, bridge, id string) error {
+	return b.attach(ctx, bridge, id)
+}
+
+func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
+	scope := binding()
+	s, err := New(t.Context(), scope, time.Minute, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{ID: "stable-resource", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	a, _, err := s.Reserve(scope.Owner, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	bridge := &fakeBridgeAttachment{attach: func(ctx context.Context, bridge, id string) error {
+		calls++
+		if bridge != "human-bridge" || id != req.ID {
+			t.Fatalf("attached bridge=%q resource=%q", bridge, id)
+		}
+		if _, err := a.OpenMedia(); !errors.Is(err, ErrBusy) {
+			t.Fatalf("media opened during provider attach: %v", err)
+		}
+		if _, err := s.Consent(scope.Other, false); err != nil || ctx.Err() == nil {
+			t.Fatalf("revocation did not cancel provider context: consent=%v context=%v", err, ctx.Err())
+		}
+		return nil
+	}}
+	if media, err := a.AttachMedia(t.Context(), "human-bridge", bridge); media != nil || !errors.Is(err, ErrDenied) || calls != 0 {
+		t.Fatalf("attached before announcement: media=%v calls=%d err=%v", media, calls, err)
+	}
+	if err := a.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
+	if media, err := a.AttachMedia(t.Context(), "human-bridge", bridge); media != nil || !errors.Is(err, ErrStale) {
+		t.Fatalf("late provider success reopened media: media=%v err=%v", media, err)
+	}
+	if bridge.id != req.ID || a.State() != Ended || calls != 1 {
+		t.Fatalf("attach compensation: id=%q state=%s calls=%d", bridge.id, a.State(), calls)
+	}
+}

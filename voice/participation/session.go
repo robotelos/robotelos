@@ -162,6 +162,7 @@ type Activation struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	announced bool  // guarded by session.mu
+	attaching bool  // guarded by session.mu
 	state     State // guarded by session.mu
 }
 
@@ -200,6 +201,13 @@ func (a *Activation) OpenMedia() (context.Context, error) {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if a.attaching {
+		return nil, ErrBusy
+	}
+	return a.openMediaLocked()
+}
+
+func (a *Activation) openMediaLocked() (context.Context, error) {
 	if !a.canOpen() {
 		return nil, ErrStale
 	}

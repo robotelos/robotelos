@@ -146,10 +146,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	g := gateway.New(gateway.Config{Log: slog.New(slog.NewTextHandler(&logOutput, nil)), STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
 	// Attach the assistant after both humans received the announcement.
-	if err := lab.client.Attach(activation.Lifetime(), lab.bridge, assistant); err != nil {
-		t.Fatal(err)
-	}
-	mediaCtx, err := activation.OpenMedia()
+	mediaCtx, err := activation.AttachMedia(lab.ctx, lab.bridge, lab.client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +183,78 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}, telephony.AssistantRemoved)
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
+	assertAttachRollback(t, lab, controller, scope, a, b)
+}
+
+func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.Session, scope participation.Scope, a, b markerEndpoint) {
+	t.Helper()
+	revision, err := controller.Consent(scope.Other, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "rollback-" + lab.suffix
+	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, ConsentRevision: revision})
+	if err != nil || !fresh {
+		t.Fatalf("reserve rollback fixture: fresh=%t err=%v", fresh, err)
+	}
+	defer activation.Stop()
+	noticeID := "rollback-notice-" + lab.suffix
+	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 5)
+	a.hears(t, []int{550, 1250}, []int{350, 850})
+	b.hears(t, []int{350, 1250}, []int{550, 850})
+	notice.cancel()
+	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
+		t.Fatal(err)
+	}
+	waitChannelGone(t, lab.ctx, lab.client, noticeID)
+	if err := activation.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
+
+	rx, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rx.Close() })
+	destination := netip.AddrPortFrom(lab.host, rx.LocalAddr().(*net.UDPAddr).AddrPort().Port())
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := lab.client.Remove(cleanup, id); err != nil {
+			t.Errorf("remove rollback fixture: %v", err)
+		}
+	})
+	if err := lab.client.Create(activation.Lifetime(), id, destination); err != nil {
+		t.Fatal(err)
+	}
+	if media, err := activation.AttachMedia(lab.ctx, lab.bridge, lostAttachReply{lab.client}); media != nil ||
+		!errors.Is(err, context.DeadlineExceeded) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
+		t.Fatalf("attachment rollback: media=%v err=%v", media, err)
+	}
+	if activation.State() != participation.Ended {
+		t.Fatalf("attachment rollback left state %s", activation.State())
+	}
+	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, id); err != nil || attached {
+		t.Fatalf("attachment rollback left bridge membership: attached=%t err=%v", attached, err)
+	}
+	a.hears(t, []int{550}, []int{350, 850})
+	b.hears(t, []int{350}, []int{550, 850})
+}
+
+type lostAttachReply struct{ *Client }
+
+func (p lostAttachReply) Attach(ctx context.Context, bridge, id string) error {
+	if err := p.Client.Attach(ctx, bridge, id); err != nil {
+		return err
+	}
+	attached, err := p.Client.Attached(ctx, bridge, id)
+	if err != nil {
+		return err
+	}
+	if !attached {
+		return errors.New("fixture did not observe the provider applying attachment")
+	}
+	return context.DeadlineExceeded
 }
 
 // The provider applies deletion, then the fixture loses the acknowledgment.

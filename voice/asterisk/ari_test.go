@@ -136,3 +136,82 @@ func TestChannelIDSupportsAsteriskDialogIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidARIInputsStopBeforeSendingRequests(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected ARI request: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	for _, endpoint := range []string{"%invalid", "http://", "ftp://localhost/ari", server.URL + "?x=y", server.URL + "#fragment"} {
+		if _, err := New(endpoint, "lab", "test-only", "lab"); err == nil {
+			t.Errorf("accepted invalid endpoint %q", endpoint)
+		}
+	}
+	if _, err := New(server.URL, "lab", "", "lab"); err == nil {
+		t.Error("accepted a missing password")
+	}
+	c, err := New(server.URL, "lab", "test-only", "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	invalid := "../escape"
+	if err := c.Create(ctx, "assistant", netip.MustParseAddrPort("224.0.0.1:20000")); err == nil {
+		t.Error("accepted multicast RTP destination")
+	}
+	if present, err := c.Exists(ctx, invalid); present || err == nil {
+		t.Errorf("invalid channel existence: present=%t err=%v", present, err)
+	}
+	if peer, err := c.Peer(ctx, invalid); peer.IsValid() || err == nil {
+		t.Errorf("invalid channel peer: peer=%v err=%v", peer, err)
+	}
+	if err := c.Attach(ctx, invalid, "assistant"); err == nil {
+		t.Error("accepted invalid bridge on attachment")
+	}
+	if present, err := c.Attached(ctx, "humans", invalid); present || err == nil {
+		t.Errorf("invalid membership lookup: present=%t err=%v", present, err)
+	}
+	if err := c.Remove(ctx, invalid); err == nil {
+		t.Error("accepted an invalid channel on removal")
+	}
+}
+
+func TestPeerRejectsUnusableProviderResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name, address, port string
+		addressStatus       int
+		portStatus          int
+	}{
+		{"address HTTP error", "", "", http.StatusBadGateway, http.StatusOK},
+		{"port HTTP error", `{"value":"127.0.0.1"}`, "", http.StatusOK, http.StatusBadGateway},
+		{"malformed JSON", `{`, "", http.StatusOK, http.StatusOK},
+		{"invalid address", `{"value":"unusable"}`, `{"value":"1234"}`, http.StatusOK, http.StatusOK},
+		{"invalid port", `{"value":"127.0.0.1"}`, `{"value":"65536"}`, http.StatusOK, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("variable") {
+				case "UNICASTRTP_LOCAL_ADDRESS":
+					w.WriteHeader(tc.addressStatus)
+					_, _ = io.WriteString(w, tc.address)
+				case "UNICASTRTP_LOCAL_PORT":
+					w.WriteHeader(tc.portStatus)
+					_, _ = io.WriteString(w, tc.port)
+				default:
+					t.Errorf("unexpected ARI request: %s", r.URL)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			t.Cleanup(server.Close)
+			c, err := New(server.URL, "lab", "test-only", "lab")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if peer, err := c.Peer(t.Context(), "assistant"); peer.IsValid() || err == nil {
+				t.Fatalf("unusable provider peer: peer=%v err=%v", peer, err)
+			}
+		})
+	}
+}
