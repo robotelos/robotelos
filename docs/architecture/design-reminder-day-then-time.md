@@ -1,6 +1,6 @@
 # Design: the day, then the time, of one date-and-time field
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. It closes the first item of "What is not covered" in `design-partial-answers.md`.
+> Status: DRAFT for agreement; the engine slice (section 9; issue 43) IMPLEMENTED 2026-12-11 | 2026-12-03 | The narrator (`missing` on the ask), the interpreter's view of the open field and the live measure are not built. The rest of this status line is the state of 2026-12-03: nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. It closes the first item of "What is not covered" in `design-partial-answers.md`.
 
 ## 1. Why
 
@@ -72,7 +72,19 @@ Live with `qwen3:8b`, 3 runs per order: "Remind me to call the dentist.", then t
 - The small model adds the missing half itself ("at 9" becomes tomorrow 09:00 or today 09:00). A day the answer gives is in doubt only where a wrong date is not cheap, so for a reminder it would be taken. This is the same harm as `design-time-nobody-said.md` and is closed by its answer-side guard; build that first.
 - Two ways to keep (`given`, `parts`) in one payload. Kept small: `parts` only for date-and-time fields, read in one place.
 
-## 8. Open questions for the owner
+## 8. Decisions of the owner
 
-1. A kept day against the day known from planning: the day said last wins (proposed). Agreed?
-2. Should the reminder, where a wrong date is cheap, still say the composed date back before it is created? Today it does not; the result message names it (`engine/saiddates.go`).
+1. A kept day against the day known from planning: the day said last wins. Agreed. Agreed 2026-12-11 (as built): it contradicts the known day, so the completed field is asked back as an answer's day that contradicts it is (`dayInDoubt`).
+2. Where a wrong date is cheap, the composed date is not said back before the reminder is created; the result message names it (`engine/saiddates.go`). Agreed.
+
+## 9. As built (engine slice, 2026-12-11)
+
+Built in `runtime/dataplane/engine` (`dayparts.go`, `partial.go`, `dateanswer.go`, `answers.go`) and `runtime/dataplane/goalagent/obligations.go`. Differences from section 3:
+
+- **Routing.** There is no `Half` field on the receipt of `AnswerObligation`. The goal agent asks the exported pure predicate `Obligation.LeavesHalf(values, at)` before it records an answer: true only when a value is one half of an asked `local-date-time` field, valid on its own (a time `HH:MM`; a day that resolves in the question's zone), and the other half is neither kept nor known. Such a message goes to `KeepPartial`, never to `AnswerObligation`. An invalid half ("at 25:00") is not one, so it is still recorded as an answer and refused with its reason. A half that completes the field (the other half is kept, or the day is known) is an answer.
+- **Keeping.** `KeepPartial` keeps the half in `parts` (`{"day": {...}, "at", "trigger"}` or `{"time": "HH:MM", "at", "trigger", "unshown"}`) and never lists it among the kept fields it returns, so the field stays asked. `unshown` is recorded for a time half as for a kept time (issue 42). A half delivered again by the same message is found by its trigger before anything is replaced and before the version goes up, so the day keeps the instant of its first delivery. A half of the same kind from another message replaces the kept one.
+- **Composing.** `composeDate` takes the missing half from `parts`: the kept day resolved at its own instant, the kept time as it was kept. A kept day is a day the person said: it is compared with the known day (`dayInDoubt`), and is not itself a known day, so where a wrong date is not cheap the completed field asks for a yes. A kept time that was `unshown` asks for a yes.
+- **Refusal.** Agreed 2026-12-11, differs from section 4: a refusal that names the field drops its part, unless the refused answer gave only the other half: "tomorrow", "at 25:00", "at 9" keeps the day and makes the reminder. A refusal that names no field of the question drops every part, as it drops every kept value.
+- **Two fields.** In a question that asks another field too, the half that completes a kept part is kept as the composed date-time, and the part is dropped.
+- **Known limit.** A message delivered again after a newer half has replaced its half is no longer found by its trigger, so it would overwrite the newer half. A redelivery of the latest message is safe.
+- Not built: `missing` on the ask for the narrator, the open field shown to the interpreter, the interpreter cases and the live measure of section 6.

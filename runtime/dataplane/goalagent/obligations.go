@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -166,6 +167,11 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 	var stillAsked []map[string]any
 	var keptBy []keptOf // what the questions that are asked again keep
 	reopened := a.reopener(ctx, account, last)
+	now := time.Now
+	if a.Now != nil {
+		now = a.Now
+	}
+	at := now().UTC()
 	for _, o := range obligations {
 		answer := map[string]json.RawMessage{}
 		complete := len(o.Asks) > 0
@@ -177,7 +183,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			}
 			answer[ask.Field] = raw
 		}
-		if complete {
+		if answersWhole(o, answer, complete, at) {
 			raw := map[string]json.RawMessage{}
 			for name, v := range changes {
 				b, err := json.Marshal(v)
@@ -468,4 +474,12 @@ func resolveAnswerNames[V any](values map[string]V, obligations []engine.Obligat
 		}
 	}
 	return out
+}
+
+// answersWhole says that the values are recorded as an answer (engine.AnswerObligation): they give every field that is asked, and none
+// is one half of a date-and-time field that leaves it incomplete (engine.Obligation.LeavesHalf). Such a half is kept instead
+// (engine.KeepPartial): as an answer it would be refused and lost. The engine decides which is which; an invalid half stays an answer, so
+// that its refusal tells the reason.
+func answersWhole(o engine.Obligation, answer map[string]json.RawMessage, complete bool, at time.Time) bool {
+	return complete && !o.LeavesHalf(answer, at)
 }
