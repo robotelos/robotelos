@@ -42,6 +42,8 @@
 
     ]]>
   </send>
+  <!-- A retransmitted INVITE 200 is still legal while its ACK is withheld. -->
+  <recv response="200" response_txn="invite" optional="global" />
   <recv response="200" response_txn="bye" />
   <send ack_txn="invite">
     <![CDATA[
