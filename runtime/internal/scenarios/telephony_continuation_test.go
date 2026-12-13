@@ -6,6 +6,7 @@
 package scenarios
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -62,15 +63,7 @@ func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 	if err := personal.Send(w.ctx, askRide); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		message, err := personal.Next(w.ctx)
-		if err != nil {
-			t.Fatalf("read companion approval: %v", err)
-		}
-		if !message.Mine && strings.Contains(message.Text, "yes or no") {
-			break
-		}
-	}
+	awaitTelephonyApproval(t, w, personal.Next)
 	if err := personal.Send(w.ctx, "yes, go ahead"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,5 +115,72 @@ func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 		if done(message) {
 			return
 		}
+	}
+}
+
+func awaitTelephonyApproval(t *testing.T, w *world, next func(context.Context) (client.Message, error)) {
+	t.Helper()
+	for {
+		message, err := next(w.ctx)
+		if err != nil {
+			t.Fatalf("read companion approval: %v", err)
+		}
+		if !message.Mine && strings.Contains(message.Text, "yes or no") {
+			return
+		}
+	}
+}
+
+func TestTelephonyHangupRetainsApprovalWithoutDispatch(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.interp.On("no, don't", InterpretReject)
+	w.start(w.engine("telephony-test-engine", engine.Hooks{}))
+
+	mixed := telephoneScenarioClient(t, w, server.Principal{
+		ID: "par_lab_mixed", Account: alice.Account, Display: "Shared telephone call",
+	}, "voice")
+	if _, err := mixed.Start(w.ctx, "concierge", "Shared call"); err != nil {
+		t.Fatal(err)
+	}
+	companion := telephoneScenarioClient(t, w, alice, "text")
+	personal, err := companion.Start(w.ctx, "concierge", "Private work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := personal.Send(w.ctx, askRide); err != nil {
+		t.Fatal(err)
+	}
+	awaitTelephonyApproval(t, w, personal.Next)
+	goal := w.str("SELECT goal_id FROM robotelos_engine_runs")
+	if goal == "" {
+		t.Fatal("pending approval lacks a durable goal")
+	}
+
+	if err := mixed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := companion.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reconnected := telephoneScenarioClient(t, w, alice, "text")
+	reopened, err := reconnected.Open(w.ctx, personal.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied, invoked := w.taxi.Counts(); applied != 0 || invoked != 0 {
+		t.Fatalf("hang-up dispatched an unapproved action: applied=%d invoked=%d", applied, invoked)
+	}
+	if err := reopened.Send(w.ctx, "no, don't"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the same goal to be cancelled by the authenticated owner", func() bool {
+		return w.count("SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'") == 1
+	})
+	if got := w.str("SELECT goal_id FROM robotelos_engine_runs"); got != goal {
+		t.Fatalf("goal changed: %q, want %q", got, goal)
+	}
+	if applied, invoked := w.taxi.Counts(); applied != 0 || invoked != 0 {
+		t.Fatalf("rejected action: applied=%d invoked=%d, want zero", applied, invoked)
 	}
 }
