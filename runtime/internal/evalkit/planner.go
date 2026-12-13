@@ -109,7 +109,15 @@ type PlannerRun struct {
 	ViaSlots     bool     `json:"via_slots,omitempty"` // the labels of a plan made it a question
 	// Provenance is what the model said about where each value of the first step came from.
 	Provenance map[string]taskplanner.FieldSource `json:"provenance,omitempty"`
-	admitErr   string
+	// PlanSeen says that the decision carried a plan: every PLAN, and a question that the labels of a
+	// plan made where the planner kept that plan. PlanAlternatives are the sets of that plan for such a
+	// question, in the form of Alternatives, sorted. Feedback are the codes the planner gave back to the
+	// model, and when the repairs ran out those of the last answer judged alone, sorted, each once. The
+	// graders read none of the three; ClassifyFallback does. Reports before them have none.
+	PlanSeen         bool     `json:"plan_seen,omitempty"`
+	PlanAlternatives []string `json:"plan_alternatives,omitempty"`
+	Feedback         []string `json:"feedback,omitempty"`
+	admitErr         string
 }
 
 // PlannerCaseResult is every run of one case.
@@ -496,18 +504,20 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 		}
 		answers = append(answers, raw)
 		when := taskplanner.When{Request: strings.TrimSpace(c.Request + " " + c.Change), Now: now, Zone: c.Zone}
-		var d taskplanner.Decision
-		if revising {
-			d = taskplanner.NextRevisionStale(answers, cat, when, running, kept, stale)
-		} else {
-			d = taskplanner.NextPlanningFor(answers, cat, when)
+		next := func(answers []json.RawMessage) taskplanner.Decision {
+			if revising {
+				return taskplanner.NextRevisionStale(answers, cat, when, running, kept, stale)
+			}
+			return taskplanner.NextPlanningFor(answers, cat, when)
 		}
+		d := next(answers)
 		switch d.Kind {
 		case taskplanner.DecideAsk:
 			in.Feedback = d.Feedback
+			run.Feedback = addCodes(run.Feedback, d.Feedback)
 			continue
 		case taskplanner.DecidePlan:
-			run.Got = taskplanner.StatusPlan
+			run.Got, run.PlanSeen = taskplanner.StatusPlan, true
 			run.Provenance = sourcesOf(raw)
 			step := d.Proposal.Steps[0]
 			run.Capability, run.Input = step.Capability, step.Input
@@ -526,6 +536,12 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got = taskplanner.StatusClarify
 			run.ViaSlots = d.FromSlots
 			run.Provenance = sourcesOf(raw)
+			// Only the slot question of the planner's judge keeps the plan (taskplanner.judge); the other
+			// questions carry none, and ClassifyFallback counts them as other.
+			if len(d.Proposal.Steps) > 0 {
+				run.PlanSeen = true
+				_, _, run.PlanAlternatives = shapeOf(d.Proposal, kept...)
+			}
 			for _, a := range d.Asks {
 				run.Missing = append(run.Missing, a.Capability+"/"+a.Field)
 			}
@@ -534,7 +550,12 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got = taskplanner.StatusUnsupported
 			return run
 		}
-		return unusable(evals.VerdictFail, "%s", d.Reason) // the repairs ran out: the model never gave a usable plan
+		// The repairs ran out: the model never gave a usable plan. The faults of the last answer were never
+		// given back, so it is judged alone, by the same pure function, to record them.
+		if last := next(answers[len(answers)-1:]); last.Kind == taskplanner.DecideAsk {
+			run.Feedback = addCodes(run.Feedback, last.Feedback)
+		}
+		return unusable(evals.VerdictFail, "%s", d.Reason)
 	}
 }
 
@@ -654,6 +675,17 @@ func ComparePlanner(base, cur PlannerReport, tol GraderTolerance) []string {
 		return out
 	}
 	return compareMetrics(ids(base), ids(cur), base.K, cur.K, base.Evidence, cur.Evidence, base.Metrics, cur.Metrics, tol)
+}
+
+// addCodes adds the codes of issues to codes, sorted, each once.
+func addCodes(codes []string, issues []taskplanner.Issue) []string {
+	for _, i := range issues {
+		if !slices.Contains(codes, string(i.Code)) {
+			codes = append(codes, string(i.Code))
+		}
+	}
+	slices.Sort(codes)
+	return codes
 }
 
 // sourcesOf reads what the model said about the sources of the values of the first step.

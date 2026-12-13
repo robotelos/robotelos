@@ -43,6 +43,25 @@ A run may make up to three planner calls; a run that needed a second call counts
 - On `qwen3:8b`, 15 of 42 runs of the whole file gave no usable plan.
 - Of the larger model's 8 failed runs, 7 ended in a question about a value that was given or could be worked out (the eighth needed a second call). Two of them carried a provenance quote that repeated itself, so the code did not trust the value. The others are not explained.
 
+### Why fallback runs fail: the split of a recorded report (2026-12-13)
+
+`robotelos-eval planner --report FILE` prints a recorded report with no model call, and puts every failed run of a case that wants a set of alternatives in exactly one class, tried in this order: set refused (the planner gave a set back with a code `ALTERNATIVE_*`), no usable plan (the repairs ran out), wrong order (a wanted set with its branches in another order), no set (a plan without any set, also one that became a question of its labels), other (with its text). A run failed when it has an error or a verdict that does not pass.
+
+Over the committed baseline `baselines/planner-qwen3-8b.json` (`qwen3:8b`, k=2, prompt hash `1bd6940691c0`, the `alt-*` cases of `planner.json` only):
+
+| Class | Runs |
+|---|---|
+| set refused | 0 |
+| no usable plan | 0 |
+| wrong order | 0 |
+| no set | 1 (`alt-means-held-en`: a sequence instead of a set) |
+| other | 13 (all questions from the labels of a plan; the plan was not recorded) |
+| failed, of 18 runs | 14 |
+
+- This is not the file `planner-fallback.json` nor the prompt above: it does not explain the 0/24 of the table.
+- The baseline predates the recording of the plan behind a question and of the feedback codes, so 13 of 14 failures are "other, not recorded" (two of them made two calls whose codes were not recorded). The old data cannot decide whether the ordering fix comes first; a new run records both.
+- Wrong order cannot be seen for a set whose branches share one capability (`restaurant.reserve|restaurant.reserve`). Only the planner's slot question of a plan keeps the plan; a question from other paths stays "other".
+
 ## A change that was measured and not kept
 
 Offering "cancel" in the retry note for a change while a value is asked: on `qwen3:8b` one case got better and none worse (the committed dataset unchanged at 453/501), on `qwen3.8:27b` one case got worse. It did not change how "no, I do not want a taxi" is read. Dropping one part while a question is open needs its own design.
