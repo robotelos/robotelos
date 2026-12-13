@@ -57,11 +57,12 @@ jobs:
         if: matrix.name == 'sipgo'
         env:
           GOWORK: off
+          TEST_INTEGRATION: '1'
         run: |
           git rev-parse HEAD
           go list -m all
           go generate server_integration_test.go
-          go test -count=1 -timeout=90s ./sip ./
+          go test -v -count=1 -timeout=90s ./sip ./
       - name: Test Sippy UAs and build the signaling example
         if: matrix.name == 'sippy'
         env:
