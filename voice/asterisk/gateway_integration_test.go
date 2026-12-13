@@ -166,13 +166,23 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	default:
 		t.Fatal("gateway left the conversation connection open")
 	}
-	if err := lab.client.Remove(lab.ctx, assistant); err != nil {
-		t.Fatal(err)
-	}
-	observe(evidence, func() { waitChannelGone(t, lab.ctx, lab.client, assistant) }, telephony.AssistantRemoved)
-	activation.ConfirmRemoved()
+	observe(evidence, func() {
+		if err := activation.Remove(lab.ctx, lostRemoveReply{lab.client}); err != nil {
+			t.Fatal(err)
+		}
+	}, telephony.AssistantRemoved)
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
+}
+
+// The provider applies deletion, then the fixture loses the acknowledgment.
+type lostRemoveReply struct{ *Client }
+
+func (p lostRemoveReply) Remove(ctx context.Context, id string) error {
+	if err := p.Client.Remove(ctx, id); err != nil {
+		return err
+	}
+	return context.DeadlineExceeded
 }
 
 // A failed probe can call Fatal. Record its result during stack unwinding.

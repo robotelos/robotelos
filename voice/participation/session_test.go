@@ -118,7 +118,7 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if _, _, err = s.Reserve(scope.Owner, next); !errors.Is(err, ErrBusy) {
 		t.Fatalf("released before cleanup: %v", err)
 	}
-	a.ConfirmRemoved()
+	a.confirmRemoved()
 	replay, fresh, err := s.Reserve(scope.Owner, req)
 	if err != nil || fresh || replay != a || replay.State() != Ended {
 		t.Fatalf("ended receipt: %v", err)
@@ -127,7 +127,7 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.ConfirmRemoved()
+	a.confirmRemoved()
 	if err := b.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}

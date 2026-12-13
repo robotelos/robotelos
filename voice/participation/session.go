@@ -193,16 +193,16 @@ func (a *Activation) OpenMedia() (context.Context, error) {
 // after OpenMedia returns successfully.
 func (a *Activation) Lifetime() context.Context { return a.ctx }
 
-// Stop closes the media lifetime. The reservation remains until ConfirmRemoved.
+// Stop closes the media lifetime. The reservation remains until confirmRemoved.
 func (a *Activation) Stop() {
 	a.session.mu.Lock()
 	defer a.session.mu.Unlock()
 	a.cancel()
 }
 
-// ConfirmRemoved releases the reservation only after the provider confirms that
+// confirmRemoved releases the reservation only after the provider confirms that
 // the assistant resource is absent. Repeated and stale confirmations are safe.
-func (a *Activation) ConfirmRemoved() {
+func (a *Activation) confirmRemoved() {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
