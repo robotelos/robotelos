@@ -1724,7 +1724,8 @@ export interface components {
         };
         AgentsCreateAgentBody: {
             /**
-             * @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over
+             * @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+             *     shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id. Unique over
              *     the team's agents and the personal agents of the account.
              */
             name?: string;
@@ -2345,6 +2346,7 @@ export interface components {
             receipt?: components["schemas"]["v1CreateAgentReceipt"];
         };
         v1CreateFleetRequest: {
+            /** @description The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too. */
             name?: string;
             fleetClass?: string;
         };
@@ -2358,7 +2360,10 @@ export interface components {
         };
         v1CreatePlatformTeamAccountRequest: {
             name?: string;
-            /** @description slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account. */
+            /**
+             * @description slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account. A slug
+             *     shaped like an id (8-4-4-4-12 hex digits) is refused: a reference of that shape is read as an id.
+             */
             slug?: string;
             /** @description owner_email is the email of an existing user, who becomes the primary owner. */
             ownerEmail?: string;
@@ -2837,7 +2842,10 @@ export interface components {
          *     it read. It carries no credential.
          */
         v1McpServerSpec: {
-            /** @description Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit. */
+            /**
+             * @description Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit.
+             *     A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id.
+             */
             name?: string;
             title?: string;
             description?: string;
@@ -2985,6 +2993,7 @@ export interface components {
          *     edits what it read. It carries no credential.
          */
         v1ModelSpec: {
+            /** @description A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id. */
             name?: string;
             /** @description chat, embedding or image. Empty means chat, or the stored type on an update. */
             modelType?: string;
@@ -3175,7 +3184,10 @@ export interface components {
         };
         /** @description PromptSpec is what a caller states about a prompt. Create and update take the same shape. */
         v1PromptSpec: {
-            /** @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. */
+            /**
+             * @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+             *     shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id.
+             */
             name?: string;
             description?: string;
             /** @description chat, completion or personality. Empty is completion on create and the stored type on an update. */
@@ -3352,7 +3364,10 @@ export interface components {
         };
         /** @description SkillSpec is what a caller states about a skill. Create and update take the same shape. */
         v1SkillSpec: {
-            /** @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. */
+            /**
+             * @description Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+             *     shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id.
+             */
             name?: string;
             description?: string;
             /** @description team or personal. Empty is team on create and the stored scope on an update. */
