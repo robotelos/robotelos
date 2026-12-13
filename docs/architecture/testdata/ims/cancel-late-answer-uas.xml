@@ -50,9 +50,12 @@
       a=rtpmap:0 PCMU/8000
     ]]>
   </send>
-  <recv request="ACK" />
+  <!-- A valid BYE may reach this UDP endpoint ahead of the ACK. -->
+  <recv request="ACK" optional="true">
+    <action><assign assign_to="acked" value="1" /></action>
+  </recv>
   <recv request="BYE" />
-  <send>
+  <send next="1" test="acked">
     <![CDATA[
       SIP/2.0 200 OK
       [last_Via:]
@@ -64,4 +67,6 @@
 
     ]]>
   </send>
+  <recv request="ACK" timeout="4000" />
+  <label id="1" />
 </scenario>

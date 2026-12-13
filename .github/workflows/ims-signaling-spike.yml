@@ -167,6 +167,16 @@ jobs:
                 uas=
               fi
               echo 'failed' > "$evidence/$name.txt"
+              printf 'Incomplete SIPp case %s\n' "$name"
+              if [[ -f "$evidence/$name-uas.txt" ]]; then
+                sed -n '/Messages .*Retrans .*Timeout/,/Test Terminated/p' "$evidence/$name-uas.txt"
+              fi
+              for endpoint in uac uas; do
+                log="$evidence/$name-$endpoint-errors.log"
+                if [[ -f "$log" ]]; then
+                  grep -Ei 'expecting|unexpected|aborting|^CSeq:|^SIP/2\.0' "$log" || true
+                fi
+              done
             fi
           }
 
