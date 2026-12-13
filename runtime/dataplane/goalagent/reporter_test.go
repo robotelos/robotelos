@@ -97,8 +97,10 @@ func TestAReportOfAnotherAccountOrNoAccountPostsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Reporter{Conversations: st, Narrator: &narrator.Narrator{Model: gate{release: make(chan struct{})}}, ComposeTimeout: 50 * time.Millisecond}
-	in, err := json.Marshal(postInput{ConversationID: "c", AgentID: "a", EventID: "e",
-		Facts: []narrator.Fact{{ID: "p1", Kind: narrator.KindWorkResumed}}})
+	in, err := json.Marshal(postInput{
+		ConversationID: "c", AgentID: "a", EventID: "e",
+		Facts: []narrator.Fact{{ID: "p1", Kind: narrator.KindWorkResumed}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
