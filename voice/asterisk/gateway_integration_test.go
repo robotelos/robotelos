@@ -7,6 +7,7 @@ package asterisk
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/protocol/protocoltest"
+	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/gateway"
 	"github.com/robotelos/robotelos/voice/rtp"
@@ -31,13 +33,26 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if err != nil || !sip.Addr().Unmap().IsLoopback() || sip.Port() == 0 {
 		t.Fatal("ROBOTELOS_TEST_ASTERISK_SIP must be a loopback address and port")
 	}
+	evidence := telephony.NewEvidence(telephony.SIPLab)
+	if path := os.Getenv("ROBOTELOS_TEST_TELEPHONY_EVIDENCE"); path != "" {
+		t.Cleanup(func() {
+			data, err := json.MarshalIndent(evidence, "", "  ")
+			if err != nil {
+				t.Errorf("encode telephony evidence: %v", err)
+				return
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Errorf("write telephony evidence: %v", err)
+			}
+		})
+	}
 	lab := startMixerLab(t)
 	a := dialLab(t, lab.ctx, sip, lab.extension, "a", 350, 1)
 	lab.attachHuman(t)
 	b := dialLab(t, lab.ctx, sip, lab.extension, "b", 550, 2)
 	lab.attachHuman(t)
-	a.hears(t, []int{550}, []int{350, 850})
-	b.hears(t, []int{350}, []int{550, 850})
+	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.BeforeBToA)
+	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.BeforeAToB)
 
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
@@ -86,8 +101,8 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if err := lab.client.Attach(lab.ctx, lab.bridge, assistant); err != nil {
 		t.Fatal(err)
 	}
-	a.hears(t, []int{550, 850}, []int{350})
-	b.hears(t, []int{350, 850}, []int{550})
+	observe(evidence, func() { a.hears(t, []int{550, 850}, []int{350}) }, telephony.DuringBToA, telephony.AssistantToA)
+	observe(evidence, func() { b.hears(t, []int{350, 850}, []int{550}) }, telephony.DuringAToB, telephony.AssistantToB)
 
 	cancel()
 	g.Stop(id)
@@ -99,9 +114,21 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if err := lab.client.Remove(lab.ctx, assistant); err != nil {
 		t.Fatal(err)
 	}
-	waitChannelGone(t, lab.ctx, lab.client, assistant)
-	a.hears(t, []int{550}, []int{350, 850})
-	b.hears(t, []int{350}, []int{550, 850})
+	observe(evidence, func() { waitChannelGone(t, lab.ctx, lab.client, assistant) }, telephony.AssistantRemoved)
+	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
+	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
+}
+
+// A failed probe can call Fatal. Record its result during stack unwinding.
+func observe(evidence telephony.Evidence, probe func(), checks ...telephony.Check) {
+	passed := false
+	defer func() {
+		for _, check := range checks {
+			evidence.Record(check, passed)
+		}
+	}()
+	probe()
+	passed = true
 }
 
 type closedConversation chan struct{}

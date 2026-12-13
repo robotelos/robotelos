@@ -77,6 +77,10 @@ func addTestCommands(root *cobra.Command, getenv func(string) string, explicit *
 				"Exit codes: 0 passed, 1 failed, 2 usage, 3 incomplete, 4 error or UNKNOWN trial, 5 cancelled, 6 job directory in use.", e2ecli.ConfigureRun,
 		},
 		{
+			"telephony", "robotelos test telephony EVIDENCE.json", "Grade a native telephony lab report",
+			"Check decoded bidirectional audio before, during and after participation and confirmed assistant resource cleanup.", e2ecli.ConfigureTelephony,
+		},
+		{
 			"resume", testResumeUsage, "Continue an interrupted job",
 			"Finished attempts are retained. An attempt started without a result is UNKNOWN (exit 4).\n" +
 				"An UNKNOWN attempt can be retried only against a sandbox target after its deadline. Exit codes match test run.", e2ecli.ConfigureResume,

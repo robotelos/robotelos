@@ -79,4 +79,6 @@ jobs:
           export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
           curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
             --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
+          export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="$RUNNER_TEMP/telephony-evidence.json"
           go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1
+          go run ./runtime/cmd/robotelos-e2e telephony "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE"
