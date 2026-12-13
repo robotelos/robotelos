@@ -64,7 +64,7 @@ The console walks you through everything with forms. Click through the short tou
 
    ![The Prompts list with the support prompt, its scope and its version.](/images/create-agent/3-prompt.png)
 
-4. **Create the agent.** Under *Agents*, choose *Create agent*. A five-step wizard asks for the identity (a name in lowercase letters, digits and hyphens, a description, a scope and a category), the model, the prompt, optional skills, and then shows a review.
+4. **Create the agent.** Under *Agents*, choose *Create agent*. A five-step wizard asks for the identity (a name in lowercase letters, digits and hyphens that does not look like an id such as `3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b`, a description, a scope and a category), the model, the prompt, optional skills, and then shows a review.
 
    ![The first step of the agent wizard, with name, description, scope and category.](/images/create-agent/4-agent-identity.png)
 

@@ -643,7 +643,8 @@ func (x *AgentRelease) GetArtifact() string {
 type CreateAgentRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over
+	// Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+	// shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id. Unique over
 	// the team's agents and the personal agents of the account.
 	Name        string     `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Description string     `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
@@ -5335,9 +5336,10 @@ func (x *ListAccountFleetsResponse) GetFleets() []*Fleet {
 }
 
 type CreateFleetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	FleetClass    string                 `protobuf:"bytes,2,opt,name=fleet_class,json=fleetClass,proto3" json:"fleet_class,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too.
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	FleetClass    string `protobuf:"bytes,2,opt,name=fleet_class,json=fleetClass,proto3" json:"fleet_class,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6165,13 +6167,14 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\x06status\x18\x04 \x01(\tR\x06status\x12\x16\n" +
 	"\x06digest\x18\x05 \x01(\tR\x06digest\x12=\n" +
 	"\fpublish_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishTime\x12\x1a\n" +
-	"\bartifact\x18\a \x01(\tR\bartifact\"\xc6\x03\n" +
+	"\bartifact\x18\a \x01(\tR\bartifact\"\xec\x04\n" +
 	"\x12CreateAgentRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\taccountId\x12\x96\x01\n" +
-	"\x04name\x18\x02 \x01(\tB\x81\x01\xbaH~\xba\x01T\n" +
-	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\taccountId\x12\xbc\x02\n" +
+	"\x04name\x18\x02 \x01(\tB\xa7\x02\xbaH\xa3\x02\xba\x01T\n" +
+	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
 	"\vdescription\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\vdescription\x12@\n" +
 	"\x04spec\x18\x04 \x01(\v2$.robotelos.controlplane.v1.AgentSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x12#\n" +
 	"\bcategory\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\bcategory\x12-\n" +
@@ -6219,15 +6222,16 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aagentId\x124\n" +
 	"\x11expected_revision\x18\x03 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\x10expectedRevision\x12@\n" +
 	"\x04spec\x18\x04 \x01(\v2$.robotelos.controlplane.v1.AgentSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x12\x14\n" +
-	"\x05force\x18\x05 \x01(\bR\x05force\"\xee\x04\n" +
+	"\x05force\x18\x05 \x01(\bR\x05force\"\x94\x06\n" +
 	"\x12UpdateAgentRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\taccountId\x12%\n" +
 	"\bagent_id\x18\x02 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aagentId\x12\x96\x01\n" +
-	"\x04name\x18\x03 \x01(\tB\x81\x01\xbaH~\xba\x01T\n" +
-	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aagentId\x12\xbc\x02\n" +
+	"\x04name\x18\x03 \x01(\tB\xa7\x02\xbaH\xa3\x02\xba\x01T\n" +
+	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
 	"\vdescription\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\vdescription\x12#\n" +
 	"\bcategory\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x18@R\bcategory\x127\n" +
 	"\x10expected_version\x18\x06 \x01(\x05B\a\xbaH\x04\x1a\x02(\x01H\x00R\x0fexpectedVersion\x88\x01\x01\x12\x14\n" +
@@ -6621,9 +6625,10 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"U\n" +
 	"\x19ListAccountFleetsResponse\x128\n" +
-	"\x06fleets\x18\x01 \x03(\v2 .robotelos.controlplane.v1.FleetR\x06fleets\"I\n" +
-	"\x12CreateFleetRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
+	"\x06fleets\x18\x01 \x03(\v2 .robotelos.controlplane.v1.FleetR\x06fleets\"\xf6\x01\n" +
+	"\x12CreateFleetRequest\x12\xbe\x01\n" +
+	"\x04name\x18\x01 \x01(\tB\xa9\x01\xbaH\xa5\x01\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')R\x04name\x12\x1f\n" +
 	"\vfleet_class\x18\x02 \x01(\tR\n" +
 	"fleetClass\"m\n" +
 	"\x13CreateFleetResponse\x126\n" +

@@ -160,9 +160,21 @@ const maxToolNameLength = 128
 
 var agentName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
-// ValidName reports whether s is a valid agent name; the database enforces the same rule.
+// ValidName reports whether s is a valid agent name; the database enforces the same rule (agents_name_format,
+// agents_name_no_consecutive_hyphens and agents_name_not_uuid). A name shaped like an id is no name (issue #230).
 func ValidName(s string) bool {
-	return len(s) >= 1 && len(s) <= 64 && agentName.MatchString(s) && !regexp.MustCompile(`--`).MatchString(s)
+	return len(s) >= 1 && len(s) <= 64 && agentName.MatchString(s) && !strings.Contains(s, "--") && !core.IsUUID(s)
+}
+
+// checkName refuses a name ValidName does not accept, naming the rule it breaks.
+func checkName(s string) error {
+	if err := core.CheckNameIsNoID(s); err != nil {
+		return err
+	}
+	if !ValidName(s) {
+		return core.Errorf(core.ErrInvalid, "agent names are 1 to 64 lower-case letters, digits and single hyphens")
+	}
+	return nil
 }
 
 func (s Spec) validate() error {
@@ -277,8 +289,8 @@ func (s *Service) CreateAgentWithReceipt(ctx context.Context, actor core.Actor, 
 			}
 		}
 		// Checked after the permission, so a caller who may not create agents learns nothing about the rules.
-		if !ValidName(in.Name) {
-			return core.Errorf(core.ErrInvalid, "agent names are 1 to 64 lower-case letters, digits and single hyphens")
+		if err := checkName(in.Name); err != nil {
+			return err
 		}
 		scope, err := checkMetadata(in.Description, in.Category, in.Scope)
 		if err != nil {

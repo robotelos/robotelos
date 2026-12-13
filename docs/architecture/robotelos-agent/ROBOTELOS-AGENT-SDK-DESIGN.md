@@ -50,7 +50,7 @@ VERIFIED against the protos and the control migrations, except the last row. Whi
 
 VERIFIED (`platform.proto:298-315`, `346-366`; `agents` table).
 
-- `name`: lower case letters, digits and single hyphens, 1 to 64 characters, unique in the account. There is no display name; `description` (up to 2000 characters) and `category` (up to 64) are the descriptive fields.
+- `name`: lower case letters, digits and single hyphens, 1 to 64 characters, not shaped like an id (8-4-4-4-12 hex digits, any case; issue #230), unique in the account. There is no display name; `description` (up to 2000 characters) and `category` (up to 64) are the descriptive fields.
 - `scope`: `team` (default) or `personal`, fixed at creation (`robotelos_agent_scope_guard`, `db/control/migrations/20261118370000_agents.sql`). A personal agent has an `owner_user_id`. A team agent pins team prompts; a personal agent pins team prompts or its owner's own (`platform.proto:240-241`).
 - A personal agent can be rolled out; the rollout then admits only the owner's subject (`runtime/controlplane/deploy/deploy.go:287-291`, column `agent_rollouts.allowed_subject`, `fleet.Item.AllowedSubject`). The comment at `platform.proto:311` ("is never deployed") is stale.
 - `version`: the lock of the record for `UpdateAgent` and `DeleteAgent`. It is not a release number.
