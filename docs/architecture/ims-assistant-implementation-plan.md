@@ -45,6 +45,8 @@ Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proc
 
 ### Slice 0 · Reproduce the profile and record the decision
 
+- [ ] **0.3a** Complete the [Go-first signaling gate](https://github.com/robotelos/robotelos/blob/a04461f67f96f25ef91e0328a102c968ac2c5c24/docs/architecture/ims-signaling-reuse-study.md). Run common SIPp and decoded-audio scenarios against the pinned sipgo baseline and Sippy Go B2BUA. Compare dependency and build results, split stack-owned dialogs from Robotelos logical call and participation, and amend the [profile ADR](https://github.com/robotelos/robotelos/pull/457) with the observed selection. This gates 4.1 and 4.3. Keep the existing Asterisk, RTP and gateway work. Java and external engines are targeted references for unresolved Go gaps.
+
 - [ ] **0.1** Trace the checked-out gateway entry point, transport, speech adapters, conversation credentials and Engine's effect authorization. Record the paths, actual contracts and baseline regression checks. Identify the allowed private action and its post-call authority fixture.
 - [ ] **0.2** Pin an Asterisk lab build, SIP test endpoints and two human audio markers. Validate ARI bridge mixing, External Media send/receive, fixed PCMU and channel cleanup using disposable credentials. Capture A–B audio before a media channel exists.
 - [ ] **0.3** Identify a supported Kamailio S-CSCF build/iFC profile and run early trace-only tests for originating, terminating and service return. Use a minimal downstream SIP service that records a synthetic trace marker to demonstrate that return actually continued the chain. Qualify OpenSIPS IMS CE or another independent candidate with the same trace checks. Record gaps and freeze exact images, standards release, endpoint fixtures and configuration. An iFC simulation may be used for development and recorded as such.
@@ -93,6 +95,8 @@ Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proc
 **Exit evidence.** Green common-profile matrix on two independent IMS cores for Gate C.
 
 ### Slice 6 · Faults, limits and release evidence
+
+- [ ] **6.0** Reuse the [telephony extension to the existing Test SDK and E2E CLI](https://github.com/robotelos/robotelos/pull/458). Record decoded audio per receiving endpoint, assistant attach/remove and resource cleanup. Extend the same evidence path with correlated logical call and dialog replacement, failure compensation, authority, refresh, overload and drain observations. Require environment-specific IMS, MRF and carrier assertions before making their respective claims.
 
 - [ ] **6.1** Run assistant-only worker, speech-provider and AI-leg faults, then shared MRF/IMS/AS faults as a separately reported recovery matrix. Measure human audio with bidirectional markers as well as SIP state. Include unacknowledged allocations and partial negotiation for the supported profile. Inventory provider resources after recovery.
 - [ ] **6.2** Run matched ordinary-call latency with and without the AS plus authorized warm-join trials. Time consent, cold startup and end-of-speech to first audible reply separately. Report losses, setup/response errors, latency quantiles, concurrency and hardware against the quality scenarios.
