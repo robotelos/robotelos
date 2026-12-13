@@ -43,6 +43,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Services are the lifecycle services the API exposes.
@@ -237,6 +238,10 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 		return conflictStatus(err)
 	case errors.Is(err, core.ErrFailedPrecondition):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, pglock.ErrLockTimeout):
+		// Another session held a lock past the bound. Nothing was applied, so the caller may retry.
+		log.WarnContext(ctx, "control API operation waited too long for a lock", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the resource is busy, retry the request")
 	}
 	log.ErrorContext(ctx, "control API operation failed", "operation", op, "error", err)
 	return status.Error(codes.Internal, "the operation could not be completed")

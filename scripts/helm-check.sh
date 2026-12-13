@@ -262,6 +262,10 @@ done
 has "${agent}" 'ROBOTELOS_FLEET_RELEASE_DIR' && fail "the fleet agent has both a release directory and a data database"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${agent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
+# The writer-login command, exactly: every development install runs it, so a change for an optional login must leave it alone.
+login_cmd() { grep -E '^          command: \[sh, -c, .*/sql/writer-login\.sql' <<<"$1" || true; }
+want_login="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql']"
+[ "$(login_cmd "${agent}")" = "${want_login}" ] || fail "the writer-login command changed: '$(login_cmd "${agent}")'"
 db="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/conversation-db.yaml)"
 has "${db}" 'secretKeyRef: \{name: my-owner-secret, key: owner-password\}' || fail "the development database ignores devDatabase.ownerSecret"
 for want in 'name: robotelos-conversation-db' \
@@ -289,6 +293,8 @@ for want in 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS I
   '\{key: revoker-url, path: revoker-url\}' 'key: revoker-password'; do
   has "${rv}" "${want}" || fail "with releaseStore.revoker the fleet agent has no revoker login: no ${want}"
 done
+want_login_rv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql']"
+[ "$(login_cmd "${rv}")" = "${want_login_rv}" ] || fail "the writer-login command with the revoker changed: '$(login_cmd "${rv}")'"
 has "${rv}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the revoker login is a superuser or bypasses row level security"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rv}" || fail "the revoker login does not render valid Kubernetes"
 if out="$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.revoker=true 2>&1)"; then fail "releaseStore.revoker renders without releaseStore.dev"; fi
@@ -325,31 +331,74 @@ for want in '^kind: Deployment$' '^  name: robotelos-intake$' 'name: ROBOTELOS_D
   'name: ROBOTELOS_INTAKE_ISSUER, value: "robotelos-control"' 'name: ROBOTELOS_INTAKE_ADDR, value: ":8789"' \
   'name: ROBOTELOS_INTAKE_KEY_FILE, value: /etc/robotelos/intake-key/master-key' \
   'valueFrom: \{secretKeyRef: \{name: robotelos-release-db, key: intake-url\}\}' \
-  'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\]' \
-  'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' 'runAsNonRoot: true' \
-  'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'drop: \[ALL\]' \
-  '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: nginx' 'path: /v1/intake' 'pathType: Exact' \
+  'secretName: robotelos-intake-key, items: \[\{key: master-key, path: master-key\}\], defaultMode: 0440\}$' \
+  'tcpSocket: \{port: http\}' 'containerPort: 8789' 'automountServiceAccountToken: false' \
+  '^kind: Service$' 'type: ClusterIP' '^kind: Ingress$' 'ingressClassName: traefik' 'path: /v1/intake' 'pathType: Exact' \
   'secretName: robotelos-intake-tls' 'hosts: \["intake\.robotelos\.localhost"\]' 'host: "intake\.robotelos\.localhost"'; do
   has "${indeploy}" "${want}" || fail "the intake is incomplete: no ${want}"
 done
 has "${indeploy}" '^  tls:$' || fail "the intake's Ingress has no tls"
+# The defaults follow the run on kind with Traefik (issue 181): the Ingress binds Traefik's websecure entry point alone, with
+# TLS, so Traefik's web entry point answers 404 for the intake (one run on kind, issue 181); a grant sent in plain HTTP has
+# already travelled in clear. Nothing of the archived ingress-nginx is left.
+for want in '^    traefik\.ingress\.kubernetes\.io/router\.entrypoints: websecure$' '^    traefik\.ingress\.kubernetes\.io/router\.tls: "true"$'; do
+  has "${indeploy}" "${want}" || fail "the intake's Ingress lacks the annotation ${want}"
+done
+has "${in}" 'nginx' && fail "the intake still renders a part of ingress-nginx"
+# Hardening, per place: the pod runs as non-root under the runtime's seccomp profile, and each of its containers has a
+# read-only root file system, no privilege escalation and no capabilities.
+podsec="$(awk '/^      securityContext:$/{f=1;next} f && /^      [^ ]/{f=0} f' <<<"${indeploy}")"
+for want in '^        runAsNonRoot: true$' '^        runAsUser: 65532$' '^        fsGroup: 65532$' '^        seccompProfile: \{type: RuntimeDefault\}$'; do
+  has "${podsec}" "${want}" || fail "the intake's pod security context lacks ${want}: '${podsec}'"
+done
+container_of() { # name, rendered -> the container's lines
+  awk -v n="        - name: $1" '$0 == n {f=1; print; next} f && (/^        - name: / || /^      [^ ]/) {f=0} f' <<<"$2"
+}
+for c_name in wait-for-login intake; do
+  csec="$(container_of "${c_name}" "${indeploy}" | awk '/^          securityContext:$/{f=1;next} f && /^          [^ ]/{f=0} f')"
+  for want in '^            readOnlyRootFilesystem: true$' '^            allowPrivilegeEscalation: false$' '^            capabilities: \{drop: \[ALL\]\}$'; do
+    has "${csec}" "${want}" || fail "the intake's container ${c_name} lacks ${want}"
+  done
+  has "${csec}" 'runAsUser: 0$|privileged: true|runAsNonRoot: false' && fail "the intake's container ${c_name} runs as root or privileged"
+done
 for not in owner-url owner-password writer-url revoker-url 'postgres://' httpGet; do
   has "${indeploy}" "${not}" && fail "the intake's pod gets ${not}: only intake-url and a tcpSocket probe belong there"
 done
 for want in 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake' \
   'ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' 'GRANT robotelos_secret_intake TO robotelos_fleet_intake' \
-  'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql' 'key: intake-password'; do
+  '^    \\getenv intake_password INTAKE_PASSWORD$' "PASSWORD :'intake_password';" 'key: intake-password'; do
   has "${in}" "${want}" || fail "with intake.enabled the fleet agent makes no intake login: no ${want}"
 done
+# An unset or empty INTAKE_PASSWORD (a secretKeyRef to an empty key sets it empty) fails the init container before the role
+# is created or its password changed: psql's \quit would exit 0, so the guard raises an error that ON_ERROR_STOP turns into
+# a non-zero exit. The intake-login.sql lines up to CREATE ROLE, exactly.
+intake_sql_head="$(awk '/^  intake-login\.sql: \|$/{f=1;next} f && /^    SELECT .CREATE ROLE robotelos_fleet_intake /{exit} f' <<<"${in}")"
+want_intake_sql_head='    \getenv intake_password INTAKE_PASSWORD
+    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
+    \if :{?intake_password}
+    SELECT :'"'"'intake_password'"'"' = '"'"''"'"' AS intake_password_empty \gset
+    \else
+    \set intake_password_empty true
+    \endif
+    \if :intake_password_empty
+    DO $$BEGIN RAISE EXCEPTION '"'"'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'"'"'; END$$;
+    \endif'
+[ "${intake_sql_head}" = "${want_intake_sql_head}" ] || fail "intake-login.sql does not start with the empty-password guard before CREATE ROLE: '${intake_sql_head}'"
 inagent="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/fleet-agent.yaml)"
+# The intake's password reaches psql through its environment (\getenv in the SQL), never as an argument: a process's
+# arguments are readable by every user of its node, its environment by its own user only.
+want_login_in="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
+[ "$(login_cmd "${inagent}")" = "${want_login_in}" ] || fail "with intake.enabled the writer-login command is '$(login_cmd "${inagent}")'"
+has "${in}" 'INTAKE_PASSWORD"|intake_password=' && fail "with intake.enabled the intake's password is a psql argument"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${inagent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "with intake.enabled the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
 has "$(awk '/^        - name: agent$/{f=1} f' <<<"${inagent}")" 'intake' && fail "the fleet agent's own container gets a part of the intake"
 inpol="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/networkpolicy.yaml)"
 for want in '^  name: robotelos-data-ingress$' 'matchExpressions: \[\{key: app, operator: NotIn, values: \[robotelos-intake\]\}\]' \
   '^  name: robotelos-intake-ingress$' 'podSelector: \{matchLabels: \{app: robotelos-intake\}\}' \
-  'namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: ingress-nginx\}\}' \
-  'podSelector: \{matchLabels: \{"app\.kubernetes\.io/name":"ingress-nginx"\}\}' '\{port: 8789, protocol: TCP\}'; do
+  '^        - namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: traefik\}\}$' \
+  '^          podSelector: \{matchLabels: \{"app\.kubernetes\.io/name":"traefik"\}\}$' \
+  '\{port: 8789, protocol: TCP\}'; do
   has "${inpol}" "${want}" || fail "the intake's network rules are incomplete: no ${want}"
 done
 [ "$(grep -c '^kind: NetworkPolicy' <<<"${inpol}")" = 2 ] || fail "with intake.enabled the data chart does not render exactly two network policies"
@@ -359,9 +408,8 @@ has "${in}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "with intake.enabled a login
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${in}" || fail "the intake does not render valid Kubernetes"
 helm lint "${data}" "${in_args[@]}" >/dev/null || fail "robotelos-data does not lint with intake.enabled"
 inrv="$(helm template robotelos-data "${data}" "${in_args[@]}" --set releaseStore.revoker=true -s templates/fleet-agent.yaml)"
-for want in 'revoker_password="\$REVOKER_PASSWORD" -f /sql/revoker-login\.sql' 'intake_password="\$INTAKE_PASSWORD" -f /sql/intake-login\.sql'; do
-  has "${inrv}" "${want}" || fail "the intake and the revoker together: the writer-login container lacks ${want}"
-done
+want_login_inrv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
+[ "$(login_cmd "${inrv}")" = "${want_login_inrv}" ] || fail "the intake and the revoker together: the writer-login command is '$(login_cmd "${inrv}")'"
 intake_refuses() { # message, helm template arguments...
   local want="$1" out; shift
   if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the intake renders although: ${want}"; fi
@@ -373,6 +421,54 @@ intake_refuses 'intake.fleetID must be' "${rs_args[@]}" --set intake.enabled=tru
 intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=production
 intake_refuses 'intake.environment must be development' "${in_args[@]}" --set intake.environment=test
 intake_refuses 'intake.fleetClass must be prod or nonprod' "${in_args[@]}" --set intake.fleetClass=dev
+# An empty value fails the render, not the pod: an empty controller label map would admit every pod of the controller's
+# namespace, and helm's required lets an empty map through.
+# helm merges a user's {} into the defaults, so the map gets empty when each default key is set to null.
+no_labels="${pkgdir}/no-labels.yaml"
+printf '%s\n' 'intake: {ingress: {controller: {podLabels: {app.kubernetes.io/name: null}}}}' >"${no_labels}"
+intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" -f "${no_labels}"
+intake_refuses 'intake.ingress.controller.podLabels must name the ingress controller' "${in_args[@]}" --set intake.ingress.controller.podLabels=null
+intake_refuses 'intake.ingress.controller.namespace is required' "${in_args[@]}" --set intake.ingress.controller.namespace=
+intake_refuses 'intake.ingress.className is required' "${in_args[@]}" --set intake.ingress.className=
+intake_refuses 'intake.ingress.host is required' "${in_args[@]}" --set intake.ingress.host=
+intake_refuses 'intake.ingress.tlsSecret is required' "${in_args[@]}" --set intake.ingress.tlsSecret=
+intake_refuses 'intake.masterKeySecret is required' "${in_args[@]}" --set intake.masterKeySecret=
+intake_refuses 'intake.issuer is required' "${in_args[@]}" --set intake.issuer=
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=0
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=-1
+intake_refuses 'intake.port is required' "${in_args[@]}" --set intake.port=65536
+intake_refuses 'intake.controlPlaneNamespace is required without intake.jwksURL' "${in_args[@]}" --set intake.controlPlaneNamespace=
+# Another controller replaces the Traefik defaults: helm merges maps, so it sets each Traefik key to null, both annotations
+# and the label, and names its own class, namespace and label. Then neither the intake's Ingress nor its network rule
+# (comments aside) says traefik.
+other_ctl="${pkgdir}/other-controller.yaml"
+cat >"${other_ctl}" <<'YAML'
+intake:
+  ingress:
+    className: other-class
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: null
+      traefik.ingress.kubernetes.io/router.tls: null
+    controller:
+      namespace: other-ingress
+      podLabels:
+        app.kubernetes.io/name: null
+        example.test/controller: other
+YAML
+other_ing="$(helm template x "${data}" "${in_args[@]}" -f "${other_ctl}" -s templates/intake.yaml | awk '/^---/{f=0} /^kind: Ingress$/{f=1} f' | grep -v '^ *#')"
+other_pol="$(helm template x "${data}" "${in_args[@]}" -f "${other_ctl}" -s templates/networkpolicy.yaml | awk '/^---/{f=0} /^  name: robotelos-intake-ingress$/{f=1} f' | grep -v '^ *#')"
+has "${other_ing}" 'ingressClassName: other-class' || fail "another controller's class is not the intake's: '${other_ing}'"
+has "${other_ing}" '^  annotations:' && fail "the Traefik annotations stay on the intake's Ingress after another controller nulls them: '${other_ing}'"
+has "${other_pol}" '^        - namespaceSelector: \{matchLabels: \{kubernetes\.io/metadata\.name: other-ingress\}\}$' || fail "another controller's namespace is not admitted: '${other_pol}'"
+has "${other_pol}" '^          podSelector: \{matchLabels: \{"example\.test/controller":"other"\}\}$' || fail "another controller's labels are not exactly its own: '${other_pol}'"
+for part in "${other_ing}" "${other_pol}"; do
+  grep -qi 'traefik' <<<"${part}" && fail "another controller's intake still says traefik: '${part}'"
+done
+# With its own JWKS URL the intake needs no control plane namespace.
+jwks_own="$(helm template x "${data}" "${in_args[@]}" --set intake.controlPlaneNamespace= --set intake.jwksURL=https://cp.example.test/.well-known/jwks.json -s templates/intake.yaml)" \
+  || fail "the intake with its own jwksURL is refused without a control plane namespace"
+has "${jwks_own}" 'name: ROBOTELOS_INTAKE_JWKS_URL, value: "https://cp\.example\.test/\.well-known/jwks\.json"' || fail "the intake ignores intake.jwksURL"
 pass "with intake.enabled the intake runs development-only with its own login, an Ingress with TLS and a port the ingress controller alone reaches"
 # The control plane's web port for the intake's JWKS: only with intakeNamespace, and then for the intake's label alone.
 has "${c}" 'robotelos-intake' && fail "without intakeNamespace the control plane chart admits the intake"
@@ -796,6 +892,77 @@ done
 has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
 pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
 
+# One development cluster (issue 435): the data chart with controlPlane.inCluster makes the fleet's token in its own
+# namespace and publishes only its SHA-256; the control chart with devFleet.enabled registers that hash as the fleet dev
+# and copies its fleet CA (the certificate alone) into the data namespace. Both switches are off by default.
+# The value of one key in the rendered object of the given kind and name (the first match), without quotes.
+value_of() { # rendered, kind, name, key
+  awk -v kind="kind: $2" -v name="name: $3" -v key="$4:" '
+    /^---/ {k=0; n=0} $0 == kind {k=1} $1 == "name:" && $0 ~ ("^  " name "$") {n=1}
+    k && n && $1 == key {v=$2; gsub(/"/, "", v); print v; exit}' <<<"$1"
+}
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true 2>&1)" \
+  || fail "the data chart does not render with controlPlane.inCluster=true and no address: ${indev}"
+printf '%s\n' "${indev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the data chart with controlPlane.inCluster=true renders invalid Kubernetes"
+has "${indev}" 'name: ROBOTELOS_FLEET_ADDR, value: "robotelos-controlplane\.robotelos-control\.svc:8443"' \
+  || fail "controlPlane.inCluster=true does not dial the control plane's in-cluster service on the fleet port"
+token="$(value_of "${indev}" Secret robotelos-fleet-credential credential)"
+[ -n "${token}" ] || fail "controlPlane.inCluster=true renders no Secret robotelos-fleet-credential with the key credential"
+token="$(printf '%s' "${token}" | base64 -d)"
+[[ "${token}" =~ ^[A-Za-z0-9]{32,}$ ]] || fail "the generated fleet token is not at least 32 random letters and digits"
+hash="$(value_of "${indev}" ConfigMap robotelos-fleet-credential-hash credentialHash)"
+[[ "${hash}" =~ ^[0-9a-f]{64}$ ]] || fail "controlPlane.inCluster=true publishes no 64-hex credentialHash in the ConfigMap robotelos-fleet-credential-hash"
+[ "${hash}" = "$(printf '%s' "${token}" | openssl dgst -sha256 | sed 's/.*= //')" ] || fail "the published credentialHash is not the SHA-256 of the token"
+has "${indev}" "${token}" && fail "the fleet token appears in the render outside its base64 Secret value"
+[ "$(grep -c '^kind: Secret$' <<<"${indev}")" = 1 ] || fail "the data chart with controlPlane.inCluster renders another Secret than the token's"
+has "${indev}" 'name: robotelos-fleet-ca$' && fail "the data chart renders the fleet CA, which the control chart copies"
+bad="$(grep -hE '^  namespace: ' <<<"${indev}" | grep -v 'robotelos-data' || true)"
+[ -z "${bad}" ] || fail "the data chart with controlPlane.inCluster names another namespace: ${bad}"
+pass "controlPlane.inCluster=true renders without an address or a CA: the in-cluster address, the token Secret and only its hash"
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true --set controlPlane.namespace=ctl)"
+has "${indev}" 'value: "robotelos-controlplane\.ctl\.svc:8443"' || fail "controlPlane.namespace does not move the in-cluster address"
+indev="$(helm template robotelos-data "${data}" --namespace robotelos-data --set controlPlane.inCluster=true --set controlPlane.address=elsewhere:1)"
+has "${indev}" 'value: "elsewhere:1"' || fail "a given controlPlane.address does not win over the in-cluster default"
+for not in robotelos-fleet-credential-hash 'credentialHash:' 'credential:'; do
+  has "${d}" "${not}" && fail "controlPlane.inCluster=false still renders ${not}"
+done
+pass "controlPlane.namespace moves the in-cluster address, a given address wins, and the switch off renders none of it"
+dev_args=("${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${hash}")
+cdev="$(helm template robotelos-control "${control}" "${dev_args[@]}" 2>&1)" || fail "the control chart does not render with devFleet.enabled=true: ${cdev}"
+printf '%s\n' "${cdev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the control chart with devFleet.enabled=true renders invalid Kubernetes"
+has "${cdev}" "psql -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
+  || fail "devFleet.enabled=true does not register the fleet dev of class nonprod with the data chart's hash"
+has "${cdev}" 'psql -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+cadev="$(awk '/^---/{f=0} /^  name: robotelos-fleet-ca$/{f=1} f' <<<"${cdev}")"
+has "${cadev}" '^  namespace: robotelos-data$' || fail "the fleet CA is not copied into devFleet.dataNamespace"
+for not in 'tls.key' 'tls.crt' 'credential'; do has "${cadev}" "${not}" && fail "the copied fleet CA holds ${not}"; done
+ca_copy="$(value_of "${cdev}" Secret robotelos-fleet-ca ca.crt)"; ca_tls="$(value_of "${cdev}" Secret robotelos-fleet-tls ca.crt)"
+[ -n "${ca_copy}" ] && [ "${ca_copy}" = "${ca_tls}" ] || fail "the copied ca.crt is not the CA of robotelos-fleet-tls (one CA per render)"
+printf '%s' "${ca_copy}" | base64 -d | openssl x509 -noout -subject 2>/dev/null | grep -q robotelos-fleet-ca || fail "the copied ca.crt is not the fleet CA certificate"
+for not in 'name: robotelos-fleet-credential$' 'credential:' "${token}"; do
+  has "${cdev}" "${not}" && fail "the control chart with devFleet.enabled renders the data plane's token (${not})"
+done
+has "$(helm template robotelos-control "${control}" "${dev_args[@]}" --set devFleet.dataNamespace=elsewhere)" '^  namespace: elsewhere$' \
+  || fail "devFleet.dataNamespace does not move the copied CA"
+pass "devFleet.enabled=true registers dev (nonprod) with the hash and copies the one fleet CA, certificate only, never the token"
+for bad in '$(id)' "${hash:1}" "$(tr a-f A-F <<<"${hash}")" "${hash}0" "${hash:1}\"; DROP TABLE fleets; --"; do
+  out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true --set-string "devFleet.credentialHash=${bad}" 2>&1)" \
+    && fail "devFleet.credentialHash ${bad} renders"
+  has "${out}" 'devFleet: the credential hash .* is not 64 lower-case hex characters' || fail "devFleet.credentialHash ${bad} fails without the clear message: ${out}"
+done
+out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true 2>&1)" && fail "devFleet.enabled=true renders without a hash"
+has "${out}" 'install the robotelos-data chart first with controlPlane.inCluster=true' || fail "devFleet.enabled=true without a hash fails without naming the data chart: ${out}"
+pass "devFleet.enabled=true refuses a hash that is not 64 lower-case hex, and a missing one with the data chart to install first"
+for not in 'name: robotelos-fleet-ca$' 'fleet_name="dev"'; do
+  has "${c}" "${not}" && fail "devFleet.enabled=false still renders ${not}"
+done
+mask_random() { sed -E 's/^( *(ca\.crt|tls\.crt|tls\.key|signing-key|credential-key):).*/\1 RANDOM/'; }
+[ "$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=false | mask_random)" = "$(mask_random <<<"${c}")" ] \
+  || fail "devFleet.enabled=false does not render what the defaults render"
+[ "$(helm template robotelos-data "${data}" "${data_args[@]}" --set controlPlane.inCluster=false)" = "${d}" ] \
+  || fail "controlPlane.inCluster=false does not render what the defaults render"
+pass "with both switches off the charts render no dev fleet, no CA copy and no token, exactly as by default"
+
 # Shutdown budget (docs/architecture/lock-and-shutdown-audit.md): Kubernetes must not SIGKILL a pod before its own bounded
 # drain ends. The longest role bound is the gateway's 30 s drain plus 5 s telemetry flush, so the data plane gets 60 s and the
 # control plane 45 s. Every Robotelos Deployment of the data chart and the control plane Deployment set it explicitly; the
@@ -805,5 +972,75 @@ deployments_of() { grep -c '^kind: Deployment' <<<"$1" || true; }
 [ "$(count_of "${c}" 45)" -eq 1 ] || fail "robotelos-control: the control plane pod does not set terminationGracePeriodSeconds: 45 exactly once"
 [ "$(deployments_of "${d}")" -ge 1 ] && [ "$(count_of "${d}" 60)" -eq "$(deployments_of "${d}")" ] || fail "robotelos-data: every rendered Deployment must set terminationGracePeriodSeconds: 60 (it has $(deployments_of "${d}") deployments, $(count_of "${d}" 60) set it)"
 pass "the control plane and data plane pods set terminationGracePeriodSeconds above their shutdown bounds"
+
+
+# Shutdown bounds of the control plane (issue #216): every bound and the grace period reach the process as env vars, and the
+# longest role (its bounds added up; the roles stop in parallel) plus the telemetry flush and the fixed 10 s margin of the
+# process fit the grace period. The process refuses to start otherwise; this catches a chart default that would.
+env_of() { grep -E "name: $2, value:" <<<"$1" | sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' | head -n1; }
+ms_of() { # a Go duration of the form <n>s or <n>ms -> milliseconds
+  [[ "$1" =~ ^[0-9]+(ms|s)$ ]] || fail "shutdown bound \"$1\" is not a whole number of seconds or milliseconds such as 10s or 500ms; the process takes any Go duration, but this check reads only <n>s and <n>ms, so write the value that way"
+  case "$1" in *ms) echo "$(( 10#${1%ms} ))" ;; *) echo "$(( 10#${1%s} * 1000 ))" ;; esac
+}
+shutdown_budget() { # label, rendered
+  # Every ROBOTELOS_SHUTDOWN_* env var the template renders, by name; an unknown one fails, so a new bound is not ignored.
+  local r="$2" n v line; declare -A b
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      ACCOUNTS_HTTP_TIMEOUT|NATIVE_GRPC_TIMEOUT|CLOSE_TIMEOUT|FLEETS_GRPC_TIMEOUT|FLEETS_HTTP_TIMEOUT|TELEMETRY_TIMEOUT|READINESS_DELAY) ;;
+      *) fail "$1: the control plane gets ROBOTELOS_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${b[${n}]+set}" ] || fail "$1: ROBOTELOS_SHUTDOWN_${n} is rendered twice"
+    # 0 turns the readiness delay off (the process takes it, and exempts it from the 100ms minimum).
+    if [ "${n}" = READINESS_DELAY ] && [ "${v}" = 0 ]; then b[${n}]=0; continue; fi
+    b[${n}]="$(ms_of "${v}")" || exit 1 # the subshell of $(...) does not inherit set -e
+  done < <(grep -E 'name: ROBOTELOS_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  for n in ACCOUNTS_HTTP_TIMEOUT NATIVE_GRPC_TIMEOUT CLOSE_TIMEOUT FLEETS_GRPC_TIMEOUT FLEETS_HTTP_TIMEOUT TELEMETRY_TIMEOUT READINESS_DELAY; do
+    [ -n "${b[${n}]+set}" ] || fail "$1: the control plane gets no ROBOTELOS_SHUTDOWN_${n}"
+  done
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the control plane gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  # The readiness delay runs before the accounts HTTP Shutdown, so it counts for accounts only.
+  local accounts=$(( b[READINESS_DELAY] + b[ACCOUNTS_HTTP_TIMEOUT] + b[NATIVE_GRPC_TIMEOUT] + b[CLOSE_TIMEOUT] ))
+  local fleets=$(( b[FLEETS_GRPC_TIMEOUT] + b[FLEETS_HTTP_TIMEOUT] + b[CLOSE_TIMEOUT] ))
+  local longest=$(( accounts > fleets ? accounts : fleets ))
+  echo $(( longest + b[TELEMETRY_TIMEOUT] + 10000 )) $(( grace * 1000 ))
+}
+# The default: accounts 3+10+8+5 = 26 s (fleets 25 s), telemetry 5 s, margin 10 s: 41 of 45 s.
+budget="$(shutdown_budget "robotelos-control" "${c}")"; read -r need have <<<"${budget}"
+[ "${need}" -le "${have}" ] || fail "robotelos-control: the shutdown bounds need ${need} ms, more than the grace period of ${have} ms"
+[ "${need}" -eq 41000 ] && [ "${have}" -eq 45000 ] || fail "robotelos-control: the default shutdown budget is ${need} of ${have} ms, want the approved 41000 of 45000"
+[ "$(env_of "${c}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 3s ] || fail "robotelos-control: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${c}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want the chart default 3s"
+budget="$(shutdown_budget "raised" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.fleetsHTTPTimeout=20s --set terminationGracePeriodSeconds=55)")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 50000 ] && [ "${have}" -eq 55000 ] || fail "raised: the values do not reach the env vars (${need} of ${have} ms, want 50000 of 55000)"
+budget="$(shutdown_budget "too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.accountsHTTPTimeout=30s)")"; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "too long: a budget of ${need} ms over ${have} ms is not detected"
+# The delay alone can push the budget over: 20s makes accounts 43 s, so 58 of 45.
+budget="$(shutdown_budget "delay too long" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=20s)")"; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "delay too long: a budget of ${need} ms over ${have} ms is not detected"
+pass "the control plane gets every shutdown bound and the grace period, and the default budget of 41 s fits 45 s"
+# The readiness delay reaches the process as given: an override (a template that hard-codes 3s fails here) and 0, which
+# turns the pause off and must not become the default (Helm's `default` treats 0 as unset).
+delay_set="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=5s)"
+[ "$(env_of "${delay_set}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 5s ] || fail "readinessDelay=5s: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${delay_set}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want 5s"
+budget="$(shutdown_budget "delay 5s" "${delay_set}")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 43000 ] || fail "readinessDelay=5s: the budget is ${need} ms, want 43000 (accounts 5+10+8+5, telemetry 5, margin 10)"
+delay_off="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=0)"
+[ "$(env_of "${delay_off}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)" = 0 ] || fail "readinessDelay=0: ROBOTELOS_SHUTDOWN_READINESS_DELAY is \"$(env_of "${delay_off}" ROBOTELOS_SHUTDOWN_READINESS_DELAY)\", want 0 (the pause off, not the default)"
+budget="$(shutdown_budget "delay 0" "${delay_off}")"; read -r need have <<<"${budget}"
+[ "${need}" -eq 40000 ] || fail "readinessDelay=0: the budget is ${need} ms, want 40000 (fleets 10+10+5 is then the longest role, telemetry 5, margin 10)"
+( set +e; out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.readinessDelay=null 2>&1)"; [ $? -ne 0 ] && grep -q "shutdown.readinessDelay must be set" <<<"${out}" ) || fail "an unset shutdown.readinessDelay renders instead of failing"
+pass "shutdown.readinessDelay reaches the process as given: 5s renders a 43 s budget, 0 renders 0 (40 s), unset fails"
+( set +e; out="$(shutdown_budget "fractional" "$(helm template robotelos-control "${control}" "${control_args[@]}" --set shutdown.closeTimeout=1.5s)" 2>&1)"; [ $? -ne 0 ] && grep -q "shutdown bound \"1.5s\" is not a whole number" <<<"${out}" ) || fail "a fractional shutdown bound is not refused with a clear message"
+pass "a shutdown bound the check cannot read (1.5s) is refused with a clear message"
+
+# Probes of the control plane (issue #216): readiness turns 503 once the accounts role stops, liveness stays /healthz so a
+# stopping pod is not restarted.
+grep -A1 -E "^ +readinessProbe:" <<<"${c}" | grep -q "httpGet: {path: /readyz, port: web}" || fail "robotelos-control: the readiness probe is not /readyz"
+grep -A1 -E "^ +livenessProbe:" <<<"${c}" | grep -q "httpGet: {path: /healthz, port: web}" || fail "robotelos-control: the liveness probe is not /healthz"
+pass "the control plane probes readiness on /readyz and liveness on /healthz"
 
 echo "all chart checks passed"

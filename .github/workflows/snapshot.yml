@@ -14,6 +14,23 @@
 # makes them public, MAINTAINERS.md; the job verify fails until then, and that is expected). The helm on ubuntu-latest is
 # not pinned. (`helm push` of a version with + is verified: it stores the tag with _; MAINTAINERS.md, and the CI job
 # chart-registry.) Every action is pinned by commit; the comment names the version.
+#
+# Snapshot pre-releases (ADR 0037 decision 20, plan R5.16, issue #311): the job release publishes the archives,
+# checksums.txt and its cosign bundle as GitHub pre-releases, never latest and never on a v tag. A push to main replaces
+# the rolling pre-release `snapshot`; the nightly schedule also creates one dated pre-release `<version with + as ->`.
+# A workflow_dispatch run publishes no archives (images and charts as above). The job verify-release downloads the
+# rolling assets without a token and checks their sha256 (scripts/snapshot-release-verify.sh). RAN on main on 2026-12-11
+# (run 48802726781): the pre-release snapshot holds the archives, checksums.txt and its bundle, and verify-release passed.
+# VERIFIED on 2026-12-11 in the pull request for #311 (a throwaway workflow, run 48778042130, gh 2.106.0 on ubuntu-26.04):
+# the workflow token with contents: write creates and deletes a non-v pre-release and its tag and creates the same tag
+# again; a + in an asset name is kept (the download answers 200 with + and with %2B); gh prints "release not found" and
+# "HTTP 404" for something absent. UNVERIFIED: the dated nightly pre-release (the schedule has not fired since the
+# merge); the signature identity of checksums.txt (snapshot.yml@refs/heads/main, which the installers do not accept);
+# the delete-then-create window of
+# `snapshot` (a download gives 404 for a moment, and every push sends a release notification).
+# A run whose commit is no longer the head of main publishes nothing (scripts/snapshot-release.sh), as intended for the
+# rolling `snapshot`; so when a push lands during the nightly build (up to 60 minutes), that day's dated pre-release is
+# lost. The job verify-release runs only when the job release reports published=true.
 name: snapshot
 
 on:
@@ -140,6 +157,83 @@ jobs:
             [ -n "$ref" ] || continue
             cosign sign --yes "$ref"
           done < "$RUNNER_TEMP/chart-digests.txt"
+      # Last, so that an unverified step cannot block the image and chart pushes. The bundle name is the one of
+      # release.yml and scripts/install.sh. UNVERIFIED (plan R8.2): keyless sign-blob from this workflow.
+      - name: Sign checksums.txt
+        if: steps.version.outputs.snapshot == 'true'
+        run: cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
+      # A second artifact: upload-artifact cannot append to snapshot-archives.
+      - if: steps.version.outputs.snapshot == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snapshot-checksums-bundle
+          path: dist/checksums.txt.sigstore.json
+          retention-days: 14
+          if-no-files-found: error
+
+  # The archives as GitHub pre-releases (ADR 0037 decision 20): push to main and the nightly schedule only.
+  release:
+    name: publish the snapshot archives as pre-releases
+    needs: publish
+    if: needs.publish.outputs.snapshot == 'true' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      published: ${{ steps.prerelease.outputs.published }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # scripts/release-env.sh computes the version from the tags; a shallow clone has none.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      # Into dist/, which .gitignore lists, so the tree stays clean for scripts/buildversion.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot-archives
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot-checksums-bundle
+          path: dist
+      # Verified in the pull request for #311 (run 48778042130): the workflow token may create and delete non-v tags and pre-releases.
+      - name: Publish the pre-releases
+        id: prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          ASSET_DIR: dist
+        run: |
+          set -euo pipefail
+          eval "$(bash scripts/release-env.sh snapshot)"
+          bash scripts/snapshot-release.sh
+
+  # Anonymous: no token reaches the check. Do not mask a failure.
+  verify-release:
+    name: verify the snapshot pre-release without a token
+    needs: [publish, release]
+    # Only when the release job published: a superseded or skipped run has nothing of its own to check.
+    if: needs.publish.outputs.snapshot == 'true' && github.event_name != 'workflow_dispatch' && needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and check the rolling assets
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: bash scripts/snapshot-release-verify.sh
 
   # Anonymous, read-only: no login. Fails with "set the package to public (MAINTAINERS.md)" while a package is private.
   # That is the expected state of the first run; the failure must not be masked.

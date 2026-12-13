@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -21,6 +22,17 @@ import (
 // step made earlier, has an outcome that is not known. The key is not released, and the old key would make the provider answer with the old
 // booking as if it were the new one, so the step is not sent (design-superseding-capabilities.md, 3.2).
 var errSupersedeUnknown = errors.New("engine: a step that supersedes this one has an outcome that is not known")
+
+// supersedeHeld is errSupersedeUnknown with what holds the step back: refused says that every superseding step that holds a resource back is
+// FAILED with the provider's evidence that nothing was done (outcome_code NOT_APPLIED). It changes nothing about the hold, which stays
+// exactly as for any FAILED step (owner decision, design-cancel-with-approval.md, 3.8); it only lets the person be told that the provider
+// refused the cancellation instead of that its outcome is not clear.
+type supersedeHeld struct {
+	refused bool
+}
+
+func (h *supersedeHeld) Error() string { return errSupersedeUnknown.Error() }
+func (h *supersedeHeld) Unwrap() error { return errSupersedeUnknown }
 
 // releasedKey is what is added to the key of a capability step (idemKeyFor) when an earlier step with the same name and input made a
 // resource that a step of a superseding capability, done since, ended: "" for none, otherwise "/<n>" with n the number of distinct resources
@@ -91,12 +103,12 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	}
 	// The steps of the superseding capabilities in this conversation, with the resource each names.
 	type superseding struct {
-		created                     time.Time
-		capability, state, resource string
-		attempt                     int
+		created                           time.Time
+		capability, state, resource, code string
+		attempt                           int
 	}
 	rows, err = tx.QueryContext(ctx, `
-		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text
+		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
 		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
 		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2 AND o.kind = 'capability' AND o.capability = ANY($3)`,
 		st.lineage(), st.Account, supersederIDs(supers))
@@ -107,7 +119,7 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	for rows.Next() {
 		var s superseding
 		var input string
-		if err := rows.Scan(&s.created, &s.capability, &s.state, &s.attempt, &input); err != nil {
+		if err := rows.Scan(&s.created, &s.capability, &s.state, &s.attempt, &input, &s.code); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("read the superseding steps: %w", err)
 		}
@@ -120,7 +132,7 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	}
 	_ = rows.Close()
 
-	released, open := map[string]bool{}, map[string]bool{}
+	released, held := map[string]bool{}, newHolds()
 	for _, b := range before {
 		for _, s := range after {
 			if s.resource == "" || !s.created.After(b.created) {
@@ -134,31 +146,62 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 			case steps.StateSucceeded:
 				released[id] = true
 			case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
-				open[id] = true
+				held.add(id, steps.OpState(s.state), s.code)
 			case steps.StateFailed:
-				// A FAILED row may be a refusal with evidence (outcome_code NOT_APPLIED) or a plain failure; this check does not
-				// read the code, so it keeps the safe reading. It blocks, as an outcome that is not known does, until a person looks.
-				open[id] = true
+				// A FAILED row blocks whether it is a refusal with evidence (outcome_code NOT_APPLIED) or a plain failure (owner
+				// decision, design-cancel-with-approval.md, 3.8): nothing is released by itself. The code is carried only so that the
+				// person can be told that the provider refused.
+				held.add(id, steps.OpState(s.state), s.code)
 			case steps.StateCancelled:
 				// Cancelled before it was ever sent (attempt 0): it did nothing, it neither blocks nor releases. Sent, it may have
 				// taken effect.
 				if s.attempt > 0 {
-					open[id] = true
+					held.add(id, steps.OpState(s.state), s.code)
 				}
 			default:
 				return "", fmt.Errorf("a superseding step is in the state %q, which the release rule does not know", s.state)
 			}
 		}
 	}
-	for id := range open {
+	var holding []string
+	for id := range held.open {
 		if !released[id] {
-			return "", errSupersedeUnknown
+			holding = append(holding, id)
 		}
+	}
+	if len(holding) > 0 {
+		return "", held.err(holding)
 	}
 	if len(released) == 0 {
 		return "", nil
 	}
 	return "/" + strconv.Itoa(len(released)), nil
+}
+
+// holds collects, by resource id, the superseding steps that hold a resource back. refused[id] stays true while every such step of id is
+// FAILED with outcome_code NOT_APPLIED.
+type holds struct {
+	open, refused map[string]bool
+}
+
+func newHolds() holds { return holds{open: map[string]bool{}, refused: map[string]bool{}} }
+
+func (h holds) add(id string, state steps.OpState, code string) {
+	evidence := state == steps.StateFailed && code == codeNotApplied
+	if !h.open[id] {
+		h.open[id], h.refused[id] = true, evidence
+		return
+	}
+	h.refused[id] = h.refused[id] && evidence
+}
+
+// err is the error for the held ids: it says refused only when every step that holds any of them is a refusal with evidence.
+func (h holds) err(ids []string) error {
+	refused := len(ids) > 0
+	for _, id := range ids {
+		refused = refused && h.refused[id]
+	}
+	return &supersedeHeld{refused: refused}
 }
 
 func supersederIDs(defs []taskplanner.CapabilityDef) []string {
@@ -180,4 +223,40 @@ func stringField(raw json.RawMessage, name string) string {
 		return ""
 	}
 	return s
+}
+
+// cancelRefusedKey is the key of the stop report's data that says a cancellation was refused by the provider with its evidence that it was
+// not carried out (narrator.DataCancelRefused; the engine keeps its own copy, as for the stop reasons).
+const cancelRefusedKey = "cancel_refused"
+
+// stopHeld stops a run whose step is held back by a superseding step (errSupersedeUnknown). The hold is the same either way. When every step
+// that holds it back is a refusal with the provider's evidence (supersedeHeld.refused), the person is told that the provider refused the
+// cancellation and that it was not carried out (REFUSED with cancelRefusedKey); otherwise, as before, that its outcome is not known.
+// uncertainReason is the reason of the pause in the second case.
+func (e *Engine) stopHeld(ctx context.Context, st *runState, key string, err error, uncertainReason string) (bool, error) {
+	if h, ok := errors.AsType[*supersedeHeld](err); ok && h.refused && st.Request.Strategy != steps.StrategyReact {
+		return e.stopWith(ctx, st, "operation_failed", key+" is held back: a step that supersedes the booking was refused by the provider",
+			stopRefused, map[string]any{cancelRefusedKey: true})
+	}
+	return e.stopUncertainRun(ctx, st, uncertainReason)
+}
+
+// ownCancelRefused says whether the run's refusal is of its own cancel: at least one failed step of the plan is of a capability that
+// supersedes another and was refused with evidence (NOT_APPLIED), and no failed step of such a capability lacks that evidence.
+func (e *Engine) ownCancelRefused(st *runState) bool {
+	refused := false
+	for _, o := range st.Ops {
+		if o.State != steps.StateFailed || o.Kind != "capability" || !strings.HasPrefix(o.Key, "c/") {
+			continue
+		}
+		d, ok := e.cfg.Catalog.Lookup(o.Capability)
+		if !ok || len(d.Supersedes) == 0 {
+			continue
+		}
+		if o.OutcomeCode != codeNotApplied {
+			return false
+		}
+		refused = true
+	}
+	return refused
 }

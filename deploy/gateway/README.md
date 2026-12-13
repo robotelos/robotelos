@@ -152,6 +152,7 @@ body (at most 64 KiB). The grant is the control plane's signed single-use grant;
 answer is `{"has_credential":true,"version_id":"..."}`. The listener is plain HTTP; CORS and rate limits are not part of this role.
 The Helm chart `robotelos-data` runs it with `intake.enabled` (off by default, development only, needs `releaseStore.dev`): a
 Deployment, a ClusterIP Service, an Ingress with TLS on `/v1/intake` and a network rule that admits only the ingress controller.
+Its ingress defaults are for Traefik on a local kind cluster, where the intake ran once on 2026-12-11 (no reviewer's acceptance).
 See "The fleet's credential intake" in `deploy/helm/README.md` (issue robotelos/robotelos#181). Elsewhere, run it with the
 settings below.
 

@@ -285,3 +285,29 @@ func (w *supersedeWorld) reload(runID string) *runState {
 	}
 	return &st
 }
+
+// A second cancel of a booking whose earlier cancel the provider refused with evidence is still refused as held (the booking is not
+// released, design-cancel-with-approval.md, 3.8); the error carries whether every step that holds it is a refusal with evidence.
+func TestASecondCancelOfABookingWithARefusedCancelIsHeldAndCarriesTheEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		codes   []string
+		refused bool
+	}{
+		{"a refusal with evidence", []string{"NOT_APPLIED"}, true},
+		{"a failure without evidence", []string{""}, false},
+		{"one of each", []string{"NOT_APPLIED", ""}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newReferenceWorld(t)
+			w.booked("acct_1", luigiFriday, "R1")
+			for _, code := range tc.codes {
+				w.refusedCancel("acct_1", code)
+			}
+			_, err := w.resolve(`{"time":"19:00"}`)
+			if got := heldRefused(t, err); got != tc.refused {
+				t.Errorf("refused = %v, want %v", got, tc.refused)
+			}
+		})
+	}
+}

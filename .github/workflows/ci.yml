@@ -329,9 +329,35 @@ jobs:
       - name: Install native libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libopus-dev libopusfile-dev libsoxr-dev
       - name: Vet
-        run: go vet -tags=voice_native ./voice/... ./cmd/voice-gateway
+        run: go vet -tags=voice_native ./voice/... ./cmd/voice-gateway ./internal/version
       - name: Test with race detector
         run: go test -tags=voice_native -race -count=1 ./voice/... ./cmd/voice-gateway
+      # A -run that matches nothing exits 0, so the step also checks that the test ran and passed.
+      - name: Version stamp of the voice gateway binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -tags=voice_native -count=1 -v -run TestVoiceGatewayStamp ./internal/version | tee out.txt
+          grep -q '^--- PASS: TestVoiceGatewayStamp' out.txt
+      # The image passes the build arguments to the -X stamps (voice/Dockerfile). The Go version of
+      # the image toolchain differs from setup-go, so only the stamped part is compared.
+      - name: Version stamp of the voice gateway image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f voice/Dockerfile \
+            --build-arg VERSION=9.9.9-test \
+            --build-arg COMMIT=0123456789abcdef0123456789abcdef01234567 \
+            --build-arg TREE_STATE=dirty \
+            --build-arg DATE=2026-01-02T03:04:05Z \
+            -t voice-gateway-stamp .
+          got="$(docker run --rm voice-gateway-stamp --version)"
+          echo "$got"
+          want='voice-gateway 9.9.9-test (commit 0123456, dirty, built 2026-01-02T03:04:05Z, go'
+          if [[ "$got" != "$want"* ]]; then
+            echo "::error::--version output does not start with: $want"
+            exit 1
+          fi
 
   # The voice chain: a real LiveKit server in a container, the mock Robotelos server, fake speech
   # services, the gateway and the caller, and the end to end runner over text and over voice

@@ -25,10 +25,12 @@ type Fixtures interface {
 	Match(ctx context.Context, c Call) (Fixture, bool, error)
 }
 
-// Call is a tools/call request of a fixture tool. Input is the raw JSON of the arguments, as sent.
+// Call is a tools/call request of a fixture tool. Input is the raw JSON of the arguments, as sent. Key is the
+// idempotency key from _meta (IdempotencyKeyMeta), empty when the call has none.
 type Call struct {
 	Tool  string
 	Input json.RawMessage
+	Key   string
 }
 
 // Behavior is what a matched fixture does.
@@ -39,13 +41,19 @@ const (
 	Result Behavior = "result"
 	// Refusal answers with an error result carrying the fixture's Text, or RefusalText when it has none.
 	Refusal Behavior = "refusal"
+	// LostAnswer applies the call once and answers like Result, but the first answer is lost: the client sees the
+	// request fail without an answer. A repeat with the same idempotency key, tool and canonical input answers with
+	// the stored first answer and applies nothing. A call without a key, and a key reused with another tool or
+	// input, is a protocol error. Only the /mcp path of FixtureHandler, HandlerWith and CountingHandlerWith can
+	// lose an answer; elsewhere a LostAnswer fixture is a protocol error.
+	LostAnswer Behavior = "lost_answer"
 )
 
 // RefusalText is the text of the error result a Refusal fixture answers with.
 const RefusalText = "the call was refused by a fixture"
 
-// Fixture is the answer to a matched call. IsError applies to Result only; a Refusal always answers with an error
-// result carrying its Text, or RefusalText when Text is empty.
+// Fixture is the answer to a matched call. IsError applies to Result and LostAnswer; a Refusal always answers with
+// an error result carrying its Text, or RefusalText when Text is empty.
 type Fixture struct {
 	Behavior Behavior
 	Text     string
@@ -56,8 +64,68 @@ type Fixture struct {
 var defaultTools = map[string]bool{"echo": true, "add": true, "list-personas": true, "fail": true, "slow": true, "big": true}
 
 // NewServerWith returns the server of NewServer with one more tool for each name in tools, answered from
-// fixtures. It refuses a nil fixtures, an empty, duplicate or invalid tool name and a name of a default tool.
+// fixtures. It refuses a nil fixtures, an empty, duplicate or invalid tool name and a name of a default tool. Served
+// on its own it cannot lose an answer, so a LostAnswer fixture is a protocol error there; use FixtureHandler.
 func NewServerWith(fixtures Fixtures, tools []string) (*mcp.Server, error) {
+	return newFixtureServer(fixtures, tools, &Counts{}, nil)
+}
+
+// FixtureHandler is Handler for the server of NewServerWith, with Counts of its calls and effects. Its /mcp path
+// can lose an answer, so it serves LostAnswer fixtures. Each handler keeps its own state of idempotency keys.
+func FixtureHandler(fixtures Fixtures, tools []string) (http.Handler, *Counts, error) {
+	counts := &Counts{}
+	d := newDrops()
+	server, err := newFixtureServer(fixtures, tools, counts, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	countCalls(server, counts)
+	return handlerFor(server, d), counts, nil
+}
+
+// HandlerWith is FixtureHandler without the counts.
+func HandlerWith(fixtures Fixtures, tools []string) (http.Handler, error) {
+	handler, _, err := FixtureHandler(fixtures, tools)
+	return handler, err
+}
+
+// CountingHandlerWith is CountingHandler for the server of FixtureHandler. Every tools/call is counted, a refused
+// one and one without a fixture or a tool included; Counts.Effects of FixtureHandler counts the applied ones.
+func CountingHandlerWith(fixtures Fixtures, tools []string) (http.Handler, func(tool string) int, error) {
+	handler, counts, err := FixtureHandler(fixtures, tools)
+	if err != nil {
+		return nil, nil, err
+	}
+	return handler, counts.Calls, nil
+}
+
+// EffectObserver is implemented by a Fixtures that wants to see every call the server is about to apply
+// (EventFixtures, or a store that records effects). The server calls ObserveEffect before it counts the effect in
+// Counts.Effects; an error fails the call with a protocol error, and the call is then no effect and not counted. One
+// observer serves one account: the call carries no account.
+type EffectObserver interface {
+	ObserveEffect(ctx context.Context, c Call) error
+}
+
+// ToolValidator is implemented by a Fixtures that checks the declared tools of the server being built. It runs
+// after the tool names passed their own checks and may bind the Fixtures to that server; an error refuses the
+// server.
+type ToolValidator interface {
+	ValidateTools(tools []string) error
+}
+
+// fixtureServer answers the fixture tools of one server. drops is nil when the server cannot lose an answer;
+// observer is nil when the fixtures do not observe applied calls; store is the AnswerStore of the fixtures or an
+// in-memory store of this server.
+type fixtureServer struct {
+	fixtures Fixtures
+	counts   *Counts
+	drops    *drops
+	store    AnswerStore
+	observer EffectObserver
+}
+
+func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drops) (*mcp.Server, error) {
 	if fixtures == nil {
 		return nil, errors.New("mcpmock: fixtures are nil")
 	}
@@ -74,41 +142,47 @@ func NewServerWith(fixtures Fixtures, tools []string) (*mcp.Server, error) {
 		}
 		seen[name] = true
 	}
+	if v, ok := fixtures.(ToolValidator); ok {
+		if err := v.ValidateTools(tools); err != nil {
+			return nil, fmt.Errorf("mcpmock: %w", err)
+		}
+	}
+	fs := &fixtureServer{fixtures: fixtures, counts: counts, drops: d}
+	fs.observer, _ = fixtures.(EffectObserver)
+	if store, ok := fixtures.(AnswerStore); ok {
+		fs.store = store
+	} else {
+		fs.store = newMemoryAnswers()
+	}
 	server := NewServer()
 	for _, name := range tools {
 		server.AddTool(&mcp.Tool{Name: name, Description: "Answered from fixtures.", InputSchema: json.RawMessage(`{"type":"object"}`)},
-			fixtureHandler(fixtures, name))
+			fs.handler(name))
 	}
 	return server, nil
 }
 
-// HandlerWith is Handler for the server of NewServerWith.
-func HandlerWith(fixtures Fixtures, tools []string) (http.Handler, error) {
-	server, err := NewServerWith(fixtures, tools)
-	if err != nil {
-		return nil, err
-	}
-	return handlerFor(server), nil
-}
-
-// CountingHandlerWith is CountingHandler for the server of NewServerWith. Every tools/call is counted, a refused
-// one and one without a fixture or a tool included.
-func CountingHandlerWith(fixtures Fixtures, tools []string) (http.Handler, func(tool string) int, error) {
-	server, err := NewServerWith(fixtures, tools)
-	if err != nil {
-		return nil, nil, err
-	}
-	handler, count := counting(server)
-	return handler, count, nil
-}
-
-func fixtureHandler(fixtures Fixtures, tool string) mcp.ToolHandler {
+func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var input json.RawMessage
+		var meta map[string]any
 		if req.Params != nil {
 			input = req.Params.Arguments
+			meta = req.Params.Meta
 		}
-		fixture, ok, err := fixtures.Match(ctx, Call{Tool: tool, Input: input})
+		key, err := idempotencyKey(meta)
+		if err != nil {
+			return nil, err
+		}
+		canonical := canonicalOrRaw(input)
+		c := Call{Tool: tool, Input: input, Key: key}
+		if key != "" {
+			a, r, err := s.store.Lookup(ctx, c, canonical)
+			if err != nil || r != NotStored {
+				return repeat(ctx, tool, canonical, a, r, err)
+			}
+		}
+		fixture, ok, err := s.fixtures.Match(ctx, c)
 		switch {
 		case err != nil:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
@@ -117,23 +191,97 @@ func fixtureHandler(fixtures Fixtures, tool string) mcp.ToolHandler {
 		}
 		switch fixture.Behavior {
 		case Result:
+			if err := s.applied(ctx, c); err != nil {
+				return nil, err
+			}
 			return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
 		case Refusal:
 			reason := fixture.Text
 			if reason == "" {
 				reason = RefusalText
 			}
+			if err := s.applied(ctx, c); err != nil {
+				return nil, err
+			}
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: reason}}}, nil
+		case LostAnswer:
+			return s.lostAnswer(ctx, req, c, canonical, fixture)
 		default:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown fixture behavior %q for tool %q", fixture.Behavior, tool)}
 		}
 	}
 }
 
+// lostAnswer applies a LostAnswer fixture: the call that the AnswerStore elects owner of the key counts the effect,
+// flags its answer for dropping and reports the key dropped on every exit; another call under the key gets what the
+// store answers (the stored answer once the owner is done, or a mismatch).
+func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest, c Call, canonical string, fixture Fixture) (_ *mcp.CallToolResult, retErr error) {
+	tool, key := c.Tool, c.Key
+	var token string
+	if req.Extra != nil && req.Extra.Header != nil {
+		token = req.Extra.Header.Get(dropTokenHeader)
+	}
+	if s.drops == nil || token == "" || !s.drops.isLive(token) {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("lost_answer_needs_streamable_http: tool %q is served where no answer can be lost (use /mcp of FixtureHandler)", tool)}
+	}
+	if key == "" {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("idempotency_key_missing: tool %q has a lost-answer fixture, which needs _meta %q", tool, IdempotencyKeyMeta)}
+	}
+	stored := StoredAnswer{Tool: tool, Input: canonical, Text: fixture.Text, IsError: fixture.IsError}
+	a, r, err := s.store.Claim(ctx, c, canonical, stored)
+	if err != nil || r != Owner {
+		return repeat(ctx, tool, canonical, a, r, err)
+	}
+	// The owner is done on every exit, so replays of the key may answer (see AnswerStore).
+	defer func() {
+		dropErr := s.store.Dropped(context.WithoutCancel(ctx), key)
+		if dropErr != nil && retErr != nil {
+			// The owner fails anyway: its protocol error carries the failed drop too.
+			retErr = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("%s; answer_store_failed: tool %q: %v", errorMessage(retErr), tool, dropErr)}
+		}
+		// After an applied and counted effect a Dropped error changes nothing: the answer is lost as the fixture
+		// says, and a protocol error would claim that nothing happened. The store keeps the state of the key.
+	}()
+	if err := s.applied(ctx, c); err != nil {
+		return nil, err
+	}
+	s.drops.flag(token)
+	return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
+}
+
+// applied shows a call the server is about to apply to the observer of the fixtures, if any, and then counts it in
+// Counts.Effects. An observer error is a protocol error, and the call is then not counted.
+func (s *fixtureServer) applied(ctx context.Context, c Call) error {
+	if s.observer != nil {
+		if err := s.observer.ObserveEffect(ctx, c); err != nil {
+			return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("effect_observer_failed: tool %q: %v", c.Tool, err)}
+		}
+	}
+	s.counts.addEffect(c.Tool)
+	return nil
+}
+
+// errorMessage is the message of a JSON-RPC error, or the text of another error.
+func errorMessage(err error) string {
+	if rpc, ok := errors.AsType[*jsonrpc.Error](err); ok {
+		return rpc.Message
+	}
+	return err.Error()
+}
+
+// canonicalOrRaw is the canonical form of an input, or its raw bytes when it is not valid JSON.
+func canonicalOrRaw(input json.RawMessage) string {
+	canonical, err := CanonicalInput(input)
+	if err != nil {
+		return string(input)
+	}
+	return string(canonical)
+}
+
 // digest names an input in an error without repeating it: a short hash of its canonical form, or of the raw bytes
 // when it is not valid JSON.
 func digest(input json.RawMessage) string {
-	canonical, err := canonicalJSON(input)
+	canonical, err := CanonicalInput(input)
 	if err != nil {
 		canonical = input
 	}
@@ -178,7 +326,7 @@ func NewMemoryFixtures() *MemoryFixtures {
 
 // Add appends a fixture for the tool and the input. It refuses an input that is not one JSON value.
 func (m *MemoryFixtures) Add(tool string, input json.RawMessage, fixture Fixture) error {
-	canonical, err := canonicalJSON(input)
+	canonical, err := CanonicalInput(input)
 	if err != nil {
 		return fmt.Errorf("mcpmock: fixture of tool %q: %w", tool, err)
 	}
@@ -190,7 +338,7 @@ func (m *MemoryFixtures) Add(tool string, input json.RawMessage, fixture Fixture
 
 // Match implements Fixtures.
 func (m *MemoryFixtures) Match(_ context.Context, c Call) (Fixture, bool, error) {
-	canonical, err := canonicalJSON(c.Input)
+	canonical, err := CanonicalInput(c.Input)
 	if err != nil {
 		return Fixture{}, false, fmt.Errorf("mcpmock: input of tool %q: %w", c.Tool, err)
 	}
@@ -204,8 +352,11 @@ func (m *MemoryFixtures) Match(_ context.Context, c Call) (Fixture, bool, error)
 	return Fixture{}, false, nil
 }
 
-// canonicalJSON returns one JSON value with sorted keys and numbers kept as written; an empty or null input is {}.
-func canonicalJSON(input json.RawMessage) ([]byte, error) {
+// CanonicalInput returns one JSON value with sorted keys and numbers kept as written; an empty or null input is {}.
+// It is the form the server passes to an AnswerStore and MemoryFixtures compares; a store backed by the database
+// passes it as jsonb, where numbers are normalised (1, 1.0 and 1e0 are equal there, not here). It refuses what is not
+// exactly one JSON value.
+func CanonicalInput(input json.RawMessage) ([]byte, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
 		return []byte("{}"), nil
 	}

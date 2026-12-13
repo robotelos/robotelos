@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server"
@@ -350,6 +351,14 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		problems = append(problems, err.Error())
 	}
 	cfg.devStore = dev
+	for _, u := range []*string{&cfg.DatabaseURL, &cfg.WorkerDatabaseURL, &cfg.DataDatabaseURL} {
+		bounded, err := pgdsn.DSNFromEnv(getenv, *u)
+		if err != nil {
+			problems = append(problems, err.Error())
+			break
+		}
+		*u = bounded
+	}
 	if cfg.DatabaseURL == "" {
 		problems = append(problems, "ROBOTELOS_GATEWAY_DATABASE_URL is required (the robotelos_app role)")
 	}

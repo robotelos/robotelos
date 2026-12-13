@@ -16,8 +16,25 @@ import (
 	controlplaneapp "github.com/robotelos/robotelos/runtime/controlplane/app"
 )
 
+// usage is printed for --help or -h as the only argument.
+const usage = `Usage:
+  robotelos-control-plane              run the server
+  robotelos-control-plane rotate-epoch --yes   start a new control epoch after the control database was restored
+  robotelos-control-plane --version    print the version
+
+The server takes no arguments; it is configured by environment variables (ROBOTELOS_CONTROLPLANE_ROLES,
+ROBOTELOS_DATABASE_URL, ROBOTELOS_WEB_*, ROBOTELOS_CONTROLPLANE_DIAG_ADDR, OTEL_* and others), documented in the
+package doc of runtime/controlplane/app (main.go).
+
+Run 'robotelos-control-plane rotate-epoch --help' for the subcommand.
+`
+
 func main() {
 	if version.HandleFlag("robotelos-control-plane", os.Args[1:], os.Stdout) {
+		return
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
+		_, _ = fmt.Fprint(os.Stdout, usage)
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "rotate-epoch" {

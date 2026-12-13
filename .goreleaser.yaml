@@ -14,6 +14,16 @@ version: 2
 
 project_name: robotelos
 
+# The snapshot pre-releases (ADR 0037 decision 20) put the tag `snapshot` and dated tags such as 0.1.1-dev.12-abc1234 in
+# the repository. GoReleaser v2.20.3 passes these globs to `git describe --exclude` when it looks for the current and the
+# previous tag; v* tags stay visible (proven with goreleaser v2.20.3 --snapshot in a throwaway repository, 2026-12-11).
+# Its later filter of the tags on the found commit compares exact names, not globs, so scripts/release-env.sh release
+# also exports GORELEASER_PREVIOUS_TAG (the nearest v* tag), which GoReleaser takes first.
+git:
+  ignore_tags:
+    - snapshot
+    - "[0-9]*"
+
 snapshot:
   # The snapshot version is the one of scripts/buildversion, so that {{ .Version }} equals the linker value.
   version_template: "{{ .Env.VERSION }}"

@@ -173,7 +173,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) | PLAN | Canary and blue/green releases; slices 1 to 5b built |
 | [release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) | PLAN | Releases, snapshots and local installation: slices R1 to R8 with tasks; R1 to R3 done, R4 to R8 not started |
 | [multi-surface-operations.md](architecture/multi-surface-operations.md) | TARGET | One Control API for the web application, the CLI and the MCP server |
-| [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175) |
+| [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175); bounded shutdown and readiness of the control plane pod (issue #216, slice 1) |
 | [typescript-control-api-sdk.md](architecture/typescript-control-api-sdk.md) | PLAN | TypeScript client of the Control API (`sdk/control-api-ts`); steps 2 to 4 built, the web app does not use it yet |
 | [stress-test-plan.md](architecture/stress-test-plan.md) | PROPOSED | Fuzz, race, load, soak and data-integrity checks for the Control API and the Conversation API |
 | [models-slice.md](architecture/models-slice.md) | IMPLEMENTED | Models resource |
@@ -207,7 +207,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
 | [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43) | Day and time of one local-date-time field given in two messages |
-| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42) | A time is taken without asking only if the person's words show it |
+| [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
@@ -224,6 +224,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [fault-injection-strategy.md](architecture/fault-injection-strategy.md) | TARGET | Fault tiers and phases; phase 0 built |
 | [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; Dependency Review, OSV-Scanner and DCO gate PRs; CodeQL merge protection is a repository ruleset |
 | [security-assessment.md](architecture/security-assessment.md) | PROPOSED | Whole-system security assessment and threat model: assets, trust boundaries, ranked threats, gaps |
+| [trust-zones-and-principal-scope.md](architecture/trust-zones-and-principal-scope.md) | PROPOSED | Trust zones and cross-zone calls, cross-account database roles and definer functions, principal scope of async, cache, replay and artifact paths (issue 408) |
 | [control-plane-test-coverage.md](architecture/control-plane-test-coverage.md) | HISTORICAL (record) | Coverage measurement of 2026-11-19 |
 | [feature-candidates.md](architecture/feature-candidates.md) | HISTORICAL (record) | Features considered from Centrifuge, Centrifugo and Watermill |
 | [authorization/README.md](architecture/authorization/README.md) | PROPOSED | Authorization: analysis, domain model, enforcement points, threat model, plan and test scenarios |

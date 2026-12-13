@@ -39,7 +39,7 @@ image:
     tag: ""
     digest: ""
 
-# Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required.
+# Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required, unless inCluster is on.
 controlPlane:
   address: ""
   # The CA that signed the coordinator's certificate and the fleet's credential are secrets you create
@@ -48,6 +48,14 @@ controlPlane:
   #   kubectl -n robotelos-data create secret generic robotelos-fleet-credential --from-file=credential=...
   caSecret: robotelos-fleet-ca
   credentialSecret: robotelos-fleet-credential
+  # DEVELOPMENT ONLY, one cluster that also runs the robotelos-control chart (deploy/helm/README.md, "One development
+  # cluster"). On: an empty address becomes robotelos-controlplane.<namespace>.svc:8443, the chart generates the fleet's
+  # token as the Secret credentialSecret (kept across upgrades; a reinstall makes a new one) and publishes only its SHA-256
+  # in the ConfigMap robotelos-fleet-credential-hash, which the control chart reads with devFleet.enabled. The CA Secret
+  # caSecret comes from the control chart, so install this chart first and without --wait. Not for production.
+  inCluster: false
+  # The namespace of the robotelos-control release, with inCluster.
+  namespace: robotelos-control
 
 # A label that names this fleet in what the chart creates.
 fleet: ""
@@ -68,13 +76,15 @@ releaseStore:
   revoker: false
 
 # The fleet's own credential intake (ROBOTELOS_DATAPLANE_ROLES=intake; docs/architecture/design-secrets.md, slice 1b-2;
-# deploy/gateway/README.md, "The intake role"). DEVELOPMENT ONLY: its key provider is a master key in a file, which the
-# process accepts only with ROBOTELOS_ENVIRONMENT=development, and a production key provider (KMS) comes first. Needs
+# deploy/gateway/README.md, "The intake role"). The chart runs it in DEVELOPMENT ONLY: its key provider is a master key in a
+# file, which the process accepts with ROBOTELOS_ENVIRONMENT development or test (runtime/internal/fleetsecrets), and the
+# chart allows development alone; a production key provider (KMS) comes first. Needs
 # releaseStore.dev: the fleet agent's writer-login init container also creates the intake's login
 # robotelos_fleet_intake (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake) in robotelos_data, with the keys
 # intake-password and intake-url of releaseStore.databaseSecret; the intake's pod gets intake-url only. The chart renders no
-# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The defaults
-# below fit a local kind cluster with ingress-nginx; other environments override them.
+# Secret: create releaseStore.databaseSecret's two keys, masterKeySecret and ingress.tlsSecret yourself. The ingress
+# defaults below are those of one run on a local kind cluster with Traefik (2026-12-11, issue 181; deploy/helm/README.md);
+# another development cluster overrides them. An empty required value fails the render.
 intake:
   enabled: false
   # This fleet's id: the UUID the control plane knows the fleet by (lower case), not the label `fleet` above. Required.
@@ -94,16 +104,27 @@ intake:
   # A Secret you create in this namespace, key master-key: the base64 32-byte master key, mounted as a file.
   masterKeySecret: robotelos-intake-key
   ingress:
-    className: nginx
+    # The defaults are for Traefik (chart traefik/traefik 43.x, installed as in deploy/helm/README.md) on a local kind
+    # cluster; ingress-nginx, the earlier default, is archived upstream.
+    className: traefik
     host: intake.robotelos.localhost
     # A Secret of type kubernetes.io/tls you create in this namespace; the chart never creates it.
     tlsSecret: robotelos-intake-tls
-    annotations: {}
-    # The ingress controller's pods: the only ones the network rule admits to the intake port.
+    # The Ingress binds Traefik's websecure entry point alone, with TLS: Traefik's web entry point answers 404 for the intake
+    # (one run on kind, issue 181). A grant sent in plain HTTP has already travelled in clear: a 404 does not undo that.
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+    # The ingress controller's pods: the only ones the network rule admits to the intake port. The chart ships no controller
+    # and refuses an empty map (it would admit every pod of the namespace). The default is the one label of Traefik's pods
+    # that names them; they carry no component label.
+    # helm MERGES maps: another controller sets each Traefik key to null, in annotations and in podLabels, or it keeps them.
+    # For example podLabels {app.kubernetes.io/name: null, example.test/controller: other} admits only pods labelled
+    # example.test/controller=other; without the null the rule also demands app.kubernetes.io/name=traefik and admits none.
     controller:
-      namespace: ingress-nginx
+      namespace: traefik
       podLabels:
-        app.kubernetes.io/name: ingress-nginx
+        app.kubernetes.io/name: traefik
 
 # The development PostgreSQL, robotelos-conversation-db, installed with gateway.enabled or releaseStore.dev.
 devDatabase:

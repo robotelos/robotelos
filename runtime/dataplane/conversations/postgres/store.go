@@ -32,6 +32,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
@@ -981,12 +982,27 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 
 // ExtendLease implements store.Store.
 func (s *Store) ExtendLease(ctx context.Context, conversationID, turnID, owner string, lease time.Duration) error {
-	res, err := s.workerDB.ExecContext(ctx, `
+	// A bounded lock wait: a row another session holds fails the extension at the bound
+	// (55P03, kind lock_timeout) instead of waiting; the lease is then not extended.
+	tx, err := s.workerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("extend lease: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if s.lockTimeout > 0 {
+		if err := pglock.SetLockTimeoutSQL(ctx, tx, s.lockTimeout); err != nil {
+			return fmt.Errorf("extend lease: %w", err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_agent_turns SET lease_until = now() + make_interval(secs => $4), updated_at = now()
 		WHERE conversation_id = $1 AND turn_id = $2 AND owner = $3 AND status = 'CLAIMED'`,
 		conversationID, turnID, owner, lease.Seconds())
 	if err != nil {
-		return fmt.Errorf("extend lease: %w", err)
+		return fmt.Errorf("extend lease: %w", pglock.Classify(err))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("extend lease: commit: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return store.ErrLeaseLost
@@ -1172,6 +1188,12 @@ func (r *rw) Event(eventID string) (store.StoredEvent, bool) {
 // filters by event_type and the relation is matched in Go. No index covers event_type for
 // timeline events, so it scans the conversation timeline: the cost grows with the conversation.
 func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
+	return store.LatestPerSender(r.HeardMarkersOf(messageEventID))
+}
+
+// HeardMarkersOf implements store.Reader: the query of HeardMarkers, with the same scope
+// (conversation, retention class, partition month), and every marker kept.
+func (r *rw) HeardMarkersOf(messageEventID string) []store.StoredEvent {
 	rows := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
 		WHERE conversation_id = $1 AND event_type = $2 AND retention_class = $3 AND partition_month = $4::date
 		ORDER BY seq`, r.conv, protocol.TypeHeard, r.place.class, r.place.month)
@@ -1181,7 +1203,7 @@ func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
 			all = append(all, st)
 		}
 	}
-	return store.LatestPerSender(all)
+	return all
 }
 
 func (r *rw) Range(after uint64, limit int) []store.StoredEvent {

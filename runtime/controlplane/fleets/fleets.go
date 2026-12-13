@@ -26,6 +26,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Service administers fleets and runtime pools.
@@ -99,8 +100,11 @@ func (s *Service) inTx(ctx context.Context, a Admin, fn func(context.Context, pg
 	if err := s.require(a); err != nil {
 		return err
 	}
-	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(ctx, tx) }); err != nil {
-		return err //nolint:wrapcheck // fn returns the service's own vocabulary errors; pgx adds only the transaction failure
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return fn(ctx, tx)
+	})
+	if err != nil {
+		return pglock.Classify(err) //nolint:wrapcheck // fn returns the service's own vocabulary errors; pgx adds only the transaction failure
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // An answer that gives some of the values a question asks, and not all of them, is kept on the open question, and only the rest is
@@ -26,11 +27,14 @@ import (
 // still asked, and refuse an answer without it, instead of sending the step with the planner's placeholder.
 
 // keptValue is one value the person gave before the question was complete. At is when it was said, from which a day in words is
-// counted.
+// counted. Unshown says that its time of day was not in the words of the message that gave it (timeInDoubt): the step then waits for
+// the person's yes when the question is complete, whatever the last message says. It is absent, and so false, in a value kept before it
+// was recorded: such a value is judged as it was then.
 type keptValue struct {
 	Value   json.RawMessage `json:"value"`
 	At      time.Time       `json:"at"`
 	Trigger string          `json:"trigger"`
+	Unshown bool            `json:"unshown,omitempty"`
 }
 
 // KeptField is one value an open question keeps, as whoever shows the question is given it: the field, what it means, and the value in
@@ -79,6 +83,9 @@ type PartialAnswerRequest struct {
 	Version                                   int
 	By                                        string // the principal that answered
 	Values                                    map[string]json.RawMessage
+	// Words are the text of the message. A kept time they do not show is kept as one that needs the person's yes (keptValue.Unshown).
+	// Empty judges no time.
+	Words string
 	// Now is the clock of the answer; nil selects time.Now.
 	Now func() time.Time
 }
@@ -112,7 +119,7 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		return nil, nil, ErrNothingToAnswer
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, err)
+		return nil, nil, fmt.Errorf("engine: lock the obligation %s: %w", r.ObligationID, pglock.Classify(err))
 	}
 	o.Resolved = status != waitOpen
 	if responders != "" {
@@ -164,7 +171,11 @@ func KeepPartial(ctx context.Context, db *sql.DB, r PartialAnswerRequest) ([]str
 		if !given || !o.wouldTake(ask, raw, at) {
 			continue
 		}
-		o.kept[ask.Field] = keptValue{Value: raw, At: at, Trigger: r.TriggerEventID}
+		// Whether the words showed the time is recorded now: the message that completes the question has other words.
+		props, _ := o.Schema["properties"].(map[string]any)
+		spec, _ := props[ask.Field].(map[string]any)
+		format, _ := spec["format"].(string)
+		o.kept[ask.Field] = keptValue{Value: raw, At: at, Trigger: r.TriggerEventID, Unshown: o.timeInDoubt(ask, format, raw, r.Words)}
 		kept = append(kept, ask.Field)
 	}
 	if len(kept) == 0 {
@@ -253,7 +264,7 @@ func restoreKept(ctx context.Context, tx *sql.Tx, o Obligation, refused []string
 		return o, nil
 	}
 	if err != nil {
-		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, err)
+		return o, fmt.Errorf("engine: lock the obligation %s: %w", o.ID, pglock.Classify(err))
 	}
 	left := map[string]keptValue{}
 	for field, k := range o.kept {

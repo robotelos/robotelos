@@ -31,6 +31,15 @@ The worker is also tested against a real `livekit-server` in a container with te
 cd voice; go test -tags=integration -count=1 ./agent -run LiveKitServer
 ```
 
+On Windows, `go test` builds the test program into a new temporary folder on every run, so Windows Firewall asks
+for permission again each time (the tests join a room, which opens UDP sockets). This script builds the programs
+of `agent` and `datalane` once into `%LOCALAPPDATA%\robotelos\testbin` and runs them from there. Allow each program
+once and the prompts stop:
+
+```sh
+pwsh voice/scripts/integration.ps1
+```
+
 The LiveKit parts need cgo and run in a container. This runs everything, including an end to end test with a real
 `livekit-server` (a person joins the room, speaks, hears the agent and reads the captions):
 
@@ -64,6 +73,7 @@ Tests against the real services skip themselves without credentials:
 
 1. Link your LiveKit Cloud project once: `lk cloud auth`.
 2. Build the image: `docker build -f voice/Dockerfile -t robotelos-voice-gateway .`
+   To stamp it with a version, add `--build-arg VERSION=...`, `COMMIT`, `TREE_STATE` and `DATE` (as `make version` prints them); without them `--version` shows the fallback `dev`.
 3. Run the gateway: `pwsh voice/scripts/run-gateway.ps1`. It reads the project's credentials from the LiveKit CLI into the
    process and hands them to Docker by name. They are never printed or written to a file.
 4. Start the console with its server reachable from the container, then press **Demo: voice call + text**:
@@ -135,8 +145,11 @@ Heard marker (ADR 0038 V3b, A4a, A4b and A4c; issues #198 and #381). With or wit
 much the person heard of an agent message that it cut off: one that was interrupted while playing, one dropped from the queue before
 any of it played, a late reply that is not spoken because an interrupt passed the message it answers (these three only happen with
 barge-in), one that was playing when the call ended, and one whose speech failed part way (the voice service
-or the call returned an error). A choice question played in full gets a marker too, so that the server can later take a spoken answer
-only to a question that was heard. Any other message played in full gets none. The marker holds:
+or the call returned an error). A choice question played in full gets a marker too, because the server takes a spoken answer
+only to a question that was heard (ADR 0038 M8, issue #200): it needs a marker of that question from the person who speaks, with
+`played_ms` above 0, sent before the answer. Without one the answer is not bound, silently (no error, no event, no acknowledgement):
+the choice stays open and the person's words get the agent's normal reply. A gateway that writes no markers therefore gets every
+spoken answer refused. Any other message played in full gets none. The marker holds:
 
 - `total_ms`: the time the whole text would take at a fixed 15 characters per second (whitespace collapsed), never above the
   server's cap. It is an estimate, because the interrupt stops the synthesis.
@@ -155,10 +168,12 @@ becomes known only after it was played, its marker is sent then. Each message ge
 Markers are sent one at a time, each with a 2 s limit. Before the person's next turn is sent, the gateway waits for two things. First,
 the markers of every message cut before the turn must be sent or failed. Second, while a choice is open whose question this session is
 still playing, or whose marker is still on its way, that question must end and its marker must be sent. Both waits share one limit of
-2 s, and turns keep their order. A failed marker is logged and the turn still goes out, with one exception. If a choice is open, this
-session spoke its question, and the question is still playing or its marker is not confirmed, the turn is dropped and logged (the
-agent asking again is not built yet). A failed marker is not sent again: when the marker of a question played in full fails once, every
-spoken turn is dropped until that choice is answered elsewhere or expires. A choice whose question this session never spoke does not
+2 s, and turns keep their order. The wait only orders a late marker before the turn: afterwards
+the turn always goes out (A7b, issue #432). A failed marker is logged. If a choice is open, this session spoke its question, and the
+question is still playing or its marker is not confirmed when the wait ends, the turn goes out too and the gateway logs it by the
+question's id only; the server then refuses the answer as `not_heard`. A failed marker is not sent again. A turn whose session ends
+during the wait is not sent. A marker slower than the 2 s wait makes the server refuse an answer to a question that was actually
+heard; the agent then asks again. A choice whose question this session never spoke does not
 hold a turn. A reconnect between the marker and the turn can break their order.
 
 Without barge-in (A4c, issue #381) the speech goes through the same playout, which counts what was played, but nothing pauses,
@@ -175,8 +190,13 @@ choice question then gets no marker of a question heard in full. A message that 
 nothing played. A message that starts after the person came back is played and marked as usual. A message still in the playout when the session ends is cut too
 (nothing played of a message that had not started). These markers are sent after the session's work has stopped, within one limit of
 2 s for all of them, while the conversation is still open; one that does not get through in that time is logged and not sent again.
-Messages that waited to be spoken and never reached the playout get none. A spoken answer to a question that is dropped because its
-marker was not confirmed is not asked again yet (A7, issue #201).
+Messages that waited to be spoken and never reached the playout get none. A spoken answer the server refuses
+is listed to the agent, and the server accepts a re-ask in the agent's words (A7a, issue #201, ADR 0038 M9): the same choice at the
+next version with a new question. The gateway speaks the new question and marks it like any choice question, and the next answer binds;
+the old question's marker does not count for the new one, and re-asks stop at the cap of 2 (A7b, `reask_server_test.go`, with a test
+agent). No shipped agent asks again yet (A7c): the mock agent and the goal agent do not use it, so the live voice chain
+(`--agent mock`) does not re-ask. The superseded question keeps playing if it still plays, silence after an unplayed question creates
+no turn, and a choice cannot be withdrawn.
 
 Known limits (design 3.8 and 3.9):
 
@@ -184,8 +204,8 @@ Known limits (design 3.8 and 3.9):
 - Echo handling is the browser's only and not verified; an agent that hears itself would pause itself.
 - A choice can be missed: a question may be paused if its choice has not arrived when it is read. Choices are read at messages
   and before each turn, so an answered choice with neither a following message nor a turn stays open until it expires (one without
-  expiry, until a later message or turn). An answer is held for a question only if the question's choice has arrived by the time
-  the turn is sent.
+  expiry, until a later message or turn). An answer waits for the marker of a question (within the 2 s limit, then it is sent) only if the
+  question's choice has arrived by the time the turn is sent.
 - While message intake is stalled (a blocked transport, or 33 unplayed messages), typed text is not read. While the client
   library reconnects or takes a new snapshot, no further message is read.
 - A reply to a message older than the last 256 of the person's own is spoken.

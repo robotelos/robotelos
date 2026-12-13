@@ -64,7 +64,7 @@ func (e *Engine) resolveOneBooking(ctx context.Context, q querier, st *runState,
 	if err != nil {
 		return booking{}, err
 	}
-	done, open, err := e.supersededBookings(ctx, q, st, sup.Capability)
+	done, held, err := e.supersededBookings(ctx, q, st, sup.Capability)
 	if err != nil {
 		return booking{}, err
 	}
@@ -75,10 +75,14 @@ func (e *Engine) resolveOneBooking(ctx context.Context, q querier, st *runState,
 		}
 		matched = append(matched, b)
 	}
+	var holding []string
 	for _, b := range matched {
-		if open[b.id] {
-			return booking{}, errSupersedeUnknown
+		if held.open[b.id] {
+			holding = append(holding, b.id)
 		}
+	}
+	if len(holding) > 0 {
+		return booking{}, held.err(holding)
 	}
 	switch len(matched) {
 	case 0:
@@ -155,7 +159,7 @@ func (e *Engine) bindPinned(ctx context.Context, tx *sql.Tx, st *runState, sup t
 	if err != nil {
 		return "", err
 	}
-	done, open, err := e.supersededBookings(ctx, tx, st, sup.Capability)
+	done, held, err := e.supersededBookings(ctx, tx, st, sup.Capability)
 	if err != nil {
 		return "", err
 	}
@@ -164,8 +168,8 @@ func (e *Engine) bindPinned(ctx context.Context, tx *sql.Tx, st *runState, sup t
 			continue
 		}
 		switch {
-		case open[pin]:
-			return "", errSupersedeUnknown
+		case held.open[pin]:
+			return "", held.err([]string{pin})
 		case done[pin], showsNothing(shown), !sameValue(mustJSON(b.facts(sup.Reference)), shown):
 			return "", errBookingChanged
 		}
@@ -235,9 +239,9 @@ func readBookings(ctx context.Context, q querier, st *runState, sup taskplanner.
 }
 
 // supersededBookings reads the steps of the capabilities that supersede capability in the run's lineage and account: done names the ids a
-// SUCCEEDED step ended, open the ids a step names whose outcome is open or not known (AUTHORIZED, DISPATCHING, UNKNOWN, FAILED, and
+// SUCCEEDED step ended, held the ids a step names whose outcome is open or not known (AUTHORIZED, DISPATCHING, UNKNOWN, FAILED, and
 // CANCELLED once it was sent), as releasedKey reads them.
-func (e *Engine) supersededBookings(ctx context.Context, q querier, st *runState, capability string) (done, open map[string]bool, err error) {
+func (e *Engine) supersededBookings(ctx context.Context, q querier, st *runState, capability string) (done map[string]bool, held holds, err error) {
 	field := map[string]string{}
 	for _, s := range taskplanner.Superseders(e.cfg.Catalog, capability) {
 		for _, d := range s.Supersedes {
@@ -251,20 +255,20 @@ func (e *Engine) supersededBookings(ctx context.Context, q querier, st *runState
 		ids = append(ids, id)
 	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT o.capability, o.state, o.attempt, o.input::text
+		SELECT o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
 		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
 		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
 		  AND o.kind = 'capability' AND o.capability = ANY($3)`, st.lineage(), st.Account, ids)
 	if err != nil {
-		return nil, nil, fmt.Errorf("engine: read the superseding steps: %w", err)
+		return nil, holds{}, fmt.Errorf("engine: read the superseding steps: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	done, open = map[string]bool{}, map[string]bool{}
+	done, held = map[string]bool{}, newHolds()
 	for rows.Next() {
-		var capability, state, input string
+		var capability, state, input, code string
 		var attempt int
-		if err := rows.Scan(&capability, &state, &attempt, &input); err != nil {
-			return nil, nil, fmt.Errorf("engine: read the superseding steps: %w", err)
+		if err := rows.Scan(&capability, &state, &attempt, &input, &code); err != nil {
+			return nil, holds{}, fmt.Errorf("engine: read the superseding steps: %w", err)
 		}
 		id := stringField(json.RawMessage(input), field[capability])
 		if id == "" {
@@ -274,19 +278,19 @@ func (e *Engine) supersededBookings(ctx context.Context, q querier, st *runState
 		case steps.StateSucceeded:
 			done[id] = true
 		case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown, steps.StateFailed:
-			open[id] = true
+			held.add(id, steps.OpState(state), code)
 		case steps.StateCancelled:
 			if attempt > 0 { // sent, it may have taken effect; never sent, it did nothing
-				open[id] = true
+				held.add(id, steps.OpState(state), code)
 			}
 		default:
-			return nil, nil, fmt.Errorf("engine: a superseding step is in the state %q, which the resolution does not know", state)
+			return nil, holds{}, fmt.Errorf("engine: a superseding step is in the state %q, which the resolution does not know", state)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("engine: read the superseding steps: %w", err)
+		return nil, holds{}, fmt.Errorf("engine: read the superseding steps: %w", err)
 	}
-	return done, open, nil
+	return done, held, nil
 }
 
 // matches says whether a booking's input has the values the reference gives for the reference fields. A field the reference does not give
@@ -415,7 +419,7 @@ func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handl
 // whose outcome is not known stops the run as an unknown outcome, the rule of supersede.go.
 func (e *Engine) bookingRefusal(ctx context.Context, st *runState, key string, err error) (handled, done bool, _ error) {
 	if errors.Is(err, errSupersedeUnknown) {
-		done, err := e.stopUncertainRun(ctx, st, key+" is held back: a step that supersedes the booking has an unknown outcome")
+		done, err := e.stopHeld(ctx, st, key, err, key+" is held back: a step that supersedes the booking has an unknown outcome")
 		return true, done, err
 	}
 	if errors.Is(err, errBookingChanged) {

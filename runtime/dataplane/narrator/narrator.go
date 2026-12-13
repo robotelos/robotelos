@@ -44,7 +44,7 @@ const (
 	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects", "uncertain"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
-	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}
+	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}, and DataCancelRefused
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
@@ -82,6 +82,11 @@ const (
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
 )
+
+// DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
+// evidence that the cancellation was not carried out (design-cancel-with-approval.md, 3.8): the run's own cancel, or an earlier one that
+// holds a rebooking or a second cancel back. The earlier booking is therefore not released. It says nothing about the booking itself.
+const DataCancelRefused = "cancel_refused"
 
 // Why a plan changed by itself: a closed set.
 const (
@@ -230,6 +235,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	}
 	switch reason {
 	case StopRefused:
+		if refused, _ := f.Data[DataCancelRefused].(bool); refused {
+			// The provider refused the cancellation: it was not carried out. Nothing is said about the booking beyond that it is not
+			// released, and not that nothing was done (design-cancel-with-approval.md, 3.8).
+			return "The provider refused the cancellation, so it was not carried out and the earlier booking is not released." + done, true
+		}
 		if len(effects) == 0 {
 			return "I could not do it: it was refused, and nothing was done.", true
 		}

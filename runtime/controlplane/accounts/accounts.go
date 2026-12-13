@@ -102,7 +102,7 @@ func (s *Service) ProvisionIdentity(ctx context.Context, issuer, subject, email,
 	if issuer == "" || subject == "" || email == "" {
 		return User{}, errors.New("issuer, subject, and verified email are required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return User{}, fmt.Errorf("begin identity transaction: %w", err)
 	}
@@ -156,7 +156,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	if userID == "" {
 		return nil, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin account list: %w", err)
 	}
@@ -194,7 +194,7 @@ func (s *Service) CurrentUser(ctx context.Context, userID string) (User, error) 
 	if userID == "" {
 		return User{}, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return User{}, fmt.Errorf("begin current user query: %w", err)
 	}
@@ -225,7 +225,7 @@ func (s *Service) SetActiveAccount(ctx context.Context, userID, accountID string
 	if userID == "" || accountID == "" {
 		return Account{}, ErrAccountNotFound
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin active account update: %w", err)
 	}
@@ -262,7 +262,7 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	if userID == "" || accountID == "" {
 		return Account{}, ErrAccountNotFound
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin account membership check: %w", err)
 	}
@@ -297,7 +297,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 	if userID == "" {
 		return Account{}, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin team account creation: %w", err)
 	}
@@ -349,7 +349,7 @@ func (s *Service) UpdatePersonalAccount(ctx context.Context, userID string, name
 	if name == nil && pictureURL == nil {
 		return Account{}, errors.New("at least one field is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin personal account update: %w", err)
 	}
@@ -413,7 +413,7 @@ func (s *Service) DeletePersonalAccount(ctx context.Context, userID, confirmEmai
 	if confirmEmail == "" {
 		return errors.New("confirm email is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin personal account delete: %w", err)
 	}

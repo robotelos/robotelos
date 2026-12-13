@@ -542,7 +542,7 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 	}
 	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
 	cfg, err := LoadConfig(env(e))
-	if err != nil || cfg.DataDatabaseURL != dataURL || cfg.Environment != "dev" {
+	if err != nil || cfg.DataDatabaseURL != dataURL+"?lock_timeout=10000" || cfg.Environment != "dev" {
 		t.Fatalf("valid: %+v %v", cfg, err)
 	}
 	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
@@ -569,5 +569,31 @@ func TestGatewaySSERoutingUsesConfiguredPodAndPeerDomain(t *testing.T) {
 	cfg.HTTPAddr = ":0"
 	if _, err := cfg.sseRouting(); err == nil {
 		t.Fatal("routing accepted an ephemeral HTTP listen port")
+	}
+}
+
+func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
+	for _, c := range []struct{ set, want string }{{"2s", "2000"}, {"", "10000"}} {
+		e := valid()
+		e["ROBOTELOS_GATEWAY_ENVIRONMENT"], e["ROBOTELOS_GATEWAY_DATA_URL"] = "dev", dataURL
+		if c.set != "" {
+			e["ROBOTELOS_DB_LOCK_TIMEOUT"] = c.set
+		}
+		cfg, err := LoadConfig(env(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, u := range map[string]string{"app": cfg.DatabaseURL, "worker": cfg.WorkerDatabaseURL, "data": cfg.DataDatabaseURL} {
+			if !strings.HasSuffix(u, "lock_timeout="+c.want) {
+				t.Errorf("set %q: %s url = %q, want lock_timeout=%s", c.set, name, u, c.want)
+			}
+		}
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e := valid()
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		if _, err := LoadConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Fatalf("bound %q: %v", bad, err)
+		}
 	}
 }

@@ -295,6 +295,10 @@ func TestFixturesServeConcurrentCalls(t *testing.T) {
 				t.Error(err)
 				return
 			}
+			if len(res.Content) != 1 {
+				t.Errorf("lookup %d: content = %d items, want 1", i, len(res.Content))
+				return
+			}
 			tc, ok := res.Content[0].(*mcp.TextContent)
 			if !ok || tc.Text != strconv.Itoa(i) {
 				t.Errorf("lookup %d = %v", i, res.Content[0])
