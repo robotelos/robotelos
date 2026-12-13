@@ -27,6 +27,10 @@ jobs:
           - name: sipgo
             repository: emiago/sipgo
             commit: '2b7047b9adb800cb5c5dd554144df9adde38f91c'
+          - name: sipgo-ws-update
+            repository: emiago/sipgo
+            commit: '2b7047b9adb800cb5c5dd554144df9adde38f91c'
+            ws-version: 'v1.5.0'
           - name: sippy
             repository: sippy/go-b2bua
             commit: '602578ae8e41cef90d5b4b19558fca4443c8ae21'
@@ -56,8 +60,16 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
+      - name: Apply the sipgo WebSocket dependency update in the candidate checkout
+        if: matrix.ws-version != ''
+        env:
+          GOWORK: off
+          WS_VERSION: ${{ matrix.ws-version }}
+        run: |
+          go get "github.com/gobwas/ws@$WS_VERSION"
+          test "$(go list -m -f '{{.Version}}' github.com/gobwas/ws)" = "$WS_VERSION"
       - name: Test sipgo transaction and dialog code
-        if: matrix.name == 'sipgo'
+        if: matrix.repository == 'emiago/sipgo'
         env:
           GOWORK: off
           TEST_INTEGRATION: '1'
@@ -76,7 +88,7 @@ jobs:
           go test -count=1 -timeout=90s ./sippy/...
           go build -o "$RUNNER_TEMP/sippy-b2bua" ./cmd/b2bua_simple
       - name: Build the sipgo two-dialog smoke fixture
-        if: matrix.name == 'sipgo'
+        if: matrix.repository == 'emiago/sipgo'
         env:
           GOWORK: off
         run: |
@@ -113,6 +125,7 @@ jobs:
           mkdir -p "$evidence"
           git rev-parse HEAD > "$evidence/revision.txt"
           go version > "$evidence/go-version.txt"
+          git diff -- go.mod go.sum > "$evidence/module-update.diff"
           go list -m -json all > "$evidence/modules.json"
           go mod download -json all > "$evidence/downloads.json"
       - name: Install Robotelos audit tools

@@ -23,6 +23,8 @@ The Robotelos [license gate](../../scripts/dependency-licenses.ps1) permits the 
 
 The CI smoke drives the same two stock SIPp scenarios through each candidate. The sipgo experiment explicitly generates an outbound Call-ID and delegates ACK and BYE handling to its two dialog caches. This exercises the caller-hangs-up path on loopback. The proof does not cover callee-initiated termination, inbound forks, re-INVITE, decoded audio or production call ownership.
 
+The [unmodified sipgo audit](https://github.com/robotelos/robotelos/actions/runs/49114071992/job/151080241227) passed the license check and reported [GO-2026-6940](https://pkg.go.dev/vuln/GO-2026-6940) through `github.com/gobwas/ws@v1.3.2`. The additional matrix job repeats build, integration tests, common SIPp smoke and audits with the advisory's fixed `v1.5.0` in the candidate checkout. Admission remains subject to regression and dependency evidence for the final product graph.
+
 ## Capability gaps and first proof for each
 
 | Capability | Classification for the proposed comparison | Required evidence or owned behavior |
