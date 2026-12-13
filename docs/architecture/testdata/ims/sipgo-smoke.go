@@ -86,7 +86,16 @@ func main() {
 			return
 		}
 		defer out.Close()
-		if err := out.WaitAnswer(setup, sipgo.AnswerOptions{}); err != nil {
+		options := sipgo.AnswerOptions{OnResponse: func(response *sip.Response) error {
+			if response.StatusCode == sip.StatusRinging {
+				return in.Respond(response.StatusCode, response.Reason, nil)
+			}
+			return nil
+		}}
+		if err := out.WaitAnswer(setup, options); err != nil {
+			if in.Context().Err() != nil {
+				return
+			}
 			log.Printf("read outbound answer: %v", err)
 			var rejected *sipgo.ErrDialogResponse
 			if errors.As(err, &rejected) {

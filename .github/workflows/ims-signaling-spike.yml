@@ -155,17 +155,25 @@ jobs:
           rtp=
           cat "$evidence/decoded-markers.txt"
 
-          if run_call bye-before-ack -sn uas -sf "$scenarios/reordered-bye-uac.xml"; then
-            echo 'passed' > "$evidence/bye-before-ack.txt"
-          else
-            if [[ -n "$uas" ]]; then
-              kill "$uas" 2>/dev/null || true
-              wait "$uas" || true
-              uas=
+          record_case() {
+            local name=$1
+            shift
+            if run_call "$name" "$@"; then
+              echo 'passed' > "$evidence/$name.txt"
+            else
+              if [[ -n "$uas" ]]; then
+                kill "$uas" 2>/dev/null || true
+                wait "$uas" || true
+                uas=
+              fi
+              echo 'failed' > "$evidence/$name.txt"
             fi
-            echo 'failed' > "$evidence/bye-before-ack.txt"
-          fi
+          }
+
+          record_case bye-before-ack -sn uas -sf "$scenarios/reordered-bye-uac.xml"
           run_call accepted-after-reordered-bye -sn uas -sn uac
+          record_case cancel-before-answer -sf "$scenarios/cancel-uas.xml" -sf "$scenarios/cancel-uac.xml"
+          run_call accepted-after-cancel -sn uas -sn uac
 
       - name: Grade live assistant admission through the candidate and Asterisk
         if: matrix.name != 'sipgo'
@@ -280,10 +288,15 @@ jobs:
           go list -m all
           go generate server_integration_test.go
           go test -v -count=1 -timeout=90s ./sip ./
-      - name: Check the recorded BYE-before-ACK outcome
+      - name: Check the recorded CANCEL and BYE-before-ACK outcomes
         if: always() && steps.smoke.outcome == 'success'
         run: |
-          grep -x 'passed' "$RUNNER_TEMP/ims-candidate/bye-before-ack.txt"
+          result=0
+          for name in bye-before-ack cancel-before-answer; do
+            printf '%s: ' "$name"
+            grep -x 'passed' "$RUNNER_TEMP/ims-candidate/$name.txt" || result=1
+          done
+          exit "$result"
       - name: Upload candidate audit evidence
         if: always() && steps.smoke.outcome != 'skipped'
         uses: actions/upload-artifact@v7
