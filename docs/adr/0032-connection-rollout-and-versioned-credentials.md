@@ -6,6 +6,8 @@
 - **Scope:** How a changed URL or credential of an MCP server connection reaches an environment.
 - **Depends on:** ADR 0014, 0015, 0018, 0024. Related: ADR 0025 (Proposed).
 
+> [Proposed ADR 0046](0046-effective-revisions-for-agent-delivery.md) would supersede the independent connection rollout direction following [issue #450](https://github.com/robotelos/robotelos/issues/450). Review the [migration and implementation plan](../architecture/dependency-aware-agent-delivery-plan.md) before extending this design.
+
 ## Context
 
 An agent rollout generation pins, per MCP server of the release, the binding version of its environment. Applying the same rollout again after a binding change creates no generation, so the new address does not reach the environment (open point DO3 of the [authoring contract](../architecture/robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md), section 5.5).
