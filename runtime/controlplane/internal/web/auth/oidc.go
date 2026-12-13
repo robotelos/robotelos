@@ -57,6 +57,10 @@ type Config struct {
 	// Bearer verifies an access token and names its user, for the routes of an extension that accept one (the credential
 	// intake serves the CLI that way). Without it such routes accept the browser session only.
 	Bearer func(ctx context.Context, rawToken string) (apiidentity.Principal, error)
+	// Serving, when set, keeps the in-process gRPC server behind the REST gateway running until it ends, rather than
+	// until the ctx of Handler ends: a role that drains after its stop signal still answers the Control API's REST
+	// routes, and stops that server after its HTTP Shutdown. Without it the ctx of Handler stops it.
+	Serving context.Context
 }
 
 // Handler discovers and validates the configured OIDC provider and returns
@@ -85,6 +89,10 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 	}
 	if store == nil {
 		return nil, errors.New("session store is required")
+	}
+	serving := cfg.Serving
+	if serving == nil {
+		serving = ctx
 	}
 	if accountService == nil {
 		return nil, errors.New("account service is required")
@@ -140,7 +148,7 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 	if err != nil {
 		return nil, fmt.Errorf("configure account Control API: %w", err)
 	}
-	controlMux, err := newControlGateway(ctx, sessions, cfg.CookieSecure, accountAPI, logger, cfg.Extensions...)
+	controlMux, err := newControlGateway(ctx, serving, sessions, cfg.CookieSecure, accountAPI, logger, cfg.Extensions...)
 	if err != nil {
 		return nil, fmt.Errorf("configure account Control API gateway: %w", err)
 	}
