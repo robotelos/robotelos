@@ -19,7 +19,7 @@ import (
 )
 
 // The control migration that refuses names shaped like a UUID (#230).
-const namesNotUUIDMigration = "20261213100000"
+const namesNotUUIDMigration = "20261213130000"
 
 var notUUIDConstraints = []string{"agents_name_not_uuid", "prompts_name_not_uuid", "skills_name_not_uuid", "ai_models_name_not_uuid",
 	"mcp_servers_name_not_uuid", "fleets_name_not_uuid", "accounts_slug_not_uuid"}

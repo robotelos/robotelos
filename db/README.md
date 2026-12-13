@@ -42,6 +42,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261113120100_conversations.sql` | Conversations, journal, membership, receipts, pending approvals, home-account index |
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
+| `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker` (issue #446); the worker reads across accounts through its `worker_*` policies. Alters only while the attribute is set, re-checks after a concurrent change from another database of the cluster, fails if the bypass remains |
 
 **Control plane chain**
 
@@ -67,7 +68,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261203090000_model_provider_ollama.sql` | Provider `ollama` and auth strategy `none` for models: the four provider and auth strategy checks of `ai_model_versions` are replaced, and a pairing check allows `none` only with `ollama` (and the reverse) and only with no secret reference; pgTAP: `db/control/tests/ai-models.test.sql` |
 | `20261211090508_prompt_skill_account_names.sql` | Prompt and skill names unique per account, team and personal alike (issue #227): `prompts_account_name_idx` and `skills_account_name_idx` replace the per-scope partial indexes; the migration first lists every duplicate (kind, account, name, id, scope, owner) and stops without changing a row; it drops the per-scope indexes on every run; pgTAP `db/control/tests/prompts.test.sql` and `skills.test.sql` |
 | `20261211161035_mcp_mock.sql` | The MCP mock's data (issue #296): `mcp_mock_fixtures` (first match by position, then id), `mcp_mock_events` (one per flipped tool, the fired state kept) and `mcp_mock_lost_answers` (keyed by account and idempotency key, the stored answer immutable); the NOLOGIN group `robotelos_mcpmock` reads fixtures and events, updates only an event's `calls` and `fired_at`, claims a lost answer with `INSERT ... ON CONFLICT DO NOTHING` and updates only its `dropped_at`, never deletes; `robotelos_app` reads with `tests.read`, manages fixtures and events and deletes lost answers with `tests.manage`; account scope by `robotelos.account_id`; jsonb treats 1, 1.0 and 1e0 as equal, unlike the in-memory fixtures; an account with rows here is refused by platform account deletion (shown as a superuser in the test; see the migration comment); pgTAP `db/control/tests/mcp-mock.test.sql` |
-| `20261213100000_names_not_uuid.sql` | No name shaped like a UUID (issue #230): validated CHECKs `agents_name_not_uuid`, `prompts_name_not_uuid`, `skills_name_not_uuid`, `ai_models_name_not_uuid`, `mcp_servers_name_not_uuid`, `fleets_name_not_uuid` and `accounts_slug_not_uuid` (a NULL slug of a personal account passes); the migration first lists every UUID-shaped name (kind, account, name, id) and stops without changing a row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
+| `20261213130000_names_not_uuid.sql` | No name shaped like a UUID (issue #230): validated CHECKs `agents_name_not_uuid`, `prompts_name_not_uuid`, `skills_name_not_uuid`, `ai_models_name_not_uuid`, `mcp_servers_name_not_uuid`, `fleets_name_not_uuid` and `accounts_slug_not_uuid` (a NULL slug of a personal account passes); the migration first lists every UUID-shaped name (kind, account, name, id) and stops without changing a row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
 
 ### Commands
 
@@ -111,7 +112,7 @@ schema check still knows the main chain only. The Test SDK creates a real second
 ## Roles and tenants
 
 - `robotelos_app` is neither the table owner nor allowed to bypass row level security. It sets `robotelos.account_id` for each transaction (`set_config(..., true)`), and the policies filter every conversation table on it. The journal and the receipts are append-only for this role.
-- `robotelos_worker` claims queued work across accounts and can reach nothing but the queue.
+- `robotelos_worker` claims queued work across accounts and can reach nothing but the queue. It has no `BYPASSRLS` (migration `20261213121804`): its own policies (`worker_select`, `worker_update`, `worker_insert`) open the turn queue, the executions, their events and the dispatch outbox across accounts.
 - A deployment creates login roles as members: `CREATE ROLE svc_gateway LOGIN PASSWORD '...' IN ROLE robotelos_app;` and `CREATE ROLE svc_engine LOGIN PASSWORD '...' IN ROLE robotelos_worker;`. Migrations run as an owner role that applications never use.
 - The design and its limits are in `docs/architecture/rls-multitenancy.md`.
 

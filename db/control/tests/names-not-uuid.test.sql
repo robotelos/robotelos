@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: no named resource has a name shaped like a UUID (migration 20261213100000, issue #230).
+-- pgTAP: no named resource has a name shaped like a UUID (migration 20261213130000, issue #230).
 --
 -- What these tests pin down, written as the table owner:
 --   * each new constraint exists and is validated,
