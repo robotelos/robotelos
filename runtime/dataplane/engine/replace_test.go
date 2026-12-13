@@ -181,3 +181,39 @@ func TestSupersededMessagesSurviveARewrite(t *testing.T) {
 		t.Errorf("nothing superseded rewrote the payload: %s, %v", same, err)
 	}
 }
+
+// A field is given as a new value or corrected, not both: the message would say two things about it.
+func TestAFieldCannotBeGivenAndCorrectedAtOnce(t *testing.T) {
+	o := keptTimeEight(t, false)
+	err := o.admitsReplace(raws(map[string]string{"time": `"21:00"`}), raws(map[string]string{"time": `"22:00"`}))
+	if !errors.Is(err, ErrAnswerIncomplete) || !strings.Contains(err.Error(), "given and corrected") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A question that keeps no contract cannot check a correction: nothing is replaced, and the fault says it was not checked.
+func TestACorrectionNothingCanCheckReplacesNothing(t *testing.T) {
+	o := keptTimeEight(t, false)
+	o.Schema = nil
+	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"21:00"`}), correctedAt, "evt_2", "at 21:00")
+	if len(replaced) != 0 || len(refused) != 1 || refused[0].Code != "UNCHECKED" || refused[0].Path != "/time" {
+		t.Fatalf("replaced %v, refused %+v", replaced, refused)
+	}
+	if !reflect.DeepEqual(out.kept, o.kept) {
+		t.Errorf("kept %+v", out.kept)
+	}
+}
+
+// The superseded messages are written into the payload; a payload that cannot be read is an error, never a silent loss.
+func TestSupersededMessagesAreWrittenOrTheErrorIsReturned(t *testing.T) {
+	got, err := withSuperseded(`{"a":1}`, []string{"evt_1"})
+	if err != nil || !strings.Contains(got, `"superseded":["evt_1"]`) || !strings.Contains(got, `"a":1`) {
+		t.Errorf("payload %q, %v", got, err)
+	}
+	if got, err := withSuperseded(`{"a":1}`, nil); err != nil || got != `{"a":1}` {
+		t.Errorf("nothing superseded changed the payload: %q, %v", got, err)
+	}
+	if _, err := withSuperseded(`not json`, []string{"evt_1"}); err == nil {
+		t.Error("a payload that cannot be read gave no error")
+	}
+}
