@@ -25,7 +25,7 @@ The [common SIPp smoke](https://github.com/robotelos/robotelos/actions/runs/4911
 
 The [unmodified sipgo audit](https://github.com/robotelos/robotelos/actions/runs/49114071992/job/151080241227) passed the license check and reported [GO-2026-6940](https://pkg.go.dev/vuln/GO-2026-6940) through `github.com/gobwas/ws@v1.3.2`. The additional matrix job repeats build, integration tests, common SIPp smoke and audits with the advisory's fixed `v1.5.0` in the candidate checkout. Admission remains subject to regression and dependency evidence for the final product graph.
 
-The [Sippy audit](https://github.com/robotelos/robotelos/actions/runs/49114071992/job/151080241002) flagged missing license metadata within the nested Go modules despite the top-level BSD-2-Clause file. It also exposed an audit setup error: `govulncheck` needs a module directory. The workflow now runs it in `cmd/b2bua_simple`. The license findings require module-distribution evidence before admission.
+The [initial Sippy audit](https://github.com/robotelos/robotelos/actions/runs/49114071992/job/151080241002) used the source checkout as a Go workspace. The license scanner could not find a license inside its nested modules, and `govulncheck` needs a working directory containing `go.mod`. Go's [module ZIP rules](https://go.dev/ref/mod#zip-files) can carry the repository license into the nested module distribution. The revised audit builds the example against a downloaded Sippy module from the exact commit, verifies that its distributed `LICENSE` matches the source file byte for byte, and runs both scans from the disposable consumer module.
 
 ## Capability gaps and first proof for each
 

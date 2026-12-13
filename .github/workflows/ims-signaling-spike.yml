@@ -128,6 +128,30 @@ jobs:
           git diff -- go.mod go.sum > "$evidence/module-update.diff"
           go list -m -json all > "$evidence/modules.json"
           go mod download -json all > "$evidence/downloads.json"
+      - name: Verify the distributed Sippy module and its license
+        if: matrix.name == 'sippy'
+        env:
+          CGO_ENABLED: '1'
+          GOWORK: off
+          SIPPY_COMMIT: ${{ matrix.commit }}
+        run: |
+          evidence="$RUNNER_TEMP/ims-candidate"
+          audit="$RUNNER_TEMP/ims-sippy-import"
+          mkdir -p "$audit"
+          cp cmd/b2bua_simple/*.go LICENSE "$audit"
+          cd "$audit"
+          go mod init github.com/sippy/go-b2bua/cmd/b2bua_simple
+          go get "github.com/sippy/go-b2bua/sippy@$SIPPY_COMMIT"
+          go mod tidy
+          go mod download -json github.com/sippy/go-b2bua/sippy > "$evidence/sippy-module.json"
+          module_dir="$(jq -er .Dir "$evidence/sippy-module.json")"
+          cmp "$audit/LICENSE" "$module_dir/LICENSE"
+          cp "$module_dir/LICENSE" "$evidence/sippy-module-LICENSE.txt"
+          cp go.mod "$evidence/sippy-import-go.mod"
+          cp go.sum "$evidence/sippy-import-go.sum"
+          go list -m -json all > "$evidence/sippy-import-modules.json"
+          go build -o "$RUNNER_TEMP/sippy-import" ./
+          echo "SIPPY_AUDIT_DIR=$audit" >> "$GITHUB_ENV"
       - name: Install Robotelos audit tools
         run: |
           go install github.com/google/go-licenses/v2@v2.0.1
@@ -142,14 +166,12 @@ jobs:
           allowed="$(awk -F '\047' '/^[$]allowed = / {print $2}' "$GITHUB_WORKSPACE/robotelos/scripts/dependency-licenses.ps1")"
           test -n "$allowed"
           if [[ '${{ matrix.name }}' == 'sippy' ]]; then
-            targets=(./cmd/b2bua_simple)
-          else
-            targets=(./)
+            cd "$SIPPY_AUDIT_DIR"
           fi
           printf '%s\n' "$allowed" > "$evidence/allowlist.txt"
           set -o pipefail
-          go-licenses report "${targets[@]}" | tee "$evidence/licenses.csv"
-          go-licenses check "${targets[@]}" --allowed_licenses "$allowed" 2>&1 | tee "$evidence/license-check.txt"
+          go-licenses report ./ | tee "$evidence/licenses.csv"
+          go-licenses check ./ --allowed_licenses "$allowed" 2>&1 | tee "$evidence/license-check.txt"
       - name: Scan the candidate signaling packages for known vulnerabilities
         id: vulnerabilities
         continue-on-error: true
@@ -158,7 +180,7 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/ims-candidate"
           if [[ '${{ matrix.name }}' == 'sippy' ]]; then
-            cd cmd/b2bua_simple
+            cd "$SIPPY_AUDIT_DIR"
           fi
           set -o pipefail
           govulncheck ./ 2>&1 | tee "$evidence/vulnerabilities.txt"
