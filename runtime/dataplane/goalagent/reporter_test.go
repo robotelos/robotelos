@@ -27,7 +27,7 @@ func TestAReportOfAHangingModelEndsAtItsLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	stateKey := ""
-	if _, err := st.Create(context.Background(), store.ReceiptKey{Sender: "s", CommandID: "c"}, "c", func(tx store.Tx) error {
+	if _, err := st.Create(store.WithAccount(context.Background(), "acct_test"), store.ReceiptKey{Sender: "s", CommandID: "c"}, "c", func(tx store.Tx) error {
 		_, err := tx.Append("s", "c", []protocol.Event{{
 			EventID: "c_c", ConversationID: "c", Type: protocol.TypeConversation, Sender: "s",
 			CreatedAt: "2026-01-01T00:00:00Z", Content: created, StateKey: &stateKey,
@@ -49,7 +49,7 @@ func TestAReportOfAHangingModelEndsAtItsLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return engine.Call{Input: in}
+		return engine.Call{AccountID: "acct_test", Input: in}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // bounds a failing test
 	defer cancel()
@@ -79,5 +79,43 @@ func TestTheFixedQuestionForABookingStatesItsFacts(t *testing.T) {
 	booking.Data["details"] = map[string]any{}
 	if text, ok := fixedSentence([]narrator.Fact{booking}); ok {
 		t.Errorf("a booking without facts is asked about: %q", text)
+	}
+}
+
+// A report reaches the conversation only in the run's account: a call of another account finds
+// no conversation and a call without an account is refused, and neither posts anything.
+func TestAReportOfAnotherAccountOrNoAccountPostsNothing(t *testing.T) {
+	st := memstore.New()
+	stateKey := ""
+	if _, err := st.Create(store.WithAccount(context.Background(), "acct_home"), store.ReceiptKey{Sender: "s", CommandID: "c"}, "c", func(tx store.Tx) error {
+		_, err := tx.Append("s", "c", []protocol.Event{{
+			EventID: "c_c", ConversationID: "c", Type: protocol.TypeConversation, Sender: "s",
+			CreatedAt: "2026-01-01T00:00:00Z", Content: json.RawMessage(`{"kind":"direct","conversation_version":1}`), StateKey: &stateKey,
+		}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := Reporter{Conversations: st, Narrator: &narrator.Narrator{Model: gate{release: make(chan struct{})}}, ComposeTimeout: 50 * time.Millisecond}
+	in, err := json.Marshal(postInput{ConversationID: "c", AgentID: "a", EventID: "e",
+		Facts: []narrator.Fact{{ID: "p1", Kind: narrator.KindWorkResumed}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for account, want := range map[string]error{"acct_other": store.ErrNotFound, "": store.ErrNoAccount} {
+		if _, err := r.Invoke(t.Context(), engine.Call{AccountID: account, Input: in}); !errors.Is(err, want) {
+			t.Errorf("invoke for account %q = %v, want %v", account, err, want)
+		}
+		if _, found, err := r.Lookup(t.Context(), engine.Call{AccountID: account, Input: in}); found || !errors.Is(err, want) {
+			t.Errorf("lookup for account %q = %v, %v; want %v", account, found, err, want)
+		}
+	}
+	if err := st.View(store.WithAccount(t.Context(), "acct_home"), "c", func(r store.Reader) error {
+		if r.Head() != 1 {
+			t.Errorf("the conversation has %d events, want 1: nothing posted", r.Head())
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

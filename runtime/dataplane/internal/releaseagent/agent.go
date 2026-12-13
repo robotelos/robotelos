@@ -155,7 +155,8 @@ var _ server.Agent = (*Agent)(nil)
 // conversation reads the conversation event: the home account and the origin of the conversation.
 func (a *Agent) conversation(ctx context.Context, id string) (protocol.ConversationContent, error) {
 	var c protocol.ConversationContent
-	err := a.cfg.Conversations.View(ctx, id, func(r store.Reader) error {
+	// The conversation event names the home account: no account is known before it.
+	err := a.cfg.Conversations.View(store.AsSystem(ctx), id, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
 			return errors.New("the conversation has no conversation event")

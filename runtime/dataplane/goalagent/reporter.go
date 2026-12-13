@@ -52,7 +52,7 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		return nil, errors.New("goalagent: the reporter has no narrator")
 	}
 	done := json.RawMessage(`{"event_id":"` + in.EventID + `"}`)
-	if posted, err := r.has(ctx, in); err != nil || posted {
+	if posted, err := r.has(ctx, c, in); err != nil || posted {
 		return done, err // an earlier attempt posted it
 	}
 	// No transaction is open while the model writes.
@@ -67,7 +67,7 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		}
 		msg = narrator.Message{Text: text}
 	}
-	err = r.Conversations.Update(ctx, in.ConversationID, func(tx store.Tx) error {
+	err = r.Conversations.Update(store.WithAccount(ctx, c.AccountID), in.ConversationID, func(tx store.Tx) error {
 		if tx.HasEvent(in.EventID) {
 			return nil
 		}
@@ -110,9 +110,9 @@ func (r Reporter) compose(ctx context.Context, facts []narrator.Fact) (narrator.
 	return r.Narrator.Compose(ctx, narrator.Input{Facts: facts})
 }
 
-func (r Reporter) has(ctx context.Context, in postInput) (bool, error) {
+func (r Reporter) has(ctx context.Context, c engine.Call, in postInput) (bool, error) {
 	found := false
-	err := r.Conversations.View(ctx, in.ConversationID, func(rd store.Reader) error {
+	err := r.Conversations.View(store.WithAccount(ctx, c.AccountID), in.ConversationID, func(rd store.Reader) error {
 		found = rd.HasEvent(in.EventID)
 		return nil
 	})
@@ -125,7 +125,7 @@ func (r Reporter) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, b
 	if err := json.Unmarshal(c.Input, &in); err != nil {
 		return nil, false, errors.New("goalagent: bad conversation.post input")
 	}
-	found, err := r.has(ctx, in)
+	found, err := r.has(ctx, c, in)
 	if err != nil || !found {
 		return nil, false, err
 	}
