@@ -19,7 +19,7 @@ jobs:
   source:
     name: "${{ matrix.name }} signaling build and tests"
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: media-baseline
-          ref: c78f6f82c6f97ebba65c80b19099b03ab6384316
+          ref: 43142ea436c5ae5565c497f8c8908171643b276d
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -97,7 +97,7 @@ jobs:
         id: smoke
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends 'sip-tester=1:3.7.2-1build3'
+          sudo apt-get install -y --no-install-recommends 'sip-tester=1:3.7.2-1build3' 'asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5'
           evidence="$RUNNER_TEMP/ims-candidate"
           mkdir -p "$evidence"
           scenarios="$GITHUB_WORKSPACE/robotelos/docs/architecture/testdata/ims"
@@ -148,6 +148,33 @@ jobs:
           fi
           rtp=
           cat "$evidence/decoded-markers.txt"
+
+      - name: Grade live assistant admission through the candidate and Asterisk
+        if: matrix.name != 'sipgo'
+        shell: bash
+        working-directory: media-baseline
+        env:
+          ROBOTELOS_TEST_ASTERISK_SIP: 127.0.0.1:5070
+          ROBOTELOS_SPIKE_SIP_UPSTREAM: 127.0.0.1:5068
+          ROBOTELOS_TEST_TELEPHONY_EVIDENCE: ${{ runner.temp }}/ims-candidate/telephony-evidence.json
+          ROBOTELOS_TEST_TELEPHONY_GRADE: ${{ runner.temp }}/ims-candidate/telephony-grade.json
+        run: |
+          if [[ '${{ matrix.name }}' == 'sippy' ]]; then
+            "$RUNNER_TEMP/sippy-b2bua" -f -l 127.0.0.1 -p 5070 -n "$ROBOTELOS_SPIKE_SIP_UPSTREAM" -L "$RUNNER_TEMP/sippy-asterisk.log" &
+          else
+            "$RUNNER_TEMP/sipgo-smoke" &
+          fi
+          b2bua=$!
+          trap 'kill "$b2bua" 2>/dev/null || true' EXIT
+          for _ in {1..50}; do
+            sockets="$(ss -H -lun)"
+            if grep -q '127.0.0.1:5070' <<<"$sockets"; then
+              break
+            fi
+            sleep 0.1
+          done
+          grep -q '127.0.0.1:5070' <<<"$sockets"
+          bash scripts/test-asterisk-mixer-lab.sh
 
       - name: Record candidate module versions and checksums
         env:

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -36,7 +37,14 @@ func main() {
 	}
 
 	local := sip.Uri{User: "smoke", Host: "127.0.0.1", Port: 5070}
-	target := sip.Uri{User: "1001", Host: "127.0.0.1", Port: 5071}
+	upstream := os.Getenv("ROBOTELOS_SPIKE_SIP_UPSTREAM")
+	if upstream == "" {
+		upstream = "127.0.0.1:5071"
+	}
+	peer, err := netip.ParseAddrPort(upstream)
+	if err != nil || !peer.Addr().IsLoopback() || peer.Port() == 0 {
+		log.Fatal("ROBOTELOS_SPIKE_SIP_UPSTREAM requires a loopback address and port")
+	}
 	contact := sip.ContactHeader{Address: local}
 	incoming := sipgo.NewDialogServerCache(client, contact)
 	outgoing := sipgo.NewDialogClientCache(client, contact)
@@ -70,6 +78,7 @@ func main() {
 		if len(req.Body()) > 0 {
 			headers = append(headers, sip.NewHeader("Content-Type", "application/sdp"))
 		}
+		target := sip.Uri{User: req.Recipient.User, Host: peer.Addr().String(), Port: int(peer.Port())}
 		out, err := outgoing.Invite(setup, target, req.Body(), headers...)
 		if err != nil {
 			log.Printf("create outbound dialog: %v", err)
