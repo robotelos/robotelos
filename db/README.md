@@ -42,6 +42,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261113120100_conversations.sql` | Conversations, journal, membership, receipts, pending approvals, home-account index |
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
+| `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker` (issue #446); the worker reads across accounts through its `worker_*` policies. Alters only while the attribute is set, re-checks after a concurrent change from another database of the cluster, fails if the bypass remains |
 
 **Control plane chain**
 
@@ -110,7 +111,7 @@ schema check still knows the main chain only. The Test SDK creates a real second
 ## Roles and tenants
 
 - `robotelos_app` is neither the table owner nor allowed to bypass row level security. It sets `robotelos.account_id` for each transaction (`set_config(..., true)`), and the policies filter every conversation table on it. The journal and the receipts are append-only for this role.
-- `robotelos_worker` claims queued work across accounts and can reach nothing but the queue.
+- `robotelos_worker` claims queued work across accounts and can reach nothing but the queue. It has no `BYPASSRLS` (migration `20261213121804`): its own policies (`worker_select`, `worker_update`, `worker_insert`) open the turn queue, the executions, their events and the dispatch outbox across accounts.
 - A deployment creates login roles as members: `CREATE ROLE svc_gateway LOGIN PASSWORD '...' IN ROLE robotelos_app;` and `CREATE ROLE svc_engine LOGIN PASSWORD '...' IN ROLE robotelos_worker;`. Migrations run as an owner role that applications never use.
 - The design and its limits are in `docs/architecture/rls-multitenancy.md`.
 

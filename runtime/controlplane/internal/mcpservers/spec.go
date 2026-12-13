@@ -265,6 +265,8 @@ func (a *Attempt) applyOutcome(res mcpclient.CallResult, callErr error) {
 	switch {
 	case errors.Is(callErr, mcpclient.ErrRefused), errors.Is(callErr, mcpclient.ErrUnauthorized):
 		a.Status, a.Error = "FAILED", callErr.Error()
+	case errors.Is(callErr, mcpclient.ErrOutcomeUnknown):
+		a.Status, a.Error = "UNKNOWN", callErr.Error()
 	case callErr != nil:
 		a.Status, a.Error = "UNKNOWN", callErr.Error()
 	case res.IsError:

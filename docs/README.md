@@ -173,7 +173,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) | PLAN | Canary and blue/green releases; slices 1 to 5b built |
 | [release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) | PLAN | Releases, snapshots and local installation: slices R1 to R8 with tasks; R1 to R3 done, R4 to R8 not started |
 | [multi-surface-operations.md](architecture/multi-surface-operations.md) | TARGET | One Control API for the web application, the CLI and the MCP server |
-| [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175) |
+| [lock-and-shutdown-audit.md](architecture/lock-and-shutdown-audit.md) | IMPLEMENTED | PostgreSQL locking, migration coordination and graceful shutdown: findings, fixes, shutdown budget, deferred risks (issue #175); bounded shutdown and readiness of the control plane pod (issue #216, slice 1) |
 | [typescript-control-api-sdk.md](architecture/typescript-control-api-sdk.md) | PLAN | TypeScript client of the Control API (`sdk/control-api-ts`); steps 2 to 4 built, the web app does not use it yet |
 | [stress-test-plan.md](architecture/stress-test-plan.md) | PROPOSED | Fuzz, race, load, soak and data-integrity checks for the Control API and the Conversation API |
 | [models-slice.md](architecture/models-slice.md) | IMPLEMENTED | Models resource |
