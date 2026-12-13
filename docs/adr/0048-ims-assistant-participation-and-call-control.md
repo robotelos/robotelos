@@ -34,7 +34,7 @@ Use an external mixing bridge or conference focus with established human media p
 
 ## Go signaling alternatives
 
-[The pinned signaling reuse study](../architecture/ims-signaling-reuse-study.md) compares sipgo, Sippy, Diago/Diagox, LiveKit, VectorCore and external references. The first ISC/focus spike should use sipgo as the low-level baseline. If the network requires Robotelos to own both human dialogs, compare Sippy as the candidate that can reuse a UA and transaction state machine per leg. Preserve one SIP stack as the only protocol-state owner for each dialog. Operator profile, fork/cancel and partial replacement evidence decides the deployed choice. The common-scenario proof and library acceptance remain open.
+[The pinned signaling reuse study](../architecture/ims-signaling-reuse-study.md) compares sipgo, Sippy, Diago/Diagox, LiveKit, VectorCore and external references. The first ISC/focus spike should use sipgo as the low-level baseline. If the network requires Robotelos to own both human dialogs, compare Sippy as the candidate that can reuse a UA and transaction state machine per leg. Preserve one SIP stack as the only protocol-state owner for each dialog. Operator profile, fork/cancel and partial replacement evidence decides the deployed choice. sipgo passed its transaction and dialog suites with CGo disabled. Sippy passed its two-leg SIPp smoke with Linux CGo enabled and embedded RTPProxy disabled. The common decoded-audio and failure proof and library acceptance remain open.
 
 ## IMS qualification
 

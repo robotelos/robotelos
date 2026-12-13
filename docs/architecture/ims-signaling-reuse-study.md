@@ -1,6 +1,6 @@
 # Go-first SIP signaling reuse for the IMS assistant
 
-> Status: PROPOSED | 2026-12-13 | Pinned source and test inspection. The identical-scenario bake-off, dependency builds and IMS traces are pending.
+> Status: PROPOSED | 2026-12-13 | Pinned source and test inspection plus upstream builds and a Sippy signaling smoke. The common decoded-audio bake-off, full dependency admission and IMS traces remain open.
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md)
 
@@ -50,6 +50,12 @@ The Robotelos [license gate](../../scripts/dependency-licenses.ps1) permits the 
 | PJSIP [`b434217e34fb`](https://github.com/pjsip/pjproject/tree/b434217e34fb5990b02ab3c59a2e244ea7ecd536) and reSIProcate [`37b035797f01`](https://github.com/resiprocate/resiprocate/tree/37b035797f01d84d8bbd2167a03fd5da9b1577ce) | PJSIP supplies a targeted route-set implementation, RFC 4028 timer and IMS registration fixture. Its checked-in GPL license requires reference-only treatment here. reSIProcate's B2B manager is a targeted call-correlation reference. Its multi-license root document requires file-by-file review for reuse. [Route sets](https://github.com/pjsip/pjproject/blob/b434217e34fb5990b02ab3c59a2e244ea7ecd536/pjsip/src/pjsip/sip_dialog.c) · [RFC 4028](https://github.com/pjsip/pjproject/blob/b434217e34fb5990b02ab3c59a2e244ea7ecd536/pjsip/src/pjsip-ua/sip_timer.c) · [IMS registration test](https://github.com/pjsip/pjproject/blob/b434217e34fb5990b02ab3c59a2e244ea7ecd536/tests/pjsua/scripts-recvfrom/220_reg_good_ims_ok.py) · [B2B manager](https://github.com/resiprocate/resiprocate/blob/37b035797f01d84d8bbd2167a03fd5da9b1577ce/apps/reConServer/B2BCallManager.cxx) · [License notes](https://github.com/resiprocate/resiprocate/blob/37b035797f01d84d8bbd2167a03fd5da9b1577ce/LICENSE.md) |
 
 Java is secondary. Limited inspection of NIST's dialog and Restcomm's B2BUA helper confirmed the expected precedent for explicit dialog state and linked sessions. The pin and candidates above provide concrete routes forward without a JVM. Reserve Java for a gap left by these probes. No historical artifacts were executed or decompiled.
+
+## Executed proofs
+
+- The pinned sipgo transaction and dialog suites passed on Linux with CGo disabled and Go 1.27.5. The job generated the upstream TLS test fixtures first. [sipgo CI](https://github.com/robotelos/robotelos/actions/runs/49108647250/job/151063062321)
+- The pinned Sippy package tests and simple two-UA command build passed with Linux CGo enabled and `rtpio` disabled. A SIPp UAC and UAS each reported one successful call through the Sippy example, with zero failed calls. That is a two-leg signaling smoke. Decoded media, assist activation, fork races and rollback were outside this test. [Sippy CI](https://github.com/robotelos/robotelos/actions/runs/49108647250/job/151063062503)
+- Robotelos's independent native Asterisk gateway run produced a passing report via the existing E2E command. Its artifact contains no raw media. Reuse this evidence path in the comparative SIP scenarios. [E2E artifact](https://github.com/robotelos/robotelos/actions/runs/49108443236/artifacts/16672984660)
 
 ## Decision gate and operator profile
 
