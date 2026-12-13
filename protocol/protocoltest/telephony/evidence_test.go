@@ -47,3 +47,19 @@ func TestReadRejectsInvalidEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestAdmissionRequiresConsentAndAnnouncementEvidence(t *testing.T) {
+	e := NewEvidence(SIPLab)
+	for _, check := range required {
+		e.Record(check, true)
+	}
+	if !e.Grade().Passed || e.GradeAdmission().Passed {
+		t.Fatal("baseline media alone must not pass admission")
+	}
+	for _, check := range admissionChecks {
+		e.Record(check, true)
+	}
+	if report := e.GradeAdmission(); !report.Passed || report.Criterion != "native-sip-admission" {
+		t.Fatalf("admission verdict: %+v", report)
+	}
+}

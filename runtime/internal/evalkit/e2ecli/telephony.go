@@ -16,7 +16,11 @@ import (
 )
 
 // ConfigureTelephony grades one report from an independent SIP/RTP lab driver.
-func ConfigureTelephony(_ *pflag.FlagSet, c Config) Action {
+func ConfigureTelephony(flags *pflag.FlagSet, c Config) Action {
+	var admission bool
+	if flags != nil {
+		flags.BoolVar(&admission, "require-admission", false, "also require scoped consent, announcement, retry and revocation evidence")
+	}
 	return func(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		if len(args) != 1 {
 			_, _ = fmt.Fprintf(stderr, "usage: %s EVIDENCE.json\n", c.Name)
@@ -34,6 +38,9 @@ func ConfigureTelephony(_ *pflag.FlagSet, c Config) Action {
 			return c.Codes.Usage
 		}
 		report := record.Grade()
+		if admission {
+			report = record.GradeAdmission()
+		}
 		if err := json.NewEncoder(stdout).Encode(report); err != nil {
 			_, _ = fmt.Fprintf(stderr, "write telephony result: %v\n", err)
 			return c.Codes.Error

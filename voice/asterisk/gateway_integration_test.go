@@ -73,6 +73,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if exists, err := lab.client.Exists(lab.ctx, assistant); err != nil || exists {
 		t.Fatalf("provider resource before admission: exists=%t err=%v", exists, err)
 	}
+	evidence.Record(telephony.DeniedBeforeConsent, true)
 	if _, err := controller.Consent(scope.Owner, true); err != nil {
 		t.Fatal(err)
 	}
@@ -88,14 +89,15 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if err != nil || fresh || replay != activation {
 		t.Fatalf("duplicate activation: fresh=%t err=%v", fresh, err)
 	}
+	evidence.Record(telephony.DuplicateSuppressed, true)
 	defer activation.Stop()
 
 	// Send a synthetic announcement tone on a separate provider leg. Verify
 	// receipt at both humans before allowing the assistant to attach.
 	noticeID := "notice-" + lab.suffix
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 4)
-	a.hears(t, []int{550, 1250}, []int{350, 850})
-	b.hears(t, []int{350, 1250}, []int{550, 850})
+	observe(evidence, func() { a.hears(t, []int{550, 1250}, []int{350, 850}) }, telephony.NoticeToA)
+	observe(evidence, func() { b.hears(t, []int{350, 1250}, []int{550, 850}) }, telephony.NoticeToB)
 	notice.cancel()
 	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
 		t.Fatal(err)
@@ -160,6 +162,10 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	if _, err := controller.Consent(scope.Other, false); err != nil {
 		t.Fatal(err)
 	}
+	if mediaCtx.Err() == nil {
+		t.Fatal("revoked consent left the media lease active")
+	}
+	evidence.Record(telephony.LeaseRevoked, true)
 	g.Stop(id)
 	select {
 	case <-closed:
