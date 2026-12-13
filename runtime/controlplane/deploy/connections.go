@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -82,7 +83,8 @@ func pinConnections(ctx context.Context, tx pgx.Tx, accountID string, agentID st
 
 // insertConnection writes one pinned connection.
 func insertConnection(ctx context.Context, tx pgx.Tx, accountID, agentID string, env envRow, generation int64, slot, serverID, server, serverVersionID,
-	bindingID, bindingVersionID, transport, auth, url, secretRef string) error {
+	bindingID, bindingVersionID, transport, auth, url, secretRef string,
+) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO agent_rollout_connections (account_id, agent_id, environment_id, generation, slot, server_id,
 			server_name, server_version_id, binding_id, binding_version_id, transport_type, auth_type, url, secret_ref)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
@@ -375,11 +377,7 @@ func (p connectionPlan) changes() []map[string]any {
 // rebindOverrides is what a rebind pins: the stable pins of the current generation, with the named servers replaced.
 func (p connectionPlan) rebindOverrides() map[string]bindingPin {
 	out := make(map[string]bindingPin, len(p.stable)+len(p.named))
-	for id, s := range p.stable {
-		out[id] = s
-	}
-	for id, n := range p.named {
-		out[id] = n
-	}
+	maps.Copy(out, p.stable)
+	maps.Copy(out, p.named)
 	return out
 }

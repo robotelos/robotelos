@@ -584,10 +584,10 @@ func (s served) named(t *testing.T, f fixture, n int) []deploy.RolloutConnection
 	return []deploy.RolloutConnection{{Server: s.serverName(t, f), BindingVersion: n, Scope: deploy.ScopeDefault}}
 }
 
-// applyConnections applies version with strategy and the named connections.
-func (f fixture) applyConnections(s served, env string, version int, strategy deploy.Strategy, conns []deploy.RolloutConnection, expected *int64) (deploy.Rollout, error) {
+// applyConnections applies version to dev with strategy and the named connections.
+func (f fixture) applyConnections(s served, version int, strategy deploy.Strategy, conns []deploy.RolloutConnection, expected *int64) (deploy.Rollout, error) {
 	return f.deploy.ApplyRollout(f.env.Ctx(), f.developer, deploy.ApplyRolloutInput{
-		AgentID: s.agent.ID, Environment: env, Spec: deploy.RolloutSpec{Version: ver(version), Strategy: strategy, Connections: conns}, ExpectedGeneration: expected,
+		AgentID: s.agent.ID, Environment: "dev", Spec: deploy.RolloutSpec{Version: ver(version), Strategy: strategy, Connections: conns}, ExpectedGeneration: expected,
 	})
 }
 
@@ -598,9 +598,9 @@ func (s served) revisions(t *testing.T, f fixture, env string) int64 {
 }
 
 // expectUnchanged checks that a refused apply wrote nothing: the generation and the number of revisions are as before.
-func (s served) expectUnchanged(t *testing.T, f fixture, env string, generation, revisions int64) {
+func (s served) expectUnchanged(t *testing.T, f fixture, generation, revisions int64) {
 	t.Helper()
-	if g, n := s.currentGeneration(t, f, env), s.revisions(t, f, env); g != generation || n != revisions {
+	if g, n := s.currentGeneration(t, f, "dev"), s.revisions(t, f, "dev"); g != generation || n != revisions {
 		t.Fatalf("a refused apply wrote: generation %d, %d revisions; want %d and %d", g, n, generation, revisions)
 	}
 }
@@ -612,7 +612,7 @@ func TestApplyingTheSameConnectionsAgainWritesNothing(t *testing.T) {
 	s := f.publishWithServer(t, "same")
 	s.moveTo(t, f, "https://b.example.test/mcp")
 	// Nothing serves yet: the first apply pins the version it names, here the older one.
-	first, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(0))
+	first, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 1), gen(0))
 	if err != nil || first.Generation != 1 {
 		t.Fatalf("first apply = %+v, %v", first, err)
 	}
@@ -621,12 +621,12 @@ func TestApplyingTheSameConnectionsAgainWritesNothing(t *testing.T) {
 		t.Fatalf("the rollout reads back connections %+v, want %+v", got, s.named(t, f, 1))
 	}
 	for _, conns := range [][]deploy.RolloutConnection{s.named(t, f, 1), nil} {
-		again, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, conns, gen(1))
+		again, err := f.applyConnections(s, 1, deploy.Strategy{}, conns, gen(1))
 		if err != nil || again.Generation != 1 {
 			t.Fatalf("applying %+v again = %+v, %v; want generation 1", conns, again, err)
 		}
 	}
-	s.expectUnchanged(t, f, "dev", 1, 1)
+	s.expectUnchanged(t, f, 1, 1)
 	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
 }
 
@@ -643,7 +643,7 @@ func TestANamedBindingVersionMakesOneGenerationOfTheSameRelease(t *testing.T) {
 	before := f.apply(t, s.agent, "dev", ver(1), gen(0))
 	s.moveTo(t, f, "https://b.example.test/mcp")
 
-	r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1))
+	r, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 2), gen(1))
 	if err != nil {
 		t.Fatalf("rebind = %v", err)
 	}
@@ -657,7 +657,7 @@ func TestANamedBindingVersionMakesOneGenerationOfTheSameRelease(t *testing.T) {
 	if k := platformtest.Value[string](f.env, `SELECT kind FROM agent_rollout_revisions WHERE agent_id = $1 AND generation = 2`, s.agent.ID); k != "rebind" {
 		t.Fatalf("the revision is a %q, want a rebind", k)
 	}
-	if again, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(2)); err != nil || again.Generation != 2 {
+	if again, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 2), gen(2)); err != nil || again.Generation != 2 {
 		t.Fatalf("the same rebind again = %+v, %v; want generation 2", again, err)
 	}
 	if n := s.revisions(t, f, "dev"); n != 2 {
@@ -690,7 +690,7 @@ func TestAGenerationKeepsItsBindingUntilAnApplyNamesAnother(t *testing.T) {
 	s := f.publishWithServer(t, "keep")
 	f.apply(t, s.agent, "dev", ver(1), gen(0))
 	s.moveTo(t, f, "https://b.example.test/mcp")
-	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+	if _, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
 		t.Fatal(err)
 	}
 	s.moveTo(t, f, "https://c.example.test/mcp")
@@ -699,17 +699,17 @@ func TestAGenerationKeepsItsBindingUntilAnApplyNamesAnother(t *testing.T) {
 	}
 	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
 
-	if r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 3), gen(2)); err != nil || r.Generation != 3 {
+	if r, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 3), gen(2)); err != nil || r.Generation != 3 {
 		t.Fatalf("naming version 3 = %+v, %v", r, err)
 	}
 	s.expectPinned(t, f, "dev", "stable", "https://c.example.test/mcp")
-	if r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(3)); err != nil || r.Generation != 4 {
+	if r, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 1), gen(3)); err != nil || r.Generation != 4 {
 		t.Fatalf("naming the older version 1 = %+v, %v", r, err)
 	}
 	s.expectPinned(t, f, "dev", "stable", "https://a.example.test/mcp")
 
 	f.republish(t, s.agent.ID, 0.3)
-	if r, err := f.applyConnections(s, "dev", 2, deploy.Strategy{}, s.named(t, f, 2), gen(4)); err != nil || r.Generation != 5 || r.Status.CurrentVersion != 2 {
+	if r, err := f.applyConnections(s, 2, deploy.Strategy{}, s.named(t, f, 2), gen(4)); err != nil || r.Generation != 5 || r.Status.CurrentVersion != 2 {
 		t.Fatalf("a new release naming version 2 = %+v, %v", r, err)
 	}
 	s.expectPinned(t, f, "dev", "stable", "https://b.example.test/mcp")
@@ -721,7 +721,7 @@ func TestANamedBindingVersionThatDoesNotExistIsRefused(t *testing.T) {
 	f := newFixture(t)
 	s := f.publishWithServer(t, "missing")
 	name := s.serverName(t, f)
-	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 9), gen(0)); !errors.Is(err, core.ErrFailedPrecondition) {
+	if _, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 9), gen(0)); !errors.Is(err, core.ErrFailedPrecondition) {
 		t.Fatalf("a first apply naming a missing version = %v, want a failed precondition", err)
 	}
 	if n := s.revisions(t, f, "dev"); n != 0 {
@@ -741,16 +741,18 @@ func TestANamedBindingVersionThatDoesNotExistIsRefused(t *testing.T) {
 		{"no version", []deploy.RolloutConnection{{Server: name, Scope: deploy.ScopeDefault}}, core.ErrInvalid},
 		{"no server", []deploy.RolloutConnection{{BindingVersion: 1, Scope: deploy.ScopeDefault}}, core.ErrInvalid},
 	} {
-		if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, c.conns, gen(1)); !errors.Is(err, c.want) {
+		if _, err := f.applyConnections(s, 1, deploy.Strategy{}, c.conns, gen(1)); !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.want)
 		}
 	}
-	_, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{AgentID: s.agent.ID, Environment: "dev",
-		Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true, Connections: s.named(t, f, 1)}, ExpectedGeneration: gen(1)})
+	_, err := f.deploy.ApplyRollout(f.env.Ctx(), f.maintainer, deploy.ApplyRolloutInput{
+		AgentID: s.agent.ID, Environment: "dev",
+		Spec: deploy.RolloutSpec{Version: ver(1), Revoked: true, Connections: s.named(t, f, 1)}, ExpectedGeneration: gen(1),
+	})
 	if !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("a revoke with connections = %v, want invalid", err)
 	}
-	s.expectUnchanged(t, f, "dev", 1, 1)
+	s.expectUnchanged(t, f, 1, 1)
 }
 
 // A binding-only change runs at once or not at all: with a canary or a blue/green it is refused. A new candidate may
@@ -761,18 +763,18 @@ func TestABindingOnlyChangeWithACanaryIsRefused(t *testing.T) {
 	f.apply(t, s.agent, "dev", ver(1), gen(0))
 	s.moveTo(t, f, "https://b.example.test/mcp")
 	for _, st := range []deploy.Strategy{canary(10, 50), {Type: deploy.StrategyBlueGreen, Match: "robotelos.io/channel=preview"}} {
-		if _, err := f.applyConnections(s, "dev", 1, st, s.named(t, f, 2), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
+		if _, err := f.applyConnections(s, 1, st, s.named(t, f, 2), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
 			t.Fatalf("a binding-only change with %s = %v, want a failed precondition", st.Type, err)
 		}
 	}
-	s.expectUnchanged(t, f, "dev", 1, 1)
+	s.expectUnchanged(t, f, 1, 1)
 
 	f.republish(t, s.agent.ID, 0.3)
-	if _, err := f.applyConnections(s, "dev", 2, canary(10, 50), s.named(t, f, 1), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
+	if _, err := f.applyConnections(s, 2, canary(10, 50), s.named(t, f, 1), gen(1)); !errors.Is(err, core.ErrFailedPrecondition) {
 		t.Fatalf("a new candidate naming another version than the current one = %v, want a failed precondition", err)
 	}
-	s.expectUnchanged(t, f, "dev", 1, 1)
-	if r, err := f.applyConnections(s, "dev", 2, canary(10, 50), s.named(t, f, 2), gen(1)); err != nil || r.Generation != 2 || r.Status.CandidateVersion != 2 {
+	s.expectUnchanged(t, f, 1, 1)
+	if r, err := f.applyConnections(s, 2, canary(10, 50), s.named(t, f, 2), gen(1)); err != nil || r.Generation != 2 || r.Status.CandidateVersion != 2 {
 		t.Fatalf("a new candidate naming the current version = %+v, %v", r, err)
 	}
 	s.expectPinned(t, f, "dev", "candidate", "https://b.example.test/mcp")
@@ -794,13 +796,13 @@ func TestABindingOnlyChangeNextToACandidateIsRefused(t *testing.T) {
 		version  int
 		strategy deploy.Strategy
 	}{{"the stable release", 1, deploy.Strategy{}}, {"the candidate made stable", 2, deploy.Strategy{}}, {"the same canary", 2, canary(10, 50)}} {
-		if _, err := f.applyConnections(s, "dev", c.version, c.strategy, s.named(t, f, 3), gen(2)); !errors.Is(err, core.ErrFailedPrecondition) {
+		if _, err := f.applyConnections(s, c.version, c.strategy, s.named(t, f, 3), gen(2)); !errors.Is(err, core.ErrFailedPrecondition) {
 			t.Errorf("%s with another binding = %v, want a failed precondition", c.name, err)
 		}
 	}
-	s.expectUnchanged(t, f, "dev", 2, 2)
+	s.expectUnchanged(t, f, 2, 2)
 
-	r, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 1), gen(2))
+	r, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 1), gen(2))
 	if err != nil || r.Generation != 3 || r.Status.CandidateVersion != 0 {
 		t.Fatalf("the stable release with its own connections = %+v, %v; want an abort", r, err)
 	}
@@ -814,7 +816,7 @@ func TestARebindIsAuditedWithoutASecret(t *testing.T) {
 	s := f.publishWithServer(t, "audit")
 	f.apply(t, s.agent, "dev", ver(1), gen(0))
 	s.moveTo(t, f, "https://b.example.test/mcp")
-	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+	if _, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
 		t.Fatal(err)
 	}
 	detail := platformtest.Value[string](f.env, `SELECT detail::text FROM audit_events WHERE account_id = $1 AND action = 'deployment.rebind' AND resource_id = $2`, f.acct.ID, s.agent.ID)
@@ -844,7 +846,7 @@ func TestRollbackAfterARebindRestoresItsConnections(t *testing.T) {
 	s := f.publishWithServer(t, "rollback")
 	f.apply(t, s.agent, "dev", ver(1), gen(0))
 	s.moveTo(t, f, "https://b.example.test/mcp")
-	if _, err := f.applyConnections(s, "dev", 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
+	if _, err := f.applyConnections(s, 1, deploy.Strategy{}, s.named(t, f, 2), gen(1)); err != nil {
 		t.Fatal(err)
 	}
 	s.completed(t, f, "dev", 2)

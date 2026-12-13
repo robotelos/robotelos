@@ -95,8 +95,10 @@ func TestAnAgentRolloutMapsItsRefusalsToStatusCodes(t *testing.T) {
 		"a developer revoking it":  {revokeByVerb(dev, "dev", agent, nil), codes.PermissionDenied},
 		"revoking another version": {revokeBySpec(a.tn.Maintainer.UserID, "dev", 2), codes.FailedPrecondition},
 		"revoking with a strategy": {func() error {
-			_, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev",
-				Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true, Strategy: &controlplanev1.RolloutStrategy{Type: "canary", Steps: []*controlplanev1.CanaryStep{{Percent: 5}}}}})
+			_, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{
+				AccountId: acct, AgentId: agent, Environment: "dev",
+				Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true, Strategy: &controlplanev1.RolloutStrategy{Type: "canary", Steps: []*controlplanev1.CanaryStep{{Percent: 5}}}},
+			})
 			return err
 		}(), codes.InvalidArgument},
 		"revoking on a stale generation":     {revokeByVerb(a.tn.Maintainer.UserID, "dev", agent, ptr(int64(7))), codes.Aborted},
@@ -403,8 +405,10 @@ func TestAgentRolloutConnectionsGoThroughTheAPI(t *testing.T) {
 		acct, bindingID, next, "secret://mcp-bindings/"+bindingID)
 
 	apply := func(c *controlplanev1.RolloutConnection) (*controlplanev1.AgentRollout, error) {
-		return a.rollouts.ApplyAgentRollout(as(dev), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev",
-			Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Connections: []*controlplanev1.RolloutConnection{c}}})
+		return a.rollouts.ApplyAgentRollout(as(dev), &controlplanev1.ApplyAgentRolloutRequest{
+			AccountId: acct, AgentId: agent, Environment: "dev",
+			Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Connections: []*controlplanev1.RolloutConnection{c}},
+		})
 	}
 	r, err := apply(&controlplanev1.RolloutConnection{Server: pinned.GetServer(), BindingVersion: next, Scope: pinned.GetScope()})
 	if err != nil || r.GetGeneration() != 2 || r.GetStatus().GetDigest() != digest || r.GetSpec().GetConnections()[0].GetBindingVersion() != next {
