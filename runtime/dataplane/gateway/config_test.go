@@ -66,9 +66,9 @@ ROBOTELOS_GATEWAY_ALLOWED_ORIGINS: example.test,*.partner.test
 	}
 }
 
-func TestLoadConfigFileAcceptsRoboCoPProcessBudgetName(t *testing.T) {
+func TestLoadConfigFileAcceptsTheProcessBudgetKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
-	if err := os.WriteFile(path, []byte("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES: 1048576\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES: 1048576\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e := valid()
@@ -76,6 +76,58 @@ func TestLoadConfigFileAcceptsRoboCoPProcessBudgetName(t *testing.T) {
 	cfg, err := LoadConfig(env(e))
 	if err != nil || cfg.ProcessQueueBytes != 1048576 {
 		t.Fatalf("process queue bytes = %d, err=%v", cfg.ProcessQueueBytes, err)
+	}
+}
+
+// The old ROBOCOP_ file key and the two peer settings are not keys of the gateway file (ADR 0047,
+// decision 4): the peer settings are environment-only.
+func TestLoadConfigFileRefusesOldAndEnvironmentOnlyKeys(t *testing.T) {
+	for _, key := range []string{"ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES", "ROBOTELOS_SSE_OWNER", "ROBOTELOS_SSE_PEER_DOMAIN"} {
+		t.Run(key, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "gateway.yaml")
+			if err := os.WriteFile(path, []byte(key+": x1048576\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := valid()
+			e["ROBOTELOS_GATEWAY_CONFIG_FILE"] = path
+			_, err := LoadConfig(env(e))
+			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "not a setting for this service") {
+				t.Fatalf("file key %s: got %v, want it refused as not a setting for this service", key, err)
+			}
+		})
+	}
+}
+
+// An old ROBOCOP_ name that is still set stops the start and names the new name, without echoing
+// the value (ADR 0047, decision 4).
+func TestLoadConfigRefusesTheOldRoboCoPNames(t *testing.T) {
+	for old, renamed := range map[string]string{
+		"ROBOCOP_SSE_OWNER":                   "ROBOTELOS_SSE_OWNER",
+		"ROBOCOP_SSE_PEER_DOMAIN":             "ROBOTELOS_SSE_PEER_DOMAIN",
+		"ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES": "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES",
+	} {
+		t.Run(old, func(t *testing.T) {
+			e := valid()
+			e[old] = "s3cr3t-old-value"
+			_, err := LoadConfig(env(e))
+			if err == nil || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), renamed) {
+				t.Fatalf("%s set: got %v, want an error naming %s and %s", old, err, old, renamed)
+			}
+			if strings.Contains(err.Error(), "s3cr3t-old-value") {
+				t.Fatalf("the error must not echo the value: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadConfigReadsTheRenamedSettingsFromTheEnvironment(t *testing.T) {
+	e := valid()
+	e["ROBOTELOS_SSE_OWNER"] = "gateway-0"
+	e["ROBOTELOS_SSE_PEER_DOMAIN"] = "gateway-peers.data.svc.cluster.local"
+	e["ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES"] = "1048576"
+	cfg, err := LoadConfig(env(e))
+	if err != nil || cfg.SSEOwner != "gateway-0" || cfg.SSEPeerDomain != "gateway-peers.data.svc.cluster.local" || cfg.ProcessQueueBytes != 1048576 {
+		t.Fatalf("owner=%q domain=%q queue=%d err=%v", cfg.SSEOwner, cfg.SSEPeerDomain, cfg.ProcessQueueBytes, err)
 	}
 }
 
@@ -354,7 +406,7 @@ func TestPrincipalLimitsAreConfigurable(t *testing.T) {
 func TestProcessQueueBudgetIsConfigurable(t *testing.T) {
 	with := func(value string) map[string]string {
 		m := valid()
-		m["ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES"] = value
+		m["ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES"] = value
 		return m
 	}
 	cfg, err := LoadConfig(env(valid()))
@@ -374,7 +426,7 @@ func TestProcessQueueBudgetIsConfigurable(t *testing.T) {
 		t.Fatalf("off: process queue bytes = %d, err=%v", cfg.ProcessQueueBytes, err)
 	}
 	for _, value := range []string{"many", "-3", "1e999"} {
-		if _, err := LoadConfig(env(with(value))); err == nil || !strings.Contains(err.Error(), "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES") {
+		if _, err := LoadConfig(env(with(value))); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES") {
 			t.Errorf("value %q: got %v, want named validation error", value, err)
 		}
 	}
@@ -557,8 +609,8 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 
 func TestGatewaySSERoutingUsesConfiguredPodAndPeerDomain(t *testing.T) {
 	settings := valid()
-	settings["ROBOCOP_SSE_OWNER"] = "gateway-0"
-	settings["ROBOCOP_SSE_PEER_DOMAIN"] = "gateway-peers.data.svc.cluster.local"
+	settings["ROBOTELOS_SSE_OWNER"] = "gateway-0"
+	settings["ROBOTELOS_SSE_PEER_DOMAIN"] = "gateway-peers.data.svc.cluster.local"
 	cfg, err := LoadConfig(env(settings))
 	if err != nil {
 		t.Fatal(err)

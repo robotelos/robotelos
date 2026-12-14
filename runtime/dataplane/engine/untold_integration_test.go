@@ -357,7 +357,7 @@ func TestAQuestionThatClosesIsNoLongerUntold(t *testing.T) {
 		r := newUntoldRig(t)
 		r.question("w_a", "a", "OPEN")
 		r.exec(`UPDATE robotelos_engine_waits SET untold_since = now() WHERE run_id = $1`, r.runID)
-		if err := CancelWait(r.ctx, r.app, "acct_1", "w_a"); err != nil {
+		if err := CancelWait(r.ctx, r.app, "acct_1", "conv_stale", "w_a", ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.str(`SELECT status || ':' || (untold_since IS NOT NULL)::text FROM robotelos_engine_waits WHERE run_id = $1`); got != "CANCELLED:false" {

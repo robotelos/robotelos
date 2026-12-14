@@ -131,7 +131,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	case c.Model.Provider != models.ProviderOllama && c.Model.Provider != models.ProviderAzure:
 		return refuse(msgModel), nil
 	}
-	messages := modelMessages(history)
+	messages := modelMessages(history, server.Heard(ctx))
 	if len(messages) == 0 {
 		return protocol.AgentTurn{}, errors.New("releaseagent: the history holds no text to answer")
 	}
@@ -248,8 +248,17 @@ func instructions(c configprovider.Config) string {
 }
 
 // modelMessages maps the message events of history to model messages: an event written by an agent is the model's
-// turn, every other one is the person's. A message without text is left out.
-func modelMessages(history []protocol.Event) []models.Message {
+// turn, every other one is the person's. A message without text is left out. An agent message the server lists in
+// heard (server.Heard: the person who wrote the turn's message did not hear it in full, ADR 0038 A8) is followed by a
+// separate note in the person's role, written by code and marked as a system note; the agent message's own text is
+// never changed. With no heard entries the result is exactly what it was before notes existed. The note has the user
+// role, so a person can type text that looks like it. No guard marks the real one apart and no instruction grants a
+// "[System note]" any special trust, so nothing here may treat one as more than the person's word.
+func modelMessages(history []protocol.Event, heard []server.HeardReply) []models.Message {
+	notes := make(map[string]server.HeardReply, len(heard))
+	for _, h := range heard {
+		notes[h.EventID] = h
+	}
 	var out []models.Message
 	for _, e := range history {
 		if e.Type != protocol.TypeMessage {
@@ -273,6 +282,32 @@ func modelMessages(history []protocol.Event) []models.Message {
 			role = models.RoleModel
 		}
 		out = append(out, models.Message{Role: role, Text: strings.Join(texts, "\n")})
+		if h, ok := notes[e.EventID]; ok && c.Agent != nil {
+			out = append(out, models.Message{Role: models.RoleUser, Text: heardNote(h)})
+		}
 	}
 	return out
+}
+
+// heardNote is the one-line note on a reply the person did not hear in full. The heard text is quoted with %q, so a
+// quote or a line break in it cannot end the quotation or the line. Times are whole seconds, rounded half up, and a
+// time above 0 ms reads as at least 1 s; they are estimates (ADR 0038 M5), hence "about".
+func heardNote(h server.HeardReply) string {
+	switch {
+	case h.PlayedMs <= 0:
+		return "[System note] The person heard nothing of this message."
+	case h.HeardText != "":
+		return fmt.Sprintf("[System note] The person heard only: %q (about %d of %d s). The rest was not heard.",
+			h.HeardText, seconds(h.PlayedMs), seconds(h.TotalMs))
+	}
+	return fmt.Sprintf("[System note] This message was cut off, the heard part is unknown (about %d of %d s).",
+		seconds(h.PlayedMs), seconds(h.TotalMs))
+}
+
+// seconds rounds milliseconds to whole seconds, half up, and gives at least 1 for any time above 0.
+func seconds(ms int) int {
+	if ms <= 0 {
+		return 0
+	}
+	return max((ms+500)/1000, 1)
 }
