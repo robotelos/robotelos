@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+
+readonly upstream=https://github.com/herlesupreeth/docker_open5gs.git
+readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
+readonly mode=${1:-config}
+if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot ) ]]; then
+  printf 'usage: %s [config|boot]\n' "$0" >&2
+  exit 2
+fi
+
+work=$(mktemp -d)
+project="robotelos-ims-${work##*.}"
+project=${project,,}
+source_dir="$work/source"
+override="$work/compose.local.yaml"
+compose=(docker compose --project-name "$project" -f "$source_dir/4g-volte-deploy.yaml" -f "$override")
+services=(dns mysql pyhss icscf scscf)
+started=false
+cleanup() {
+  local result=$?
+  trap - EXIT
+  if [[ "$started" == true ]]; then
+    "${compose[@]}" down --volumes || result=1
+  fi
+  rm -rf -- "$work"
+  exit "$result"
+}
+trap cleanup EXIT
+
+git init --quiet "$source_dir"
+git -C "$source_dir" fetch --quiet --depth=1 "$upstream" "$revision"
+git -C "$source_dir" checkout --quiet --detach FETCH_HEAD
+test "$(git -C "$source_dir" rev-parse HEAD)" = "$revision"
+
+cat >"$override" <<EOF
+services:
+  dns:
+    container_name: !reset null
+    image: ${project}-dns
+  mysql:
+    container_name: !reset null
+    image: ${project}-mysql
+  pyhss:
+    container_name: !reset null
+    image: ${project}-pyhss
+    ports: !reset []
+  icscf:
+    container_name: !reset null
+    image: ${project}-kamailio
+  scscf:
+    container_name: !reset null
+    image: ${project}-kamailio
+networks:
+  default:
+    name: ${project}-network
+volumes:
+  dbdata:
+    name: ${project}-db
+EOF
+
+"${compose[@]}" config --quiet "${services[@]}"
+printf 'Resolved pinned IMS control-plane services at %s\n' "$revision"
+if [[ "$mode" == config ]]; then
+  exit 0
+fi
+
+docker build --tag "${project}-kamailio" "$source_dir/ims_base"
+"${compose[@]}" build dns mysql pyhss
+started=true
+"${compose[@]}" up --wait --wait-timeout 180 "${services[@]}"
+
+# This proves the configured S-CSCF process is accepting RPC after startup.
+# It does not assert successful Cx registration, iFC invocation, or media.
+for attempt in {1..30}; do
+  if "${compose[@]}" exec -T scscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
+    "${compose[@]}" ps --status running "${services[@]}"
+    exit 0
+  fi
+  sleep 4
+done
+printf 'S-CSCF did not become ready\n' >&2
+"${compose[@]}" ps --all "${services[@]}" >&2
+exit 1

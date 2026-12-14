@@ -39,6 +39,25 @@ Keep SIP dialogs, provider resources, assistant participation, conversations and
 - Use a separate shared-speech conversation scope with only explicitly approved public inputs and read-only public capability access in the lab. Permit only fixed lab prompts or typed approved public results to reach shared TTS. Pass input into it as mixed/unattributed. An authenticated owner command names the exact private action and uses the existing authorization and approval path. Keep the owner conversation and private results out of shared model context and the TTS/caption path. An owner approval for an effect does not authorize disclosure to the call.
 - Verify post-call authorization at the final existing engine authorization/dispatch boundary and on any retry that could create a new effect. Closing the media subscription leaves authorized accepted work resumable. An already dispatched operation retains its identity and resolves uncertainty through the ledger. Add the narrowest call-specific authorization check at the existing boundary if the source review shows a gap.
 
+## Run the labs locally and in CI
+
+Use a disposable Ubuntu 24.04 VM, WSL2 distribution with systemd, or an Ubuntu GitHub-hosted runner. The native Asterisk script replaces local Asterisk lab configuration and restarts the service. Run it in the disposable guest, with the Asterisk version from the [mixer workflow](../../.github/workflows/asterisk-mixer-lab.yml), Go from `go.mod`, and the usual `curl` and `openssl` tools.
+
+```bash
+RUNNER_TEMP="$(mktemp -d)" bash scripts/test-asterisk-mixer-lab.sh
+```
+
+For the first IMS core, [the bootstrap script](../../scripts/test-ims-core-bootstrap.sh) uses a pinned [Docker Open5GS checkout](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2). Start only DNS, MySQL, PyHSS and the Kamailio I-CSCF/S-CSCF. A disposable Docker host keeps the synthetic IMS subnet away from other deployments. Use Docker Compose v2 with support for `!reset` overrides.
+
+```bash
+bash scripts/test-ims-core-bootstrap.sh config
+bash scripts/test-ims-core-bootstrap.sh boot
+```
+
+The [bootstrap workflow](../../.github/workflows/ims-core-bootstrap.yml) runs the boot check when its files change and supports manual dispatch. The check verifies the Compose model and the S-CSCF control socket. The iFC and SIP fixtures still need to provision two synthetic subscribers through PyHSS, configure the Robotelos AS URI, and capture an originating and a terminating INVITE from S-CSCF to AS and back to the same service chain. Extend the lab with a P-CSCF and test user agents when verifying registration, then exercise the media and policy scenarios separately. The bootstrap check proves neither registration nor ISC.
+
+[OpenSIPS IMS Community Edition](https://github.com/OpenSIPS/opensips-ims-ce/tree/e1208db04e9cd4a875f2fb5529b7b56663682dce) is a candidate for the second core. First verify real iFC invocation and service-chain return on its S-CSCF. Sharing PyHSS and test tooling is compatible with testing distinct S-CSCF implementations. Keep the two cores in separate CI jobs and pass their report artifacts to the same two-core verifier. The reports must use the same test fixture and the same Robotelos AS and voice image digests.
+
 ## Ordered tasks
 
 Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate B additionally requires Slice 4 and its portion of Slice 6. Gate C additionally requires Slice 5 and the common evidence in Slice 6.
