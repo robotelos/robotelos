@@ -309,7 +309,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A8 | Data plane: the model note, both stores equal (built, issue #202: reader `HeardMarkersUpTo`, `server.Heard`, the release agent's system note; ADR 0038 M11) | A1 |
 | A9 to A11 | Surfaces: `robotelos-chat`, MCP (first confirm a surface exists), console and `ui/` | A2 |
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
-| A13 | Runner: a spoken answer before the question was played is not taken | A6, A7 |
+| A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
 
 Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, approvals by
