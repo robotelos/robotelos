@@ -127,7 +127,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
-| [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | no |
+| [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
 | [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
@@ -212,7 +212,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-keep-after-refusal.md](architecture/design-keep-after-refusal.md) | DRAFT (issues 39 and 41) | A refused answer drops only the refused values; the narrator is told what was kept |
 | [design-lost-question.md](architecture/design-lost-question.md) | DRAFT (issues 38 and 40) | Paths on which an open question is lost, and how each is closed |
 | [design-vague-and-not-that-part.md](architecture/design-vague-and-not-that-part.md) | DRAFT (issue 44) | A correction of a given value is taken; a change at the confirmation |
-| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) IMPLEMENTED | Order and handover of fallback choices |
+| [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) and points 1 to 3 (issue 47) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43); engine slice IMPLEMENTED 2026-12-11 | Day and time of one local-date-time field given in two messages |
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |

@@ -413,6 +413,20 @@ func (r reader) HeardMarkersOf(messageID string) []store.StoredEvent {
 	return all
 }
 
+// HeardMarkersUpTo implements store.Reader in one pass over the events up to upTo.
+func (r reader) HeardMarkersUpTo(upTo uint64) []store.StoredEvent {
+	var all []store.StoredEvent
+	for _, st := range r.c.events {
+		if st.Seq > upTo {
+			break
+		}
+		if st.Event.Type == protocol.TypeHeard {
+			all = append(all, st)
+		}
+	}
+	return all
+}
+
 func (r reader) Range(after uint64, limit int) []store.StoredEvent {
 	n := uint64(len(r.c.events))
 	if limit <= 0 || after >= n {

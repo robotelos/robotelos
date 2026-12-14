@@ -166,10 +166,10 @@ for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: R
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
-has "${gw}" 'ROBOCOP_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
+has "${gw}" 'ROBOTELOS_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
 routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
 for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
-  'name: ROBOCOP_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
+  'name: ROBOTELOS_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
   'clusterIP: None' 'podSelector: \{matchLabels: \{app: robotelos-gateway, robotelos-sse-peer: "true"'; do
   has "${routed_gw}" "${want}" || fail "two gateways lack their SSE owner route: no ${want}"
 done
@@ -195,11 +195,11 @@ for setting in numeric_zero quoted_zero off positive; do
     positive) setting_args=(--set gateway.processQueueBytes=1048576) ;;
   esac
   process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' "${setting_args[@]}")"
-  has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
+  has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
   case "${setting}" in
-    positive) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
-    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
-    *) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
+    positive) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
+    off) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
+    *) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
   esac
 done
 pass "the gateway process queue limit accepts numeric and quoted zero, a byte cap, and off"
@@ -227,10 +227,10 @@ YAML
 )" ;;
   esac
   case "${setting}" in
-    numeric) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
-    quoted) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
-    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
-    null) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
+    numeric) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
+    quoted) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
+    off) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
+    null) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
   esac
 done
 pass "gateway process queue values handle numeric, quoted zero, bare off, and null consistently"
@@ -1042,5 +1042,89 @@ pass "a shutdown bound the check cannot read (1.5s) is refused with a clear mess
 grep -A1 -E "^ +readinessProbe:" <<<"${c}" | grep -q "httpGet: {path: /readyz, port: web}" || fail "robotelos-control: the readiness probe is not /readyz"
 grep -A1 -E "^ +livenessProbe:" <<<"${c}" | grep -q "httpGet: {path: /healthz, port: web}" || fail "robotelos-control: the liveness probe is not /healthz"
 pass "the control plane probes readiness on /readyz and liveness on /healthz"
+
+# Shutdown bounds of the engine (issue #216): both bounds and the grace period reach the engine in both modes (its own env and
+# envFrom), and the fixed steps (run exit 10 s, health 5 s, profiler 5 s, telemetry 5 s, margin 10 s) plus the two bounds fit
+# the grace period. The engine refuses to start otherwise; this catches a chart default that would.
+engine_budget() { # label, rendered engine Deployment only
+  local r="$2" n v line; declare -A b
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_ENGINE_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      PROGRESS_TIMEOUT|CLOSE_TIMEOUT) ;;
+      *) fail "$1: the engine gets ROBOTELOS_ENGINE_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${b[${n}]+set}" ] || fail "$1: ROBOTELOS_ENGINE_SHUTDOWN_${n} is rendered twice"
+    b[${n}]="$(ms_of "${v}")" || exit 1
+  done < <(grep -E 'name: ROBOTELOS_ENGINE_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  for n in PROGRESS_TIMEOUT CLOSE_TIMEOUT; do
+    [ -n "${b[${n}]+set}" ] || fail "$1: the engine gets no ROBOTELOS_ENGINE_SHUTDOWN_${n}"
+  done
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the engine gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  echo $(( 10000 + 5000 + b[PROGRESS_TIMEOUT] + b[CLOSE_TIMEOUT] + 5000 + 5000 + 10000 )) $(( grace * 1000 ))
+}
+ext_engine="$(helm template robotelos-data "${data}" "${ext_args[@]}" -s templates/dataplane.yaml)"
+for render in "engine:${engdeploy}" "engine envFrom:${ext_engine}"; do
+  label="${render%%:*}"
+  budget="$(engine_budget "${label}" "${render#*:}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 55000 ] && [ "${have}" -eq 60000 ] || fail "robotelos-data ${label}: the default engine shutdown budget is ${need} of ${have} ms, want the approved 55000 of 60000"
+done
+budget="$(engine_budget "engine raised" "$(helm template robotelos-data "${data}" "${eng_args[@]}" --set shutdown.closeTimeout=20s --set terminationGracePeriodSeconds=70 -s templates/engine.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -eq 65000 ] && [ "${have}" -eq 70000 ] || fail "robotelos-data: raised engine bounds render ${need} of ${have} ms, want 65000 of 70000"
+budget="$(engine_budget "engine too long" "$(helm template robotelos-data "${data}" "${eng_args[@]}" --set shutdown.progressTimeout=20s -s templates/engine.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "robotelos-data: a 20 s progress bound in a 60 s grace period is not caught (${need} of ${have} ms)"
+for v in shutdown.progressTimeout shutdown.closeTimeout; do
+  ( set +e; out="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set "${v}=null" -s templates/engine.yaml 2>&1)"; [ $? -ne 0 ] && grep -q "${v} must be set" <<<"${out}" ) || fail "an unset ${v} renders the engine instead of failing"
+  ( set +e; out="$(helm template robotelos-data "${data}" "${ext_args[@]}" --set "${v}=null" -s templates/dataplane.yaml 2>&1)"; [ $? -ne 0 ] && grep -q "${v} must be set" <<<"${out}" ) || fail "an unset ${v} renders the envFrom engine instead of failing"
+done
+pass "the engine gets both shutdown bounds and the grace period in both modes, the default budget of 55 s fits 60 s, and an unset bound fails"
+
+# Shutdown bounds of the gateway (issue #216): the grace period always reaches the gateway; the drain and close bounds are
+# rendered only when set (empty leaves a gateway.envFrom value in force), else the code defaults count (drain 30 s, close
+# 10 s). Drain + close + telemetry 5 s + margin 10 s must fit the grace period; the gateway refuses to start otherwise.
+gateway_budget() { # label, rendered gateway template only
+  local r="$2" n v line; declare -A b=([TIMEOUT]=30000 [CLOSE_TIMEOUT]=10000) seen
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_GATEWAY_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      TIMEOUT|CLOSE_TIMEOUT) ;;
+      *) fail "$1: the gateway gets ROBOTELOS_GATEWAY_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${seen[${n}]+set}" ] || fail "$1: ROBOTELOS_GATEWAY_SHUTDOWN_${n} is rendered twice"
+    seen[${n}]=1
+    b[${n}]="$(ms_of "${v}")" || exit 1
+  done < <(grep -E 'name: ROBOTELOS_GATEWAY_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the gateway gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  echo $(( b[TIMEOUT] + b[CLOSE_TIMEOUT] + 5000 + 10000 )) $(( grace * 1000 ))
+}
+gw_ext=(--set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings')
+gw_default="$(helm template robotelos-data "${data}" "${gw_args[@]}" -s templates/gateway.yaml)"
+gw_sts="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
+grep -q '^kind: StatefulSet' <<<"${gw_sts}" || fail "robotelos-data: gateway.replicas=2 does not render the StatefulSet"
+gw_external="$(helm template robotelos-data "${data}" "${gw_args[@]}" "${gw_ext[@]}" -s templates/gateway.yaml)"
+for render in "gateway:${gw_default}" "gateway StatefulSet:${gw_sts}" "gateway externalConfig:${gw_external}"; do
+  label="${render%%:*}"
+  ! grep -qE 'name: ROBOTELOS_GATEWAY_SHUTDOWN_(CLOSE_)?TIMEOUT, value:' <<<"${render#*:}" || fail "robotelos-data ${label}: an empty gateway shutdown bound is rendered and would override envFrom"
+  budget="$(gateway_budget "${label}" "${render#*:}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 55000 ] && [ "${have}" -eq 60000 ] || fail "robotelos-data ${label}: the default gateway shutdown budget is ${need} of ${have} ms, want the approved 55000 of 60000"
+done
+for extra in own externalConfig; do
+  set_args=(); [ "${extra}" = own ] || set_args=("${gw_ext[@]}")
+  r="$(helm template robotelos-data "${data}" "${gw_args[@]}" "${set_args[@]}" --set gateway.shutdown.drainTimeout=20s --set gateway.shutdown.closeTimeout=5s -s templates/gateway.yaml)"
+  [ "$(env_of "${r}" ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT)" = 20s ] && [ "$(env_of "${r}" ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT)" = 5s ] || fail "robotelos-data gateway ${extra}: set shutdown bounds are not rendered"
+  budget="$(gateway_budget "gateway set" "${r}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 40000 ] || fail "robotelos-data gateway ${extra}: drain 20s and close 5s render a budget of ${need} ms, want 40000"
+done
+budget="$(gateway_budget "gateway too long" "$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.shutdown.drainTimeout=36s -s templates/gateway.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "robotelos-data: a 36 s gateway drain in a 60 s grace period is not caught (${need} of ${have} ms)"
+budget="$(gateway_budget "gateway raised" "$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.shutdown.drainTimeout=45s --set terminationGracePeriodSeconds=70 -s templates/gateway.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -eq 70000 ] && [ "${have}" -eq 70000 ] || fail "robotelos-data: a 45 s gateway drain at grace 70 renders ${need} of ${have} ms, want 70000 of 70000"
+pass "the gateway gets the grace period in every variant, its shutdown bounds only when set, and the default budget of 55 s fits 60 s"
 
 echo "all chart checks passed"

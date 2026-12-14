@@ -206,6 +206,8 @@ jobs:
           esac
       - name: Test the release path gate
         run: make release-gate-test
+      - name: Test the session base check
+        run: make session-base-check-test
       # The version rules of scripts/buildversion run in the Go tests above; this runs the bash tests of the release scripts
       # (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a fake docker.
       - name: Test the release scripts

@@ -12,8 +12,13 @@
 //
 // The engine role has two optional listeners, both off when their variable is empty. ROBOTELOS_ENGINE_DIAG_ADDR, a loopback
 // address such as 127.0.0.1:6060, serves the Go profiler (pprof) there. ROBOTELOS_ENGINE_HTTP_ADDR serves GET /healthz (503 when
-// the work loop has stopped or one pass has run longer than ROBOTELOS_ENGINE_PASS_LIMIT) and GET /readyz (503 when a database
-// does not answer or the schema is too old); the model is not checked.
+// the work loop has stopped or one pass has run longer than ROBOTELOS_ENGINE_PASS_LIMIT) and GET /readyz (503 as soon as the
+// engine is asked to stop, or when a database does not answer or the schema is too old); the model is not checked.
+//
+// The engine's stop is bounded: ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT (default 10s) for the live progress lines, which
+// are then cancelled (logged, not an error), and ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT (default 10s) for all closes; a
+// close that does not end in time is logged by name and makes the exit status 1. Both are at least 100ms. The engine refuses
+// to start when its whole stop does not fit ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS (default 60).
 //
 // Telemetry is configured by the standard OTEL_* variables. Decision: docs/adr/0011.
 //

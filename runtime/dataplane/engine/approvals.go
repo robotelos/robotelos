@@ -91,17 +91,20 @@ func OpenApprovals(ctx context.Context, db *sql.DB, account, conversation string
 	return out, rows.Err()
 }
 
-// withoutPin is the payload of an approval as what was asked: the booking an approval pins is the engine's (bindPinned), not a fact for
-// anyone who reads the question.
+// withoutPin is the payload of an approval as what was asked: the booking an approval pins, and the steps pinned with it (pinnedRowsKey),
+// are the engine's (bindPinned), not a fact for anyone who reads the question.
 func withoutPin(payload string) json.RawMessage {
 	var data map[string]json.RawMessage
 	if json.Unmarshal([]byte(payload), &data) != nil {
 		return json.RawMessage(payload)
 	}
-	if _, ok := data[pinnedBookingKey]; !ok {
+	_, pin := data[pinnedBookingKey]
+	_, set := data[pinnedRowsKey]
+	if !pin && !set {
 		return json.RawMessage(payload)
 	}
 	delete(data, pinnedBookingKey)
+	delete(data, pinnedRowsKey)
 	return mustJSON(data)
 }
 
@@ -506,8 +509,15 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 				// A booking the person cannot be told about is no booking they can say yes to: refused, nothing is asked.
 				return errBookingUnknown
 			}
+			// The steps under the resource's stored key that have ended now are pinned with it, only into the wait: at the yes, any other
+			// step under that key holds the superseding step back (checkPinnedRows, design-cancel-with-approval.md, 3.7).
+			pinned, err := pinRows(ctx, tx, st, sup, b.id)
+			if err != nil {
+				return err
+			}
 			data["details"], data["booking"] = facts, true
 			stored[pinnedBookingKey] = b.id
+			stored[pinnedRowsKey] = pinned
 		}
 		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
 		if err != nil {
