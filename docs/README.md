@@ -127,7 +127,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0044](adr/0044-a2a-task-calls-use-a-direct-conversation.md) | An A2A task call runs in a direct conversation with the addressed agent | Proposed | no |
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
-| [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | no |
+| [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

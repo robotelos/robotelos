@@ -51,6 +51,32 @@ func TestBuildChecksTheGatewayConfigurationAtStartup(t *testing.T) {
 	}
 }
 
+// An old ROBOCOP_ name that is still set is a configuration error (exit status 2) that names the
+// new name (ADR 0047, decision 4).
+func TestBuildRefusesAnOldGatewayNameAsAConfigError(t *testing.T) {
+	for _, tc := range []struct{ old, renamed string }{
+		{"ROBOCOP_SSE_OWNER", "ROBOTELOS_SSE_OWNER"},
+		{"ROBOCOP_SSE_PEER_DOMAIN", "ROBOTELOS_SSE_PEER_DOMAIN"},
+		{"ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES", "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES"},
+	} {
+		t.Run(tc.old, func(t *testing.T) {
+			e := map[string]string{
+				"ROBOTELOS_DATAPLANE_ROLES":             "gateway",
+				"ROBOTELOS_GATEWAY_DATABASE_URL":        "postgres://app@db/robotelos",
+				"ROBOTELOS_GATEWAY_WORKER_DATABASE_URL": "postgres://worker@db/robotelos",
+				"ROBOTELOS_GATEWAY_TOKENS_FILE":         "/etc/robotelos/tokens.json",
+				"ROBOTELOS_GATEWAY_AGENT":               "mock",
+				tc.old:                                  "1",
+			}
+			rs, err := build(env(e), quiet())
+			var ce *ConfigError
+			if len(rs) != 0 || !errors.As(err, &ce) || !strings.Contains(err.Error(), tc.renamed) {
+				t.Fatalf("roles=%v, err=%v; want a ConfigError that names %s", names(rs), err, tc.renamed)
+			}
+		})
+	}
+}
+
 func TestBuildLoadsTheGatewayFileBeforeStartingRoles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.yaml")
 	e := map[string]string{
