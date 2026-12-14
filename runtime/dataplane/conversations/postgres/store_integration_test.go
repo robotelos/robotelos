@@ -75,7 +75,7 @@ func TestLockTimeoutFailsAWaiterInsteadOfBlocking(t *testing.T) {
 	<-holding
 
 	start := time.Now()
-	err := waiter.Update(context.Background(), "conv_lock", func(store.Tx) error { return nil })
+	err := waiter.Update(store.AsSystem(context.Background()), "conv_lock", func(store.Tx) error { return nil })
 	close(release)
 	if err == nil || time.Since(start) > 5*time.Second {
 		t.Fatalf("the waiter must fail quickly with a lock timeout, got %v after %v", err, time.Since(start))

@@ -516,7 +516,8 @@ func (a *Agent) log() *slog.Logger {
 }
 
 func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, predecessor string, err error) {
-	err = a.Conversations.View(ctx, conversationID, func(r store.Reader) error {
+	// The origin is read before the account is known: it is the account.
+	err = a.Conversations.View(store.AsSystem(ctx), conversationID, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
 			return errors.New("the conversation has no conversation event")

@@ -6,9 +6,14 @@
 // conversation row, appends events with the next contiguous sequence numbers,
 // saves its receipt and commits. The schema is db/migrations (migration 20261113120100 and later).
 //
-// Tenants are separated by row level security. Every transaction first sets the
-// transaction-local setting robotelos.account_id to the conversation's home account,
-// and the policies of migration 20261113120200 filter every table on it. The application
+// Tenants are separated twice. First the scope in the context (store.WithAccount,
+// store.AsSystem): an operation on an existing conversation from another account
+// than its home account fails with store.ErrNotFound, like a missing one, and one
+// without a scope fails with store.ErrNoAccount (store.Reach). Then row level
+// security: every transaction sets the transaction-local setting
+// robotelos.account_id to the conversation's home account, which for an account
+// scope is the caller's own, and the policies of migration 20261113120200 filter
+// every table on it. The application
 // connects as a role that is neither the table owner nor allowed to bypass the
 // policies; the agent-turn queue is claimed through a second pool whose role may
 // work across accounts but can reach nothing except the queue.
@@ -623,13 +628,33 @@ func (s *Store) begin(ctx context.Context) (*sql.Tx, error) {
 	return tx, nil
 }
 
-// beginIn starts a write transaction for the conversation's home account.
+// reach returns the home account and placement of a conversation if the scope in
+// ctx may reach it (store.Reach): a context without a scope fails before the
+// lookup, and another account than the home account gets store.ErrNotFound, the
+// answer for a missing conversation. The comparison follows the homes cache, so
+// a cached home is checked too.
+func (s *Store) reach(ctx context.Context, q querier, id string) (homeInfo, error) {
+	var h homeInfo
+	_, err := store.Reach(ctx, func() (string, error) {
+		var err error
+		h, err = s.home(ctx, q, id)
+		return h.account, err
+	})
+	if err != nil {
+		return homeInfo{}, err
+	}
+	return h, nil
+}
+
+// beginIn starts a write transaction for the conversation's home account, if the
+// scope in ctx may reach it. The account set for row level security is the home
+// account, which for an account scope is the caller's own.
 func (s *Store) beginIn(ctx context.Context, id string) (*sql.Tx, homeInfo, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, homeInfo{}, err
 	}
-	h, err := s.home(ctx, tx, id)
+	h, err := s.reach(ctx, tx, id)
 	if err == nil {
 		err = setAccount(ctx, tx, h.account)
 	}
@@ -640,9 +665,10 @@ func (s *Store) beginIn(ctx context.Context, id string) (*sql.Tx, homeInfo, erro
 	return tx, h, nil
 }
 
-// beginRead starts a consistent read-only snapshot for an account (the
-// conversation's home account if none is given). With an account given the
-// placement is not looked up: the caller reads no journal rows.
+// beginRead starts a consistent read-only snapshot for an account: the
+// conversation's home account, if the scope in ctx may reach it, when none is
+// given. With an account given the placement is not looked up: the caller reads
+// no journal rows.
 func (s *Store) beginRead(ctx context.Context, id, account string) (*sql.Tx, homeInfo, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -650,7 +676,7 @@ func (s *Store) beginRead(ctx context.Context, id, account string) (*sql.Tx, hom
 	}
 	h := homeInfo{account: account}
 	if account == "" {
-		h, err = s.home(ctx, tx, id)
+		h, err = s.reach(ctx, tx, id)
 		if err != nil {
 			_ = tx.Rollback()
 			return nil, homeInfo{}, err

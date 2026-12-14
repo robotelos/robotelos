@@ -90,6 +90,7 @@ func Run(t *testing.T, newStore Factory) {
 	}{
 		{"create, append and read", testCreateAppendRead},
 		{"unknown conversation", testUnknownConversation},
+		{"a conversation is reached only from its home account", testAccountScope},
 		{"a failed transaction leaves nothing behind", testRollback},
 		{"a duplicate event id is rejected atomically", testDuplicateEventID},
 		{"receipts become visible with the transaction", testReceipts},
@@ -340,7 +341,7 @@ func testConcurrentUpdates(t *testing.T, s store.Store) {
 	for w := range writers {
 		wg.Go(func() {
 			for i := range each {
-				err := s.Update(context.Background(), "conv_c", func(tx store.Tx) error {
+				err := s.Update(store.WithAccount(context.Background(), Account), "conv_c", func(tx store.Tx) error {
 					_, err := tx.Append("par_owner", fmt.Sprintf("w%d-%d", w, i), []protocol.Event{message("conv_c", "par_owner", "x")})
 					return err
 				})
@@ -381,7 +382,7 @@ func testNoDirtyReads(t *testing.T, s store.Store) {
 					return
 				default:
 				}
-				_ = s.View(context.Background(), "conv_v", func(r store.Reader) error {
+				_ = s.View(store.WithAccount(context.Background(), Account), "conv_v", func(r store.Reader) error {
 					if r.Head() != 3 {
 						bad.Add(1)
 					}
@@ -416,7 +417,7 @@ func testWait(t *testing.T, s store.Store) {
 		t.Fatalf("wait below head: %v", err)
 	}
 	// Nothing new: honors the context.
-	short, cancel := context.WithTimeout(t.Context(), 80*time.Millisecond)
+	short, cancel := context.WithTimeout(store.WithAccount(t.Context(), Account), 80*time.Millisecond)
 	defer cancel()
 	if err := s.Wait(short, "conv_w", 3); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("wait at head must end with the context, got %v", err)
@@ -742,7 +743,7 @@ func enqueue(t *testing.T, s store.Store, tn store.Turn) {
 }
 
 func complete(s store.Store, convID, turnID, owner string) error {
-	return s.Update(context.Background(), convID, func(tx store.Tx) error { return tx.CompleteTurn(turnID, owner) })
+	return s.Update(store.WithAccount(context.Background(), Account), convID, func(tx store.Tx) error { return tx.CompleteTurn(turnID, owner) })
 }
 
 func testTurnLifecycle(t *testing.T, s store.Store) {
@@ -797,7 +798,7 @@ func testTurnQueuedInRollback(t *testing.T, s store.Store) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = s.Update(context.Background(), "conv_t2", func(tx store.Tx) error {
+		_ = s.Update(store.WithAccount(context.Background(), Account), "conv_t2", func(tx store.Tx) error {
 			tx.EnqueueTurn(turn("conv_t2", "evt_y", store.TurnReply))
 			close(inside)
 			<-release
