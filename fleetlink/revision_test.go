@@ -40,9 +40,16 @@ func TestTheGatewayClientSendsTheRevisionCapabilityAsAQueryParameter(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An agent may verify revisions without handling revocations: the parameter then travels alone.
+	if _, err := c.GetSnapshot(context.Background(), &fleetv1.GetSnapshotRequest{SupportsEffectiveRevisions: true}); err != nil {
+		t.Fatal(err)
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queries) != 2 || queries[0].Has("supports_effective_revisions") || queries[1].Get("supports_effective_revisions") != "true" ||
+	if len(queries) != 3 || queries[2].Encode() != "supports_effective_revisions=true" {
+		t.Fatalf("queries = %v, want the revision capability alone on the third request", queries)
+	}
+	if queries[0].Has("supports_effective_revisions") || queries[1].Get("supports_effective_revisions") != "true" ||
 		queries[1].Get("supports_secret_revocations") != "true" {
 		t.Fatalf("queries = %v, want the revision capability only on the second request, next to the revocation one", queries)
 	}

@@ -187,6 +187,13 @@ func TestSetEffectiveRevisionsSetsBothSlotsOrNone(t *testing.T) {
 	if err := it.SetEffectiveRevisions(); !errors.Is(err, fleet.ErrRevisionInput) || it.EffectiveRevision != "" || it.Candidate.EffectiveRevision != "" {
 		t.Fatalf("a candidate that cannot be encoded left revisions %q, %q (err %v)", it.EffectiveRevision, it.Candidate.EffectiveRevision, err)
 	}
+	// A stable slot that cannot be encoded clears both slots too, the sound candidate included.
+	it.Candidate.Connections = nil
+	it.Connections = []fleet.Connection{in.Connections[0], in.Connections[0]}
+	it.EffectiveRevision, it.Candidate.EffectiveRevision = "stale", "stale"
+	if err := it.SetEffectiveRevisions(); !errors.Is(err, fleet.ErrRevisionInput) || it.EffectiveRevision != "" || it.Candidate.EffectiveRevision != "" {
+		t.Fatalf("a stable slot that cannot be encoded left revisions %q, %q (err %v)", it.EffectiveRevision, it.Candidate.EffectiveRevision, err)
+	}
 	revoked := fleet.Item{State: "REVOKED", EffectiveRevision: "x"}
 	if err := revoked.SetEffectiveRevisions(); err != nil || revoked.EffectiveRevision != "" {
 		t.Fatalf("a revoke got revision %q, %v", revoked.EffectiveRevision, err)

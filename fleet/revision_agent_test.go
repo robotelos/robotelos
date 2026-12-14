@@ -32,6 +32,9 @@ func withRevision(t *testing.T, it fleet.Item, conns ...fleet.Connection) fleet.
 
 func withCandidateRevision(t *testing.T, it fleet.Item, conns ...fleet.Connection) fleet.Item {
 	t.Helper()
+	// The candidate is a pointer: copied, so the item passed in keeps its own.
+	cand := *it.Candidate
+	it.Candidate = &cand
 	it.Candidate.Connections = conns
 	rev, err := it.CandidateRevision()
 	if err != nil {
@@ -96,17 +99,23 @@ func TestAgentRefusesTheWholeItemForACandidateRevisionProblem(t *testing.T) {
 	wrong := withCandidateRevision(t, base, connection("s2", "https://b.example/mcp"))
 	wrong.Candidate.Connections = []fleet.Connection{connection("s2", "https://evil.example/mcp")}
 	oneSlot := base // the stable slot carries a revision, the candidate none
-	cases := map[string]fleet.Item{"candidate mismatch": wrong, "one slot only": oneSlot}
-	for name, it := range cases {
-		c := &scriptedControl{snapshots: []fleet.Snapshot{snap(1, it)}}
+	cases := map[string]struct {
+		item    fleet.Item
+		message string
+	}{
+		"candidate mismatch": {wrong, "effective revision of the candidate does not match"},
+		"one slot only":      {oneSlot, "only one slot"},
+	}
+	for name, tc := range cases {
+		c := &scriptedControl{snapshots: []fleet.Snapshot{snap(1, tc.item)}}
 		rt := &candidateRuntime{}
 		a := newAgent(t, c, rt, nil, nil)
 		reconcileAll(t, a, 1)
 		if len(rt.loads) != 0 {
 			t.Fatalf("%s: loads = %d, want none", name, len(rt.loads))
 		}
-		if st := c.lastStatus(t); st.Phase != "Degraded" {
-			t.Fatalf("%s: status = %+v, want Degraded", name, st)
+		if st := c.lastStatus(t); st.Phase != "Degraded" || !strings.Contains(st.Message, tc.message) {
+			t.Fatalf("%s: status = %+v, want Degraded naming %q", name, st, tc.message)
 		}
 	}
 	// Both slots verified: applied.
