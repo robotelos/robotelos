@@ -49,8 +49,8 @@ func TestAllocationRequiresAnnouncementAndCannotRunTwice(t *testing.T) {
 	var calls int
 	create := func(_ context.Context, id string) error {
 		calls++
-		if id != req.ID {
-			t.Fatalf("allocation used %q, want %q", id, req.ID)
+		if id != a.ResourceID() || id == req.ID {
+			t.Fatalf("allocation used %q, want resource ID %q", id, a.ResourceID())
 		}
 		return nil
 	}
@@ -97,8 +97,8 @@ func TestLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testin
 		t.Fatalf("late commit cleanup: removes=%d present=%t state=%s", inventory.removes, inventory.present, a.State())
 	}
 	for _, id := range inventory.ids {
-		if id != req.ID {
-			t.Fatalf("cleanup used %q, want %q", id, req.ID)
+		if id != a.ResourceID() {
+			t.Fatalf("cleanup used %q, want %q", id, a.ResourceID())
 		}
 	}
 	if _, fresh, err := s.Reserve(req.Scope.Owner, next); err != nil || !fresh {

@@ -4,11 +4,25 @@
 // Package participation reserves one assistant for an established human call.
 // The call owner supplies trusted identities and consent events. SIP dialogs,
 // provider resources, and durable agent work have their own owners.
+//
+// Trust boundary: the Subject passed to Reserve, Consent and ReplaceOther, the
+// consent events and the announcement confirmation are trusted inputs from the
+// call controller. This package does not authenticate them. Before any API
+// exposes these operations, the controller must derive each of them from a
+// verified grant, never from caller-supplied fields or SIP headers.
+//
+// Provider resources are named by the server: Reserve generates a random
+// resource ID for each new activation, and every provider call uses it. The
+// caller-chosen activation ID only identifies the intent and its receipt, so a
+// caller cannot point creation or cleanup at a provider resource it does not own.
 package participation
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -29,10 +43,14 @@ type Subject struct {
 // Scope is the provisioned binding for one established call. Human participant
 // identities come from the trusted call owner, independently of SIP headers.
 type Scope struct {
-	Call     string
-	Owner    Subject
-	Other    Subject
-	Agent    string
+	Call  string
+	Owner Subject
+	Other Subject
+	Agent string
+	// Audience identifies the shared audience of the call: everyone who hears
+	// the assistant. Reserve enforces it only by scope equality, so a request
+	// for another audience is denied. Enforcing it in the conversation and in
+	// caption sinks belongs to the controller slice, not to this package.
 	Audience string
 }
 
@@ -60,6 +78,9 @@ type Session struct {
 	scope       Scope
 	lease       time.Duration
 	maxReceipts int
+	// log records provider resource IDs whose state needs follow-up. The
+	// controller slice will inject its logger; until then New uses slog.Default.
+	log *slog.Logger
 
 	mu                             sync.Mutex
 	ownerConsented, otherConsented bool
@@ -76,7 +97,7 @@ func New(ctx context.Context, scope Scope, lease time.Duration, maxReceipts int)
 		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
-	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, receipts: make(map[string]*Activation)}, nil
+	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, log: slog.Default(), receipts: make(map[string]*Activation)}, nil
 }
 
 func validSubject(subject Subject) bool {
@@ -150,26 +171,40 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 		return nil, false, ErrBusy
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.lease)
-	a := &Activation{session: s, request: req, ctx: ctx, cancel: cancel, state: Reserved}
+	a := &Activation{session: s, request: req, resourceID: newResourceID(), ctx: ctx, cancel: cancel, state: Reserved}
 	s.current, s.receipts[req.ID] = a, a
 	return a, true, nil
 }
 
+// newResourceID returns a provider resource name that no caller can choose.
+func newResourceID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error since Go 1.24.
+	return "rbt-" + hex.EncodeToString(b[:])
+}
+
 // Activation is a stable receipt and media lifetime scoped to one request.
 type Activation struct {
-	session *Session
-	request Request
-	ctx     context.Context
-	cancel  context.CancelFunc
+	session    *Session
+	request    Request
+	resourceID string
+	ctx        context.Context
+	cancel     context.CancelFunc
 	// The remaining fields are guarded by session.mu.
 	announced           bool
 	allocating          bool
 	allocated           bool
 	allocationUncertain bool
+	notCreated          bool // the provider proved the create left no resource
 	attaching           bool
 	removing            bool
 	state               State
 }
+
+// ResourceID names the provider resource of this activation. The server
+// generates it at Reserve, and an exact retry returns the same ID. Use it for
+// every provider call: create, attach, remove and existence checks.
+func (a *Activation) ResourceID() string { return a.resourceID }
 
 func (a *Activation) State() State {
 	s := a.session

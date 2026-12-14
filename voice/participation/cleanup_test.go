@@ -52,7 +52,7 @@ func TestCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
 	if err := a.Remove(t.Context(), inventory); err != nil {
 		t.Fatal(err)
 	}
-	if inventory.id != req.ID || a.State() != Ended {
+	if inventory.id != a.ResourceID() || a.State() != Ended {
 		t.Fatalf("id=%q state=%s", inventory.id, a.State())
 	}
 	if _, fresh, err := s.Reserve(scope.Owner, next); err != nil || !fresh {
@@ -83,7 +83,7 @@ func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
 	var calls int
 	bridge := &fakeBridgeAttachment{attach: func(ctx context.Context, bridge, id string) error {
 		calls++
-		if bridge != "human-bridge" || id != req.ID {
+		if bridge != "human-bridge" || id != a.ResourceID() {
 			t.Fatalf("attached bridge=%q resource=%q", bridge, id)
 		}
 		if _, err := a.OpenMedia(); !errors.Is(err, ErrBusy) {
@@ -103,7 +103,7 @@ func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
 	if media, err := a.AttachMedia(t.Context(), "human-bridge", bridge); media != nil || !errors.Is(err, ErrStale) {
 		t.Fatalf("late provider success reopened media: media=%v err=%v", media, err)
 	}
-	if bridge.id != req.ID || a.State() != Ended || calls != 1 {
+	if bridge.id != a.ResourceID() || a.State() != Ended || calls != 1 {
 		t.Fatalf("attach compensation: id=%q state=%s calls=%d", bridge.id, a.State(), calls)
 	}
 }

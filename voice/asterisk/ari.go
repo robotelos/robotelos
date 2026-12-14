@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,8 +33,8 @@ type Client struct {
 func New(endpoint, user, password, app string) (*Client, error) {
 	base, err := url.Parse(endpoint)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
-		(base.Scheme != "https" && base.Scheme != "http") {
-		return nil, errors.New("asterisk: invalid ARI endpoint")
+		(base.Scheme != "https" && (base.Scheme != "http" || !loopbackHost(base.Hostname()))) {
+		return nil, errors.New("asterisk: invalid ARI endpoint; plain http is allowed only on loopback")
 	}
 	if user == "" || password == "" || !validID.MatchString(app) {
 		return nil, errors.New("asterisk: ARI credentials and a valid Stasis app are required")
@@ -45,6 +46,16 @@ func New(endpoint, user, password, app string) (*Client, error) {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
+}
+
+// loopbackHost reports whether host names this machine, so ARI basic
+// authentication sent over plain HTTP never leaves the host.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Unmap().IsLoopback()
 }
 
 // StatusError records an HTTP failure response. A timeout, server failure or
@@ -59,15 +70,48 @@ func (e *StatusError) Error() string { return fmt.Sprintf("ARI returned HTTP %d"
 // Create reserves a bidirectional fixed-PCMU External Media channel. The
 // caller supplies a unique stable channel ID and a reachable bound RTP address.
 // Create does not bridge the channel or authorize sending it any call media.
+// A failed Create returns a *CreateError.
 func (c *Client) Create(ctx context.Context, id string, destination netip.AddrPort) error {
 	if !validID.MatchString(id) || !validPeer(destination) {
-		return errors.New("asterisk: invalid channel ID or RTP destination")
+		return &CreateError{Err: errors.New("asterisk: invalid channel ID or RTP destination"), notCreated: true}
 	}
-	_, err := c.call(ctx, http.MethodPost, []string{"channels", "externalMedia"}, url.Values{
+	code, err := c.call(ctx, http.MethodPost, []string{"channels", "externalMedia"}, url.Values{
 		"app": {c.app}, "channelId": {id}, "external_host": {destination.String()}, "format": {"ulaw"},
 		"encapsulation": {"rtp"}, "transport": {"udp"}, "connection_type": {"client"}, "direction": {"both"},
 	}, nil)
-	return err
+	if err != nil {
+		return &CreateError{Err: err, notCreated: createRefused(code)}
+	}
+	return nil
+}
+
+// CreateError reports a failed Create. It wraps the underlying error, such as
+// a *StatusError, and states whether the channel was definitely not created.
+type CreateError struct {
+	Err        error
+	notCreated bool
+}
+
+func (e *CreateError) Error() string { return e.Err.Error() }
+func (e *CreateError) Unwrap() error { return e.Err }
+
+// NotCreated reports true only when no channel can exist: local validation
+// refused the call before any request was sent, or ARI answered 400, 404 or
+// 422. Everything else stays unknown: 409 means a channel with this ID exists,
+// which with a server-generated ID is our own earlier create; timeouts, 5xx and
+// transport errors may follow an applied create.
+func (e *CreateError) NotCreated() bool { return e.notCreated }
+
+// createRefused classifies the create response codes that leave no channel.
+// UNVERIFIED: that Asterisk answers 400, 404 and 422 on externalMedia only
+// before creating anything is an assumption from the ARI documentation, not
+// yet checked against a live Asterisk.
+func createRefused(code int) bool {
+	switch code {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
 }
 
 func validPeer(peer netip.AddrPort) bool {

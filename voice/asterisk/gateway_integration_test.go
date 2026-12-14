@@ -121,7 +121,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, assistant); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
@@ -130,7 +130,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := lab.client.Peer(activation.Lifetime(), assistant)
+	peer, err := lab.client.Peer(activation.Lifetime(), activation.ResourceID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, id); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove rollback fixture: %v", err)
 		}
 	})
@@ -286,7 +286,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
 			t.Fatalf("allocation rollback: %v", err)
 		}
-		if present, lookupErr := lab.client.Exists(lab.ctx, id); present || lookupErr != nil || activation.State() != participation.Ended {
+		if present, lookupErr := lab.client.Exists(lab.ctx, activation.ResourceID()); present || lookupErr != nil || activation.State() != participation.Ended {
 			t.Fatalf("allocation rollback: present=%t state=%s lookup=%v", present, activation.State(), lookupErr)
 		}
 		a.hears(t, []int{550}, []int{350, 850})
@@ -303,7 +303,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	if activation.State() != participation.Ended {
 		t.Fatalf("attachment rollback left state %s", activation.State())
 	}
-	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, id); err != nil || attached {
+	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, activation.ResourceID()); err != nil || attached {
 		t.Fatalf("attachment rollback left bridge membership: attached=%t err=%v", attached, err)
 	}
 	a.hears(t, []int{550}, []int{350, 850})
@@ -407,15 +407,105 @@ func (s *labRecognition) Close() error {
 	return nil
 }
 
+// labTTS speaks an 850 Hz marker until the session stops it. A one-shot
+// reply could end before the post-removal check, and a silent but still
+// bridged assistant would then pass that check too. The reply is paced in
+// real time, with a small lead so the playout never runs dry, and bounded by
+// labTTSMax so it cannot outlive the lab.
 type labTTS struct{}
 
-func (labTTS) Synthesize(_ context.Context, text string, _ voice.TTSOptions, emit func([]int16) error) error {
+const (
+	labTTSChunk = 100 * time.Millisecond
+	labTTSLead  = 3 // chunks sent before pacing starts
+	labTTSMax   = 30 * time.Second
+)
+
+func (labTTS) Synthesize(ctx context.Context, text string, _ voice.TTSOptions, emit func([]int16) error) error {
 	if text != "You said: hello conference" {
 		return fmt.Errorf("unexpected lab response %q", text)
 	}
-	pcm := make([]int16, voice.TTSRate/2)
+	// 850 Hz completes whole cycles in 100 ms, so the chunks join without a click.
+	pcm := make([]int16, voice.TTSRate*int(labTTSChunk/time.Millisecond)/1000)
 	for i := range pcm {
 		pcm[i] = int16(1800 * math.Sin(2*math.Pi*850*float64(i)/voice.TTSRate))
 	}
-	return emit(pcm)
+	tick := time.NewTicker(labTTSChunk)
+	defer tick.Stop()
+	for sent := 0; sent < int(labTTSMax/labTTSChunk); sent++ {
+		if err := emit(pcm); err != nil {
+			return err
+		}
+		if sent < labTTSLead {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+	return nil
+}
+
+// TestLabTTSPlaysUntilStopped needs no lab. The post-removal check only
+// proves the assistant is gone if the assistant was still speaking when it
+// was removed, so the lab reply must keep sending until it is stopped.
+func TestLabTTSPlaysUntilStopped(t *testing.T) {
+	const reply = "You said: hello conference"
+	t.Run("context end", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		emits := make(chan struct{}, 1024)
+		done := make(chan error, 1)
+		go func() {
+			done <- labTTS{}.Synthesize(ctx, reply, voice.TTSOptions{}, func(pcm []int16) error {
+				if level16(pcm, 850) < 200 {
+					t.Error("lab reply chunk lacks the 850 Hz marker")
+				}
+				emits <- struct{}{}
+				return nil
+			})
+		}()
+		listen := time.After(time.Second)
+		for listening := true; listening; {
+			select {
+			case err := <-done:
+				t.Fatalf("lab reply ended after %d chunks before it was stopped: %v", len(emits), err)
+			case <-listen:
+				listening = false
+			}
+		}
+		if len(emits) < 4 {
+			t.Fatalf("lab reply sent %d chunks in a second, want a continuous stream", len(emits))
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("lab reply kept playing after its context ended")
+		}
+	})
+	t.Run("emit error", func(t *testing.T) {
+		stop := errors.New("playout stopped")
+		calls := 0
+		err := labTTS{}.Synthesize(t.Context(), reply, voice.TTSOptions{}, func([]int16) error {
+			if calls++; calls == 2 {
+				return stop
+			}
+			return nil
+		})
+		if !errors.Is(err, stop) || calls != 2 {
+			t.Fatalf("Synthesize = %v after %d emits, want the first emit error after 2", err, calls)
+		}
+	})
+}
+
+func level16(pcm []int16, hz int) float64 {
+	var real, imag float64
+	for i, sample := range pcm {
+		sin, cos := math.Sincos(2 * math.Pi * float64(hz*i) / voice.TTSRate)
+		real += float64(sample) * cos
+		imag += float64(sample) * sin
+	}
+	return math.Hypot(real, imag) / float64(len(pcm))
 }
