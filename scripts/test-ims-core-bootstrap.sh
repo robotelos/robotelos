@@ -95,6 +95,22 @@ docker build --tag "${project}-kamailio" "$source_dir/ims_base"
 started=true
 "${compose[@]}" up --wait --wait-timeout 180 "${services[@]}"
 
+wait_for_cx_peer() {
+  local service=$1 peers=
+  for attempt in {1..30}; do
+    if peers=$("${compose[@]}" exec -T "$service" \
+      kamcmd -s unix:/var/run/kamailio/kamailio_ctl cdp.list_peers 2>&1) \
+      && grep -Eq 'State:[[:space:]]+[IR]_Open' <<<"$peers" \
+      && grep -Fq '16777216:10415' <<<"$peers"; then
+      printf '%s has an open Diameter Cx peer\n' "$service"
+      return 0
+    fi
+    sleep 4
+  done
+  printf '%s did not open a Diameter Cx peer:\n%s\n' "$service" "$peers" >&2
+  return 1
+}
+
 # This proves the configured S-CSCF process is accepting RPC after startup.
 # It does not assert successful Cx registration, iFC invocation, or media.
 for attempt in {1..30}; do
@@ -102,6 +118,8 @@ for attempt in {1..30}; do
     "${compose[@]}" ps --status running "${services[@]}"
     if [[ "$mode" == cx || "$mode" == register ]]; then
       if [[ "$mode" == register ]]; then
+        wait_for_cx_peer icscf
+        wait_for_cx_peer scscf
         "${compose[@]}" cp "$work/sipp" pyhss:/tmp/robotelos-sipp
         "${compose[@]}" cp "$script_dir/test-ims-register.xml" pyhss:/tmp/robotelos-register.xml
       fi
