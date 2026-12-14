@@ -7803,6 +7803,7 @@ export interface operations {
             header?: never;
             path: {
                 fleetId: string;
+                /** @description The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too. */
                 name: string;
             };
             cookie?: never;
