@@ -31,7 +31,7 @@ func uuidShapedNames(t *testing.T) (refused, accepted []string) {
 	return cases.Refused, cases.Accepted
 }
 
-// withName is every request of issue #230 that names a resource, with the given name or slug.
+// withName is every request of issues #230 and #478 that names a resource, with the given name or slug.
 func withName(name string) map[string]proto.Message {
 	prompt, skill, model, server := validPrompt(), validSkill(), validModel(), validMcpServer()
 	prompt.Name, skill.Name, model.Name, server.Name = name, name, name, name
@@ -44,6 +44,7 @@ func withName(name string) map[string]proto.Message {
 		"mcp server":                   server,
 		"create fleet":                 &controlplanev1.CreateFleetRequest{Name: name, FleetClass: "nonprod"},
 		"create platform team account": &controlplanev1.CreatePlatformTeamAccountRequest{Name: "Team", Slug: name},
+		"put runtime pool":             &controlplanev1.PutRuntimePoolRequest{FleetId: "f", Name: name},
 	}
 }
 

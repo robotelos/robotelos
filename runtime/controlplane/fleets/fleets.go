@@ -140,7 +140,7 @@ func (s *Service) CreateFleet(ctx context.Context, a Admin, name, class string) 
 	if !nameFormat.MatchString(name) || len(name) > 63 {
 		return Fleet{}, core.Errorf(core.ErrInvalid, "a fleet name is 1 to 63 lower-case letters, digits and hyphens")
 	}
-	// A fleet named like an id would be read as one (issue #230). Pool names keep nameFormat alone.
+	// A fleet named like an id would be read as one (issue #230). Pool names keep the same rule (PoolSpec.validate).
 	if err := core.CheckNameIsNoID(name); err != nil {
 		return Fleet{}, err
 	}
@@ -296,6 +296,10 @@ func (s *Service) RevokeAccount(ctx context.Context, a Admin, fleetID, accountID
 func (p PoolSpec) validate() error {
 	if !nameFormat.MatchString(p.Name) || len(p.Name) > 63 {
 		return core.Errorf(core.ErrInvalid, "a pool name is 1 to 63 lower-case letters, digits and hyphens")
+	}
+	// A pool is fetched, replaced and deleted by name, and a name shaped like an id would be read as one (issue #478).
+	if err := core.CheckNameIsNoID(p.Name); err != nil {
+		return err
 	}
 	var profile map[string]any
 	if err := json.Unmarshal(p.Profile, &profile); err != nil || len(profile) == 0 {

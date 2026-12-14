@@ -59,6 +59,8 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"voice/scripts/chain-specs-voice":                          1,
 		// barge-in specs; verdicts per BARGE_IN are checked by voice/scripts/chain-e2e.sh, not by the lint.
 		"voice/scripts/chain-specs-bargein": 1,
+		// an answer given before the question was heard, and its control; both run with BARGE_IN=off and must pass.
+		"voice/scripts/chain-specs-unheard": 2,
 	}
 	flagged := map[string]bool{}
 	files := 0
