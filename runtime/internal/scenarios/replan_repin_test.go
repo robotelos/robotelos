@@ -14,7 +14,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
-// TableAndWalk books a table, and then asks the way, which does not depend on the table (the steps run in the order of their keys).
+// TableAndWalk books a table, and then asks the way, which does not depend on the table (the steps run in the order they are written).
 const TableAndWalk = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table at 19:00 or 20:00 and a way there"},
   "steps":[{"key":"table","capability":"restaurant.reserve","input":{"date":"2030-06-15","time":"19:00","party_size":2}},
            {"key":"walk","capability":"route.walk","input":{"to":"the restaurant"}}]}`
