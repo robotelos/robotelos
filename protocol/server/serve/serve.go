@@ -221,11 +221,13 @@ type Listener struct {
 	SSEURL       string // http://host:port
 	GRPCAddr     string // host:port, empty if gRPC is off
 
-	srv       *server.Server
-	grpcGrace time.Duration
-	http      *http.Server
-	grpc      *grpc.Server
-	grpcConns *trackedListener
+	srv         *server.Server
+	grpcGrace   time.Duration
+	closeWait   time.Duration
+	http        *http.Server
+	grpc        *grpc.Server
+	stopOnce    sync.Once
+	grpcStopped chan struct{} // closed when the Stop that Close started has returned
 }
 
 func newHTTPServer(h http.Handler, cfg Config) *http.Server {
@@ -261,6 +263,8 @@ func Start(srv *server.Server, cfg Config) (*Listener, error) {
 		SSEURL:       fmt.Sprintf("http://%s", httpLis.Addr()),
 		srv:          srv,
 		grpcGrace:    2 * time.Second,
+		closeWait:    grpcCloseWait,
+		grpcStopped:  make(chan struct{}),
 		http:         newHTTPServer(handler, cfg),
 	}
 	if cfg.GRPCAddr != "" {
@@ -271,7 +275,6 @@ func Start(srv *server.Server, cfg Config) (*Listener, error) {
 		}
 		l.GRPCAddr = grpcLis.Addr().String()
 		_, grpcPort, _ = net.SplitHostPort(l.GRPCAddr)
-		l.grpcConns = newTrackedListener(grpcLis)
 		l.grpc = grpc.NewServer(append(grpcbind.ServerOptions(srv), grpc.ConnectionTimeout(grpcConnectionTimeout))...)
 		gm, _ := telemetry.New(cfg.MeterProvider)
 		gauth := cfg.grpcAuth()
@@ -283,7 +286,7 @@ func Start(srv *server.Server, cfg Config) (*Listener, error) {
 			}
 			return p, ok
 		})
-		go func() { _ = l.grpc.Serve(l.grpcConns) }()
+		go func() { _ = l.grpc.Serve(grpcLis) }()
 	}
 	// Serve HTTP last: the handlers read grpcPort, which is final by now.
 	go func() { _ = l.http.Serve(httpLis) }()
@@ -342,96 +345,41 @@ func (l *Listener) Shutdown(ctx context.Context) error {
 }
 
 // Close stops the listeners at once, ending open streams, and returns within
-// about half a second. It does not close the server.Server.
+// about grpcCloseWait (100 ms). It does not close the server.Server.
 //
 // gRPC's Stop first waits for connections still in their handshake, which a
-// client can hold open, and only then closes the established ones. So Close
-// gives Stop a short wait and then closes every gRPC connection itself: that
-// ends the open gRPC streams and the hung handshakes, and lets Stop finish in
-// the background. Close does not wait for the stream handlers to return.
+// client can hold open, and only then closes the established ones. Close runs
+// Stop in the background and waits for it at most grpcCloseWait. With a hung
+// handshake, Stop is left behind: it finishes when the handshake times out
+// (grpcConnectionTimeout, 10 s) and then closes the established connections,
+// so open gRPC streams may outlive Close by up to the connection timeout. The
+// gateway drains its streams (Shutdown) before it calls Close, and a process
+// exit ends them anyway. Close does not wait for the stream handlers to return.
 func (l *Listener) Close() error {
 	err := l.http.Close()
 	if l.grpc == nil {
 		return err
 	}
-	stopped := make(chan struct{})
-	go func() { l.grpc.Stop(); close(stopped) }()
-	wait := time.NewTimer(grpcCloseWait)
+	l.stopOnce.Do(func() {
+		go func() { l.grpc.Stop(); close(l.grpcStopped) }()
+	})
+	wait := time.NewTimer(l.closeWait)
 	defer wait.Stop()
 	select {
-	case <-stopped:
+	case <-l.grpcStopped:
 	case <-wait.C:
-		l.grpcConns.closeAll()
 	}
 	return err
 }
 
-// grpcCloseWait is how long Close lets gRPC's Stop work before it closes the
-// connections itself; well under the grace Shutdown gives gRPC.
-const grpcCloseWait = 500 * time.Millisecond
+// grpcCloseWait is how long Close waits for gRPC's Stop; well under the grace
+// Shutdown gives gRPC.
+const grpcCloseWait = 100 * time.Millisecond
 
 // grpcConnectionTimeout bounds a gRPC connection's handshake, so a Stop left
-// waiting for one ends; gRPC's default is 120 s.
-const grpcConnectionTimeout = 10 * time.Second
-
-// trackedListener remembers the connections it accepted until they close, so
-// Close can end them when gRPC's Stop is stuck on a handshake.
-type trackedListener struct {
-	net.Listener
-	mu     sync.Mutex
-	conns  map[*trackedConn]struct{}
-	closed bool
-}
-
-func newTrackedListener(lis net.Listener) *trackedListener {
-	return &trackedListener{Listener: lis, conns: map[*trackedConn]struct{}{}}
-}
-
-func (t *trackedListener) Accept() (net.Conn, error) {
-	c, err := t.Listener.Accept()
-	if err != nil {
-		// Unwrapped on purpose: gRPC's Serve retries an error that asserts Temporary() by type, not by errors.As.
-		return nil, err //nolint:wrapcheck // see above
-	}
-	tc := &trackedConn{Conn: c, owner: t}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.closed {
-		_ = c.Close() // accepted after closeAll: its handshake fails at once
-		return tc, nil
-	}
-	t.conns[tc] = struct{}{}
-	return tc, nil
-}
-
-// closeAll closes every connection accepted so far and every later one.
-func (t *trackedListener) closeAll() {
-	t.mu.Lock()
-	t.closed = true
-	conns := make([]*trackedConn, 0, len(t.conns))
-	for c := range t.conns {
-		conns = append(conns, c)
-	}
-	t.mu.Unlock()
-	for _, c := range conns {
-		_ = c.Close()
-	}
-}
-
-type trackedConn struct {
-	net.Conn
-	owner *trackedListener
-	once  sync.Once
-}
-
-func (c *trackedConn) Close() error {
-	c.once.Do(func() {
-		c.owner.mu.Lock()
-		delete(c.owner.conns, c)
-		c.owner.mu.Unlock()
-	})
-	return c.Conn.Close()
-}
+// waiting for one ends; gRPC's default is 120 s. A variable only so a test can
+// shorten it before Start.
+var grpcConnectionTimeout = 10 * time.Second
 
 // discovery builds the document for one request.
 func discovery(cfg Config, r *http.Request, grpcPort string) protocol.Discovery {

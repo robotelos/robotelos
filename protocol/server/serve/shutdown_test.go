@@ -236,17 +236,12 @@ func hangHandshake(t *testing.T, addr string) {
 	time.Sleep(50 * time.Millisecond) // let the server accept it
 }
 
-// Close returns promptly even while a client holds a gRPC handshake open, which gRPC's Stop waits for, and an
-// established gRPC stream still ends.
-func TestCloseReturnsPromptlyWithAHungHandshakeAndEndsOpenStreams(t *testing.T) {
-	srv := newServer(t)
-	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
-	if err != nil {
-		t.Fatal(err)
-	}
+// openGRPCStream starts a conversation over gRPC and returns a channel that receives the error that ends its stream.
+func openGRPCStream(t *testing.T, addr string) <-chan error {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	c, err := robotelos.Connect(ctx, robotelos.Options{Transport: dial.GRPC, URL: l.GRPCAddr, Token: "dev", Reconnect: robotelos.Reconnect{Disabled: true}})
+	t.Cleanup(cancel)
+	c, err := robotelos.Connect(ctx, robotelos.Options{Transport: dial.GRPC, URL: addr, Token: "dev", Reconnect: robotelos.Reconnect{Disabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +255,21 @@ func TestCloseReturnsPromptlyWithAHungHandshakeAndEndsOpenStreams(t *testing.T) 
 		_, err := conv.Next(ctx) // blocks until the stream ends
 		ended <- err
 	}()
+	return ended
+}
+
+// Close returns promptly even while a client holds a gRPC handshake open, which gRPC's Stop waits for. The Stop left
+// behind finishes once the handshake times out and then ends the established gRPC stream.
+func TestCloseReturnsPromptlyWithAHungHandshakeAndTheStreamEndsAtTheConnectionTimeout(t *testing.T) {
+	const connTimeout = 2 * time.Second
+	serve.SetGRPCConnectionTimeout(t, connTimeout)
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve.SetGRPCCloseWait(l, 100*time.Millisecond)
+	ended := openGRPCStream(t, l.GRPCAddr)
 	hangHandshake(t, l.GRPCAddr)
 
 	closed := make(chan error, 1)
@@ -270,11 +280,48 @@ func TestCloseReturnsPromptlyWithAHungHandshakeAndEndsOpenStreams(t *testing.T) 
 		if err != nil {
 			t.Fatalf("Close = %v", err)
 		}
-		if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
-			t.Fatalf("Close took %v with a hung handshake, want well under gRPC's grace", elapsed)
+		if elapsed := time.Since(start); elapsed >= connTimeout/2 {
+			t.Fatalf("Close took %v with a hung handshake, want about its 100ms wait", elapsed)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close did not return with a hung handshake")
+	}
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("the stream ended without an error")
+		}
+	case <-time.After(connTimeout + 10*time.Second):
+		t.Fatal("an established gRPC stream was still open after the handshake timed out")
+	}
+	select {
+	case <-serve.GRPCStopped(l):
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gRPC Stop that Close left behind did not finish")
+	}
+}
+
+// Without a hung handshake, Stop finishes within Close's wait: the gRPC transports are closed when Close returns.
+func TestCloseWithoutAHungHandshakeEndsStreamsBeforeItReturns(t *testing.T) {
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve.SetGRPCCloseWait(l, 30*time.Second) // generous, so machine load cannot make Close give up on Stop
+	ended := openGRPCStream(t, l.GRPCAddr)
+
+	start := time.Now()
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("Close took %v without a hung handshake", elapsed)
+	}
+	select {
+	case <-serve.GRPCStopped(l):
+	default:
+		t.Fatal("Close returned before gRPC's Stop finished")
 	}
 	select {
 	case err := <-ended:
