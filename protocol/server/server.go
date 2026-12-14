@@ -658,6 +658,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	var err error
 	var history []protocol.Event
 	var unheard []protocol.UnheardChoice
+	var heard []HeardReply
 	if t.Attempts > s.maxAttempts {
 		err = fmt.Errorf("gave up after %d attempts", t.Attempts-1)
 		s.metrics.Count(ctx, s.metrics.TurnDeadLettered, 1, agentAttr)
@@ -665,8 +666,8 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		// Reading the history can fail because the database is briefly unreachable.
 		// That says nothing about the agent: retry a little, and if it still fails
 		// leave the turn alone, so its lease expires and it is claimed again.
-		hist, choices, unh, herr := s.readHistory(ctx, t)
-		history, unheard = hist, unh
+		hist, choices, unh, hrd, herr := s.readHistory(ctx, t)
+		history, unheard, heard = hist, unh, hrd
 		if herr != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("could not read the history of a turn; giving it back to the queue", "turn", t.ID, "error", herr)
@@ -675,6 +676,9 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			}
 			return
 		}
+		// What the person heard of earlier replies is set once on the turn context, so every agent
+		// call of the turn sees it: this one, the further calls and the acknowledgement below.
+		ctx = context.WithValue(ctx, heardKey{}, heard)
 		// The OpenTelemetry GenAI conventions for an agent run, so tools that know
 		// them show it. No messages or arguments are recorded.
 		actx, aspan := s.tracer.Start(ctx, "invoke_agent "+spec.ID, trace.WithAttributes(
@@ -872,35 +876,39 @@ func (s *Server) releaseTurn(ctx context.Context, owner string, t *store.Turn) {
 
 // readHistory reads the messages a turn works on, retrying briefly on failure. For a reply to a
 // message it also lists the open choices the sender may answer and, when the message was spoken, the
-// choices of this agent whose question the sender has not heard (UnheardChoices).
-func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Event, []protocol.OpenChoice, []protocol.UnheardChoice, error) {
+// choices of this agent whose question the sender has not heard (UnheardChoices), and the agent
+// messages of the history the sender did not hear in full (Heard), all in the same read. A failed
+// read of the markers fails the read, so the turn goes back to the queue (fail closed).
+func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Event, []protocol.OpenChoice, []protocol.UnheardChoice, []HeardReply, error) {
 	var history []protocol.Event
 	var choices []protocol.OpenChoice
 	var unheard []protocol.UnheardChoice
+	var heard []HeardReply
 	var err error
 	for i := range 5 {
 		err = s.store.View(store.AsSystem(ctx), t.ConversationID, func(r store.Reader) error {
 			history = r.Messages(t.HistoryUpTo)
-			choices, unheard = nil, nil
+			choices, unheard, heard = nil, nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {
 				trigger := history[len(history)-1]
 				choices = s.openChoicesFor(r, trigger.Sender)
 				if spoken(trigger) {
 					unheard = s.unheardChoicesFor(r, t.ParticipantID, trigger)
 				}
+				heard = heardRepliesFor(r, t.HistoryUpTo, history)
 			}
 			return nil
 		})
 		if err == nil || ctx.Err() != nil {
-			return history, choices, unheard, err
+			return history, choices, unheard, heard, err
 		}
 		select {
 		case <-time.After(time.Duration(i+1) * 50 * time.Millisecond):
 		case <-ctx.Done():
-			return nil, nil, nil, ctx.Err()
+			return nil, nil, nil, nil, ctx.Err()
 		}
 	}
-	return nil, nil, nil, err
+	return nil, nil, nil, nil, err
 }
 
 // heartbeat extends the lease while the turn runs and cancels the agent's
