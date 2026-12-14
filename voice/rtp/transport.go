@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/netip"
@@ -27,6 +28,13 @@ const (
 	audioFrame         = voice.STTRate / 50
 	queueFrames        = 12
 	maxConcealedFrames = 3
+	// RFC 3550 A.1 windows: a larger jump, or a new SSRC, needs probation.
+	maxDropout    = 3000
+	maxMisorder   = 100
+	minSequential = 2
+	// Socket errors other than a close are skipped until this many in a row.
+	maxSocketErrors = 50
+	readBuffer      = 64 << 10
 )
 
 var _ voice.Transport = (*Transport)(nil)
@@ -143,6 +151,7 @@ func (t *Transport) send(ctx context.Context) {
 	defer ticker.Stop()
 	seq, timestamp, ssrc := uint16(rand.Uint32()), rand.Uint32(), rand.Uint32()
 	talking := false
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -150,31 +159,44 @@ func (t *Transport) send(ctx context.Context) {
 		case <-t.done:
 			return
 		case tick := <-ticker.C:
+			if ctx.Err() != nil {
+				return
+			}
 			clock := uint32(tick.Sub(started)/frameTime) * mediaFrame
-			err := t.sendFrame(ctx, packet.Header{
+			err := t.sendFrame(packet.Header{
 				Version: 2, PayloadType: packet.PayloadTypePCMU, SequenceNumber: seq,
 				Timestamp: timestamp + clock, SSRC: ssrc, Marker: !talking,
 			}, &talking)
-			if err != nil {
-				return
-			}
 			if talking {
 				seq++
 			}
+			if err == nil {
+				failures = 0
+				continue
+			}
+			failures++
+			if errors.Is(err, net.ErrClosed) || failures >= maxSocketErrors {
+				slog.Debug("rtp: send loop ends", "error", err, "consecutive", failures)
+				return
+			}
+			slog.Debug("rtp: dropped an outbound frame", "error", err)
 		}
 	}
 }
 
-func (t *Transport) sendFrame(ctx context.Context, header packet.Header, talking *bool) error {
+// sendFrame writes the oldest queued frame. The frame leaves the queue even
+// when the write fails, so a failed frame is dropped instead of retried.
+func (t *Transport) sendFrame(header packet.Header, talking *bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	*talking = t.count > 0
 	if !*talking {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	defer func() {
+		t.front = (t.front + 1) % len(t.out)
+		t.count--
+	}()
 	p := packet.Packet{Header: header, Payload: t.out[t.front][:]}
 	buf, err := p.Marshal()
 	if err != nil {
@@ -186,8 +208,6 @@ func (t *Transport) sendFrame(ctx context.Context, header packet.Header, talking
 	if _, err := t.conn.WriteToUDPAddrPort(buf, t.peer); err != nil {
 		return fmt.Errorf("rtp: send packet: %w", err)
 	}
-	t.front = (t.front + 1) % len(t.out)
-	t.count--
 	return nil
 }
 
@@ -196,34 +216,77 @@ type stream struct {
 	ssrc      uint32
 	seq       uint16
 	timestamp uint32
+
+	// candidate is a source on probation after a new SSRC or a large jump.
+	candidate struct {
+		ssrc  uint32
+		seq   uint16
+		count int
+	}
 }
 
 // accept discards late/duplicate packets. A small gap with continuous RTP
 // timestamps is replaced by silence. A larger gap begins a new audio segment.
+// As in RFC 3550 A.1, a packet with a new SSRC, or a sequence jump beyond
+// maxDropout forward or maxMisorder back, starts a candidate. After
+// minSequential consecutive packets of the candidate the stream re-syncs to
+// it. The caller has already checked that the packet came from the peer.
 func (s *stream) accept(p packet.Packet) (int, bool) {
 	gap := 0
 	if s.seen {
-		delta := int(int16(p.SequenceNumber - s.seq))
-		if s.ssrc != p.SSRC || delta <= 0 {
+		forward := int(p.SequenceNumber - s.seq)
+		backward := int(s.seq - p.SequenceNumber)
+		switch {
+		case s.ssrc == p.SSRC && forward > 0 && forward <= maxDropout:
+			if forward <= maxConcealedFrames+1 && p.Timestamp-s.timestamp == uint32(forward*mediaFrame) {
+				gap = forward - 1
+			}
+			s.candidate.count = 0
+		case s.ssrc == p.SSRC && backward <= maxMisorder:
+			// A duplicate or a late packet within the misorder window.
 			return 0, false
-		}
-		if delta <= maxConcealedFrames+1 && p.Timestamp-s.timestamp == uint32(delta*mediaFrame) {
-			gap = delta - 1
+		case !s.probe(p):
+			return 0, false
 		}
 	}
 	s.seen, s.ssrc, s.seq, s.timestamp = true, p.SSRC, p.SequenceNumber, p.Timestamp
 	return gap, true
 }
 
+// probe advances the candidate and reports whether the stream re-syncs to it.
+func (s *stream) probe(p packet.Packet) bool {
+	c := &s.candidate
+	if c.count > 0 && c.ssrc == p.SSRC && p.SequenceNumber == c.seq+1 {
+		c.count++
+	} else {
+		c.count = 1
+	}
+	c.ssrc, c.seq = p.SSRC, p.SequenceNumber
+	if c.count < minSequential {
+		return false
+	}
+	c.count = 0
+	return true
+}
+
 func (t *Transport) receive() {
 	defer func() { _ = t.Close() }()
-	var buf [2048]byte
+	buf := make([]byte, readBuffer)
 	var incoming stream
+	failures := 0
 	for {
-		n, from, err := t.conn.ReadFromUDPAddrPort(buf[:])
+		n, from, err := t.conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
-			return
+			failures++
+			if errors.Is(err, net.ErrClosed) || failures >= maxSocketErrors {
+				slog.Debug("rtp: receive loop ends", "error", err, "consecutive", failures)
+				return
+			}
+			// Windows reports ICMP port-unreachable and oversized datagrams as read errors.
+			slog.Debug("rtp: skipped a receive error", "error", err)
+			continue
 		}
+		failures = 0
 		if normalize(from) != t.peer {
 			continue
 		}
