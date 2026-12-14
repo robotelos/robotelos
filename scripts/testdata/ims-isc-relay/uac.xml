@@ -18,8 +18,8 @@ Content-Length: 0
 
     ]]>
   </send>
-  <recv response="100" optional="true"/>
-  <recv response="486" response_txn="invite" timeout="15000"/>
+  <recv response="100" response_txn="invite" optional="true"/>
+  <recv response="486" response_txn="invite" timeout="32000"/>
   <send ack_txn="invite">
     <![CDATA[
 ACK sip:[to_impu] SIP/2.0

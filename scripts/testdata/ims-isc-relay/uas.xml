@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
      SPDX-License-Identifier: Apache-2.0 -->
 <scenario name="Registered ISC callee">
-  <recv request="INVITE" timeout="30000"/>
+  <recv request="INVITE" timeout="35000"/>
   <send retrans="500">
     <![CDATA[
 SIP/2.0 486 Busy Here

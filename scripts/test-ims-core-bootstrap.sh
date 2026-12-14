@@ -29,11 +29,14 @@ if [[ "$mode" == access || "$mode" == isc ]]; then
 fi
 started=false
 cleanup() {
-  local result=$?
+  local result=$? lines=60
+  if [[ "$mode" == isc ]]; then
+    lines=180
+  fi
   trap - EXIT
   if [[ "$started" == true ]]; then
     if (( result != 0 )); then
-      "${compose[@]}" logs --tail 60 "${services[@]}" >&2 || true
+      "${compose[@]}" logs --tail "$lines" "${services[@]}" >&2 || true
     fi
     "${compose[@]}" down --volumes || result=1
   fi
