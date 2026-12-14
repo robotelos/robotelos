@@ -7,8 +7,19 @@ on:
   pull_request:
     paths:
       - 'voice/asterisk/**'
+      - 'voice/rtp/**'
+      - 'voice/gateway/**'
+      - 'voice/*.go'
+      - 'voice/participation/**'
+      - 'protocol/protocoltest/telephony/**'
+      - 'runtime/internal/evalkit/e2ecli/telephony.go'
+      - 'runtime/cmd/robotelos-e2e/**'
       - 'scripts/test-asterisk-mixer-lab.sh'
       - '.github/workflows/asterisk-mixer-lab.yml'
+  # Nightly, so drift in the pinned Asterisk package or its mirrors shows up
+  # even when no pull request touches these paths.
+  schedule:
+    - cron: "43 2 * * *"
   workflow_dispatch:
 
 permissions:

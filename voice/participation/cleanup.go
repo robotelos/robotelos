@@ -23,6 +23,8 @@ type ResourceInventory interface {
 // provider observes the resource as absent. An unknown allocation must be
 // observed before deletion because an earlier negative lookup can predate it.
 // A caller that allocates independently must settle that operation first.
+// It touches only ResourceID, the same ID used for allocation, never the
+// caller-chosen activation ID.
 // Cleanup uses a caller-owned context so a revoked media lease cannot prevent it.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
@@ -59,11 +61,11 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 		a.allocationUncertain = false
 		s.mu.Unlock()
 	}
-	removeErr := inventory.Remove(ctx, a.request.ID)
+	removeErr := inventory.Remove(ctx, a.resourceID)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		exists, err := inventory.Exists(ctx, a.request.ID)
+		exists, err := inventory.Exists(ctx, a.resourceID)
 		if err != nil {
 			return cleanupUnknown(removeErr, err)
 		}

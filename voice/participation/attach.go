@@ -38,7 +38,7 @@ func (a *Activation) AttachMedia(cleanupCtx context.Context, bridge string, prov
 	a.attaching = true
 	s.mu.Unlock()
 
-	err := provider.Attach(a.ctx, bridge, a.request.ID)
+	err := provider.Attach(a.ctx, bridge, a.resourceID)
 	s.mu.Lock()
 	a.attaching = false
 	if err != nil {

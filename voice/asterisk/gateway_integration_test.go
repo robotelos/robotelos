@@ -119,7 +119,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, assistant); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
@@ -128,7 +128,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := lab.client.Peer(activation.Lifetime(), assistant)
+	peer, err := lab.client.Peer(activation.Lifetime(), activation.ResourceID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, id); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove rollback fixture: %v", err)
 		}
 	})
@@ -244,7 +244,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
 			t.Fatalf("allocation rollback: %v", err)
 		}
-		if present, lookupErr := lab.client.Exists(lab.ctx, id); present || lookupErr != nil || activation.State() != participation.Ended {
+		if present, lookupErr := lab.client.Exists(lab.ctx, activation.ResourceID()); present || lookupErr != nil || activation.State() != participation.Ended {
 			t.Fatalf("allocation rollback: present=%t state=%s lookup=%v", present, activation.State(), lookupErr)
 		}
 		a.hears(t, []int{550}, []int{350, 850})
@@ -261,7 +261,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	if activation.State() != participation.Ended {
 		t.Fatalf("attachment rollback left state %s", activation.State())
 	}
-	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, id); err != nil || attached {
+	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, activation.ResourceID()); err != nil || attached {
 		t.Fatalf("attachment rollback left bridge membership: attached=%t err=%v", attached, err)
 	}
 	a.hears(t, []int{550}, []int{350, 850})
