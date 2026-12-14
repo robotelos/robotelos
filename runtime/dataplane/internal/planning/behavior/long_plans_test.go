@@ -70,19 +70,20 @@ func walk(t *testing.T, plan taskplanner.Plan, refuse string) ([]string, Status)
 	return order, d.Status
 }
 
-// B3. Measures: two steps with no dependency, written table first and reminder second. Pinned: they run in the order of their keys
-// (plan.go order: the smallest ready key first), not in the order written. A written dependsOn is what orders them. The design of the
-// planner fallback ordering (no issue yet, follow-up) flips the first part.
-func TestLongPlansPinStepsWithoutDependencyRunByKeyNotInWrittenOrder(t *testing.T) {
+// B3. Measures: two steps with no dependency, written table first and reminder second. Pinned: they run in the order written (plan.go
+// order: among the ready steps, the one written first; issue 495), although the reminder sorts first by key. A written dependsOn still
+// comes before the written order.
+func TestLongPlansPinStepsWithoutDependencyRunInWrittenOrderNotByKey(t *testing.T) {
 	free := proposed(step("z_table", "restaurant.reserve"), step("a_reminder", "reminder.create"))
-	if got := keysOf(free); !slices.Equal(got, []string{"a_reminder", "z_table"}) {
-		t.Fatalf("the plan order is %v, want the reminder first although it was written second", got)
+	if got := keysOf(free); !slices.Equal(got, []string{"z_table", "a_reminder"}) {
+		t.Fatalf("the plan order is %v, want the table first, as written, although the reminder sorts first by key", got)
 	}
-	if order, status := walk(t, free, ""); !slices.Equal(order, []string{"a_reminder", "z_table"}) || status != Success {
-		t.Fatalf("handed out %v (%s), want the reminder before the table", order, status)
+	if order, status := walk(t, free, ""); !slices.Equal(order, []string{"z_table", "a_reminder"}) || status != Success {
+		t.Fatalf("handed out %v (%s), want the table before the reminder, as written", order, status)
 	}
 
-	ordered := proposed(step("z_table", "restaurant.reserve"), step("a_reminder", "reminder.create", "z_table"))
+	// The reminder is written first but depends on the table: the dependency wins over the written order.
+	ordered := proposed(step("a_reminder", "reminder.create", "z_table"), step("z_table", "restaurant.reserve"))
 	if order, status := walk(t, ordered, ""); !slices.Equal(order, []string{"z_table", "a_reminder"}) || status != Success {
 		t.Fatalf("with dependsOn handed out %v (%s), want the table before the reminder", order, status)
 	}
@@ -100,9 +101,9 @@ func eveningPlan() taskplanner.Plan {
 }
 
 // B3, four steps. Measures: the order of the base request. Pinned: the table first (it is depended on), then the three that wait for it
-// by key: reminder, taxi_back, taxi_there; the taxi back goes before the taxi there. No issue yet: a follow-up decides whether independent steps run in the written order.
-func TestLongPlansPinFourStepsThatWaitForTheTableRunByKey(t *testing.T) {
-	want := []string{"table", "reminder", "taxi_back", "taxi_there"}
+// in the order written: taxi_there, reminder, taxi_back (issue 495; before it they ran by key, the taxi back before the taxi there).
+func TestLongPlansPinFourStepsThatWaitForTheTableRunInWrittenOrder(t *testing.T) {
+	want := []string{"table", "taxi_there", "reminder", "taxi_back"}
 	if got := keysOf(eveningPlan()); !slices.Equal(got, want) {
 		t.Fatalf("plan order %v, want %v", got, want)
 	}
@@ -121,9 +122,9 @@ func TestLongPlansPinARefusalStopsEveryLaterStepAtEachPosition(t *testing.T) {
 		handed []string // handed out, the refused one last
 	}{
 		{"table", []string{"table"}},
-		{"reminder", []string{"table", "reminder"}},
-		{"taxi_back", []string{"table", "reminder", "taxi_back"}},
-		{"taxi_there", []string{"table", "reminder", "taxi_back", "taxi_there"}},
+		{"taxi_there", []string{"table", "taxi_there"}},
+		{"reminder", []string{"table", "taxi_there", "reminder"}},
+		{"taxi_back", []string{"table", "taxi_there", "reminder", "taxi_back"}},
 	} {
 		t.Run(tc.refuse, func(t *testing.T) {
 			order, status := walk(t, eveningPlan(), tc.refuse)
