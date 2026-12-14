@@ -78,7 +78,7 @@ It is a test double for local end to end runs: it keeps nothing, has one fixed p
 func serve(ctx context.Context, listen string, delay time.Duration, token string, stdout io.Writer) error {
 	srv, err := server.New(server.Config{
 		MaxConnectionsPerPrincipal: -1, MaxSubscriptionsPerConnection: -1, CommandRate: -1,
-		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{Delay: delay}}},
+		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: answeringAgent{mockagent.Agent{Delay: delay}}}},
 	})
 	if err != nil {
 		return fmt.Errorf("create the server: %w", err)

@@ -83,6 +83,17 @@ func (a Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.Ag
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You said: " + text)}}, nil
 }
 
+// ChoiceOptions returns the options a message raises: those of "pick ..." or "longpick ...", none for any other message.
+func ChoiceOptions(text string) []protocol.Option {
+	switch {
+	case len(text) > 9 && strings.EqualFold(text[:9], "longpick "):
+		return options(text[9:])
+	case len(text) > 5 && strings.EqualFold(text[:5], "pick "):
+		return options(text[5:])
+	}
+	return nil
+}
+
 // options reads the options of "pick" and "longpick". A recognizer that heard them leaves the commas out and ends with a
 // full stop, so without a comma the words are the options, and the end punctuation is never part of one.
 func options(list string) []protocol.Option {

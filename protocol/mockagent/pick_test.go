@@ -83,3 +83,16 @@ func TestLongpickRaisesTheSameChoiceWithALongQuestion(t *testing.T) {
 		t.Errorf("pick asked %q", q)
 	}
 }
+
+// ChoiceOptions reads the options of a "pick" or "longpick" message, as Reply raises them, and none of any other message.
+func TestChoiceOptionsAreThoseOfPickAndLongpick(t *testing.T) {
+	for text, want := range map[string][]string{"pick Tea,Coffee": {"Tea", "Coffee"}, "Longpick tea coffee.": {"tea", "coffee"}, "hello": nil, "pick ": nil} {
+		var got []string
+		for _, o := range mockagent.ChoiceOptions(text) {
+			got = append(got, o.Label)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q gave the labels %v, want %v", text, got, want)
+		}
+	}
+}
