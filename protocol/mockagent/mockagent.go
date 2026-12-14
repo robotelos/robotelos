@@ -3,7 +3,8 @@
 
 // Package mockagent is a deterministic agent for tests and demos. It has no
 // model, tools or effects. It echoes the last message, except that a message
-// starting with "run " (any case) makes it ask for approval before it "runs" the command.
+// starting with "run " (any case) makes it ask for approval before it "runs" the command, and
+// one starting with "pick " or "longpick " asks the person to choose one of the options.
 package mockagent
 
 import (
@@ -64,27 +65,50 @@ func (a Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.Ag
 			},
 		}, nil
 	}
+	if len(text) > 9 && strings.EqualFold(text[:9], "longpick ") {
+		// "longpick tea,coffee" raises the same choice as "pick" with a question long enough that a person on a call can
+		// answer before having heard it (ADR 0038 M8).
+		return protocol.AgentTurn{
+			Parts:  []protocol.Part{protocol.TextPart(LongQuestion)},
+			Choice: &protocol.ChoiceRequest{Options: options(text[9:])},
+		}, nil
+	}
 	if len(text) > 5 && strings.EqualFold(text[:5], "pick ") {
-		// "pick tea,coffee,water" asks the person to choose one of the options. A recognizer that heard it leaves the commas out and ends with a
-		// full stop, so without a comma the words are the options, and the end punctuation is never part of one.
-		rest := strings.TrimRight(strings.TrimSpace(text[5:]), ".!?")
-		parts := strings.Split(rest, ",")
-		if !strings.Contains(rest, ",") {
-			parts = strings.Fields(rest)
-		}
-		var opts []protocol.Option
-		for _, o := range parts {
-			if o = strings.TrimSpace(o); o != "" {
-				opts = append(opts, protocol.Option{ID: strings.ToLower(o), Label: o})
-			}
-		}
+		// "pick tea,coffee,water" asks the person to choose one of the options.
 		return protocol.AgentTurn{
 			Parts:  []protocol.Part{protocol.TextPart("Which one do you want?")},
-			Choice: &protocol.ChoiceRequest{Options: opts},
+			Choice: &protocol.ChoiceRequest{Options: options(text[5:])},
 		}, nil
 	}
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You said: " + text)}}, nil
 }
+
+// options reads the options of "pick" and "longpick". A recognizer that heard them leaves the commas out and ends with a
+// full stop, so without a comma the words are the options, and the end punctuation is never part of one.
+func options(list string) []protocol.Option {
+	rest := strings.TrimRight(strings.TrimSpace(list), ".!?")
+	parts := strings.Split(rest, ",")
+	if !strings.Contains(rest, ",") {
+		parts = strings.Fields(rest)
+	}
+	var opts []protocol.Option
+	for _, o := range parts {
+		if o = strings.TrimSpace(o); o != "" {
+			opts = append(opts, protocol.Option{ID: strings.ToLower(o), Label: o})
+		}
+	}
+	return opts
+}
+
+// LongQuestion is the question of "longpick": about 170 words, some 20 s of the fake speech of the voice chain (120 ms a
+// word), so that an answer spoken soon after it starts comes before the person has heard it.
+const LongQuestion = "Before you choose, let me tell you a little about each of the options, because the choice matters more than it seems. " +
+	"The first option has been on the menu for many years, and most guests who try it come back and order it again on their next visit. " +
+	"It is served warm, in a large cup, with a small plate on the side, and the kitchen prepares it fresh for every single order. " +
+	"The second option is newer, and the team added it after a long season of tasting and testing with regular guests from the neighbourhood. " +
+	"It is a little stronger, it comes in a smaller cup, and many people like it best in the morning or right after a long lunch. " +
+	"Both of them cost the same, both of them can be made without milk or sugar, and both of them can be taken away in a paper cup. " +
+	"Please take your time, listen to the whole list, and then tell me which one of the options you would like me to note down for you today."
 
 // Resume implements the server's Agent port: it reports what "happened".
 func (a Agent) Resume(ctx context.Context, _ []protocol.Event, req protocol.ApprovalRequest, approved bool) (protocol.AgentTurn, error) {
