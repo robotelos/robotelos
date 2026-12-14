@@ -138,7 +138,16 @@ func (l mixerLab) checkAssistant(t *testing.T, a, b markerEndpoint) {
 // mixer settle, and runs concurrently for every endpoint.
 func drain(t *testing.T, conns ...*net.UDPConn) {
 	t.Helper()
-	const window = 300 * time.Millisecond
+	drainFor(t, 300*time.Millisecond, conns...)
+}
+
+// hearsDrain is the drain every hears call runs first. It is short because
+// hears runs many times per lab context. It is safe only because every source
+// that hears looks for keeps sending while it is checked.
+const hearsDrain = 150 * time.Millisecond
+
+func drainFor(t *testing.T, window time.Duration, conns ...*net.UDPConn) {
+	t.Helper()
 	errs := make(chan error, len(conns))
 	for _, conn := range conns {
 		go func() {
@@ -266,8 +275,11 @@ func sendMarker(ctx context.Context, c *net.UDPConn, peer netip.AddrPort, hz int
 	}
 }
 
+// hears drains first, so packets queued before the last bridge change never
+// count as evidence for the current phase.
 func (m markerEndpoint) hears(t *testing.T, present, absent []int) {
 	t.Helper()
+	drainFor(t, hearsDrain, m.UDPConn)
 	if err := m.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
