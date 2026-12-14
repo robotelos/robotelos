@@ -5,9 +5,11 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
@@ -44,6 +46,18 @@ func TestHoldsUnderKey(t *testing.T) {
 	for _, known := range []bool{true, false} {
 		if _, err := holdsUnderKey(keyedRow{state: "PAUSED"}, known); err == nil {
 			t.Errorf("a state the rule does not know (known %v) gave no error", known)
+		}
+	}
+}
+
+// A question whose payload is not a JSON object, or has no pinned set, binds nothing at the yes; nothing is read before that is known (the
+// querier is nil).
+func TestCheckPinnedRowsWithoutAReadablePayloadIsBookingChanged(t *testing.T) {
+	sup := taskplanner.Supersede{Capability: "slot.hold", Field: "hold_ref"}
+	for _, payload := range []string{`not json`, `[1,2]`, `{"what":"w"}`, `{"` + pinnedRowsKey + `":null}`} {
+		err := checkPinnedRows(t.Context(), nil, &runState{}, sup, "R1", json.RawMessage(payload))
+		if !errors.Is(err, errBookingChanged) {
+			t.Errorf("payload %s: err = %v, want errBookingChanged", payload, err)
 		}
 	}
 }
