@@ -11,7 +11,7 @@ The controller creates a fixed `ulaw` RTP channel independently of the already e
 
 ## Real mixer exercise
 
-Provision a dedicated Asterisk lab host with its HTTP server, ARI user, Stasis WebSocket, mixing bridge and External Media modules enabled. Record the Asterisk version with the run. Supply the ARI URL (including `/ari`) in `ROBOTELOS_TEST_ASTERISK_ARI`, credentials through `ROBOTELOS_TEST_ASTERISK_ARI_USER` and `ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD`, and the reachable test runner address in `ROBOTELOS_TEST_ASTERISK_RTP_HOST`. Keep the test instance and RTP path isolated.
+Provision a dedicated Asterisk lab host with its HTTP server, ARI user, Stasis WebSocket, mixing bridge and External Media modules enabled. Record the Asterisk version with the run. Supply the ARI URL (including `/ari`) in `ROBOTELOS_TEST_ASTERISK_ARI`; the client accepts plain `http` only for a loopback host (`localhost`, 127.0.0.0/8, `::1`) and requires `https` otherwise, credentials through `ROBOTELOS_TEST_ASTERISK_ARI_USER` and `ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD`, and the reachable test runner address in `ROBOTELOS_TEST_ASTERISK_RTP_HOST`. Keep the test instance and RTP path isolated.
 
 Run `go test -tags integration ./voice/asterisk -run '^TestExternalMediaMixer$' -v -count=1`. The test opens its own Stasis application, creates one temporary mixing bridge and uses two controlled RTP endpoints as the humans. It checks decoded audio between them before activation, bidirectional assistant audio and mix-minus after attach, and human audio plus channel inventory after assistant removal. This is mixer evidence using synthetic RTP participants. Real SIP and ISC calls remain separate acceptance tests.
 

@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	prng "math/rand/v2"
@@ -112,10 +113,12 @@ func (l mixerLab) attachHuman(t *testing.T) {
 
 func (l mixerLab) checkAssistant(t *testing.T, a, b markerEndpoint) {
 	t.Helper()
+	drain(t, a.UDPConn, b.UDPConn)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
 	assistantID := "assistant-" + l.suffix
 	assistant := addMarker(t, l.ctx, l.client, l.bridge, assistantID, l.host, 850, 3)
+	drain(t, assistant.UDPConn, a.UDPConn, b.UDPConn)
 	assistant.hears(t, []int{350, 550}, []int{850})
 	a.hears(t, []int{550, 850}, []int{350})
 	b.hears(t, []int{350, 850}, []int{550})
@@ -125,8 +128,42 @@ func (l mixerLab) checkAssistant(t *testing.T, a, b markerEndpoint) {
 		t.Fatal(err)
 	}
 	waitChannelGone(t, l.ctx, l.client, assistantID)
+	drain(t, a.UDPConn, b.UDPConn)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
+}
+
+// drain discards audio queued before a bridge change, so the next phase
+// check reads only what the mixer sends after it. The window also lets the
+// mixer settle, and runs concurrently for every endpoint.
+func drain(t *testing.T, conns ...*net.UDPConn) {
+	t.Helper()
+	const window = 300 * time.Millisecond
+	errs := make(chan error, len(conns))
+	for _, conn := range conns {
+		go func() {
+			if err := conn.SetReadDeadline(time.Now().Add(window)); err != nil {
+				errs <- fmt.Errorf("drain: set read deadline: %w", err)
+				return
+			}
+			var packet [1500]byte
+			for {
+				if _, err := conn.Read(packet[:]); err != nil {
+					if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
+						errs <- nil
+					} else {
+						errs <- fmt.Errorf("drain: %w", err)
+					}
+					return
+				}
+			}
+		}()
+	}
+	for range conns {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func startStasis(t *testing.T, ctx context.Context, c *Client) <-chan string {
