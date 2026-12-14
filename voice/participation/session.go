@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -77,6 +78,9 @@ type Session struct {
 	scope       Scope
 	lease       time.Duration
 	maxReceipts int
+	// log records provider resource IDs whose state needs follow-up. The
+	// controller slice will inject its logger; until then New uses slog.Default.
+	log *slog.Logger
 
 	mu                             sync.Mutex
 	ownerConsented, otherConsented bool
@@ -93,7 +97,7 @@ func New(ctx context.Context, scope Scope, lease time.Duration, maxReceipts int)
 		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
-	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, receipts: make(map[string]*Activation)}, nil
+	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, log: slog.Default(), receipts: make(map[string]*Activation)}, nil
 }
 
 func validSubject(subject Subject) bool {
@@ -191,6 +195,7 @@ type Activation struct {
 	allocating          bool
 	allocated           bool
 	allocationUncertain bool
+	notCreated          bool // the provider proved the create left no resource
 	attaching           bool
 	removing            bool
 	state               State

@@ -38,6 +38,14 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 		s.mu.Unlock()
 		return ErrBusy
 	}
+	if a.notCreated {
+		// The provider proved that the only create left no resource, so
+		// there is nothing to delete or observe.
+		a.state = Ended
+		s.current = nil
+		s.mu.Unlock()
+		return nil
+	}
 	a.removing = true
 	uncertain := a.allocationUncertain
 	s.mu.Unlock()
@@ -50,7 +58,7 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if uncertain {
-		exists, err := inventory.Exists(ctx, a.request.ID)
+		exists, err := inventory.Exists(ctx, a.resourceID)
 		if err != nil {
 			return cleanupUnknown(nil, err)
 		}
