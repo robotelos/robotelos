@@ -4,8 +4,10 @@
 """Provision synthetic iFCs and read them back over Cx in the pinned PyHSS lab."""
 
 from enum import IntEnum
+import errno
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -165,7 +167,7 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
-def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool):
+def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092):
     # Public Milenage test set 1. These values belong to the disposable lab.
     key = "465b5ce8b199b49faa5f0a2ee238a6bc"
     operator = "cdc202d5123e20f62b6d676ac72cb318"
@@ -182,6 +184,7 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     data = Path("/tmp/robotelos-register.csv")
     data.write_text(f"SEQUENTIAL\n{imsi};{domain};{credentials}\n", encoding="ascii")
     trace = Path("/tmp/robotelos-register-errors.log")
+    messages = Path("/tmp/robotelos-register-messages.log")
     if through_pcscf:
         destination = f"{os.environ['PCSCF_IP']}:5060"
         visited_header = ""
@@ -191,7 +194,8 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     result = subprocess.run([
         "/tmp/robotelos-sipp", destination, "-sf", "/tmp/robotelos-register.xml",
         "-key", "lab_visited_header", visited_header,
-        "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", "5092",
+        "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", str(port),
+        "-trace_msg", "-message_file", str(messages),
         "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
         "-trace_err", "-error_file", str(trace),
     ], timeout=55, check=False)
@@ -206,6 +210,74 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
         raise RuntimeError(f"PyHSS did not record the registration at {expected_scscf}")
     entry = "P-CSCF" if through_pcscf else "I-CSCF"
     print(f"SIP REGISTER via {entry} verified: AKAv1-MD5, 200 OK, and HSS serving S-CSCF", flush=True)
+    service_routes = re.findall(r"^Service-Route:\s*([^\r\n]+)", messages.read_text(), re.IGNORECASE | re.MULTILINE)
+    if not service_routes:
+        raise RuntimeError("registered subscriber did not receive a Service-Route")
+    return service_routes[-1]
+
+
+def verify_isc(domain, subscribers):
+    lab_ip = os.environ["PYHSS_IP"]
+    target = f"{os.environ['PCSCF_IP']}:5060"
+    log_path = Path("/tmp/robotelos-isc-relay.log")
+    caller = subscribers[0][2]
+    callee = subscribers[2][2]
+    caller_route = verify_registration(domain, caller, subscribers[0][3], True)
+    verify_registration(domain, callee, subscribers[2][3], True, port=5093)
+    with log_path.open("w", encoding="utf-8") as relay_log, subprocess.Popen([
+        "/tmp/robotelos-isc-relay", "-listen", f"{lab_ip}:5090",
+        "-peer", f"{os.environ['SCSCF_IP']}:6060", "-peer-host", f"scscf.{domain}",
+    ], stdout=relay_log, stderr=subprocess.STDOUT) as relay:
+        try:
+            deadline = time.monotonic() + 5
+            while "ISC relay ready" not in log_path.read_text(encoding="utf-8"):
+                if relay.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("ISC relay failed to start")
+                time.sleep(0.05)
+            common = ["/tmp/robotelos-sipp", "-i", lab_ip, "-m", "1",
+                      "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err"]
+            with subprocess.Popen(common + [
+                "-p", "5093", "-sf", "/tmp/robotelos-isc-uas.xml",
+                "-error_file", "/tmp/robotelos-isc-uas-errors.log",
+            ]) as uas:
+                try:
+                    wait_for_sip_listener(lab_ip, 5093, uas)
+                    subprocess.run(common + [
+                        target, "-p", "5092", "-sf", "/tmp/robotelos-isc-uac.xml",
+                        "-error_file", "/tmp/robotelos-isc-uac-errors.log",
+                        "-key", "from_impu", f"{caller}@{domain}",
+                        "-key", "to_impu", f"{callee}@{domain}",
+                        "-key", "service_route", caller_route,
+                    ], check=True, timeout=50)
+                    if uas.wait(timeout=10) != 0:
+                        raise RuntimeError("SIPp callee did not complete the INVITE transaction")
+                finally:
+                    if uas.poll() is None:
+                        uas.terminate()
+            if "ISC INVITE returned to S-CSCF (orig)" not in log_path.read_text(encoding="utf-8"):
+                raise RuntimeError("S-CSCF did not invoke and resume the originating ISC service")
+        except (RuntimeError, subprocess.SubprocessError):
+            for trace in (log_path, Path("/tmp/robotelos-isc-uac-errors.log"), Path("/tmp/robotelos-isc-uas-errors.log")):
+                if trace.is_file():
+                    print(trace.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+            raise
+        finally:
+            relay.terminate()
+    print("Originating iFC verified: INVITE returned over ISC and reached the registered callee", flush=True)
+
+
+def wait_for_sip_listener(host, port, process):
+    deadline = time.monotonic() + 5
+    while process.poll() is None and time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind((host, port))
+            except OSError as error:
+                if error.errno == errno.EADDRINUSE:
+                    return
+                raise
+        time.sleep(0.05)
+    raise RuntimeError("SIPp callee did not open its UDP listener")
 
 
 class QuietLog:
@@ -254,7 +326,9 @@ def main():
                 check_profile(root, domain, imsi, number, case)
                 print(f"Cx profile verified: {name}", flush=True)
 
-    if sys.argv[2:] in (["register"], ["access"]):
+    if sys.argv[2:] == ["isc"]:
+        verify_isc(domain, subscribers)
+    elif sys.argv[2:] in (["register"], ["access"]):
         _, _, imsi, number = subscribers[0]
         verify_registration(domain, imsi, number, through_pcscf=sys.argv[2] == "access")
 

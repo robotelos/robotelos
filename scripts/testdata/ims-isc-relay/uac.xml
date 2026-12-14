@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<scenario name="Originating ISC caller">
+  <send retrans="500" start_txn="invite">
+    <![CDATA[
+INVITE sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=[call_number]
+To: <sip:[to_impu]>
+Call-ID: [call_id]
+CSeq: 1 INVITE
+Contact: <sip:fixture@[local_ip]:[local_port]>
+Route: [service_route]
+P-Preferred-Identity: <sip:[from_impu]>
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv response="100" optional="true"/>
+  <recv response="486" response_txn="invite" timeout="15000"/>
+  <send ack_txn="invite">
+    <![CDATA[
+ACK sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=[call_number]
+[last_To:]
+Call-ID: [call_id]
+CSeq: 1 ACK
+Route: [service_route]
+Content-Length: 0
+
+    ]]>
+  </send>
+</scenario>

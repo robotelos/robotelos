@@ -8,8 +8,8 @@ readonly upstream=https://github.com/herlesupreeth/docker_open5gs.git
 readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
 readonly mode=${1:-config}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx && "$mode" != register && "$mode" != access ) ]]; then
-  printf 'usage: %s [config|boot|cx|register|access]\n' "$0" >&2
+if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx && "$mode" != register && "$mode" != access && "$mode" != isc ) ]]; then
+  printf 'usage: %s [config|boot|cx|register|access|isc]\n' "$0" >&2
   exit 2
 fi
 
@@ -21,10 +21,10 @@ override="$work/compose.local.yaml"
 compose=(docker compose --project-name "$project" --env-file "$source_dir/.env" -f "$source_dir/4g-volte-deploy.yaml" -f "$override")
 services=(dns mysql pyhss icscf scscf)
 register=false
-if [[ "$mode" == register || "$mode" == access ]]; then
+if [[ "$mode" == register || "$mode" == access || "$mode" == isc ]]; then
   register=true
 fi
-if [[ "$mode" == access ]]; then
+if [[ "$mode" == access || "$mode" == isc ]]; then
   services+=(pcscf)
 fi
 started=false
@@ -59,6 +59,9 @@ services:
     container_name: !reset null
     image: ${project}-pyhss
     ports: !reset []
+    networks:
+      default:
+        aliases: [robotelos-ims-as]
   icscf:
     container_name: !reset null
     image: ${project}-kamailio
@@ -103,7 +106,7 @@ if [[ "$register" == true ]]; then
   chmod +x "$work/sipp"
 fi
 
-if [[ "$mode" == access ]]; then
+if [[ "$mode" == access || "$mode" == isc ]]; then
   # The isolated SIP/AKA fixture has no access bearer, PCRF, or IPsec stack.
   sed -i -E 's/^#!define (WITH_RX|WITH_IPSEC|FORCE_RTPRELAY)$/##!define \1/' "$source_dir/pcscf/pcscf.cfg"
 fi
@@ -138,7 +141,7 @@ for attempt in {1..30}; do
       if [[ "$register" == true ]]; then
         wait_for_cx_peer icscf
         wait_for_cx_peer scscf
-        if [[ "$mode" == access ]]; then
+        if [[ "$mode" == access || "$mode" == isc ]]; then
           pcscf_ready=false
           for probe in {1..20}; do
             if "${compose[@]}" exec -T pcscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
@@ -151,6 +154,11 @@ for attempt in {1..30}; do
             printf 'P-CSCF did not become ready\n' >&2
             exit 1
           fi
+        fi
+        if [[ "$mode" == isc ]]; then
+          "${compose[@]}" cp "${ROBOTELOS_IMS_AS_BINARY:?build the ISC relay first}" pyhss:/tmp/robotelos-isc-relay
+          "${compose[@]}" cp "$script_dir/testdata/ims-isc-relay/uac.xml" pyhss:/tmp/robotelos-isc-uac.xml
+          "${compose[@]}" cp "$script_dir/testdata/ims-isc-relay/uas.xml" pyhss:/tmp/robotelos-isc-uas.xml
         fi
         "${compose[@]}" cp "$work/sipp" pyhss:/tmp/robotelos-sipp
         "${compose[@]}" cp "$script_dir/test-ims-register.xml" pyhss:/tmp/robotelos-register.xml

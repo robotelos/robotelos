@@ -134,7 +134,18 @@ func main() {
 			continue
 		}
 		if request, ok := message.(*sip.Request); ok && request.IsInvite() {
-			log.Print("ISC INVITE returned to S-CSCF")
+			sessionCase := "unknown"
+			if header := request.GetHeader("P-Served-User"); header != nil {
+				var served sip.Uri
+				params := sip.NewParams()
+				if _, err := sip.ParseAddressValue(header.Value(), &served, &params); err == nil {
+					switch value, _ := params.Get("sescase"); value {
+					case "orig", "term":
+						sessionCase = value
+					}
+				}
+			}
+			log.Printf("ISC INVITE returned to S-CSCF (%s)", sessionCase)
 		}
 	}
 }
