@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/pflag"
 )
 
 func TestTelephonyActionDoesNotPassMissingOrFailedEvidence(t *testing.T) {
@@ -76,4 +78,21 @@ type telephonyBrokenOutput struct{}
 
 func (telephonyBrokenOutput) Write([]byte) (int, error) {
 	return 0, io.ErrClosedPipe
+}
+
+func TestTelephonyActionMakesIMSPortabilityIncompleteWithoutCoreEvidence(t *testing.T) {
+	flags := pflag.NewFlagSet("telephony", pflag.ContinueOnError)
+	action := ConfigureTelephony(flags, Config{Name: "robotelos test telephony", Codes: TestCodes})
+	path := filepath.Join(t.TempDir(), "first.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"profile":"ims","checks":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := flags.Parse([]string{"--require-ims-portability", path, path}); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := action(t.Context(), flags.Args(), &out, &stderr); code != TestCodes.Incomplete ||
+		!strings.Contains(out.String(), "ims-run-metadata") || stderr.Len() != 0 {
+		t.Fatalf("exit %d, out %q, err %q", code, &out, &stderr)
+	}
 }
