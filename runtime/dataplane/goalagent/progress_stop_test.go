@@ -100,6 +100,18 @@ func TestStopRefusesNewLines(t *testing.T) {
 	}
 }
 
+// A process without an emitter has no line to wait for: Stop on a nil emitter reports that everything ended, at once.
+func TestStopOnANilEmitterReportsThatEverythingEnded(t *testing.T) {
+	var e *ProgressEmitter
+	start := time.Now()
+	if !e.Stop(time.Minute) {
+		t.Error("Stop on a nil emitter reported a line that did not end")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("Stop on a nil emitter waited %s", took)
+	}
+}
+
 // Lines that end within the bound are waited for, and Stop reports it.
 func TestStopWaitsForLinesThatEndInTime(t *testing.T) {
 	g := gate{release: make(chan struct{})}
