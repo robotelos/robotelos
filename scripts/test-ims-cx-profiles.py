@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import time
 from urllib.error import URLError
@@ -164,6 +165,41 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
+def verify_registration(domain: str, imsi: str, number: str):
+    # Public Milenage test set 1. These values belong to the disposable lab.
+    key = "465b5ce8b199b49faa5f0a2ee238a6bc"
+    operator = "cdc202d5123e20f62b6d676ac72cb318"
+    operator_variant = "cd63cb71954a9f4e48a5994e37a02baf"
+    apn = api("/apn/", {"apn": "robotelos-ims-lab", "apn_ambr_dl": 1000000, "apn_ambr_ul": 1000000})
+    auc = api("/auc/", {"imsi": imsi, "ki": key, "opc": operator_variant, "amf": "8000", "sqn": 0})
+    api("/subscriber/", {
+        "imsi": imsi, "msisdn": number, "enabled": True,
+        "auc_id": auc["auc_id"], "default_apn": apn["apn_id"], "apn_list": str(apn["apn_id"]),
+    })
+
+    private_id = f"{imsi}@{domain}"
+    credentials = f"[authentication username={private_id} aka_K=0x{key} aka_OP=0x{operator}]"
+    data = Path("/tmp/robotelos-register.csv")
+    data.write_text(f"SEQUENTIAL\n{imsi};{domain};{credentials}\n", encoding="ascii")
+    trace = Path("/tmp/robotelos-register-errors.log")
+    result = subprocess.run([
+        "/tmp/robotelos-sipp", f"{os.environ['ICSCF_IP']}:4060", "-sf", "/tmp/robotelos-register.xml",
+        "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", "5092",
+        "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
+        "-trace_err", "-error_file", str(trace),
+    ], timeout=55, check=False)
+    if result.returncode:
+        if trace.is_file():
+            print(trace.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+        result.check_returncode()
+
+    subscriber = api(f"/ims_subscriber/ims_subscriber_imsi/{imsi}")
+    expected_scscf = f"sip:scscf.{domain}:6060"
+    if subscriber.get("scscf") != expected_scscf or not subscriber.get("scscf_timestamp"):
+        raise RuntimeError(f"PyHSS did not record the registration at {expected_scscf}")
+    print("SIP REGISTER verified: AKAv1-MD5 challenge, 200 OK, and HSS serving S-CSCF", flush=True)
+
+
 class QuietLog:
     def log(self, **_fields):
         pass
@@ -209,6 +245,10 @@ def main():
                 root = validate_profile(schema, bytes.fromhex(user_data[0]), f"returned {name} profile")
                 check_profile(root, domain, imsi, number, case)
                 print(f"Cx profile verified: {name}", flush=True)
+
+    if sys.argv[2:] == ["register"]:
+        _, _, imsi, number = subscribers[0]
+        verify_registration(domain, imsi, number)
 
 
 if __name__ == "__main__":

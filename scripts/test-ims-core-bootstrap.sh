@@ -8,8 +8,8 @@ readonly upstream=https://github.com/herlesupreeth/docker_open5gs.git
 readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
 readonly mode=${1:-config}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx ) ]]; then
-  printf 'usage: %s [config|boot|cx]\n' "$0" >&2
+if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx && "$mode" != register ) ]]; then
+  printf 'usage: %s [config|boot|cx|register]\n' "$0" >&2
   exit 2
 fi
 
@@ -26,7 +26,7 @@ cleanup() {
   trap - EXIT
   if [[ "$started" == true ]]; then
     if (( result != 0 )); then
-      "${compose[@]}" logs --tail 60 pyhss >&2 || true
+      "${compose[@]}" logs --tail 60 pyhss icscf scscf >&2 || true
     fi
     "${compose[@]}" down --volumes || result=1
   fi
@@ -72,13 +72,22 @@ if [[ "$mode" == config ]]; then
   exit 0
 fi
 
-if [[ "$mode" == cx ]]; then
+if [[ "$mode" == cx || "$mode" == register ]]; then
   # The Cx test needs an XSD validator inside the disposable HSS container.
   cat >>"$source_dir/pyhss/Dockerfile" <<'DOCKERFILE'
 
 RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
     && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
+fi
+
+if [[ "$mode" == register ]]; then
+  # The upstream release publishes a static Linux x86-64 executable.
+  test "$(uname -m)" = x86_64
+  curl --fail --silent --show-error --location --retry 3 \
+    https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp --output "$work/sipp"
+  printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d "$work/sipp" | sha256sum --check
+  chmod +x "$work/sipp"
 fi
 
 docker build --tag "${project}-kamailio" "$source_dir/ims_base"
@@ -91,9 +100,13 @@ started=true
 for attempt in {1..30}; do
   if "${compose[@]}" exec -T scscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
     "${compose[@]}" ps --status running "${services[@]}"
-    if [[ "$mode" == cx ]]; then
+    if [[ "$mode" == cx || "$mode" == register ]]; then
+      if [[ "$mode" == register ]]; then
+        "${compose[@]}" cp "$work/sipp" pyhss:/tmp/robotelos-sipp
+        "${compose[@]}" cp "$script_dir/test-ims-register.xml" pyhss:/tmp/robotelos-register.xml
+      fi
       "${compose[@]}" cp "$source_dir/scscf/CxDataType_Rel7.xsd" pyhss:/tmp/CxDataType_Rel7.xsd
-      "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - /tmp/CxDataType_Rel7.xsd \
+      "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - /tmp/CxDataType_Rel7.xsd "$mode" \
         < "$script_dir/test-ims-cx-profiles.py"
     fi
     exit 0

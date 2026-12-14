@@ -8,11 +8,12 @@ on:
     paths:
       - 'scripts/test-ims-core-bootstrap.sh'
       - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/test-ims-register.xml'
       - '.github/workflows/ims-core-bootstrap.yml'
   workflow_dispatch:
     inputs:
       boot:
-        description: Build the pinned IMS lab and verify its synthetic Cx profiles
+        description: Build the pinned IMS lab and verify Cx profiles and IMS AKA registration
         type: boolean
         default: true
 
@@ -31,4 +32,4 @@ jobs:
       - if: github.event_name == 'workflow_dispatch' && !inputs.boot
         run: bash scripts/test-ims-core-bootstrap.sh config
       - if: github.event_name == 'pull_request' || inputs.boot
-        run: bash scripts/test-ims-core-bootstrap.sh cx
+        run: bash scripts/test-ims-core-bootstrap.sh register
