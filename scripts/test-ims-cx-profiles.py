@@ -66,6 +66,22 @@ def wait_for_api():
             time.sleep(2)
 
 
+def connect_cx(host, port):
+    # The upstream container starts the REST API before the Diameter listener.
+    deadline = time.monotonic() + 60
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("PyHSS Cx listener did not become ready")
+        try:
+            peer = socket.create_connection((host, port), timeout=min(remaining, 5))
+        except (ConnectionRefusedError, TimeoutError):
+            time.sleep(min(2, remaining))
+            continue
+        peer.settimeout(10)
+        return peer
+
+
 def exchange(peer, stream, codec, request, command, application):
     outbound = bytes.fromhex(request)
     peer.sendall(outbound)
@@ -141,7 +157,7 @@ def main():
     origin = f"testclient.hss.{domain}"
     codec = Diameter(QuietLog(), originHost=origin, originRealm=domain, mcc=mcc, mnc=mnc.zfill(3))
     host = socket.gethostbyname(socket.gethostname())
-    with socket.create_connection((host, int(os.environ["PYHSS_BIND_PORT"])), timeout=10) as peer:
+    with connect_cx(host, int(os.environ["PYHSS_BIND_PORT"])) as peer:
         with peer.makefile("rb") as stream:
             exchange(peer, stream, codec, codec.Request_257(), 257, 0)
             for name, case, imsi in subscribers:
