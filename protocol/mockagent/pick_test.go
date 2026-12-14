@@ -54,7 +54,7 @@ func TestPickRaisesTheSameChoiceForTheWordsAsATextAndAsRecognizedSpeech(t *testi
 }
 
 // "longpick tea,coffee" raises the same choice as "pick tea,coffee" with a question long enough that a person on a call
-// can answer before it has been played (about 20 s of the fake speech, 120 ms a word). "pick" keeps its short question.
+// can answer before it has been played (about 22 s of the fake speech, 120 ms a word). "pick" keeps its short question.
 func TestLongpickRaisesTheSameChoiceWithALongQuestion(t *testing.T) {
 	for _, text := range []string{"longpick tea,coffee", "Longpick tea coffee."} {
 		turn, err := mockagent.Agent{}.Reply(t.Context(), said(t, text))
@@ -69,7 +69,7 @@ func TestLongpickRaisesTheSameChoiceWithALongQuestion(t *testing.T) {
 		}
 		q := protocol.MessageText(turn.Parts)
 		if n := len(strings.Fields(q)); n < 160 || n > 190 {
-			t.Errorf("%q: the question has %d words, want about 170", text, n)
+			t.Errorf("%q: the question has %d words, want about 180", text, n)
 		}
 		if strings.Contains(strings.ToLower(q), "once more") {
 			t.Errorf("the long question contains the re-ask marker: %q", q)

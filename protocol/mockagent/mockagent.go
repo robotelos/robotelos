@@ -111,7 +111,7 @@ func options(list string) []protocol.Option {
 	return opts
 }
 
-// LongQuestion is the question of "longpick": about 170 words, some 20 s of the fake speech of the voice chain (120 ms a
+// LongQuestion is the question of "longpick": about 180 words, some 22 s of the fake speech of the voice chain (120 ms a
 // word), so that an answer spoken soon after it starts comes before the person has heard it.
 const LongQuestion = "Before you choose, let me tell you a little about each of the options, because the choice matters more than it seems. " +
 	"The first option has been on the menu for many years, and most guests who try it come back and order it again on their next visit. " +
