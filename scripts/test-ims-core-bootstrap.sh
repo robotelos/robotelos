@@ -17,7 +17,7 @@ project="robotelos-ims-${work##*.}"
 project=${project,,}
 source_dir="$work/source"
 override="$work/compose.local.yaml"
-compose=(docker compose --project-name "$project" -f "$source_dir/4g-volte-deploy.yaml" -f "$override")
+compose=(docker compose --project-name "$project" --env-file "$source_dir/.env" -f "$source_dir/4g-volte-deploy.yaml" -f "$override")
 services=(dns mysql pyhss icscf scscf)
 started=false
 cleanup() {

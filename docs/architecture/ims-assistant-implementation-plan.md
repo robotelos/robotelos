@@ -41,7 +41,7 @@ Keep SIP dialogs, provider resources, assistant participation, conversations and
 
 ## Run the labs locally and in CI
 
-Use a disposable Ubuntu 24.04 VM, WSL2 distribution with systemd, or an Ubuntu GitHub-hosted runner. The native Asterisk script replaces local Asterisk lab configuration and restarts the service. Run it in the disposable guest, with the Asterisk version from the [mixer workflow](../../.github/workflows/asterisk-mixer-lab.yml), Go from `go.mod`, and the usual `curl` and `openssl` tools.
+Use a disposable Ubuntu 24.04 VM, WSL2 distribution with systemd, or an Ubuntu GitHub-hosted runner. The native Asterisk script replaces local Asterisk lab configuration and restarts the service. Use the [native SIP lab branch](https://github.com/robotelos/robotelos/tree/3a811832230e195c5bb7f2cee5cc53c7f62c444c) while its [PR](https://github.com/robotelos/robotelos/pull/486) is open. Run it in the disposable guest, with the Asterisk version from the [mixer workflow](https://github.com/robotelos/robotelos/blob/3a811832230e195c5bb7f2cee5cc53c7f62c444c/.github/workflows/asterisk-mixer-lab.yml), Go from `go.mod`, and `curl` and `openssl`.
 
 ```bash
 RUNNER_TEMP="$(mktemp -d)" bash scripts/test-asterisk-mixer-lab.sh
