@@ -140,6 +140,10 @@ func (s *Service) CreateFleet(ctx context.Context, a Admin, name, class string) 
 	if !nameFormat.MatchString(name) || len(name) > 63 {
 		return Fleet{}, core.Errorf(core.ErrInvalid, "a fleet name is 1 to 63 lower-case letters, digits and hyphens")
 	}
+	// A fleet named like an id would be read as one (issue #230). Pool names keep nameFormat alone.
+	if err := core.CheckNameIsNoID(name); err != nil {
+		return Fleet{}, err
+	}
 	if class != "nonprod" && class != "prod" {
 		return Fleet{}, core.Errorf(core.ErrInvalid, "a fleet class is nonprod or prod")
 	}

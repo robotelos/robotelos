@@ -17,7 +17,7 @@ ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=
 ```
 
 The migrations create the roles `robotelos_app` (bound by row level security) and
-`robotelos_worker` (claims queued turns across accounts). Give each a login or
+`robotelos_worker` (claims queued turns across accounts through its own policies; no `BYPASSRLS`). Give each a login or
 let a login role `SET ROLE` to it.
 
 ## 2. Tokens

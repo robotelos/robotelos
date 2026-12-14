@@ -77,7 +77,7 @@ func waitAgentText(t *testing.T, ms *memstore.Store, conv, typ string) (text, st
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		_ = ms.View(context.Background(), conv, func(r store.Reader) error {
+		_ = ms.View(store.AsSystem(context.Background()), conv, func(r store.Reader) error {
 			for _, st := range r.Range(0, 100) {
 				if st.Event.Type != typ {
 					continue
@@ -140,7 +140,7 @@ func TestResolvedAgentIsAddedAndAnswers(t *testing.T) {
 	}
 	// In a group an agent answers only when it is mentioned: find its participant id.
 	var parID string
-	_ = ms.View(context.Background(), rcp.ConversationID, func(r store.Reader) error {
+	_ = ms.View(store.AsSystem(context.Background()), rcp.ConversationID, func(r store.Reader) error {
 		for _, st := range r.Range(0, 100) {
 			var pc protocol.ParticipantContent
 			if st.Event.Type == protocol.TypeParticipant && st.Event.StateKey != nil &&
@@ -157,7 +157,7 @@ func TestResolvedAgentIsAddedAndAnswers(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var found bool
-		_ = ms.View(context.Background(), rcp.ConversationID, func(r store.Reader) error {
+		_ = ms.View(store.AsSystem(context.Background()), rcp.ConversationID, func(r store.Reader) error {
 			for _, st := range r.Range(0, 100) {
 				if strings.Contains(string(st.Event.Content), "from resolved") {
 					found = true

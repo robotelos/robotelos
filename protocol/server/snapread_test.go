@@ -61,9 +61,9 @@ func gatedServer(t *testing.T) (*Server, *gatedViews) {
 func awaitWaiting(t *testing.T, srv *Server, conv string, n int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.snaps.waiting(conv) < n {
+	for srv.snaps.waiting(snapKey{account: "acct", conversation: conv}) < n {
 		if time.Now().After(deadline) {
-			t.Fatalf("only %d subscribes joined the flight, want %d", srv.snaps.waiting(conv), n)
+			t.Fatalf("only %d subscribes joined the flight, want %d", srv.snaps.waiting(snapKey{account: "acct", conversation: conv}), n)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -195,7 +195,7 @@ func TestSubscribeAfterRemovalCannotUseAnEarlierSharedSnapshot(t *testing.T) {
 		follower := make(chan error, 1)
 		go func() { _, err := bob.Subscribe(ctx, conv, nil); follower <- err }()
 		synctest.Wait()
-		if got := srv.snaps.waiting(conv); got != 1 {
+		if got := srv.snaps.waiting(snapKey{account: "acct", conversation: conv}); got != 1 {
 			t.Fatalf("snapshot waiters = %d, want 1", got)
 		}
 		close(g.gate)
@@ -232,7 +232,7 @@ func TestSnapshotCohortSharesOneFreshRead(t *testing.T) {
 				err  error
 			}
 			run := func(results chan<- result) {
-				snap, err := flight.do(ctx, "conversation", read)
+				snap, err := flight.do(ctx, snapKey{account: "acct", conversation: "conversation"}, read)
 				results <- result{snap, err}
 			}
 			leader := make(chan result, 1)
@@ -282,7 +282,10 @@ func TestSnapshotCohortsSerializeReadsAndAllowCancellation(t *testing.T) {
 		}
 		run := func(ctx context.Context) <-chan error {
 			result := make(chan error, 1)
-			go func() { _, err := flight.do(ctx, "conversation", read); result <- err }()
+			go func() {
+				_, err := flight.do(ctx, snapKey{account: "acct", conversation: "conversation"}, read)
+				result <- err
+			}()
 			return result
 		}
 		first := run(t.Context())
@@ -339,7 +342,7 @@ func TestSnapshotFlightCloseDrainsActiveAndPendingRequests(t *testing.T) {
 		}
 		results := make(chan error, 2)
 		subscribe := func() {
-			_, err := flight.do(t.Context(), "conversation", read)
+			_, err := flight.do(t.Context(), snapKey{account: "acct", conversation: "conversation"}, read)
 			results <- err
 		}
 		go subscribe()

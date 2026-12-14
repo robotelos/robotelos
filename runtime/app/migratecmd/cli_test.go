@@ -204,3 +204,19 @@ func TestNewFailsOnceWhenTheFileCannotBeCreated(t *testing.T) {
 	args := []string{"new", "--dir", dir, "create_things"}
 	wantFailure(t, runCLI(t, nil, args...), args, "create migration")
 }
+
+// An invalid migration name is a usage mistake: exit 2, one line on stderr, and no file in the directory.
+func TestNewWithAnInvalidNameIsAUsageErrorAndCreatesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Bad Name", "create-things", "double__underscore"} {
+		args := []string{"new", "--dir", dir, name}
+		wantUsage(t, runCLI(t, nil, args...), args, "migration name")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("an invalid name left %d files in the directory", len(entries))
+	}
+}

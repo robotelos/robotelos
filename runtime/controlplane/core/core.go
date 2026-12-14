@@ -104,6 +104,20 @@ var uuidFormat = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 // IsUUID reports whether s is a UUID in its canonical text form.
 func IsUUID(s string) bool { return uuidFormat.MatchString(s) }
 
+// NameIsNoIDRule is the rule every named resource keeps (issue #230): a reference shaped like a UUID is read as an id,
+// so a name may not have that shape. The proto CEL rules (name.not_uuid, slug.not_uuid) and the database CHECKs
+// (*_name_not_uuid, accounts_slug_not_uuid) state the same rule.
+const NameIsNoIDRule = "a name must not look like an id (8-4-4-4-12 hex digits)"
+
+// CheckNameIsNoID refuses a name shaped like a UUID as invalid, naming the rule. The character rules of each kind
+// stay with the kind.
+func CheckNameIsNoID(name string) error {
+	if IsUUID(name) {
+		return Errorf(ErrInvalid, "%s", NameIsNoIDRule)
+	}
+	return nil
+}
+
 type Permission = permissions.Permission
 
 const (

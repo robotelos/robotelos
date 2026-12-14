@@ -70,12 +70,12 @@ func TestRunProfiledStartsNoListenerWithoutAnAddress(t *testing.T) {
 
 func TestBuildRefusesADiagnosticsAddressThatIsNotLoopback(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:6060", ":6060", "192.0.2.1:6060", "nonsense"} {
-		_, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": addr}), quiet())
+		_, _, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": addr}), quiet())
 		if !isConfigError(err) || !strings.Contains(err.Error(), "ROBOTELOS_CONTROLPLANE_DIAG_ADDR") {
 			t.Errorf("%q: got %v, want a ConfigError naming ROBOTELOS_CONTROLPLANE_DIAG_ADDR", addr, err)
 		}
 	}
-	if _, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": "127.0.0.1:6060"}), quiet()); err != nil {
+	if _, _, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": "127.0.0.1:6060"}), quiet()); err != nil {
 		t.Errorf("a loopback address: %v", err)
 	}
 }
@@ -89,8 +89,12 @@ func TestRunStartsTheDiagnosticsListenerOfTheEnvironment(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	err = Run(ctx, env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": ln.Addr().String()}), quiet())
+	flush, err := Run(ctx, env(map[string]string{"ROBOTELOS_CONTROLPLANE_DIAG_ADDR": ln.Addr().String(), ShutdownTelemetryVar: "3s"}), quiet())
 	if err == nil || !strings.Contains(err.Error(), "start diagnostics") {
 		t.Fatalf("got %v, want the diagnostics listener to fail on the taken port", err)
+	}
+	// A failure while running is not a configuration failure: the configured flush bound is returned.
+	if flush != 3*time.Second {
+		t.Errorf("flush bound = %v, want the configured 3s", flush)
 	}
 }

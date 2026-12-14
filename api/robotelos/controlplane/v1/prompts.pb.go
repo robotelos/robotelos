@@ -32,7 +32,8 @@ const (
 // PromptSpec is what a caller states about a prompt. Create and update take the same shape.
 type PromptSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen.
+	// Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+	// shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id.
 	Name        string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	// chat, completion or personality. Empty is completion on create and the stored type on an update.
@@ -1253,11 +1254,12 @@ var File_robotelos_controlplane_v1_prompts_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_prompts_proto_rawDesc = "" +
 	"\n" +
-	"'robotelos/controlplane/v1/prompts.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdc\x06\n" +
+	"'robotelos/controlplane/v1/prompts.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x82\b\n" +
 	"\n" +
-	"PromptSpec\x12\x96\x01\n" +
-	"\x04name\x18\x01 \x01(\tB\x81\x01\xbaH~\xba\x01T\n" +
-	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
+	"PromptSpec\x12\xbc\x02\n" +
+	"\x04name\x18\x01 \x01(\tB\xa7\x02\xbaH\xa3\x02\xba\x01T\n" +
+	"\x15name.no_double_hyphen\x12%must not contain two hyphens in a row\x1a\x14!this.contains('--')\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r%\x10\x01\x18@2\x1f^[a-z0-9]([a-z0-9-]*[a-z0-9])?$R\x04name\x12*\n" +
 	"\vdescription\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\vdescription\x12G\n" +
 	"\vprompt_type\x18\x03 \x01(\tB&\xbaH#r!R\x00R\x04chatR\n" +
 	"completionR\vpersonalityR\n" +

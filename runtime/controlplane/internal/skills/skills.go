@@ -374,6 +374,9 @@ func (s *Service) ListVersions(ctx context.Context, actor core.Actor, id string,
 
 // Create stores a skill with its first version.
 func (s *Service) Create(ctx context.Context, actor core.Actor, in Spec) (Skill, error) {
+	if err := core.CheckNameIsNoID(in.Name); err != nil {
+		return Skill{}, err
+	}
 	spec := in.normalize()
 	if err := spec.validateTools(); err != nil {
 		return Skill{}, err
@@ -468,6 +471,9 @@ func linkTools(ctx context.Context, tx pgx.Tx, accountID, versionID string, tool
 // move the version, as a rename of a model does not; a spec that states what is stored already stores nothing (and
 // writes no audit or outbox event), so a retry is safe.
 func (s *Service) Update(ctx context.Context, actor core.Actor, id string, in Spec, opts ...Option) (Skill, error) {
+	if err := core.CheckNameIsNoID(in.Name); err != nil {
+		return Skill{}, err
+	}
 	o := optionsOf(opts)
 	var saved Skill
 	err := core.InTx(ctx, s.pool, actor, core.PermSkillsManage, func(ctx context.Context, tx pgx.Tx) error {

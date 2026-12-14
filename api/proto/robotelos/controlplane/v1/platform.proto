@@ -350,7 +350,8 @@ message AgentRelease {
 
 message CreateAgentRequest {
   string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
-  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. Unique over
+  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+  // shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id. Unique over
   // the team's agents and the personal agents of the account.
   string name = 2 [
     (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
@@ -358,6 +359,11 @@ message CreateAgentRequest {
       id: "name.no_double_hyphen"
       message: "must not contain two hyphens in a row"
       expression: "!this.contains('--')"
+    },
+    (buf.validate.field).cel = {
+      id: "name.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
     }
   ];
   string description = 3 [(buf.validate.field).string.max_len = 2000];
@@ -437,6 +443,11 @@ message UpdateAgentRequest {
       id: "name.no_double_hyphen"
       message: "must not contain two hyphens in a row"
       expression: "!this.contains('--')"
+    },
+    (buf.validate.field).cel = {
+      id: "name.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
     }
   ];
   string description = 4 [(buf.validate.field).string.max_len = 2000];
@@ -742,6 +753,22 @@ message AgentRolloutSpec {
   // is still required and must be the stable version the rollout stores; a revoked rollout keeps
   // it. A revoke takes no strategy and no paused, and it ends a candidate that is running.
   bool revoked = 4;
+  // connections name the binding version of MCP servers of the release (issue 448; dev and staging only, a gated
+  // environment refuses a change). A server not named keeps what its generation pins. Naming another version for the
+  // release that serves writes one new generation of that release, with no strategy; while a candidate runs, or with
+  // a strategy, it is refused. A release that starts to serve is pinned with what is named. A read-back holds what the
+  // generation pins for version. A revoke takes none.
+  repeated RolloutConnection connections = 5;
+}
+// RolloutConnection names one binding version of one MCP server of the release.
+message RolloutConnection {
+  // server is the MCP server's name.
+  string server = 1;
+  // binding_version is the number of a version of the binding that applies to the environment.
+  int32 binding_version = 2;
+  // scope is "environment" (the binding of this environment) or "default" (the server's default binding); it must be
+  // the binding that applies to the environment.
+  string scope = 3;
 }
 // RolloutStrategy is immediate (the default), canary or blueGreen.
 message RolloutStrategy {
@@ -939,7 +966,14 @@ message ListAccountFleetsResponse {
   repeated Fleet fleets = 1;
 }
 message CreateFleetRequest {
-  string name = 1;
+  // The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too.
+  string name = 1 [
+    (buf.validate.field).cel = {
+      id: "name.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
+    }
+  ];
   string fleet_class = 2;
 }
 message CreateFleetResponse {
