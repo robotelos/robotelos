@@ -63,6 +63,8 @@ The 200 response to CANCEL and the INVITE's 487 can be delivered in either order
 
 ## IMS qualification
 
+The [provider independence review](../architecture/ims-provider-independence-review.md) records the current boundaries and the separate core, signaling, conference-control and transport acceptance gates.
+
 Record the following in a versioned operator profile, with one result per direction.
 
 - Originating and terminating iFC selection, ordering and service-chain return. Verify downstream service continuation and initial AS outage behavior under the selected timer and default-handling policy.

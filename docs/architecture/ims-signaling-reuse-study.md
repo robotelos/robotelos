@@ -63,6 +63,8 @@ Java is secondary. Limited inspection of NIST's dialog and Restcomm's B2BUA help
 - The pinned Sippy package tests and simple two-UA command build passed with Linux CGo enabled and `rtpio` disabled. A SIPp UAC and UAS each reported one successful call through the Sippy example, with zero failed calls. That is a two-leg signaling smoke. Decoded media, assist activation, fork races and rollback were outside this test. [Sippy CI](https://github.com/robotelos/robotelos/actions/runs/49108647250/job/151063062503)
 - Robotelos's independent native Asterisk gateway run produced a passing report via the existing E2E command. Its artifact contains no raw media. Reuse this evidence path in the comparative SIP scenarios. [E2E artifact](https://github.com/robotelos/robotelos/actions/runs/49108443236/artifacts/16672984660)
 
+See the [provider independence review](ims-provider-independence-review.md) for what the current code decouples and which interoperability results each lab can establish.
+
 ## Decision gate and operator profile
 
 Prefer sipgo for an initial ISC/focus proof because it supplies the required low-level seam; it leaves the focus in control of the human call. Run Sippy as the equal-priority B2BUA candidate if a profile requires Robotelos to own both human dialogs. On a controlled B2BUA profile, prefer whichever proves required fork, replacement, refresh, overload and rollback behavior with the smaller Robotelos-owned surface. Do not select either before the targeted proof. Diago/Diagox are reference-only under the current license gate. SIPhon is an optional lab and signaling fallback with explicit acceptance criteria.
