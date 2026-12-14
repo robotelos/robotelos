@@ -725,7 +725,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	reset := func() { notApplied, applied, reaskRefused, refusal, reask = false, false, false, nil, nil }
 	commit := func() error {
 		reset()
-		return s.store.Update(cctx, t.ConversationID, func(tx store.Tx) error {
+		return s.store.Update(store.AsSystem(cctx), t.ConversationID, func(tx store.Tx) error {
 			reset()
 			switch {
 			case err != nil:
@@ -879,7 +879,7 @@ func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Eve
 	var unheard []protocol.UnheardChoice
 	var err error
 	for i := range 5 {
-		err = s.store.View(ctx, t.ConversationID, func(r store.Reader) error {
+		err = s.store.View(store.AsSystem(ctx), t.ConversationID, func(r store.Reader) error {
 			history = r.Messages(t.HistoryUpTo)
 			choices, unheard = nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {

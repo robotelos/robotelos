@@ -18,7 +18,7 @@ import (
 func conversationOf(t *testing.T, ms *memstore.Store, id string) protocol.ConversationContent {
 	t.Helper()
 	var c protocol.ConversationContent
-	err := ms.View(context.Background(), id, func(r store.Reader) error {
+	err := ms.View(store.AsSystem(context.Background()), id, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
 			t.Fatalf("%s has no conversation event", id)

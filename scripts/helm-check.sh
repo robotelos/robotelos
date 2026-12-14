@@ -166,10 +166,10 @@ for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: R
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
-has "${gw}" 'ROBOCOP_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
+has "${gw}" 'ROBOTELOS_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
 routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
 for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
-  'name: ROBOCOP_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
+  'name: ROBOTELOS_SSE_OWNER' 'fieldPath: metadata.name' 'robotelos-gateway-peers.robotelos-data.svc.cluster.local' \
   'clusterIP: None' 'podSelector: \{matchLabels: \{app: robotelos-gateway, robotelos-sse-peer: "true"'; do
   has "${routed_gw}" "${want}" || fail "two gateways lack their SSE owner route: no ${want}"
 done
@@ -195,11 +195,11 @@ for setting in numeric_zero quoted_zero off positive; do
     positive) setting_args=(--set gateway.processQueueBytes=1048576) ;;
   esac
   process_budget="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings' "${setting_args[@]}")"
-  has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
+  has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES' || fail "gateway.processQueueBytes setting ${setting} did not override envFrom"
   case "${setting}" in
-    positive) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
-    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
-    *) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
+    positive) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "positive process queue setting is wrong" ;;
+    off) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "off process queue setting is wrong" ;;
+    *) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "zero process queue setting is wrong" ;;
   esac
 done
 pass "the gateway process queue limit accepts numeric and quoted zero, a byte cap, and off"
@@ -227,10 +227,10 @@ YAML
 )" ;;
   esac
   case "${setting}" in
-    numeric) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
-    quoted) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
-    off) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
-    null) has "${process_budget}" 'name: ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
+    numeric) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "1048576"' || fail "numeric values-file byte cap is not decimal" ;;
+    quoted) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "0"' || fail "quoted-zero values-file setting was dropped" ;;
+    off) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES, value: "off"' || fail "unquoted off values-file setting was not mapped to off" ;;
+    null) has "${process_budget}" 'name: ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES' && fail "null values-file setting overrides envFrom" ;;
   esac
 done
 pass "gateway process queue values handle numeric, quoted zero, bare off, and null consistently"

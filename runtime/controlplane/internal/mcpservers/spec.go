@@ -175,6 +175,10 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 // normalize applies the defaults and the rules that read more than one field: what the authentication type needs in
 // its settings, and nothing else in them.
 func (s Spec) normalize() (Spec, error) {
+	// A name shaped like an id is read as an id (issue #230); every kind refuses it on create and rename.
+	if err := core.CheckNameIsNoID(s.Name); err != nil {
+		return Spec{}, err
+	}
 	if s.Transport == "" {
 		s.Transport = mcpclient.TransportSSE
 	}

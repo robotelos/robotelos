@@ -12,6 +12,8 @@ func TestValidName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"a": true, "support": true, "a-b": true, "9-lives": true, strings.Repeat("a", 64): true,
 		"": false, "A": false, "a--b": false, "-a": false, "a-": false, "a b": false, "a_b": false, "é": false, strings.Repeat("a", 65): false, "a\x00": false,
+		// Issue #230: a name may not look like an id; near misses stay names.
+		"3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b": false, "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9": true, "3f2a9c1g-7b4d-4e8a-9f10-2c5d6e7f8a9b": true,
 	} {
 		if got := ValidName(name); got != want {
 			t.Errorf("ValidName(%q) = %v, want %v", name, got, want)

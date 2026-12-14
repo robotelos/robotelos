@@ -1,0 +1,20 @@
+{
+  "comment": "Issue #230: one case table for the rule that a name must not look like an id. The Go rule (core), the CLI copy (runtime/app/cli), the CEL rule of the protos (platformapi) and the database CHECK (runtime/internal/migrate) all read this file, so they cannot drift.",
+  "refused": [
+    "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b",
+    "3F2A9C1E-7B4D-4E8A-9F10-2C5D6E7F8A9B",
+    "3f2A9c1E-7b4D-4e8A-9F10-2c5D6e7F8a9B",
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "accepted": [
+    "a1b2c3",
+    "greeter",
+    "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9",
+    "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9bc",
+    "3f2a9c1g-7b4d-4e8a-9f10-2c5d6e7f8a9b",
+    "3f2a9c1e7b4d4e8a9f102c5d6e7f8a9b",
+    "abcdefgh-ijkl-mnop-qrst-uvwxyz012345",
+    "3f2a9c1e7-b4d-4e8a-9f10-2c5d6e7f8a9b",
+    "x3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b"
+  ]
+}
