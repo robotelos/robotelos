@@ -25,6 +25,9 @@ cleanup() {
   local result=$?
   trap - EXIT
   if [[ "$started" == true ]]; then
+    if (( result != 0 )); then
+      "${compose[@]}" logs --tail 60 pyhss >&2 || true
+    fi
     "${compose[@]}" down --volumes || result=1
   fi
   rm -rf -- "$work"
@@ -69,6 +72,15 @@ if [[ "$mode" == config ]]; then
   exit 0
 fi
 
+if [[ "$mode" == cx ]]; then
+  # The Cx test needs an XSD validator inside the disposable HSS container.
+  cat >>"$source_dir/pyhss/Dockerfile" <<'DOCKERFILE'
+
+RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
+    && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
+fi
+
 docker build --tag "${project}-kamailio" "$source_dir/ims_base"
 "${compose[@]}" build dns mysql pyhss
 started=true
@@ -80,7 +92,9 @@ for attempt in {1..30}; do
   if "${compose[@]}" exec -T scscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
     "${compose[@]}" ps --status running "${services[@]}"
     if [[ "$mode" == cx ]]; then
-      "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - < "$script_dir/test-ims-cx-profiles.py"
+      "${compose[@]}" cp "$source_dir/scscf/CxDataType_Rel7.xsd" pyhss:/tmp/CxDataType_Rel7.xsd
+      "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - /tmp/CxDataType_Rel7.xsd \
+        < "$script_dir/test-ims-cx-profiles.py"
     fi
     exit 0
   fi
