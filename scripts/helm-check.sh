@@ -1082,4 +1082,49 @@ for v in shutdown.progressTimeout shutdown.closeTimeout; do
 done
 pass "the engine gets both shutdown bounds and the grace period in both modes, the default budget of 55 s fits 60 s, and an unset bound fails"
 
+# Shutdown bounds of the gateway (issue #216): the grace period always reaches the gateway; the drain and close bounds are
+# rendered only when set (empty leaves a gateway.envFrom value in force), else the code defaults count (drain 30 s, close
+# 10 s). Drain + close + telemetry 5 s + margin 10 s must fit the grace period; the gateway refuses to start otherwise.
+gateway_budget() { # label, rendered gateway template only
+  local r="$2" n v line; declare -A b=([TIMEOUT]=30000 [CLOSE_TIMEOUT]=10000) seen
+  while IFS= read -r line; do
+    n="$(sed -E 's/.*name: ROBOTELOS_GATEWAY_SHUTDOWN_([A-Z_]+), value:.*/\1/' <<<"${line}")"
+    v="$(sed -E 's/.*value: "?([^"}]*)"?}.*/\1/' <<<"${line}")"
+    case "${n}" in
+      TIMEOUT|CLOSE_TIMEOUT) ;;
+      *) fail "$1: the gateway gets ROBOTELOS_GATEWAY_SHUTDOWN_${n}, which this check does not count in the budget" ;;
+    esac
+    [ -z "${seen[${n}]+set}" ] || fail "$1: ROBOTELOS_GATEWAY_SHUTDOWN_${n} is rendered twice"
+    seen[${n}]=1
+    b[${n}]="$(ms_of "${v}")" || exit 1
+  done < <(grep -E 'name: ROBOTELOS_GATEWAY_SHUTDOWN_[A-Z_]+, value:' <<<"${r}")
+  local grace; grace="$(env_of "${r}" ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS)"
+  [ -n "${grace}" ] || fail "$1: the gateway gets no ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
+  [ "$(count_of "${r}" "${grace}")" -eq 1 ] || fail "$1: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS=${grace} is not the pod's terminationGracePeriodSeconds"
+  echo $(( b[TIMEOUT] + b[CLOSE_TIMEOUT] + 5000 + 10000 )) $(( grace * 1000 ))
+}
+gw_ext=(--set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings')
+gw_default="$(helm template robotelos-data "${data}" "${gw_args[@]}" -s templates/gateway.yaml)"
+gw_sts="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
+grep -q '^kind: StatefulSet' <<<"${gw_sts}" || fail "robotelos-data: gateway.replicas=2 does not render the StatefulSet"
+gw_external="$(helm template robotelos-data "${data}" "${gw_args[@]}" "${gw_ext[@]}" -s templates/gateway.yaml)"
+for render in "gateway:${gw_default}" "gateway StatefulSet:${gw_sts}" "gateway externalConfig:${gw_external}"; do
+  label="${render%%:*}"
+  ! grep -qE 'name: ROBOTELOS_GATEWAY_SHUTDOWN_(CLOSE_)?TIMEOUT, value:' <<<"${render#*:}" || fail "robotelos-data ${label}: an empty gateway shutdown bound is rendered and would override envFrom"
+  budget="$(gateway_budget "${label}" "${render#*:}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 55000 ] && [ "${have}" -eq 60000 ] || fail "robotelos-data ${label}: the default gateway shutdown budget is ${need} of ${have} ms, want the approved 55000 of 60000"
+done
+for extra in own externalConfig; do
+  set_args=(); [ "${extra}" = own ] || set_args=("${gw_ext[@]}")
+  r="$(helm template robotelos-data "${data}" "${gw_args[@]}" "${set_args[@]}" --set gateway.shutdown.drainTimeout=20s --set gateway.shutdown.closeTimeout=5s -s templates/gateway.yaml)"
+  [ "$(env_of "${r}" ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT)" = 20s ] && [ "$(env_of "${r}" ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT)" = 5s ] || fail "robotelos-data gateway ${extra}: set shutdown bounds are not rendered"
+  budget="$(gateway_budget "gateway set" "${r}")" || exit 1; read -r need have <<<"${budget}"
+  [ "${need}" -eq 40000 ] || fail "robotelos-data gateway ${extra}: drain 20s and close 5s render a budget of ${need} ms, want 40000"
+done
+budget="$(gateway_budget "gateway too long" "$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.shutdown.drainTimeout=36s -s templates/gateway.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -gt "${have}" ] || fail "robotelos-data: a 36 s gateway drain in a 60 s grace period is not caught (${need} of ${have} ms)"
+budget="$(gateway_budget "gateway raised" "$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.shutdown.drainTimeout=45s --set terminationGracePeriodSeconds=70 -s templates/gateway.yaml)")" || exit 1; read -r need have <<<"${budget}"
+[ "${need}" -eq 70000 ] && [ "${have}" -eq 70000 ] || fail "robotelos-data: a 45 s gateway drain at grace 70 renders ${need} of ${have} ms, want 70000 of 70000"
+pass "the gateway gets the grace period in every variant, its shutdown bounds only when set, and the default budget of 55 s fits 60 s"
+
 echo "all chart checks passed"

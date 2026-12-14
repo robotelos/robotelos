@@ -92,6 +92,10 @@ type Config struct {
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
+	// ShutdownClose is the one deadline of all closes after the drain. Default 10 s, at least 100 ms.
+	ShutdownClose time.Duration
+	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, close, telemetry flush and a margin must fit it.
+	GracePeriod time.Duration
 	// PublicURL and PublicGRPCAddr are how clients reach this gateway from outside
 	// (behind a proxy); they fill the discovery document. Both optional.
 	PublicURL, PublicGRPCAddr string
@@ -106,8 +110,9 @@ type Config struct {
 	DiagAddr        string
 	DiagAllowRemote bool
 	// Inspect switches on GET /v1/inspect/conversations/{id} on the public listener: counts of what
-	// a conversation set in motion (goals, runs, reminders, questions, commands), for the account of
-	// the bearer token and nothing else. It is off unless the operator asks for it, for a staging or
+	// a conversation set in motion (goals, runs, reminders, questions, commands), for a participant
+	// of the bearer token's account who has joined the conversation, and 404 for anyone else. It is
+	// off unless the operator asks for it, for a staging or
 	// a synthetic account that an end-to-end suite checks.
 	Inspect bool
 	// A2A serves the public agents of the account behind the bearer token on /a2a/v1/agents/... (A2A 1.0,
@@ -405,6 +410,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if hasJWT && (cfg.JWTIssuer == "" || cfg.JWTAudience == "") {
 		problems = append(problems, "ROBOTELOS_GATEWAY_JWT_ISSUER and ROBOTELOS_GATEWAY_JWT_AUDIENCE are required with JWT authentication")
 	}
+	problems = loadShutdown(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return Config{}, errors.New("gateway configuration: " + strings.Join(problems, "; "))
 	}

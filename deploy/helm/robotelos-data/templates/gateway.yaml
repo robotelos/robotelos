@@ -152,6 +152,15 @@ spec:
             - {name: ROBOTELOS_SSE_PEER_DOMAIN, value: {{ printf "robotelos-gateway-peers.%s.svc.%s" .Release.Namespace .Values.gateway.clusterDomain | quote }}}
             {{- end }}
             - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
+            # The gateway checks at start that drain + close + telemetry 5 s + margin 10 s fit the grace period (issue #216).
+            - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ required "terminationGracePeriodSeconds must be set" .Values.terminationGracePeriodSeconds | quote }}}
+            {{- $gatewayShutdown := .Values.gateway.shutdown | default dict }}
+            {{- with $gatewayShutdown.drainTimeout }}
+            - {name: ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $gatewayShutdown.closeTimeout }}
+            - {name: ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT, value: {{ . | quote }}}
+            {{- end }}
             {{- $processQueueBytesRaw := .Values.gateway.processQueueBytes }}
             {{- $processQueueBytes := "" }}
             {{- if not (kindIs "invalid" $processQueueBytesRaw) }}

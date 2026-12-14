@@ -538,6 +538,13 @@ TLS through.
   both bounds + profiler 5 s + telemetry 5 s + a fixed 10 s margin exceed the grace period: 55 of 60 s by default.
   `scripts/helm-check.sh` computes it from both rendered engine Deployments. The engine's `/readyz` answers 503 as soon
   as it is asked to stop; it has no drain pause, because nothing sends it requests.
+- The data plane chart always passes `terminationGracePeriodSeconds` to the gateway (Deployment and, with
+  `gateway.replicas` above 1, StatefulSet; also with `gateway.externalConfig`). `gateway.shutdown.drainTimeout` and
+  `gateway.shutdown.closeTimeout` are empty by default and then not rendered, so a value from `gateway.envFrom` applies,
+  else the code defaults (drain 30 s, close 10 s); when set they become `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` and
+  `ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT` and win over `envFrom`. The gateway refuses to start when drain + close +
+  telemetry 5 s + a 10 s margin exceed the grace period: 55 of 60 s by default, so a drain above 35 s needs a larger
+  grace period (breaking for a drain set that high). `scripts/helm-check.sh` computes it from the rendered gateway.
 - `shutdown.readinessDelay` (`ROBOTELOS_SHUTDOWN_READINESS_DELAY`, default `3s`, `0` turns it off) is a drain pause of
   the accounts role: from SIGTERM it answers `/readyz` with 503 and keeps serving for that long, then its HTTP Shutdown
   starts. Go's `http.Server` drops a request it reads after Shutdown starts, so the pause gives probes and load
