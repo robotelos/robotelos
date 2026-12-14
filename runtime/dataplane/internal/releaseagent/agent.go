@@ -251,7 +251,9 @@ func instructions(c configprovider.Config) string {
 // turn, every other one is the person's. A message without text is left out. An agent message the server lists in
 // heard (server.Heard: the person who wrote the turn's message did not hear it in full, ADR 0038 A8) is followed by a
 // separate note in the person's role, written by code and marked as a system note; the agent message's own text is
-// never changed. With no heard entries the result is exactly what it was before notes existed.
+// never changed. With no heard entries the result is exactly what it was before notes existed. The note has the user
+// role, so a person can type text that looks like it: the instructions grant a "[System note]" no special trust, and
+// nothing here may treat one as more than the person's word.
 func modelMessages(history []protocol.Event, heard []server.HeardReply) []models.Message {
 	notes := make(map[string]server.HeardReply, len(heard))
 	for _, h := range heard {

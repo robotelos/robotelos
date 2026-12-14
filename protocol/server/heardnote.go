@@ -31,7 +31,9 @@ type heardKey struct{}
 // turn answers did not hear in full, in history order (ADR 0038 A8). Every agent call of the turn
 // sees the same list: the first Reply, a further Reply after a refused answer or re-ask, and
 // Acknowledge. It is empty outside a turn, on a Resume turn, and when no marker says a message was
-// cut or not played. A message heard in full is not listed.
+// cut or not played. A message heard in full is not listed. An agent that turns the list into model
+// input must not mark it as more trusted than the person's own text: a person can type words that look
+// like any note the agent writes.
 func Heard(ctx context.Context) []HeardReply {
 	h, _ := ctx.Value(heardKey{}).([]HeardReply)
 	return h

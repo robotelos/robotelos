@@ -4,12 +4,20 @@
 package releaseagent
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/memstore"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
@@ -121,5 +129,97 @@ func TestTheReplyTextStaysAsItIs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q,\nwant %q", got, want)
+	}
+}
+
+// recordingCompleter keeps the messages of every model request.
+type recordingCompleter struct {
+	mu   sync.Mutex
+	reqs [][]models.Message
+}
+
+func (c *recordingCompleter) Complete(_ context.Context, _ string, _ models.Spec, _ string, messages []models.Message) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reqs = append(c.reqs, messages)
+	return "Hello there. How can I help you today?", nil
+}
+
+func (c *recordingCompleter) requests() [][]models.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.reqs)
+}
+
+// Through the real server: a voice client cuts the release agent's reply short, and the model request
+// of the next turn holds the reply unchanged and the note right after it (ADR 0038 A8, issue #202).
+func TestTheModelRequestCarriesTheNoteThroughTheServer(t *testing.T) {
+	st := memstore.New()
+	co := &recordingCompleter{}
+	a, err := New(Config{Admitter: &fakeAdmitter{adm: goodAdmission()}, Completer: co, Conversations: st, Environment: "dev", AgentID: "agent-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(server.Config{
+		Store: st, CommandRate: -1, TurnPoll: 10 * time.Millisecond, Workers: 1,
+		Agents: []server.AgentSpec{{ID: "agent-1", Version: "1", Display: "Release", Agent: a}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	ctx := context.Background()
+	near, far := transport.Pipe()
+	go func() { _ = srv.Serve(ctx, far, server.Principal{ID: "par_alice", Account: account}) }()
+	c := client.New(near)
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.Initialize(ctx, protocol.InitializeRequest{Client: protocol.ClientInfo{Name: "t", Kind: protocol.ModalityVoice}}); err != nil {
+		t.Fatal(err)
+	}
+	rc, err := c.CreateConversation(ctx, "create", "agent-1", "note")
+	if err != nil || rc.ConversationID == "" {
+		t.Fatalf("create: %+v %v", rc, err)
+	}
+	conv := rc.ConversationID
+	waitRequests := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); len(co.requests()) < n; {
+			if time.Now().After(deadline) {
+				t.Fatalf("model requests: %d, want %d", len(co.requests()), n)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if _, err := c.SendText(ctx, conv, "m1", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	waitRequests(1)
+	reply := ""
+	for deadline := time.Now().Add(5 * time.Second); reply == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		_ = st.View(store.AsSystem(ctx), conv, func(r store.Reader) error {
+			for _, m := range r.Messages(r.Head()) {
+				var mc protocol.MessageContent
+				if json.Unmarshal(m.Content, &mc) == nil && mc.Agent != nil {
+					reply = m.EventID
+				}
+			}
+			return nil
+		})
+	}
+	if reply == "" {
+		t.Fatal("the agent did not reply")
+	}
+	body, _ := json.Marshal(protocol.HeardContent{Interrupted: true, PlayedMs: 3000, TotalMs: 9000, HeardText: "Hello there.", Method: protocol.HeardMethodEstimate})
+	tg, _ := json.Marshal(protocol.MarkHeardTarget{EventID: reply})
+	if r, err := c.Command(ctx, protocol.Command{CommandID: "h1", Type: protocol.CmdMarkHeard, ConversationID: conv, Target: tg, Content: body}); err != nil || r.Disposition != protocol.Accepted {
+		t.Fatalf("marker: %+v %v", r, err)
+	}
+	if _, err := c.SendText(ctx, conv, "m2", "what now?"); err != nil {
+		t.Fatal(err)
+	}
+	waitRequests(2)
+	want := withNote(`[System note] The person heard only: "Hello there." (about 3 of 9 s). The rest was not heard.`)
+	if got := co.requests()[1]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the second model request:\n got %q\nwant %q", got, want)
 	}
 }
