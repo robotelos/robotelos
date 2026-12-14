@@ -7,8 +7,9 @@ set -euo pipefail
 readonly upstream=https://github.com/herlesupreeth/docker_open5gs.git
 readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
 readonly mode=${1:-config}
-if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot ) ]]; then
-  printf 'usage: %s [config|boot]\n' "$0" >&2
+readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx ) ]]; then
+  printf 'usage: %s [config|boot|cx]\n' "$0" >&2
   exit 2
 fi
 
@@ -78,6 +79,9 @@ started=true
 for attempt in {1..30}; do
   if "${compose[@]}" exec -T scscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
     "${compose[@]}" ps --status running "${services[@]}"
+    if [[ "$mode" == cx ]]; then
+      "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - < "$script_dir/test-ims-cx-profiles.py"
+    fi
     exit 0
   fi
   sleep 4
