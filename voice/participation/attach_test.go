@@ -37,7 +37,7 @@ func TestAttachMediaCompensatesProviderFailure(t *testing.T) {
 	if media != nil || !errors.Is(err, refused) || errors.Is(err, ErrCleanupUnconfirmed) {
 		t.Fatalf("failed attach: media=%v err=%v", media, err)
 	}
-	if provider.id != "assistant" || a.State() != Ended {
+	if provider.id != a.ResourceID() || a.State() != Ended {
 		t.Fatalf("cleanup: removed=%q state=%s", provider.id, a.State())
 	}
 }
