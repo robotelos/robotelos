@@ -12,8 +12,10 @@ import (
 )
 
 func connection(id, url string) fleet.Connection {
-	return fleet.Connection{ServerID: id, ServerName: id, ServerVersionID: "sv-" + id, BindingVersionID: "bv-" + id,
-		TransportType: "streamable_http", AuthType: "none", URL: url, Slot: "stable"}
+	return fleet.Connection{
+		ServerID: id, ServerName: id, ServerVersionID: "sv-" + id, BindingVersionID: "bv-" + id,
+		TransportType: "streamable_http", AuthType: "none", URL: url, Slot: "stable",
+	}
 }
 
 // withRevision sets the connections of the stable slot and the revision the control plane computes for them.

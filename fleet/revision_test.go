@@ -18,10 +18,14 @@ func goldenRevisionInput() fleet.RevisionInput {
 	return fleet.RevisionInput{
 		AccountID: "acc-1", AgentID: "agent-1", Environment: "prod", ReleaseDigest: goldenReleaseDigest,
 		Connections: []fleet.Connection{
-			{ServerID: "srv-b", ServerName: "b", ServerVersionID: "sv-b", BindingVersionID: "bv-b", TransportType: "streamable_http",
-				AuthType: "none", URL: "https://b.example/mcp?x=1&y=<2>", SecretRef: "", Slot: "stable"},
-			{ServerID: "srv-a", ServerName: "a", ServerVersionID: "sv-a", BindingVersionID: "bv-a", TransportType: "sse",
-				AuthType: "bearer", URL: "https://a.example/sse", SecretRef: "secret://mcp/s1", Slot: "stable"},
+			{
+				ServerID: "srv-b", ServerName: "b", ServerVersionID: "sv-b", BindingVersionID: "bv-b", TransportType: "streamable_http",
+				AuthType: "none", URL: "https://b.example/mcp?x=1&y=<2>", SecretRef: "", Slot: "stable",
+			},
+			{
+				ServerID: "srv-a", ServerName: "a", ServerVersionID: "sv-a", BindingVersionID: "bv-a", TransportType: "sse",
+				AuthType: "bearer", URL: "https://a.example/sse", SecretRef: "secret://mcp/s1", Slot: "stable",
+			},
 		},
 	}
 }
@@ -172,8 +176,10 @@ func TestSlotRevisionsUseTheirOwnReleaseAndConnections(t *testing.T) {
 // without one, and the error is returned for the log, never for the whole snapshot.
 func TestSetEffectiveRevisionsSetsBothSlotsOrNone(t *testing.T) {
 	in := goldenRevisionInput()
-	it := fleet.Item{AccountID: in.AccountID, AgentID: in.AgentID, Environment: in.Environment, Digest: in.ReleaseDigest,
-		Connections: in.Connections, Candidate: &fleet.Candidate{Digest: in.ReleaseDigest}}
+	it := fleet.Item{
+		AccountID: in.AccountID, AgentID: in.AgentID, Environment: in.Environment, Digest: in.ReleaseDigest,
+		Connections: in.Connections, Candidate: &fleet.Candidate{Digest: in.ReleaseDigest},
+	}
 	if err := it.SetEffectiveRevisions(); err != nil || it.EffectiveRevision != goldenRevision || it.Candidate.EffectiveRevision == "" {
 		t.Fatalf("revisions = %q, %q, %v", it.EffectiveRevision, it.Candidate.EffectiveRevision, err)
 	}

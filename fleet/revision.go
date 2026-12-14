@@ -59,12 +59,16 @@ func RevisionDocument(in RevisionInput) ([]byte, error) {
 			return nil, fmt.Errorf("%w: %s is empty or not UTF-8", ErrRevisionInput, name)
 		}
 	}
-	doc := revisionDocument{Schema: RevisionSchema, Account: in.AccountID, Agent: in.AgentID, Environment: in.Environment,
-		ReleaseDigest: in.ReleaseDigest, Connections: make([]revisionConnection, 0, len(in.Connections))}
+	doc := revisionDocument{
+		Schema: RevisionSchema, Account: in.AccountID, Agent: in.AgentID, Environment: in.Environment,
+		ReleaseDigest: in.ReleaseDigest, Connections: make([]revisionConnection, 0, len(in.Connections)),
+	}
 	seen := make(map[string]bool, len(in.Connections))
 	for _, c := range in.Connections {
-		rc := revisionConnection{Server: c.ServerID, ServerVersion: c.ServerVersionID, BindingVersion: c.BindingVersionID,
-			Transport: c.TransportType, AuthType: c.AuthType, URL: c.URL, SecretRef: c.SecretRef}
+		rc := revisionConnection{
+			Server: c.ServerID, ServerVersion: c.ServerVersionID, BindingVersion: c.BindingVersionID,
+			Transport: c.TransportType, AuthType: c.AuthType, URL: c.URL, SecretRef: c.SecretRef,
+		}
 		if rc.Server == "" {
 			return nil, fmt.Errorf("%w: a connection has no server id", ErrRevisionInput)
 		}
@@ -101,8 +105,10 @@ func EffectiveRevision(in RevisionInput) (string, error) {
 
 // StableRevision is the effective revision of the item's stable slot: its release and its connections.
 func (i Item) StableRevision() (string, error) {
-	return EffectiveRevision(RevisionInput{AccountID: i.AccountID, AgentID: i.AgentID, Environment: i.Environment,
-		ReleaseDigest: i.Digest, Connections: i.Connections})
+	return EffectiveRevision(RevisionInput{
+		AccountID: i.AccountID, AgentID: i.AgentID, Environment: i.Environment,
+		ReleaseDigest: i.Digest, Connections: i.Connections,
+	})
 }
 
 // CandidateRevision is the effective revision of the item's candidate slot. An item without a candidate has none.
@@ -110,8 +116,10 @@ func (i Item) CandidateRevision() (string, error) {
 	if i.Candidate == nil {
 		return "", fmt.Errorf("%w: the item has no candidate", ErrRevisionInput)
 	}
-	return EffectiveRevision(RevisionInput{AccountID: i.AccountID, AgentID: i.AgentID, Environment: i.Environment,
-		ReleaseDigest: i.Candidate.Digest, Connections: i.Candidate.Connections})
+	return EffectiveRevision(RevisionInput{
+		AccountID: i.AccountID, AgentID: i.AgentID, Environment: i.Environment,
+		ReleaseDigest: i.Candidate.Digest, Connections: i.Candidate.Connections,
+	})
 }
 
 // candidateRevision is the revision the candidate carries, or "" without a candidate.

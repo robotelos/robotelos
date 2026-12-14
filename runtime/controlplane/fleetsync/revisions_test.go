@@ -76,8 +76,10 @@ func TestReportedRevisionsAreStored(t *testing.T) {
 	snap := r.fetchRevisions(t, "grpc", true)
 	it := snap.Items[0]
 	ctx := metadata.AppendToOutgoingContext(r.s.Env.Ctx(), "authorization", "Bearer "+r.fleet.Token)
-	report := &fleetv1.StatusReport{AccountId: it.AccountID, AgentId: it.AgentID, Environment: it.Environment,
-		Generation: it.Generation, Phase: "Ready", Digest: it.Digest, EffectiveRevision: it.EffectiveRevision}
+	report := &fleetv1.StatusReport{
+		AccountId: it.AccountID, AgentId: it.AgentID, Environment: it.Environment,
+		Generation: it.Generation, Phase: "Ready", Digest: it.Digest, EffectiveRevision: it.EffectiveRevision,
+	}
 	if _, err := r.grpc.ReportStatus(ctx, &fleetv1.ReportStatusRequest{Reports: []*fleetv1.StatusReport{report}}); err != nil {
 		t.Fatal(err)
 	}

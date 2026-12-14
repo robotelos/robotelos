@@ -410,8 +410,10 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 		a.mu.Lock()
 		prev := a.applied[key]
 		a.mu.Unlock()
-		out := Applied{Generation: it.Generation, Digest: prev.Digest, Phase: phase, Message: msg,
-			EffectiveRevision: prev.EffectiveRevision, CandidateEffectiveRevision: prev.CandidateEffectiveRevision}
+		out := Applied{
+			Generation: it.Generation, Digest: prev.Digest, Phase: phase, Message: msg,
+			EffectiveRevision: prev.EffectiveRevision, CandidateEffectiveRevision: prev.CandidateEffectiveRevision,
+		}
 		a.opts.Logger.WarnContext(ctx, "release not activated", "key", key, "phase", phase, "message", msg)
 		return out
 	}
