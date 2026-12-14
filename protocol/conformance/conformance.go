@@ -13,7 +13,9 @@
 //   - Accept the principals in Principals and let the suite connect as any of
 //     them through Target.Connect.
 //   - Isolate accounts: Principals[2] and Principals[3] are in other accounts
-//     than Principals[0] and Principals[1].
+//     than Principals[0] and Principals[1]; Principals[4] shares their account.
+//     A principal of another account never reaches a conversation, not even
+//     after an invitation by its ID.
 //
 // # Using it
 //
@@ -52,6 +54,7 @@ var Principals = []server.Principal{
 	{ID: "par_user2", Account: "acct_1", Display: "User Two"},
 	{ID: "par_user3", Account: "acct_2", Display: "User Three"},
 	{ID: "par_user4", Account: "acct_3", Display: "User Four"},
+	{ID: "par_user5", Account: "acct_1", Display: "User Five"},
 }
 
 // Target is the server under test, seen from a client.
@@ -328,11 +331,17 @@ func groupAuthorization(t *testing.T, tg Target) {
 		t.Error("a stranger must not join")
 	}
 	// An invitation is for one person: it does not let the invitee choose a role.
-	must(t, owner.Invite(ctx, Principals[3].ID, "observer"), "invite an observer")
-	observer, err := tg.Connect(t, Principals[3]).Join(ctx, owner.ID())
+	must(t, owner.Invite(ctx, Principals[4].ID, "observer"), "invite an observer")
+	observer, err := tg.Connect(t, Principals[4]).Join(ctx, owner.ID())
 	must(t, err, "the observer joins")
 	if err := observer.Send(ctx, "may I speak"); err == nil {
 		t.Error("an observer must not speak")
+	}
+	// A principal of another account cannot join, even when invited by its ID: the
+	// conversation is not visible outside its home account (cross-account guests are not built).
+	must(t, owner.Invite(ctx, Principals[3].ID, "member"), "invite an ID of another account")
+	if _, err := tg.Connect(t, Principals[3]).Join(ctx, owner.ID()); err == nil {
+		t.Error("a principal of another account must not join")
 	}
 
 	// The last owner cannot leave or be demoted; with a second owner they can.

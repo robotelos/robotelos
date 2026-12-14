@@ -98,7 +98,7 @@ func TestTheServerRecordsTheChannelAndCallerClassOfEveryConversation(t *testing.
 	}
 	conversation := func(id string) protocol.ConversationContent {
 		var c protocol.ConversationContent
-		if err := ms.View(ctx, id, func(r store.Reader) error {
+		if err := ms.View(store.AsSystem(ctx), id, func(r store.Reader) error {
 			ev, ok := r.Latest(protocol.TypeConversation, "")
 			if !ok {
 				t.Fatalf("%s has no conversation event", id)

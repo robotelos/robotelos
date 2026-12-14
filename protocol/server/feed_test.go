@@ -214,7 +214,7 @@ func TestFollowersJoiningUnderLoadGetEveryEventOnceInOrder(t *testing.T) {
 	wg.Wait()
 	// the conversation has the create events, then the writers' messages
 	var head uint64
-	if err := r.cs.View(ctx, conv, func(rd store.Reader) error { head = rd.Head(); return nil }); err != nil {
+	if err := r.cs.View(store.AsSystem(ctx), conv, func(rd store.Reader) error { head = rd.Head(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	for i, j := range js {

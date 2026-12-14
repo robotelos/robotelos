@@ -113,7 +113,7 @@ func newTurnHarness(t *testing.T, ms store.Store, cfg Config, agent Agent) *turn
 // outcome and the text of a message otherwise.
 func (h *turnHarness) agentResults() []string {
 	var out []string
-	_ = h.ms.View(context.Background(), h.conv, func(r store.Reader) error {
+	_ = h.ms.View(store.AsSystem(context.Background()), h.conv, func(r store.Reader) error {
 		for _, st := range r.Range(0, 1000) {
 			switch st.Event.Type {
 			case protocol.TypeOutcome:
