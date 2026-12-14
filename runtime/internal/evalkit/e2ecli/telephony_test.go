@@ -5,6 +5,7 @@ package e2ecli
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/spf13/pflag"
+
+	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 )
 
 func TestTelephonyActionDoesNotPassMissingOrFailedEvidence(t *testing.T) {
@@ -94,5 +97,60 @@ func TestTelephonyActionMakesIMSPortabilityIncompleteWithoutCoreEvidence(t *test
 	if code := action(t.Context(), flags.Args(), &out, &stderr); code != TestCodes.Incomplete ||
 		!strings.Contains(out.String(), "ims-run-metadata") || stderr.Len() != 0 {
 		t.Fatalf("exit %d, out %q, err %q", code, &out, &stderr)
+	}
+}
+
+func TestTelephonyActionGradesCompleteIMSRunsAndRejectsSharedCore(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, core, image string) string {
+		t.Helper()
+		digest := func(digit string) string { return "sha256:" + strings.Repeat(digit, 64) }
+		record := telephony.NewEvidence(telephony.IMS)
+		record.IMSRun = &telephony.IMSRun{
+			Core: core, CoreVersion: "1.0", CoreImage: digest(image),
+			ASImage: digest("a"), VoiceImage: digest("b"), Fixture: digest("c"),
+		}
+		for _, check := range []telephony.Check{
+			telephony.BeforeAToB, telephony.BeforeBToA, telephony.DuringAToB, telephony.DuringBToA,
+			telephony.AssistantToA, telephony.AssistantToB, telephony.AfterAToB, telephony.AfterBToA,
+			telephony.AssistantRemoved, telephony.DeniedBeforeConsent, telephony.NoticeToA, telephony.NoticeToB,
+			telephony.DuplicateSuppressed, telephony.LeaseRevoked, telephony.IMSOriginating, telephony.IMSTerminating,
+			telephony.IMSBypass, telephony.IMSDenied, telephony.IMSHangupCleanup, telephony.IMSFaultIsolated,
+		} {
+			record.Record(check, true)
+		}
+		payload, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(path, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first, second := write("first", "core-a", "d"), write("second", "core-b", "e")
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"one core", []string{"--require-ims", first}, TestCodes.Pass, `"passed":true`},
+		{"independent cores", []string{"--require-ims-portability", first, second}, TestCodes.Pass, `"passed":true`},
+		{"same core twice", []string{"--require-ims-portability", first, first}, TestCodes.Failed, "independent-cores"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := pflag.NewFlagSet("telephony", pflag.ContinueOnError)
+			action := ConfigureTelephony(flags, Config{Name: "robotelos test telephony", Codes: TestCodes})
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			var out, stderr bytes.Buffer
+			if code := action(t.Context(), flags.Args(), &out, &stderr); code != tc.code ||
+				!strings.Contains(out.String(), tc.want) || stderr.Len() != 0 {
+				t.Fatalf("exit %d, out %q, err %q", code, &out, &stderr)
+			}
+		})
 	}
 }
