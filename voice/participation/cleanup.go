@@ -21,7 +21,8 @@ type ResourceInventory interface {
 
 // Remove stops audio, requests deletion and keeps the reservation until the
 // provider observes the resource as absent. The caller must settle outstanding
-// allocation before invoking Remove. The ID is the same one used for allocation.
+// allocation before invoking Remove. It touches only ResourceID, the same ID
+// used for allocation, never the caller-chosen activation ID.
 // Cleanup uses a caller-owned context so a revoked media lease cannot prevent it.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
@@ -37,11 +38,11 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	removeErr := inventory.Remove(ctx, a.request.ID)
+	removeErr := inventory.Remove(ctx, a.resourceID)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		exists, err := inventory.Exists(ctx, a.request.ID)
+		exists, err := inventory.Exists(ctx, a.resourceID)
 		if err != nil {
 			return cleanupUnknown(removeErr, err)
 		}

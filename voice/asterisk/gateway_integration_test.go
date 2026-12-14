@@ -119,14 +119,14 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, assistant); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), assistant, destination); err != nil {
+	if err := lab.client.Create(activation.Lifetime(), activation.ResourceID(), destination); err != nil {
 		t.Fatal(err)
 	}
-	peer, err := lab.client.Peer(activation.Lifetime(), assistant)
+	peer, err := lab.client.Peer(activation.Lifetime(), activation.ResourceID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,11 +220,11 @@ func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := lab.client.Remove(cleanup, id); err != nil {
+		if err := lab.client.Remove(cleanup, activation.ResourceID()); err != nil {
 			t.Errorf("remove rollback fixture: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), id, destination); err != nil {
+	if err := lab.client.Create(activation.Lifetime(), activation.ResourceID(), destination); err != nil {
 		t.Fatal(err)
 	}
 	if media, err := activation.AttachMedia(lab.ctx, lab.bridge, lostAttachReply{lab.client}); media != nil ||
@@ -234,7 +234,7 @@ func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.
 	if activation.State() != participation.Ended {
 		t.Fatalf("attachment rollback left state %s", activation.State())
 	}
-	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, id); err != nil || attached {
+	if attached, err := lab.client.Attached(lab.ctx, lab.bridge, activation.ResourceID()); err != nil || attached {
 		t.Fatalf("attachment rollback left bridge membership: attached=%t err=%v", attached, err)
 	}
 	a.hears(t, []int{550}, []int{350, 850})
