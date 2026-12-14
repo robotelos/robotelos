@@ -132,5 +132,12 @@ func TestNativeSessionCleansUpAfterJoinFails(t *testing.T) {
 	}
 	awaitNativeSignal(t, media.done, "failed transport close")
 	awaitNativeSignal(t, closer, "conversation close after join failure")
+	deadline := time.Now().Add(5 * time.Second)
+	for g.Active() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d native sessions remained registered after the failed join", g.Active())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	g.Stop(id)
 }

@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,8 +33,8 @@ type Client struct {
 func New(endpoint, user, password, app string) (*Client, error) {
 	base, err := url.Parse(endpoint)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
-		(base.Scheme != "https" && base.Scheme != "http") {
-		return nil, errors.New("asterisk: invalid ARI endpoint")
+		(base.Scheme != "https" && (base.Scheme != "http" || !loopbackHost(base.Hostname()))) {
+		return nil, errors.New("asterisk: invalid ARI endpoint; plain http is allowed only on loopback")
 	}
 	if user == "" || password == "" || !validID.MatchString(app) {
 		return nil, errors.New("asterisk: ARI credentials and a valid Stasis app are required")
@@ -45,6 +46,16 @@ func New(endpoint, user, password, app string) (*Client, error) {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
+}
+
+// loopbackHost reports whether host names this machine, so ARI basic
+// authentication sent over plain HTTP never leaves the host.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Unmap().IsLoopback()
 }
 
 // StatusError records an HTTP failure response. A timeout, server failure or
