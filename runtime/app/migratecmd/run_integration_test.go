@@ -11,8 +11,10 @@ import (
 	"encoding/hex"
 	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/db"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
@@ -49,8 +51,11 @@ func TestUpDataFromAnEmptyDirectoryAppliesOnlyTheDataChainToItsLedger(t *testing
 func TestNoArgumentAppliesEngineAndControlFromTheEmbeddedCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	vars := dbVars(t)
-	if out, err := runErr(t, vars, "up", "--dry-run"); err == nil || !strings.Contains(err.Error(), "online migration") {
-		t.Fatalf("up --dry-run = %q, %v; want the online-migration limitation", out, err)
+	// With no subcommand the command is up and takes its flags.
+	for _, args := range [][]string{{"up", "--dry-run"}, {"--dry-run"}} {
+		if out, err := runErr(t, vars, args...); err == nil || !strings.Contains(err.Error(), "online migration") || !strings.Contains(err.Error(), "exit status 1") {
+			t.Fatalf("%v = %q, %v; want the online-migration limitation", args, out, err)
+		}
 	}
 	conn := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
 	var exists bool
@@ -70,9 +75,11 @@ func TestNoArgumentAppliesEngineAndControlFromTheEmbeddedCopy(t *testing.T) {
 	if err != nil || strings.Contains(out, "pending") || !strings.Contains(out, "applied") {
 		t.Fatalf("status = %q, %v", out, err)
 	}
-	out, err = runErr(t, vars, "status", "-o", "json")
-	if err != nil || !strings.Contains(out, `"orphans": []`) {
-		t.Fatalf("status -o json = %q, %v", out, err)
+	for _, args := range [][]string{{"status", "-o", "json"}, {"status", "--output", "json"}} {
+		out, err = runErr(t, vars, args...)
+		if err != nil || !strings.Contains(out, `"orphans": []`) {
+			t.Fatalf("%v = %q, %v", args, out, err)
+		}
 	}
 }
 
@@ -143,6 +150,77 @@ func TestRolesWaitsAndCreatesALoginRoleThatCannotBypassRLS(t *testing.T) {
 	u.User = neturl.UserPassword(login, "pw-with-'quote")
 	if err := pgtest.OpenDB(t, u.String(), 1).Ping(); err != nil {
 		t.Fatalf("login with the password failed: %v", err)
+	}
+}
+
+// The worker login joins robotelos_worker, which the migrations leave without BYPASSRLS (issue #446): the worker
+// reads queued turns of every account through the worker policies, not by bypassing row level security.
+func TestRolesCreatesAWorkerLoginThatReadsTurnsOfSeveralAccountsThroughThePolicies(t *testing.T) {
+	t.Chdir(t.TempDir())
+	vars := dbVars(t)
+	if out, err := runErr(t, vars); err != nil {
+		t.Fatalf("up = %q, %v", out, err)
+	}
+	login := randomLogin(t)
+	const password = "worker-pw"
+	vars["ROBOTELOS_ROLE_PASSWORD_"+strings.ToUpper(login)] = password
+	admin := pgtest.OpenDB(t, pgtest.BaseURL(t), 1)
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP ROLE IF EXISTS ` + login) })
+
+	out, err := runErr(t, vars, "roles", "--wait", "5s", "--role", login+"=robotelos_worker")
+	if err != nil || !strings.Contains(out, "role "+login+" ready") {
+		t.Fatalf("roles with the worker group = %q, %v", out, err)
+	}
+
+	var groupBypass, loginBypass, super, member bool
+	if err := admin.QueryRow(`SELECT g.rolbypassrls, l.rolbypassrls, l.rolsuper, pg_has_role(l.rolname, 'robotelos_worker', 'member')
+		FROM pg_roles g, pg_roles l WHERE g.rolname = 'robotelos_worker' AND l.rolname = $1`, login).Scan(&groupBypass, &loginBypass, &super, &member); err != nil {
+		t.Fatal(err)
+	}
+	if groupBypass || loginBypass || super || !member {
+		t.Fatalf("group bypassrls=%v, login bypassrls=%v super=%v member=%v", groupBypass, loginBypass, super, member)
+	}
+
+	// Queued turns of two accounts, written as the table owner.
+	owner := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
+	for _, s := range []string{
+		`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ('ca1', 'acct_1'), ('cb1', 'acct_2')`,
+		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to)
+		 VALUES ('ta1', 'acct_1', 'ca1', 'reply', 'par_agent', 'mock', 'ea1', 1), ('tb1', 'acct_2', 'cb1', 'reply', 'par_agent', 'mock', 'eb1', 1)`,
+	} {
+		if _, err := owner.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The login connects with its password and reads both accounts' turns, as itself and after SET ROLE.
+	u, err := neturl.Parse(vars["ROBOTELOS_DATABASE_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = neturl.UserPassword(login, password)
+	worker := pgtest.OpenDB(t, u.String(), 1)
+	ctx := context.Background()
+	conn, err := worker.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	for _, stmt := range []string{"", "SET ROLE robotelos_worker"} {
+		if stmt != "" {
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var n int
+		var bypass bool
+		if err := conn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM robotelos_agent_turns WHERE account_id IN ('acct_1', 'acct_2')),
+			(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)`).Scan(&n, &bypass); err != nil {
+			t.Fatalf("%q: %v", stmt, err)
+		}
+		if n != 2 || bypass {
+			t.Fatalf("%q: the worker counts %d turns (bypassrls %v), want 2 turns of two accounts through the policies", stmt, n, bypass)
+		}
 	}
 }
 
@@ -231,5 +309,34 @@ func TestRolesRefuseAGroupThatCanLogInIsSuperOrBypassesRLS(t *testing.T) {
 	var n int
 	if err := admin.QueryRow(`SELECT count(*) FROM pg_roles WHERE rolname = $1`, login).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("the login role was created despite the refusal: %d, %v", n, err)
+	}
+}
+
+func TestUpFailsWithALockTimeoutWhenAStatementWaitsLongerThanTheBound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "20261113120000_alter_blocked.sql"), []byte("ALTER TABLE blocked ADD COLUMN note text;"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vars := dbVars(t)
+	vars["ROBOTELOS_MIGRATIONS_DIR"] = dir
+	holderDB := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
+	if _, err := holderDB.Exec(`CREATE TABLE blocked (id int)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := holderDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`LOCK TABLE blocked IN ACCESS SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = runErr(t, vars, "up", "--lock-timeout", "500ms")
+	if err == nil || !strings.Contains(err.Error(), "lock wait timed out") || !strings.Contains(err.Error(), "55P03") {
+		t.Fatalf("err = %v, want a lock timeout (the command reports it as a JSON line, exit 1)", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("returned after %v", d)
 	}
 }

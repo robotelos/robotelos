@@ -21,7 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -39,10 +41,10 @@ const (
 	KindProgressStep    = "progress.step_done"  // a step is done: data {"step", "index", "total", "outputs"}
 	KindPlanNeedsInput  = "plan.needs_input"    // a value is missing: data {"questions"}
 	KindPlanUnsupported = "plan.unsupported"    // nothing available can do it: data {"reason"}
-	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects"}
+	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects", "uncertain"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
-	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects"}
+	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}, and DataCancelRefused
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
@@ -68,7 +70,23 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
+	// several do (data "bookings": the facts of each, never an id).
+	StopBookingUnknown   = "BOOKING_UNKNOWN"
+	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
+	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
+	StopBookingChanged = "BOOKING_CHANGED"
+	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
+	// person asked for.
+	StopChanged = "CHANGED"
+	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
+	StopUnmet = "UNMET"
 )
+
+// DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
+// evidence that the cancellation was not carried out (design-cancel-with-approval.md, 3.8): the run's own cancel, or an earlier one that
+// holds a rebooking or a second cancel back. The earlier booking is therefore not released. It says nothing about the booking itself.
+const DataCancelRefused = "cancel_refused"
 
 // Why a plan changed by itself: a closed set.
 const (
@@ -168,6 +186,34 @@ var needs = map[string][]string{
 	AssertWhichWork:       {KindWhichWork},
 }
 
+// assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
+// listed in it, because the order of a map is not fixed and the list becomes part of a request.
+var assertOrder = []string{
+	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
+	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel,
+}
+
+// AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
+// whatever the order of the facts. A kind is allowed when at least one fact is of a kind it needs. No
+// facts, or facts of no known kind, allow nothing. Decode still checks every assertion against its fact.
+func AllowedAsserts(facts []Fact) []string {
+	present := make(map[string]bool, len(facts))
+	for _, f := range facts {
+		present[f.Kind] = true
+	}
+	allowed := []string{}
+	for _, kind := range assertOrder {
+		for _, k := range needs[kind] {
+			if present[k] {
+				allowed = append(allowed, kind)
+				break
+			}
+		}
+	}
+	return allowed
+}
+
 // StoppedFallback is the sentence for a run that stopped, for when the model cannot write the
 // message: the person is told, in fixed words, no more than the reason says. It is English because
 // nothing here knows the person's language; it is the last resort, not the way the message is
@@ -177,6 +223,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "", false
 	}
 	reason, _ := f.Data["reason"].(string)
+	if reason == StopChanged {
+		// A stop never leaves the person without a message (owner decision, issue 292): neutral words, no cause and no value, and nothing
+		// about what was done, because what took effect on the old value may no longer hold.
+		return "Something changed, and I could not plan the rest without leaving part of it out, so I stopped here.", true
+	}
 	effects, _ := f.Data["effects"].([]any)
 	done := ""
 	if len(effects) > 0 {
@@ -184,6 +235,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	}
 	switch reason {
 	case StopRefused:
+		if refused, _ := f.Data[DataCancelRefused].(bool); refused {
+			// The provider refused the cancellation: it was not carried out. Nothing is said about the booking beyond that it is not
+			// released, and not that nothing was done (design-cancel-with-approval.md, 3.8).
+			return "The provider refused the cancellation, so it was not carried out and the earlier booking is not released." + done, true
+		}
 		if len(effects) == 0 {
 			return "I could not do it: it was refused, and nothing was done.", true
 		}
@@ -192,10 +248,19 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I am not sure whether it went through, so I will not repeat it." + done, true
 	case StopNotAllowed:
 		return "I am not allowed to do that." + done, true
+	case StopUnmet:
+		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
+		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopBookingUnknown:
+		return "I did not do it: I found no booking that matches what you named." + done, true
+	case StopBookingAmbiguous:
+		return "I did not do it: more than one booking matches what you named." + done, true
+	case StopBookingChanged:
+		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }
@@ -237,16 +302,8 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkCancelled {
 		// Only when nothing was done meanwhile: a report that leaves out an effect that took place is worse than a late one.
-		nothingDone := false
-		switch effects := f.Data["effects"].(type) {
-		case nil:
-			nothingDone = true
-		case []any:
-			nothingDone = len(effects) == 0
-		case []map[string]any:
-			nothingDone = len(effects) == 0
-		}
-		if nothingDone {
+		// Nor when an effect whose outcome is not known is listed as uncertain: it may have happened.
+		if listed(f.Data["effects"]) == 0 && listed(f.Data["uncertain"]) == 0 {
 			return "I have stopped it, as you asked.", true
 		}
 	}
@@ -257,7 +314,30 @@ func Fallback(f Fact) (text string, ok bool) {
 	if what == "" {
 		what = "the next step"
 	}
+	if booking, _ := f.Data["booking"].(bool); booking {
+		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
+		facts, _ := f.Data["details"].(map[string]any)
+		if len(facts) == 0 {
+			return "", false
+		}
+		values := make([]string, 0, len(facts))
+		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			values = append(values, fmt.Sprint(facts[k]))
+		}
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
+	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
+}
+
+// listed is the length of a list in the data of a fact, as the engine writes it or as it travels as JSON; nothing is an empty list.
+func listed(v any) int {
+	switch l := v.(type) {
+	case []any:
+		return len(l)
+	case []map[string]any:
+		return len(l)
+	}
+	return 0
 }
 
 // Bounds on what a model can make the runtime post.
@@ -332,6 +412,9 @@ type Narrator struct {
 func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	if len(in.Facts) == 0 {
 		return Message{}, fmt.Errorf("%w: no facts", ErrRejected)
+	}
+	if len(AllowedAsserts(in.Facts)) == 0 {
+		return Message{}, fmt.Errorf("%w: the facts allow no kind of assertion", ErrRejected)
 	}
 	prompt := n.Prompt
 	if prompt.ID == "" {

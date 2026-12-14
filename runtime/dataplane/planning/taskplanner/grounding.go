@@ -20,14 +20,14 @@ import (
 // or a translation of the request and is left to its label. The check stops a number nobody wrote. It does not stop a model that quotes
 // real words and reads them wrongly: that is the model's reading, and only the person can correct it.
 //
-// The time of day is the exception (timeShown). A time is not a number the model can quote: it is written 8 pm, 20:00, half past seven.
+// The time of day is the exception (TimeShown). A time is not a number the model can quote: it is written 8 pm, 20:00, half past seven.
 // The time check therefore holds a small fixed list of English number words and phrases (one to twelve, noon, midnight, half past,
 // quarter to and past) and reads no other word. A time that the words of the request do not show is asked back with the time on offer.
 
 var digitRun = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
 
 // ClassifySlotsFor is ClassifySlots for a request that is known: a number labelled as the person's own or as inferred that the request
-// does not show is a guess (SlotLowConfidence). A time of day that the words of the request do not show (timeShown) is a guess too,
+// does not show is a guess (SlotLowConfidence). A time of day that the words of the request do not show (TimeShown) is a guess too,
 // whatever its label. Without a request nothing is compared.
 func ClassifySlotsFor(def CapabilityDef, input json.RawMessage, prov map[string]FieldSource, request string) []Slot {
 	slots := ClassifySlots(def, input, prov)
@@ -56,7 +56,7 @@ func ClassifySlotsFor(def CapabilityDef, input json.RawMessage, prov map[string]
 		}
 		// A time of day nobody said is a guess, whatever its label (a default is left to its label).
 		if times[s.Field] && label.Source != SourceDefault {
-			if text, _ := values[s.Field].(string); !timeShown(text, request) {
+			if text, _ := values[s.Field].(string); !TimeShown(text, request) {
 				slots[i].Status = SlotLowConfidence
 				continue
 			}
@@ -260,10 +260,10 @@ func halfOf(marker string) string {
 	return ""
 }
 
-// timeShown says whether the words of the request show the time of day of the value (HH:MM, HH:MM:SS, or a local date-time). Seconds never
+// TimeShown says whether the words of the request show the time of day of the value (HH:MM, HH:MM:SS, or a local date-time). Seconds never
 // need to be said. A value that is not a time of day is not shown. What makes a number a time is a marker beside it: a colon, am or pm,
 // o'clock, "at" before it, or one of the fixed phrases. Any other number (a party of 8, the 5th, 5.12) is no time.
-func timeShown(value, words string) bool {
+func TimeShown(value, words string) bool {
 	clock := value
 	if i := strings.IndexAny(value, "T "); i >= 0 {
 		clock = value[i+1:]

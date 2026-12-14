@@ -13,7 +13,7 @@
 #
 # Order, and every step stops the run at its first failure:
 #   1. validate the arguments and the environment (nothing is called before they are valid)
-#   2. the version must be higher than every other v* tag (buildversion -newer-than-tags; its own tag is left out)
+#   2. the version must be higher than every other v* tag (buildversion --newer-than-tags; its own tag is left out)
 #   3. release v<version> must exist exactly once; a stable version needs prerelease=false, a pre-release version
 #      prerelease=true
 #   4. a DRAFT is published (gh release edit --draft=false, with --latest for a stable version and --latest=false for
@@ -72,7 +72,7 @@ main() {
   [[ "$version" == *-* ]] || stable=1
 
   # shellcheck disable=SC2086 # BUILDVERSION is a command with arguments
-  if ! msg="$($BUILDVERSION -newer-than-tags "$version" 2>&1)"; then
+  if ! msg="$($BUILDVERSION --newer-than-tags "$version" 2>&1)"; then
     fail "$version is not higher than every other v* tag, so it must not be promoted: $msg"
   fi
   echo "release-promote: ok: $version is higher than every other v* tag"

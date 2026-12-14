@@ -689,6 +689,7 @@ func TestCallToolOutcomes(t *testing.T) {
 		"unauthorized":  {err: mcpclient.ErrUnauthorized, want: "FAILED"},
 		"timeout":       {err: mcpclient.ErrTimeout, want: "UNKNOWN"},
 		"unreachable":   {err: mcpclient.ErrUnreachable, want: "UNKNOWN"},
+		"outcome lost":  {err: mcpclient.ErrOutcomeUnknown, want: "UNKNOWN"},
 		"anything else": {err: errors.New("boom"), want: "UNKNOWN"},
 	} {
 		f.client.callRes, f.client.callErr = tc.res, tc.err

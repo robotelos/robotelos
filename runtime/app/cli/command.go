@@ -71,6 +71,10 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	}
 	for _, spec := range platformCommands {
 		cmd := commandPath(root, spec.path)
+		if spec.path == "delete" { // asks between two sessions, outside the time limit of a command
+			bindDelete(cmd, getenv, explicit, d)
+			continue
+		}
 		build := spec.build(cmd)
 		bindCommand(cmd, spec.path, getenv, func(ctx context.Context, args []string, out, _ io.Writer) error {
 			invoke, err := build(args)
@@ -100,10 +104,10 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	}
 	addTestCommands(root, getenv, explicit, d)
 	describeGroups(root)
-	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt")
-	removedCommands(commandPath(root, "model"), "model", "Model")
-	removedCommands(commandPath(root, "skill"), "skill", "Skill")
-	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer")
+	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt", "prompt")
+	removedCommands(commandPath(root, "model"), "model", "Model", "model")
+	removedCommands(commandPath(root, "skill"), "skill", "Skill", "skill")
+	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer", "mcp-server")
 	return root
 }
 

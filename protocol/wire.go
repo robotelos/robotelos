@@ -25,6 +25,9 @@ const (
 	TypeParticipant  = "robotelos.participant"
 	TypeMessage      = "robotelos.message"
 	TypeOutcome      = "robotelos.outcome"
+	// TypeHeard records how much of an agent message a listener heard (ADR 0038). The server writes it
+	// from robotelos.mark_heard; it is related to the message by RelAnnotation.
+	TypeHeard = "robotelos.heard"
 )
 
 // First-party command types (proposal section 8.2).
@@ -32,6 +35,8 @@ const (
 	CmdCreateConversation = "robotelos.create_conversation"
 	CmdSubmitMessage      = "robotelos.submit_message"
 	CmdUpdateParticipant  = "robotelos.update_participant"
+	// CmdMarkHeard records how much of an agent message the sender heard (ADR 0038).
+	CmdMarkHeard = "robotelos.mark_heard"
 )
 
 // Connection operations (proposal section 9).
@@ -173,6 +178,9 @@ type Relation struct {
 const (
 	RelReply = "robotelos.reply"
 	RelCause = "robotelos.cause"
+	// RelAnnotation relates an event that adds a fact to an earlier event without changing it
+	// (INV-21). Only the server writes it: a submit_message relation of this type is refused.
+	RelAnnotation = "robotelos.annotation"
 )
 
 // Unsigned carries per-reader additions that are never part of an event's identity.
@@ -337,6 +345,25 @@ type ParticipantContent struct {
 	Owner        string    `json:"owner,omitempty"`
 	Agent        *AgentRef `json:"agent,omitempty"`
 	Verification string    `json:"verification"`
+}
+
+// HeardMethodEstimate is the only method of a heard marker today: the listener's own playout counter.
+// "aligned" (word timing) is reserved and refused.
+const HeardMethodEstimate = "estimate"
+
+// HeardContent is the content of a robotelos.heard event and of the robotelos.mark_heard command. The
+// message the marker is about is the target of the command and the related event of the stored marker.
+type HeardContent struct {
+	Interrupted bool   `json:"interrupted"`
+	PlayedMs    int    `json:"played_ms"`
+	TotalMs     int    `json:"total_ms"`
+	HeardText   string `json:"heard_text"`
+	Method      string `json:"method"`
+}
+
+// MarkHeardTarget is the target of robotelos.mark_heard: the agent message that was listened to.
+type MarkHeardTarget struct {
+	EventID string `json:"event_id"`
 }
 
 // OutcomeContent is the content of a robotelos.outcome event.

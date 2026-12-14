@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
 
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
@@ -27,10 +29,16 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 		logger.Info("database is not configured; serving liveness only")
 		return httpserver.New("control-plane", cfg.HTTPAddress, logger).Run(ctx)
 	}
-	store, err := postgres.Open(ctx, cfg.DatabaseURL)
+	dsn, err := pgdsn.DSNFromEnv(os.Getenv, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
+	store, err := postgres.Open(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	// The store closes without a deadline: this role does not take bounds.Close, although roleBound counts that bound
+	// for it. The budget is therefore an allowance this role does not enforce for its close (issue #216).
 	defer func() { _ = store.Close() }()
 	service, err := executions.New(store, nil, "local-development", logger)
 	if err != nil {
@@ -66,8 +74,12 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	go func() { grpcServer.GracefulStop(); close(stopped) }()
 	select {
 	case <-stopped:
-	case <-time.After(10 * time.Second):
+	case <-time.After(executionsGRPCBound):
 		grpcServer.Stop()
 	}
 	return nil
 }
+
+// executionsGRPCBound is how long the executions role drains its gRPC server before it stops it hard. The shutdown
+// budget counts it (ShutdownBounds.roleBound).
+const executionsGRPCBound = 10 * time.Second

@@ -1,7 +1,5 @@
 # Directories with a Go `package main` that stay outside cmd/. Every other
 # main lives in cmd/<name>/ (one level under the top-level cmd/).
-# 2026-12-07: cmd/robotelos-load and cmd/voice-gateway keep their logic in main for now;
-# a follow-up moves it into an app package so each main is a thin composition root.
 tooling:
   - path: apps/console
     reason: Separate console application with its own build tags and release.

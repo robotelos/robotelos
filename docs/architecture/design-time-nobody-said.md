@@ -1,6 +1,6 @@
 # Design: no booking at a time nobody said
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. **The record of the booking itself (card `task_748f7f61`) was not available: the id is in no file of this checkout, and the dev database was not read.** The cause below is established as a path the code leaves open, not as the path this run took.
+> Status: DRAFT for agreement; the answer side (section 4, "Answers"; issue 42) IMPLEMENTED 2026-12-11 | 2026-12-03 | The planner side is issue 36 (closed). The rest of this status line is the state of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. **The record of the booking itself (card `task_748f7f61`) was not available: the id is in no file of this checkout, and the dev database was not read.** The cause below is established as a path the code leaves open, not as the path this run took.
 
 ## 1. Why
 
@@ -25,7 +25,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 
 **The rule: a time of day is taken without asking only when the person's words show it in digits.** Anything else is a guess, and a guess is asked back with the value on offer, exactly as a number nobody wrote is today (`grounding.go:14-18`). Code reads no word of any language; it compares digits.
 
-- A time `HH:MM` is shown when the text has a run of digits equal to the hour, in 24-hour or 12-hour form (19 or 7 for 19:00), and, when the minutes are not 00, a run equal to the minutes. "at 7", "um 19 Uhr", "19:30", "7.30 pm" are shown. A run that is part of the day's quote (the 5 of "on the 5th") does not count.
+- A time `HH:MM` is shown when the text has a run of digits equal to the hour, in 24-hour or 12-hour form (19 or 7 for 19:00), and, when the minutes are not 00, a run equal to the minutes. "at 7", "19:30", "7 pm" are shown (this paragraph is the first draft; what is built is `taskplanner.TimeShown`, under which "um 19 Uhr" and "7.30" are not shown; see section 10, question 1). A run that is part of the day's quote (the 5 of "on the 5th") does not count.
 - A time that is not shown ("at noon", "in the evening", "in two hours", or nothing at all) becomes `LOW_CONFIDENCE`: the plan is adopted with the field open, the person is asked to confirm, and the value the model wrote is offered. One extra question for a worded time is the price; a booking at a made-up minute is not possible.
 - A date-and-time field is held to both rules: its day to the quote, its time to the digits.
 - In an answer the same test runs against the words of the answering message. A time that is not shown puts the step in doubt, and the step waits for a yes that names the composed value, as a doubtful day does.
@@ -36,7 +36,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 - `taskplanner/grounding.go`: `timeFields(def)` (format `local-time`, and the time half of `local-date-time`); in `ClassifySlotsFor`, a filled time field with a source other than `default` that fails `timeShown(value, request, dayQuote)` becomes `SlotLowConfidence`. `dayFields` gains `local-date-time` for the quote rule. No change to the answer format and none to the prompt.
 - The existing path does the rest: `planAsks` turns the slot into a `CONFIRM` ask with the value (`slots.go:146-147`, `taskplanner/next.go:228-231`), the engine opens the question, the narrator asks.
 - Revisions use the same check with the request of the revision (`next.go:174`).
-- Answers: `ObligationAnswerRequest` and `PartialAnswerRequest` get `Words`, the text of the message (the engine already takes the person's words for a replan, `goalagent/agent.go:312-314`). `composeDates` returns doubt for a time not shown in `Words` (`dateanswer.go:37-69`); `applyAnswerCommand` already marks the step for confirmation on doubt (`engine/answers.go:432-436`). A kept time stores whether it was shown, so the doubt survives until the question completes. A command recorded without `Words` (older gateway) is judged as today.
+- Answers (IMPLEMENTED, issue 42): `ObligationAnswerRequest` and `PartialAnswerRequest` have `Words`, the text of the message; `goalagent` fills them from the message (`firstText`), and the ANSWER command stores them (`words`, absent when empty). The command id does not change. `composeDates` returns doubt for a time that `taskplanner.TimeShown` does not find in `Words` (`Obligation.timeInDoubt` in `engine/dateanswer.go`); `applyAnswerCommand` marks the step for confirmation on doubt (`if doubt && !step.Approval`), so the step waits for a yes that names the composed value. The rule runs for every format that holds a time: a `local-time` string, or a `local-date-time` string or day-and-time object. A zoned `date-time` string is not judged (the planner's `timeFields` skips it too): `TimeShown` never matches a zoned value, so judging it would ask for a yes on every answer. The time of the guess on offer (a `CONFIRM` ask's `Assumed`) needs no words, since a yes turns into the guess; only its time part is compared, seconds dropped, so "yes, but Saturday" keeps the guessed time on another day. A kept value stores `unshown: true` when its time was not shown (`keptValue.Unshown`, omitted when false); when the question completes, a kept time is judged by that flag, never by the words of the completing message. A command recorded without `Words` (older gateway), and a value kept before the flag existed, are judged as before: no time doubt.
 - Telemetry: `robotelos.planner.time_equals_clock` through the existing instruments.
 - First step of the build, before any code: read the planning Operation of the card's run and note the label and quote of `time`. If the time was not the model's, this design is wrong and is revised.
 
@@ -46,6 +46,8 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 - A wrong day with a real quote: unchanged, see `DESIGN-TYPED-DATE-ANSWERS.md`.
 - Free text and names. Only numbers, days and now times are held to the request.
 - Hiding the minute of the clock from the planner. It is needed for "in two hours", and a prompt change needs its own measurement.
+- A time in a change given beside an answer (`Changes`, "step.field", `changeTexts` in `goalagent/obligations.go`) and a value changed through `ChangeableValues`: only its day is judged (`changedDaysInDoubt`); its time is not held to the words. Not part of issue 42.
+- Whether the "shown" flag of a kept time survives a correction of the kept value: issue 44.
 
 ## 6. Parity (CLI, MCP, UI)
 
@@ -57,7 +59,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 
 ## 7. Tests (red first) and live measure
 
-- `taskplanner` unit, red today: an answer for "Book a table for four tomorrow" with `time: "19:54"` labelled `derived` and the call's clock at 19:54 gives a `CONFIRM` ask for `time` (today: no ask). The same for `reminder.create.at` with the time of the clock. Shown times pass: "at 7 pm" with 19:00, "19:30", "um 19 Uhr"; "on the 5th at 7" does not let 05:00 pass; minutes need their own digits.
+- `taskplanner` unit, red today: an answer for "Book a table for four tomorrow" with `time: "19:54"` labelled `derived` and the call's clock at 19:54 gives a `CONFIRM` ask for `time` (today: no ask). The same for `reminder.create.at` with the time of the clock. Shown times pass: "at 7 pm" with 19:00, "19:30" (the first draft also listed "um 19 Uhr"; `TimeShown` does not show it); "on the 5th at 7" does not let 05:00 pass; minutes need their own digits.
 - Engine scenario, red today: the plan above books nothing until the person confirms; a scripted "yes" books 19:54, a scripted "at 8 pm" books 20:00.
 - Engine scenario for answers: "on Friday" with a model that adds `time: "00:00"`; with `Words` the step asks for a yes, nothing is sent before it.
 - Evalkit: the planner dataset gets cases without a time (4 capabilities, English), wanted status: a question for the time. A grader counts times not shown that were taken. Report how many committed cases with a worded time now get one more question; that number is the cost and goes to the owner before merge.
@@ -72,6 +74,7 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 ## 9. Risks
 
 - More questions: every worded time is confirmed. Measured as above.
+- Measured on the answer side (issue 42): of the existing scenarios, one needed an extra yes. It said its time in German ("morgen um 9 Uhr"), which the English-only marker rule does not read; its input is now English. On `runtime/internal/evalkit/testdata/interpreter.json`, 8 of 26 cases with a wanted time get one more yes: 5 German ("um 9/17/20 Uhr", "um acht Uhr früh", "um Viertel nach zehn") and 3 worded English ("ten past four in the afternoon", "half two in the afternoon", "8 in the evening"). The owner accepted this cost (2026-12-11); a follow-up widens the shared rule for planner and answers together. Not covered here: a time in `Changes`/`ChangeValues` beside the answer, the format `date-time` with a zone, and the flag across a correction of a kept value (issue 44).
 - A request full of other numbers can show the hour by accident ("for 7 people" and a made-up 19:00). The check lowers the rate and does not reach zero; the counter and the live run show what is left.
 - An older gateway sends no `Words`: answers are judged as today until both sides are deployed.
 

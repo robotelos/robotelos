@@ -16,6 +16,9 @@
 // service (an OpenBao Transit key or a KMS key per account), which is a later provider. A provider reports an
 // authentication failure as ErrOpen and any other failure (an outage, an unreadable key) as ErrProvider.
 //
-// Slice 1 has no revoke, no rewrap and no delete. The only writer is the fleet intake (dataplane/intake), which calls Put under the
-// intake role; Put returns ErrOutcomeUnknown when the commit's result was not learned.
+// There is no rewrap and no delete. The version writer is the fleet intake (dataplane/intake), which calls Put under the
+// intake role; Put returns ErrOutcomeUnknown when the commit's result was not learned. Revocation (slices 3a and 3b) is an
+// insert-only row in fleet_secret_revocations, written under the role robotelos_secret_revoker by the package secretrevoke,
+// to which Store.Revoke delegates; the fleet agent writes it when a snapshot delivers the revocation. Open refuses and Has
+// does not count a revoked version; the version row and its ciphertext stay.
 package fleetsecrets

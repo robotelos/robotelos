@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
-{{- if not .Values.controlPlane.address }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- if not (or .Values.controlPlane.address .Values.controlPlane.inCluster) }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- /* With inCluster and no address: the control plane's Service in this cluster, on its fleet port (8443). */}}
+{{- $address := .Values.controlPlane.address | default (printf "robotelos-controlplane.%s.svc:8443" .Values.controlPlane.namespace) }}
 {{- if and .Values.releaseStore.revoker (not .Values.releaseStore.dev) }}{{ fail "releaseStore.revoker needs releaseStore.dev: the revocations are written into the development data database" }}{{ end }}
 {{- if .Values.releaseStore.dev }}
 apiVersion: v1
@@ -26,6 +28,27 @@ data:
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker') \gexec
     ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'revoker_password';
     GRANT robotelos_secret_revoker TO robotelos_fleet_revoker;
+  {{- end }}
+  {{- if .Values.intake.enabled }}
+  # The login of the fleet's credential intake (templates/intake.yaml): it may only do what robotelos_secret_intake may
+  # (INSERT into fleet_secret_versions, SELECT on fleet_secret_revocations, bound by row level security). Its password comes
+  # from psql's environment, not from an argument. Unset or empty (a secretKeyRef to an empty key sets it empty), the guard
+  # raises an error before CREATE ROLE and ALTER ROLE: ON_ERROR_STOP makes psql exit non-zero (\quit would exit 0).
+  intake-login.sql: |
+    \getenv intake_password INTAKE_PASSWORD
+    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
+    \if :{?intake_password}
+    SELECT :'intake_password' = '' AS intake_password_empty \gset
+    \else
+    \set intake_password_empty true
+    \endif
+    \if :intake_password_empty
+    DO $$BEGIN RAISE EXCEPTION 'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'; END$$;
+    \endif
+    SELECT 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake'
+      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_intake') \gexec
+    ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'intake_password';
+    GRANT robotelos_secret_intake TO robotelos_fleet_intake;
   {{- end }}
 ---
 {{- end }}
@@ -75,11 +98,15 @@ spec:
         - name: writer-login
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- $logins := `psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql` }}
           {{- if .Values.releaseStore.revoker }}
-          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql']
-          {{- else }}
-          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql']
+          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql` $logins }}
           {{- end }}
+          {{- if .Values.intake.enabled }}
+          {{- /* The intake's password stays in the environment: intake-login.sql reads it with \getenv. */}}
+          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -f /sql/intake-login.sql` $logins }}
+          {{- end }}
+          command: [sh, -c, {{ $logins | squote }}]
           env:
             - name: OWNER_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
@@ -88,6 +115,10 @@ spec:
             {{- if .Values.releaseStore.revoker }}
             - name: REVOKER_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: revoker-password}}
+            {{- end }}
+            {{- if .Values.intake.enabled }}
+            - name: INTAKE_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-password}}
             {{- end }}
           volumeMounts:
             - {name: release-db-sql, mountPath: /sql, readOnly: true}
@@ -98,7 +129,7 @@ spec:
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.fleetAgent) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            - {name: ROBOTELOS_FLEET_ADDR, value: {{ .Values.controlPlane.address | quote }}}
+            - {name: ROBOTELOS_FLEET_ADDR, value: {{ $address | quote }}}
             - {name: ROBOTELOS_FLEET_CA_FILE, value: /etc/robotelos/ca/ca.crt}
             - {name: ROBOTELOS_FLEET_CREDENTIAL_FILE, value: /etc/robotelos/credential/credential}
             - {name: ROBOTELOS_FLEET_CACHE_DIR, value: /var/lib/robotelos/cache}

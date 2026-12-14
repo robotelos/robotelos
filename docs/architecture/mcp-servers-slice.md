@@ -88,7 +88,7 @@ binding is required and names its environment); `UpdateMcpServer` and `UpdateMcp
 ## MCP and CLI
 
 Eighteen tools (the twelve of the server and its tools, and `list_mcp_bindings`, `get_mcp_binding`, `create_mcp_binding`, `update_mcp_binding`, `delete_mcp_binding`, `set_mcp_binding_credential`)
-and the commands `mcp-server list|show|create|update|archive|unarchive|delete|sync-tools|check-health`, `mcp-server binding list|show|create|update|delete|set-credential|remove-credential|credential-link` (every one takes `--environment` or `--all-environments`, `dev` when neither is given except where a binding is created)
+and the commands `mcp-server list|show|update|archive|unarchive|sync-tools|check-health` (create is `apply -f`; delete is `robotelos delete mcp-server NAME [--yes] [--ignore-not-found]`, issue #220, and `mcp-server delete` answers "unknown command" with a pointer to it), `mcp-server binding list|show|create|update|delete|set-credential|remove-credential|credential-link` (every one takes `--environment` or `--all-environments`, `dev` when neither is given except where a binding is created)
 and `mcp-tool list|show|call`. **No tool and no flag takes a credential value.** `set_mcp_binding_credential` returns the reference and a one-time link for a person to type the value at; the CLI writes it
 to the intake from `--credential-env` or `--credential-file`. The one registry of authoring services (`controlplane/authoring`) demands a tool and a command per RPC.
 

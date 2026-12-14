@@ -94,6 +94,9 @@ func receiptFor(convID string, cmd protocol.Command, appended []store.StoredEven
 // command saves its receipt in the same transaction as its events (INV-05);
 // a rejection saves nothing, so a retry is evaluated again.
 func (s *Server) execute(ctx context.Context, p Principal, cmd protocol.Command) (protocol.Receipt, *protocol.Error) {
+	// The request context is rooted in the server's, so it carries no scope: the command acts
+	// for the principal's account.
+	ctx = store.WithAccount(ctx, p.Account)
 	kind := commandKind(cmd.Type)
 	ctx, span := s.tracer.Start(ctx, "robotelos.command "+kind, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(telemetry.KeyCommandType.String(kind), telemetry.KeyCommandID.String(cmd.CommandID),
@@ -130,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -181,6 +184,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.answerObligation(ctx, tx, p, cmd)
 		case protocol.CmdUpdateParticipant:
 			rcp, err = s.updateParticipant(ctx, tx, p, cmd)
+		case protocol.CmdMarkHeard:
+			rcp, err = s.markHeard(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -376,6 +381,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 		return bad(protocol.CodeInvalidCommand, "too many relations")
 	}
 	for _, rel := range in.Relations {
+		if rel.RelType == protocol.RelAnnotation {
+			return bad(protocol.CodeInvalidCommand, "the relation "+protocol.RelAnnotation+" is written by the server only")
+		}
 		if !r.HasEvent(rel.EventID) || rel.RelType == "" {
 			return bad(protocol.CodeInvalidCommand, "a relation must reference an earlier event of this conversation")
 		}

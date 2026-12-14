@@ -8,6 +8,7 @@ package scenarios
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -70,6 +71,13 @@ func (r *partialRun) request(event string, version int, at time.Time, values map
 }
 
 func (r *partialRun) keep(event string, version int, at time.Time, values map[string]string) ([]string, error) {
+	r.t.Helper()
+	kept, _, err := r.keepAll(event, version, at, values)
+	return kept, err
+}
+
+// keepAll is keep, with everything the question keeps afterwards.
+func (r *partialRun) keepAll(event string, version int, at time.Time, values map[string]string) ([]string, []engine.KeptField, error) {
 	r.t.Helper()
 	return engine.KeepPartial(r.ctx, r.appDB(), r.request(event, version, at, values))
 }
@@ -269,8 +277,8 @@ func TestAPartialAnswerThatCannotBeTakenChangesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := r.request("evt_"+tc.name, 1, answeredAt, date)
 			tc.change(&req)
-			kept, err := engine.KeepPartial(r.ctx, r.appDB(), req)
-			if !errors.Is(err, tc.want) || len(kept) != 0 {
+			kept, all, err := engine.KeepPartial(r.ctx, r.appDB(), req)
+			if !errors.Is(err, tc.want) || len(kept) != 0 || len(all) != 0 {
 				t.Errorf("kept %v, %v; want %v", kept, err, tc.want)
 			}
 			r.wantQuestion(1, "date", "party_size", "time")
@@ -279,7 +287,7 @@ func TestAPartialAnswerThatCannotBeTakenChangesNothing(t *testing.T) {
 			}
 		})
 	}
-	if _, err := engine.KeepPartial(r.ctx, r.appDB(), engine.PartialAnswerRequest{}); err == nil {
+	if _, _, err := engine.KeepPartial(r.ctx, r.appDB(), engine.PartialAnswerRequest{}); err == nil {
 		t.Error("an empty request was taken")
 	}
 	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_waits SET expires_at = now() - interval '1 second' WHERE kind = 'INPUT'`); err != nil {
@@ -354,13 +362,14 @@ func TestARefusedCompletionAsksTheKeptValuesAgain(t *testing.T) {
 		kept            bool     // whether something stays kept
 		again           map[string]string
 		wantKept        []string
+		reAskKept       map[string]string // what the re-ask lists under kept; nil for no kept member
 	}{
 		// The refusal names the time, which was never kept: the kept date stays, nothing is written and the version stays.
 		{"an invalid value", "ANSWER_INVALID", map[string]string{"time": `"late"`, "party_size": `"2"`}, nil, true,
-			2, []string{"party_size", "time"}, true, map[string]string{"time": `"20:00"`}, []string{"time"}},
+			2, []string{"party_size", "time"}, true, map[string]string{"time": `"20:00"`}, []string{"time"}, map[string]string{"date": "2026-11-27"}},
 		// The refusal names no field of the question: everything is asked again.
 		{"a change that cannot be made", "ANSWER_CHANGE_REFUSED", map[string]string{"time": `"20:00"`, "party_size": `"2"`}, map[string]string{"nowhere.time": `"1"`}, false,
-			3, []string{"date", "party_size", "time"}, false, map[string]string{"date": friday}, []string{"date"}},
+			3, []string{"date", "party_size", "time"}, false, map[string]string{"date": friday}, []string{"date"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := planBooking(t)
@@ -383,6 +392,9 @@ func TestARefusedCompletionAsksTheKeptValuesAgain(t *testing.T) {
 			r.waitReAsk()
 			if got := r.reAskFields(); !slices.Equal(got, tc.question) {
 				t.Errorf("asked again for %v, want %v", got, tc.question)
+			}
+			if got := r.reAskKept(); !maps.Equal(got, tc.reAskKept) || (got == nil) != (tc.reAskKept == nil) {
+				t.Errorf("the re-ask lists %v as kept, want %v", got, tc.reAskKept)
 			}
 			// The person can give it again.
 			r.mustKeep("evt_3", tc.version, answeredAt, tc.again, tc.wantKept...)

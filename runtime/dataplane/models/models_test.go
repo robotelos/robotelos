@@ -180,8 +180,8 @@ func TestTheNarratorGetsItsFactsAndAnAnswerLimitedToMessagesWithAsserts(t *testi
 		t.Fatalf("format %v", body["format"])
 	}
 	kinds := schema["properties"].(map[string]any)["asserts"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["kind"].(map[string]any)["enum"].([]any)
-	if len(kinds) != 15 {
-		t.Errorf("the assert kinds must be limited to the fifteen the narrator knows: %v", kinds)
+	if len(kinds) != 1 || kinds[0] != narrator.AssertReply {
+		t.Errorf("a user message alone must limit the assert kinds to a reply: %v", kinds)
 	}
 	msgs := body["messages"].([]any)
 	if user := msgs[len(msgs)-1].(map[string]any); user["content"] != narrator.Render(req) {
@@ -389,7 +389,8 @@ func TestAnOutageOfTheServerStaysRecognisableThroughTheLibrary(t *testing.T) {
 	}
 
 	o.srv.Close()
-	if _, err := m.Narrator().Generate(context.Background(), narrator.Request{}); !models.IsOutage(err) {
+	withFact := narrator.Request{Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage}}}
+	if _, err := m.Narrator().Generate(context.Background(), withFact); !models.IsOutage(err) {
 		t.Errorf("a server that cannot be reached must be an outage: %v", err)
 	}
 }
@@ -415,31 +416,48 @@ func TestTheInterpreterSchemaOffersEveryActKind(t *testing.T) {
 	}
 }
 
-// Every kind of assertion the narrator may make is offered in the schema of its answer, or a model that
-// is limited by the schema can never say it (the interpreter once could not say yes or no for that reason).
-func TestTheNarratorSchemaOffersEveryAssertionKind(t *testing.T) {
+// The schema of the narrator's answer offers exactly the kinds of assertion that the facts of the call
+// allow (narrator.AllowedAsserts), in their fixed order: a model limited by the schema cannot pick a kind
+// the facts do not support.
+func TestTheNarratorSchemaOffersExactlyTheAssertionKindsTheFactsAllow(t *testing.T) {
+	for _, facts := range [][]narrator.Fact{
+		{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": "hello"}}},
+		{{ID: "f1", Kind: narrator.KindUserMessage}, {ID: "f2", Kind: narrator.KindPlanNeedsInput}, {ID: "f3", Kind: narrator.KindWorkAccepted}},
+	} {
+		o := newOllama(t, `{"text":"Hi!","asserts":[{"kind":"REPLY","fact":"f1"}]}`)
+		m := open(t, o)
+		if _, err := m.Narrator().Generate(context.Background(), narrator.Request{Prompt: prompts.Narrator(), Facts: facts}); err != nil {
+			t.Fatal(err)
+		}
+		schema, _ := o.chat(t)["format"].(map[string]any)
+		asserts, _ := schema["properties"].(map[string]any)["asserts"].(map[string]any)
+		item, _ := asserts["items"].(map[string]any)
+		kind, _ := item["properties"].(map[string]any)["kind"].(map[string]any)
+		var offered []string
+		for _, k := range kind["enum"].([]any) {
+			offered = append(offered, k.(string))
+		}
+		if want := narrator.AllowedAsserts(facts); strings.Join(offered, ",") != strings.Join(want, ",") || len(want) == 0 {
+			t.Errorf("offered %v, want %v", offered, want)
+		}
+	}
+}
+
+// Facts that allow no kind of assertion are an error of the request: nothing is sent to the provider,
+// and it is not an outage, so a breaker does not count it.
+func TestTheNarratorSendsNothingForFactsThatAllowNoKind(t *testing.T) {
 	o := newOllama(t, `{"text":"Hi!","asserts":[{"kind":"REPLY","fact":"f1"}]}`)
 	m := open(t, o)
-	req := narrator.Request{Prompt: prompts.Narrator(), Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": "hello"}}}}
-	if _, err := m.Narrator().Generate(context.Background(), req); err != nil {
-		t.Fatal(err)
-	}
-	schema, _ := o.chat(t)["format"].(map[string]any)
-	asserts, _ := schema["properties"].(map[string]any)["asserts"].(map[string]any)
-	item, _ := asserts["items"].(map[string]any)
-	kind, _ := item["properties"].(map[string]any)["kind"].(map[string]any)
-	offered := map[string]bool{}
-	for _, k := range kind["enum"].([]any) {
-		offered[k.(string)] = true
-	}
-	for _, want := range []string{
-		narrator.AssertReply, narrator.AssertWorkAccepted, narrator.AssertGoalAchieved, narrator.AssertProgress,
-		narrator.AssertNeedsInput, narrator.AssertCannotDo, narrator.AssertCancelled, narrator.AssertNothingToCancel,
-		narrator.AssertWorkStopped, narrator.AssertAsksApproval, narrator.AssertWorkRevised,
-	} {
-		if !offered[want] {
-			t.Errorf("the narrator must be able to say %s: %v", want, offered)
+	for _, facts := range [][]narrator.Fact{nil, {{ID: "f1", Kind: "something.else"}}} {
+		_, err := m.Narrator().Generate(context.Background(), narrator.Request{Prompt: prompts.Narrator(), Facts: facts})
+		if err == nil || models.IsOutage(err) {
+			t.Errorf("facts %v: want an error that is not an outage, got %v", facts, err)
 		}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.chats) != 0 {
+		t.Errorf("no request may reach the provider, got %d", len(o.chats))
 	}
 }
 

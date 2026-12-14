@@ -7,11 +7,13 @@ package voicecatalog_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 const syncLockKey = `hashtextextended('robotelos.voice-catalog.' || $1, 0)`
@@ -71,5 +73,32 @@ func TestACancelledWaitForTheSyncLockLeavesNoLockOnAPooledConnection(t *testing.
 	}
 	if n := advisoryElsewhere(t, s, holderPID); n != 0 {
 		t.Fatalf("%d advisory locks remain after a successful sync", n)
+	}
+}
+func TestASyncWaitingForTheSyncLockPastThePoolBoundFailsWithALockTimeout(t *testing.T) {
+	s := stack.New(t)
+	const bound = 300 * time.Millisecond
+	svc, err := voicecatalog.New(s.Env.App, s.Env.Bounded(s.Env.Schema.Control, bound), func(id string) bool { return id == adminID }, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := s.Env.Admin.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Release()
+	if _, err := holder.Exec(context.Background(), `SELECT pg_advisory_lock(`+syncLockKey+`)`, "elevenlabs"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = holder.Exec(context.Background(), `SELECT pg_advisory_unlock(`+syncLockKey+`)`, "elevenlabs")
+	}()
+	start := time.Now()
+	_, err = svc.SyncProvider(s.Env.Ctx(), voicecatalog.Admin{UserID: adminID}, partialProvider{})
+	if !errors.Is(err, pglock.ErrLockTimeout) {
+		t.Fatalf("err = %v, want a classified lock timeout (platformapi maps it to Unavailable)", err)
+	}
+	if d := time.Since(start); d < bound || d > bound+3*time.Second {
+		t.Fatalf("returned after %v, want about %v", d, bound)
 	}
 }

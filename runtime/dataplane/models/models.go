@@ -182,7 +182,13 @@ func (n narratorModel) Generate(ctx context.Context, req narrator.Request) (json
 	if err := configured(n.m.cfg.Narrator, "narrator"); err != nil {
 		return nil, err
 	}
-	return n.m.generate(ctx, "narrator", n.m.cfg.Narrator, req.Prompt.Text, narrator.Render(req), messageSchema())
+	// The schema offers only the kinds the facts allow. None allowed is a fault of the request, not of
+	// the provider: nothing is sent and it is not an outage.
+	kinds := narrator.AllowedAsserts(req.Facts)
+	if len(kinds) == 0 {
+		return nil, errors.New("models: the narrator's facts allow no kind of assertion")
+	}
+	return n.m.generate(ctx, "narrator", n.m.cfg.Narrator, req.Prompt.Text, narrator.Render(req), messageSchema(kinds))
 }
 
 // generate asks one model once and returns its answer as raw JSON. Thinking is off: these

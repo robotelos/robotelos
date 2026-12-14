@@ -24,9 +24,12 @@ func TestRunLogsTheBuildBeforeItLooksForAKubeconfig(t *testing.T) {
 	t.Setenv("USERPROFILE", empty)
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
-	var buf bytes.Buffer
-	if err := run([]string{"--namespace", "x"}, &buf); err == nil {
-		t.Fatal("run() succeeded without a Kubernetes configuration")
+	var out, buf bytes.Buffer
+	if code := execute([]string{"--namespace", "x"}, &out, &buf); code != 1 {
+		t.Fatalf("execute() = %d without a Kubernetes configuration, want 1; stderr %q", code, buf.String())
+	}
+	if !strings.Contains(buf.String(), "robotelos-operator: load Kubernetes config:") {
+		t.Fatalf("stderr %q does not name the failure", buf.String())
 	}
 	first, _, _ := strings.Cut(buf.String(), "\n")
 	var rec map[string]any

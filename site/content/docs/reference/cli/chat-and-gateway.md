@@ -10,12 +10,20 @@ A terminal client that opens a conversation with an agent and prints what happen
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-transport` | `sse` | `sse`, `ws` or `grpc` |
-| `-url` | per transport | Server address. Defaults: `http://127.0.0.1:8787` for SSE, `ws://127.0.0.1:8787/v1/ws` for WebSocket, `127.0.0.1:8788` for gRPC |
-| `-token` | `ROBOTELOS_TOKEN`, then `~/.robotelos/dev/token` | Bearer token |
-| `-agent` | `mock` | Agent to talk to |
+| `--transport` | `sse` | `sse`, `ws` or `grpc` |
+| `--url` | per transport | Server address. Defaults: `http://127.0.0.1:8787` for SSE, `ws://127.0.0.1:8787/v1/ws` for WebSocket, `127.0.0.1:8788` for gRPC |
+| `--agent` | `mock` | Agent to talk to |
 
-Type a message and the agent answers. A message that starts with `run ` makes the mock agent ask for approval before it runs the command.
+The bearer token is not a flag, because a token on the command line shows up in the process list. The client reads it from `ROBOTELOS_TOKEN`, then from `~/.robotelos/dev/token`, which `robotelos dev up` writes:
+
+```bash
+export ROBOTELOS_TOKEN=...
+robotelos-chat --transport ws
+```
+
+Type a message and the agent answers. A message that starts with `run ` makes the mock agent ask for approval before it runs the command. Ctrl-D ends the chat.
+
+It exits with code 0 when its input ends, with code 2 for a usage mistake (an unknown flag or transport, or no token), and with code 1 if the conversation fails.
 
 ## gateway
 

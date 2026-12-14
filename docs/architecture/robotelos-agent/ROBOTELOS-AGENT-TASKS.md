@@ -353,7 +353,7 @@ check in the runner.
 - **Dependencies:** MA-DECL-01; MA-PARITY-01 (`apiVersion` check); MA-DECL-34 (writer, time and surface in the report; not built, so the apply line names version and `updated_at` only). MA-DECL-22 and MA-DECL-33 are not prerequisites: apply never sends a new name, and the rename of `AgentRelease` does not touch prompts. DO2 "rest" and DO20: see the status below. (DO6, DO7, DO9, DO11 decided.) Exact-name lookup was missing from the plan; it is done client-side over `ListPrompts`, which matches by substring.
 - **Status (2026-12-06):** built for the `Prompt` kind only, through `apply -f` (issue #184). `prompt create` and `prompt update` are removed from the CLI (`prompt create` and `prompt update` now answer "unknown command" with a pointer to `apply -f`; `Prompts/CreatePrompt` and `Prompts/UpdatePrompt` map to `apply Prompt` in the parity test). Owner decisions of 2026-12-06: the file wins on apply; `metadata.generation` is an optional precondition equal to the prompt's version (refused, nothing written, when it differs); the CLI comes first, the MCP and UI form comes in MA-DECL-32. DO2 "rest" is decided for `Prompt` as above and stays open for the other kinds; DO20 is deferred to MA-DECL-32. Known gap: until MA-DECL-22 the CLI cannot rename a prompt. Not built: Skill, Model, McpServer, McpServerBinding. Tests run (2026-12-06): `go test ./runtime/app/cli`, with the integration tests of the prompt apply (create, personal scope, the same file twice keeps version and `updated_at`, a description-only change keeps the version and moves `updated_at`) against a real PostgreSQL; `make check` is run by CI.
 - **First failing test:** `TestApplyCreatesAPromptFromAFile`; then `TestApplyingTheSamePromptAgainChangesNothing`.
-- **Acceptance:** create, update and no-op are proven; a second apply creates no version; the write precondition follows DO2 (the file wins and the output reports what it overwrote); a name without scope resolves only if unique across visible scopes; the removed commands are gone and the parity test is green.
+- **Acceptance:** create, update and no-op are proven; a second apply creates no version; the write precondition follows DO2 (the file wins and the output reports what it overwrote); a name without scope resolves (prompt names are unique per account since issue #227); the removed commands are gone and the parity test is green.
 
 ### MA-DECL-03 — Version reads for references
 
@@ -371,7 +371,7 @@ check in the runner.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
 
-- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references and `get` for Agent.
+- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references. `get agent -o yaml` is built in issue #226 (MA-DECL-12) with ids, not names; names with `name@version` in the printed Agent file wait for this story.
 
 - **Objective:** `get prompt NAME -o yaml` re-applies as a no-op; an `Agent` references a prompt or personality by name with optional version, resolved by the server at apply time and shown in the output and in `status`.
 - **Dependencies:** MA-DECL-02, MA-DECL-03, MA-DECL-14; DO1.
@@ -421,10 +421,10 @@ check in the runner.
 ### MA-DECL-19 — `Agent` references to skills
 
 - **Objective:** `Agent.spec.skills` names a skill by name and, optionally, a version by number.
-- **Status (2026-12-06):** the name without a version is built in issue #225, with the same rule for `spec.model`, `spec.prompt`, `spec.personality` and `spec.subAgents`: a string that matches the id pattern is an id and is passed unchanged; any other string is a name resolved to the current version at each apply, before any write for that document. An ambiguous prompt, personality or skill name (the name exists in two scopes) is refused and the author uses the version id for that reference; apply does not ask for a scope and the file has no scope key per reference. A personality is looked up among prompts of type `personality` (a CLI check only; the server does not check the type). Not built: a version by number (MA-DECL-04), the reference as written (MA-DECL-14).
+- **Status (2026-12-06):** the name without a version is built in issue #225, with the same rule for `spec.model`, `spec.prompt`, `spec.personality` and `spec.subAgents`: a string that matches the id pattern is an id and is passed unchanged; any other string is a name resolved to the current version at each apply, before any write for that document. An ambiguous prompt, personality or skill name (the name exists in two scopes) is refused and the author uses the version id for that reference; since issue #227 prompt and skill names are unique per account, team and personal alike, so this case no longer occurs; apply does not ask for a scope and the file has no scope key per reference. A personality is looked up among prompts of type `personality` (a CLI check only; the server does not check the type). Not built: a version by number (MA-DECL-04), the reference as written (MA-DECL-14).
 - **Dependencies:** MA-DECL-04, MA-DECL-07, MA-DECL-14.
 - **First failing test:** `TestApplyAgentResolvesASkillByName`.
-- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply refuses and the author gives the version id for that reference (decision of 2026-12-06; once prompt and skill names are unique per account, issue #227, the case cannot occur); unknown names and numbers are refused before anything is written.
+- **Acceptance:** without a version the newest skill version is resolved on every apply; with a number it stays frozen; a name without scope resolves only if unique across visible scopes, else apply refuses and the author gives the version id for that reference (decision of 2026-12-06; prompt and skill names are unique per account since issue #227, migration `20261211090508`, so the case cannot occur; the migration stops and lists duplicates and renames nothing); unknown names and numbers are refused before anything is written.
 
 ### MA-DECL-08 — Apply a folder in dependency order
 
@@ -442,6 +442,7 @@ check in the runner.
 
 ### MA-DECL-10 — `delete KIND NAME`
 
+- **Status (2026-12-10): built for the CLI** (issue #220; unit tests and the PostgreSQL integration tests in `runtime/app/cli/deletekinds*_test.go`, not a live cluster): `robotelos delete prompt NAME`; the answer is also read from piped standard input (issue #360; an empty answer deletes nothing and fails); the MCP tools and the UI form wait for MA-DECL-32.
 - **Objective:** Delete a resource by kind and name; this story builds the command for `Prompt`. The other kinds are MA-DECL-15 and 16.
 - **Dependencies:** MA-DECL-02. (DO9, DO13 decided.)
 - **First failing test:** `TestDeletePromptByNameSendsThePreconditionOfDO13`.
@@ -449,6 +450,7 @@ check in the runner.
 
 ### MA-DECL-15 — `delete` for `Model`, `McpServer`, `McpServerBinding`, `Skill`, `Agent`
 
+- **Status (2026-12-10): built in part for the CLI** (issue #220; same tests, not a live cluster): `delete model|skill|mcp-server NAME`; `McpServerBinding` and `Agent` are not built; the MCP tools and the UI form wait for MA-DECL-32.
 - **Objective:** `delete KIND NAME` for these kinds.
 - **Dependencies:** MA-DECL-10, MA-DECL-05 to 07, MA-DECL-12.
 - **First failing test:** per kind, delete by name against the precondition of DO13.
@@ -469,6 +471,8 @@ check in the runner.
 - **Acceptance:** one template per built kind; an existing file is not overwritten; no secret field.
 
 ### MA-DECL-12 — `Agent` round-trip
+
+- **Status (2026-12-09, issue #226):** built in part, in the CLI only. `get agent NAME -o yaml` and `get agents -o yaml` (one document per agent, separated by `---`) write the current draft as an Agent file that `apply -f` (also `-f -`) reads back as `unchanged` with the draft revision unchanged; `-o name` prints `agent/NAME`. By owner decision (2026-12-06) the file holds ids, not names: model, prompt, personality and skills as the stored version ids, sub-agents as release ids, `servers[].server` as the server id and `servers[].version` as the server version id, so a re-apply never moves the agent to a newer version; a pin to a server archived later stays valid and re-applies as `unchanged`. Unset temperature, maxSteps, maxOutputTokens, strategy, interruptOn, runtimeBehavior and voiceSettings are left out (a set 0 is written). A server pin a skill added is printed as an explicit `servers[]` entry, so after a re-apply it stays even if the skill is later removed. `get` refuses an agent with stored guardrails and names the field. A top-level `status` (draft revision, current release id, changed since release) is ignored by apply; misspelled keys stay refused. Not built: names in the printed file, `diff`, `init`, the MCP and UI forms. A stored empty `voice_settings` object (`{}`, which the API never writes) cannot round trip: the API reads it back as unset.
 
 - **Objective:** `get agent NAME -o yaml` re-applies unchanged, with names and strategy (a manifest key). Guardrails stay out of the file.
 - **Dependencies:** MA-PARITY-01, MA-DECL-05 to 07, MA-DECL-09, MA-DECL-11, MA-DECL-17 to 19. (DO10 to DO12 decided.)

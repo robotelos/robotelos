@@ -47,10 +47,14 @@ func TestAStoppedRunNeedsItsOwnFactToBeSaid(t *testing.T) {
 // sentence for the reason that says no more than the reason does.
 func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t *testing.T) {
 	for reason, want := range map[string][]string{
-		StopRefused:    {"refused", "nothing"},
-		StopUncertain:  {"not sure", "not repeat"},
-		StopNotAllowed: {"not allowed"},
-		StopInternal:   {"went wrong"},
+		StopRefused:          {"refused", "nothing"},
+		StopUncertain:        {"not sure", "not repeat"},
+		StopNotAllowed:       {"not allowed"},
+		StopInternal:         {"went wrong"},
+		StopBookingUnknown:   {"no booking", "did not"},
+		StopBookingAmbiguous: {"more than one booking", "did not"},
+		StopBookingChanged:   {"can no longer be cancelled", "not cancelled"},
+		StopUnmet:            {"did what was planned", "did not reach"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
 		if !ok || text == "" {
@@ -75,10 +79,74 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 	if !strings.Contains(text, "already") || strings.Contains(strings.ToLower(text), "nothing is") {
 		t.Errorf("an effect that took place is said and \"nothing\" is not: %q", text)
 	}
+	// Criteria that were not met are neither a refusal nor a fault of ours (robotelos/robotelos#293), with or without effects.
+	for _, effects := range [][]any{nil, {map[string]any{"what": "Reserves a table"}}} {
+		text, _ := StoppedFallback(stopped(StopUnmet, effects...)[1])
+		for _, bad := range []string{"refused", "failed", "went wrong"} {
+			if strings.Contains(strings.ToLower(text), bad) {
+				t.Errorf("UNMET: %q must not say %q", text, bad)
+			}
+		}
+	}
 	if _, ok := StoppedFallback(Fact{Kind: KindWorkNone}); ok {
 		t.Error("only a stopped fact has a sentence")
 	}
 	if text, _ := StoppedFallback(Fact{Kind: KindWorkStopped, Data: map[string]any{"reason": "SOMETHING_NEW"}}); text == "" {
 		t.Error("a reason this code does not know still gets a sentence")
+	}
+}
+
+// A cancellation that the provider refused, with its evidence that nothing was done (design-cancel-with-approval.md, 3.8): the run's own
+// cancel, or an earlier one that holds a rebooking back. The sentence says only that the provider refused the cancellation, that it was not
+// carried out and that the earlier booking is therefore not released. It never says that nothing was done or that the booking still exists
+// (the provider was not asked about the booking), never names an id and never offers to try again.
+func TestARefusedCancellationIsToldAsNotCarriedOutAndTheBookingAsNotReleased(t *testing.T) {
+	refused := stopped(StopRefused)[1]
+	refused.Data[DataCancelRefused] = true
+	text, ok := StoppedFallback(refused)
+	if !ok {
+		t.Fatal("a refused cancellation must have a sentence")
+	}
+	lower := strings.ToLower(text)
+	for _, w := range []string{"cancellation", "refused", "not carried out", "not released"} {
+		if !strings.Contains(lower, w) {
+			t.Errorf("%q should say %q", text, w)
+		}
+	}
+	for _, bad := range []string{"nothing was done", "nothing", "still exists", "still there", "try again", "again"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("%q must not say %q", text, bad)
+		}
+	}
+	if len(Guard(text, refused)) != 0 {
+		t.Errorf("the sentence shows an identifier: %q", text)
+	}
+	// What was already done is still said, and not undone in words.
+	withEffect := stopped(StopRefused, map[string]any{"what": "Reserves a table"})[1]
+	withEffect.Data[DataCancelRefused] = true
+	if text, _ := StoppedFallback(withEffect); !strings.Contains(text, "already") || !strings.Contains(strings.ToLower(text), "not carried out") {
+		t.Errorf("a refused cancellation after an effect: %q", text)
+	}
+	// Without the evidence a held rebooking is an outcome that is not known: the sentence does not change.
+	text, _ = StoppedFallback(stopped(StopUncertain)[1])
+	if !strings.Contains(text, "not sure whether") || strings.Contains(strings.ToLower(text), "nothing") {
+		t.Errorf("an unclear cancellation: %q", text)
+	}
+	// The mark is read only with REFUSED: another reason keeps its own words.
+	uncertain := stopped(StopUncertain)[1]
+	uncertain.Data[DataCancelRefused] = true
+	if text, _ := StoppedFallback(uncertain); strings.Contains(strings.ToLower(text), "refused") {
+		t.Errorf("UNCERTAIN with the mark says %q", text)
+	}
+}
+
+// The model is offered the same words: a refused cancellation is a work.stopped fact, asserted WORK_STOPPED.
+func TestARefusedCancellationIsSaidOnItsStoppedFact(t *testing.T) {
+	facts := stopped(StopRefused)
+	facts[1].Data[DataCancelRefused] = true
+	say := `{"text":"The restaurant refused the cancellation, so it was not carried out and your earlier booking is not released.","asserts":[{"kind":"WORK_STOPPED","fact":"f2"}]}`
+	n := &Narrator{Model: &model{answers: []any{say}}}
+	if _, err := n.Compose(context.Background(), Input{Facts: facts}); err != nil {
+		t.Errorf("a refused cancellation on its fact: %v", err)
 	}
 }

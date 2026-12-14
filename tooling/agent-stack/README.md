@@ -30,9 +30,9 @@ a session, start a new session.
 | `explorer` | Haiku 5.5, medium | Reads and searches code, read-only, reports with file:line |
 | `researcher` | Sonnet 5.5, medium | Web research, with sources |
 | `scout` | Haiku 5.5, medium | Small checks: run a command, compare a claim to a file |
-| `worker` | Sonnet 5.5, medium | Implements a bounded, already checked change and runs the tests |
+| `worker` | Opus 5.5, medium | Implements a bounded, already checked change and runs the tests |
 | `react-reviewer` | Sonnet 5.5, medium | Reviews changed code under `apps/console/frontend`: react-doctor score plus the React rules |
-| `advisor` (also the planner: it does the plan check) | Opus 5.5, high; the plan check runs on Fable (model override on the call), a risky `worker` task on Opus | Checks the plan before the work and the result before "done", against `AGENTS.md` and `docs/PRD.md`; never writes code |
+| `advisor` (also the planner: it does the plan check) | Opus 5.5, high; the plan check runs on Fable (model override on the call) | Checks the plan before the work and the result before "done", against `AGENTS.md` and `docs/PRD.md`; never writes code |
 
 Go changes have no dedicated reviewer here. The `advisor` acceptance check reads the
 nearest `AGENTS.md` and the product invariants, and the gate is `make check`.

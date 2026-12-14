@@ -2,7 +2,7 @@
 # Git worktree; see docs/development/concurrent-worktrees.md.
 services:
   postgres:
-    image: postgres:17.6-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_DB: robotelos
       POSTGRES_USER: robotelos
@@ -10,7 +10,8 @@ services:
     ports:
       - "127.0.0.1:${ROBOTELOS_POSTGRES_PORT:-54329}:5432"
     volumes:
-      - robotelos-postgres:/var/lib/postgresql/data
+      # PostgreSQL 18 and later keep the cluster in /var/lib/postgresql/<major>/docker.
+      - robotelos-pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U robotelos -d robotelos"]
       interval: 2s
@@ -56,5 +57,5 @@ services:
       - ./grafana/provisioning/alert-rules.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/robotelos.yaml:ro
 
 volumes:
-  robotelos-postgres:
+  robotelos-pgdata:
   robotelos-keycloak:

@@ -43,3 +43,19 @@ func TestARunWithoutItsModelOrItsServerIsRefusedAndNoSecretIsPrinted(t *testing.
 		t.Errorf("name the missing endpoint, never the key: %v", err)
 	}
 }
+
+// The flags win over the environment; an empty --url is no address and falls back to it.
+func TestTheFlagsWinOverTheEnvironmentAndAnEmptyURLFallsBackToIt(t *testing.T) {
+	env := envOf(map[string]string{
+		models.EnvOllamaURL: "http://from-env:11434", models.EnvInterpreter: "env-model", models.EnvNarrator: "env-model", models.EnvPlanner: "env-model",
+	})
+	cfg, err := modelConfig(env, "http://from-flag:11434", "flag-model")
+	if err != nil || cfg.OllamaURL != "http://from-flag:11434" ||
+		cfg.Interpreter.Name != "flag-model" || cfg.Narrator.Name != "flag-model" || cfg.Planner.Name != "flag-model" {
+		t.Errorf("the flags must win: %+v %v", cfg, err)
+	}
+	cfg, err = modelConfig(env, "", "flag-model")
+	if err != nil || cfg.OllamaURL != "http://from-env:11434" {
+		t.Errorf("an empty --url must fall back to %s: %+v %v", models.EnvOllamaURL, cfg, err)
+	}
+}

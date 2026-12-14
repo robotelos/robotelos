@@ -65,6 +65,20 @@ export function primaryBinding(bindings: readonly ApiMcpBinding[]): ApiMcpBindin
   return bindings.find((binding) => binding.environment === 'all') ?? bindings[0];
 }
 
+/**
+ * The credential of each binding as a fleet secret: its id is the binding id (secret://mcp-bindings/{bindingId}), so
+ * the page reads one secret per binding. A binding without a reference of that kind is left out.
+ */
+export function bindingSecrets(bindings: readonly ApiMcpBinding[]): { id: string; label: string }[] {
+  return bindings.flatMap((binding) =>
+    binding.secretRef === SECRET_REF_PREFIX + binding.id
+      ? [{ id: binding.id, label: binding.environment === 'all' ? 'Binding: all environments' : `Binding: ${binding.environment}` }]
+      : [],
+  );
+}
+
+const SECRET_REF_PREFIX = 'secret://mcp-bindings/';
+
 /** The environment a sync or a health check names for a binding: the default binding is reached through the default environment. */
 export const environmentOf = (binding?: Pick<ApiMcpBinding, 'environment'>) =>
   !binding || binding.environment === 'all' ? '' : binding.environment;

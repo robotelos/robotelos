@@ -201,10 +201,12 @@ func TestGetScopeIsRefusedForOtherKinds(t *testing.T) {
 
 func TestGetYAMLAndNameStayRefusedForOtherKinds(t *testing.T) {
 	e := newCLIEnv(t)
-	for _, format := range []string{"yaml", "name"} {
-		_, _, err := e.run("get", "agents", "-o", format, "--account", "a1")
-		if err == nil || !strings.Contains(err.Error(), "unknown output format") {
-			t.Errorf("get agents -o %s: err = %v", format, err)
+	for _, kind := range [][]string{{"environments"}, {"fleets"}, {"draft", "support"}, {"releases", "support"}} {
+		for _, format := range []string{"yaml", "name"} {
+			_, _, err := e.run(append(append([]string{"get"}, kind...), "-o", format, "--account", "a1")...)
+			if err == nil || !strings.Contains(err.Error(), "unknown output format") {
+				t.Errorf("get %v -o %s: err = %v", kind, format, err)
+			}
 		}
 	}
 }

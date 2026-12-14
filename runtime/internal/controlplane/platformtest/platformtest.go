@@ -34,6 +34,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
@@ -406,4 +407,15 @@ func ErrorCode(err error) string {
 		return pgErr.Code
 	}
 	return ""
+}
+
+// Bounded opens a pool on url whose connections carry the lock bound as a startup parameter, the way a
+// production process does with ROBOTELOS_DB_LOCK_TIMEOUT. Use it to shorten the wait of one test.
+func (e *Env) Bounded(url string, bound time.Duration) *pgxpool.Pool {
+	e.T.Helper()
+	dsn, err := pgdsn.WithLockTimeoutDSN(url, bound)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	return openPool(e.T, dsn, 4)
 }

@@ -29,3 +29,14 @@ data:
     {{- range .Values.fleets }}
     psql -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
     {{- end }}
+    {{- if .Values.devFleet.enabled }}
+    {{- /* Development only: the fleet of the robotelos-data chart in this cluster, by the hash it publishes. */}}
+    {{- $hash := .Values.devFleet.credentialHash }}
+    {{- if not $hash }}
+    {{- $cm := lookup "v1" "ConfigMap" .Values.devFleet.dataNamespace "robotelos-fleet-credential-hash" }}
+    {{- $hash = index (default (dict) (and $cm $cm.data)) "credentialHash" | default "" }}
+    {{- if not $hash }}{{ fail (printf "devFleet.enabled: no ConfigMap robotelos-fleet-credential-hash with credentialHash in namespace %s: install the robotelos-data chart first with controlPlane.inCluster=true" .Values.devFleet.dataNamespace) }}{{ end }}
+    {{- end }}
+    {{- if not (regexMatch "^[0-9a-f]{64}$" $hash) }}{{ fail (printf "devFleet: the credential hash %q is not 64 lower-case hex characters (the SHA-256 the robotelos-data chart publishes)" $hash) }}{{ end }}
+    psql -v fleet_name="dev" -v fleet_class="nonprod" -v fleet_hash={{ $hash | quote }} -f /bootstrap/fleet.sql
+    {{- end }}

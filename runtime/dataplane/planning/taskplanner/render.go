@@ -50,6 +50,9 @@ type PlanningInput struct {
 	// Feedback lists the issues of the previous answer. It carries codes and paths only:
 	// never a provider error, never the model's own earlier text.
 	Feedback []Issue `json:"feedback,omitempty"`
+	// Refused lists, for a revision, the steps a provider refused with evidence that nothing was done. It is frozen into the first call
+	// of the revision for the check of code (RepeatsRefusal) and is not rendered: the prompt does not explain it yet (issue #293).
+	Refused []RefusedStep `json:"refused,omitempty"`
 }
 
 // RenderPlanning builds the two messages of a planning call. The system message holds the

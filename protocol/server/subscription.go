@@ -170,12 +170,19 @@ func (sub *subscription) leaveLocked(reason string) {
 
 // run is the sending goroutine.
 func (sub *subscription) run(ctx context.Context) {
+	parent := ctx
 	runCtx, cancelRun := context.WithCancel(ctx)
 	stopOnSubCancel := context.AfterFunc(sub.sendCtx, cancelRun)
 	defer func() {
 		stopOnSubCancel()
 		cancelRun()
 		sub.cancelSend()
+		// A removal cancels sendCtx, and with it runCtx, so any wait or check of the loop can end
+		// on the cancellation before it sees the removal. Tell the client on every exit: the notice
+		// is sent once and carries only the conversation id, and no send of this goroutine is left.
+		if sub.isRemoved() {
+			sub.resnapshot(parent)
+		}
 	}()
 	ctx = runCtx
 	defer sub.releaseFeed()

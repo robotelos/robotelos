@@ -127,8 +127,18 @@ func TestLoadConfigDataDatabase(t *testing.T) {
 	delete(m, "ROBOTELOS_FLEET_RELEASE_DIR")
 	m["ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE"] = "/run/dburl"
 	cfg, err := loadConfig(env(m), reader(files))
-	if err != nil || cfg.dataDatabaseURL != "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require" || cfg.releaseDir != "" {
+	if err != nil || cfg.dataDatabaseURL != "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require&lock_timeout=10000" || cfg.releaseDir != "" {
 		t.Fatalf("a data database in place of a directory = %+v, %v", cfg, err)
+	}
+	m["ROBOTELOS_DB_LOCK_TIMEOUT"] = "2s"
+	if cfg, err := loadConfig(env(m), reader(files)); err != nil || !strings.HasSuffix(cfg.dataDatabaseURL, "lock_timeout=2000") {
+		t.Fatalf("a set bound = %q, %v", cfg.dataDatabaseURL, err)
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		m["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		if _, err := loadConfig(env(m), reader(files)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Errorf("bound %q: %v", bad, err)
+		}
 	}
 	cases := map[string]struct {
 		mutate func(map[string]string)

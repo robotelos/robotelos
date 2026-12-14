@@ -40,8 +40,8 @@ Ein Agent verweist auf ein **Modell** und einen **Prompt**. Hat Ihr Account noch
 
 Tools (MCP-Server) und Skills sind optional. Fügen Sie sie hinzu, wenn der Agent etwas bewirken soll.
 
-{{% alert title="Wohin die Reise geht" color="info" %}}
-Die Richtung ist, dass alles eine Datei ist, die Sie mit `robotelos apply -f` anwenden, damit Sie sie prüfen, in Git ablegen und wiederholen können. Heute deckt `apply` Agents, Versionen, Rollouts, Evaluierungen, Umgebungen, Modelle, Prompts und Skills ab. MCP-Server legen Sie weiterhin in der Console, über Claude per MCP oder mit eigenen Befehlen an. Geplant ist, sie auf `apply -f` umzustellen und die separaten Create- und Update-Befehle ohne Aliase zu entfernen. Namen ersetzen dann die IDs in Verweisen.
+{{% alert title="Alles ist eine Datei" color="info" %}}
+Alles ist eine Datei, die Sie mit `robotelos apply -f` anwenden, damit Sie sie prüfen, in Git ablegen und wiederholen können: Agents, Versionen, Rollouts, Evaluierungen, Umgebungen, Modelle, Prompts, Skills und MCP-Server. Die separaten Create- und Update-Befehle dafür wurden ohne Aliase entfernt (`mcp-server update` und `mcp-server binding …` bleiben). Eine Datei benennt Dinge mit ihrem Namen: Eine Agent-Datei nennt Modell, Prompt, Persönlichkeit, Skills und Sub-Agents beim Namen, und `apply` löst jeden Namen zur aktuellen Version auf und zeigt sie an. Einen Prompt, ein Modell, einen Skill oder einen MCP-Server löschen Sie mit `robotelos delete KIND NAME`.
 {{% /alert %}}
 
 ## Weg 1: die Web-Console {#way-1-the-web-console}
@@ -140,12 +140,12 @@ Dieselbe Datei zweimal anzuwenden ändert nichts, Sie können es also aus der CI
    metadata:
      name: support
    spec:
-     model: <model id>
-     prompt: <prompt version id>
+     model: main
+     prompt: support-prompt
      maxSteps: 20
    ```
 
-   Lesen Sie sie Zeile für Zeile. `apiVersion` und `kind` sagen, um welche Art von Ressource es sich handelt. `metadata.name` ist der Name des Agents. Unter `spec` verweisen `model` und `prompt` auf genau ein Modell und eine Prompt-Version, sodass sich der Agent nie unter Ihnen verändert. `maxSteps` begrenzt, wie viele Schritte ein Turn machen darf. Unbekannte Schlüssel werden abgelehnt, ein Tippfehler ist also ein Fehler und keine stille Nicht-Operation.
+   Lesen Sie sie Zeile für Zeile. `apiVersion` und `kind` sagen, um welche Art von Ressource es sich handelt. `metadata.name` ist der Name des Agents. Unter `spec` sind `model` und `prompt` Namen; `apply` löst jeden zur ID der aktuellen Version auf und speichert diese ID, sodass sich der Agent nie unter Ihnen verändert. Auch eine Versions-ID funktioniert, um eine genaue Version festzulegen. `maxSteps` begrenzt, wie viele Schritte ein Turn machen darf. Unbekannte Schlüssel werden abgelehnt, ein Tippfehler ist also ein Fehler und keine stille Nicht-Operation.
 5. **Anwenden:** `robotelos apply -f support.yaml`. Danach zeigen `robotelos get agents` und `robotelos get draft support`, was gespeichert wurde.
 6. **Veröffentlichen, ausrollen und ausprobieren.** Das Veröffentlichen ist eine weitere Datei vom Typ `AgentRelease`. Das Ausrollen nach `dev` ist eine Datei vom Typ `AgentRollout`. Beides steht in [Agent ausliefern](/docs/operate/ship-an-agent/). Um mit dem Ergebnis zu sprechen, verwenden Sie `robotelos-chat` wie im [Quickstart](/docs/getting-started/quickstart/).
 

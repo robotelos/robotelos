@@ -57,7 +57,7 @@ func walk(t *testing.T, plan taskplanner.Plan, refuse string) ([]string, Status)
 		for _, in := range d.Intents {
 			order = append(order, in.StepKey)
 			if in.StepKey == refuse {
-				outcomes[in.NodeKey] = Failed
+				outcomes[in.NodeKey] = Refused
 			} else {
 				outcomes[in.NodeKey] = Succeeded
 			}

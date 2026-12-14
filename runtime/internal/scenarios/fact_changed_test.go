@@ -41,10 +41,12 @@ func (w *world) factChanged(fact, from, to, event string) error {
 }
 
 // The restaurant takes the table back while the taxi waits for the yes. The table and the taxi, which
-// came after it, are in question: the taxi is never sent, its question is closed, the table is asked
-// for again, the person is told, and it is the same run and the same goal.
+// came after it, are in question: the old taxi is never sent, its question is closed, the table is asked
+// for again, the person is told, and it is the same run and the same goal. The planner first leaves the
+// taxi out; a change nobody asked for may not drop an outcome (issue 292), so it is asked again with the
+// outcome it dropped, keeps the taxi, and the goal is reached with both.
 func TestAFactThatChangesPutsWhatDependsOnItInQuestionAndPlansTheRest(t *testing.T) {
-	w, o := factWorld(t, TableThenTaxi, LaterTable)
+	w, o := factWorld(t, TableThenTaxi, LaterTable, LaterTableAndTaxi)
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.ask(askToGo, "yes or no")
 	w.eventually("the approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
@@ -53,11 +55,24 @@ func TestAFactThatChangesPutsWhatDependsOnItInQuestionAndPlansTheRest(t *testing
 	if err := w.factChanged("table.status", "confirmed", "cancelled", "evt_gone"); err != nil {
 		t.Fatal(err)
 	}
+	w.eventually("the question for the new taxi", func() bool {
+		// The question is asked once it was told: the person is asked a second time, for the new taxi.
+		return w.str(`SELECT plan_revision FROM robotelos_engine_runs`) == "2" && w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.message' AND event::text LIKE '%yes or no%'`) == 2
+	})
+	if err := w.decide("APPROVE", "evt_yes"); err != nil {
+		t.Fatal(err)
+	}
 	w.eventually("the run to complete", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 1
 	})
-	if _, inv := w.taxi.Counts(); inv != 0 {
-		t.Errorf("the taxi, which depended on the table, was never sent: %d", inv)
+	if _, inv := w.taxi.Counts(); inv != 1 {
+		t.Errorf("the old taxi, which depended on the table, was never sent; the new one once: %d", inv)
+	}
+	if n := w.model.Calls(); n != 3 {
+		t.Errorf("the planner was asked for the plan and twice for the revision: %d", n)
+	}
+	if got := w.str(`SELECT string_agg(c ->> 'key', ',' ORDER BY c ->> 'key') FROM robotelos_goals, jsonb_array_elements(criteria::jsonb) c`); got != "table_later,taxi_later" {
+		t.Errorf("the goal reads the new table and the taxi: %s", got)
 	}
 	if r, inv := w.rest.Counts(); r != 2 || inv != 2 {
 		t.Errorf("the table was reserved, and reserved again: %d, %d", r, inv)
@@ -68,8 +83,8 @@ func TestAFactThatChangesPutsWhatDependsOnItInQuestionAndPlansTheRest(t *testing
 	if got := w.str(`SELECT plan_revision FROM robotelos_engine_runs`); got != "2" {
 		t.Errorf("the plan was revised once: %s", got)
 	}
-	if got := w.str(`SELECT status FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`); got != "CANCELLED" {
-		t.Errorf("the question for the taxi is closed: %s", got)
+	if got := w.str(`SELECT status FROM robotelos_engine_waits WHERE kind = 'APPROVAL' ORDER BY created_at LIMIT 1`); got != "CANCELLED" {
+		t.Errorf("the question for the old taxi is closed: %s", got)
 	}
 	if got := w.str(`SELECT status || '/' || outcome FROM robotelos_engine_commands WHERE kind = 'FACT_CHANGED'`); got != "APPLIED/REVISED" {
 		t.Errorf("the command was applied: %s", got)

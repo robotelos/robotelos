@@ -31,6 +31,17 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # These majors break the ui typecheck and need a migration first:
+    # react-table 9 changes the ColumnDef generics, i18next 27 and
+    # react-i18next 18 change the TFunction type. Stay on the current
+    # major until each is migrated.
+    ignore:
+      - dependency-name: "@tanstack/react-table"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "i18next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-i18next"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-dependencies:
         patterns: ["*"]
@@ -38,10 +49,8 @@ updates:
     directories:
       - /db/tests
       - /deploy/app
-      - /deploy/gateway
       - /deploy/harness
       - /deploy/release
-      - /deploy/runtime
       - /operator
       - /ui
       - /voice

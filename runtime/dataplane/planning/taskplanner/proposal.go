@@ -129,6 +129,9 @@ const (
 	CodeAltOutcome      Code = "ALTERNATIVE_OUTCOME"       // the branches do not promise the same result
 	CodeAltDependency   Code = "ALTERNATIVE_DEPENDENCY"    // a dependency on a branch, or of a branch on its own set
 	CodeKeptStep        Code = "KEPT_STEP"                 // a revision names a step that took effect already
+	// CodeDroppedOutcome marks an outcome the goal promised that a revision caused by a changed fact leaves out: the path names the
+	// step or set that promised it ("outcomes.<key>"), the detail its capabilities (DroppedOutcomes).
+	CodeDroppedOutcome  Code = "DROPPED_OUTCOME"
 	CodeProduces        Code = "UNKNOWN_OUTPUT"
 	CodeCriteria        Code = "CRITERIA"
 	CodeUnreachableFact Code = "CRITERION_FACT_NOT_PRODUCED"

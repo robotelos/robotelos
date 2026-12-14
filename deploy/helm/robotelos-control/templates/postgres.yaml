@@ -26,14 +26,13 @@ spec:
             - {name: POSTGRES_USER, value: robotelos}
             - name: POSTGRES_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-password}}
-            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
           ports:
             - {name: postgres, containerPort: 5432}
           readinessProbe:
             exec: {command: [pg_isready, -U, robotelos, -d, robotelos]}
             periodSeconds: 2
           volumeMounts:
-            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: data, mountPath: /var/lib/postgresql}
       volumes:
         - {name: data, emptyDir: {}}
 ---

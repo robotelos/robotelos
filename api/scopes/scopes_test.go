@@ -23,7 +23,7 @@ func allMethods() map[string]bool {
 		controlplanev1.AgentRollouts_ServiceDesc, controlplanev1.Audit_ServiceDesc, controlplanev1.Deployments_ServiceDesc,
 		controlplanev1.FleetEvents_ServiceDesc, controlplanev1.Fleets_ServiceDesc, controlplanev1.McpServers_ServiceDesc,
 		controlplanev1.Models_ServiceDesc, controlplanev1.Permissions_ServiceDesc, controlplanev1.Promotions_ServiceDesc,
-		controlplanev1.Prompts_ServiceDesc, controlplanev1.Skills_ServiceDesc,
+		controlplanev1.Prompts_ServiceDesc, controlplanev1.Secrets_ServiceDesc, controlplanev1.Skills_ServiceDesc,
 	} {
 		for _, m := range d.Methods {
 			out["/"+d.ServiceName+"/"+m.MethodName] = true
@@ -51,12 +51,13 @@ func TestEveryRegisteredMethodExistsAndEveryScopeIsWellFormed(t *testing.T) {
 }
 
 // What is never available to a token whose membership is a claim, whatever it asks: the credentials of other systems, the
-// execution of a tool, deployment and its undoing, promotion and rollout, fleets, and the account's own people. Those stay
+// execution of a tool, deployment and its undoing, promotion and rollout, fleets, the account's own people, and secret versions
+// (their revocation and intake grants: the MCP tools get_secret and revoke_secret go with the caller's identity token). Those stay
 // with the identity provider's token and the database lookup, where a human is asked.
 func TestWhatIsDangerousIsNeverInAScope(t *testing.T) {
 	forbidden := []string{
 		"Credential", "CallMcpTool", "/DeployAgentRelease", "/RollbackDeployment", "/RevokeAgentRollout", "Promotion", "Rollout", "Fleet", "RuntimePool",
-		"RecordEvaluation", "SetEnvironmentEnabled", "SetPromotionPolicy", "/robotelos.controlplane.v1.Accounts/",
+		"RecordEvaluation", "SetEnvironmentEnabled", "SetPromotionPolicy", "/robotelos.controlplane.v1.Accounts/", "Secret",
 	}
 	for _, s := range scopes.All() {
 		for _, m := range s.Methods {

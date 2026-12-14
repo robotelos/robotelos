@@ -40,9 +40,28 @@ func TestRotateEpochNeedsTheControlDatabaseVariable(t *testing.T) {
 	}
 }
 
+func TestRotateEpochPrintsAMissingConfirmationOnceWithTheUsageHint(t *testing.T) {
+	_, _, errOut := rotate(t, map[string]string{"ROBOTELOS_CONTROL_DATABASE_URL": unreachable})
+	if n := strings.Count(errOut, "re-run with --yes"); n != 1 {
+		t.Fatalf("the explanation is printed %d times: %q", n, errOut)
+	}
+	if !strings.HasPrefix(errOut, "robotelos-control-plane: ") || !strings.Contains(errOut, "Run 'robotelos-control-plane rotate-epoch --help' for usage.") {
+		t.Fatalf("stderr = %q, want the binary name and the usage hint of the subcommand", errOut)
+	}
+}
+
+func TestRotateEpochHelpExitsZeroAndConnectsToNothing(t *testing.T) {
+	for _, flag := range []string{"-h", "--help"} {
+		code, out, errOut := rotate(t, map[string]string{"ROBOTELOS_CONTROL_DATABASE_URL": unreachable}, flag)
+		if code != 0 || !strings.Contains(out, "--yes") || !strings.Contains(out, "ROBOTELOS_CONTROL_DATABASE_URL") || errOut != "" {
+			t.Errorf("%s: code = %d, stdout = %q, stderr = %q, want 0 and the help on stdout", flag, code, out, errOut)
+		}
+	}
+}
+
 func TestRotateEpochRejectsUnknownFlagsAndArguments(t *testing.T) {
 	env := map[string]string{"ROBOTELOS_CONTROL_DATABASE_URL": unreachable}
-	for _, args := range [][]string{{"--yes", "--bogus"}, {"--yes", "extra"}, {"-x"}} {
+	for _, args := range [][]string{{"--yes", "--bogus"}, {"--yes", "extra"}, {"-x"}, {"-yes"}, {"--yes=maybe"}} {
 		code, _, errOut := rotate(t, env, args...)
 		if code != 2 || !strings.Contains(errOut, "rotate-epoch") {
 			t.Errorf("args %v: code = %d, stderr = %q, want 2 and the usage", args, code, errOut)

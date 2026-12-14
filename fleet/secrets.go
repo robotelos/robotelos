@@ -83,7 +83,11 @@ func (a *Agent) dueSecrets(now time.Time) []SecretRevocation {
 // pending and is due again after its own backoff. The pass stops at the first write that runs out of the budget: that
 // write and every due write not yet tried stay pending and UNRESOLVED and are due again after their backoff, so a
 // database that does not answer holds the loop for one budget per backoff, not one per entry. A write cut off because
-// ctx ended is not a result and is due again at once on the next run.
+// ctx ended is not a result and is due again at once on the next run. Before a pass that writes, the agent says it is
+// alive on its observation stream (heartbeatBeforeWrite) unless it sent anything within the floor (a tenth of
+// HeartbeatEvery). So a pass can still follow a recent send without a heartbeat and add its budget to a silence: in the
+// idle loop with the default options that silence stays under the floor plus the budget plus HeartbeatEvery (21 s); see
+// Options.RevokePassBudget for the scope of that bound.
 func (a *Agent) writeSecrets(ctx context.Context) {
 	rv := a.opts.SecretRevoker
 	if rv == nil {
@@ -93,6 +97,7 @@ func (a *Agent) writeSecrets(ctx context.Context) {
 	if len(due) == 0 {
 		return
 	}
+	a.heartbeatBeforeWrite()
 	pass, cancel := context.WithTimeout(ctx, a.opts.RevokePassBudget)
 	defer cancel()
 	failed, timedOut := 0, false

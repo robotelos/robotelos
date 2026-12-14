@@ -74,7 +74,12 @@ func TestACallThatFailsAuthenticationStillShowsAsASpanWithItsStatus(t *testing.T
 	if !ok {
 		t.Fatalf("a refused call left no span; spans: %v", rec.Spans())
 	}
-	if got := attr(span.Attributes, "rpc.response.status_code"); got != "UNAUTHENTICATED" {
+	// otelgrpc renamed the attribute between releases; accept both spellings.
+	got := attr(span.Attributes, "rpc.response.status_code")
+	if got == "" {
+		got = attr(span.Attributes, "rpc.status_code")
+	}
+	if got != "UNAUTHENTICATED" {
 		t.Fatalf("status attribute = %q, want UNAUTHENTICATED; attributes %v", got, span.Attributes)
 	}
 }

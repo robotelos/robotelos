@@ -129,3 +129,23 @@ func TestANegativeDelayIsRefused(t *testing.T) {
 		t.Errorf("exit %d: %s", code, errb.String())
 	}
 }
+
+func TestHelpExitsZeroAndPositionalsAreUsageMistakes(t *testing.T) {
+	t.Setenv("ROBOTELOS_MOCK_TOKEN", "x")
+	var out, errb bytes.Buffer
+	if code := run(t.Context(), []string{"-h"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "--listen") || !strings.Contains(out.String(), "127.0.0.1:8788") {
+		t.Errorf("-h: exit %d: %s", code, out.String())
+	}
+	errb.Reset()
+	if code := run(t.Context(), []string{"--listen", "127.0.0.1:0", "extra"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), `unexpected argument "extra"`) {
+		t.Errorf("positional: exit %d: %s", code, errb.String())
+	}
+}
+
+func TestAListenErrorIsAFailure(t *testing.T) {
+	t.Setenv("ROBOTELOS_MOCK_TOKEN", "x")
+	var out, errb bytes.Buffer
+	if code := run(t.Context(), []string{"--listen", "not-an-address"}, &out, &errb); code != 1 || !strings.HasPrefix(errb.String(), "robotelos-mockserver: listen:") {
+		t.Errorf("exit %d: %s", code, errb.String())
+	}
+}

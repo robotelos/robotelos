@@ -72,6 +72,10 @@ func TestADeclinedApprovalFailsTheStepAndLetsAnAlternativeTakeOver(t *testing.T)
 	}
 	tree := Lower(plan)
 	d, _ = Next(tree, map[string]Outcome{"await:first_ride": Failed})
+	if d.Status != Failure || d.Refused || len(d.Awaits) != 0 || len(d.Intents) != 0 {
+		t.Fatalf("an approval that lapsed is no refusal: the set ends and the second choice is not asked: %+v", d)
+	}
+	d, _ = Next(tree, map[string]Outcome{"await:first_ride": Refused})
 	if d.Status != Running || len(d.Awaits) != 1 || d.Awaits[0].StepKey != "second_ride" {
 		t.Fatalf("the second choice asks for its own approval: %+v", d)
 	}

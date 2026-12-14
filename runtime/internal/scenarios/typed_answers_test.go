@@ -225,7 +225,7 @@ const TwoReminders = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"state
 	`{"key":"second","capability":"reminder.create","input":{"text":"call Bert","at":"2030-06-16T00:00:00"},"provenance":{"at":{"source":"default","confidence":0,"quote":""}}}]}`
 
 // "Remind me tomorrow", then "09:00": the day is in the words of the request, so the time alone is enough. The field is asked as
-// missing and the planner labels it default; the quoted words are what counts. With no quote the day is asked for.
+// missing and the planner labels it default; the quoted words are what counts. With no quote the time is kept and the day is asked for.
 func TestADayOfTheRequestIsNotAskedAgain(t *testing.T) {
 	const plan = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Create a reminder"},"steps":[` +
 		`{"key":"remind","capability":"reminder.create","input":{"text":"call Anna","at":"2030-06-15T00:00:00"},` +
@@ -246,11 +246,12 @@ func TestADayOfTheRequestIsNotAskedAgain(t *testing.T) {
 			c.say("remind me tomorrow, call Anna", "Quick question")
 			w.eventually("the step to wait", func() bool { return w.openObligations() == 1 })
 			if tc.sent == "" {
+				// No day is known: the time is kept as a half (design-reminder-day-then-time.md) and the day is asked, without a refusal.
 				c.say("09:00", "Quick question")
-				w.waitReAsk()
-				if got, _ := w.reAsked()["at"]["constraint"].(string); !strings.HasSuffix(got, "; a day is needed") {
-					t.Errorf("constraint %q", got)
+				if p := w.parts(); !strings.Contains(p, `"09:00"`) {
+					t.Errorf("the time is not kept: %q", p)
 				}
+				w.noRefusal()
 				return
 			}
 			c.say("09:00", "Done:")
@@ -301,13 +302,13 @@ func TestADayAndTimeSaidInTheConversationReachTheCapability(t *testing.T) {
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	w := plannerWorld(t, RemindOpen)
 	w.providers = map[string]engine.Provider{"reminder.create": reminderStub{}}
-	w.interp.On("remind me", InterpretWork).On("morgen um 9 Uhr, Anna anrufen", said)
+	w.interp.On("remind me", InterpretWork).On("tomorrow at 9, call Anna", said)
 	w.zone, w.now, w.agent.Now = "Europe/Berlin", func() time.Time { return now }, func() time.Time { return now }
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
 	c.say("remind me", "Quick question")
 	w.eventually("the step to wait", func() bool { return w.openObligations() == 1 })
-	c.say("morgen um 9 Uhr, Anna anrufen", "Done:")
+	c.say("tomorrow at 9, call Anna", "Done:")
 	w.achieved()
 	if got := w.opInput("remind"); !strings.Contains(got, `"at":"2026-11-27T09:00:00"`) {
 		t.Errorf("sent %s", got)

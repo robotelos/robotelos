@@ -45,7 +45,7 @@ func TestAnAlternativeSetStartsItsFirstBranchAndNotTheOthers(t *testing.T) {
 
 func TestARefusedBranchHandsOverToTheNextOneAndTheSetIsDoneWhenOneSucceeds(t *testing.T) {
 	tree := Lower(tablePlan())
-	d, _ := Next(tree, map[string]Outcome{"cap:first_try": Failed})
+	d, _ := Next(tree, map[string]Outcome{"cap:first_try": Refused})
 	if d.Status != Running || len(d.Intents) != 1 || d.Intents[0].StepKey != "second_try" {
 		t.Fatalf("the second branch takes over: %+v", d)
 	}
@@ -53,7 +53,7 @@ func TestARefusedBranchHandsOverToTheNextOneAndTheSetIsDoneWhenOneSucceeds(t *te
 		t.Errorf("a fallback says which branch it is: %+v", in)
 	}
 
-	d, _ = Next(tree, map[string]Outcome{"cap:first_try": Failed, "cap:second_try": Succeeded})
+	d, _ = Next(tree, map[string]Outcome{"cap:first_try": Refused, "cap:second_try": Succeeded})
 	if len(d.Intents) != 1 || d.Intents[0].StepKey != "ride" {
 		t.Fatalf("after the set, the taxi: %+v", d)
 	}
@@ -71,13 +71,29 @@ func TestARefusedBranchHandsOverToTheNextOneAndTheSetIsDoneWhenOneSucceeds(t *te
 	}
 }
 
-func TestASetFailsOnlyWhenEveryBranchFailed(t *testing.T) {
-	d, err := Next(Lower(tablePlan()), map[string]Outcome{"cap:first_try": Failed, "cap:second_try": Failed})
+func TestASetFailsOnlyWhenEveryBranchWasRefused(t *testing.T) {
+	d, err := Next(Lower(tablePlan()), map[string]Outcome{"cap:first_try": Refused, "cap:second_try": Refused})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Status != Failure || len(d.Intents) != 0 {
+	if d.Status != Failure || !d.Refused || len(d.Intents) != 0 {
 		t.Fatalf("no branch is left: %+v", d)
+	}
+}
+
+// Issue #46: only a refusal with evidence hands over to the next branch. A branch that failed
+// without one may have done something, so the set ends there and nothing after it starts.
+func TestAPlainFailureEndsTheSetWithoutTryingTheNextBranch(t *testing.T) {
+	d, err := Next(Lower(tablePlan()), map[string]Outcome{"cap:first_try": Failed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != Failure || d.Refused || len(d.Intents) != 0 {
+		t.Fatalf("a failure that is no refusal does not move on: %+v", d)
+	}
+	d, _ = Next(Lower(tablePlan()), map[string]Outcome{"cap:first_try": Refused, "cap:second_try": Failed})
+	if d.Status != Failure || d.Refused || len(d.Intents) != 0 {
+		t.Fatalf("a failed last branch is a failure, not a refusal: %+v", d)
 	}
 }
 

@@ -888,9 +888,9 @@ func TestUnknownConversationLeavesNothingBehind(t *testing.T) {
 		if r.srv.feedOf("conv_nope") != nil {
 			t.Fatal("a failed feed stayed in the registry")
 		}
-		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: context.Background()}
+		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: store.WithAccount(context.Background(), "acct")}
 		done := make(chan struct{})
-		go func() { newSubscription(se, "conv_nope", 0, true).run(context.Background()); close(done) }()
+		go func() { newSubscription(se, "conv_nope", 0, true).run(se.ctx); close(done) }()
 		synctest.Wait()
 		select {
 		case <-done:
@@ -1275,7 +1275,7 @@ func TestCanceledSubscriptionDoesNotSendRemainingChunks(t *testing.T) {
 func TestEndedSubscriptionReleasesItsRegistrySlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
-		se := &session{s: r.srv, ctx: t.Context(), subs: map[string]*subscriptionGeneration{}}
+		se := &session{s: r.srv, ctx: store.WithAccount(t.Context(), "acct"), subs: map[string]*subscriptionGeneration{}}
 		se.startSub("missing", 0, false)
 		synctest.Wait()
 		se.mu.Lock()

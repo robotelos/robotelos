@@ -73,7 +73,7 @@ func (s ReconnectStorm) Run(ctx context.Context) (Result, error) {
 		return Result{}, fmt.Errorf("create conversation: %w", err)
 	}
 	if rcp.Disposition != protocol.Accepted {
-		return Result{}, rejected("create conversation", rcp)
+		return Result{}, createRejected(s.AgentID, rcp)
 	}
 	var sendErrors int64
 	send := func(seq int) {

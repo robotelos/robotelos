@@ -31,6 +31,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Migration is one SQL file.
@@ -140,8 +142,14 @@ func LoadFS(fsys fs.FS, dir string) ([]Migration, error) {
 var ErrChecksum = errors.New("migrate: an applied migration was changed")
 
 // Apply runs every migration that has not run yet. It is safe to call from
-// several processes at once and safe to call again.
-func Apply(ctx context.Context, db *sql.DB, migrations []Migration) error {
+// several processes at once and safe to call again. It waits for the migration lock as long as ctx allows; a
+// statement that then waits longer than the lock timeout (WithLockTimeout) fails with pglock.ErrLockTimeout and its
+// migration is not recorded.
+func Apply(ctx context.Context, db *sql.DB, migrations []Migration, opts ...Option) error {
+	o, err := resolve(opts)
+	if err != nil {
+		return err
+	}
 	// One connection for the whole run: the advisory lock belongs to the session.
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -149,10 +157,11 @@ func Apply(ctx context.Context, db *sql.DB, migrations []Migration) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	if err := takeMigrationLock(ctx, conn); err != nil {
-		return fmt.Errorf("migrate: take the migration lock: %w", err)
+	release, err := lockAndBound(ctx, conn, o.lockTimeout)
+	if err != nil {
+		return err
 	}
-	defer releaseMigrationLock(conn)
+	defer release()
 
 	if err := createVersionTable(ctx, conn); err != nil {
 		return err
@@ -276,11 +285,20 @@ func Inspect(ctx context.Context, db *sql.DB, migrations []Migration) (Report, e
 // createdNameRe is the rule for the name part of a new migration file.
 var createdNameRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
-// Create writes an empty migration file named after now (UTC) and returns its path.
-// It never overwrites an existing file.
-func Create(dir, name string, now time.Time) (string, error) {
+// CheckName reports whether name may be the name part of a new migration file. A command calls it before Create
+// to tell a usage mistake from a failure to write the file.
+func CheckName(name string) error {
 	if !createdNameRe.MatchString(name) {
-		return "", fmt.Errorf("migration name %q: use lowercase letters, digits and single underscores, for example create_employees", name)
+		return fmt.Errorf("migration name %q: use lowercase letters, digits and single underscores, for example create_employees", name)
+	}
+	return nil
+}
+
+// Create writes an empty migration file named after now (UTC) and returns its path.
+// It never overwrites an existing file, and it refuses a name that CheckName refuses.
+func Create(dir, name string, now time.Time) (string, error) {
+	if err := CheckName(name); err != nil {
+		return "", err
 	}
 	path := filepath.Join(dir, now.UTC().Format("20060102150405")+"_"+name+".sql")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -301,7 +319,7 @@ func applyOne(ctx context.Context, conn *sql.Conn, m Migration) error {
 	record := `INSERT INTO robotelos_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)`
 	if m.Online {
 		if _, err := conn.ExecContext(ctx, m.SQL); err != nil {
-			return fmt.Errorf("migrate: apply %s (online): %w", m.Name, err)
+			return wrapExec("migrate: apply "+m.Name+" (online)", err)
 		}
 		if _, err := conn.ExecContext(ctx, record, m.Version, m.Name, m.Checksum); err != nil {
 			return fmt.Errorf("migrate: record %s: %w", m.Name, err)
@@ -314,7 +332,7 @@ func applyOne(ctx context.Context, conn *sql.Conn, m Migration) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
-		return fmt.Errorf("migrate: apply %s: %w", m.Name, err)
+		return wrapExec("migrate: apply "+m.Name, err)
 	}
 	if _, err := tx.ExecContext(ctx, record, m.Version, m.Name, m.Checksum); err != nil {
 		return fmt.Errorf("migrate: record %s: %w", m.Name, err)
@@ -334,7 +352,11 @@ func discardMigrationConn(conn *sql.Conn) {
 // DryRun runs the pending migrations inside one transaction and always rolls it back, so
 // that the SQL is checked against the real database without changing it. It records no
 // versions. Online migrations cannot run in a transaction, so they are refused up front.
-func DryRun(ctx context.Context, db *sql.DB, pending []Migration) error {
+func DryRun(ctx context.Context, db *sql.DB, pending []Migration, opts ...Option) error {
+	o, err := resolve(opts)
+	if err != nil {
+		return err
+	}
 	for _, m := range pending {
 		if m.Online {
 			return fmt.Errorf("migrate: %s is an online migration (for example CREATE INDEX CONCURRENTLY), which cannot run in a transaction, so it cannot be dry-run", m.Name)
@@ -345,9 +367,12 @@ func DryRun(ctx context.Context, db *sql.DB, pending []Migration) error {
 		return fmt.Errorf("migrate: begin dry run: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := pglock.SetLockTimeoutSQL(ctx, tx, o.lockTimeout); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	for _, m := range pending {
 		if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
-			return fmt.Errorf("migrate: dry run of %s failed (nothing was changed): %w", m.Name, err)
+			return wrapExec("migrate: dry run of "+m.Name+" failed (nothing was changed)", err)
 		}
 	}
 	return nil

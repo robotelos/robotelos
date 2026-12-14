@@ -20,7 +20,7 @@ go run ./cmd/robotelos dev up
 2 つ目のターミナルで、既定のトランスポートである SSE を使って会話を開きます(クライアントは `dev up` が保存したトークンを読み取ります)。
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport sse
+go run ./protocol/cmd/robotelos-chat --transport sse
 ```
 
 メッセージを入力すると、モックエージェントが返信します。`run ` で始まるメッセージを入力すると、承認の流れを確認できます。
@@ -34,9 +34,9 @@ run ls -la
 他のトランスポートやトークンも試せます。
 
 ```bash
-go run ./protocol/cmd/robotelos-chat -transport ws                      # WebSocket
-go run ./protocol/cmd/robotelos-chat -transport grpc                    # gRPC
-go run ./protocol/cmd/robotelos-chat -token demo-bob                    # the second demo principal
+go run ./protocol/cmd/robotelos-chat --transport ws                     # WebSocket
+go run ./protocol/cmd/robotelos-chat --transport grpc                   # gRPC
+ROBOTELOS_TOKEN=demo-bob go run ./protocol/cmd/robotelos-chat           # the second demo principal
 ```
 
 ## 次のステップ

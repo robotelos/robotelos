@@ -5,6 +5,7 @@ package capabilities_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -163,7 +164,7 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing
 	if !ok {
 		t.Fatal("restaurant.cancel must be in the catalog for tests")
 	}
-	if !slices.Equal(def.Supersedes, []taskplanner.Supersede{{Capability: capabilities.RestaurantReserve, Field: "reservation_id"}}) {
+	if !reflect.DeepEqual(def.Supersedes, []taskplanner.Supersede{{Capability: capabilities.RestaurantReserve, Field: "reservation_id", Reference: []string{"date", "party_size", "restaurant_name", "time"}}}) {
 		t.Errorf("supersedes = %v", def.Supersedes)
 	}
 	if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
@@ -174,5 +175,26 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing
 	}
 	if !slices.Contains(capabilities.IDsWithTest(), capabilities.RestaurantCancel) {
 		t.Error("the inspection counts operations of the cancel too")
+	}
+}
+
+// The cancel names the booking by what the person said (design-cancel-with-approval.md, 3.3): four optional reference fields, no id the
+// model could write, nothing required, so that a cancel with no reference is not asked back for an id.
+func TestTheCancelNamesTheBookingByReferenceAndHasNoIDInput(t *testing.T) {
+	def, _ := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
+	props, _ := def.InputSchema["properties"].(map[string]any)
+	var names []string
+	for k := range props {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"date", "party_size", "restaurant_name", "time"}) {
+		t.Errorf("inputs = %v, want the four reference fields", names)
+	}
+	if req, has := def.InputSchema["required"]; has {
+		t.Errorf("required = %v, want none", req)
+	}
+	if issues := inputschema.Validate(def.InputSchema, json.RawMessage(`{}`)); len(issues) != 0 {
+		t.Errorf("a cancel without a reference must pass the schema: %v", issues)
 	}
 }

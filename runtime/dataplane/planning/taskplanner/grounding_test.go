@@ -516,7 +516,7 @@ func TestADateTimeNeedsItsTimeOfDayShown(t *testing.T) {
 	if got := timeStatus(t, "Remind me on Friday", "2026-11-18T09:00:00", nil); got != SlotLowConfidence {
 		t.Errorf("no time of day was said: %s", got)
 	}
-	if !timeShown("2026-11-18T09:00:45", "Remind me at 9 am") || !timeShown("2026-11-18 09:00", "Remind me at 9 am") {
+	if !TimeShown("2026-11-18T09:00:45", "Remind me at 9 am") || !TimeShown("2026-11-18 09:00", "Remind me at 9 am") {
 		t.Error("seconds never need to be said")
 	}
 	if got := timeStatus(t, "Remind me at 9 am", "2026-11-18", nil); got == SlotFilled {
@@ -538,8 +538,8 @@ func TestTimeWordsAreOnlyTakenWhereAMarkerStandsBesideThem(t *testing.T) {
 		{"at 8 pm", "20:00:00", true},
 		{"at 8 pm", "20:00:30", true},
 	} {
-		if got := timeShown(tc.value, tc.words); got != tc.want {
-			t.Errorf("timeShown(%q, %q) = %v, want %v", tc.value, tc.words, got, tc.want)
+		if got := TimeShown(tc.value, tc.words); got != tc.want {
+			t.Errorf("TimeShown(%q, %q) = %v, want %v", tc.value, tc.words, got, tc.want)
 		}
 	}
 }

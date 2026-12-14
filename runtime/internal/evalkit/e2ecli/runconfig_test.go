@@ -6,7 +6,6 @@ package e2ecli
 import (
 	"bytes"
 	"context"
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,20 +29,16 @@ func runConfigFile(t *testing.T, body string) string {
 	return writeFile(t, filepath.Join(t.TempDir(), "run.json"), body)
 }
 
-// configFlags is a stdlib flag set with the flags a run config sets.
-func configFlags() (*flag.FlagSet, func(string) bool) {
-	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+// configFlags is a flag set with the flags a run config sets, and whether a flag counts as given.
+func configFlags() (*pflag.FlagSet, func(string) bool) {
+	fs := pflag.NewFlagSet("t", pflag.ContinueOnError)
 	for _, n := range []string{
 		"url", "transport", "discovery-url", "agent", "inspect-url", "effects-url", "token-env", flagUserModel, flagUserURL,
 		flagUserSeed, flagUserBudget, flagUserTemperature, flagUserPrompt, flagJudgeModel, flagJudgeURL, "profile", flagPersona, "k",
 	} {
 		fs.String(n, "", "")
 	}
-	return fs, func(name string) bool {
-		given := false
-		fs.Visit(func(f *flag.Flag) { given = given || f.Name == name })
-		return given
-	}
+	return fs, fs.Changed
 }
 
 func applyTo(t *testing.T, body string, args ...string) (map[string]string, error) {
@@ -51,13 +46,13 @@ func applyTo(t *testing.T, body string, args ...string) (map[string]string, erro
 	for _, e := range []string{envUserModel, envUserModelURL, envUserPrompt, envJudgeModel, envJudgeModelURL} {
 		t.Setenv(e, "")
 	}
-	fs, given := configFlags()
+	fs, _ := configFlags()
 	if err := fs.Parse(args); err != nil {
 		t.Fatal(err)
 	}
-	err := applyRunConfig(fs, given, runConfigFile(t, body))
+	err := applyRunConfig(fs, runConfigFile(t, body))
 	got := map[string]string{}
-	fs.VisitAll(func(f *flag.Flag) { got[f.Name] = f.Value.String() })
+	fs.VisitAll(func(f *pflag.Flag) { got[f.Name] = f.Value.String() })
 	return got, err
 }
 
@@ -68,7 +63,7 @@ func TestARunConfigSetsTheFlagsItNames(t *testing.T) {
 		t.Setenv(e, "")
 	}
 	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, path); err != nil {
+	if err := applyRunConfig(fs, path); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
@@ -79,7 +74,7 @@ func TestARunConfigSetsTheFlagsItNames(t *testing.T) {
 		flagPersona: filepath.Join(dir, "a.json") + ",as-written", "k": "3",
 	}
 	got := map[string]string{}
-	fs.VisitAll(func(f *flag.Flag) { got[f.Name] = f.Value.String() })
+	fs.VisitAll(func(f *pflag.Flag) { got[f.Name] = f.Value.String() })
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
 	}
@@ -115,17 +110,17 @@ func TestARunConfigIsRefusedWhenItIsNotStrictlyOurs(t *testing.T) {
 	}
 	for name, c := range cases {
 		path := runConfigFile(t, c.body)
-		fs, given := configFlags()
-		err := applyRunConfig(fs, given, path)
+		fs, _ := configFlags()
+		err := applyRunConfig(fs, path)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, filepath.Join(t.TempDir(), "missing.json")); err == nil {
+	fs, _ := configFlags()
+	if err := applyRunConfig(fs, filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Error("a missing file is accepted")
 	}
-	if err := applyRunConfig(fs, given, t.TempDir()); err == nil || !strings.Contains(err.Error(), "regular file") {
+	if err := applyRunConfig(fs, t.TempDir()); err == nil || !strings.Contains(err.Error(), "regular file") {
 		t.Errorf("a directory: %v", err)
 	}
 }
@@ -146,7 +141,7 @@ func TestEmptyFieldsAndPointersCountAsAbsentButAZeroNumberIsAValue(t *testing.T)
 		t.Fatalf("%v", got)
 	}
 	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, runConfigFile(t, `{"format":"robotelos.run-config/1","target":{"url":""}}`)); err != nil || given("url") {
+	if err := applyRunConfig(fs, runConfigFile(t, `{"format":"robotelos.run-config/1","target":{"url":""}}`)); err != nil || given("url") {
 		t.Errorf("an empty string is a value: %v", err)
 	}
 }
@@ -167,7 +162,7 @@ func TestTheEnvironmentBeatsTheFileForTheFieldsThatHaveOne(t *testing.T) {
 		t.Setenv(e, "env")
 	}
 	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, path); err != nil {
+	if err := applyRunConfig(fs, path); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{flagUserModel, flagUserURL, flagUserPrompt, flagJudgeModel, flagJudgeURL} {
@@ -315,8 +310,8 @@ func TestEveryAddressOfTheFileIsRefusedWithCredentialsAndNeverPrinted(t *testing
 		for name, v := range map[string]string{
 			"userinfo": "http://u:hunter2@127.0.0.1:1", "query": "http://127.0.0.1:1/p?key=hunter2", "fragment": "http://127.0.0.1:1/#hunter2",
 		} {
-			fs, given := configFlags()
-			err := applyRunConfig(fs, given, runConfigFile(t, body(v)))
+			fs, _ := configFlags()
+			err := applyRunConfig(fs, runConfigFile(t, body(v)))
 			if err == nil || !strings.Contains(err.Error(), field) || strings.Contains(err.Error(), "hunter2") {
 				t.Errorf("%s %s: %v", field, name, err)
 			}
@@ -324,17 +319,17 @@ func TestEveryAddressOfTheFileIsRefusedWithCredentialsAndNeverPrinted(t *testing
 	}
 	// The gRPC form of the target has no scheme.
 	for _, v := range []string{"u:hunter2@127.0.0.1:1", "127.0.0.1:1?k=hunter2", "127.0.0.1:1#hunter2"} {
-		fs, given := configFlags()
-		if err := applyRunConfig(fs, given, runConfigFile(t, fields["target.url"](v))); err == nil || !strings.Contains(err.Error(), "target.url") || strings.Contains(err.Error(), "hunter2") {
+		fs, _ := configFlags()
+		if err := applyRunConfig(fs, runConfigFile(t, fields["target.url"](v))); err == nil || !strings.Contains(err.Error(), "target.url") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("target.url %q: %v", v, err)
 		}
 	}
-	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, runConfigFile(t, fields["target.url"]("127.0.0.1:50051"))); err != nil {
+	fs, _ := configFlags()
+	if err := applyRunConfig(fs, runConfigFile(t, fields["target.url"]("127.0.0.1:50051"))); err != nil {
 		t.Errorf("host:port: %v", err)
 	}
-	fs, given = configFlags()
-	if err := applyRunConfig(fs, given, runConfigFile(t, fields["target.discovery_url"]("127.0.0.1:1"))); err == nil || !strings.Contains(err.Error(), "target.discovery_url") {
+	fs, _ = configFlags()
+	if err := applyRunConfig(fs, runConfigFile(t, fields["target.discovery_url"]("127.0.0.1:1"))); err == nil || !strings.Contains(err.Error(), "target.discovery_url") {
 		t.Errorf("a discovery_url must be an http address: %v", err)
 	}
 }
@@ -352,8 +347,8 @@ func TestKeysAreCaseSensitiveAndUniqueAtEveryLevel(t *testing.T) {
 		"personas element": {head + `"personas":["a.json",1]}`, "personas"},
 		"not an object":    {`[1]`, "object"},
 	} {
-		fs, given := configFlags()
-		err := applyRunConfig(fs, given, runConfigFile(t, c.body))
+		fs, _ := configFlags()
+		err := applyRunConfig(fs, runConfigFile(t, c.body))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -363,15 +358,15 @@ func TestKeysAreCaseSensitiveAndUniqueAtEveryLevel(t *testing.T) {
 func TestARelativePersonaOfAConfigDirectoryWithACommaIsRefused(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a,b")
 	body := `{"format":"robotelos.run-config/1","personas":["p.json"]}`
-	fs, given := configFlags()
-	err := applyRunConfig(fs, given, writeFile(t, filepath.Join(dir, "run.json"), body))
+	fs, _ := configFlags()
+	err := applyRunConfig(fs, writeFile(t, filepath.Join(dir, "run.json"), body))
 	if err == nil || !strings.Contains(err.Error(), "personas") || !strings.Contains(err.Error(), "comma") {
 		t.Fatalf("%v", err)
 	}
 	// as-written has no path, and a prompt file is not a list.
 	ok := `{"format":"robotelos.run-config/1","personas":["as-written"],"user_model":{"prompt_file":"r.txt"}}`
-	fs, given = configFlags()
-	if err := applyRunConfig(fs, given, writeFile(t, filepath.Join(dir, "ok.json"), ok)); err != nil {
+	fs, _ = configFlags()
+	if err := applyRunConfig(fs, writeFile(t, filepath.Join(dir, "ok.json"), ok)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -432,8 +427,8 @@ func TestPrecedenceThroughTheProductionFlagSet(t *testing.T) {
 // An entry that starts with account: names a persona of the account, not a file: the config reader must not join it to the directory.
 func TestAnAccountPersonaOfTheFileIsKeptAsWritten(t *testing.T) {
 	path := runConfigFile(t, `{"format":"robotelos.run-config/1","personas":["account:Hesitant caller","as-written","p.json"]}`)
-	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, path); err != nil {
+	fs, _ := configFlags()
+	if err := applyRunConfig(fs, path); err != nil {
 		t.Fatal(err)
 	}
 	want := "account:Hesitant caller,as-written," + filepath.Join(filepath.Dir(path), "p.json")
@@ -450,8 +445,8 @@ func TestADotSlashEntryOfTheFileStaysAFileInTheCurrentFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	fs, given := configFlags()
-	if err := applyRunConfig(fs, given, "run.json"); err != nil {
+	fs, _ := configFlags()
+	if err := applyRunConfig(fs, "run.json"); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := personaList(fs.Lookup(flagPersona).Value.String())

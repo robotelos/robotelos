@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -33,6 +34,9 @@ var (
 	ErrUnauthorized = errors.New("the server refused the authentication")
 	// ErrRefused means the server answered, with a refusal of the call.
 	ErrRefused = errors.New("the server refused the call")
+	// ErrOutcomeUnknown means a call of a tool was sent and no answer says the tool did not run: the answer was
+	// lost, or was an error that leaves open whether the tool ran. The call is not sent again.
+	ErrOutcomeUnknown = errors.New("the call was sent and no answer says whether the tool ran")
 	// ErrResponseTooLarge means the server sent more than the limit.
 	ErrResponseTooLarge = errors.New("the answer of the server is too large")
 	// ErrTooManyTools means the server offers more tools than the limit.
@@ -230,6 +234,51 @@ func (s *session) refused(parent, op context.Context, err error) error {
 	return fmt.Errorf("%w: %s", ErrRefused, s.redact(err.Error()))
 }
 
+// callFailed is classify for a failed tools/call. The call was sent, so only an answer that says the tool did not run
+// is a refusal: the POST of the call answered 401 or 403, or a JSON-RPC error whose code says the request was not
+// taken. Any other failure leaves open whether the tool ran and is ErrOutcomeUnknown. status is the HTTP status of
+// the POST of the call, 0 if it got none.
+func (s *session) callFailed(parent, op context.Context, err error, status int64) error {
+	switch {
+	case parent.Err() != nil:
+		return parent.Err()
+	case s.flow.exceeded.Load():
+		return ErrResponseTooLarge
+	case op.Err() != nil || errors.Is(err, context.DeadlineExceeded):
+		return ErrTimeout
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, status)
+	case notTaken(err):
+		return fmt.Errorf("%w: %s", ErrRefused, s.redact(err.Error()))
+	}
+	return fmt.Errorf("%w: %s", ErrOutcomeUnknown, s.redact(err.Error()))
+}
+
+// notTaken says whether err is an answer of the server that it did not take the request. The SDK puts the error of
+// the server first in the chain; an error it makes itself leads with its own code (-32004, -32005) and a broken
+// connection is ErrConnectionClosed, which can re-wrap an earlier answer, so neither counts.
+func notTaken(err error) bool {
+	if errors.Is(err, mcp.ErrConnectionClosed) {
+		return false
+	}
+	var rpcErr *jsonrpc.Error
+	if !errors.As(err, &rpcErr) {
+		return false
+	}
+	switch rpcErr.Code {
+	case jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound, jsonrpc.CodeInvalidParams:
+		return true
+	}
+	return false
+}
+
+// callStatusKey marks the context of one tools/call, so the transport records the HTTP status of that call's POST
+// and of no other request.
+type callStatusKey struct{}
+
+// callStatus holds the HTTP status of the first POST sent under the context of a call.
+type callStatus struct{ status atomic.Int64 }
+
 func (s *session) redact(text string) string {
 	for _, secret := range s.secrets {
 		text = strings.ReplaceAll(text, secret, "***")
@@ -254,6 +303,9 @@ func (g *guarded) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err //nolint:wrapcheck // the cause is named by classify, which reads the chain
 	}
 	g.flow.status.Store(int64(resp.StatusCode))
+	if call, ok := r.Context().Value(callStatusKey{}).(*callStatus); ok && r.Method == http.MethodPost {
+		call.status.CompareAndSwap(0, int64(resp.StatusCode))
+	}
 	resp.Body = &limitedBody{body: resp.Body, flow: g.flow}
 	return resp, nil
 }
@@ -328,19 +380,42 @@ func (c *Client) CheckHealth(ctx context.Context, target Target) (time.Duration,
 	return max(time.Since(start), time.Nanosecond), nil
 }
 
+// IdempotencyKeyMeta is the _meta field of a tools/call that carries the idempotency key of the call. A server
+// that honours it can recognise a repeated call; no server is known to honour it yet.
+const IdempotencyKeyMeta = "io.robotelos/idempotency-key"
+
 // CallTool calls one tool. A tool that answers with an error is a result (IsError); an error here means the call
 // itself failed, and a call that timed out may still have had its effect on the server.
 func (c *Client) CallTool(ctx context.Context, target Target, name string, arguments map[string]any) (CallResult, error) {
+	return c.callTool(ctx, target, name, arguments, "")
+}
+
+// CallToolKeyed is CallTool with an idempotency key, sent in _meta under IdempotencyKeyMeta. An empty key sends
+// no _meta. The key is never part of an error.
+func (c *Client) CallToolKeyed(ctx context.Context, target Target, name string, arguments map[string]any, idempotencyKey string) (CallResult, error) {
+	return c.callTool(ctx, target, name, arguments, idempotencyKey)
+}
+
+func (c *Client) callTool(ctx context.Context, target Target, name string, arguments map[string]any, idempotencyKey string) (CallResult, error) {
 	opCtx, s, err := c.open(ctx, target, c.limits.Call)
 	if err != nil {
 		return CallResult{}, err
 	}
 	defer s.close()
+	params := &mcp.CallToolParams{Name: name, Arguments: arguments}
+	if idempotencyKey != "" {
+		params.Meta = mcp.Meta{IdempotencyKeyMeta: idempotencyKey}
+		if len(idempotencyKey) >= 4 {
+			s.secrets = append(s.secrets, idempotencyKey)
+		}
+	}
+	call := &callStatus{}
+	callCtx := context.WithValue(opCtx, callStatusKey{}, call)
 	result, err := await(opCtx, func() (*mcp.CallToolResult, error) {
-		return s.cs.CallTool(opCtx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+		return s.cs.CallTool(callCtx, params)
 	})
 	if err != nil {
-		return CallResult{}, s.refused(ctx, opCtx, err)
+		return CallResult{}, s.callFailed(ctx, opCtx, err, call.status.Load())
 	}
 	var text []string
 	for _, content := range result.Content {

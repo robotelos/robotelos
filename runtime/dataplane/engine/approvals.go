@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -84,10 +85,24 @@ func OpenApprovals(ctx context.Context, db *sql.DB, account, conversation string
 		if err := rows.Scan(&a.ID, &a.AccountID, &a.ConversationID, &a.RunID, &payload, &a.ExpiresAt); err != nil {
 			return nil, fmt.Errorf("engine: scan an approval: %w", err)
 		}
-		a.Payload = json.RawMessage(payload)
+		a.Payload = withoutPin(payload)
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// withoutPin is the payload of an approval as what was asked: the booking an approval pins is the engine's (bindPinned), not a fact for
+// anyone who reads the question.
+func withoutPin(payload string) json.RawMessage {
+	var data map[string]json.RawMessage
+	if json.Unmarshal([]byte(payload), &data) != nil {
+		return json.RawMessage(payload)
+	}
+	if _, ok := data[pinnedBookingKey]; !ok {
+		return json.RawMessage(payload)
+	}
+	delete(data, pinnedBookingKey)
+	return mustJSON(data)
 }
 
 // OpenApproval returns the approval of the conversation that is open and has not lapsed, or nil. When two goals each wait for a yes, a yes
@@ -438,7 +453,11 @@ func approvalOutcomes(st *runState, tree behavior.Tree, out map[string]behavior.
 			out[key] = behavior.Started
 		case taskplanner.ApprovalApproved:
 			out[key] = behavior.Succeeded
+		case taskplanner.ApprovalRejected:
+			// The person said no: nothing was done, and a set of alternatives may go on.
+			out[key] = behavior.Refused
 		default:
+			// Lapsed, cancelled or superseded: no evidence of a no, so the set ends here (issue #46).
 			out[key] = behavior.Failed
 		}
 	}
@@ -463,19 +482,42 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	}
 	var details any = map[string]any{}
 	_ = json.Unmarshal(step.Input, &details)
-	data := map[string]any{"objective": e.objectiveOf(ctx, st), "what": what, "details": details}
+	objective := e.objectiveOf(ctx, st)
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)
-	in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
-	if err != nil {
-		return err
-	}
-	payload, err := json.Marshal(data)
-	if err != nil {
-		return fmt.Errorf("engine: encode the approval: %w", err)
-	}
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
-	err = e.decide(ctx, st, func(tx *sql.Tx) error {
+	refDef, byRef := e.byReference(step.Capability)
+	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+		data := map[string]any{"objective": objective, "what": what, "details": details}
+		stored := map[string]any{}
+		if byRef {
+			// The booking is resolved once, here, under the supersede lock: the person is shown its facts and never its id, and the id is
+			// pinned in the wait, where only the bind after the yes reads it (bindPinned).
+			if err := lockSupersede(ctx, tx, st); err != nil {
+				return err
+			}
+			b, err := e.resolveOneBooking(ctx, tx, st, refDef, step.Input)
+			if err != nil {
+				return err
+			}
+			sup, _ := taskplanner.ResolvingSupersede(refDef)
+			facts := b.facts(sup.Reference)
+			if showsNothing(mustJSON(facts)) {
+				// A booking the person cannot be told about is no booking they can say yes to: refused, nothing is asked.
+				return errBookingUnknown
+			}
+			data["details"], data["booking"] = facts, true
+			stored[pinnedBookingKey] = b.id
+		}
+		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
+		if err != nil {
+			return err
+		}
+		maps.Copy(stored, data)
+		payload, err := json.Marshal(stored)
+		if err != nil {
+			return fmt.Errorf("engine: encode the approval: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_waits SET status = 'SUPERSEDED', resolution = 'another approval was asked', updated_at = now()
 			 WHERE run_id = $1 AND kind = 'APPROVAL' AND status = 'OPEN' AND wait_id <> $2`, st.ID, id); err != nil {
@@ -550,7 +592,7 @@ func (e *Engine) endCancelled(ctx context.Context, tx *sql.Tx, st *runState, g *
 		return fmt.Errorf("engine: cancel what was never sent: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_waits SET status = 'CANCELLED', updated_at = now() WHERE run_id = $1 AND kind IN ('APPROVAL', 'INPUT') AND status = 'OPEN'`, st.ID); err != nil {
+		UPDATE robotelos_engine_waits SET status = 'CANCELLED', untold_since = NULL, updated_at = now() WHERE run_id = $1 AND kind IN ('APPROVAL', 'INPUT') AND status = 'OPEN'`, st.ID); err != nil {
 		return fmt.Errorf("engine: close the approvals and the questions: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'CANCELLED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {

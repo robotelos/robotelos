@@ -79,3 +79,47 @@ func TestAnApprovalThatWasDeclinedOrLapsedIsSaidAsWhatItIs(t *testing.T) {
 		}
 	}
 }
+
+// A run that stopped because a changed fact left part of the goal unplannable is told even when no model can write the message (a stop
+// never leaves the person without one), in neutral words of the same family as the work.revised sentence: no cause, no value.
+func TestAStopForAChangedFactHasANeutralFixedSentence(t *testing.T) {
+	f := Fact{Kind: KindWorkStopped, Data: map[string]any{"reason": StopChanged, "effects": []any{map[string]any{"what": "Reserves a table."}}}}
+	text, ok := Fallback(f)
+	if !ok || text == "" {
+		t.Fatalf("a stop for a changed fact has a fixed sentence: %q", text)
+	}
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "changed") || !strings.Contains(lower, "stop") {
+		t.Errorf("it says that something changed and the work stopped: %q", text)
+	}
+	for _, bad := range []string{"wrong", "my side", "refused", "table", "taxi", "cancelled", "undone", "already been done"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("it names no cause, no value and nothing about what was done (%q): %q", bad, text)
+		}
+	}
+}
+
+// The fixed question for a step about a booking states the booking's facts (never an id), and without facts it does not ask.
+func TestTheFixedQuestionForABookingStatesItsFactsOrDoesNotAsk(t *testing.T) {
+	f := Fact{ID: "f2", Kind: KindApprovalRequested, Data: map[string]any{
+		"objective": "Cancel the table", "what": "Cancels a table that was reserved earlier.", "booking": true,
+		"details": map[string]any{"date": "2030-06-15", "party_size": float64(2), "restaurant_name": "Luigi's", "time": "19:00"},
+	}}
+	text, ok := Fallback(f)
+	if !ok {
+		t.Fatal("no fixed question for a booking with its facts")
+	}
+	for _, w := range []string{"2030-06-15", "19:00", "Luigi's", " 2", "yes or no"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("%q does not say %q", text, w)
+		}
+	}
+	f.Data["details"] = map[string]any{}
+	if text, ok := Fallback(f); ok {
+		t.Errorf("a booking without facts is asked about: %q", text)
+	}
+	plain := approvalFacts()[1]
+	if text, _ := Fallback(plain); strings.Contains(text, "18:30") {
+		t.Errorf("a step that is not about a booking changed its fixed question: %q", text)
+	}
+}

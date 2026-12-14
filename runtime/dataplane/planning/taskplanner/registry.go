@@ -152,10 +152,17 @@ func checkSupersedes(byID map[string]CapabilityDef) error {
 				return fmt.Errorf("taskplanner: capability %q supersedes itself", id)
 			case s.Field == "":
 				return fmt.Errorf("taskplanner: capability %q supersedes %q without the field that names the resource", id, s.Capability)
-			case !inputProperty(d.InputSchema, s.Field):
+			case len(s.Reference) > 0 && inputProperty(d.InputSchema, s.Field):
+				return fmt.Errorf("taskplanner: capability %q names %q by reference, so %q must not be an input the model can write", id, s.Capability, s.Field)
+			case len(s.Reference) == 0 && !inputProperty(d.InputSchema, s.Field):
 				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an input of %q", id, s.Capability, s.Field, id)
 			case !slices.Contains(target.Outputs, s.Field):
 				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an output of %q", id, s.Capability, s.Field, s.Capability)
+			}
+			for _, ref := range s.Reference {
+				if !inputProperty(d.InputSchema, ref) || !inputProperty(target.InputSchema, ref) {
+					return fmt.Errorf("taskplanner: capability %q names %q by %q, which is not an input of both", id, s.Capability, ref)
+				}
 			}
 		}
 	}

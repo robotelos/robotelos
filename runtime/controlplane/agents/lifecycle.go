@@ -58,8 +58,8 @@ func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, 
 		if err := o.Check("agent", int64(version)); err != nil {
 			return err
 		}
-		if !ValidName(in.Name) {
-			return core.Errorf(core.ErrInvalid, "agent names are 1 to 64 lower-case letters, digits and single hyphens")
+		if err := checkName(in.Name); err != nil {
+			return err
 		}
 		if _, err := checkMetadata(in.Description, in.Category, ""); err != nil {
 			return err
@@ -258,19 +258,19 @@ func (s *Service) Delete(ctx context.Context, actor core.Actor, id string, opts 
 			return fmt.Errorf("unset the current release: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM agent_releases WHERE agent_id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return inUse
 			}
 			return fmt.Errorf("delete the releases: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM agent_versions WHERE agent_id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return inUse
 			}
 			return fmt.Errorf("delete the release versions: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM agents WHERE id = $1`, id); err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return inUse
 			}
 			return fmt.Errorf("delete the agent: %w", err)

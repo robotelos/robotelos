@@ -310,3 +310,97 @@ func TestARebookingDecidedWhileACancelIsBeingDecidedWaitsForIt(t *testing.T) {
 		t.Errorf("%d rows for the rebooking (%v), want none", n, err)
 	}
 }
+
+// refusedCancel makes a FAILED step of the cancel of R1 in a new run of the account, with the outcome code ("" for none, NOT_APPLIED
+// for a refusal with the provider's evidence that nothing was done).
+func (w *supersedeWorld) refusedCancel(account, code string) {
+	w.t.Helper()
+	st := w.run(account)
+	if err := w.step(st, "c/bbbbbbbb/cancel", "table.cancel", `{"reservation_id":"R1"}`, "FAILED", ""); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_operations SET outcome_code = $3 WHERE run_id = $1 AND op_key = $2`,
+		st.ID, "c/bbbbbbbb/cancel", code); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// heldRefused is whether a held step's error says that every step holding it is a refusal with evidence; it fails the test for an error
+// that is not errSupersedeUnknown.
+func heldRefused(t *testing.T, err error) bool {
+	t.Helper()
+	if !errors.Is(err, errSupersedeUnknown) {
+		t.Fatalf("err = %v, want errSupersedeUnknown", err)
+	}
+	h, ok := errors.AsType[*supersedeHeld](err)
+	if !ok {
+		t.Fatalf("err = %v carries no blockers", err)
+	}
+	return h.refused
+}
+
+// A cancel that the provider refused with evidence (NOT_APPLIED) still holds the rebooking back, exactly as a FAILED cancel without it
+// (design-cancel-with-approval.md, 3.8, owner decision): nothing is written and the key is not released. The evidence only says what the
+// person is told: a refusal when every step that holds the booking back is a refusal with evidence, otherwise an unknown outcome.
+func TestARefusedCancelStillHoldsTheRebookingAndOnlyItsEvidenceIsCarried(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cancels func(w *supersedeWorld)
+		refused bool
+	}{
+		{"one refusal with evidence", func(w *supersedeWorld) { w.refusedCancel("acct_1", "NOT_APPLIED") }, true},
+		{"two refusals with evidence", func(w *supersedeWorld) {
+			w.refusedCancel("acct_1", "NOT_APPLIED")
+			w.refusedCancel("acct_1", "NOT_APPLIED")
+		}, true},
+		{"a failure without evidence", func(w *supersedeWorld) { w.refusedCancel("acct_1", "") }, false},
+		{"a refusal with evidence and a failure without", func(w *supersedeWorld) {
+			w.refusedCancel("acct_1", "NOT_APPLIED")
+			w.refusedCancel("acct_1", "")
+		}, false},
+		{"a refusal with evidence and an unknown cancel", func(w *supersedeWorld) {
+			w.refusedCancel("acct_1", "NOT_APPLIED")
+			w.cancel("acct_1", "R1", "UNKNOWN")
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newSupersedeWorld(t, true)
+			w.book("acct_1", "R1")
+			tc.cancels(w)
+			st := w.run("acct_1")
+			err := w.e.createOp(w.ctx, st, op{Key: bookKey, Kind: "capability", Capability: "table.book", Input: json.RawMessage(`{"party_size":"2"}`)})
+			if got := heldRefused(t, err); got != tc.refused {
+				t.Errorf("refused = %v, want %v", got, tc.refused)
+			}
+			var n int
+			if err := w.admin.QueryRowContext(w.ctx, `SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1`, st.ID).Scan(&n); err != nil || n != 0 {
+				t.Errorf("%d operations written for the rebooking (%v), want none", n, err)
+			}
+		})
+	}
+}
+
+// Another account's cancel of the same resource id is never read: neither its evidence nor its lack of it.
+func TestTheEvidenceOfAnotherAccountsCancelIsNeverRead(t *testing.T) {
+	w := newSupersedeWorld(t, true)
+	w.book("acct_2", "R1")
+	w.book("acct_1", "R1")
+	w.refusedCancel("acct_2", "NOT_APPLIED")
+	w.refusedCancel("acct_1", "")
+	st := w.run("acct_1")
+	err := w.e.createOp(w.ctx, st, op{Key: bookKey, Kind: "capability", Capability: "table.book", Input: json.RawMessage(`{"party_size":"2"}`)})
+	if heldRefused(t, err) {
+		t.Error("another account's refusal with evidence was read as this account's")
+	}
+
+	w = newSupersedeWorld(t, true)
+	w.book("acct_2", "R1")
+	w.book("acct_1", "R1")
+	w.refusedCancel("acct_2", "")
+	w.refusedCancel("acct_1", "NOT_APPLIED")
+	st = w.run("acct_1")
+	err = w.e.createOp(w.ctx, st, op{Key: bookKey, Kind: "capability", Capability: "table.book", Input: json.RawMessage(`{"party_size":"2"}`)})
+	if !heldRefused(t, err) {
+		t.Error("another account's failure without evidence was read as this account's")
+	}
+}

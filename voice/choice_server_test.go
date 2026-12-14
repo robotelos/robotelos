@@ -92,8 +92,8 @@ func (s *splitPushes) Recv(ctx context.Context) ([]byte, error) {
 	return first, nil
 }
 
-// dialAs connects as a client of a kind, "voice" being what the gateway is.
-func dialAs(t *testing.T, env *protocoltest.Env, p server.Principal, kind string, wrap func(transport.Conn) transport.Conn) *robotelos.Client {
+// dialAs connects as a voice client, which is what the gateway is.
+func dialAs(t *testing.T, env *protocoltest.Env, p server.Principal, wrap func(transport.Conn) transport.Conn) *robotelos.Client {
 	t.Helper()
 	a, b := transport.Pipe()
 	go func() { _ = env.Server().Serve(context.Background(), b, p) }()
@@ -101,7 +101,7 @@ func dialAs(t *testing.T, env *protocoltest.Env, p server.Principal, kind string
 	if wrap != nil {
 		conn = wrap(a)
 	}
-	c, err := robotelos.FromConn(env.Context(), conn, "voice-test", robotelos.WithKind(kind))
+	c, err := robotelos.FromConn(env.Context(), conn, "voice-test", robotelos.WithKind(protocol.ModalityVoice))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func serve(t *testing.T, wrap func(transport.Conn) transport.Conn, opts ...proto
 	if len(opts) > 0 {
 		agent = "held"
 	}
-	conv, err := dialAs(t, env, aliceCall, protocol.ModalityVoice, wrap).Start(env.Context(), agent, "Call")
+	conv, err := dialAs(t, env, aliceCall, wrap).Start(env.Context(), agent, "Call")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestAChoiceForSomebodyElseDoesNotDisableBargeIn(t *testing.T) {
 	if err := conv.Invite(env.Context(), bobCall.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	bob, err := dialAs(t, env, bobCall, protocol.ModalityVoice, nil).Join(env.Context(), conv.ID())
+	bob, err := dialAs(t, env, bobCall, nil).Join(env.Context(), conv.ID())
 	if err != nil {
 		t.Fatal(err)
 	}

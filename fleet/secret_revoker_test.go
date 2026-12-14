@@ -311,3 +311,158 @@ func TestAHangingRevokerDoesNotStopTheLoop(t *testing.T) {
 		}
 	}
 }
+
+// aliveProbe is a revoker that records, when a write starts, the last message the agent sent on its observation stream
+// ("" while it has no stream). With block set, every write waits until its budget ends, as a slow database does.
+type aliveProbe struct {
+	c     *watchedControl
+	block bool
+	mu    sync.Mutex
+	seen  []string
+}
+
+func (p *aliveProbe) Revoke(ctx context.Context, _ fleet.SecretRevocation) error {
+	last := ""
+	if s := p.c.session(0); s != nil {
+		if msgs, _, _, _, _ := s.snapshot(); len(msgs) > 0 {
+			last = msgs[len(msgs)-1]
+		}
+	}
+	p.mu.Lock()
+	p.seen = append(p.seen, last)
+	p.mu.Unlock()
+	if p.block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
+}
+
+func (p *aliveProbe) starts() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.seen...)
+}
+
+// aliveOptions: a heartbeat interval (4 s) far longer than the revocation backoff (1.2 s), so the rate limited heartbeat
+// of the loop does not fire before the retry; the floor of the heartbeat before a write is a tenth of the interval
+// (400 ms), well below the backoff, so a busy machine does not hold the retry back. The floor itself is pinned without
+// timing by TestTheHeartbeatBeforeADueWriteKeepsItsFloor.
+func aliveOptions(rv fleet.SecretRevoker) fleet.Options {
+	return fleet.Options{
+		HeartbeatEvery: 4 * time.Second, RevokeMinBackoff: 1200 * time.Millisecond, RevokeMaxBackoff: 5 * time.Second,
+		RevokePassBudget: 50 * time.Millisecond, SecretRevoker: rv,
+	}
+}
+
+func heartbeatsOf(c *watchedControl) int {
+	s := c.session(0)
+	if s == nil {
+		return 0
+	}
+	_, _, _, _, hb := s.snapshot()
+	return hb
+}
+
+// A retry of a pending revocation in the loop starts only after the agent said it is alive, so a database that uses the
+// whole pass budget does not make the control plane hear nothing for longer than a heartbeat interval.
+func TestTheLoopSaysItIsAliveBeforeItRetriesAPendingRevocation(t *testing.T) {
+	rs := revocations()
+	c := newWatched(&scriptedControl{snapshots: []fleet.Snapshot{snap(1), withRevocations(snap(2), rs[0])}, revision: 2})
+	rv := &aliveProbe{c: c, block: true}
+	a := streamAgent(t, c, newRecordingRuntime(), nil, aliveOptions(rv))
+	// The first reconcile opens the stream; the second writes the revocation, which fails, so it is due again in the loop
+	// after the backoff (1.2 s), well after the agent's last send plus the floor (400 ms).
+	for range 2 {
+		if err := a.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(t, a)
+	eventually(t, "the pending revocation to be tried again in the loop", func() bool { return len(rv.starts()) >= 2 })
+	if got := rv.starts(); got[1] != "heartbeat" {
+		t.Fatalf("the retry in the loop started with %q as the last message on the stream, want a heartbeat", got[1])
+	}
+}
+
+// Without a write that is due, the loop sends no heartbeat beyond the ones it sent before.
+func TestWithoutADueRevocationTheLoopSendsNoExtraHeartbeat(t *testing.T) {
+	for name, rs := range map[string][]fleet.SecretRevocation{"no revocation": nil, "every revocation applied": revocations()} {
+		t.Run(name, func(t *testing.T) {
+			c := newWatched(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), rs...)}, revision: 1})
+			rv := &fakeRevoker{}
+			a := streamAgent(t, c, newRecordingRuntime(), nil, aliveOptions(rv))
+			if err := a.Reconcile(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			run(t, a)
+			eventually(t, "the loop to run", func() bool { return c.watchOpens.Load() >= 1 })
+			time.Sleep(1500 * time.Millisecond) // longer than the floor and the backoff, shorter than the interval
+			if hb := heartbeatsOf(c); hb != 0 {
+				t.Fatalf("heartbeats = %d within less than half the interval and with no write due, want 0", hb)
+			}
+		})
+	}
+}
+
+// Writes that fail at once and come due again and again do not flood the stream: a heartbeat before a write needs a
+// tenth of the heartbeat interval since the agent last sent anything.
+func TestHeartbeatsBeforeFastFailingWritesAreBounded(t *testing.T) {
+	var rs []fleet.SecretRevocation
+	for i := range 20 {
+		rs = append(rs, fleet.SecretRevocation{AccountID: "acc-1", Environment: "dev", SecretRef: "secret://models/m", VersionID: "sv_" + string(rune('a'+i))})
+	}
+	c := newWatched(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), rs...)}, revision: 1})
+	rv := &fakeRevoker{always: errors.New("down")}
+	const every = 200 * time.Millisecond
+	o := fleet.Options{HeartbeatEvery: every, RevokeMinBackoff: time.Millisecond, RevokeMaxBackoff: 2 * time.Millisecond, SecretRevoker: rv}
+	a := streamAgent(t, c, newRecordingRuntime(), nil, o)
+	start := time.Now()
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = a.Run(ctx) }()
+	const passes = 40
+	eventually(t, "many passes of failing writes", func() bool { return rv.total() >= passes*len(rs) })
+	cancel()
+	<-done
+	elapsed := time.Since(start)
+	hb := heartbeatsOf(c)
+	if bound := int(elapsed/(every/10)) + 1; hb > bound {
+		t.Fatalf("%d heartbeats in %v over at least %d passes, want at most %d (one per tenth of the interval)", hb, elapsed, passes, bound)
+	}
+	if hb == 0 {
+		t.Fatal("no heartbeat was sent while writes kept failing")
+	}
+}
+
+// A reconcile that brings a new revocation says the agent is alive before it writes it, once the agent has a stream.
+// The first reconcile has none yet, so it sends no heartbeat.
+func TestAReconcileSaysItIsAliveBeforeItWritesANewRevocation(t *testing.T) {
+	rs := revocations()
+	c := newWatched(&scriptedControl{snapshots: []fleet.Snapshot{withRevocations(snap(1), rs[0]), withRevocations(snap(2), rs...)}})
+	rv := &aliveProbe{c: c}
+	a := streamAgent(t, c, newRecordingRuntime(), nil, aliveOptions(rv))
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if hb := heartbeatsOf(c); hb != 0 {
+		t.Fatalf("the first reconcile sent %d heartbeats, want none: it has no stream when it writes", hb)
+	}
+	time.Sleep(800 * time.Millisecond) // more than the floor (400 ms), less than the interval (4 s)
+	if err := a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := rv.starts()
+	if len(got) != 2 {
+		t.Fatalf("writes = %d, want 2 (one per reconcile, each for a new revocation)", len(got))
+	}
+	if got[0] != "" {
+		t.Fatalf("the first write started with %q as the last message, want no stream yet", got[0])
+	}
+	if got[1] != "heartbeat" {
+		t.Fatalf("the write of the second reconcile started with %q as the last message on the stream, want a heartbeat", got[1])
+	}
+}

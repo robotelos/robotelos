@@ -93,10 +93,17 @@ type Obligation struct {
 	// OtherDays are the days the person had named for any field of the plan, by "step.field", against which a date that is changed
 	// beside the answer is judged.
 	OtherDays map[string]string
+	// UntoldSince is when the report that asks this question gave up (design-lost-question.md, L1b); zero when the question was told.
+	// UntoldTrigger is the message whose reply told it last. Both are set by OpenObligations, from the columns of the wait, never from
+	// the payload.
+	UntoldSince   time.Time
+	UntoldTrigger string
 	// asked is every field the question was opened with, and kept are the values the person gave before the question was complete, by
 	// field (partial.go).
 	asked []taskplanner.Ask
 	kept  map[string]keptValue
+	// parts are the halves of a date-and-time field kept before the field was complete, by field (dayparts.go). Their field stays asked.
+	parts map[string]partValue
 }
 
 // ObligationAnswer is what a person says to one obligation. The values are typed fields: turning words into values is the
@@ -107,6 +114,9 @@ type ObligationAnswer struct {
 	Version      int
 	Responder    string
 	Values       map[string]json.RawMessage
+	// Words are the words of the message that gave the values, against which a time of day is judged (timeInDoubt). Empty judges no time:
+	// a command recorded before the words were kept, or a value that is not from a message.
+	Words string
 }
 
 // Accept says whether the answer may advance the work: it is for this obligation in its current version, the obligation is

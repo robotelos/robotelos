@@ -40,8 +40,8 @@ aliases:
 
 工具（MCP 服务器）和技能是可选的。当智能体需要对某些事物执行操作时再添加。
 
-{{% alert title="发展方向" color="info" %}}
-发展方向是让一切都成为可以用 `robotelos apply -f` 应用的文件，这样你就能审阅、存入 Git 并重复执行。目前 `apply` 覆盖智能体、版本、发布、评测、环境、模型、提示词和技能。MCP 服务器仍需在控制台中创建，或由 Claude 通过 MCP 创建，或使用它们自己的命令。计划是把它们迁移到 `apply -f`，并移除单独的创建和更新命令，不保留别名。之后引用将使用名称而不是 id。
+{{% alert title="一切都是文件" color="info" %}}
+一切都是用 `robotelos apply -f` 应用的文件，这样你就能审阅、存入 Git 并重复执行：智能体、版本、发布、评测、环境、模型、提示词、技能和 MCP 服务器。这些资源单独的创建和更新命令已被移除，不保留别名(`mcp-server update` 和 `mcp-server binding …` 保留)。文件按名称引用：智能体文件按名称写出模型、提示词、个性、技能和子智能体，`apply` 会把每个名称解析为当前版本并显示出来。删除提示词、模型、技能或 MCP 服务器，请用 `robotelos delete KIND NAME`。
 {{% /alert %}}
 
 ## 方式 1：Web 控制台 {#way-1-the-web-console}
@@ -140,12 +140,12 @@ robotelos get KIND [NAME]   # read it back, with its status
    metadata:
      name: support
    spec:
-     model: <model id>
-     prompt: <prompt version id>
+     model: main
+     prompt: support-prompt
      maxSteps: 20
    ```
 
-   逐行来看。`apiVersion` 和 `kind` 说明这是哪种资源。`metadata.name` 是智能体的名称。在 `spec` 下，`model` 和 `prompt` 分别指向唯一的一个模型和一个提示词版本，因此智能体不会在你不知情时发生变化。`maxSteps` 限制一个轮次最多可执行的步数。未知的键会被拒绝，所以拼写错误会报错，而不会被悄悄忽略。
+   逐行来看。`apiVersion` 和 `kind` 说明这是哪种资源。`metadata.name` 是智能体的名称。在 `spec` 下，`model` 和 `prompt` 是名称；`apply` 会把每个名称解析为当前版本的 id 并保存该 id，因此智能体不会在你不知情时发生变化。也可以直接写版本 id，以固定某个确切版本。`maxSteps` 限制一轮最多可以执行多少步。未知的键会被拒绝，所以拼写错误会报错，而不是被悄悄忽略。
 5. **应用它：** `robotelos apply -f support.yaml`。然后 `robotelos get agents` 和 `robotelos get draft support` 会显示已保存的内容。
 6. **发布、推出并试用。** 发布是另一种文件，类型为 `AgentRelease`。把它推出到 `dev` 是类型为 `AgentRollout` 的文件。两者都在[发布智能体](/docs/operate/ship-an-agent/)中。要与结果对话，请像[快速入门](/docs/getting-started/quickstart/)中那样使用 `robotelos-chat`。
 

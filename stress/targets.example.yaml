@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Example target file of robotelos-load. Copy it to ~/.robotelos/stress-targets.yaml (or name the copy
-# with ROBOTELOS_STRESS_TARGETS or -targets) and select a target with -target <name>. The copy is
+# with ROBOTELOS_STRESS_TARGETS or --targets) and select a target with --target <name>. The copy is
 # not committed. It holds no secret, only names of variables and files. Hosts and ports are
-# placeholders. A url belongs to one binding: give the matching -transport (ws, sse or grpc).
+# placeholders. A url belongs to one binding: give the matching --transport (ws, sse or grpc).
 
 targets:
   local:

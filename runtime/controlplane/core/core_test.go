@@ -49,6 +49,19 @@ func TestPgCodeReadsWrappedDatabaseErrors(t *testing.T) {
 	}
 }
 
+func TestIsForeignKeyViolationAcceptsBothCodesOfAStillReferencedRow(t *testing.T) {
+	for _, code := range []string{"23503", "23001"} {
+		if !core.IsForeignKeyViolation(fmt.Errorf("delete: %w", &pgconn.PgError{Code: code})) {
+			t.Fatalf("SQLSTATE %s is a foreign key violation", code)
+		}
+	}
+	for _, err := range []error{&pgconn.PgError{Code: "23505"}, errors.New("plain"), nil} {
+		if core.IsForeignKeyViolation(err) {
+			t.Fatalf("%v is not a foreign key violation", err)
+		}
+	}
+}
+
 func TestInTxRefusesAnActorWithoutIdentifiers(t *testing.T) {
 	for _, a := range []core.Actor{{}, {UserID: "00000000-0000-0000-0000-000000000001"}, {AccountID: "00000000-0000-0000-0000-000000000001"}, {UserID: "x", AccountID: "y"}} {
 		err := core.InTx(context.Background(), nil, a, core.PermAgentsRead, func(context.Context, pgx.Tx) error { return nil })

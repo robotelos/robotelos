@@ -34,24 +34,68 @@ var ErrLeaseLost = errors.New("store: the turn is not owned by this worker any m
 // The claim stays with the worker and expires like any other, which counts an attempt.
 var ErrReleaseBudgetSpent = errors.New("store: the turn has used its release budget")
 
-// ErrNoAccount means an operation that needs a tenant had none. Operations on
-// an existing conversation use its home account; creating one needs the
-// account in the context (see WithAccount).
+// ErrNoAccount means an operation that needs a tenant had none: the context
+// carries no scope (see WithAccount and AsSystem), or an empty account.
 var ErrNoAccount = errors.New("store: no account for this operation")
 
-type accountKey struct{}
-
-// WithAccount returns a context that names the account for an operation that
-// has no conversation yet (create_conversation). A store that separates tenants
-// uses it; one that does not ignores it.
-func WithAccount(ctx context.Context, account string) context.Context {
-	return context.WithValue(ctx, accountKey{}, account)
+// scope is who an operation acts for: one account, or the server itself.
+type scope struct {
+	account string
+	system  bool
 }
 
-// AccountFrom returns the account set by WithAccount.
+type scopeKey struct{}
+
+// WithAccount returns a context whose operations act for one account. Every
+// operation on an existing conversation (View, Update, Wait, Receipt) reaches it
+// only if it is the conversation's home account; a conversation of another
+// account answers exactly like one that does not exist (ErrNotFound, ADR 0023
+// decision 4). Create puts the new conversation in this account. It replaces a
+// scope set before: the last call wins.
+func WithAccount(ctx context.Context, account string) context.Context {
+	return context.WithValue(ctx, scopeKey{}, scope{account: account})
+}
+
+// AsSystem returns a context whose operations act for the server itself and
+// reach a conversation of any account, as the turn worker, the feeds and the
+// agents' own reads need. Apply it at the call of the store only, never to a
+// context that is kept or handed on (a session's, a connection's, an agent's),
+// so that nothing a principal sends runs in it. It replaces a scope set before.
+func AsSystem(ctx context.Context) context.Context {
+	return context.WithValue(ctx, scopeKey{}, scope{system: true})
+}
+
+// AccountFrom returns the account set by WithAccount, or "" if the context has
+// no account scope (none at all, or AsSystem).
 func AccountFrom(ctx context.Context) string {
-	a, _ := ctx.Value(accountKey{}).(string)
-	return a
+	sc, _ := ctx.Value(scopeKey{}).(scope)
+	if sc.system {
+		return ""
+	}
+	return sc.account
+}
+
+// Reach is the rule every store applies before it opens an existing
+// conversation. A context without a scope, or with an empty account, fails with
+// ErrNoAccount before lookup runs. Otherwise lookup returns the conversation's
+// home account (or an error, ErrNotFound for a missing conversation, which Reach
+// returns as it is). An account scope whose account is not the home account,
+// an empty home included, gets ErrNotFound: the same answer as for a missing
+// conversation. The system scope reaches every conversation. On success Reach
+// returns the home account, which the store then works in.
+func Reach(ctx context.Context, lookup func() (home string, err error)) (string, error) {
+	sc, _ := ctx.Value(scopeKey{}).(scope)
+	if !sc.system && sc.account == "" {
+		return "", ErrNoAccount
+	}
+	home, err := lookup()
+	if err != nil {
+		return "", err
+	}
+	if !sc.system && home != sc.account {
+		return "", ErrNotFound
+	}
+	return home, nil
 }
 
 // TurnKind says what an agent turn is.
@@ -162,6 +206,20 @@ type Reader interface {
 	Members() map[string]Member
 	// HasEvent reports whether an event of this conversation has this id.
 	HasEvent(eventID string) bool
+	// Event returns the event of this conversation with this id. An event of another
+	// conversation is not found. A failed read is an error of the transaction, never a
+	// silent "not found".
+	Event(eventID string) (StoredEvent, bool)
+	// HeardMarkers returns the robotelos.heard events related to a message by
+	// robotelos.annotation: the latest of every sender (the one with the highest sequence),
+	// in sequence order. The memory store scans every event of the conversation and PostgreSQL has
+	// no event_type index for timeline events, so the cost grows with the length of the conversation.
+	HeardMarkers(messageEventID string) []StoredEvent
+	// HeardMarkersOf returns every robotelos.heard event related to a message by
+	// robotelos.annotation, of every sender, in sequence order: HeardMarkers without the
+	// reduction to the latest per sender. The bind rule (ADR 0038 M8) needs it, because a later
+	// marker with played_ms 0 must not hide an earlier one of the same sender. It costs the same.
+	HeardMarkersOf(messageEventID string) []StoredEvent
 	// Range returns up to limit events with a sequence greater than after, in order.
 	Range(after uint64, limit int) []StoredEvent
 	// State returns the newest event of every (type, state_key) slot, in sequence order.
@@ -208,7 +266,11 @@ type Tx interface {
 	CompleteTurn(turnID, owner string) error
 }
 
-// Store keeps conversations.
+// Store keeps conversations. View, Update, Wait and Receipt act in the scope of
+// the context (WithAccount or AsSystem) and apply Reach before they open a
+// conversation: a caller of another account gets ErrNotFound, one without a
+// scope ErrNoAccount. Create needs an account scope. The turn queue methods
+// (ClaimTurn, ExtendLease, ReleaseTurn) work across accounts.
 type Store interface {
 	// Update runs fn in an exclusive transaction on one conversation. It returns
 	// ErrNotFound if the conversation does not exist, and fn's error (after

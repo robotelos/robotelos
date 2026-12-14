@@ -54,6 +54,8 @@ override:
     threshold: 42
   - path: ^runtime/internal/devstack$
     threshold: 55
+  - path: ^runtime/internal/mcpmock/pgfixtures$
+    threshold: 100
   - path: ^runtime/internal/fleetsecrets$
     threshold: 99
   - path: ^runtime/dataplane/internal/intake$

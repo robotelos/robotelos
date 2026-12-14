@@ -65,7 +65,7 @@ func (s *Service) CreateInvitation(ctx context.Context, inviterID, accountID, em
 	tokenHash := sha256.Sum256(tokenBytes[:])
 	invitationID := uuid.NewString()
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Invitation{}, "", fmt.Errorf("begin invitation transaction: %w", err)
 	}
@@ -124,7 +124,7 @@ func (s *Service) GetInvitation(ctx context.Context, token string) (Invitation, 
 	if err != nil {
 		return Invitation{}, ErrInvitationNotFound
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Invitation{}, fmt.Errorf("begin invitation lookup: %w", err)
 	}
@@ -161,7 +161,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, userID, verifiedE
 	if userID == "" || verifiedEmail == "" {
 		return Account{}, ErrInvitationNotAllowed
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin invitation acceptance: %w", err)
 	}

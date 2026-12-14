@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -158,44 +157,6 @@ func buildSkillDuplicate(cmd *cobra.Command) argumentBuilder[platformInvocation]
 				return err
 			}
 			return emit(stdout, format, s, func(w io.Writer) error { return skillDetail(w, s) })
-		}, nil
-	}
-}
-
-func buildSkillDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "skill delete <account-id> <skill-id> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the skill and all its versions are deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting a skill cannot be undone; repeat the command with --yes")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			expected := lock.named()
-			if expected == nil && !lock.force {
-				stored, err := c.Skills.GetSkill(ctx, &controlplanev1.GetSkillRequest{AccountId: positional[0], SkillId: positional[1]})
-				if err != nil {
-					return err
-				}
-				version := stored.GetVersion()
-				expected = &version
-			}
-			if _, err := c.Skills.DeleteSkill(ctx, &controlplanev1.DeleteSkillRequest{AccountId: positional[0], SkillId: positional[1], ExpectedVersion: expected, Force: lock.force}); err != nil {
-				return err
-			}
-			_, err := fmt.Fprintf(stdout, "deleted skill %s\n", positional[1])
-			return err
 		}, nil
 	}
 }

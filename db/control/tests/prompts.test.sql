@@ -9,14 +9,14 @@
 --     gone, because permissive policies are OR-ed and would void the rest,
 --   * a personal prompt, and with it every one of its versions, is seen and changed by its owner only; the other
 --     members of the account see nothing of it, and cannot tell that it exists,
---   * a name is unique among the team prompts of an account and among the personal prompts of one owner,
+--   * a name is unique in its account, team and personal alike (migration 20261211090508),
 --   * only a role that holds prompts.manage writes, and only in its own account; every role reads,
 --   * a version cannot be edited, cannot be deleted while its prompt lives, and cannot be deleted at all while an agent
 --     version pins it.
 
 BEGIN;
 
-SELECT plan(87);
+SELECT plan(89);
 
 -- Structure --------------------------------------------------------------------------------------
 
@@ -152,7 +152,7 @@ SELECT throws_ok(
   $$ UPDATE prompts SET current_version_id = '00000000-0000-0000-0000-0000000000d2' WHERE id = '00000000-0000-0000-0000-0000000000c1' $$,
   '23503', NULL, 'a prompt cannot point at a version of another account');
 
--- Names are unique per scope --------------------------------------------------------------------------------
+-- Names are unique per account, team and personal alike ----------------------------------------------------------
 
 SELECT throws_ok(
   $$ INSERT INTO prompts (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter') $$,
@@ -160,18 +160,25 @@ SELECT throws_ok(
 SELECT lives_ok(
   $$ INSERT INTO prompts (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b2', 'greeter') $$,
   'another account may use the name');
-SELECT lives_ok(
-  $$ INSERT INTO prompts (account_id, name, scope, owner_user_id)
-     VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
-  'a personal prompt may share the name of a team prompt');
 SELECT throws_ok(
   $$ INSERT INTO prompts (account_id, name, scope, owner_user_id)
      VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
-  '23505', NULL, 'a personal prompt name is unique for its owner');
+  '23505', NULL, 'a personal prompt cannot take the name of a team prompt');
 SELECT lives_ok(
   $$ INSERT INTO prompts (account_id, name, scope, owner_user_id)
-     VALUES ('00000000-0000-0000-0000-0000000000b1', 'greeter', 'personal', '00000000-0000-0000-0000-0000000000a7') $$,
-  'another owner may use the same personal name');
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
+  'a personal prompt with a free name is written');
+SELECT throws_ok(
+  $$ INSERT INTO prompts (account_id, name, scope, owner_user_id)
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a5') $$,
+  '23505', NULL, 'a personal prompt name is unique for its owner');
+SELECT throws_ok(
+  $$ INSERT INTO prompts (account_id, name, scope, owner_user_id)
+     VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter', 'personal', '00000000-0000-0000-0000-0000000000a7') $$,
+  '23505', NULL, 'another member cannot take the name of a personal prompt');
+SELECT throws_ok(
+  $$ INSERT INTO prompts (account_id, name) VALUES ('00000000-0000-0000-0000-0000000000b1', 'my-greeter') $$,
+  '23505', NULL, 'a team prompt cannot take the name of a personal prompt');
 
 -- Immutability ------------------------------------------------------------------------------------------
 
@@ -181,7 +188,7 @@ SELECT throws_ok($$ DELETE FROM prompt_versions WHERE id = '00000000-0000-0000-0
   '55000', NULL, 'a version cannot be deleted while its prompt lives');
 SELECT set_config('robotelos.deleting_prompt', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM prompt_versions WHERE prompt_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a version that an agent version pins cannot be deleted, even with its prompt going');
+  '23001', NULL, 'a version that an agent version pins cannot be deleted, even with its prompt going');
 SELECT set_config('robotelos.deleting_prompt', '', true);
 
 -- Grants (the table privileges the application role has) -----------------------------------------------------
@@ -306,7 +313,7 @@ SELECT throws_ok($$ DELETE FROM prompt_versions WHERE id = '00000000-0000-0000-0
   '55000', NULL, 'the versions of another prompt are still protected');
 SELECT set_config('robotelos.deleting_prompt', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM prompt_versions WHERE prompt_id = '00000000-0000-0000-0000-0000000000c1' $$,
-  '23503', NULL, 'a prompt with a pinned version cannot be deleted');
+  '23001', NULL, 'a prompt with a pinned version cannot be deleted');
 SELECT set_config('robotelos.deleting_prompt', '', true);
 
 -- Account two sees nothing of account one.

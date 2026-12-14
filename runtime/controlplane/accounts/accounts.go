@@ -28,6 +28,9 @@ var (
 	ErrDeleteBlockedByOwnedResource  = errors.New("remove or transfer resources you still own before deleting your account")
 	ErrIdentityDeletionNotConfigured = errors.New("identity provider deletion is not configured on this server")
 	ErrInvalidPictureURL             = errors.New("picture_url must be empty or an https URL")
+	// ErrSlugLooksLikeID refuses a display name whose slug would look like an id (issue #230). The slug is not adjusted
+	// silently; the caller picks another name.
+	ErrSlugLooksLikeID = errors.New(core.NameIsNoIDRule)
 )
 
 // IdentityDeleter removes a person in the OIDC provider (for example Keycloak).
@@ -99,7 +102,7 @@ func (s *Service) ProvisionIdentity(ctx context.Context, issuer, subject, email,
 	if issuer == "" || subject == "" || email == "" {
 		return User{}, errors.New("issuer, subject, and verified email are required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return User{}, fmt.Errorf("begin identity transaction: %w", err)
 	}
@@ -153,7 +156,7 @@ func (s *Service) List(ctx context.Context, userID string) ([]Account, error) {
 	if userID == "" {
 		return nil, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin account list: %w", err)
 	}
@@ -191,7 +194,7 @@ func (s *Service) CurrentUser(ctx context.Context, userID string) (User, error) 
 	if userID == "" {
 		return User{}, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return User{}, fmt.Errorf("begin current user query: %w", err)
 	}
@@ -222,7 +225,7 @@ func (s *Service) SetActiveAccount(ctx context.Context, userID, accountID string
 	if userID == "" || accountID == "" {
 		return Account{}, ErrAccountNotFound
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin active account update: %w", err)
 	}
@@ -259,7 +262,7 @@ func (s *Service) SelectableAccount(ctx context.Context, userID, accountID strin
 	if userID == "" || accountID == "" {
 		return Account{}, ErrAccountNotFound
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin account membership check: %w", err)
 	}
@@ -294,7 +297,7 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 	if userID == "" {
 		return Account{}, errors.New("user id is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin team account creation: %w", err)
 	}
@@ -305,6 +308,10 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID, displayName str
 	accountID := uuid.NewString()
 	account := Account{ID: accountID, Name: displayName, IsPersonalAccount: false, AccountRole: "owner"}
 	baseSlug := accountSlugBase(displayName)
+	// A slug shaped like an id would be read as one (issue #230); suffixed slugs below never have that shape.
+	if core.IsUUID(baseSlug) {
+		return Account{}, fmt.Errorf("%w: the display name %q would give the slug %q", ErrSlugLooksLikeID, displayName, baseSlug)
+	}
 	created := false
 	for suffix := range 10000 {
 		account.Slug = baseSlug
@@ -342,7 +349,7 @@ func (s *Service) UpdatePersonalAccount(ctx context.Context, userID string, name
 	if name == nil && pictureURL == nil {
 		return Account{}, errors.New("at least one field is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("begin personal account update: %w", err)
 	}
@@ -406,7 +413,7 @@ func (s *Service) DeletePersonalAccount(ctx context.Context, userID, confirmEmai
 	if confirmEmail == "" {
 		return errors.New("confirm email is required")
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin personal account delete: %w", err)
 	}
@@ -475,7 +482,7 @@ func (s *Service) DeletePersonalAccount(ctx context.Context, userID, confirmEmai
 		return ErrIdentityDeletionNotConfigured
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM robotelos_users WHERE user_id = $1`, userID); err != nil {
-		if core.PgCode(err) == "23503" {
+		if core.IsForeignKeyViolation(err) {
 			return ErrDeleteBlockedByOwnedResource
 		}
 		return fmt.Errorf("delete robotelos user: %w", err)
