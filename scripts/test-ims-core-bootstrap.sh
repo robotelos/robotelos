@@ -137,7 +137,21 @@ after = (
 )
 if config.count(before) != 1:
     raise SystemExit("pinned S-CSCF originating ISC route changed")
-path.write_text(config.replace(before, after))
+config = config.replace(before, after)
+start = config.index("failure_route[isc_orig_failure]")
+end = config.index("\n}", start)
+failure_route = config[start:end]
+match = '\t\tif (isc_from_as("origfail")) {'
+forward = '\t\tt_relay();'
+if failure_route.count(match) != 1 or failure_route.count(forward) != 1:
+    raise SystemExit("pinned S-CSCF originating failure route changed")
+failure_route = failure_route.replace(
+    match, '\t\tif ($rc != -1 || t_is_canceled()) {\n\t\t\texit;\n\t\t}\n\n' + match,
+)
+failure_route = failure_route.replace(
+    forward, '\t\tt_on_failure("0");\n\t\tresetdsturi();\n\t\tappend_branch();\n' + forward,
+)
+path.write_text(config[:start] + failure_route + config[end:])
 PYTHON
 fi
 
