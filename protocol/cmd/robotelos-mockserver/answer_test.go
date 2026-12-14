@@ -236,3 +236,39 @@ func TestTheMockServerServesTheAnsweringAgent(t *testing.T) {
 		t.Fatalf("tea: %q %v", reply.Text, err)
 	}
 }
+
+// A message of end punctuation only says no option: it gets the echo, and the heard choice stays open.
+func TestAMessageWithoutWordsIsEchoedAndBindsNothing(t *testing.T) {
+	k := newCall(t, "voice")
+	id := k.choice("longpick tea,coffee")
+	k.heard(id, 1)
+	k.say(".")
+	k.agentSaid("You said: .")
+	if oc, _ := k.sub.View().Obligation(id); oc.Version != 1 || oc.Status != protocol.ObligationOpen {
+		t.Fatalf("choice %+v", oc)
+	}
+}
+
+// The text helpers of the answering agent on the input no conversation with the server reaches: fewer than two options,
+// content that is not a message, and an option no message lists.
+func TestTheTextHelpersOfTheAnsweringAgent(t *testing.T) {
+	event := func(content string) protocol.Event { return protocol.Event{Content: json.RawMessage(content)} }
+	pick := event(`{"parts":[{"text":"pick Tea,Coffee"}]}`)
+	for _, tc := range []struct {
+		name, got, want string
+	}{
+		{"labels of one option", labels([]protocol.Option{{ID: "tea", Label: "tea"}}), "tea"},
+		{"labels of no option", labels(nil), ""},
+		// The history is searched from its end, so the event that is not JSON comes before the match.
+		{"label behind an event that is not JSON", optionLabel([]protocol.Event{pick, event("not JSON")}, "tea"), "Tea"},
+		{"label no message lists", optionLabel([]protocol.Event{event(`{"parts":[{"text":"hello"}]}`)}, "tea"), "tea"},
+		{"words of an empty history", spokenWords(nil), ""},
+		{"words of content that decodes only in part", spokenWords([]protocol.Event{event(`{"parts":[{"text":"tea"},5]}`)}), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Fatalf("got %q, want %q", tc.got, tc.want)
+			}
+		})
+	}
+}
