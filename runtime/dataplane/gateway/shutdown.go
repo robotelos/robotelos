@@ -106,8 +106,8 @@ func (s gatewayStop) run(logger *slog.Logger) error {
 
 // stop builds the close sequence of the gateway from the parts it has; a part that was never built is skipped.
 //
-//  1. (half the bound) the profiler and the listeners, then the protocol server, which stops the turn workers and
-//     unregisters the presence;
+//  1. (a quarter of the bound) the profiler and the listeners; then (half the bound) the protocol server, which stops
+//     the turn workers and unregisters the presence;
 //  2. (three quarters) the live-frame bus and the conversation store, which both use the notifier;
 //  3. (the whole bound) the notifier and the database pools.
 func (g *Gateway) stop() (gatewayStop, *closeErrors) {
@@ -145,8 +145,14 @@ func (g *Gateway) stop() (gatewayStop, *closeErrors) {
 	if g.dataPool != nil {
 		last = append(last, shutdown.Step{Name: "data database pool", Run: g.dataPool.Close})
 	}
-	s.phases = []closePhase{{until: 2, steps: listeners}, {until: 2, steps: server}, {until: 3, steps: services}, {until: 4, steps: last}}
+	s.phases = closePhases(listeners, server, services, last)
 	return s, closeErrs
+}
+
+// closePhases lays the gateway's close groups out over the close bound. The listeners and the protocol server have
+// deadlines of their own, so a listener close that hangs cannot use up the time the server's close is waited for.
+func closePhases(listeners, server, services, last []shutdown.Step) []closePhase {
+	return []closePhase{{until: 1, steps: listeners}, {until: 2, steps: server}, {until: 3, steps: services}, {until: 4, steps: last}}
 }
 
 // closeErrors collects the errors the closes themselves return, as opposed to a close that did not end in time. A

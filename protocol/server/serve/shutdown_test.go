@@ -5,6 +5,7 @@ package serve_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -220,5 +221,91 @@ func TestShutdownReturnsAtItsDeadlineWithAHungConnection(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("Shutdown cut at its deadline must say so")
+	}
+}
+
+// hangHandshake opens a TCP connection to the gRPC port that never sends the HTTP/2 preface.
+func hangHandshake(t *testing.T, addr string) {
+	t.Helper()
+	var d net.Dialer
+	conn, err := d.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	time.Sleep(50 * time.Millisecond) // let the server accept it
+}
+
+// Close returns promptly even while a client holds a gRPC handshake open, which gRPC's Stop waits for, and an
+// established gRPC stream still ends.
+func TestCloseReturnsPromptlyWithAHungHandshakeAndEndsOpenStreams(t *testing.T) {
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	c, err := robotelos.Connect(ctx, robotelos.Options{Transport: dial.GRPC, URL: l.GRPCAddr, Token: "dev", Reconnect: robotelos.Reconnect{Disabled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	conv, err := c.Start(ctx, "mock", "grpc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := conv.Next(ctx) // blocks until the stream ends
+		ended <- err
+	}()
+	hangHandshake(t, l.GRPCAddr)
+
+	closed := make(chan error, 1)
+	start := time.Now()
+	go func() { closed <- l.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close = %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+			t.Fatalf("Close took %v with a hung handshake, want well under gRPC's grace", elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return with a hung handshake")
+	}
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("the stream ended without an error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an established gRPC stream was still open after Close")
+	}
+}
+
+// When gRPC does not stop gracefully within its grace, Shutdown forces Stop and, if that hangs on a handshake too,
+// returns at its own deadline with the deadline error.
+func TestShutdownForcesStopAfterTheGraceAndReturnsAtItsDeadline(t *testing.T) {
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve.SetGRPCGrace(l, 100*time.Millisecond)
+	hangHandshake(t, l.GRPCAddr)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 600*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = l.Shutdown(ctx)
+	elapsed := time.Since(start)
+	if elapsed < 500*time.Millisecond || elapsed > 3*time.Second {
+		t.Fatalf("Shutdown took %v, want about its 600ms deadline past the 100ms grace", elapsed)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown = %v, want the deadline error", err)
 	}
 }

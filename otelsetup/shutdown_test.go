@@ -70,6 +70,27 @@ type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
+// Results already delivered when the deadline passes are kept, and the flush is reported as cut only when a result is
+// really missing.
+func TestCollectKeepsTheResultsThatArrivedBeforeTheDeadline(t *testing.T) {
+	boom := errors.New("export failed")
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 50 { // the select is random; repeat so a wrong order would show
+		errs := make(chan error, 2)
+		errs <- boom
+		errs <- nil
+		if err := collect(done, errs, 2); !errors.Is(err, boom) || errors.Is(err, context.Canceled) {
+			t.Fatalf("collect with all results in = %v, want only the provider's error", err)
+		}
+		errs = make(chan error, 2)
+		errs <- boom
+		if err := collect(done, errs, 2); !errors.Is(err, boom) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("collect with one result missing = %v, want the provider's error and the cut", err)
+		}
+	}
+}
+
 // The providers shut down at once: each step here ends only after the other has started.
 func TestShutdownAllRunsTheProvidersConcurrently(t *testing.T) {
 	a, b := make(chan struct{}), make(chan struct{})

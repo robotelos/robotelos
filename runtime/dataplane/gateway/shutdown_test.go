@@ -131,6 +131,28 @@ func TestCloseAbandonsAHungStepAndGoesOn(t *testing.T) {
 	later.Wait() // the later groups ran
 }
 
+// A protocol-listeners close that hangs must not use up the deadline of the protocol server's close: the server step
+// (turn workers, presence) is still waited for and is not reported as cut.
+func TestAHungListenerCloseLeavesTheServerCloseItsOwnTime(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	serverDone := make(chan struct{})
+	s := gatewayStop{close: 800 * time.Millisecond, phases: closePhases(
+		[]shutdown.Step{{Name: "protocol listeners", Run: func() { <-release }}},
+		[]shutdown.Step{{Name: "protocol server", Run: func() { time.Sleep(50 * time.Millisecond); close(serverDone) }}},
+		nil, nil,
+	)}
+	err := s.run(slog.New(slog.DiscardHandler))
+	select {
+	case <-serverDone:
+	default:
+		t.Fatal("the stop returned before the protocol server's close ended")
+	}
+	if err == nil || !strings.Contains(err.Error(), "protocol listeners") || strings.Contains(err.Error(), "protocol server") {
+		t.Fatalf("run = %v, want only the listeners named as cut", err)
+	}
+}
+
 // Close works on a gateway whose parts were never built.
 func TestCloseWithNilParts(t *testing.T) {
 	if err := (&Gateway{logger: slog.New(slog.DiscardHandler)}).Close(); err != nil {

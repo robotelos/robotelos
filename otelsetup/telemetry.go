@@ -197,13 +197,27 @@ func shutdownAll(ctx context.Context, shutdowns []func(context.Context) error) e
 	for _, shutdown := range shutdowns {
 		go func() { errs <- shutdown(ctx) }()
 	}
+	return collect(ctx, errs, len(shutdowns))
+}
+
+// collect gathers n results from errs until ctx is done. When ctx ends it still takes the results already delivered,
+// and reports the flush as cut only if one is missing.
+func collect(ctx context.Context, errs <-chan error, n int) error {
 	var joined []error
-	for range shutdowns {
+	for got := 0; got < n; got++ {
 		select {
 		case err := <-errs:
 			joined = append(joined, err)
 		case <-ctx.Done():
-			joined = append(joined, fmt.Errorf("telemetry flush cut at its deadline: %w", context.Cause(ctx)))
+			for ; got < n; got++ {
+				select {
+				case err := <-errs:
+					joined = append(joined, err)
+				default:
+					joined = append(joined, fmt.Errorf("telemetry flush cut at its deadline: %w", context.Cause(ctx)))
+					return errors.Join(joined...)
+				}
+			}
 			return errors.Join(joined...)
 		}
 	}
