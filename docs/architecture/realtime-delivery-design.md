@@ -527,7 +527,7 @@ progress. The aggregate connection and process budgets are enforced for that
 event as well. `ProcessQueueBytes` defaults to the per-connection cap multiplied
 by the default per-principal connection limit; Go embedders can set a different
 process cap or disable it with a negative value. The gateway exposes this as
-`ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
+`ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
 with `off` disabling the cap). A value of `0` selects the default. The shared
 process and per-connection counters are locked together and both limits are
 checked before either counter changes.

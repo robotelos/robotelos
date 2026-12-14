@@ -32,6 +32,7 @@ type conv struct {
 	pending map[string]store.PendingApproval
 	changed chan struct{} // closed and replaced whenever events are appended
 	endsAt  time.Time     // the end of the segment; zero for none
+	account string        // the home account, set at Create and never changed
 }
 
 func newConv() *conv {
@@ -55,7 +56,7 @@ type Store struct {
 	convs map[string]*conv
 
 	rmu      sync.RWMutex
-	receipts map[store.ReceiptKey]store.ReceiptRecord
+	receipts map[receiptKey]store.ReceiptRecord // keyed by account: a create receipt has no conversation
 
 	// createMu serializes Create, so that two retries of one create_conversation
 	// cannot both create a conversation.
@@ -83,7 +84,7 @@ type turn struct {
 func New() *Store {
 	return &Store{
 		convs:    map[string]*conv{},
-		receipts: map[store.ReceiptKey]store.ReceiptRecord{},
+		receipts: map[receiptKey]store.ReceiptRecord{},
 		turns:    map[string]*turn{},
 		turnWake: make(chan struct{}),
 	}
@@ -98,36 +99,73 @@ func (s *Store) WithSegmentCap(d time.Duration) *Store {
 
 var _ store.Store = (*Store)(nil)
 
+// receiptKey is a receipt's key in the account it was saved in.
+type receiptKey struct {
+	account string
+	store.ReceiptKey
+}
+
 func (s *Store) get(id string) *conv {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.convs[id]
 }
 
-func (s *Store) lookup(key store.ReceiptKey) (store.ReceiptRecord, bool) {
+// reach returns the conversation if the scope in ctx may reach it (store.Reach).
+func (s *Store) reach(ctx context.Context, id string) (*conv, error) {
+	var c *conv
+	if _, err := store.Reach(ctx, func() (string, error) {
+		if c = s.get(id); c == nil {
+			return "", store.ErrNotFound
+		}
+		return c.account, nil
+	}); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *Store) lookup(account string, key store.ReceiptKey) (store.ReceiptRecord, bool) {
 	s.rmu.RLock()
 	defer s.rmu.RUnlock()
-	rec, ok := s.receipts[key]
+	rec, ok := s.receipts[receiptKey{account, key}]
 	return rec, ok
 }
 
-func (s *Store) saveReceipts(staged []stagedReceipt) {
+func (s *Store) saveReceipts(account string, staged []stagedReceipt) {
 	if len(staged) == 0 {
 		return
 	}
 	s.rmu.Lock()
 	for _, r := range staged {
-		s.receipts[r.key] = r.rec
+		s.receipts[receiptKey{account, r.key}] = r.rec
 	}
 	s.rmu.Unlock()
 }
 
-// Receipt implements store.Store.
+// Receipt implements store.Store. A conversation-scoped receipt is found through
+// the conversation, as the scope may reach it; a create_conversation receipt
+// needs the account in the context.
 func (s *Store) Receipt(ctx context.Context, key store.ReceiptKey) (store.ReceiptRecord, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return store.ReceiptRecord{}, false, err
 	}
-	rec, ok := s.lookup(key)
+	if key.ConversationID == "" {
+		account := store.AccountFrom(ctx)
+		if account == "" {
+			return store.ReceiptRecord{}, false, store.ErrNoAccount
+		}
+		rec, ok := s.lookup(account, key)
+		return rec, ok, nil
+	}
+	c, err := s.reach(ctx, key.ConversationID)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.ReceiptRecord{}, false, nil
+	}
+	if err != nil {
+		return store.ReceiptRecord{}, false, err
+	}
+	rec, ok := s.lookup(c.account, key)
 	return rec, ok, nil
 }
 
@@ -136,9 +174,9 @@ func (s *Store) View(ctx context.Context, id string, fn func(store.Reader) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c := s.get(id)
-	if c == nil {
-		return store.ErrNotFound
+	c, err := s.reach(ctx, id)
+	if err != nil {
+		return err
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -147,9 +185,9 @@ func (s *Store) View(ctx context.Context, id string, fn func(store.Reader) error
 
 // Wait implements store.Store.
 func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
-	c := s.get(id)
-	if c == nil {
-		return store.ErrNotFound
+	c, err := s.reach(ctx, id)
+	if err != nil {
+		return err
 	}
 	for {
 		c.mu.RLock()
@@ -171,9 +209,9 @@ func (s *Store) Update(ctx context.Context, id string, fn func(store.Tx) error) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c := s.get(id)
-	if c == nil {
-		return store.ErrNotFound
+	c, err := s.reach(ctx, id)
+	if err != nil {
+		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -181,7 +219,7 @@ func (s *Store) Update(ctx context.Context, id string, fn func(store.Tx) error) 
 	if err := t.run(fn); err != nil {
 		return err
 	}
-	s.saveReceipts(t.receipts)
+	s.saveReceipts(c.account, t.receipts)
 	s.commitTurns(t.turns)
 	if len(c.events) > t.startLen {
 		c.signal()
@@ -189,20 +227,26 @@ func (s *Store) Update(ctx context.Context, id string, fn func(store.Tx) error) 
 	return nil
 }
 
-// Create implements store.Store.
+// Create implements store.Store. The conversation belongs to the account in the
+// context, and an id that exists, in any account, is not created again.
 func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn func(store.Tx) error) (*store.ReceiptRecord, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	account := store.AccountFrom(ctx)
+	if account == "" {
+		return nil, store.ErrNoAccount
+	}
 	s.createMu.Lock()
 	defer s.createMu.Unlock()
-	if rec, ok := s.lookup(key); ok {
+	if rec, ok := s.lookup(account, key); ok {
 		return &rec, nil
 	}
 	if s.get(id) != nil {
 		return nil, fmt.Errorf("memstore: conversation %q already exists", id)
 	}
 	c := newConv()
+	c.account = account
 	if s.segmentCap > 0 {
 		c.endsAt = time.Now().Add(s.segmentCap)
 	}
@@ -217,7 +261,7 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	s.mu.Lock()
 	s.convs[id] = c
 	s.mu.Unlock()
-	s.saveReceipts(t.receipts)
+	s.saveReceipts(account, t.receipts)
 	s.commitTurns(t.turns)
 	return nil, nil
 }
@@ -322,7 +366,9 @@ type reader struct {
 
 var _ store.ReceiptReader = reader{}
 
-func (r reader) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) { return r.s.lookup(key) }
+func (r reader) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) {
+	return r.s.lookup(r.c.account, key)
+}
 
 func (r reader) Head() uint64 { return uint64(len(r.c.events)) }
 
@@ -361,6 +407,20 @@ func (r reader) HeardMarkersOf(messageID string) []store.StoredEvent {
 	var all []store.StoredEvent
 	for _, st := range r.c.events {
 		if store.IsHeardMarkerOf(st.Event, messageID) {
+			all = append(all, st)
+		}
+	}
+	return all
+}
+
+// HeardMarkersUpTo implements store.Reader in one pass over the events up to upTo.
+func (r reader) HeardMarkersUpTo(upTo uint64) []store.StoredEvent {
+	var all []store.StoredEvent
+	for _, st := range r.c.events {
+		if st.Seq > upTo {
+			break
+		}
+		if st.Event.Type == protocol.TypeHeard {
 			all = append(all, st)
 		}
 	}
@@ -533,7 +593,9 @@ func (t *tx) applyParticipant(id string, content json.RawMessage) {
 	})
 }
 
-func (t *tx) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) { return t.s.lookup(key) }
+func (t *tx) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) {
+	return t.s.lookup(t.c.account, key)
+}
 
 func (t *tx) PutReceipt(key store.ReceiptKey, rec store.ReceiptRecord) {
 	t.receipts = append(t.receipts, stagedReceipt{key, rec})

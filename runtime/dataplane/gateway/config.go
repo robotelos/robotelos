@@ -146,12 +146,23 @@ const (
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig, "ROBOCOP_GATEWAY_")
+	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
 }
 
 // loadConfig parses and validates the effective gateway and model settings.
 func loadConfig(getenv func(string) string) (Config, error) {
 	var problems []string
+	// ADR 0047, decision 4: the old names have no alias. One still set stops the start and names
+	// the new one; its value is never repeated.
+	for _, rename := range [...]struct{ old, renamed string }{
+		{"ROBOCOP_SSE_OWNER", "ROBOTELOS_SSE_OWNER"},
+		{"ROBOCOP_SSE_PEER_DOMAIN", "ROBOTELOS_SSE_PEER_DOMAIN"},
+		{"ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES", "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES"},
+	} {
+		if getenv(rename.old) != "" {
+			problems = append(problems, rename.old+" was renamed to "+rename.renamed+"; set "+rename.renamed+" and remove "+rename.old)
+		}
+	}
 	str := func(key, def string) string {
 		if v := getenv(key); v != "" {
 			return v
@@ -229,8 +240,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
 		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
 		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
-		SSEOwner:          getenv("ROBOCOP_SSE_OWNER"),
-		SSEPeerDomain:     getenv("ROBOCOP_SSE_PEER_DOMAIN"),
+		SSEOwner:          getenv("ROBOTELOS_SSE_OWNER"),
+		SSEPeerDomain:     getenv("ROBOTELOS_SSE_PEER_DOMAIN"),
 		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
 		JWTSecretFile:     getenv("ROBOTELOS_GATEWAY_JWT_SECRET_FILE"),
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
@@ -279,11 +290,11 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
 	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
-	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
 		if strings.EqualFold(v, "off") {
 			cfg.ProcessQueueBytes = -1
 		} else if n, err := strconv.Atoi(v); err != nil || n < 0 {
-			problems = append(problems, "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
+			problems = append(problems, "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
 		} else {
 			cfg.ProcessQueueBytes = n
 		}

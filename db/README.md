@@ -43,6 +43,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
 | `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker` (issue #446); the worker reads across accounts through its `worker_*` policies. Alters only while the attribute is set, re-checks after a concurrent change from another database of the cluster, fails if the bypass remains |
+| `20261214095158_engine_operation_usage.sql` | Adds the nullable `usage` column (json) to `robotelos_engine_operations` (issue #464): the tokens the provider reported for a model call, a JSON object only on `kind = 'model'`. No grant to `robotelos_app`; nothing writes it yet |
 
 **Control plane chain**
 

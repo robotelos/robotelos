@@ -531,6 +531,13 @@ TLS through.
   start when the longest role, the telemetry flush and a fixed 10 s margin exceed the grace period. Default budget:
   accounts `readinessDelay` + 10 + 8 + 5 = 26 s, fleets 10 + 10 + 5 = 25 s, telemetry 5 s, margin 10 s: 41 of 45 s.
   `scripts/helm-check.sh` computes it from the rendered env vars.
+- The data plane chart passes the engine's shutdown bounds (`shutdown.progressTimeout` and `shutdown.closeTimeout`,
+  `10s` each, as `ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT` and `ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT`) and
+  `terminationGracePeriodSeconds` to the engine in both modes (its own env and `engine.envFrom`; the chart's env wins over
+  the same name in the referenced Secret or ConfigMap). The engine refuses to start when run exit 10 s + health 5 s +
+  both bounds + profiler 5 s + telemetry 5 s + a fixed 10 s margin exceed the grace period: 55 of 60 s by default.
+  `scripts/helm-check.sh` computes it from both rendered engine Deployments. The engine's `/readyz` answers 503 as soon
+  as it is asked to stop; it has no drain pause, because nothing sends it requests.
 - `shutdown.readinessDelay` (`ROBOTELOS_SHUTDOWN_READINESS_DELAY`, default `3s`, `0` turns it off) is a drain pause of
   the accounts role: from SIGTERM it answers `/readyz` with 503 and keeps serving for that long, then its HTTP Shutdown
   starts. Go's `http.Server` drops a request it reads after Shutdown starts, so the pause gives probes and load
