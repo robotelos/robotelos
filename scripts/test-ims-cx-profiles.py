@@ -216,14 +216,50 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     return service_routes[-1]
 
 
+def run_isc_call(lab_ip, domain, caller, callee, label):
+    caller_id, caller_port, service_route = caller
+    callee_id, callee_port, _ = callee
+    target = f"{os.environ['PCSCF_IP']}:5060"
+    common = ["/tmp/robotelos-sipp", "-i", lab_ip, "-m", "1",
+              "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err"]
+    uas_trace = Path("/tmp/robotelos-isc-uas-errors.log")
+    uac_trace = Path("/tmp/robotelos-isc-uac-errors.log")
+    uas_trace.unlink(missing_ok=True)
+    uac_trace.unlink(missing_ok=True)
+    # The pinned P-CSCF retries large SIP requests over TCP after adding its Via and routes.
+    with subprocess.Popen(common + [
+        "-p", str(callee_port), "-t", "t1", "-sf", "/tmp/robotelos-isc-uas.xml",
+        "-error_file", str(uas_trace),
+    ]) as uas:
+        try:
+            wait_for_tcp_listener(lab_ip, callee_port, uas)
+            subprocess.run(common + [
+                target, "-p", str(caller_port), "-sf", "/tmp/robotelos-isc-uac.xml",
+                "-error_file", str(uac_trace),
+                "-key", "from_impu", f"{caller_id}@{domain}",
+                "-key", "to_impu", f"{callee_id}@{domain}",
+                "-key", "service_route", service_route,
+            ], check=True, timeout=50)
+            if uas.wait(timeout=10) != 0:
+                raise RuntimeError(f"{label}: callee did not complete the INVITE transaction")
+        except (RuntimeError, subprocess.SubprocessError):
+            for trace in (uac_trace, uas_trace):
+                if trace.is_file():
+                    print(trace.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+            raise
+        finally:
+            if uas.poll() is None:
+                uas.terminate()
+
+
 def verify_isc(domain, subscribers):
     lab_ip = os.environ["PYHSS_IP"]
-    target = f"{os.environ['PCSCF_IP']}:5060"
+    registered = {}
+    for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
+        route = verify_registration(domain, imsi, number, True, port)
+        registered[name] = (imsi, port, route)
+
     log_path = Path("/tmp/robotelos-isc-relay.log")
-    caller = subscribers[0][2]
-    callee = subscribers[2][2]
-    caller_route = verify_registration(domain, caller, subscribers[0][3], True)
-    verify_registration(domain, callee, subscribers[2][3], True, port=5093)
     with log_path.open("w", encoding="utf-8") as relay_log, subprocess.Popen([
         "/tmp/robotelos-isc-relay", "-listen", f"{lab_ip}:5090",
         "-peer", f"{os.environ['SCSCF_IP']}:6060", "-peer-host", f"scscf.{domain}",
@@ -234,42 +270,30 @@ def verify_isc(domain, subscribers):
                 if relay.poll() is not None or time.monotonic() >= deadline:
                     raise RuntimeError("ISC relay failed to start")
                 time.sleep(0.05)
-            common = ["/tmp/robotelos-sipp", "-i", lab_ip, "-m", "1",
-                      "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err"]
-            with subprocess.Popen(common + [
-                "-p", "5093", "-sf", "/tmp/robotelos-isc-uas.xml",
-                "-error_file", "/tmp/robotelos-isc-uas-errors.log",
-            ]) as uas:
-                try:
-                    wait_for_sip_listener(lab_ip, 5093, uas)
-                    subprocess.run(common + [
-                        target, "-p", "5092", "-sf", "/tmp/robotelos-isc-uac.xml",
-                        "-error_file", "/tmp/robotelos-isc-uac-errors.log",
-                        "-key", "from_impu", f"{caller}@{domain}",
-                        "-key", "to_impu", f"{callee}@{domain}",
-                        "-key", "service_route", caller_route,
-                    ], check=True, timeout=50)
-                    if uas.wait(timeout=10) != 0:
-                        raise RuntimeError("SIPp callee did not complete the INVITE transaction")
-                finally:
-                    if uas.poll() is None:
-                        uas.terminate()
-            if "ISC INVITE returned to S-CSCF (orig)" not in log_path.read_text(encoding="utf-8"):
-                raise RuntimeError("S-CSCF did not invoke and resume the originating ISC service")
+            for caller, callee, expected in (
+                ("originating", "bypass", "orig"),
+                ("bypass", "terminating", "term"),
+                ("terminating", "bypass", None),
+            ):
+                offset = log_path.stat().st_size
+                run_isc_call(lab_ip, domain, registered[caller], registered[callee], f"{caller} to {callee}")
+                calls = re.findall(r"ISC INVITE returned to S-CSCF \(([^)]+)\)", log_path.read_bytes()[offset:].decode())
+                if set(calls) != ({expected} if expected is not None else set()):
+                    raise RuntimeError(f"{caller} to {callee}: unexpected ISC invocation cases {calls}")
+                print(f"iFC signaling verified: {caller} to {callee}", flush=True)
         except (RuntimeError, subprocess.SubprocessError):
-            for trace in (log_path, Path("/tmp/robotelos-isc-uac-errors.log"), Path("/tmp/robotelos-isc-uas-errors.log")):
-                if trace.is_file():
-                    print(trace.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+            print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
             raise
         finally:
             relay.terminate()
-    print("Originating iFC verified: INVITE returned over ISC and reached the registered callee", flush=True)
 
+    run_isc_call(lab_ip, domain, registered["originating"], registered["bypass"], "AS unavailable")
+    print("DefaultHandling verified: the registered callee was reached with the AS unavailable", flush=True)
 
-def wait_for_sip_listener(host, port, process):
+def wait_for_tcp_listener(host, port, process):
     deadline = time.monotonic() + 5
     while process.poll() is None and time.monotonic() < deadline:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             try:
                 probe.bind((host, port))
             except OSError as error:
@@ -277,7 +301,7 @@ def wait_for_sip_listener(host, port, process):
                     return
                 raise
         time.sleep(0.05)
-    raise RuntimeError("SIPp callee did not open its UDP listener")
+    raise RuntimeError("SIPp callee did not open its TCP listener")
 
 
 class QuietLog:
