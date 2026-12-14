@@ -11,7 +11,7 @@ import (
 	"github.com/emiago/sipgo/sip"
 )
 
-const returnRoute = "<sip:opaque-token@scscf.test:6060;lr;sescase=opaque>"
+const returnRoute = "<sip:opaque-token@scscf.test;lr;sescase=opaque>"
 
 func parse(t *testing.T, lines ...string) sip.Message {
 	t.Helper()

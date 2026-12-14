@@ -33,12 +33,12 @@ func (r relay) forward(message sip.Message) error {
 			return errors.New("expected AS and S-CSCF routes")
 		}
 		self, ok := routes[0].(*sip.RouteHeader)
-		if !ok || !looseUDPRoute(self.Address, r.localHost, r.localPort) {
+		if !ok || !looseUDPRoute(self.Address, r.localHost, r.localPort, false) {
 			return errors.New("first route must address this AS")
 		}
 		next, ok := routes[1].(*sip.RouteHeader)
-		if !ok || (!looseUDPRoute(next.Address, r.peerHost, int(r.peer.Port())) &&
-			!looseUDPRoute(next.Address, r.peer.Addr().String(), int(r.peer.Port()))) {
+		if !ok || (!looseUDPRoute(next.Address, r.peerHost, int(r.peer.Port()), true) &&
+			!looseUDPRoute(next.Address, r.peer.Addr().String(), int(r.peer.Port()), false)) {
 			return errors.New("second route must address the trusted S-CSCF")
 		}
 		via := msg.Via()
@@ -74,15 +74,19 @@ func (r relay) forward(message sip.Message) error {
 	return nil
 }
 
-func looseUDPRoute(uri sip.Uri, host string, port int) bool {
+func looseUDPRoute(uri sip.Uri, host string, port int, serviceHost bool) bool {
 	actualPort := uri.Port
 	if actualPort == 0 {
 		actualPort = 5060
+		if serviceHost {
+			// The configured peer supplies the SIP service port for this host.
+			actualPort = port
+		}
 	}
 	_, loose := uri.UriParams.Get("lr")
 	transport, explicitTransport := uri.UriParams.Get("transport")
 	_, maddr := uri.UriParams.Get("maddr")
-	return uri.Scheme == "sip" && strings.EqualFold(uri.Host, host) && actualPort == port && loose &&
+	return host != "" && uri.Scheme == "sip" && strings.EqualFold(uri.Host, host) && actualPort == port && loose &&
 		(!explicitTransport || strings.EqualFold(transport, "udp")) && !maddr
 }
 
