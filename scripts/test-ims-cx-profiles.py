@@ -165,7 +165,7 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
-def verify_registration(domain: str, imsi: str, number: str):
+def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool):
     # Public Milenage test set 1. These values belong to the disposable lab.
     key = "465b5ce8b199b49faa5f0a2ee238a6bc"
     operator = "cdc202d5123e20f62b6d676ac72cb318"
@@ -182,8 +182,15 @@ def verify_registration(domain: str, imsi: str, number: str):
     data = Path("/tmp/robotelos-register.csv")
     data.write_text(f"SEQUENTIAL\n{imsi};{domain};{credentials}\n", encoding="ascii")
     trace = Path("/tmp/robotelos-register-errors.log")
+    if through_pcscf:
+        destination = f"{os.environ['PCSCF_IP']}:5060"
+        visited_header = ""
+    else:
+        destination = f"{os.environ['ICSCF_IP']}:4060"
+        visited_header = f'\r\nP-Visited-Network-ID: "{domain}"'
     result = subprocess.run([
-        "/tmp/robotelos-sipp", f"{os.environ['ICSCF_IP']}:4060", "-sf", "/tmp/robotelos-register.xml",
+        "/tmp/robotelos-sipp", destination, "-sf", "/tmp/robotelos-register.xml",
+        "-key", "lab_visited_header", visited_header,
         "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", "5092",
         "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
         "-trace_err", "-error_file", str(trace),
@@ -197,7 +204,8 @@ def verify_registration(domain: str, imsi: str, number: str):
     expected_scscf = f"sip:scscf.{domain}:6060"
     if subscriber.get("scscf") != expected_scscf or not subscriber.get("scscf_timestamp"):
         raise RuntimeError(f"PyHSS did not record the registration at {expected_scscf}")
-    print("SIP REGISTER verified: AKAv1-MD5 challenge, 200 OK, and HSS serving S-CSCF", flush=True)
+    entry = "P-CSCF" if through_pcscf else "I-CSCF"
+    print(f"SIP REGISTER via {entry} verified: AKAv1-MD5, 200 OK, and HSS serving S-CSCF", flush=True)
 
 
 class QuietLog:
@@ -246,9 +254,9 @@ def main():
                 check_profile(root, domain, imsi, number, case)
                 print(f"Cx profile verified: {name}", flush=True)
 
-    if sys.argv[2:] == ["register"]:
+    if sys.argv[2:] in (["register"], ["access"]):
         _, _, imsi, number = subscribers[0]
-        verify_registration(domain, imsi, number)
+        verify_registration(domain, imsi, number, through_pcscf=sys.argv[2] == "access")
 
 
 if __name__ == "__main__":

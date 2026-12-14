@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       boot:
-        description: Build the pinned IMS lab and verify Cx profiles and IMS AKA registration
+        description: Build the pinned IMS lab and verify Cx profiles and IMS AKA registration through the P-CSCF
         type: boolean
         default: true
 
@@ -32,4 +32,4 @@ jobs:
       - if: github.event_name == 'workflow_dispatch' && !inputs.boot
         run: bash scripts/test-ims-core-bootstrap.sh config
       - if: github.event_name == 'pull_request' || inputs.boot
-        run: bash scripts/test-ims-core-bootstrap.sh register
+        run: bash scripts/test-ims-core-bootstrap.sh access

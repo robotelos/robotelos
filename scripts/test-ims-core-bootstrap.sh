@@ -8,8 +8,8 @@ readonly upstream=https://github.com/herlesupreeth/docker_open5gs.git
 readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
 readonly mode=${1:-config}
 readonly script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx && "$mode" != register ) ]]; then
-  printf 'usage: %s [config|boot|cx|register]\n' "$0" >&2
+if [[ $# -gt 1 || ( "$mode" != config && "$mode" != boot && "$mode" != cx && "$mode" != register && "$mode" != access ) ]]; then
+  printf 'usage: %s [config|boot|cx|register|access]\n' "$0" >&2
   exit 2
 fi
 
@@ -20,13 +20,20 @@ source_dir="$work/source"
 override="$work/compose.local.yaml"
 compose=(docker compose --project-name "$project" --env-file "$source_dir/.env" -f "$source_dir/4g-volte-deploy.yaml" -f "$override")
 services=(dns mysql pyhss icscf scscf)
+register=false
+if [[ "$mode" == register || "$mode" == access ]]; then
+  register=true
+fi
+if [[ "$mode" == access ]]; then
+  services+=(pcscf)
+fi
 started=false
 cleanup() {
   local result=$?
   trap - EXIT
   if [[ "$started" == true ]]; then
     if (( result != 0 )); then
-      "${compose[@]}" logs --tail 60 pyhss icscf scscf >&2 || true
+      "${compose[@]}" logs --tail 60 "${services[@]}" >&2 || true
     fi
     "${compose[@]}" down --volumes || result=1
   fi
@@ -58,6 +65,12 @@ services:
   scscf:
     container_name: !reset null
     image: ${project}-kamailio
+  pcscf:
+    container_name: !reset null
+    image: ${project}-kamailio
+    privileged: false
+    cap_add: !reset []
+    depends_on: !override [dns, mysql, icscf, scscf]
 networks:
   default:
     name: ${project}-network
@@ -72,7 +85,7 @@ if [[ "$mode" == config ]]; then
   exit 0
 fi
 
-if [[ "$mode" == cx || "$mode" == register ]]; then
+if [[ "$mode" == cx || "$register" == true ]]; then
   # The Cx test needs an XSD validator inside the disposable HSS container.
   cat >>"$source_dir/pyhss/Dockerfile" <<'DOCKERFILE'
 
@@ -81,13 +94,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
 DOCKERFILE
 fi
 
-if [[ "$mode" == register ]]; then
+if [[ "$register" == true ]]; then
   # The upstream release publishes a static Linux x86-64 executable.
   test "$(uname -m)" = x86_64
   curl --fail --silent --show-error --location --retry 3 \
     https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp --output "$work/sipp"
   printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d "$work/sipp" | sha256sum --check
   chmod +x "$work/sipp"
+fi
+
+if [[ "$mode" == access ]]; then
+  # The isolated SIP/AKA fixture has no access bearer, PCRF, or IPsec stack.
+  sed -i -E 's/^#!define (WITH_RX|WITH_IPSEC|FORCE_RTPRELAY)$/##!define \1/' "$source_dir/pcscf/pcscf.cfg"
 fi
 
 docker build --tag "${project}-kamailio" "$source_dir/ims_base"
@@ -116,10 +134,24 @@ wait_for_cx_peer() {
 for attempt in {1..30}; do
   if "${compose[@]}" exec -T scscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
     "${compose[@]}" ps --status running "${services[@]}"
-    if [[ "$mode" == cx || "$mode" == register ]]; then
-      if [[ "$mode" == register ]]; then
+    if [[ "$mode" == cx || "$register" == true ]]; then
+      if [[ "$register" == true ]]; then
         wait_for_cx_peer icscf
         wait_for_cx_peer scscf
+        if [[ "$mode" == access ]]; then
+          pcscf_ready=false
+          for probe in {1..20}; do
+            if "${compose[@]}" exec -T pcscf kamcmd -s unix:/var/run/kamailio/kamailio_ctl core.version; then
+              pcscf_ready=true
+              break
+            fi
+            sleep 3
+          done
+          if [[ "$pcscf_ready" != true ]]; then
+            printf 'P-CSCF did not become ready\n' >&2
+            exit 1
+          fi
+        fi
         "${compose[@]}" cp "$work/sipp" pyhss:/tmp/robotelos-sipp
         "${compose[@]}" cp "$script_dir/test-ims-register.xml" pyhss:/tmp/robotelos-register.xml
       fi

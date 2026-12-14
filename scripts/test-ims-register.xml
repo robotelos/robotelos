@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
      SPDX-License-Identifier: Apache-2.0 -->
-<!-- SIPp represents the trusted access-proxy hop into the I-CSCF. -->
-<scenario name="Synthetic IMS subscriber registration through the I-CSCF">
+<!-- The visited-network header is supplied only for direct I-CSCF testing. -->
+<scenario name="Synthetic IMS subscriber registration">
   <send retrans="500">
     <![CDATA[
 REGISTER sip:[field1] SIP/2.0
@@ -13,8 +13,7 @@ To: <sip:[field0]@[field1]>
 Call-ID: [call_id]
 CSeq: 1 REGISTER
 Contact: <sip:[field0]@[local_ip]:[local_port]>
-Expires: 300
-P-Visited-Network-ID: "[field1]"
+Expires: 300[lab_visited_header]
 Authorization: Digest username="[field0]@[field1]",realm="[field1]",uri="sip:[field1]",nonce="",response="",algorithm=AKAv1-MD5
 Content-Length: 0
 
@@ -37,8 +36,7 @@ To: <sip:[field0]@[field1]>
 Call-ID: [call_id]
 CSeq: 2 REGISTER
 Contact: <sip:[field0]@[local_ip]:[local_port]>
-Expires: 300
-P-Visited-Network-ID: "[field1]"
+Expires: 300[lab_visited_header]
 [field2]
 Content-Length: 0
 
