@@ -18,9 +18,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/protocoltest"
 	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 	"github.com/robotelos/robotelos/voice"
@@ -138,12 +140,36 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = transport.Close() })
 
-	env := protocoltest.Start(t)
-	owner := protocoltest.NewPrincipal("par_alice", "acct_lab")
-	conversation, err := env.Connect(owner).Start(env.Context(), "mock", "Authorized shared lab conversation")
+	const privateResult = "synthetic-private-companion-result"
+	env := protocoltest.Start(t, protocoltest.WithAgent("companion-fixture", protocoltest.Reply(privateResult)))
+	owner := env.Connect(protocoltest.NewPrincipal(scope.Owner.Principal, scope.Owner.Tenant))
+	shared := env.Connect(protocoltest.NewPrincipal("par_lab_mixed", scope.Owner.Tenant))
+	privateConversation, err := owner.Start(env.Context(), "companion-fixture", "Private companion conversation")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := privateConversation.Send(env.Context(), "request private fixture result"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		message, err := privateConversation.Next(env.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !message.Mine && message.Text == privateResult {
+			break
+		}
+	}
+	if _, err := shared.Open(env.Context(), privateConversation.ID()); err == nil {
+		t.Fatal("shared voice principal opened the owner's conversation")
+	} else if rejected, ok := errors.AsType[*protocol.Error](err); !ok || rejected.Code != protocol.CodeUnknownConversation {
+		t.Fatalf("private conversation returned %v, want unknown conversation", err)
+	}
+	conversation, err := shared.Start(env.Context(), scope.Agent, "Authorized shared lab conversation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	captions := &captionProbe{Transport: transport}
 	var logOutput bytes.Buffer
 	g := gateway.New(gateway.Config{Log: slog.New(slog.NewTextHandler(&logOutput, nil)), STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
@@ -154,7 +180,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	closed := make(closedConversation)
 	id, err := g.StartNative(mediaCtx, gateway.PreparedSession{
-		Conversation: conversation, Closer: closed, Transport: activation.GuardAudio(transport), Language: "en",
+		Conversation: conversation, Closer: closed, Transport: activation.GuardAudio(captions), Language: "en",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -175,8 +201,24 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	default:
 		t.Fatal("gateway left the conversation connection open")
 	}
-	if logs := logOutput.String(); !strings.Contains(logs, "voice: heard") || strings.Contains(logs, "hello conference") {
-		t.Fatal("native log omitted recognition metadata or included transcript payload")
+	if logs := logOutput.String(); !strings.Contains(logs, "voice: heard") || strings.Contains(logs, "hello conference") ||
+		strings.Contains(logs, privateResult) {
+		t.Fatal("native log omitted recognition metadata or included conversation payload")
+	}
+	if captions.forwarded.Load() != 0 {
+		t.Fatal("native SIP forwarded captions")
+	}
+	var sharedReply bool
+	for _, message := range conversation.Projection().Messages {
+		if strings.Contains(message.Text, privateResult) {
+			t.Fatal("private result entered the shared voice conversation")
+		}
+		if !message.Mine && message.Text == "You said: hello conference" {
+			sharedReply = true
+		}
+	}
+	if !sharedReply {
+		t.Fatal("the shared voice reply was not recorded in the shared conversation")
 	}
 	observe(evidence, func() {
 		if err := activation.Remove(lab.ctx, lostRemoveReply{lab.client}); err != nil {
@@ -304,6 +346,16 @@ func observe(evidence telephony.Evidence, probe func(), checks ...telephony.Chec
 	}()
 	probe()
 	passed = true
+}
+
+type captionProbe struct {
+	voice.Transport
+	forwarded atomic.Int64
+}
+
+func (p *captionProbe) SendCaption(voice.Caption) error {
+	p.forwarded.Add(1)
+	return nil
 }
 
 type closedConversation chan struct{}
