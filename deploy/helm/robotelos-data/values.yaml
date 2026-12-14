@@ -39,7 +39,7 @@ image:
     tag: ""
     digest: ""
 
-# Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required.
+# Where this fleet's agent dials: host:port of the control plane's fleet endpoint. Required, unless inCluster is on.
 controlPlane:
   address: ""
   # The CA that signed the coordinator's certificate and the fleet's credential are secrets you create
@@ -48,6 +48,14 @@ controlPlane:
   #   kubectl -n robotelos-data create secret generic robotelos-fleet-credential --from-file=credential=...
   caSecret: robotelos-fleet-ca
   credentialSecret: robotelos-fleet-credential
+  # DEVELOPMENT ONLY, one cluster that also runs the robotelos-control chart (deploy/helm/README.md, "One development
+  # cluster"). On: an empty address becomes robotelos-controlplane.<namespace>.svc:8443, the chart generates the fleet's
+  # token as the Secret credentialSecret (kept across upgrades; a reinstall makes a new one) and publishes only its SHA-256
+  # in the ConfigMap robotelos-fleet-credential-hash, which the control chart reads with devFleet.enabled. The CA Secret
+  # caSecret comes from the control chart, so install this chart first and without --wait. Not for production.
+  inCluster: false
+  # The namespace of the robotelos-control release, with inCluster.
+  namespace: robotelos-control
 
 # A label that names this fleet in what the chart creates.
 fleet: ""

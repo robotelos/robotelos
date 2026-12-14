@@ -4,6 +4,9 @@
 // Package mcpserver serves the Control API to MCP clients over streamable HTTP.
 // It holds no database access: each tool call forwards the caller's own
 // OAuth2 access token to the native gRPC API.
+//
+// Exit status (ADR 0045): 0 when a signal stopped the server; 2 for a configuration error, found before anything
+// listens; 1 for a failure after that, such as an unreachable OIDC issuer, the TLS files or the listener.
 package mcpserver
 
 import (
@@ -34,18 +37,33 @@ func Execute() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger); err != nil {
-		logger.Error("MCP server stopped", "error", err)
-		return 1
+	return exitStatus(logger, run(ctx, logger))
+}
+
+// configError is a configuration problem found before the server started its work. The server exits with 2 for
+// it and with 1 for a failure after that (ADR 0045).
+type configError struct{ err error }
+
+func (e *configError) Error() string { return e.err.Error() }
+func (e *configError) Unwrap() error { return e.err }
+
+// exitStatus maps what run returned to the exit status and logs a failure once.
+func exitStatus(logger *slog.Logger, err error) int {
+	if err == nil {
+		return 0
 	}
-	return 0
+	logger.Error("MCP server stopped", "error", err)
+	if _, ok := errors.AsType[*configError](err); ok {
+		return 2
+	}
+	return 1
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("MCP server starting", version.Attrs()...)
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
-		return err
+		return &configError{err}
 	}
 	verifier, err := oidcverify.NewVerifier(ctx, oidcverify.Config{Issuer: cfg.issuer, Audience: cfg.audience})
 	if err != nil {

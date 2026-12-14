@@ -32,7 +32,7 @@ type mcpServerFlags struct {
 }
 
 func (s *mcpServerFlags) register(flags *pflag.FlagSet) {
-	flags.Var(&s.name, "name", "letters, digits, dots, underscores and hyphens, 1 to 64 characters")
+	flags.Var(&s.name, "name", "letters, digits, dots, underscores and hyphens, 1 to 64 characters; not shaped like an id")
 	flags.Var(&s.title, "title", "a display title")
 	flags.Var(&s.description, "description", "what the server is for")
 	flags.Var(&s.transport, "transport", "streamable_http or sse")

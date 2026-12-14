@@ -100,7 +100,8 @@ func seed(t *testing.T, homeAccount string) store.Store {
 		t.Fatal(err)
 	}
 	key := ""
-	if _, err := st.Create(context.Background(), store.ReceiptKey{Sender: "s", CommandID: "c"}, convID, func(tx store.Tx) error {
+	// The store keeps the conversation in an account; the event may name none (the refusal under test).
+	if _, err := st.Create(store.WithAccount(context.Background(), "acct_seed"), store.ReceiptKey{Sender: "s", CommandID: "c"}, convID, func(tx store.Tx) error {
 		_, err := tx.Append("s", "c", []protocol.Event{{
 			EventID: "c_c", ConversationID: convID, Type: protocol.TypeConversation, Sender: "s",
 			CreatedAt: "2026-01-01T00:00:00Z", Content: body, StateKey: &key,

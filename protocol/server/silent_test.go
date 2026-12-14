@@ -82,7 +82,7 @@ func TestSilentTurnWritesNothingAndCompletes(t *testing.T) {
 	}
 	time.Sleep(150 * time.Millisecond) // time to commit, and to wrongly run again
 	var head uint64
-	if err := ms.View(context.Background(), created.ConversationID, func(r store.Reader) error { head = r.Head(); return nil }); err != nil {
+	if err := ms.View(store.AsSystem(context.Background()), created.ConversationID, func(r store.Reader) error { head = r.Head(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if head != 4 { // conversation, owner, agent, the user's message

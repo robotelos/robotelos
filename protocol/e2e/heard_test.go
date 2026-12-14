@@ -59,7 +59,7 @@ func TestMarkHeardThroughTheServer(t *testing.T) {
 	var before []byte
 	read := func(fn func(store.Reader)) {
 		t.Helper()
-		if err := st.View(ctx(t), conv, func(r store.Reader) error { fn(r); return nil }); err != nil {
+		if err := st.View(store.AsSystem(ctx(t)), conv, func(r store.Reader) error { fn(r); return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

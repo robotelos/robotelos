@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
-{{- if not .Values.controlPlane.address }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- if not (or .Values.controlPlane.address .Values.controlPlane.inCluster) }}{{ fail "controlPlane.address is required: the host:port of the control plane's fleet endpoint" }}{{ end }}
+{{- /* With inCluster and no address: the control plane's Service in this cluster, on its fleet port (8443). */}}
+{{- $address := .Values.controlPlane.address | default (printf "robotelos-controlplane.%s.svc:8443" .Values.controlPlane.namespace) }}
 {{- if and .Values.releaseStore.revoker (not .Values.releaseStore.dev) }}{{ fail "releaseStore.revoker needs releaseStore.dev: the revocations are written into the development data database" }}{{ end }}
 {{- if .Values.releaseStore.dev }}
 apiVersion: v1
@@ -127,7 +129,7 @@ spec:
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.fleetAgent) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            - {name: ROBOTELOS_FLEET_ADDR, value: {{ .Values.controlPlane.address | quote }}}
+            - {name: ROBOTELOS_FLEET_ADDR, value: {{ $address | quote }}}
             - {name: ROBOTELOS_FLEET_CA_FILE, value: /etc/robotelos/ca/ca.crt}
             - {name: ROBOTELOS_FLEET_CREDENTIAL_FILE, value: /etc/robotelos/credential/credential}
             - {name: ROBOTELOS_FLEET_CACHE_DIR, value: /var/lib/robotelos/cache}

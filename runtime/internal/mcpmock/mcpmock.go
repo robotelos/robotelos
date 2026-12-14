@@ -11,8 +11,8 @@
 // that request is aborted after the call was applied, so the client sees a transport error and no result. A repeat
 // under the same idempotency key (the _meta field IdempotencyKeyMeta), tool and input gets the stored first answer
 // without a second effect; Counts tells calls from effects. The state of the keys lives in each handler, in memory.
-// Known gap: package mcpclient classifies such a transport break after the connect as ErrRefused, which the
-// capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result (robotelos/robotelos#405).
+// Package mcpclient classifies such a transport break after the call was sent as ErrOutcomeUnknown, which the
+// capability layer maps to UNKNOWN (robotelos/robotelos#405).
 //
 // EventFixtures decorates a Fixtures with events: after a number of applied calls of one tool (or when a test calls
 // Advance), a second tool answers with the event's fixture instead of its base answer, while the first tool keeps
@@ -22,11 +22,15 @@
 // and decides whether a repeat is the same request), an EffectObserver (it sees every call before it is counted as
 // an effect, and its error fails the call) and a ToolValidator (it checks the declared tools). Without its own
 // AnswerStore a handler keeps the keys in memory. EventFixtures forwards all three to its base. Each store or
-// observer serves one account. A store backed by the database follows in a later slice of issue #296.
+// observer serves one account.
 //
-// The parts that belong to later slices of issue #296 (a fixture table, reader and answer store backed by the
-// database, and the shared dinner run on top of it) and others (the fake OAuth and OIDC providers) are added here
-// when those slices arrive.
+// Package pgfixtures implements all four seams over the control database for one account (fixtures, events and lost
+// answers in tables, compared as jsonb, so 1 and 1.0 are one input there; a replay waits for the owner or a lease).
+// The binary runtime/cmd/mcpmock serves it when MCP_MOCK_DATABASE_URL and MCP_MOCK_ACCOUNT are both set, and reads
+// the tools once at start; seeding is SQL only for now.
+//
+// The parts that belong to later slices of issue #296 (the shared dinner run on top of the database store) and others
+// (the fake OAuth and OIDC providers) are added here when those slices arrive.
 package mcpmock
 
 import (

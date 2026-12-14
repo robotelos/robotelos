@@ -73,6 +73,39 @@ Something to look at: an agent needs a model version, and the model API needs th
 (`PUT .../agents/{id}/environments/dev/rollout`). A canary then shows on the Deployments board. Prod needs a passing
 evaluation of the release in dev first, as the promotion policy says.
 
+## One development cluster
+
+Development only, not for production: the two charts on one cluster, wired by two switches and no script. Install the data
+chart first and without `--wait` (its fleet agent stays `ContainerCreating` until the control chart creates the CA Secret
+it mounts), then the control chart:
+
+```bash
+helm install robotelos-data <data chart> -n robotelos-data --create-namespace --set controlPlane.inCluster=true
+helm install robotelos-control <control chart> -n robotelos-control --create-namespace --set devFleet.enabled=true
+```
+
+- `controlPlane.inCluster=true` (data chart): an empty `controlPlane.address` becomes
+  `robotelos-controlplane.<controlPlane.namespace>.svc:8443` (`controlPlane.namespace`, default `robotelos-control`, a name
+  the fleet certificate holds). The chart generates the fleet's token as the Secret `robotelos-fleet-credential` (key
+  `credential`) in its own namespace, keeps it across upgrades, and publishes only its SHA-256 in the ConfigMap
+  `robotelos-fleet-credential-hash` (key `credentialHash`).
+- `devFleet.enabled=true` (control chart): reads that ConfigMap from `devFleet.dataNamespace` (default `robotelos-data`)
+  with `lookup`, refuses anything but 64 lower-case hex, registers the fleet `dev` of class `nonprod`, and copies the fleet
+  CA's certificate (`ca.crt` only) as the Secret `robotelos-fleet-ca` into `devFleet.dataNamespace`. Without the ConfigMap
+  the install fails with "install the robotelos-data chart first with controlPlane.inCluster=true". `devFleet.credentialHash`
+  is a test seam that replaces the lookup. Reading another namespace and writing a Secret into it need the rights of a
+  cluster administrator, which a development cluster usually gives.
+
+The token never leaves the data namespace; the control namespace holds no `robotelos-fleet-credential`. Caveats:
+
+- A reinstall of the control chart, or a changed `fleetEndpoint.hosts`, makes a new CA: restart the fleet agent
+  (`kubectl -n robotelos-data rollout restart deploy/robotelos-fleet-agent`).
+- A reinstall of the data chart makes a new token: run `helm upgrade` of the control chart so that it registers the new hash
+  (the old registration stays until you revoke it).
+- A `robotelos-fleet-ca` made by hand in the data namespace fails the control install, because Helm does not own it.
+- `helm uninstall` of the control chart deletes `robotelos-fleet-ca` in the data namespace.
+- Both switches are off by default; then both charts render exactly what they rendered before.
+
 ## Grafana
 
 `scripts/k8s-install.sh up` installs `robotelos-observability-dev` into the namespace `robotelos-observability` of the nonprod
@@ -494,6 +527,16 @@ TLS through.
 - Both charts set `terminationGracePeriodSeconds` (control plane 45 s, data plane 60 s) above the bounded shutdown of
   their roles; the budget per role is in [lock-and-shutdown-audit.md](../../docs/architecture/lock-and-shutdown-audit.md).
   It was checked by rendering the charts, not by terminating pods on a cluster.
+- The control plane chart passes its shutdown bounds (`shutdown.*` in `values.yaml`) to the process, which refuses to
+  start when the longest role, the telemetry flush and a fixed 10 s margin exceed the grace period. Default budget:
+  accounts `readinessDelay` + 10 + 8 + 5 = 26 s, fleets 10 + 10 + 5 = 25 s, telemetry 5 s, margin 10 s: 41 of 45 s.
+  `scripts/helm-check.sh` computes it from the rendered env vars.
+- `shutdown.readinessDelay` (`ROBOTELOS_SHUTDOWN_READINESS_DELAY`, default `3s`, `0` turns it off) is a drain pause of
+  the accounts role: from SIGTERM it answers `/readyz` with 503 and keeps serving for that long, then its HTTP Shutdown
+  starts. Go's `http.Server` drops a request it reads after Shutdown starts, so the pause gives probes and load
+  balancers a window to see the 503 while requests still succeed. It counts for the accounts budget only. The kubelet's
+  readiness probe runs every 10 s by default, so a 3 s window is often not seen by the probe; it narrows the gap rather
+  than closing it.
 
 ## Gateway replicas and SSE
 
