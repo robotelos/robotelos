@@ -105,6 +105,12 @@ pr-issue-link-test:
 release-gate-test:
 	bash scripts/release-gate_test.sh
 
+# The test of the SessionStart base check of .claude/settings.json (scripts/session-base-check.sh, issue #504).
+# Needs bash, git and python3 or node.
+.PHONY: session-base-check-test
+session-base-check-test:
+	bash scripts/session-base-check_test.sh
+
 # Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result (CI job test).
 .PHONY: release-crossbuild
 release-crossbuild:
