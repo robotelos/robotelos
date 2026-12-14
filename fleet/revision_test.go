@@ -167,3 +167,22 @@ func TestSlotRevisionsUseTheirOwnReleaseAndConnections(t *testing.T) {
 		t.Fatal("the stable slot took the candidate's connections")
 	}
 }
+
+// The control plane sets the revisions of both slots, or of none: an item whose revision cannot be computed is sent
+// without one, and the error is returned for the log, never for the whole snapshot.
+func TestSetEffectiveRevisionsSetsBothSlotsOrNone(t *testing.T) {
+	in := goldenRevisionInput()
+	it := fleet.Item{AccountID: in.AccountID, AgentID: in.AgentID, Environment: in.Environment, Digest: in.ReleaseDigest,
+		Connections: in.Connections, Candidate: &fleet.Candidate{Digest: in.ReleaseDigest}}
+	if err := it.SetEffectiveRevisions(); err != nil || it.EffectiveRevision != goldenRevision || it.Candidate.EffectiveRevision == "" {
+		t.Fatalf("revisions = %q, %q, %v", it.EffectiveRevision, it.Candidate.EffectiveRevision, err)
+	}
+	it.Candidate.Connections = []fleet.Connection{in.Connections[0], in.Connections[0]}
+	if err := it.SetEffectiveRevisions(); !errors.Is(err, fleet.ErrRevisionInput) || it.EffectiveRevision != "" || it.Candidate.EffectiveRevision != "" {
+		t.Fatalf("a candidate that cannot be encoded left revisions %q, %q (err %v)", it.EffectiveRevision, it.Candidate.EffectiveRevision, err)
+	}
+	revoked := fleet.Item{State: "REVOKED", EffectiveRevision: "x"}
+	if err := revoked.SetEffectiveRevisions(); err != nil || revoked.EffectiveRevision != "" {
+		t.Fatalf("a revoke got revision %q, %v", revoked.EffectiveRevision, err)
+	}
+}

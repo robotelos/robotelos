@@ -121,3 +121,28 @@ func (i Item) candidateRevision() string {
 	}
 	return i.Candidate.EffectiveRevision
 }
+
+// SetEffectiveRevisions sets the revision of every slot of the item, or of none: when one slot cannot be encoded both
+// are cleared and the error is returned, so the item is sent without revisions. A revoke carries none.
+func (i *Item) SetEffectiveRevisions() error {
+	i.EffectiveRevision = ""
+	if i.Candidate != nil {
+		i.Candidate.EffectiveRevision = ""
+	}
+	if i.State == "REVOKED" {
+		return nil
+	}
+	stable, err := i.StableRevision()
+	if err != nil {
+		return err
+	}
+	var candidate string
+	if i.Candidate != nil {
+		if candidate, err = i.CandidateRevision(); err != nil {
+			return err
+		}
+		i.Candidate.EffectiveRevision = candidate
+	}
+	i.EffectiveRevision = stable
+	return nil
+}
