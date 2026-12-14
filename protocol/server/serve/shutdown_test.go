@@ -5,6 +5,7 @@ package serve_test
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,5 +192,33 @@ func TestDrainingTurnsReadinessOff(t *testing.T) {
 	rec := get("/v1/ws")
 	if rec.Code != 503 || rec.Header().Get("Retry-After") == "" {
 		t.Fatalf("new work while draining: %d %v", rec.Code, rec.Header())
+	}
+}
+
+// A connection that never finishes its handshake must not hold the drain past its deadline: gRPC's Stop waits for such
+// a connection, so Shutdown returns at ctx's end and leaves it behind.
+func TestShutdownReturnsAtItsDeadlineWithAHungConnection(t *testing.T) {
+	srv := newServer(t)
+	l, err := serve.Start(srv, serve.Config{HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Tokens: devTokens})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(t.Context(), "tcp", l.GRPCAddr) // sends no HTTP/2 preface
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	time.Sleep(50 * time.Millisecond) // let the server accept it
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = l.Shutdown(ctx)
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("Shutdown took %v with a hung connection, want about its 500ms deadline", elapsed)
+	}
+	if err == nil {
+		t.Fatal("Shutdown cut at its deadline must say so")
 	}
 }

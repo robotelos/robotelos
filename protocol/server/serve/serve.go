@@ -308,14 +308,25 @@ func (l *Listener) Shutdown(ctx context.Context) error {
 		// The streams ended with Drain; give gRPC a moment for the connections to
 		// wind down, then close them. A client that keeps its connection open must
 		// not hold the process.
+		// Stop is not waited for past ctx: it waits for connections still in their handshake, which a client can hold
+		// open; such a Stop is left behind in its goroutine.
 		grace := time.NewTimer(l.grpcGrace)
 		defer grace.Stop()
+		stopped := make(chan struct{})
+		forceStop := func() { go func() { l.grpc.Stop(); close(stopped) }() }
 		select {
 		case <-done:
 		case <-grace.C:
-			l.grpc.Stop()
+			forceStop()
+			select {
+			case <-stopped:
+			case <-ctx.Done():
+				if err == nil {
+					err = ctx.Err()
+				}
+			}
 		case <-ctx.Done():
-			l.grpc.Stop()
+			forceStop()
 			if err == nil {
 				err = ctx.Err()
 			}
