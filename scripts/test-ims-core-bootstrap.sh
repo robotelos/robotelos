@@ -114,6 +114,33 @@ if [[ "$mode" == access || "$mode" == isc ]]; then
   sed -i -E 's/^#!define (WITH_RX|WITH_IPSEC|FORCE_RTPRELAY)$/##!define \1/' "$source_dir/pcscf/pcscf.cfg"
 fi
 
+if [[ "$mode" == isc ]]; then
+  # The pinned reference dialplan arms the failure route after ims_isc sends
+  # the request. Arm it before forwarding and clear it for ordinary routing.
+  python3 - "$source_dir/scscf/kamailio_scscf.cfg" <<'PYTHON'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+config = path.read_text()
+before = (
+    '\tif (isc_match_filter("orig", "location")) {\n'
+    '\t\tt_on_failure("isc_orig_failure");\n'
+    '\t\txlog("Orig - msg was fwded to AS\\n");\n'
+    '\t\texit;\n'
+    '\t}\n'
+)
+after = (
+    '\tt_on_failure("isc_orig_failure");\n'
+    + before.replace('\t\tt_on_failure("isc_orig_failure");\n', '')
+    + '\tt_on_failure("0");\n'
+)
+if config.count(before) != 1:
+    raise SystemExit("pinned S-CSCF originating ISC route changed")
+path.write_text(config.replace(before, after))
+PYTHON
+fi
+
 docker build --tag "${project}-kamailio" "$source_dir/ims_base"
 "${compose[@]}" build dns mysql pyhss
 started=true
