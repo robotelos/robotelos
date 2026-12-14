@@ -16,7 +16,7 @@ func keptQuestion(t *testing.T, given string) Obligation {
 		`{"capability":"restaurant.reserve","field":"date","reason":"MISSING","description":"the day"},` +
 		`{"capability":"restaurant.reserve","field":"party_size","reason":"MISSING","description":"how many"}],` +
 		`"zone":"Europe/Berlin",` +
-		`"schema":{"type":"object","properties":{"date":{"type":"string","format":"date"},"time":{"type":"string","pattern":"^[0-9]{2}:[0-9]{2}$"},"party_size":{"type":"integer"}}}`
+		`"schema":{"type":"object","properties":{"date":{"type":"string","format":"date"},"time":{"type":"string","format":"local-time"},"party_size":{"type":"integer"}}}`
 	if given != "" {
 		payload += `,"given":` + given
 	}

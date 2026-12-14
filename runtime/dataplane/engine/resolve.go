@@ -97,12 +97,22 @@ func (e *Engine) resolveOneBooking(ctx context.Context, q querier, st *runState,
 	return booking{}, amb
 }
 
+// errHeldByOther says that another step of the lineage, under the stored key of the resource the step would end, came in between or may
+// still take effect: the provider answers that key with the resource, so ending it would end what the other step relies on. It does not
+// wrap errSupersedeUnknown: nothing of this step is unknown, and the run ends CANCELLED.
+var errHeldByOther = errors.New("engine: another step relies on the resource under its stored key")
+
 // the pin is missing, or the pin does not name the booking the person was shown. Nothing is bound and nothing is written.
 var errBookingChanged = errors.New("engine: the booking the person was asked about can no longer be cancelled as asked")
 
 // pinnedBookingKey is the key of the wait payload that pins the booking an approval asks about. Only bindPinned reads it; the narrator, the
 // interpreter and Descriptions never see it (OpenApprovals takes it out).
 const pinnedBookingKey = "pinned_booking"
+
+// pinnedRowsKey is the key of the wait payload that pins, with the resource, its stored idempotency key and the steps under that key that had
+// succeeded when the question was opened (design-cancel-with-approval.md, 3.7). Only the creation after the yes reads it; OpenApprovals
+// takes it out.
+const pinnedRowsKey = "pinned_rows"
 
 // bindPinned is the id of the booking the person said yes to, for a step that names a booking by reference and waits for a yes. The pin is
 // read from the step's own approval in the transaction of the decision, and it is not trusted on its own: the booking must be one of the run's
@@ -172,6 +182,9 @@ func (e *Engine) bindPinned(ctx context.Context, tx *sql.Tx, st *runState, sup t
 			return "", held.err([]string{pin})
 		case done[pin], showsNothing(shown), !sameValue(mustJSON(b.facts(sup.Reference)), shown):
 			return "", errBookingChanged
+		}
+		if err := checkPinnedRows(ctx, tx, st, sup, pin, json.RawMessage(payload)); err != nil {
+			return "", err
 		}
 		return pin, nil
 	}
@@ -337,12 +350,24 @@ func (e *Engine) createBoundOp(ctx context.Context, st *runState, o op, def task
 		if err := lockSupersede(ctx, tx, st); err != nil {
 			return err
 		}
+		// A retry of a decision that was taken already (the Operation of this step is written): nothing is bound or checked again, and
+		// nothing is refused. The row was checked when it was written, and since then it holds every later step under the key back
+		// (releasedKey).
+		if written, err := opWritten(ctx, tx, st, o.Key); err != nil || written {
+			return err
+		}
 		var id string
 		var err error
 		if waitsForYes(st, def, stepKey) {
 			id, err = e.bindPinned(ctx, tx, st, sup, stepKey)
 		} else {
 			id, err = e.resolveBooking(ctx, tx, st, def, o.Input)
+			if err == nil {
+				// Without a question there is no time between the resolution and the write: every step under the stored keys of the
+				// resource that succeeded is part of what the person relies on now, and only a step that is open, or may still take
+				// effect, holds it back.
+				err = checkUnpinned(ctx, tx, st, sup, id)
+			}
 		}
 		if err != nil {
 			return err
@@ -406,7 +431,7 @@ func (e *Engine) byReference(capability string) (taskplanner.CapabilityDef, bool
 // booking that landed since the person was told is not cancelled by it. Only the reasons of a refused reference count; a run that paused
 // for another reason and resumed holds old reports that do not stop it.
 func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handled, done bool, err error) {
-	for _, why := range []string{stopBookingUnknown, stopBookingAmbiguous, stopBookingChanged} {
+	for _, why := range []string{stopBookingUnknown, stopBookingAmbiguous, stopBookingChanged, stopHeldByOther} {
 		if _, ok := st.Ops[stopReportKey(st, why)]; ok {
 			done, err := e.stop(ctx, st, strings.ToLower(why), "the booking reference was refused", why)
 			return true, done, err
@@ -420,6 +445,10 @@ func (e *Engine) earlierBookingRefusal(ctx context.Context, st *runState) (handl
 func (e *Engine) bookingRefusal(ctx context.Context, st *runState, key string, err error) (handled, done bool, _ error) {
 	if errors.Is(err, errSupersedeUnknown) {
 		done, err := e.stopHeld(ctx, st, key, err, key+" is held back: a step that supersedes the booking has an unknown outcome")
+		return true, done, err
+	}
+	if errors.Is(err, errHeldByOther) {
+		done, err := e.stop(ctx, st, "held_by_other", key+" is held back: another step relies on the resource under its stored key", stopHeldByOther)
 		return true, done, err
 	}
 	if errors.Is(err, errBookingChanged) {
@@ -457,4 +486,217 @@ func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRe
 		}
 	}
 	return true, err
+}
+
+// The steps under the stored key of a resource (design-cancel-with-approval.md, 3.7). A step that makes the resource again with the same
+// input in the lineage is sent under the same stored key (idemKeyFor), and the provider answers that key with the resource it made first. A
+// step that supersedes the resource, created while such a step is open or after it succeeded, would end what that step relies on. The rule
+// reads only the declaration (Supersede.Capability, Supersede.Field) and the stored key, of the run's account and lineage.
+
+// pinnedRows is what a question pins besides the resource: its stored key and the steps under that key that had ended when it was opened. It is written only into the wait, never into what the person or the narrator is given.
+type pinnedRows struct {
+	Key  string   `json:"key"`
+	Rows []rowRef `json:"rows"`
+}
+
+type rowRef struct {
+	RunID string `json:"run_id"`
+	OpKey string `json:"op_key"`
+}
+
+// keyedRow is a step under one stored key.
+type keyedRow struct {
+	ref     rowRef
+	state   steps.OpState
+	attempt int
+}
+
+// holdsUnderKey says whether a step under the stored key holds the superseding step back; known says whether the step is part of what the
+// person relied on when the decision was taken (the pinned set, or, without a question, every one). A step that is open or of unknown
+// outcome holds it back, known or not: it may still take effect under the key. A known step that ended (SUCCEEDED, FAILED or CANCELLED)
+// does not: the engine never sends or changes it again, and whatever it did under the key is the resource the person was shown, as the
+// provider answers a repeated key with the resource it made first. A step that ended outside the set holds it back, unless it was cancelled
+// before it was ever sent (attempt 0) and so did nothing: a FAILED step, or a CANCELLED step that was sent, may have taken effect at the
+// provider, and nothing in the ledger proves that it did not (a FAILED row is written for a refusal and for a lost answer alike). A state
+// the rule does not know is an error.
+func holdsUnderKey(r keyedRow, known bool) (bool, error) {
+	switch r.state {
+	case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
+		return true, nil
+	case steps.StateSucceeded, steps.StateFailed:
+		return !known, nil
+	case steps.StateCancelled:
+		return !known && r.attempt > 0, nil
+	}
+	return false, fmt.Errorf("engine: a step under the stored key is in the state %q, which the rule does not know", r.state)
+}
+
+// storedKeys are the distinct stored keys of the SUCCEEDED steps of sup.Capability in the run's account and lineage whose result names id.
+func storedKeys(ctx context.Context, q querier, st *runState, sup taskplanner.Supersede, id string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT o.idempotency_key, o.result::text
+		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
+		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
+		  AND o.kind = 'capability' AND o.capability = $3 AND o.state = 'SUCCEEDED'
+		ORDER BY o.created_at, o.run_id, o.op_key`, st.lineage(), st.Account, sup.Capability)
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the stored keys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	seen := map[string]bool{}
+	for rows.Next() {
+		var key string
+		var result sql.NullString
+		if err := rows.Scan(&key, &result); err != nil {
+			return nil, fmt.Errorf("engine: read the stored keys: %w", err)
+		}
+		if stringField(json.RawMessage(result.String), sup.Field) != id || seen[key] {
+			continue
+		}
+		seen[key] = true
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("engine: read the stored keys: %w", err)
+	}
+	return keys, nil
+}
+
+// keyedRows are the steps of the run's account and lineage under the stored key, of any capability and in any state.
+func keyedRows(ctx context.Context, q querier, st *runState, key string) ([]keyedRow, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT o.run_id, o.op_key, o.state, o.attempt
+		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
+		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2 AND o.idempotency_key = $3
+		ORDER BY o.created_at, o.run_id, o.op_key`, st.lineage(), st.Account, key)
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the steps under the stored key: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []keyedRow
+	for rows.Next() {
+		var r keyedRow
+		var state string
+		if err := rows.Scan(&r.ref.RunID, &r.ref.OpKey, &state, &r.attempt); err != nil {
+			return nil, fmt.Errorf("engine: read the steps under the stored key: %w", err)
+		}
+		r.state = steps.OpState(state)
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("engine: read the steps under the stored key: %w", err)
+	}
+	return out, nil
+}
+
+// pinRows is the pinned set of a question about the resource id, read in the transaction that opens it, under the supersede lock. A resource
+// whose succeeded steps carry more than one stored key is refused rather than one key picked. Every step under the key that has ended
+// (SUCCEEDED, FAILED or CANCELLED) goes into the set; a step that is still open or of unknown outcome would make the question futile, so it
+// is refused too and nothing is asked.
+func pinRows(ctx context.Context, q querier, st *runState, sup taskplanner.Supersede, id string) (pinnedRows, error) {
+	keys, err := storedKeys(ctx, q, st, sup, id)
+	if err != nil {
+		return pinnedRows{}, err
+	}
+	switch len(keys) {
+	case 0:
+		return pinnedRows{}, errBookingUnknown
+	case 1:
+	default:
+		return pinnedRows{}, errHeldByOther
+	}
+	rows, err := keyedRows(ctx, q, st, keys[0])
+	if err != nil {
+		return pinnedRows{}, err
+	}
+	out := pinnedRows{Key: keys[0], Rows: []rowRef{}}
+	for _, r := range rows {
+		// Taken as known, a step holds back only while it is open or of unknown outcome; every other one has ended and is pinned.
+		held, err := holdsUnderKey(r, true)
+		if err != nil {
+			return pinnedRows{}, err
+		}
+		if held {
+			return pinnedRows{}, errHeldByOther
+		}
+		out.Rows = append(out.Rows, r.ref)
+	}
+	return out, nil
+}
+
+// checkPinnedRows is the check at the yes, in the transaction that would create the superseding step, under the supersede lock and before it
+// is written: a step under the pinned key that is open or of unknown outcome holds it back, and so does one that ended outside the pinned
+// set (unless it was cancelled before it was ever sent), and a succeeded step that names the resource under another key. A question without its pinned set (an older binary, or a payload that was
+// changed) binds nothing.
+func checkPinnedRows(ctx context.Context, q querier, st *runState, sup taskplanner.Supersede, id string, payload json.RawMessage) error {
+	var stored map[string]json.RawMessage
+	if json.Unmarshal(payload, &stored) != nil {
+		return errBookingChanged
+	}
+	var pinned pinnedRows
+	if raw, ok := stored[pinnedRowsKey]; !ok || json.Unmarshal(raw, &pinned) != nil || pinned.Key == "" || len(pinned.Rows) == 0 {
+		return errBookingChanged
+	}
+	keys, err := storedKeys(ctx, q, st, sup, id)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k != pinned.Key {
+			return errHeldByOther
+		}
+	}
+	known := map[rowRef]bool{}
+	for _, r := range pinned.Rows {
+		known[r] = true
+	}
+	rows, err := keyedRows(ctx, q, st, pinned.Key)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		held, err := holdsUnderKey(r, known[r.ref])
+		if err != nil {
+			return err
+		}
+		if held {
+			return errHeldByOther
+		}
+	}
+	return nil
+}
+
+// checkUnpinned is the rule for a step that binds without a question: the resolution and the write are one transaction, so every step that
+// has ended under any stored key of the resource is part of what is known, and only a step that is open or of unknown outcome holds it back.
+func checkUnpinned(ctx context.Context, q querier, st *runState, sup taskplanner.Supersede, id string) error {
+	keys, err := storedKeys(ctx, q, st, sup, id)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		rows, err := keyedRows(ctx, q, st, k)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			held, err := holdsUnderKey(r, true)
+			if err != nil {
+				return err
+			}
+			if held {
+				return errHeldByOther
+			}
+		}
+	}
+	return nil
+}
+
+// opWritten says whether the run's Operation of the key is written.
+func opWritten(ctx context.Context, tx *sql.Tx, st *runState, key string) (bool, error) {
+	var written bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2)`, st.ID, key).Scan(&written); err != nil {
+		return false, fmt.Errorf("engine: read the operation %s: %w", key, err)
+	}
+	return written, nil
 }

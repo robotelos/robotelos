@@ -175,6 +175,12 @@ gateway:
   # external settings set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in envFrom yourself.
   releasedAgents:
     environment: ""
+  # Shutdown bounds of the gateway (issue #216), Go durations written as <n>s or <n>ms (the form scripts/helm-check.sh
+  # reads). Empty: not rendered, so a value from envFrom applies, else the code defaults (drain 30s, close 10s). The
+  # gateway refuses to start unless drain + close + telemetry 5 s + a 10 s margin fit terminationGracePeriodSeconds.
+  shutdown:
+    drainTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT: wait for requests in flight after readiness turns off
+    closeTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT: one deadline for listeners, server, bus, store, notifier, pools
 
 # The engine, for development: with it the gateway serves the goal agent instead of the mock agent, and both use the
 # models below on an Ollama server. Needs gateway.enabled.
