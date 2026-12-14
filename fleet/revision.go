@@ -113,3 +113,11 @@ func (i Item) CandidateRevision() (string, error) {
 	return EffectiveRevision(RevisionInput{AccountID: i.AccountID, AgentID: i.AgentID, Environment: i.Environment,
 		ReleaseDigest: i.Candidate.Digest, Connections: i.Candidate.Connections})
 }
+
+// candidateRevision is the revision the candidate carries, or "" without a candidate.
+func (i Item) candidateRevision() string {
+	if i.Candidate == nil {
+		return ""
+	}
+	return i.Candidate.EffectiveRevision
+}
