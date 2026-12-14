@@ -137,7 +137,10 @@ fi
 
 if [[ "$mode" == access ]]; then
   # The isolated SIP/AKA fixture has no access bearer, PCRF, or IPsec stack.
-  sed -i -E 's/^#!define (WITH_RX|WITH_IPSEC|FORCE_RTPRELAY)$/##!define \1/' "$source_dir/pcscf/pcscf.cfg"
+  # Each define must exist once, so a changed upstream config fails the run.
+  for define in WITH_RX WITH_IPSEC FORCE_RTPRELAY; do
+    replace_once "$source_dir/pcscf/pcscf.cfg" "#!define $define" "##!define $define"
+  done
 fi
 
 docker build --tag "${project}-kamailio" "$source_dir/ims_base"
