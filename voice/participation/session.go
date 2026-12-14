@@ -157,13 +157,18 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 
 // Activation is a stable receipt and media lifetime scoped to one request.
 type Activation struct {
-	session   *Session
-	request   Request
-	ctx       context.Context
-	cancel    context.CancelFunc
-	announced bool  // guarded by session.mu
-	attaching bool  // guarded by session.mu
-	state     State // guarded by session.mu
+	session *Session
+	request Request
+	ctx     context.Context
+	cancel  context.CancelFunc
+	// The remaining fields are guarded by session.mu.
+	announced           bool
+	allocating          bool
+	allocated           bool
+	allocationUncertain bool
+	attaching           bool
+	removing            bool
+	state               State
 }
 
 func (a *Activation) State() State {
@@ -201,7 +206,7 @@ func (a *Activation) OpenMedia() (context.Context, error) {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if a.attaching {
+	if a.allocating || a.attaching {
 		return nil, ErrBusy
 	}
 	return a.openMediaLocked()

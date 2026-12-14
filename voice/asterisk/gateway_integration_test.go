@@ -123,7 +123,9 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), assistant, destination); err != nil {
+	if err := activation.AllocateResource(lab.ctx, lab.client, func(ctx context.Context, resourceID string) error {
+		return lab.client.Create(ctx, resourceID, destination)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := lab.client.Peer(activation.Lifetime(), assistant)
@@ -183,22 +185,27 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}, telephony.AssistantRemoved)
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
-	assertAttachRollback(t, lab, controller, scope, a, b)
+	assertAllocationAndAttachRollback(t, lab, controller, scope, a, b, true)
+	assertAllocationAndAttachRollback(t, lab, controller, scope, a, b, false)
 }
 
-func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.Session, scope participation.Scope, a, b markerEndpoint) {
+func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *participation.Session, scope participation.Scope, a, b markerEndpoint, loseCreateReply bool) {
 	t.Helper()
 	revision, err := controller.Consent(scope.Other, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := "rollback-" + lab.suffix
+	prefix := "attach-rollback-"
+	if loseCreateReply {
+		prefix = "create-rollback-"
+	}
+	id := prefix + lab.suffix
 	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, ConsentRevision: revision})
 	if err != nil || !fresh {
 		t.Fatalf("reserve rollback fixture: fresh=%t err=%v", fresh, err)
 	}
 	defer activation.Stop()
-	noticeID := "rollback-notice-" + lab.suffix
+	noticeID := "notice-" + id
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 5)
 	a.hears(t, []int{550, 1250}, []int{350, 850})
 	b.hears(t, []int{350, 1250}, []int{550, 850})
@@ -224,7 +231,27 @@ func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.
 			t.Errorf("remove rollback fixture: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), id, destination); err != nil {
+	err = activation.AllocateResource(lab.ctx, lab.client, func(ctx context.Context, resourceID string) error {
+		if createErr := lab.client.Create(ctx, resourceID, destination); createErr != nil {
+			return createErr
+		}
+		if loseCreateReply {
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+	if loseCreateReply {
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
+			t.Fatalf("allocation rollback: %v", err)
+		}
+		if present, lookupErr := lab.client.Exists(lab.ctx, id); present || lookupErr != nil || activation.State() != participation.Ended {
+			t.Fatalf("allocation rollback: present=%t state=%s lookup=%v", present, activation.State(), lookupErr)
+		}
+		a.hears(t, []int{550}, []int{350, 850})
+		b.hears(t, []int{350}, []int{550, 850})
+		return
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if media, err := activation.AttachMedia(lab.ctx, lab.bridge, lostAttachReply{lab.client}); media != nil ||
