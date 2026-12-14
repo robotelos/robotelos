@@ -106,8 +106,9 @@ type Config struct {
 	DiagAddr        string
 	DiagAllowRemote bool
 	// Inspect switches on GET /v1/inspect/conversations/{id} on the public listener: counts of what
-	// a conversation set in motion (goals, runs, reminders, questions, commands), for the account of
-	// the bearer token and nothing else. It is off unless the operator asks for it, for a staging or
+	// a conversation set in motion (goals, runs, reminders, questions, commands), for a participant
+	// of the bearer token's account who has joined the conversation, and 404 for anyone else. It is
+	// off unless the operator asks for it, for a staging or
 	// a synthetic account that an end-to-end suite checks.
 	Inspect bool
 	// A2A serves the public agents of the account behind the bearer token on /a2a/v1/agents/... (A2A 1.0,
