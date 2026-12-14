@@ -1,6 +1,6 @@
 # Design: hierarchical planning and the behavior tree, what exists and the next small slice
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The authority for planning stays `robotelos-agent/DESIGN-DETERMINISTIC-PLANNING.md` (TARGET); this document proposes one slice inside it and changes none of its decisions. Papers are cited from the repository's own studies, or from general knowledge where marked; **no paper was read for this document.**
+> Status: DRAFT for agreement | 2026-12-03 | Section 4, step one, is implemented (2026-12-14); the rest is not built. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run. The authority for planning stays `robotelos-agent/DESIGN-DETERMINISTIC-PLANNING.md` (TARGET); this document proposes one slice inside it and changes none of its decisions. Papers are cited from the repository's own studies, or from general knowledge where marked; **no paper was read for this document.**
 
 ## 1. Why
 
@@ -48,18 +48,24 @@ One consequence of the single root sequence matters for this document: **the fir
 
 Already decided and not proposed again: no parallel dispatch (N4), no hand-written methods, no PDDL or HTN world model, PI-12 (plan to the next boundary) and PI-13 (conditions over facts) only after their triggers G-12 and G-13.
 
-## 4. The smallest slice with real value: a failed step stops only what depends on it
+## 4. The smallest slice with real value: a refused step stops only what may not run without it
 
-**What it does.** The plan already holds the dependency graph. Today the tree ignores it for failure: a refused step ends the run and nothing after it starts. With this slice, a step whose dependencies all succeeded still runs when an unrelated step failed. A step that depends, directly or through others, on a failed step is not started. When nothing more can run, the run ends as today when anything failed: the goal is not achieved, and the person is told what was done and what was not, from the effects the stop report already carries.
+> Status of this section: **step one is implemented** (branch `feat/49-refusal-stops-dependents`): the rule below, the mark on the plan step and the report. **Step two is not built**: nothing in production sets the mark yet; a later release stamps it at Admit from a declaration in the capability catalog. Until then every admitted plan is unmarked and behaves exactly as before.
 
-**Why this one.** It is the only missing tree behaviour with a cost that can be shown now: in a plan of table, taxi and reminder, a refused taxi today also drops the reminder, although the person asked for it and it needs nothing from the taxi. It needs no new model output, no parallel dispatch (still one intent at a time), no condition language and no world model. It is the "parallel node with an all policy, ticked one child at a time" of the tree literature, built from edges the planner already derives.
+**What it does.** The plan already holds the dependency graph. Before this slice a refused step ended the run and nothing after it started. The approved rule: after a refused unit of the root (a step outside any set, or a set whose branches were all refused by their providers), a later unit still runs only if every step in it is marked to run after a refusal (`Step.AfterRefusal`), needs no approval or confirmation, and every unit it depends on succeeded (`dependsOn` names a step key or the key of a set, never a branch). A later set runs only if all its branches qualify. Everything else is skipped. Inside one set, a refused branch still hands over to the next as before. When nothing more can run, the result is the first refusal, and the stop report lists the skipped steps beside the effects.
 
-**How.**
-- `behavior`: a node kind `INDEPENDENT` at the root. Its children are the regions and sets in plan order. A child is ready when every unit it depends on succeeded, and skipped when one failed or was skipped. `Next` returns the first ready child that is not finished. Status: running while a child can still run; success when all succeeded; failure when all are finished or skipped and one failed. `Decision` gains `Skipped []string` for the report.
-- `LoweringVersion` 2. A plan admitted under version 1 is lowered as today (`behavior.go:27-29`); the version is stored with the plan revision.
-- The input gates stay first and the plan still waits as a whole (`behavior.go:88-97`).
-- `engine`: the stop report lists the skipped steps beside the effects; the narrator writes the message. No new stop reason.
-- The planner is not touched. Order still needs `dependsOn` where the person asked for one (`design-planner-fallback-ordering.md`, fault F5).
+**What still stops everything.** A failure that is not a refusal (no evidence that nothing was done) stops at once, as before. A declined approval or confirmation stops everything (`Decision.Declined`): it is set on the refused `AWAIT`, and on a set whose branches were all refused when at least one of them was declined; a set refused only by providers lets the root continue, and a set that succeeded never passes it on. An expired or closed approval is classed as a failure without a refusal and so stops everything too.
+
+**Why this one.** It is the only missing tree behaviour with a cost that can be shown now: in a plan of table, taxi and reminder, a refused table today also drops the reminder, although the person asked for it and it needs nothing from the table. It needs no new model output, no parallel dispatch (still one intent at a time), no condition language and no world model.
+
+**How (built in step one).**
+- `taskplanner`: `Step.AfterRefusal` (`json:"afterRefusal,omitempty"`). A proposal has no such field (decoded strictly) and Admit never sets it. `Plan.WithStepAfterRefusal` marks a step and recomputes the digest, which the engine verifies on load; tests use it now.
+- `behavior`: the root `SEQUENCE` of a plan with a marked step applies the rule above; `Decision` gains `Skipped []string`, `Declined` and `RootFailed`. After a refusal every result of the root carries `Skipped`: on a failure (the first refusal, or a later failure that is not a refusal) the steps passed over before it, on a running or waiting result only the steps passed over so far, never the units not yet reached. A plan with no marked step is evaluated exactly as before. No `LoweringVersion` bump and no new stored status.
+- The input gates stay first and the plan still waits as a whole.
+- `engine`: the run stays RUNNING while a marked step can run, then pauses or cancels with the codes of today; the `work.stopped` report carries `skipped` (step and words of the capability) when steps were left out, also when such a run then stops for another reason: every stop report adds it (`stopWith`, and the report of an outcome dropped after a changed fact), for example an outcome that is not known (`r/stop/uncertain`), a binding that cannot be resolved, a held cancellation refused by the provider, or a refused booking reference (unknown, ambiguous, changed). There the list is extra data of the report only; it is omitted for a ReAct run, a run without a plan, or when the tree cannot be evaluated, and never holds back the report. The narrator prompt is unchanged. The progress line "done, next" is not written once a unit of the root failed; a run whose set recovered from a refused branch keeps its lines.
+- The planner is not touched; a revision of the plan is admitted afresh and carries no marks.
+- Unchanged: when an earlier branch of a set was declined and the set recovered, a later refusal is still reported with the code of a declined approval, as before. The tree side is tested (`behavior`, `TestAfterRefusal`); the report code of this case and a change request that arrives while a run goes on past a refusal have no scenario test yet.
+- Tests: `behavior` `TestAfterRefusal` (including a later failure and a running unit after a refusal), `engine` `TestStopSkippedNamesThePassedOverStepsOnEveryStopAfterARefusal` and `TestStopReportDataCarriesTheSkippedStepsForEveryReason`, and the `TestAfterRefusal_` scenarios (integration).
 
 ## 5. What is not covered
 

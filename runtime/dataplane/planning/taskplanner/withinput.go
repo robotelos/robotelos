@@ -34,6 +34,12 @@ func (p Plan) WithStepConfirm(key string) (Plan, error) {
 	return p.withStep(key, func(s *Step) { s.Confirm = true })
 }
 
+// WithStepAfterRefusal returns the plan with the step marked as one that may still run after an earlier step was refused
+// (Step.AfterRefusal), and its digest computed again.
+func (p Plan) WithStepAfterRefusal(key string) (Plan, error) {
+	return p.withStep(key, func(s *Step) { s.AfterRefusal = true })
+}
+
 // WithOpen returns the plan with the step marked as waiting for the person's values of these fields, sorted and each once; none means
 // it waits for nothing. The tree reads the mark and starts nothing for the step until it is cleared.
 func (p Plan) WithOpen(key string, fields []string) (Plan, error) {
