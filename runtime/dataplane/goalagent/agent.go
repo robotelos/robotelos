@@ -14,6 +14,7 @@
 package goalagent
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -176,9 +177,19 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	out := interaction.Decide(in)
+	// A yes approves a step only when it was typed (robotelos/robotelos#522, interim): nothing yet proves that a person who spoke heard
+	// the question, so a spoken yes, or one whose modality or content cannot be read, approves nothing and the person is asked to type it.
+	// A no is taken however it came: it never sends anything.
+	spokenYes := out.Approve && !out.Reject && len(allApprovals) > 0 && !typed(last)
 
 	// 3. The facts the narrator may speak from.
 	facts := []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": text}}}
+	var require []string
+	if spokenYes {
+		// A closed fact: nothing of the approval and no words of the person.
+		facts = append(facts, narrator.Fact{ID: spokenYesID, Kind: narrator.KindSpokenYesRefused, Data: map[string]any{}})
+		require = []string{narrator.AssertSpokenYesRefused}
+	}
 	for i, act := range out.Acts {
 		if act.Kind == interaction.ActRequestWork || act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork || act.Kind == interaction.ActSuspendWork || act.Kind == interaction.ActResumeWork {
 			continue
@@ -258,7 +269,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// means. The agent says nothing of its own when it has: the next thing the person hears is the
 	// result, or that the work did not go on, from the run.
 	decided := false
-	if (out.Approve || out.Reject) && len(allApprovals) > 1 {
+	if (out.Approve || out.Reject) && len(allApprovals) > 1 && !spokenYes {
 		// Several pieces of work wait for a yes: which one the person means is decided before anything is recorded.
 		act := interaction.ActApprove
 		if out.Reject {
@@ -280,7 +291,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			approval = byRun[id]
 		}
 	}
-	if (out.Approve || out.Reject) && approval != nil {
+	if (out.Approve || out.Reject) && approval != nil && !spokenYes {
 		decision := engine.DecisionApprove
 		if out.Reject {
 			decision = engine.DecisionReject
@@ -417,15 +428,17 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	if carry && !asking {
 		facts = append(facts, stillAsking(untold)...)
 	}
-	a.interpreted(ctx, turnOutcome(out))
-	quiet := out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work)
+	a.interpreted(ctx, turnOutcome(out, spokenYes))
+	// A refused spoken yes is always told: the person must not take silence for a yes that was taken.
+	quiet := !spokenYes && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work))
 	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}
 
 	// 5. The reply is written by the narrator and checked against the facts. If the model
-	// is unavailable the turn fails; nothing is invented.
-	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	// is unavailable the turn fails; nothing is invented. A reply that must tell a refused spoken yes and does not is written
+	// again, and fails the turn if it still does not.
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: require})
 	if err != nil && carry && ctx.Err() == nil {
 		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
 		// for the next turn. A turn that would have been silent without it stays silent.
@@ -433,7 +446,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if quiet {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
-		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior)})
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior), Require: require})
 	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
@@ -482,6 +495,23 @@ func (a *Agent) Resume(context.Context, []protocol.Event, protocol.ApprovalReque
 
 func say(s string) protocol.AgentTurn {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(s)}}
+}
+
+// spokenYesID is the id of the fact that a spoken yes approved nothing.
+const spokenYesID = "v1"
+
+// typed says whether a message was typed: its content reads as a message, and the server stamped no modality on it. A spoken message, a
+// modality this agent does not know, and content that cannot be read are not typed.
+func typed(e protocol.Event) bool {
+	raw := bytes.TrimSpace(e.Content)
+	if len(raw) == 0 || raw[0] != '{' {
+		return false
+	}
+	var c protocol.MessageContent
+	if json.Unmarshal(raw, &c) != nil {
+		return false
+	}
+	return c.Modality == ""
 }
 
 func firstText(e protocol.Event) string {

@@ -77,9 +77,13 @@ service Accounts {
   }
 
   // IssueConversationToken returns a short-lived bearer credential for the
-  // conversation gateway. The caller must be a member of the account.
+  // conversation gateway of one environment of one fleet. The caller must be a
+  // member of the account, the environment enabled for it, and the fleet active,
+  // granted to the account and of the class that serves the environment. The
+  // token's audience names the environment and the fleet, so no other gateway
+  // accepts it.
   rpc IssueConversationToken(IssueConversationTokenRequest) returns (ConversationToken) {
-    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/conversation-token" };
+    option (google.api.http) = { post: "/api/v1/accounts/{account_id}/conversation-token" body: "*" };
   }
 
   // IssueApiToken returns a short-lived token for the Control API itself, for the account the caller is a member of: it names
@@ -225,6 +229,12 @@ message AcceptInvitationRequest {
 
 message IssueConversationTokenRequest {
   string account_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The environment of the gateway: dev, stg or prod.
+  string environment = 2 [(buf.validate.field).string = {in: ["dev", "stg", "prod"]}];
+  // The id (UUID) of the fleet whose gateway will verify the token. When it is
+  // empty the only active fleet granted to the account that serves the
+  // environment is chosen; with more than one the request is refused.
+  string fleet_id = 3 [(buf.validate.field).string = {max_len: 64}];
 }
 
 message ConversationToken {

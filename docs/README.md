@@ -44,6 +44,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Control API and its surfaces (web, CLI, MCP server) | [ADR 0012](adr/0012-react-web-and-go-backend.md), [architecture/multi-surface-operations.md](architecture/multi-surface-operations.md) | The contract is the protos under `api/proto/robotelos/controlplane/v1`. Per resource: the slice documents in section 3.5 |
 | Agent visibility, addressing, tenant isolation | [ADR 0023](adr/0023-agent-visibility-addressing-and-tenant-isolation.md) | Row level security as built: [architecture/rls-multitenancy.md](architecture/rls-multitenancy.md), `db/AGENTS.md` |
 | Fine-grained authorization, delegation, task grants (proposed, not agreed) | [architecture/authorization/README.md](architecture/authorization/README.md), [ADR 0035](adr/0035-fine-grained-authorization.md) (Proposed) | What is built today: section 1 of that document |
+| Who may give an agent a task, who may talk to it or see a run's interim state; actions and answers on a run without a starter (owner's decisions as default rules of a proposed decision model; Workplace and Publisher modes proposed; engine choice open; ADR not accepted) | [ADR 0050](adr/0050-who-may-give-an-agent-a-task.md) (Proposed) | Reachability as accepted: [ADR 0023](adr/0023-agent-visibility-addressing-and-tenant-isolation.md) decision 5; run ownership: [ADR 0029](adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md) decision 8 |
 | Party access to agents (people and organizations that are not members) | [ADR 0036](adr/0036-party-access-to-agents.md) (accepted as direction) | Design (proposed): [architecture/authorization/party-access.md](architecture/authorization/party-access.md) |
 | Secrets for cloud and edge (envelope store in the fleet, key providers, intake grants, rollout of credentials) | [architecture/design-secrets.md](architecture/design-secrets.md) (draft for the owner's decision; slice 1 is the envelope store in `runtime/internal/fleetsecrets`) | Migration: `db/data/migrations/20261204100000_fleet_secret_versions.sql` |
 | Conversation protocol (RoboCoP) | [architecture/protocol-v1-proposal.md](architecture/protocol-v1-proposal.md) (specification), [architecture/protocol-slices.md](architecture/protocol-slices.md) (what is built) | Delivery: [ADR 0010](adr/0010-delivery-layer-for-the-protocol.md), [architecture/realtime-delivery-design.md](architecture/realtime-delivery-design.md) |
@@ -128,7 +129,9 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 | [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
+| [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification | Proposed | no |
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
+| [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -184,6 +187,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [prompts-slice.md](architecture/prompts-slice.md) | IMPLEMENTED | Prompts resource |
 | [skills-slice.md](architecture/skills-slice.md) | IMPLEMENTED | Skills resource |
 | [mcp-servers-slice.md](architecture/mcp-servers-slice.md) | IMPLEMENTED | MCP servers resource and the tools of a skill |
+| [mcp-mock-server.md](architecture/mcp-mock-server.md) | IMPLEMENTED | The mock MCP server for tests (`robotelos-mcpmock`): settings, authentication, TLS, fixture file, binding |
 | [agents-slice.md](architecture/agents-slice.md) | IMPLEMENTED | Agents resource: authoring (step 6a) |
 | [channels-slice.md](architecture/channels-slice.md) | IMPLEMENTED | Workspace channels |
 | [personas-mock-users-slice.md](architecture/personas-mock-users-slice.md) | IMPLEMENTED | Personas and mock users (test fixtures) |
@@ -202,6 +206,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
+| [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
+| [ims-provider-independence-review.md](architecture/ims-provider-independence-review.md) | PROPOSED | Source inspection and independent qualification gates for IMS, signaling, conference control and transport |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
 | [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b designed in section 4, Proposed in ADR 0038; V3c not built) |

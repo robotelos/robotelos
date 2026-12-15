@@ -9,6 +9,8 @@ Voice is built from the root Go module. `go test ./voice/...` covers the non-nat
 Build and test the LiveKit media adapter with `-tags voice_native` and the native audio libraries.
 The gateway uses the conversation protocol client to reach the data plane.
 
+For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-process `Gateway.StartNative` entry point accepts a prepared audio transport and an authorized conversation. The caller supplies the participation context and enforces input authority and output audience. The gateway handles speech and closes the transport and conversation connection when the session ends. This entry point has no SIP or RTP adapter wired to it yet.
+
 | Package | What it is | Native libraries |
 |---|---|---|
 | `voice` | `Session`, the turn builder and the three interfaces: `Transport` (the call), `STT`, `TTS` | none |
@@ -90,6 +92,15 @@ Tests against the real services skip themselves without credentials:
 Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `LIVEKIT_PUBLIC_URL`,
 `LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
 `BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+
+`GATEWAY_TOKEN` is required unless `GATEWAY_INSECURE` is true; the same holds for `CALLER_TOKEN` and `CALLER_INSECURE` of
+`voice-caller`. Both switches follow ADR 0047, decision 1 (issue #482): trimmed, then `strconv.ParseBool`; unset, empty
+or only spaces is `false`; `1`, `t`, `T`, `TRUE`, `true`, `True` switch it on (before #482 only `true` did); any other
+value, such as `yes` or `TRUE1`, stops the start with exit status 2, also when a token is set. Unlike
+`ROBOTELOS_FLEET_INSECURE` of the fleet agent, neither switch has a loopback check: it is for a closed local experiment
+only. `voice-gateway` and `voice-caller` exit 2 for every error in a variable they check (a missing variable,
+`BARGE_IN=maybe`, an unknown `VOICE_PROVIDER`, `CALLER_RECORDING=maybe`) and 1 for a failure after it, such as a
+`LISTEN` address in use (ADR 0045, decision 5). A junk `QUIET_MS` is still ignored (open in ADR 0047).
 
 ## Local speech with Speaches
 

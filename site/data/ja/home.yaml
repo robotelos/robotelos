@@ -5,10 +5,10 @@
 # Maturity badges refer to keys in data/maturity.yaml.
 
 hero:
-  eyebrow: "オープンソースのゴール駆動エージェント基盤"
-  title_lead: "ゴール駆動のエージェント。"
-  title_accent: "永続的。つながる。"
-  lead: "Robotelos は、ロボットがゴールを追う方法を AI エージェントに持ち込みます。タスクを計画し、実行し、実際に何が起きたかを確認して、調整する。作業は、中断やデバイスの切り替え、分散環境をまたいで続きます。"
+  eyebrow: "オープンソースの AI エージェントプラットフォーム"
+  title_lead: "目的を持つ"
+  title_accent: "自律性を設計する。"
+  lead: "ゴールを追い、確実に成果につなげる AI エージェントを開発、デプロイ、管理、運用します。自律ロボット工学をヒントに、永続的で能動的なエージェントとマルチモーダル体験のためのポータブルな基盤を目指します。"
   name_note: { term: "Robotelos", text: "robotics + telos(τέλος)。telos は「ゴール」や「目的」を意味する古代ギリシャ語です。ロボティクスからは計画、タスク、振る舞い、観測された結果を受け継ぎ、telos がそれらに方向を与えます。" }
   primary: { label: "はじめる", url: "docs/getting-started/quickstart/" }
   secondary: { label: "プラットフォームを見る", url: "platform/" }
@@ -23,7 +23,7 @@ personas:
       question: "分散インフラを作り直さずに、信頼できる AI アプリケーションを。"
       cta: { label: "最初のエージェントを作る", url: "docs/getting-started/quickstart/" }
     - who: "プラットフォームエンジニアと SRE"
-      question: "クラウドからエッジまで、あらゆるクラスターでエージェントをデプロイし運用する。"
+      question: "クラウドからエッジまで、自分たちが管理するインフラでエージェントを運用する。"
       cta: { label: "フリートを見る", url: "platform/#fleets" }
     - who: "エンタープライズアーキテクトとソリューションアーキテクト"
       question: "Robotelos がモデル、ツール、エージェントとどう組み合わさるか。"
@@ -44,7 +44,7 @@ why:
   paragraphs:
     - "AI エージェントを作ることは、どんどん簡単になっています。それを現実の世界で確実に動かすことは、今も分散システムの問題です。"
     - "接続は切れます。プロセスは失敗します。ユーザーはデバイスを切り替えます。タスクには時間がかかります。承認は後から届きます。予約サービスは、最悪のタイミングで応答しなくなります。"
-    - "Robotelos はこれらの課題をまとめて引き受けるので、エージェントごとに同じインフラを作り直すことなく、インテリジェントなアプリケーションの開発に集中できます。"
+    - "次世代のエージェントは、新たなチャットメッセージを待たずにゴールや継続的な責務を追うことも求められます。Robotelos はライフサイクル、永続的な作業、制御された自律性、マルチモーダルなやり取りを一つにまとめます。"
   # Scroll-expanding film band above this section. Leave src empty to show the poster only;
   # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
   video:
@@ -60,7 +60,7 @@ why:
 activities:
   kicker: "プラットフォーム"
   title: "ひとつの土台で。最初のエージェントから分散インフラまで。"
-  lead: "本番のエージェントに必要な 4 つのこと。Robotelos がまとめて引き受けるので、2 つ目のエージェントも 1 つ目と同じくらい簡単です。"
+  lead: "開発と評価、デプロイと実行、接続と運用。エージェントのライフサイクル全体のためのオープンな基盤です。"
   focal: run
   items:
     - key: build
@@ -274,7 +274,7 @@ developers:
 
 closing:
   title: "一度定義すれば、どこでも動く。どこでもやり取りできる。"
-  lead: "Robotelos で、次世代の永続的でつながる AI エージェントを作りましょう。"
+  lead: "次世代のゴール駆動型で永続的、能動的な AI エージェントを構築しましょう。エージェントも、インフラも、モデルも、自分たちの管理下に。"
   cta: { label: "はじめる", url: "docs/getting-started/quickstart/" }
 
 # Small labels around the homepage sections. Words in {braces} are placeholders and must stay.

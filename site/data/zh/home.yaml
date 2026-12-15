@@ -5,10 +5,10 @@
 # 成熟度徽章引用 data/maturity.yaml 中的 key。
 
 hero:
-  eyebrow: "开源的目标驱动智能体基础设施"
-  title_lead: "目标驱动的智能体。"
-  title_accent: "持久。互联。"
-  lead: "Robotelos 把机器人追求目标的方式带给 AI 智能体：规划任务、执行、核对实际发生的事、再做调整。即使遇到中断、更换设备或身处分布式环境，工作也会继续推进。"
+  eyebrow: "开源 AI 智能体平台"
+  title_lead: "构建"
+  title_accent: "有目标的自主性。"
+  lead: "开发、部署、管理和运维能够追求目标并可靠完成工作的 AI 智能体。受自主机器人技术启发，Robotelos 致力于打造面向持久、主动智能体和多模态体验的可移植平台。"
   name_note: { term: "Robotelos", text: "robotics（机器人学）加 telos（τέλος），古希腊语中表示目标或目的。从机器人学继承了计划、任务、行为和可观察的结果；telos 则赋予它们方向。" }
   primary: { label: "快速开始", url: "docs/getting-started/quickstart/" }
   secondary: { label: "了解平台", url: "platform/" }
@@ -23,7 +23,7 @@ personas:
       question: "构建可靠的 AI 应用，无需重造分布式基础设施。"
       cta: { label: "构建你的第一个智能体", url: "docs/getting-started/quickstart/" }
     - who: "平台工程师与 SRE"
-      question: "在每个集群中部署和运营智能体，从云端到边缘。"
+      question: "在自己控制的基础设施上运维智能体，从云端到边缘。"
       cta: { label: "了解 Fleet", url: "platform/#fleets" }
     - who: "企业架构师与解决方案架构师"
       question: "Robotelos 如何与你的模型、工具和智能体配合。"
@@ -44,7 +44,7 @@ why:
   paragraphs:
     - "创建 AI 智能体正变得越来越容易，但在真实世界中可靠地运行它，仍然是一个分布式系统问题。"
     - "连接会中断，进程会失败，用户会换设备，任务要花时间，审批来得很晚，订位服务偏偏在最糟的时刻不再响应。"
-    - "Robotelos 把这些问题统一解决，让你专注于构建智能应用，而不必为每个智能体重复搭建同样的基础设施。"
+    - "下一代智能体还应当在没有新聊天消息时追求目标和履行持续职责。Robotelos 将生命周期、持久工作、受治理的自主性和多模态交互统一起来。"
   # 本节上方可随滚动展开的影片带。src 留空则只显示海报；
   # 设置 src（H.264 MP4，1080p，10 MB 以内，放在 static/）和 poster 即可播放真实影片。
   video:
@@ -60,7 +60,7 @@ why:
 activities:
   kicker: "平台"
   title: "一个基础。从第一个智能体到分布式基础设施。"
-  lead: "每个生产级智能体都需要的四件事。Robotelos 在一处完成，让第二个智能体和第一个一样轻松。"
+  lead: "开发与评估、部署与执行、连接与运维：为智能体全生命周期提供统一的开放基础。"
   focal: run
   items:
     - key: build
@@ -274,7 +274,7 @@ developers:
 
 closing:
   title: "一次定义。随处运行。随处交互。"
-  lead: "用 Robotelos 构建新一代持久、互联的 AI 智能体。"
+  lead: "构建下一代目标驱动、持久、主动的 AI 智能体。你的智能体、你的基础设施、你的模型、由你掌控。"
   cta: { label: "快速开始", url: "docs/getting-started/quickstart/" }
 
 # 首页各部分周围的小标签。花括号中的词是占位符，必须保留。

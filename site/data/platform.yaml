@@ -5,17 +5,17 @@
 
 hero:
   eyebrow: "Platform"
-  title: "Distributed infrastructure for durable, connected agents"
-  lead: "Robotelos is the infrastructure for building, running, connecting and operating AI agents across applications, protocols and environments."
+  title: "The open-source platform for purposeful AI agents"
+  lead: "Develop, evaluate, deploy, manage and operate intelligent agents on infrastructure you control. Our target combines durable execution, robotics-inspired goal orchestration, proactive autonomy and real-time multimodal interaction."
 
 overview:
   title: "What Robotelos provides"
   lead: "Four responsibilities that agent applications usually rebuild for themselves, in one open platform with clear boundaries between them."
   points:
     - { title: "Durable execution", text: "Accepted work is recorded before it acts and resumes after a restart.", url: "#durable" }
-    - { title: "Goal-oriented orchestration", text: "Models propose; code validates, schedules and verifies.", url: "#orchestrate" }
-    - { title: "Real-time interaction", text: "One conversation, followed by every client, resumable from any point.", url: "#connect" }
-    - { title: "Control plane and fleets", text: "Define centrally; run in every cluster, out to the edge.", url: "#fleets" }
+    - { title: "Goal-oriented orchestration", text: "Models propose; code validates and verifies. Persistent goals and proactive concerns are the direction.", url: "#orchestrate" }
+    - { title: "Real-time interaction", text: "Shared interaction state across devices; native text, voice, files and generative UI are the target.", url: "#connect" }
+    - { title: "Control plane and fleets", text: "Manage the agent lifecycle centrally; deploy across infrastructure you control.", url: "#fleets" }
   maturity_title: "What is available today"
   maturity_lead: "Robotelos is moving fast. Here is what you can use today, what you can try, and what comes next."
 
@@ -40,14 +40,14 @@ sections:
   - id: orchestrate
     kicker: "Goal-oriented orchestration"
     title: "From instructions to outcomes."
-    lead: "Use AI where intelligence is needed. Use software where decisions can be made deterministically."
+    lead: "Inspired by autonomous robotics: use AI to understand and reason, deterministic software to validate, execute and verify. The target is agents that pursue goals and authorized ongoing responsibilities, not just reactive chat."
     story: "\"Dinner with Anna\" becomes a goal with tasks: find a table, book a taxi, tell Anna. The model proposes the plan, code checks it, a Behavior Tree runs it."
     points:
       - { lead: "Goal Manager.", text: "Remembers each goal, checks whether it is met, and lets it wait, continue or stop." }
       - { lead: "Task Planner.", text: "The model proposes a plan in a fixed format. Code checks dates and values against your request before it becomes the plan." }
       - { lead: "Behavior Tree.", text: "Decides which step runs now and which waits, from recorded outcomes only." }
       - { lead: "Open questions.", text: "Approvals and missing inputs are tied to the exact action and expire." }
-    caveat: "Plans are small today, up to three planned steps. Next: a ReAct strategy with the same protections, so you can compare both on the same work."
+    caveat: "Goal orchestration is experimental. Broader goal supervision, authorized event and schedule activation, and standing concerns are target capabilities; compare execution strategies against the same protected scenarios."
     maturity: [goal-orchestration, react-strategy, capability-resources]
     illustration: "goal-orchestration"
     alt: "User intent becomes a goal, a validated plan, approved actions and a verified outcome"
@@ -56,7 +56,7 @@ sections:
       - { label: "Approvals", url: "docs/concepts/approvals/" }
   - id: connect
     kicker: "Real-time interaction"
-    title: "One conversation. Every connected client."
+    title: "One interaction state. Every connected client."
     lead: "A client screen is a projection of shared state, never an independent authority."
     story: "Start on the laptop, approve on the phone, glance at the watch. Every client receives each event at once and shows the same state."
     points:
@@ -64,7 +64,7 @@ sections:
       - { lead: "A numbered stream.", text: "A client that reconnects continues where it stopped, or takes a fresh snapshot." }
       - { lead: "Safe to resend.", text: "Every command has an id and gets a receipt, so sending it again after a dropped connection is harmless." }
       - { lead: "Approvals as cards.", text: "Interactive A2UI cards. Only the first valid answer counts; an outdated one is refused." }
-    caveat: "Next: real-time audio and video over the protocol, and adapters for A2A and AG-UI."
+    caveat: "Text synchronization and A2UI approvals are available; the broader native multimodal experience (real-time voice, files and richer generative UI) is the target. Voice and adapters follow their documented maturity."
     maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
     illustration: "multi-client-sync"
     alt: "Web, mobile and voice clients follow one authoritative conversation stream"
@@ -74,8 +74,8 @@ sections:
       - { label: "Specification", url: "docs/specification/" }
   - id: fleets
     kicker: "Control plane and fleets, out to the edge"
-    title: "Define centrally. Run at the edge."
-    lead: "One control plane decides what should run. Each fleet is a cluster you choose (a cloud region, your data centre or a site behind a firewall) with its own runtime, database and Fleet Agent."
+    title: "Define centrally. Run where you need it."
+    lead: "One control plane manages desired agent state. A fleet has its own runtime, database and Fleet Agent. Kubernetes is the current managed-fleet backend; portable cloud, on-premises, edge and standalone hosting is the target."
     story: "The same agent version reaches a cloud region and a factory edge site. When the edge loses its link it keeps working, then pulls the latest version and catches up."
     points:
       - { lead: "Conversations stay local.", text: "Gateway, engine and database run next to the people and systems they serve. Only management traffic reaches the control plane." }
@@ -83,7 +83,7 @@ sections:
       - { lead: "Offline is normal.", text: "When the link drops, the fleet keeps running its release. When it returns, the agent catches up. Tested with partitions, lossy links and killed pods." }
       - { lead: "Verified versions.", text: "Versions are fixed and identified by a digest each fleet checks before applying. robotelos apply -f is safe to repeat; rollouts go out at once, as a canary or blue/green." }
       - { lead: "One chart.", text: "A single Helm chart installs the Fleet Agent and the runtime operator. Runtime pools are shared; there is no workload per agent." }
-    caveat: "Fleets run on Kubernetes today. A rollout reaches each fleet's release store; next, gateways and engines serve the released version directly."
+    caveat: "Kubernetes is the current fleet backend, not a mandatory agent domain model. Local development can run without a cluster; non-Kubernetes managed fleets remain a target. See the maturity list for release serving."
     maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
     illustration: "distributed-fleets"
     alt: "A control plane with Fleet Agents and runtimes in several clusters"

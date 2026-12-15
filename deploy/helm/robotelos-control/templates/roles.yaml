@@ -18,7 +18,12 @@ data:
     GRANT robotelos_control TO svc_control;
     GRANT robotelos_fleet TO svc_fleet;
   fleet.sql: |
-    INSERT INTO fleets (name, fleet_class) VALUES (:'fleet_name', :'fleet_class') ON CONFLICT (name) DO NOTHING;
+    -- fleet_id is optional: empty lets the database choose. Given, it must be the id of the fleet of that name, because the
+    -- fleet's gateway names it (gateway.fleetID of robotelos-data) and a conversation token carries it in its audience.
+    INSERT INTO fleets (id, name, fleet_class) VALUES (COALESCE(NULLIF(:'fleet_id', '')::uuid, gen_random_uuid()), :'fleet_name', :'fleet_class')
+      ON CONFLICT (name) DO NOTHING;
+    SELECT ('the fleet ' || name || ' exists with another id than the one configured')::int FROM fleets
+      WHERE name = :'fleet_name' AND :'fleet_id' <> '' AND id::text <> :'fleet_id';
     INSERT INTO fleet_revisions (fleet_id) SELECT id FROM fleets WHERE name = :'fleet_name' ON CONFLICT DO NOTHING;
     INSERT INTO fleet_registrations (fleet_id, credential_hash)
       SELECT id, :'fleet_hash' FROM fleets WHERE name = :'fleet_name' ON CONFLICT (credential_hash) DO NOTHING;
@@ -27,7 +32,8 @@ data:
     psql() { command psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" "$@"; }
     psql -v web_password="$WEB_PASSWORD" -v control_password="$CONTROL_PASSWORD" -v fleet_password="$FLEET_PASSWORD" -f /bootstrap/logins.sql
     {{- range .Values.fleets }}
-    psql -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
+    {{- if and .id (not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .id))) }}{{ fail (printf "fleets: the id %q of fleet %s is not a lower-case UUID" (toString .id) .name) }}{{ end }}
+    psql -v fleet_id={{ .id | default "" | quote }} -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
     {{- end }}
     {{- if .Values.devFleet.enabled }}
     {{- /* Development only: the fleet of the robotelos-data chart in this cluster, by the hash it publishes. */}}
@@ -38,5 +44,6 @@ data:
     {{- if not $hash }}{{ fail (printf "devFleet.enabled: no ConfigMap robotelos-fleet-credential-hash with credentialHash in namespace %s: install the robotelos-data chart first with controlPlane.inCluster=true" .Values.devFleet.dataNamespace) }}{{ end }}
     {{- end }}
     {{- if not (regexMatch "^[0-9a-f]{64}$" $hash) }}{{ fail (printf "devFleet: the credential hash %q is not 64 lower-case hex characters (the SHA-256 the robotelos-data chart publishes)" $hash) }}{{ end }}
-    psql -v fleet_name="dev" -v fleet_class="nonprod" -v fleet_hash={{ $hash | quote }} -f /bootstrap/fleet.sql
+    {{- with .Values.devFleet.id }}{{ if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .)) }}{{ fail (printf "devFleet.id %q is not a lower-case UUID" (toString .)) }}{{ end }}{{ end }}
+    psql -v fleet_id={{ .Values.devFleet.id | default "" | quote }} -v fleet_name="dev" -v fleet_class="nonprod" -v fleet_hash={{ $hash | quote }} -f /bootstrap/fleet.sql
     {{- end }}

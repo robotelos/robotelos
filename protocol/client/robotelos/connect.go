@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -472,4 +473,10 @@ func normalizeAddress(s string) string {
 		return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + strings.TrimRight(u.Path, "/")
 	}
 	return strings.ToLower(strings.TrimRight(s, "/"))
+}
+
+// HasServerFeature reports whether the server of the current connection advertised the feature at initialize. After a reconnect it
+// reports the new connection's server.
+func (c *Client) HasServerFeature(name string) bool {
+	return slices.Contains(c.current().ServerFeatures(), name)
 }

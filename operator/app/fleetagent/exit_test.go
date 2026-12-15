@@ -83,3 +83,16 @@ func TestExitStatusSeparatesConfigurationFromRunErrors(t *testing.T) {
 		}
 	}
 }
+
+// An unrecognised boolean is a configuration error (ADR 0047, decision 1): the agent exits 2 before any listener opens.
+func TestAnUnrecognisedBooleanExitsTwo(t *testing.T) {
+	for _, name := range []string{"ROBOTELOS_FLEET_INSECURE", "ROBOTELOS_FLEET_PROJECT_POOLS"} {
+		t.Run(name, func(t *testing.T) {
+			agentEnv(t, occupiedLoopback(t))
+			t.Setenv(name, "yes")
+			if code := Execute(); code != 2 {
+				t.Fatalf("%s=yes: Execute() = %d, want 2", name, code)
+			}
+		})
+	}
+}

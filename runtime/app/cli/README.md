@@ -55,7 +55,7 @@ robotelos account use <account-id>                     # select the active accou
 robotelos account members <account-id>                 # members and, if you may manage them, pending invitations
 robotelos account invite <account-id> --email sam@example.com --role developer
 robotelos account revoke-invite <account-id> <invitation-id>
-robotelos account conversation-token <account-id>      # prints only the token, for scripts
+robotelos account conversation-token <account-id> --environment dev [--fleet <fleet-id>]   # prints only the token, for scripts; --fleet is needed when more than one fleet serves the environment
 robotelos account api-token <account-id> --scope agents:read --scope models:read   # a 5-minute token of only those scopes; prints only the token
 robotelos invitation show <token>
 robotelos invitation accept <token>

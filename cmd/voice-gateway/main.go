@@ -15,6 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/voice/app/gatewaycmd"
+	"github.com/robotelos/robotelos/voice/envconfig"
 )
 
 const envDoc = `The variables are documented in the package doc of voice/app/gatewaycmd.`
@@ -23,11 +24,13 @@ func main() {
 	os.Exit(version.ServerMain("voice-gateway", envDoc, os.Args[1:], os.Stdout, os.Stderr, run))
 }
 
+// run serves the gateway and returns its exit status: 2 for an error in the configuration, found before it listens, and 1
+// for a failure after that (ADR 0045, decision 5).
 func run() int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := gatewaycmd.Run(log); err != nil {
+	err := gatewaycmd.Run(log)
+	if err != nil {
 		log.Error("voice-gateway failed", "error", err)
-		return 1
 	}
-	return 0
+	return envconfig.ExitStatus(err)
 }

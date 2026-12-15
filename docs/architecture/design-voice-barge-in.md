@@ -140,6 +140,26 @@ spoken, as today. Closing this needs the server to know the question was not hea
 **Approvals** write no message, voice ignores obligations, and approving needs the digest
 command. A spoken "yes" cannot approve today. V3a does not change that.
 
+Correction (2026-12-14, robotelos/robotelos#522): the statement above held for the digest command, not for the goal agent. The goal
+agent recorded a spoken "yes" for an engine approval without proof that the question was heard. Interim block: the goal agent now
+records a yes only from a typed message (no modality). A spoken yes, an unknown modality or unreadable content approves nothing; the
+person is told, in the narrator's words, and asked to type it. A spoken "no" is still recorded.
+
+Foundation for approvals by voice (2026-12-15, robotelos/robotelos#522, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)
+M14; PR 1 of 3, built). The block above stays; nothing decides on the new data yet.
+
+- The goal agent marks its approval question: `asks_approval: true` in the message content, also on the fixed fallback sentence. A
+  person cannot set it. It names no approval.
+- The gateway (`voice/spoke.go`, `voice/marks.go`) gives an approval question played in full a heard marker with
+  `spoke_before_end`: `yes` when a loud frame, a transcript or a busy recognizer fell between the start of its playout and its end plus
+  `spokeMargin` (500 ms, an unmeasured assumption), `no` only when received audio covered that whole window (gaps of at most `spokeAudioGap`, 100 ms) and was silent, `unknown` when the audio did not cover it (none, a gap, stopped early, arrived late) or the recognizer reports no busy
+  state or its stream failed. Echo the device does not cancel, and speech inside the margin, read as `yes`. A browser may stop sending audio while the person is silent (Opus DTX); such a window reads `unknown`, so `no` is rare in browser calls and PR 2 must treat `unknown` as not heard, never as heard. The 100 ms gap limit is, like the margin, an unmeasured assumption. One audio handler receives every remote track, so in a call with several people one participant's audio can fill another's gap; per-track coverage needs a change to the transport interface. It works with `BARGE_IN`
+  off and never interrupts. With barge-in the question is not paused or interrupted during its own playout; before and after,
+  barge-in is as usual. The marker goes out after the margin, with a send limit of 2 s less the margin, so the person's turn, which
+  waits for it within 2 s as for a choice question, still sees it in time; a yes committed before it is not heard, by sequence order.
+  The field is sent only to a server that advertised `heard_spoke_before_end`; otherwise the old shape.
+- Not built: PR 2 and PR 3, where the goal agent decides from the first marker whether the question was heard in full.
+
 ### 3.7 Configuration and timings
 
 - `BARGE_IN=on|off`, validated at start. Default: see decision B7.
@@ -311,9 +331,10 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
 | A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
+| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 and PR 3 (the goal agent's decision) not built | A4, A6 |
 
-Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, approvals by
-voice, the `BARGE_IN` default. LiveKit Inference word timing is not read today and is unverified.
+Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, the
+`BARGE_IN` default (approvals by voice are task A14). LiveKit Inference word timing is not read today and is unverified.
 
 ## 5. Parity
 

@@ -15,7 +15,7 @@ Build them once from the repository root:
 
 ```bash
 go build -o robotelos ./cmd/robotelos
-go build -o robotelos-chat ./protocol/cmd/robotelos-chat
+go build -o robotelos-chat ./cmd/robotelos-chat
 ```
 
 ## Commands at a glance

@@ -48,6 +48,9 @@ components:
   - name: protocol
     paths: [protocol]
     mayImport: [clikit, faultkit]
+  - name: chat-main
+    paths: [cmd/robotelos-chat]
+    mayImport: [clikit, protocol]
   - name: load-main
     paths: [cmd/robotelos-load]
     mayImport: [protocol]
@@ -139,6 +142,8 @@ components:
       - runtime/app/migratecmd
       - runtime/cmd/retention
       - runtime/internal/mcpmock
+      - runtime/app/mcpmock
+      - cmd/robotelos-mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
       - runtime/cmd/robotelos-e2e
@@ -170,6 +175,10 @@ exceptions:
     to: internal/version
     reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
     since: "2026-12-04"
+  - from: chat-main
+    to: internal/version
+    reason: cmd/robotelos-chat/main.go prints the build stamp for --version (issue 554)
+    since: "2026-12-15"
   - from: load-main
     to: internal/version
     reason: cmd/robotelos-load/main.go prints the build stamp for --version
@@ -184,7 +193,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version
-    reason: cmd/robotelos-migrate/main.go prints the build stamp for --version
+    reason: cmd/robotelos-migrate/main.go prints the build stamp for --version; runtime/app/mcpmock logs it at start (cmd/robotelos-mcpmock answers --version through version.ServerMain)
     since: "2026-12-04"
   - from: rt-evalkit
     to: internal/version

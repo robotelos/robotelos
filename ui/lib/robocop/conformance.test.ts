@@ -24,12 +24,15 @@ const port = process.env.ROBOTELOS_E2E_PROTOCOL_PORT;
 const haveGateway = Boolean(secretFile && port);
 const issuer = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER ?? "robotelos-control";
 const audience = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE ?? "robotelos-gateway";
+// The gateway accepts only a token for its environment and fleet (scripts/ui-e2e.ps1 sets both).
+const environment = process.env.ROBOTELOS_E2E_PROTOCOL_ENVIRONMENT ?? "dev";
+const fleetId = process.env.ROBOTELOS_E2E_PROTOCOL_FLEET_ID ?? "00000000-0000-4000-8000-00000000e2e0";
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 let secret = "";
 function token(sub: string, account = "acct_conf"): string {
   const iat = Math.floor(Date.now() / 1000);
-  const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iss: issuer, aud: audience, sub, account, name: sub, iat, exp: iat + 3600 })}`;
+  const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iss: issuer, aud: `${audience}:${environment}:${fleetId}`, sub, account, name: sub, iat, exp: iat + 3600 })}`;
   return `${signing}.${createHmac("sha256", secret).update(signing).digest("base64url")}`;
 }
 

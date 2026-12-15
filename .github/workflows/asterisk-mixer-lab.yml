@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Asterisk mixer lab
+
+on:
+  pull_request:
+    paths:
+      - 'voice/asterisk/**'
+      - 'voice/rtp/**'
+      - 'voice/gateway/**'
+      - 'voice/*.go'
+      - 'voice/participation/**'
+      - 'protocol/protocoltest/telephony/**'
+      - 'runtime/internal/evalkit/e2ecli/telephony.go'
+      - 'runtime/cmd/robotelos-e2e/**'
+      - 'scripts/test-asterisk-mixer-lab.sh'
+      - '.github/workflows/asterisk-mixer-lab.yml'
+  # Nightly, so drift in the pinned Asterisk package or its mirrors shows up
+  # even when no pull request touches these paths.
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mixer:
+    name: Asterisk live mixer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install pinned Asterisk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends 'asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5'
+          asterisk -V
+      - name: Exercise the isolated mixer
+        shell: bash
+        run: |
+          bash scripts/test-asterisk-mixer-lab.sh
+      - name: Save scoped telephony evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: telephony-sip-lab
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/telephony-evidence.json
+            ${{ runner.temp }}/telephony-grade.json

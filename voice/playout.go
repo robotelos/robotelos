@@ -47,6 +47,9 @@ type playoutResult struct {
 	// left is set when the last person left the call while the message was playing (see playout.left): played is what was
 	// played until that moment, and the message was not heard to its end.
 	left bool
+	// start is when the first audio of the message began to play, end when its last written audio has played; zero when none was
+	// written. An approval question's marker watches the person from start to end plus spokeMargin.
+	start, end time.Time
 }
 
 // playoutTarget is the part of Transport the playout writes to. Play must not change the
@@ -93,9 +96,13 @@ type playoutMessage struct {
 	ended    bool
 	finished bool
 	turn     int // see setTurn
-	written  time.Duration
-	endAt    time.Time // when its last written frame has been played
-	res      playoutResult
+	// protect keeps the message from being paused or interrupted during its own playout (an approval question, ADR 0038 M14); see
+	// setProtected.
+	protect bool
+	startAt time.Time // when its first written frame began to play
+	written time.Duration
+	endAt   time.Time // when its last written frame has been played
+	res     playoutResult
 	// capped is set when the last person left while the message played, or it started while nobody was in the call; heardCap is what
 	// of it was played then.
 	capped   bool
@@ -195,6 +202,7 @@ func (p *playout) wroteLocked(m *playoutMessage, n int, at time.Time, err error)
 	if p.playEnd.Before(at) {
 		p.playEnd = at
 	}
+	frameStart := p.playEnd
 	p.playEnd = p.playEnd.Add(playoutFrameTime)
 	p.total += playoutFrameTime
 	if m.finished { // it failed while Play ran
@@ -203,6 +211,9 @@ func (p *playout) wroteLocked(m *playoutMessage, n int, at time.Time, err error)
 	m.buf = m.buf[n:]
 	p.buffered -= n
 	p.roomLocked()
+	if m.written == 0 {
+		m.startAt = frameStart
+	}
 	if m.written == 0 && p.away && !m.capped { // it starts while nobody is in the call
 		m.capped, m.heardCap = true, 0
 	}
@@ -231,7 +242,7 @@ func (p *playout) settleLocked(now time.Time) {
 // finishLocked sets the result of a message, once, and drops what was not written. The
 // caller removes the message from its list.
 func (p *playout) finishLocked(m *playoutMessage, outcome playoutOutcome, err error, now time.Time) {
-	m.res = playoutResult{outcome: outcome, err: err, played: m.heardLocked(now), total: m.totalLocked(), left: m.capped}
+	m.res = playoutResult{outcome: outcome, err: err, played: m.heardLocked(now), total: m.totalLocked(), left: m.capped, start: m.startAt, end: m.endAt}
 	m.finished = true
 	p.buffered -= len(m.buf)
 	m.buf = nil
@@ -506,4 +517,27 @@ func (m *playoutMessage) playedLocked(now time.Time) time.Duration {
 func (m *playoutMessage) totalLocked() time.Duration {
 	frames := (len(m.buf) + playoutFrame - 1) / playoutFrame
 	return m.written + time.Duration(frames)*playoutFrameTime
+}
+
+// setProtected says that the message is not to be paused or interrupted while it plays (see protectedPlaying).
+func (m *playoutMessage) setProtected(protect bool) {
+	m.p.mu.Lock()
+	defer m.p.mu.Unlock()
+	m.protect = protect
+}
+
+// protectedPlaying reports whether a protected message is playing at now: its first frame has begun to play and its last written one
+// has not ended, or it is still being written. Before and after that the message is like any other.
+func (p *playout) protectedPlaying(now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	playing := func(m *playoutMessage, writing bool) bool {
+		return m.protect && m.written > 0 && !now.Before(m.startAt) && (writing || now.Before(m.endAt))
+	}
+	for _, m := range p.draining {
+		if playing(m, false) {
+			return true
+		}
+	}
+	return len(p.queue) > 0 && playing(p.queue[0], !p.queue[0].finished)
 }

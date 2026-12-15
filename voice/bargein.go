@@ -32,6 +32,9 @@ type spoken struct {
 	eventID string // of the message in the conversation, for its heard marker
 	turn    int    // the turn of the person that this message answers first, or 0
 	epoch   uint64 // the interrupts before it was queued; a later one drops it
+	// approval is an approval question (ADR 0038 M14): played in full it gets a marker with spoke_before_end, and it is not paused or
+	// interrupted during its own playout.
+	approval bool
 }
 
 // awaited is a synthesized message whose playback is to be recorded.
@@ -73,7 +76,7 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 	if agent {
 		// Speaking from now on, before its choice can be read: an answer to it waits for its marker (forwardTurn).
 		s.mu.Lock()
-		s.marks.reading(m.EventID)
+		s.marks.reading(m.EventID, m.AsksApproval)
 		s.mu.Unlock()
 	}
 	for {
@@ -103,12 +106,12 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 		}
 		// While a choice is open nothing is dropped. A message that may be a question, because not everything has arrived, is spoken.
 		keep := stale && (late || choiceOpen)
-		next, nowStale := s.stampEpoch(spoken{text: m.Text, eventID: m.EventID}, m.ReplyTo, keep)
+		next, nowStale := s.stampEpoch(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval}, m.ReplyTo, keep)
 		switch {
 		case !nowStale || keep:
 			return next, true, nil
 		case stale || choices == nil:
-			s.dropUnspoken(spoken{text: m.Text, eventID: m.EventID})
+			s.dropUnspoken(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval})
 			return spoken{}, false, nil
 		}
 		// An interrupt came after CatchUp was asked without a wait: ask again, with one.
@@ -218,7 +221,7 @@ func (s *Session) stampEpoch(m spoken, replyTo string, keep bool) (_ spoken, sta
 func (s *Session) interrupt() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.trigger == nil || s.trigger.choiceOpen(time.Now()) {
+	if s.trigger == nil || s.trigger.choiceOpen(time.Now()) || s.po.protectedPlaying(time.Now()) {
 		return false
 	}
 	s.epoch++
@@ -256,6 +259,7 @@ func (s *Session) takeOver(ctx context.Context, next spoken) (msgCtx context.Con
 		return nil, nil, nil, false
 	}
 	m.setTurn(next.turn)
+	m.setProtected(next.approval)
 	msgCtx, cancel = context.WithCancel(ctx)
 	s.cancelSpeech = cancel
 	return msgCtx, cancel, m, true
@@ -301,9 +305,11 @@ func (s *Session) speakBuffered(ctx context.Context, next spoken, played chan<- 
 	}
 }
 
-// watchSpeech gives the trigger its ticks, each with whether the recognizer still owes a transcript.
-func watchSpeech(ctx context.Context, t *bargeTrigger, stt STTStream) {
+// watchSpeech gives the trigger, when there is one (barge-in), its ticks, each with whether the recognizer still owes a transcript, and
+// tells the speech watch the same, with or without barge-in (ADR 0038 M14).
+func watchSpeech(ctx context.Context, t *bargeTrigger, w *speechWatch, stt STTStream) {
 	reporter, _ := stt.(BusyReporter)
+	w.recognizer(reporter != nil)
 	tick := time.NewTicker(triggerTick)
 	defer tick.Stop()
 	for {
@@ -312,7 +318,11 @@ func watchSpeech(ctx context.Context, t *bargeTrigger, stt STTStream) {
 			return
 		case <-tick.C:
 			busy := reporter != nil && reporter.Busy() // outside the trigger's mutex
-			t.tick(time.Now(), busy)
+			now := time.Now()
+			w.busyAt(now, busy)
+			if t != nil {
+				t.tick(now, busy)
+			}
 		}
 	}
 }
@@ -357,7 +367,7 @@ func (s *Session) settlePlayback(a awaited, log *slog.Logger) {
 	if res.outcome == playoutPlayed && !a.interrupted && !a.failed && !res.left {
 		how = endedInFull
 	}
-	s.marks.settled(a.next, how, res.played)
+	s.marks.settledPlayed(a.next, how, res.played, res.start, res.end)
 	if res.outcome == playoutFailed {
 		log.Warn("voice: the agent's message could not be played", "error", res.err)
 	}

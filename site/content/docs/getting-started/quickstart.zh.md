@@ -16,7 +16,7 @@ aliases:
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
 go build -o robotelos ./cmd/robotelos
-go build -o robotelos-chat ./protocol/cmd/robotelos-chat
+go build -o robotelos-chat ./cmd/robotelos-chat
 ```
 
 在 Windows 上，文件名为 `robotelos.exe` 和 `robotelos-chat.exe`，运行时写作 `.\robotelos.exe`。
