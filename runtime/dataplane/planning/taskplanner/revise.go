@@ -83,7 +83,7 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 		return Revision{}, &ValidationError{Issues: issues}
 	}
 
-	// The new steps come first, so that the paths of the issues are those of the answer.
+	// The new steps come first here, so that the paths of the issues are those of the answer; the order is set after.
 	merged := PlanAnswer{PlanFormat: FormatV2, Status: StatusPlan}
 	merged.Goal.Statement = old.Goal.Statement
 	merged.Steps = slices.Clone(answer.Steps)
@@ -113,6 +113,17 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 	if err != nil {
 		return Revision{}, err
 	}
+	// The issues are made; now the steps that stay come first, in the order of the old plan, and the new ones after them in the
+	// order of the answer, so that a new step does not overtake a kept one that is still pending (issue 495). A step of the answer
+	// is new even when it reuses the key of a step that goes. Dependencies still come first: order() places the steps.
+	rank := make(map[string]int, len(proposal.Steps))
+	for i, k := range keptKeys {
+		rank[k] = i
+	}
+	for i, s := range answer.Steps {
+		rank[s.Key] = len(keptKeys) + i
+	}
+	slices.SortStableFunc(proposal.Steps, func(a, b ProposedStep) int { return rank[a.Key] - rank[b.Key] })
 
 	rev := Revision{Proposal: proposal, Kept: keptKeys}
 	for _, s := range old.Steps {

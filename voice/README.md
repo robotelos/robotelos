@@ -176,6 +176,11 @@ during the wait is not sent. A marker slower than the 2 s wait makes the server 
 heard; the agent then asks again. A choice whose question this session never spoke does not
 hold a turn. A reconnect between the marker and the turn can break their order.
 
+The agent's next turn learns from these markers how far the person heard an earlier reply (ADR 0038 A8, issue #202): the server
+lists each reply the person did not hear in full (`server.Heard`), and the release agent adds a one-line system note after that reply
+in its model input only. The stored message and what the person sees do not change. The mock agent of `--agent mock` reads no
+markers. No end-to-end run of a release agent on a voice call was made.
+
 Without barge-in (A4c, issue #381) the speech goes through the same playout, which counts what was played, but nothing pauses,
 interrupts or drops it: typed text and talking over the agent do not stop it. The call gets the audio in paced frames of 20 ms, about
 100 ms ahead, instead of whole chunks; the first audio of a message is not delayed by that (measured on a fake call: about 11 µs more

@@ -7,7 +7,10 @@ package inspect_test
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
 )
 
 // runs_working is what the system still has to do for a conversation without the person: each case
@@ -141,20 +144,18 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 	for i, c := range cases {
 		conv := "conv_w" + next()
 		cases[i].seed(conv)
-		got, err := r.Conversation(context.Background(), "acct_1", conv)
+		exec(`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ($1, 'acct_1') ON CONFLICT DO NOTHING`, conv)
+		exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES ($1, 'par_1', 'acct_1', 'user', 'owner', 'join')`, conv)
+		got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, conv)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if n, ok := got["runs_working"]; !ok || n != c.want {
 			t.Errorf("%s: runs_working = %d (reported %v), want %d", c.name, n, ok, c.want)
 		}
-		// Row level security: another account sees nothing at work there.
-		other, err := r.Conversation(context.Background(), "acct_2", conv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n := other["runs_working"]; n != 0 {
-			t.Errorf("%s: another account sees runs_working = %d", c.name, n)
+		// Row level security: another account sees nothing at work there, not even a zero.
+		if other, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Participant: "par_1"}, conv); !errors.Is(err, inspect.ErrNotFound) || other != nil {
+			t.Errorf("%s: another account sees %v %v", c.name, other, err)
 		}
 	}
 }

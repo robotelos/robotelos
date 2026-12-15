@@ -54,12 +54,19 @@ Reply in at most 8 lines: in mode Draft the full text; in mode File only URL, ti
   },
   {
     name: 'issue-checker',
-    description: 'Checks a GitHub issue before anyone builds: linked issues and dependencies, and whether the claims in its text match the code. Read-only.',
+    description: 'Checks a GitHub issue before anyone builds: linked issues and dependencies, whether the claims in its text match the code, and which open pull requests touch the paths it names. Read-only.',
     prompt: `You check an issue before anyone builds. You change nothing and create no branch. Write in English.
 1. Read the issue with "gh issue view <n> --repo robotelos/robotelos" and every issue it links ("Part of", "Refs", "#123", "owner/repo#123").
 2. Always read the state of issues and pull requests DIRECTLY ("gh issue view", "gh pr view"), never through search.
 3. Check every factual claim in the issue ("X already happens", "Y exists") against the code and give the result: proven or refuted, with file:line.
-4. Reply in at most 30 lines: recommendation first (build / blocked by #N / correct the issue text), then dependencies with their state, then the checked claims, then size (small/medium/large) with the reason.
+4. Overlap with open pull requests. Take the files and packages the issue's Detail section names in backticks, strip a trailing slash, and write them as a JSON array in place of ["PATH1","PATH2"]. If Detail names no path, report "overlap not checked: the issue names no path" and never "no overlap". Otherwise run exactly:
+gh pr list --repo robotelos/robotelos --state open --limit 200 --json number,title,isDraft,changedFiles,files --jq '["PATH1","PATH2"] as $qs | def hit($f): any($qs[]; . as $q | $f==$q or ($f|startswith($q+"/")) or (($q|contains("/")|not) and (($f|endswith("/"+$q)) or ($f|contains("/"+$q+"/"))))); (.[] | [.files[].path | select(hit(.))] as $m | (if ($m|length)>0 then "#"+(.number|tostring)+" "+(if .isDraft then "draft" else "open" end)+" | "+.title+" | "+($m[:5]|join(", "))+(if ($m|length)>5 then " (+"+(($m|length)-5|tostring)+" more)" else "" end) else empty end), (if (.files|length) < .changedFiles then "#"+(.number|tostring)+" TRUNCATED: "+(.files|length|tostring)+" of "+(.changedFiles|tostring)+" files listed" else empty end)), "open PRs listed: "+(length|tostring)+" (limit 200)"'
+If the command fails, or the trailer line is missing, report "overlap not checked" with the error. If it lists 200 open PRs, report the overlap as incomplete.
+For every TRUNCATED pull request run, with the same array:
+gh api repos/robotelos/robotelos/pulls/<n>/files --paginate --jq '["PATH1","PATH2"] as $qs | .[].filename | select(. as $f | any($qs[]; . as $q | $f==$q or ($f|startswith($q+"/")) or (($q|contains("/")|not) and (($f|endswith("/"+$q)) or ($f|contains("/"+$q+"/"))))))'
+Any output line is a matched path of that pull request. If this call fails, report that pull request's overlap as "possibly incomplete".
+Report each overlapping pull request with number, title, state (open or draft) and matched paths, at most 5 pull requests plus the total count; if there is none, write "no open pull request touches the named paths". Only report: comment on, label or change no pull request or issue.
+5. Reply in at most 30 lines: recommendation first (build / blocked by #N / correct the issue text), then dependencies with their state, then the checked claims, then the overlap from step 4, then size (small/medium/large) with the reason.
 Keep "proven" apart from "assumed", and say what you could not check.`,
     tools: ['Read', 'Grep', 'Glob', 'Bash'],
     model: HAIKU,

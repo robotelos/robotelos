@@ -1,7 +1,7 @@
 # ADR 0047: Reading booleans and prefixes from the environment
 
 - **Status:** Accepted, 2026-12-14 (the owner agreed to the recommendation in conversation).
-- **Implemented:** no. The code follows in separate issues.
+- **Implemented:** partly (decision 4, issue #481). The other decisions follow in separate issues.
 - **Date:** 2026-12-14
 - **Scope:** How programs of this repository parse a boolean read from the environment (or from the configuration file of `internal/serviceconfig`), and which prefix the names of their settings carry. Not command-line flags ([ADR 0045](0045-cobra-for-command-lines-no-viper-for-now.md)).
 - **Depends on:** [ADR 0045](0045-cobra-for-command-lines-no-viper-for-now.md) (exit status 2 for an invalid configuration, decision 5).

@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -39,10 +38,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 	request := taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)
 	// Only the principal that started the run may answer, as for an approval: the run goes on under that principal's
 	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name.
-	responders := "{}"
-	if s := st.Request.Origin.Subject; s != "" {
-		responders = "{" + strconv.Quote(s) + "}" // a text[] literal; a principal's id has no quote or comma
-	}
+	responders := respondersOf(st.Request.Origin.Subject)
 	for _, step := range steps {
 		for i, a := range byStep[step] {
 			byStep[step][i].Description = e.fieldDescription(a.Capability, a.Field)

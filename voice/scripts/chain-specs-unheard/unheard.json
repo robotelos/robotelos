@@ -1,0 +1,20 @@
+{
+  "id": "unheard",
+  "version": 1,
+  "use_case": "BARGE_IN=off: the person answers a long choice question while it is still being played; the answer is not taken, the agent asks again, and the answer after the person heard that question is taken",
+  "goal": "a spoken answer binds only to a question the person heard",
+  "persona": {"name": "Alice"},
+  "start": {"say": "longpick tea,coffee", "intent": "work"},
+  "branches": [
+    {"id": "early", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "tea", "intent": "answer", "over": {"after_ms": 500}}},
+    {"id": "listen", "when": {"agent_said_contains": "Once more"}, "then": {"pause_ms": 22000}},
+    {"id": "again", "when": {"agent_said_contains": "Once more"}, "then": {"say": "tea", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "Once more"},
+    {"kind": "agent_said", "value": "You chose: tea"},
+    {"kind": "obligation_answered", "value": "tea", "key": "voice"},
+    {"kind": "answers_recorded", "n": 1}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 120, "quiet_ms": 1000}
+}

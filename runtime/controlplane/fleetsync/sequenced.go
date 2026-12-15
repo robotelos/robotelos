@@ -27,6 +27,7 @@ func (c *Coordinator) ReportStatusSeq(ctx context.Context, fleetID, epoch string
 			Kind: "release", Name: r.AccountID + "/" + r.AgentID + "/" + r.Environment,
 			Generation: r.Generation, Phase: r.Phase, Digest: r.Digest, Message: r.Message,
 			CandidateDigest: r.CandidateDigest, CandidatePercent: r.CandidatePercent,
+			EffectiveRevision: r.EffectiveRevision, CandidateEffectiveRevision: r.CandidateEffectiveRevision,
 		})
 	}
 	return c.applySet(ctx, fleetID, epoch, seq, "release", fixedObjects(objects), func(tx pgx.Tx) error {

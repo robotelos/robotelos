@@ -1,2 +1,4 @@
 # Fuzz inputs are byte-exact corpus files: no line-ending conversion.
 **/testdata/fuzz/** -text
+# Bash scripts of the SessionStart hook run under Git Bash on Windows too: keep LF.
+scripts/session-base-check*.sh text eol=lf
