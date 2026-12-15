@@ -130,7 +130,7 @@ This section is the design of the `react` strategy at the level an implementer n
 | `steps.Emit{Key, Text}` | the final answer | `r/say/m<k>`, capability `conversation.say`, input `{conversation_id, agent_id, event_id=H(run/key), text}`. |
 | `steps.Advance{Key}`, `steps.Stop{Code, Why}`, `steps.Done{}` | bookkeeping | advance an unfinished Operation; stop through the existing `e.stop` (`r/stop/<why>`, narrator-worded; when the narrator model cannot write, the reporter falls back to the fixed sentences of fact 22 until planning task 28 replaces them by a fact code); complete the run. |
 
-Reason codes of a settled `FAILED` (closed set): `not_linked`, `out_of_scope`, `not_allowed`, `invalid_arguments`, `approval_rejected`, `needs_live_session`, `unknown_skill`, `ambiguous_skill`, `fetch_loop`, `no_tools_in_final_step`. Step numbers are parsed as numbers (`m10` sorts before `m2` as a string).
+Reason codes of a settled `FAILED` (closed set): `not_linked`, `out_of_scope`, `not_allowed`, `invalid_arguments`, `approval_rejected`, `needs_live_session`, `unknown_skill`, `ambiguous_skill`, `fetch_loop`, `no_tools_in_final_step`, `no_revision` (an MCP call of a conversation pinned without an effective revision, ADR 0049). Step numbers are parsed as numbers (`m10` sorts before `m2` as a string).
 
 ### 3.4 Step rule (from committed state only)
 

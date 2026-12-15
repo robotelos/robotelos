@@ -28,7 +28,7 @@ import (
 
 const environment = "prod"
 
-var key = mcpconn.Key{AccountID: "acc", AgentID: "agent", Environment: environment, ReleaseDigest: "sha256:1", ServerID: "srv"}
+var key = mcpconn.Key{AccountID: "acc", AgentID: "agent", Environment: environment, ReleaseDigest: "sha256:1", ServerID: "srv", EffectiveRevision: "sha256:rev"}
 
 func newRunner(t *testing.T, url string) *mcpconn.Runner {
 	t.Helper()
@@ -63,10 +63,11 @@ func newWorld(t *testing.T) world {
 func input(t *testing.T, tool string, arguments string) json.RawMessage {
 	t.Helper()
 	in := steps.ToolInput{
-		Tool:          steps.ToolPin{Kind: steps.ToolKindMCP, ServerID: key.ServerID, Name: tool},
-		AgentID:       key.AgentID,
-		ReleaseDigest: key.ReleaseDigest,
-		CallID:        "c1",
+		Tool:              steps.ToolPin{Kind: steps.ToolKindMCP, ServerID: key.ServerID, Name: tool},
+		AgentID:           key.AgentID,
+		ReleaseDigest:     key.ReleaseDigest,
+		EffectiveRevision: key.EffectiveRevision,
+		CallID:            "c1",
 	}
 	if arguments != "" {
 		in.Arguments = json.RawMessage(arguments)
@@ -212,7 +213,7 @@ func TestMissingOrNullArgumentsArriveAsAnEmptyObject(t *testing.T) {
 
 func TestEachRefusalSendsNothing(t *testing.T) {
 	good := func() steps.ToolInput {
-		return steps.ToolInput{Tool: steps.ToolPin{Kind: steps.ToolKindMCP, ServerID: "srv", Name: "raw"}, AgentID: "agent", ReleaseDigest: "sha256:1"}
+		return steps.ToolInput{Tool: steps.ToolPin{Kind: steps.ToolKindMCP, ServerID: "srv", Name: "raw"}, AgentID: "agent", ReleaseDigest: "sha256:1", EffectiveRevision: "sha256:rev"}
 	}
 	marshal := func(in steps.ToolInput) json.RawMessage {
 		raw, err := json.Marshal(in)
@@ -235,6 +236,7 @@ func TestEachRefusalSendsNothing(t *testing.T) {
 		"empty server":    {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.Tool.ServerID = "" })},
 		"empty agent":     {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.AgentID = "" })},
 		"empty release":   {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.ReleaseDigest = "" })},
+		"empty revision":  {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.EffectiveRevision = "" })},
 		"array arguments": {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.Arguments = json.RawMessage(`[1]`) })},
 		"string argument": {AccountID: "acc", Input: with(func(in *steps.ToolInput) { in.Arguments = json.RawMessage(`"x"`) })},
 		"data after":      {AccountID: "acc", Input: json.RawMessage(string(marshal(good())) + ` {}`)},

@@ -50,7 +50,10 @@ const (
 	// ReasonNoToolsInFinalStep is a tool request of the final model step, which offers no tools.
 	// React settles it itself, so it is never sent.
 	ReasonNoToolsInFinalStep = "no_tools_in_final_step"
-	StopInternal             = "INTERNAL"
+	// ReasonNoRevision is an MCP tool call of a conversation pinned without an effective revision (ADR 0049): the
+	// connections it may reach are not known, so react settles it itself and it is never sent.
+	ReasonNoRevision = "no_revision"
+	StopInternal     = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.
