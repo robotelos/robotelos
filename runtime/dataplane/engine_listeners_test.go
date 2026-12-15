@@ -71,11 +71,11 @@ func builtEngine(t *testing.T, db *sql.DB) *compose.Built {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, closeAll, err := assemble(cfg, db, &sql.DB{}, ms, quiet())
+	built, services, err := assemble(cfg, db, &sql.DB{}, ms, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(closeAll)
+	t.Cleanup(closeAssembled(built, services))
 	return built
 }
 

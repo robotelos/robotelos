@@ -76,6 +76,9 @@ const (
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
 	StopBookingChanged = "BOOKING_CHANGED"
+	// StopHeldByOther: another request came in between and relies on the same thing, so the step was not done and nothing was changed
+	// (design-cancel-with-approval.md, 3.7).
+	StopHeldByOther = "HELD_BY_OTHER"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
@@ -261,6 +264,12 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: more than one booking matches what you named." + done, true
 	case StopBookingChanged:
 		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
+	case StopHeldByOther:
+		// Neutral words (design-cancel-with-approval.md, 3.7): what came in between is not named, and nothing is offered or asked again.
+		if done != "" {
+			return "Something came in between, so I did not do it." + done, true
+		}
+		return "Something came in between, so I did not do it and nothing was changed.", true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }

@@ -149,11 +149,11 @@ func TestTheEngineIsAssembledWithTheDomainAndThePlatformCapabilities(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, closeAll, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
+	built, services, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeAll()
+	defer closeAssembled(built, services)()
 	for _, want := range []string{capabilities.ReminderCreate, engine.ReportCapability, engine.ProgressCapability} {
 		if !slices.Contains(built.Capabilities, want) {
 			t.Errorf("%s is missing from %v", want, built.Capabilities)

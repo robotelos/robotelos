@@ -141,6 +141,18 @@ type Applied struct {
 	// no candidate next to the stable release.
 	CandidateDigest  string
 	CandidatePercent int
+	// EffectiveRevision and CandidateEffectiveRevision are the revisions the agent verified for what serves; empty when
+	// the item carried none. They are reported only when the runtime stores them (RevisionRuntime).
+	EffectiveRevision          string
+	CandidateEffectiveRevision string
+}
+
+// RevisionRuntime is implemented by a Runtime that stores the effective revisions of the items it loads. An agent
+// reports a revision only for such a runtime: a verified revision that was not stored is never reported.
+type RevisionRuntime interface {
+	Runtime
+	// StoresEffectiveRevisions marks the runtime; it does nothing.
+	StoresEffectiveRevisions()
 }
 
 // Agent reconciles one fleet.
@@ -333,11 +345,15 @@ func (a *Agent) apply(ctx context.Context, snap Snapshot) []StatusReport {
 		a.mu.Lock()
 		a.applied[key] = next
 		a.mu.Unlock()
-		reports = append(reports, StatusReport{
+		report := StatusReport{
 			AccountID: it.AccountID, AgentID: it.AgentID, Environment: it.Environment,
 			Generation: next.Generation, Phase: next.Phase, Digest: next.Digest, Message: next.Message,
 			CandidateDigest: next.CandidateDigest, CandidatePercent: next.CandidatePercent,
-		})
+		}
+		if _, stores := a.rt.(RevisionRuntime); stores {
+			report.EffectiveRevision, report.CandidateEffectiveRevision = next.EffectiveRevision, next.CandidateEffectiveRevision
+		}
+		reports = append(reports, report)
 	}
 	a.mu.Lock()
 	var gone []string
@@ -365,7 +381,11 @@ func (a *Agent) applyItem(ctx context.Context, it Item) Applied {
 	a.mu.Lock()
 	cur, have := a.applied[key]
 	a.mu.Unlock()
-	if have && cur.Generation == it.Generation && cur.Digest == it.Digest && (cur.Phase == "Ready" || it.State == "REVOKED" && cur.Phase == "Applied") {
+	// The short-circuit compares the revisions the agent verified for what serves with the item's, so a rebind at the
+	// same generation and digest is applied. A revoke needs no revision.
+	sameRevision := cur.EffectiveRevision == it.EffectiveRevision && cur.CandidateEffectiveRevision == it.candidateRevision()
+	if have && cur.Generation == it.Generation && cur.Digest == it.Digest &&
+		(cur.Phase == "Ready" && sameRevision || it.State == "REVOKED" && cur.Phase == "Applied") {
 		return cur
 	}
 	ctx, span := otel.Tracer(scope).Start(ctx, "robotelos.fleet.apply", trace.WithAttributes(
@@ -388,9 +408,12 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 		// Keep serving the previous release: the observed generation moves, and the digest is the one
 		// that serves (the previous release's), never the one that was refused.
 		a.mu.Lock()
-		serving := a.applied[key].Digest
+		prev := a.applied[key]
 		a.mu.Unlock()
-		out := Applied{Generation: it.Generation, Digest: serving, Phase: phase, Message: msg}
+		out := Applied{
+			Generation: it.Generation, Digest: prev.Digest, Phase: phase, Message: msg,
+			EffectiveRevision: prev.EffectiveRevision, CandidateEffectiveRevision: prev.CandidateEffectiveRevision,
+		}
 		a.opts.Logger.WarnContext(ctx, "release not activated", "key", key, "phase", phase, "message", msg)
 		return out
 	}
@@ -399,6 +422,11 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 			return fail("Degraded", "unload failed: "+err.Error())
 		}
 		return Applied{Generation: it.Generation, Digest: it.Digest, Phase: "Applied", Message: "revoked and unloaded"}
+	}
+	// The revisions are recomputed before anything is loaded. A mismatch refuses the whole item, candidate included:
+	// the release update is blocked and what served keeps serving (ADR 0049).
+	if problem := verifyRevisions(it); problem != "" {
+		return fail("Degraded", problem+"; the previous release stays active")
 	}
 	if err := VerifyDigest([]byte(it.Artifact), it.Digest); err != nil {
 		return fail("Degraded", "the artifact does not match its digest; the previous release stays active")
@@ -433,15 +461,40 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 	if err := a.rt.Probe(ctx, key); err != nil {
 		return fail("Degraded", "the release was activated but its probe failed: "+err.Error())
 	}
-	out := Applied{Generation: it.Generation, Digest: it.Digest, Phase: "Ready"}
+	out := Applied{Generation: it.Generation, Digest: it.Digest, Phase: "Ready", EffectiveRevision: it.EffectiveRevision}
 	if load.Candidate != nil {
 		out.CandidateDigest, out.CandidatePercent = load.Candidate.Digest, load.Candidate.Percent
+		out.CandidateEffectiveRevision = load.Candidate.EffectiveRevision
 	}
 	if candidateProblem != "" {
 		out.Phase, out.Message = "Degraded", candidateProblem+"; the stable release serves alone"
 		a.opts.Logger.WarnContext(ctx, "candidate not activated", "key", key, "message", out.Message)
 	}
 	return out
+}
+
+// verifyRevisions recomputes the effective revisions an item carries and says why they do not hold, or returns "" when
+// they do or when the item carries none. With a candidate, both slots carry one or neither does.
+func verifyRevisions(it Item) string {
+	stable, candidate := it.EffectiveRevision != "", it.candidateRevision() != ""
+	if !stable && !candidate {
+		return ""
+	}
+	if it.Candidate != nil && stable != candidate {
+		return "only one slot carries an effective revision"
+	}
+	if !stable {
+		return "the candidate carries an effective revision without a stable one"
+	}
+	if got, err := it.StableRevision(); err != nil || got != it.EffectiveRevision {
+		return "the effective revision of the release does not match its connections"
+	}
+	if it.Candidate != nil {
+		if got, err := it.CandidateRevision(); err != nil || got != it.Candidate.EffectiveRevision {
+			return "the effective revision of the candidate does not match its connections"
+		}
+	}
+	return ""
 }
 
 // checkCandidate says why a candidate cannot be served, or returns "" when it can.

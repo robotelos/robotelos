@@ -21,8 +21,9 @@ const (
 	FallbackSetRefused FallbackClass = "set refused"
 	// FallbackNoUsablePlan: the repairs ran out and the run ended without a plan.
 	FallbackNoUsablePlan FallbackClass = "no usable plan"
-	// FallbackWrongOrder: the plan has a wanted set with its branches in another order. It cannot be
-	// seen for a set whose branches share one capability ("restaurant.reserve|restaurant.reserve").
+	// FallbackWrongOrder: the plan has a wanted set with its branches in another order. For a set whose
+	// branches share one capability ("restaurant.reserve|restaurant.reserve") it is seen only when the case
+	// names the value of the first branch (PlannerWant.AlternativesFirst) and the first branch does not carry it.
 	FallbackWrongOrder FallbackClass = "wrong order"
 	// FallbackNoSet: the plan has no set at all, also a plan that became a question of its labels.
 	FallbackNoSet FallbackClass = "no set"
@@ -142,7 +143,8 @@ func classifyRun(c PlannerCase, run PlannerRun) FallbackFailure {
 		f.Class = FallbackSetRefused
 	case run.Error != "" && run.Outcome == evals.VerdictFail:
 		f.Class = FallbackNoUsablePlan
-	case plan && reordered(c.Want.Alternatives, sets):
+	case plan && reordered(c.Want.Alternatives, sets),
+		plan && len(sets) > 0 && slices.Equal(sortedCopy(c.Want.Alternatives), sets) && !firstCarries(c.Want, run.AlternativesFirst):
 		f.Class = FallbackWrongOrder
 	case plan && len(sets) == 0:
 		f.Class = FallbackNoSet
